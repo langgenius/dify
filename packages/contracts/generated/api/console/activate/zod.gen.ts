@@ -62,6 +62,18 @@ export const zEmailDomainSuspendedError = zErrorResponse.and(
 )
 
 /**
+ * WorkspaceMemberLimitReachedError
+ *
+ * The workspace has reached its member limit, so this invitation cannot be accepted right now.
+ */
+export const zWorkspaceMemberLimitReachedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('workspace_member_limit_reached'),
+    status: z.literal(400),
+  }),
+)
+
+/**
  * AlreadyActivateError
  *
  * Auth Token is invalid or account already activated, please check again.
@@ -91,6 +103,7 @@ export const zInvitationAccountMismatchError = zErrorResponse.and(
 export const zActivationCheckData = z.object({
   account_status: z.string().nullish(),
   email: z.string().nullable(),
+  is_current_account: z.boolean().optional().default(false),
   requires_setup: z.boolean().nullish(),
   workspace_id: z.string().nullable(),
   workspace_name: z.string().nullable(),

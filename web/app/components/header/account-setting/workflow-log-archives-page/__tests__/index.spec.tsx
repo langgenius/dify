@@ -11,10 +11,9 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithoutPricing,
-} from '@/test/console/query-data'
+import { createHttpError } from '@/service/http-error'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutPricing } from '@/test/console/render'
 import WorkflowLogArchivesPage from '../index'
 
 const onPricingUrlUpdate = vi.hoisted(() => vi.fn())
@@ -232,7 +231,12 @@ describe('WorkflowLogArchivesPage', () => {
 
     it('keeps a rejected deletion open with an error and allows retry', async () => {
       const user = userEvent.setup()
-      archiveRequests.delete.mockRejectedValueOnce(new Error('Storage unavailable'))
+      archiveRequests.delete.mockRejectedValueOnce(
+        createHttpError(new Response(null, { status: 503 }), {
+          code: 'storage_unavailable',
+          message: 'Server says why',
+        }),
+      )
       renderPage()
 
       await user.click(screen.getByRole('button', { name: 'common.operation.delete 2025-03' }))

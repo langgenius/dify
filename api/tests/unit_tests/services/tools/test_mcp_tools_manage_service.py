@@ -19,7 +19,7 @@ from core.mcp.types import ErrorData, ListToolsResult, Tool
 from models.account import Account
 from models.tools import MCPToolProvider
 from services.tools.mcp_tools_manage_service import MCPToolManageService
-from tests.unit_tests.core.mcp.test_mcp_client import client_for_pages
+from tests.helpers.unit.core.mcp.pagination import client_for_pages
 
 PROVIDER_UUID = "0b2bd1e4-3a7d-4a0b-9f2a-9b2d6f3c1e55"
 OTHER_PROVIDER_UUID = "00000000-0000-4000-8000-000000000002"

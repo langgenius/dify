@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ChatItem } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
@@ -8,7 +7,7 @@ import { resolveKnowledgeCitationLinks } from './knowledge-citation-links'
 type BasicContentProps = {
   item: ChatItem
 }
-const BasicContent: FC<BasicContentProps> = ({ item }) => {
+const BasicContent = ({ item }: BasicContentProps) => {
   const { annotation, content } = item
 
   if (annotation?.logAnnotation) {

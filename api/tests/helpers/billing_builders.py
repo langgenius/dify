@@ -29,6 +29,7 @@ def subscription_info(plan: str = "sandbox", **fields: object) -> billing.GetSub
         "model_load_balancing_enabled": False,
         "knowledge_pipeline_publish_enabled": False,
         "next_credit_reset_date": 0,
+        "workflow_max_tree_depth": 30 if plan == "sandbox" else 100,
     }
     return billing.GetSubscriptionInfoReply.model_validate(defaults | fields)
 

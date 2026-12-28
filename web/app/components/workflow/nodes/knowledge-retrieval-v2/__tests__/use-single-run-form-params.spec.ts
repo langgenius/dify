@@ -1,6 +1,6 @@
 import type { KnowledgeRetrievalV2NodeType } from '../types'
 import { act } from '@testing-library/react'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowCanvasHook } from '@/app/components/workflow/__tests__/workflow-test-env'
 import {
@@ -45,15 +45,10 @@ const setup = (
   return renderWorkflowCanvasHook(
     () => {
       const [runInputData, setRunInputData] = useState(initialValues)
-      const runInputDataRef = useRef(runInputData)
-      useLayoutEffect(() => {
-        runInputDataRef.current = runInputData
-      }, [runInputData])
       return useSingleRunFormParams({
         id: 'retrieval-1',
         payload,
         runInputData,
-        runInputDataRef,
         setRunInputData,
         getInputVars,
         toVarInputs: () => [],

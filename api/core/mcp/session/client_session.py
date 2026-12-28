@@ -189,7 +189,7 @@ class ClientSession(
         )
 
     def list_resources(self, cursor: str | None = None) -> types.ListResourcesResult:
-        """Send a resources/list request."""
+        """Fetch one resources/list page; None starts discovery and opaque cursors are forwarded unchanged."""
         return self.send_request(
             types.ClientRequest(
                 types.ListResourcesRequest(
@@ -201,7 +201,7 @@ class ClientSession(
         )
 
     def list_resource_templates(self, cursor: str | None = None) -> types.ListResourceTemplatesResult:
-        """Send a resources/templates/list request."""
+        """Fetch one resources/templates/list page; None starts discovery and opaque cursors are forwarded unchanged."""
         return self.send_request(
             types.ClientRequest(
                 types.ListResourceTemplatesRequest(
@@ -268,7 +268,7 @@ class ClientSession(
         )
 
     def list_prompts(self, cursor: str | None = None) -> types.ListPromptsResult:
-        """Send a prompts/list request."""
+        """Fetch one prompts/list page; None starts discovery and opaque cursors are forwarded unchanged."""
         return self.send_request(
             types.ClientRequest(
                 types.ListPromptsRequest(
