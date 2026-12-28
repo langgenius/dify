@@ -1,5 +1,3 @@
-'use client'
-
 import type { CheckboxProps } from '@langgenius/dify-ui/checkbox'
 import type { StatusDotStatus } from '@langgenius/dify-ui/status-dot'
 import type { Source, SourceDisplayStatus } from './source-models'

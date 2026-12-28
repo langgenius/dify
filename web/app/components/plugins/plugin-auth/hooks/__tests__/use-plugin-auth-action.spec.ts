@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, renderHook } from '@testing-library/react'
+import { QueryClient, QueryClientProvider, useMutation } from '@tanstack/react-query'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createDeferred } from '@/test/deferred'
@@ -36,12 +36,10 @@ vi.mock('@/app/notifications', () => ({
   }),
 }))
 vi.mock('../../hooks/use-credential', () => ({
-  useSetPluginDefaultCredentialHook: () => ({
-    mutateAsync: mockSetPluginDefaultCredential,
-  }),
-  useUpdatePluginCredentialHook: () => ({
-    mutateAsync: mockUpdatePluginCredential,
-  }),
+  useSetPluginDefaultCredentialHook: () =>
+    useMutation({ mutationFn: (id: string) => mockSetPluginDefaultCredential(id) }),
+  useUpdatePluginCredentialHook: () =>
+    useMutation({ mutationFn: (body: unknown) => mockUpdatePluginCredential(body) }),
 }))
 
 const pluginPayload = {
@@ -109,7 +107,7 @@ describe('usePluginAuthAction', () => {
     act(() => {
       pending = result.current.handleSetDefault('cred-1')
     })
-    expect(result.current.doingAction).toBe(true)
+    await waitFor(() => expect(result.current.doingAction).toBe(true))
 
     await act(async () => {
       await result.current.handleSetDefault('cred-2')
@@ -122,6 +120,21 @@ describe('usePluginAuthAction', () => {
       defaultChange.resolve({})
       await pending
     })
-    expect(result.current.doingAction).toBe(false)
+    await waitFor(() => expect(result.current.doingAction).toBe(false))
+  })
+
+  it('reports nothing itself and accepts another action after a failure', async () => {
+    mockSetPluginDefaultCredential.mockRejectedValueOnce(new Error('Request rejected'))
+    const mockOnUpdate = vi.fn()
+    const { result } = renderHook(() => usePluginAuthAction(pluginPayload, mockOnUpdate), {
+      wrapper: createWrapper(),
+    })
+    await act(() => result.current.handleSetDefault('cred-1'))
+    expect(toastMocks.call).not.toHaveBeenCalled()
+    expect(mockOnUpdate).not.toHaveBeenCalled()
+
+    await act(() => result.current.handleSetDefault('cred-1'))
+    expect(mockSetPluginDefaultCredential).toHaveBeenCalledTimes(2)
+    expect(mockOnUpdate).toHaveBeenCalledOnce()
   })
 })

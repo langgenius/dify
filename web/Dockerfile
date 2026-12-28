@@ -43,7 +43,7 @@ WORKDIR /app/web
 ENV NODE_OPTIONS="--max-old-space-size=4096"
 ENV pnpm_config_verify_deps_before_run=false
 # The unused translations check runs in pull requests and the merge queue. It does not change the output.
-RUN DIFY_SKIP_I18N_ANALYSIS=true pnpm build
+RUN DIFY_SKIP_I18N_ANALYSIS=true pnpm build && pnpm precompress
 
 
 # production stage

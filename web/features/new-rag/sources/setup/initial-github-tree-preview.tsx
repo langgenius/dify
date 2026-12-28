@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   ConnectedSourceConfigurationBinding,
   ConnectedSourceSelection,
@@ -284,7 +282,7 @@ export function InitialGitHubTreePreview({
             <span className="system-xs-medium text-text-primary">
               {t(($) => $.selectAll, { ns: 'knowledgeSources' })}
             </span>
-            <span className="ms-auto min-w-0 flex-1 text-end system-xs-regular break-words text-text-tertiary">
+            <span className="ms-auto min-w-0 flex-1 text-end system-xs-regular wrap-break-word text-text-tertiary">
               {providerName}
             </span>
           </div>

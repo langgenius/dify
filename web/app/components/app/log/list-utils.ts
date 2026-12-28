@@ -98,6 +98,8 @@ const toThoughtItems = (message: MessageDetailResponse): ThoughtItem[] =>
   message.agent_thoughts.map((thought) => ({
     id: thought.id,
     tool: thought.tool ?? '',
+    tool_activity: thought.tool_activity,
+    created_at: thought.created_at,
     thought: thought.thought ?? '',
     answer: thought.answer ?? undefined,
     tool_input: thought.tool_input ?? '',

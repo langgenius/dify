@@ -1,7 +1,6 @@
 {
   "js/ts.experimental.useTsgo": true,
   "js/ts.tsdk.path": "./node_modules/tsrs/tsdk",
-  "js/ts.contentMappers.enabled": true,
 
   "cucumber.features": ["e2e/features/**/*.feature"],
   "cucumber.glue": ["e2e/features/**/*.ts"],

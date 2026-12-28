@@ -34,7 +34,14 @@ class AccountRepository(Protocol):
 
     def activate_pending(self, account_id: str, *, initialized_at: datetime) -> None: ...
 
-    def activate_uninitialized(self, account_id: str, *, initialized_at: datetime) -> None: ...
+    def activate_uninitialized(self, account_id: str, *, initialized_at: datetime) -> None:
+        """Transition an uninitialized account to active under a row lock.
+
+        Preconditions: ``initialized_at`` is a naive UTC timestamp.
+        Postconditions: an ``uninitialized`` account becomes ``active`` with
+        ``initialized_at`` set; missing accounts and all other statuses stay unchanged.
+        """
+        ...
 
     def get_credentials(self, account_id: str) -> AccountCredentials | None: ...
 

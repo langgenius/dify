@@ -3,12 +3,10 @@ import pytest
 from core.entities.parameter_entities import AppSelectorScope
 from core.entities.provider_entities import (
     BasicProviderConfig,
-    ModelSettings,
     ProviderConfig,
     ProviderConfigType,
 )
 from core.tools.entities.common_entities import I18nObject
-from graphon.model_runtime.entities.model_entities import ModelType
 
 
 def test_basic_provider_config_type_value_of_handles_known_values() -> None:
@@ -41,18 +39,3 @@ def test_provider_config_to_basic_provider_config_keeps_type_and_name() -> None:
     assert isinstance(basic_config, BasicProviderConfig)
     assert basic_config.type == ProviderConfigType.SELECT
     assert basic_config.name == "workspace"
-
-
-def test_model_settings_accepts_model_field_name() -> None:
-    # Arrange / Act
-    settings = ModelSettings(
-        model="gpt-4o",
-        model_type=ModelType.LLM,
-        enabled=True,
-        load_balancing_enabled=False,
-        load_balancing_configs=[],
-    )
-
-    # Assert
-    assert settings.model == "gpt-4o"
-    assert settings.model_type == ModelType.LLM

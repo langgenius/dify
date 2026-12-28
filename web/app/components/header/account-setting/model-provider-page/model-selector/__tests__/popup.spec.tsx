@@ -19,7 +19,8 @@ import {
   createProviderResponseFixture,
   createProviderSummaryFixture,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { ModelProviderQuotaGetPaid } from '@/types/model-provider'
 import { ModelFeatureEnum } from '../../declarations'
@@ -663,7 +664,8 @@ describe('installation through real polling and invalidation', () => {
     const { user } = await setup({ modelList: [] }, { marketplace: true })
     api.lookup.mockRejectedValue(error)
     await user.click(installButton())
-    await waitFor(() => expect(errorToast).toHaveBeenCalledExactlyOnceWith(message))
+    await waitFor(() => expect(errorToast).toHaveBeenCalledOnce())
+    expect(errorToast.mock.lastCall?.[0]).toBe(message)
     expect(installButton()).toBeEnabled()
   })
 })
@@ -708,7 +710,7 @@ describe('credentials in the model selector', () => {
     await user.click(screen.getByRole('button', { name: 'COMMON.OPERATION.ADD' }))
     const dialog = await credentialDialog()
     await user.type(
-      within(dialog).getByRole('textbox', { name: 'plugin.auth.authorizationName' }),
+      await within(dialog).findByRole('textbox', { name: 'plugin.auth.authorizationName' }),
       'New key',
     )
     await user.type(within(dialog).getByLabelText('API key', { exact: false }), 'new-secret')

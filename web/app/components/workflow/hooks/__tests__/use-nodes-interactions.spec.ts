@@ -230,7 +230,11 @@ it('selects a different node for inspection and clears the inspector selection',
   expect(result.current.nodes.every((node) => !node.data.selected)).toBe(true)
 })
 
-it('connects nodes once, records the connection in history, and rejects cross-container links', async () => {
+it('connects nodes once, records the connection in history, and rejects cross-container links', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
   const { result, store } = setup({
     nodes: [
       codeNode('a'),
@@ -255,7 +259,10 @@ it('connects nodes once, records the connection in history, and rejects cross-co
   expect(
     result.current.nodes.find((node) => node.id === 'b')?.data._connectedTargetHandleIds,
   ).toEqual(['target'])
-  await waitFor(() => expect(store.temporal.getState().pastStates).toHaveLength(1))
+  act(() => {
+    vi.advanceTimersByTime(500)
+  })
+  expect(store.temporal.getState().pastStates).toHaveLength(1)
   act(() => result.current.handleHistoryBack())
   expect(result.current.edges).toEqual([])
   act(() => result.current.handleHistoryForward())
@@ -264,7 +271,11 @@ it('connects nodes once, records the connection in history, and rejects cross-co
 
 it.each(['delete', 'disconnect'] as const)(
   '%s removes only the affected connections and can be undone and redone',
-  async (action) => {
+  (action) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
     const nodes = [codeNode('a', { data: { selected: true } }), codeNode('b'), codeNode('c')]
     const edges = [
       createEdge({ id: 'a-b', source: 'a', target: 'b' }),
@@ -281,7 +292,10 @@ it.each(['delete', 'disconnect'] as const)(
     )
     act(() => store.getState().flushPendingSync())
     expect(sync).toHaveBeenCalledTimes(1)
-    await waitFor(() => expect(store.temporal.getState().pastStates).toHaveLength(1))
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+    expect(store.temporal.getState().pastStates).toHaveLength(1)
     act(() => {
       store.setState({ canvasReadOnly: true })
       result.current.handleHistoryBack()
@@ -325,7 +339,11 @@ it('preserves graph and clipboard when editing commands run on a readonly canvas
   expect(sync).not.toHaveBeenCalled()
 })
 
-it('saves resize dimensions in undo history', async () => {
+it('saves resize dimensions in undo history', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
   const { result, store } = setup({
     nodes: [
       workflowNode(BlockEnum.Iteration, 'a', {
@@ -351,7 +369,10 @@ it('saves resize dimensions in undo history', async () => {
     height: 140,
     data: { width: 260, height: 140 },
   })
-  await waitFor(() => expect(store.temporal.getState().pastStates).toHaveLength(1))
+  act(() => {
+    vi.advanceTimersByTime(500)
+  })
+  expect(store.temporal.getState().pastStates).toHaveLength(1)
   act(() => result.current.handleHistoryBack())
   expect(result.current.nodes[0]).toMatchObject({
     position: { x: 10, y: 20 },

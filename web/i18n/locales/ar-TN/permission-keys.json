@@ -59,6 +59,8 @@
   "dataset.create_and_management": "إنشاء قواعد المعرفة",
   "dataset.external.connect": "الاتصال بقواعد المعرفة الخارجية",
   "dataset.tag.manage": "إدارة وسوم قاعدة المعرفة",
+  "ip_policy.manage": "إنشاء سياسات IP وتعديلها وحذفها",
+  "ip_policy.view": "عرض سياسات IP",
   "mcp.manage": "إدارة MCP",
   "plugin.debug": "تصحيح الإضافات",
   "plugin.delete": "حذف الإضافات",

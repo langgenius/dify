@@ -3,11 +3,10 @@ from collections.abc import Generator
 from contextlib import AbstractContextManager
 from copy import deepcopy
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from sqlalchemy import Engine, inspect
+from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
 from core.app.apps.base_app_generator import BaseAppGenerator
@@ -603,13 +602,9 @@ class TestBaseAppGeneratorExtras:
         assert converted[0] == 'data: {"delta":"你好\\n","id":1267650600228229401496703205376}\n\n'
         assert converted[1] == "event: ping\n\n"
 
-    def test_get_draft_var_saver_factory_debugger(self, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> None:
+    def test_get_draft_var_saver_factory_debugger(self) -> None:
         from models import Account
 
-        monkeypatch.setattr(
-            "core.app.apps.base_app_generator.db",
-            SimpleNamespace(engine=sqlite_engine),
-        )
         base_app_generator = BaseAppGenerator()
         account = Account(name="Tester", email="tester@example.com")
         account.id = "account-id"
@@ -710,21 +705,19 @@ def _file_access_scope(invoke_from: InvokeFrom = InvokeFrom.SERVICE_API) -> Abst
     )
 
 
-@pytest.mark.parametrize("required", [True, False])
-@pytest.mark.parametrize("multiple", [True, False])
 @pytest.mark.parametrize("invoke_from", [InvokeFrom.WEB_APP, InvokeFrom.SERVICE_API])
-def test_omitted_file_uses_author_default(
-    default_upload_file: UploadFile, required: bool, multiple: bool, invoke_from: InvokeFrom
-) -> None:
-    variable = _file_input_variable(default_upload_file, multiple=multiple, required=required)
-    original_default = deepcopy(variable.default)
-    with _file_access_scope(invoke_from):
-        result = _prepare_file_inputs(variable, {}, invoke_from)
-    file = _as_file_list(result)[0] if multiple else _as_file(result)
-    assert resolve_file_record_id(file.reference) == default_upload_file.id
-    assert (file.filename, file.size) == (default_upload_file.name, default_upload_file.size)
-    assert variable.default == original_default
-    assert get_current_file_access_scope() is None
+def test_omitted_file_uses_author_default(default_upload_file: UploadFile, invoke_from: InvokeFrom) -> None:
+    for required in (True, False):
+        for multiple in (True, False):
+            variable = _file_input_variable(default_upload_file, multiple=multiple, required=required)
+            original_default = deepcopy(variable.default)
+            with _file_access_scope(invoke_from):
+                result = _prepare_file_inputs(variable, {}, invoke_from)
+            file = _as_file_list(result)[0] if multiple else _as_file(result)
+            assert resolve_file_record_id(file.reference) == default_upload_file.id
+            assert (file.filename, file.size) == (default_upload_file.name, default_upload_file.size)
+            assert variable.default == original_default
+            assert get_current_file_access_scope() is None
 
 
 @pytest.mark.parametrize("multiple", [False, True])

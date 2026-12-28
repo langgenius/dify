@@ -85,9 +85,30 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
         'Use @langgenius/dify-ui/sheet for side panels. Reserve @langgenius/dify-ui/drawer for gesture-driven bottom sheets or mobile drawers, and add an inline suppression with a reason when gestures are required.',
     },
     {
-      name: 'next',
+      name: 'es-toolkit',
       message:
-        'Next.js has been removed. Use the Vite SPA / @/next/* compatibility modules instead.',
+        'Import from an es-toolkit category subpath (for example, `es-toolkit/array`, `es-toolkit/function`, `es-toolkit/object`, `es-toolkit/predicate`, `es-toolkit/string`) instead of the `es-toolkit` root barrel.',
+    },
+    {
+      name: 'es-toolkit/compat',
+      message:
+        'Import individual functions from `es-toolkit/compat/<fn>` (for example, `es-toolkit/compat/debounce` or `es-toolkit/compat/get`) instead of the `es-toolkit/compat` root barrel.',
+    },
+    ...[
+      'foxact/create-local-storage-state',
+      'foxact/create-session-storage-state',
+      'foxact/create-storage-hook',
+      'foxact/create-storage-state-factory',
+      'foxact/use-local-storage',
+      'foxact/use-session-storage',
+    ].map((name) => ({
+      name,
+      message:
+        'foxact writes its default value to storage on mount. Use createLocalStorageItem or createSessionStorageItem from @/utils/storage.',
+    })),
+    {
+      name: 'next',
+      message: 'web is a Vite SPA. Use react-router and React APIs instead of Next.js.',
     },
     {
       name: 'react',
@@ -100,7 +121,7 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
     {
       group: ['next/*'],
       message:
-        'Next.js has been removed. Import router/script/dynamic helpers from @/next/* instead of next/*.',
+        'web is a Vite SPA. Use react-router for navigation and links, React.lazy for code splitting, and @/app/components/base/script for scripts.',
     },
     {
       group: ['@base-ui/react', '@base-ui/react/*'],
@@ -131,7 +152,7 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
   ],
 }
 
-/** Disallow importing `next-themes` directly outside `@/features/theme`. */
+/** Disallow importing `next-themes` in `web/`. */
 export const nextThemesRestrictedImport: RestrictedImportOptions = {
   paths: [
     {
@@ -248,7 +269,7 @@ const storageRestrictedGlobals: RestrictedGlobal[] = [
   {
     name: 'localStorage',
     message:
-      'Do not use localStorage directly. Use a foxact storage boundary instead; prefer feature-owned createLocalStorageState for shared storage.',
+      'Do not use localStorage directly. Declare the key with createLocalStorageItem from @/utils/storage in a feature-owned module.',
   },
 ]
 
@@ -283,13 +304,13 @@ const storageRestrictedProperties: RestrictedProperty[] = [
     object: 'window',
     property: 'localStorage',
     message:
-      'Do not use window.localStorage directly. Use a foxact storage boundary instead; prefer feature-owned createLocalStorageState for shared storage.',
+      'Do not use window.localStorage directly. Declare the key with createLocalStorageItem from @/utils/storage in a feature-owned module.',
   },
   {
     object: 'globalThis',
     property: 'localStorage',
     message:
-      'Do not use globalThis.localStorage directly. Use a foxact storage boundary instead; prefer feature-owned createLocalStorageState for shared storage.',
+      'Do not use globalThis.localStorage directly. Declare the key with createLocalStorageItem from @/utils/storage in a feature-owned module.',
   },
 ]
 
@@ -305,31 +326,8 @@ const difyUiTestRestrictedProperties: RestrictedProperty[] = [
 export const restrictProperties = (...lists: readonly RestrictedProperty[][]) =>
   ['error', ...defaultRestrictedProperties, ...lists.flat()] satisfies RuleEntry
 
-/** Package-level boundary overrides for `openapi-content-mapper`, `bin/`, and `cli/src/`. */
+/** Package-level boundary overrides for `bin/` and `cli/src/`. */
 export const nodePackageBoundaryOverrides = [
-  {
-    // Integration and test `.mjs` files intentionally exercise built `dist/` artifacts
-    // under Node's built-in `node:test` runner rather than Vitest or source files.
-    files: ['packages/openapi-content-mapper/{test,integration}/**/*.mjs'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [nodeModulesRestrictedImportPattern],
-        },
-      ],
-      'node-js/no-restricted-require': [
-        'error',
-        [
-          {
-            name: nodeModulesRestrictedRequirePatterns,
-            message: nodeModulesRestrictedImportPattern.message,
-          },
-        ],
-      ],
-      'vitest/no-import-node-test': 'off',
-    },
-  },
   {
     files: ['**/bin/**/*', '**/bin.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
     rules: {
@@ -408,6 +406,7 @@ export const handwrittenApiPreThemeOverrides = [
         nextThemesRestrictedImport,
         { patterns: [rawHttpImports] },
       ),
+      'dify/no-handwritten-skeleton': 'error',
       'dify/no-manual-query-key-concat': 'error',
       'dify/no-module-scope-clock': 'error',
       'dify/no-mutation-policy-bypass': 'error',
@@ -444,21 +443,6 @@ export const handwrittenApiPreThemeOverrides = [
         serviceRelativeRestrictedImports,
         { patterns: [rawHttpImports] },
       ),
-    },
-  },
-  {
-    files: ['web/features/theme/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': restrictImports(webBaseRestrictedImports),
-    },
-  },
-  {
-    ...handwrittenApiScope,
-    files: ['web/features/theme/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': restrictImports(webBaseRestrictedImports, {
-        patterns: [rawHttpImports],
-      }),
     },
   },
 ] satisfies OxlintOverride[]

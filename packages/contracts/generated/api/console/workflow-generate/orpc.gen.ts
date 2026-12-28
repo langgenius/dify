@@ -10,8 +10,6 @@ import {
 } from './zod.gen.ts'
 import {
   zPostWorkflowGenerateBody,
-  zPostWorkflowGenerateImproveBody,
-  zPostWorkflowGenerateImproveResponse,
   zPostWorkflowGenerateResponse,
   zPostWorkflowGenerateStreamBody,
   zPostWorkflowGenerateStreamResponse,
@@ -20,28 +18,9 @@ import {
 } from './zod.gen.ts'
 
 /**
- * Expand a workflow-generator instruction with the details it leaves unstated
- */
-export const post = oc
-  .route({
-    description: 'Expand a workflow-generator instruction with the details it leaves unstated',
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postWorkflowGenerateImprove',
-    path: '/workflow-generate/improve',
-    tags: ['console'],
-  })
-  .input(z.object({ body: zPostWorkflowGenerateImproveBody }))
-  .output(zPostWorkflowGenerateImproveResponse)
-
-export const improve = {
-  post,
-}
-
-/**
  * Stream a Dify workflow graph (plan then result) via SSE
  */
-export const post2 = oc
+export const post = oc
   .route({
     description: 'Stream a Dify workflow graph (plan then result) via SSE',
     inputStructure: 'detailed',
@@ -54,7 +33,7 @@ export const post2 = oc
   .output(zPostWorkflowGenerateStreamResponse)
 
 export const stream = {
-  post: post2,
+  post,
 }
 
 /**
@@ -74,7 +53,7 @@ export const stream = {
  * Failure behavior: Validation failures remain handled by the decorators; the
  * generator's soft-failure result is returned as an empty suggestions list.
  */
-export const post3 = oc
+export const post2 = oc
   .route({
     description:
       "Suggest example workflow-generator instructions for the tenant\nPreconditions: decorators validate the payload and tenant ID; session is the\nactive SQLAlchemy Session injected by with_session.\nArgs:\n    req_data: Validated workflow instruction suggestion options.\n    session: Request-scoped Session used for tenant context reads.\n    current_tenant_id: Tenant whose default model generates suggestions.\nReturns: The response payload containing generated suggestions, including an\n    empty list when the generator soft-fails.\nSide effects: Calls the LLM generator with the injected Session. The handler\n    does not commit or close the request-scoped Session.\nFailure behavior: Validation failures remain handled by the decorators; the\n    generator's soft-failure result is returned as an empty suggestions list.",
@@ -89,13 +68,13 @@ export const post3 = oc
   .output(zPostWorkflowGenerateSuggestionsResponse)
 
 export const suggestions = {
-  post: post3,
+  post: post2,
 }
 
 /**
  * Generate a Dify workflow graph from natural language
  */
-export const post4 = oc
+export const post3 = oc
   .route({
     description: 'Generate a Dify workflow graph from natural language',
     inputStructure: 'detailed',
@@ -114,8 +93,7 @@ export const post4 = oc
   })
 
 export const workflowGenerate = {
-  post: post4,
-  improve,
+  post: post3,
   stream,
   suggestions,
 }

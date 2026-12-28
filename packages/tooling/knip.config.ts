@@ -13,8 +13,6 @@ const config: KnipConfig = {
     web: {
       entry: [
         'app/entry-client.tsx!',
-        // Route modules export `generateMetadata` / `metadata` consumed dynamically via `app/router-lazy.ts`.
-        'app/**/{page,layout}.tsx!',
         'server/node.ts!',
         'server/worker.ts!',
         'scripts/**/*.{js,ts,mjs}',
@@ -40,7 +38,6 @@ const config: KnipConfig = {
         '!vitest.setup.ts!',
       ],
       ignore: ['public/**'],
-      ignoreFiles: ['i18n/locale-resources/*.ts'],
       ignoreDependencies: ['@iconify-json/*'],
     },
     'packages/dev-proxy': {
@@ -79,18 +76,6 @@ const config: KnipConfig = {
     'packages/nuqs-jotai': {
       // Paired with `vite-plus` (`vp test`) via catalog override.
       ignoreDependencies: ['vite'],
-    },
-    'packages/openapi-content-mapper': {
-      entry: [
-        // Standalone TypeScript 7.1 content-mapper examples checked by `type-check` / `type-check:contracts`.
-        'examples/*/*.ts',
-        // Local VS Code navigation extension entry (`vscode/package.json#main`).
-        'vscode/extension.cjs',
-      ],
-      // Provided at runtime by the VS Code extension host.
-      ignoreDependencies: ['vscode'],
-      // Knip's TypeScript plugin parses `contentMappers[].package: '../..'` in example tsconfigs as an npm dependency.
-      ignoreUnresolved: ['../..'],
     },
     'packages/tooling': {
       // Loaded dynamically via path resolution in `scripts/lint-a11y.ts` for `dify-web#lint:a11y`.

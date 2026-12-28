@@ -71,6 +71,12 @@ First, build the client SPA (`web/dist/client`) and Hono server bundle (`web/dis
 pnpm -C web run build
 ```
 
+Optionally, compress the static files once instead of on every request. The Docker image build does this:
+
+```bash
+pnpm -C web run precompress
+```
+
 Then, start the production Hono server:
 
 ```bash

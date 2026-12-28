@@ -4,11 +4,11 @@ import type {
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { setupFakeApi } from '@/test/fake-api'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
+import { render } from '@/test/render-with-router'
 import { TidyPage } from '../page'
 
 const space = createKnowledgeSpaceFixture({

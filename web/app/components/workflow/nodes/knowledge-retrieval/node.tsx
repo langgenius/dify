@@ -1,7 +1,6 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { KnowledgeRetrievalNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import { memo } from 'react'
 import AppIcon from '@/app/components/base/app-icon'
 import { useDatasetsDetailStore } from '../../datasets-detail-store/store'
 
@@ -41,4 +40,4 @@ const Node = ({ data }: NodeProps<KnowledgeRetrievalNodeType>) => {
   )
 }
 
-export default memo(Node)
+export default Node

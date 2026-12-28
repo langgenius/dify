@@ -1,5 +1,3 @@
-'use client'
-
 import { useTranslation } from 'react-i18next'
 import { DetailSidebarTop } from '@/app/components/detail-sidebar/top'
 

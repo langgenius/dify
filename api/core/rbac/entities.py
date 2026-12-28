@@ -85,6 +85,9 @@ class RBACPermission(StrEnum):
 
     WORKSPACE_MEMBER_MANAGE = "workspace_member_manage"
     WORKSPACE_ROLE_MANAGE = "workspace_role_manage"
+    BILLING_VIEW = "billing_view"
+    BILLING_MANAGE = "billing_manage"
+    BILLING_SUBSCRIPTION_MANAGE = "billing_subscription_manage"
     CHANNEL_MANAGE = "channel_manage"
     CONTACT_MANAGE = "contact_manage"
     CONTACT_VIEW = "contact_view"

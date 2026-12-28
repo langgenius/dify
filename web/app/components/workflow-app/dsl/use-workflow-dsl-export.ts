@@ -1,5 +1,3 @@
-'use client'
-
 import type { EnvironmentVariableItemResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store/store'
 import { useQuery, useQueryClient } from '@tanstack/react-query'

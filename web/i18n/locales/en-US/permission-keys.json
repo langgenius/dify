@@ -59,6 +59,8 @@
   "dataset.create_and_management": "Create knowledge bases",
   "dataset.external.connect": "Connect external knowledge bases",
   "dataset.tag.manage": "Manage knowledge base tags",
+  "ip_policy.manage": "Create, edit and delete IP policies",
+  "ip_policy.view": "View IP policies",
   "mcp.manage": "Manage MCP",
   "plugin.debug": "Debug plugins",
   "plugin.delete": "Delete plugins",

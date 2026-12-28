@@ -177,7 +177,8 @@ describe('Settings content loading', () => {
       await expect
         .poll(() => fake.console.workspaces.current.networkAccessGroups.get.mock.calls.length)
         .toBe(1)
-      await expect.element(settings.getByRole('progressbar', { name: 'Loading' })).toBeVisible()
+      const policies = settings.getByRole('table', { name: 'IP Policies' })
+      await expect.element(policies).toHaveAttribute('aria-busy', 'true')
       await expect
         .element(settings.getByRole('button', { name: 'Add', exact: true }))
         .not.toBeInTheDocument()
@@ -186,9 +187,7 @@ describe('Settings content loading', () => {
 
       groups.resolve({ tenant_id: TEST_WORKSPACE_ID, entitled: true, groups: [] })
       await expect.element(create).toBeVisible()
-      await expect
-        .element(settings.getByRole('progressbar', { name: 'Loading' }))
-        .not.toBeInTheDocument()
+      await expect.element(policies).not.toBeInTheDocument()
       await expect
         .element(settings.getByRole('button', { name: 'Add', exact: true }))
         .not.toBeInTheDocument()
@@ -243,9 +242,7 @@ describe('Settings content loading', () => {
     await renderSettings()
     await started
     await expect.element(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
-    await expect
-      .element(page.getByRole('button', { name: 'Invite members' }))
-      .not.toBeInTheDocument()
+    await expect.element(page.getByRole('button', { name: 'Invite members' })).toBeDisabled()
     finishLoading()
     await page.getByRole('button', { name: 'Member actions: Ada' }).click()
     await page.getByRole('menuitem', { name: 'Edit Role' }).click()

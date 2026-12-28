@@ -1,5 +1,3 @@
-'use client'
-
 import type { InputProps } from '@langgenius/dify-ui/input'
 import { Input } from '@langgenius/dify-ui/input'
 import { secretInputProps } from './secret-input-props'

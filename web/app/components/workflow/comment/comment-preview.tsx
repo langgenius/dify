@@ -1,5 +1,3 @@
-'use client'
-
 import type { WorkflowCommentBasic } from '@dify/contracts/api/console/apps/types.gen'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -33,7 +31,7 @@ const CommentPreview = ({ comment, onClick }: CommentPreviewProps) => {
     [mentionUsers],
   )
   const authorName = comment.created_by_account?.name ?? ''
-  const participants = useMemo(() => getCommentParticipants(comment), [comment])
+  const participants = getCommentParticipants(comment)
   const hover = useCommentHover()
 
   return (

@@ -1,5 +1,4 @@
 import logging
-from typing import cast
 
 from sqlalchemy.orm import Session
 
@@ -10,7 +9,6 @@ from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from models.dataset import Dataset
 from models.enums import CollectionBindingType, ConversationFromSource
 from models.model import (
-    AnnotationReplyEnabledConfig,
     App,
     AppMode,
     Message,
@@ -48,7 +46,7 @@ class AnnotationReplyFeature:
 
         if not annotation_reply_config["enabled"]:
             return None
-        enabled_config = cast(AnnotationReplyEnabledConfig, annotation_reply_config)
+        enabled_config = annotation_reply_config
 
         try:
             score_threshold = enabled_config["score_threshold"] or 1

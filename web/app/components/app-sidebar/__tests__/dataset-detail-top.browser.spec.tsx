@@ -1,4 +1,4 @@
-import { render } from 'vitest-browser-react'
+import { render } from '@/test/render-with-router'
 import { DatasetDetailTop } from '../dataset-detail-top'
 
 it('returns to the knowledge list', async () => {

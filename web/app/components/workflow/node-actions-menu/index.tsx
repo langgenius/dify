@@ -21,7 +21,7 @@ import {
   PopoverPositioner,
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStoreApi } from 'reactflow'
 import { handleWorkflowMenuKeyDown } from '../shortcuts/handle-workflow-menu-key-down'
@@ -52,17 +52,14 @@ export function NodeActionsMenu({
   const [open, setOpen] = useState(false)
   const actionsRef = useRef<MenuActions>(null)
 
-  const handleOpenChange = useCallback(
-    (nextOpen: boolean, details: MenuChangeEventDetails) => {
-      setOpen(nextOpen)
-      onOpenChange?.(nextOpen, details)
-    },
-    [onOpenChange],
-  )
+  const handleOpenChange = (nextOpen: boolean, details: MenuChangeEventDetails) => {
+    setOpen(nextOpen)
+    onOpenChange?.(nextOpen, details)
+  }
 
-  const closeMenu = useCallback(() => {
+  const closeMenu = () => {
     actionsRef.current?.close()
-  }, [])
+  }
 
   return (
     <Menu modal={false} open={open} actionsRef={actionsRef} onOpenChange={handleOpenChange}>
