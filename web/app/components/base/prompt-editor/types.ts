@@ -1,8 +1,8 @@
 import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
-import type { GeneratorType } from '../../app/configuration/config/automatic/types'
-import type { FormInputItem } from '../../workflow/nodes/human-input/types'
-import type { Type } from '../../workflow/nodes/llm/types'
 import type { RosterReferenceToken } from './plugins/roster-reference-block/utils'
+import type { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
+import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
+import type { Type } from '@/app/components/workflow/nodes/llm/types'
 import type { Node, NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 
 export type Dataset = {
@@ -121,12 +121,6 @@ export type HITLInputBlockType = {
   onInsert?: () => void
   onDelete?: () => void
   readonly?: boolean
-}
-
-export type MenuTextMatch = {
-  leadOffset: number
-  matchingString: string
-  replaceableString: string
 }
 
 export type CurrentBlockType = {

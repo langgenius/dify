@@ -81,7 +81,7 @@ function ReleaseItem({ release, latest = false, children }: ReleaseItemProps) {
                 {section.items.map((item) => (
                   <li
                     key={inlineToMarkdown(item)}
-                    className="relative ps-4 before:absolute before:start-0 before:top-[0.65em] before:size-1.5 before:rounded-full before:bg-divider-intense"
+                    className="relative ps-4 before:absolute before:inset-s-0 before:top-[0.65em] before:size-1.5 before:rounded-full before:bg-divider-intense"
                   >
                     <RichTextInlineView value={item} />
                   </li>

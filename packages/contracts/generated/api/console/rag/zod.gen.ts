@@ -35,18 +35,6 @@ export const zSimpleDataResponse = z.object({
 })
 
 /**
- * DatasetNameDuplicateError
- *
- * The dataset name already exists. Please modify your dataset name.
- */
-export const zDatasetNameDuplicateError = zErrorResponse.and(
-  z.object({
-    code: z.literal('dataset_name_duplicate'),
-    status: z.literal(409),
-  }),
-)
-
-/**
  * PipelineTemplateDetailResponse
  */
 export const zPipelineTemplateDetailResponse = z.object({
@@ -70,7 +58,7 @@ export const zRagPipelineImportPayload = z.object({
   icon_type: z.string().nullish(),
   mode: z.string(),
   name: z.string().nullish(),
-  pipeline_id: z.string().nullish(),
+  pipeline_id: z.uuid().nullish(),
   yaml_content: z.string().nullish(),
   yaml_url: z.string().nullish(),
 })
@@ -95,6 +83,18 @@ export const zRagPipelineTransformResponse = z.object({
   pipeline_id: z.string(),
   status: z.string(),
 })
+
+/**
+ * DatasetConcurrentUpdateError
+ *
+ * The dataset changed while it was being updated. Please retry the request.
+ */
+export const zDatasetConcurrentUpdateError = zErrorResponse.and(
+  z.object({
+    code: z.literal('dataset_concurrent_update'),
+    status: z.literal(409),
+  }),
+)
 
 /**
  * SimpleResultResponse
@@ -252,18 +252,6 @@ export const zRagPipelineWorkflowPublishResponse = z.object({
   created_at: z.int(),
   result: z.string(),
 })
-
-/**
- * DatasetConcurrentUpdateError
- *
- * The dataset changed while it was being updated. Please retry the request.
- */
-export const zDatasetConcurrentUpdateError = zErrorResponse.and(
-  z.object({
-    code: z.literal('dataset_concurrent_update'),
-    status: z.literal(409),
-  }),
-)
 
 /**
  * DatasourceContentPreviewPayload
@@ -1134,11 +1122,25 @@ export const zDatasourceProviderIdentity = z.object({
 export const zToolParameterForm = z.enum(['form', 'llm', 'schema'])
 
 /**
+ * PluginParameterShowOnCondition
+ *
+ * YAML ``show_on`` entry: AND-joined sibling parameter visibility.
+ *
+ * The field (or select option) is shown only when every listed sibling's
+ * configured value equals the given string literal.
+ */
+export const zPluginParameterShowOnCondition = z.object({
+  value: z.string(),
+  variable: z.string(),
+})
+
+/**
  * PluginParameterOption
  */
 export const zPluginParameterOption = z.object({
   icon: z.string().nullish(),
   label: zI18nObject,
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
   value: z.string(),
 })
 
@@ -1233,6 +1235,7 @@ export const zToolParameter = z.object({
   precision: z.int().nullish(),
   required: z.boolean().optional().default(false),
   scope: z.string().nullish(),
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
   template: zPluginParameterTemplate.nullish(),
   type: zToolParameterType,
 })
@@ -1319,6 +1322,7 @@ export const zDatasourceParameter = z.object({
   precision: z.int().nullish(),
   required: z.boolean().optional().default(false),
   scope: z.string().nullish(),
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
   template: zPluginParameterTemplate.nullish(),
   type: zDatasourceParameterType,
 })
@@ -1447,7 +1451,7 @@ export const zPostRagPipelinesImportsByImportIdConfirmPath = z.object({
 export const zPostRagPipelinesImportsByImportIdConfirmResponse = zRagPipelineImportResponse
 
 export const zGetRagPipelinesImportsByPipelineIdCheckDependenciesPath = z.object({
-  pipeline_id: z.string(),
+  pipeline_id: z.uuid(),
 })
 
 /**
@@ -1486,7 +1490,7 @@ export const zPostRagPipelinesByPipelineIdCustomizedPublishPath = z.object({
 export const zPostRagPipelinesByPipelineIdCustomizedPublishResponse = z.void()
 
 export const zGetRagPipelinesByPipelineIdExportsPath = z.object({
-  pipeline_id: z.string(),
+  pipeline_id: z.uuid(),
 })
 
 export const zGetRagPipelinesByPipelineIdExportsQuery = z.object({
@@ -1927,7 +1931,7 @@ export const zPostRagPipelinesByPipelineIdWorkflowsPublishedRunResponse =
 
 export const zDeleteRagPipelinesByPipelineIdWorkflowsByWorkflowIdPath = z.object({
   pipeline_id: z.uuid(),
-  workflow_id: z.string(),
+  workflow_id: z.uuid(),
 })
 
 /**
@@ -1939,7 +1943,7 @@ export const zPatchRagPipelinesByPipelineIdWorkflowsByWorkflowIdBody = zWorkflow
 
 export const zPatchRagPipelinesByPipelineIdWorkflowsByWorkflowIdPath = z.object({
   pipeline_id: z.uuid(),
-  workflow_id: z.string(),
+  workflow_id: z.uuid(),
 })
 
 /**
@@ -1949,7 +1953,7 @@ export const zPatchRagPipelinesByPipelineIdWorkflowsByWorkflowIdResponse = zWork
 
 export const zPostRagPipelinesByPipelineIdWorkflowsByWorkflowIdRestorePath = z.object({
   pipeline_id: z.uuid(),
-  workflow_id: z.string(),
+  workflow_id: z.uuid(),
 })
 
 /**

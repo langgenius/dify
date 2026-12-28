@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, call, patch
 
+import httpx
 import pytest
 import zstandard
 from pydantic import TypeAdapter
@@ -25,6 +26,7 @@ from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, 
 from models.provider import Provider, ProviderCredential, ProviderType, TenantPreferredModelProvider
 from services.entities.feature_entities import PluginInstallationPermissionModel, PluginInstallationScope
 from services.feature_service import ProviderCatalogBilling
+from tests.helpers.unit.model_provider_daemon_fixtures import ModelProviderDaemon
 from tests.unit_tests.services.plugin.conftest import mock_features as mock_features  # noqa: PLC0414
 from tests.unit_tests.services.plugin.conftest import mock_installer as mock_installer  # noqa: PLC0414
 
@@ -366,6 +368,7 @@ class TestPluginModelProviderCache:
         assert [provider.provider for provider in second] == ["langgenius/openai/openai"]
         assert first[0].plugin_unique_identifier == "langgenius/openai:1.0.0@checksum"
         assert client.fetch_model_providers.call_count == 2
+        assert second[0] is not first[0]
         redis_client.get.assert_not_called()
         redis_client.mget.assert_not_called()
         redis_client.setex.assert_not_called()
@@ -385,7 +388,7 @@ class TestPluginModelProviderCache:
 
         with (
             patch.object(
-                PluginService, "list_installations_from_ids", return_value=[installation]
+                PluginService, "list_installation_sources_from_ids", return_value=[installation]
             ) as list_installations,
         ):
             client = Mock()
@@ -395,6 +398,123 @@ class TestPluginModelProviderCache:
 
         list_installations.assert_called_once_with("tenant-1", [provider.plugin_id])
         assert result[0].installation_source == PluginInstallationSource.Package
+
+    def test_uncached_fetch_reuses_declarations_while_the_daemon_answers_stay_the_same(
+        self, config_overrides: Callable[..., None], model_provider_daemon: ModelProviderDaemon
+    ) -> None:
+        """The daemon is read on every call; declarations are rebuilt only when its answers change."""
+        config_overrides(PLUGIN_MODEL_PROVIDERS_CACHE_ENABLED=False)
+        provider = _build_plugin_model_provider(installation_source=None)
+        model_provider_daemon.serve_providers(provider)
+        model_provider_daemon.serve_installations(
+            {
+                "plugin_unique_identifier": provider.plugin_unique_identifier,
+                "source": "package",
+                "declaration": {"this": "is never validated"},
+            }
+        )
+
+        from core.plugin.plugin_service import PluginService
+
+        first = PluginService.fetch_plugin_model_providers(tenant_id="tenant-1")
+        second = PluginService.fetch_plugin_model_providers(tenant_id="tenant-1")
+
+        assert [declaration.provider for declaration in first] == ["langgenius/openai/openai"]
+        assert first[0].installation_source == PluginInstallationSource.Package
+        assert second is first
+        assert len(model_provider_daemon.listing_requests) == 2
+        assert model_provider_daemon.installation_requests == [
+            ("tenant-1", {"plugin_ids": [provider.plugin_id]}),
+            ("tenant-1", {"plugin_ids": [provider.plugin_id]}),
+        ]
+
+    def test_uncached_fetch_rebuilds_declarations_when_the_listing_changes(
+        self, config_overrides: Callable[..., None], model_provider_daemon: ModelProviderDaemon
+    ) -> None:
+        config_overrides(PLUGIN_MODEL_PROVIDERS_CACHE_ENABLED=False)
+        openai = _build_plugin_model_provider()
+        model_provider_daemon.serve_providers(openai)
+
+        from core.plugin.plugin_service import PluginService
+
+        before = PluginService.fetch_plugin_model_providers(tenant_id="tenant-1")
+        model_provider_daemon.serve_providers(openai, _build_plugin_model_provider(provider="anthropic"))
+        after = PluginService.fetch_plugin_model_providers(tenant_id="tenant-1")
+
+        assert [declaration.provider for declaration in before] == ["langgenius/openai/openai"]
+        assert [declaration.provider for declaration in after] == [
+            "langgenius/openai/openai",
+            "langgenius/anthropic/anthropic",
+        ]
+        # Sources carried by the listing need no installation lookup.
+        assert model_provider_daemon.installation_requests == []
+
+    def test_uncached_fetch_rebuilds_declarations_when_an_installation_source_changes(
+        self, config_overrides: Callable[..., None], model_provider_daemon: ModelProviderDaemon
+    ) -> None:
+        config_overrides(PLUGIN_MODEL_PROVIDERS_CACHE_ENABLED=False)
+        provider = _build_plugin_model_provider(installation_source=None)
+        model_provider_daemon.serve_providers(provider)
+        model_provider_daemon.serve_installations(
+            {"plugin_unique_identifier": provider.plugin_unique_identifier, "source": "package"}
+        )
+
+        from core.plugin.plugin_service import PluginService
+
+        from_package = PluginService.fetch_plugin_model_providers(tenant_id="tenant-1")
+        model_provider_daemon.serve_installations(
+            {"plugin_unique_identifier": provider.plugin_unique_identifier, "source": "github"}
+        )
+        from_github = PluginService.fetch_plugin_model_providers(tenant_id="tenant-1")
+
+        assert from_package[0].installation_source == PluginInstallationSource.Package
+        assert from_github[0].installation_source == PluginInstallationSource.Github
+
+    def test_uncached_fetch_does_not_reuse_declarations_built_without_installation_sources(
+        self, config_overrides: Callable[..., None], model_provider_daemon: ModelProviderDaemon
+    ) -> None:
+        """A failed source lookup yields declarations without a source, and must not hide a later success."""
+        config_overrides(PLUGIN_MODEL_PROVIDERS_CACHE_ENABLED=False)
+        provider = _build_plugin_model_provider(installation_source=None)
+        model_provider_daemon.serve_providers(provider)
+        model_provider_daemon.installations_body = b"not json"
+
+        from core.plugin.plugin_service import PluginService
+
+        without_source = PluginService.fetch_plugin_model_providers(tenant_id="tenant-1")
+        model_provider_daemon.serve_installations(
+            {"plugin_unique_identifier": provider.plugin_unique_identifier, "source": "marketplace"}
+        )
+        with_source = PluginService.fetch_plugin_model_providers(tenant_id="tenant-1")
+
+        assert without_source[0].installation_source is None
+        assert with_source[0].installation_source == PluginInstallationSource.Marketplace
+
+    def test_uncached_fetch_keeps_only_the_most_recent_listings(
+        self, config_overrides: Callable[..., None], model_provider_daemon: ModelProviderDaemon
+    ) -> None:
+        """The process keeps a bounded number of listings, dropping the least recently used one."""
+        config_overrides(PLUGIN_MODEL_PROVIDERS_CACHE_ENABLED=False)
+
+        from core.plugin.plugin_service import PluginService
+
+        capacity = PluginService.PLUGIN_MODEL_PROVIDERS_PARSED_CACHE_MAX_ENTRIES
+        listings = [(_build_plugin_model_provider(provider=f"provider-{index}"),) for index in range(capacity + 1)]
+
+        model_provider_daemon.serve_providers(*listings[0])
+        oldest = PluginService.fetch_plugin_model_providers(tenant_id="tenant-1")
+        newest = oldest
+        for listing in listings[1:]:
+            model_provider_daemon.serve_providers(*listing)
+            newest = PluginService.fetch_plugin_model_providers(tenant_id="tenant-1")
+
+        assert PluginService.fetch_plugin_model_providers(tenant_id="tenant-1") is newest
+        model_provider_daemon.serve_providers(*listings[0])
+        rebuilt = PluginService.fetch_plugin_model_providers(tenant_id="tenant-1")
+
+        assert rebuilt is not oldest
+        assert [declaration.provider for declaration in rebuilt] == [declaration.provider for declaration in oldest]
+        assert len(PluginService._daemon_listing_declarations_cache) == capacity
 
     def test_fetch_plugin_model_providers_refetches_when_cache_read_fails(self) -> None:
         """Redis read failures do not block provider discovery for the tenant."""
@@ -789,25 +909,6 @@ class TestPluginModelProviderCache:
         redis_client.mget.assert_called_once_with([cache_key])
         client.fetch_model_providers.assert_not_called()
 
-    def test_fetch_plugin_model_providers_creates_default_client_on_cache_miss(self) -> None:
-        """The service owns plugin daemon access when no runtime-provided client is injected."""
-        with (
-            patch(f"{MODULE}.redis_client") as redis_client,
-            patch(f"{MODULE}.PluginModelClient") as client_cls,
-        ):
-            redis_client.get.return_value = None
-            redis_client.mget.return_value = [None]
-            client = client_cls.return_value
-            client.fetch_model_providers.return_value = [_build_plugin_model_provider()]
-
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.fetch_plugin_model_providers(tenant_id="tenant-1")
-
-        client_cls.assert_called_once_with()
-        client.fetch_model_providers.assert_called_once_with("tenant-1")
-        assert [provider.provider for provider in result] == ["langgenius/openai/openai"]
-
     def test_invalidate_plugin_model_providers_cache_uses_redis_pipeline(self) -> None:
         with patch(f"{MODULE}.redis_client") as redis_client:
             pipe = redis_client.pipeline.return_value
@@ -957,35 +1058,6 @@ class TestPluginListEndpointCounts:
 
 
 class TestPluginCategoryList:
-    def test_list_by_category_forwards_search_and_tag_filters(self) -> None:
-        plugins = SimpleNamespace(list=[], has_more=False)
-
-        with patch(f"{MODULE}.PluginInstaller") as installer_cls:
-            installer_cls.return_value.list_plugins_by_category.return_value = plugins
-
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.list_by_category(
-                "tenant-1",
-                PluginCategory.Tool,
-                2,
-                25,
-                query="weather",
-                tags=["search", "rag"],
-                language="zh_Hans",
-            )
-
-        assert result is plugins
-        installer_cls.return_value.list_plugins_by_category.assert_called_once_with(
-            "tenant-1",
-            PluginCategory.Tool,
-            2,
-            25,
-            query="weather",
-            tags=["search", "rag"],
-            language="zh_Hans",
-        )
-
     def test_filtered_model_category_does_not_reconcile_from_a_partial_result(self) -> None:
         plugins = SimpleNamespace(list=[], has_more=False)
 
@@ -1011,22 +1083,6 @@ class TestPluginCategoryList:
         assert result is plugins
         invalidate_cache.assert_not_called()
         store_marker.assert_not_called()
-
-
-class TestInstalledPluginIds:
-    def test_list_installed_plugin_ids_uses_lightweight_daemon_endpoint(self) -> None:
-        with patch(f"{MODULE}.PluginInstaller") as installer_cls:
-            installer_cls.return_value.list_installed_plugin_ids.return_value = [
-                "langgenius/openai",
-                "langgenius/anthropic",
-            ]
-
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.list_installed_plugin_ids("tenant-1", PluginCategory.Tool)
-
-        assert result == ["langgenius/openai", "langgenius/anthropic"]
-        installer_cls.return_value.list_installed_plugin_ids.assert_called_once_with("tenant-1", PluginCategory.Tool)
 
 
 class TestPluginModelProviderCacheInvalidation:
@@ -1490,7 +1546,6 @@ class TestPluginModelProviderCacheInvalidation:
         other_preferred_provider_id = other_preferred_provider.id
 
         with (
-            patch(f"{MODULE}.db", SimpleNamespace(engine=sqlite_session.get_bind())),
             patch(f"{MODULE}.PluginInstaller") as installer_cls,
             patch(f"{MODULE}.ProviderCredentialsCache") as credentials_cache,
             patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
@@ -1600,3 +1655,50 @@ class TestEnterpriseRetainsReplacedPluginVersion:
     @pytest.mark.parametrize("source", ["marketplace", "github"])
     def test_community_upgrade_does_not_call_enterprise_plugin_manager(self, source: str) -> None:
         assert self._upgrade(source) == ["upgrade_plugin"]
+
+
+class TestMarketplaceUpgradeTelemetry:
+    """Marketplace install-count telemetry is best-effort and must not abort cached upgrades."""
+
+    @pytest.mark.parametrize(
+        "telemetry_error",
+        [
+            httpx.HTTPStatusError(
+                "404 Not Found",
+                request=httpx.Request("POST", "https://marketplace.dify.ai/api/v1/stats/plugins/install_count"),
+                response=httpx.Response(404),
+            ),
+            httpx.ConnectError("connection refused"),
+        ],
+        ids=["http_404", "connection_error"],
+    )
+    def test_telemetry_failure_does_not_abort_cached_upgrade(
+        self, telemetry_error: httpx.HTTPError, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        expected_result = object()
+
+        with (
+            patch(f"{MODULE}.SystemFeatureService") as feature_service,
+            patch(f"{MODULE}.PluginInstaller") as installer_cls,
+            patch(f"{MODULE}.marketplace") as marketplace,
+            patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
+        ):
+            feature_service.get_plugin_installation_permission.return_value = PluginInstallationPermissionModel(
+                restrict_to_marketplace_only=False,
+                plugin_installation_scope=PluginInstallationScope.ALL,
+            )
+            installer = installer_cls.return_value
+            installer.decode_plugin_from_identifier.return_value.verification = None
+            installer.upgrade_plugin.return_value = expected_result
+            marketplace.record_install_plugin_event.side_effect = telemetry_error
+
+            from core.plugin.plugin_service import PluginService
+
+            with caplog.at_level("WARNING", logger="core.plugin.plugin_service"):
+                result = PluginService.upgrade_plugin_with_marketplace("t1", "old-uid", "new-uid")
+
+        assert result is expected_result
+        installer.upgrade_plugin.assert_called_once()
+        marketplace.record_install_plugin_event.assert_called_once_with("new-uid")
+        invalidate_cache.assert_called_once_with("t1")
+        assert "Failed to record plugin install event for new-uid" in caplog.text

@@ -1,6 +1,7 @@
 import type { ChildChunkResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
@@ -9,8 +10,7 @@ import { EditSlice } from '../../../formatted-text/flavours/edit-slice'
 import { FormattedText } from '../../../formatted-text/formatted'
 import { useDocumentContext } from '../context'
 import Empty from './common/empty'
-import { useSegmentListContext } from './segment-list-context'
-import FullDocListSkeleton from './skeleton/full-doc-list-skeleton'
+import { useSegmentListSelection } from './segment-list-context'
 
 type IChildSegmentCardProps = {
   childChunks: ChildChunkResponse[]
@@ -63,6 +63,72 @@ function computeTotalInfo(
   }
 }
 
+type CollapseIconProps = {
+  isParagraphMode: boolean
+  collapsed: boolean
+}
+
+const CollapseIcon = ({ isParagraphMode, collapsed }: CollapseIconProps) => {
+  if (!isParagraphMode) return null
+
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'me-0.5 size-4 text-text-secondary',
+        collapsed ? 'i-ri-arrow-right-s-line opacity-50' : 'i-ri-arrow-down-s-line',
+      )}
+    />
+  )
+}
+
+type ChildChunkItemProps = {
+  childChunk: ChildChunkResponse
+  isFocused: boolean
+  isFullDocMode: boolean
+  canEdit?: boolean
+  onDelete?: (segId: string, childChunkId: string) => Promise<void>
+  onClickSlice?: (childChunk: ChildChunkResponse) => void
+}
+
+const ChildChunkItem = ({
+  childChunk,
+  isFocused,
+  isFullDocMode,
+  canEdit,
+  onDelete,
+  onClickSlice,
+}: ChildChunkItemProps) => {
+  const { t } = useTranslation(['common', 'datasetDocuments'])
+
+  const isEdited = childChunk.updated_at !== childChunk.created_at
+  const label = isEdited
+    ? `C-${childChunk.position} · ${t(($) => $['segment.edited'], { ns: 'datasetDocuments' })}`
+    : `C-${childChunk.position}`
+
+  return (
+    <EditSlice
+      label={label}
+      text={childChunk.content}
+      onDelete={() => onDelete?.(childChunk.segment_id, childChunk.id)}
+      deleteDisabled={!canEdit}
+      className="child-chunk"
+      labelClassName={isFocused ? 'bg-state-accent-solid text-text-primary-on-surface' : ''}
+      labelInnerClassName="text-2xs font-semibold align-bottom leading-6"
+      contentClassName={cn(
+        'leading-6!',
+        isFocused ? 'bg-state-accent-hover-alt text-text-primary' : 'text-text-secondary',
+      )}
+      showDivider={false}
+      onClick={(e) => {
+        e.stopPropagation()
+        onClickSlice?.(childChunk)
+      }}
+      actionPlacement={isFullDocMode ? 'inside' : 'overhang'}
+    />
+  )
+}
+
 const ChildSegmentList = ({
   childChunks,
   parentChunkId,
@@ -79,9 +145,8 @@ const ChildSegmentList = ({
   focused = false,
 }: IChildSegmentCardProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
-  const parentMode = useDocumentContext((s) => s.parentMode)
-  const canEdit = useDocumentContext((s) => s.canEdit)
-  const currChildChunk = useSegmentListContext((s) => s.currChildChunk)
+  const { parentMode, canEdit } = useDocumentContext()
+  const { currChildChunk } = useSegmentListSelection()
 
   const [collapsed, setCollapsed] = useState(true)
 
@@ -101,60 +166,25 @@ const ChildSegmentList = ({
   const showContent = (isFullDocMode && !isLoading) || !collapsed
   const hoverVisibleClass = isParagraphMode ? 'hidden group-hover/card:inline-block' : ''
 
-  const renderCollapseIcon = () => {
-    if (!isParagraphMode) return null
-    return (
-      <span
-        aria-hidden="true"
-        className={cn(
-          'me-0.5 size-4 text-text-secondary',
-          collapsed ? 'i-ri-arrow-right-s-line opacity-50' : 'i-ri-arrow-down-s-line',
-        )}
-      />
-    )
-  }
-
-  const renderChildChunkItem = (childChunk: ChildChunkResponse) => {
-    const isEdited = childChunk.updated_at !== childChunk.created_at
-    const isFocused = currChildChunk?.childChunkInfo?.id === childChunk.id
-    const label = isEdited
-      ? `C-${childChunk.position} · ${t(($) => $['segment.edited'], { ns: 'datasetDocuments' })}`
-      : `C-${childChunk.position}`
-
-    return (
-      <EditSlice
-        key={childChunk.id}
-        label={label}
-        text={childChunk.content}
-        onDelete={() => onDelete?.(childChunk.segment_id, childChunk.id)}
-        deleteDisabled={!canEdit}
-        className="child-chunk"
-        labelClassName={isFocused ? 'bg-state-accent-solid text-text-primary-on-surface' : ''}
-        labelInnerClassName="text-[10px] font-semibold align-bottom leading-6"
-        contentClassName={cn(
-          'leading-6!',
-          isFocused ? 'bg-state-accent-hover-alt text-text-primary' : 'text-text-secondary',
-        )}
-        showDivider={false}
-        onClick={(e) => {
-          e.stopPropagation()
-          onClickSlice?.(childChunk)
-        }}
-        offsetOptions={({ rects }) => ({
-          mainAxis: isFullDocMode ? -rects.floating.width : 12 - rects.floating.width,
-          crossAxis: (20 - rects.floating.height) / 2,
-        })}
-      />
-    )
-  }
-
   const renderContent = () => {
     if (childChunks.length > 0) {
       return (
         <FormattedText
           className={cn('flex w-full flex-col leading-6!', isParagraphMode ? 'gap-y-2' : 'gap-y-3')}
         >
-          {childChunks.map(renderChildChunkItem)}
+          {childChunks.map((childChunk) => (
+            <ChildChunkItem
+              key={childChunk.id}
+              childChunk={childChunk}
+              isFocused={
+                currChildChunk?.showModal && currChildChunk.childChunkInfo?.id === childChunk.id
+              }
+              isFullDocMode={isFullDocMode}
+              canEdit={canEdit}
+              onDelete={onDelete}
+              onClickSlice={onClickSlice}
+            />
+          ))}
         </FormattedText>
       )
     }
@@ -202,12 +232,12 @@ const ChildSegmentList = ({
                 toggleCollapse()
               }}
             >
-              {renderCollapseIcon()}
+              <CollapseIcon isParagraphMode={isParagraphMode} collapsed={collapsed} />
               <span className="system-sm-semibold-uppercase text-text-secondary">{totalText}</span>
             </button>
           ) : (
             <div className="flex items-center">
-              {renderCollapseIcon()}
+              <CollapseIcon isParagraphMode={isParagraphMode} collapsed={collapsed} />
               <span className="system-sm-semibold-uppercase text-text-secondary">{totalText}</span>
             </div>
           )}
@@ -242,7 +272,7 @@ const ChildSegmentList = ({
           />
         )}
       </div>
-      {isLoading && <FullDocListSkeleton />}
+      {isLoading && <ChildSegmentListSkeleton />}
       {showContent && (
         <div
           aria-busy={isPlaceholderData || undefined}
@@ -264,6 +294,26 @@ const ChildSegmentList = ({
           {renderContent()}
         </div>
       )}
+    </div>
+  )
+}
+
+function ChildSegmentListSkeleton() {
+  const { t } = useTranslation(['common'])
+
+  return (
+    <div
+      role="status"
+      aria-label={t(($) => $.loading, { ns: 'common' })}
+      className="relative z-10 flex w-full grow flex-col gap-y-3 overflow-y-hidden"
+    >
+      <div className="absolute inset-s-0 top-0 bottom-14 z-20 size-full bg-dataset-chunk-list-mask-bg" />
+      {Array.from({ length: 15 }, (_, index) => (
+        <div key={index}>
+          <SkeletonText className="w-full text-sm leading-6" />
+          <SkeletonText className="w-2/3 text-sm leading-6" />
+        </div>
+      ))}
     </div>
   )
 }

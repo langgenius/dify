@@ -60,25 +60,6 @@ class TestWorkflowRunApi:
             with pytest.raises(NotWorkflowAppError):
                 WorkflowRunApi().post(_chat_app(), _end_user())
 
-    @patch("controllers.web.workflow.helper.compact_generate_response", return_value={"result": "ok"})
-    @patch("services.app_generate_service.AppGenerateService.generate")
-    @patch("controllers.web.workflow.web_ns")
-    def test_happy_path(
-        self,
-        mock_ns: MagicMock,
-        mock_gen: MagicMock,
-        mock_compact: MagicMock,
-        app: Flask,
-    ) -> None:
-        mock_ns.payload = {"inputs": {"key": "val"}}
-        mock_gen.return_value = "response"
-
-        with app.test_request_context("/workflows/run", method="POST"):
-            result = WorkflowRunApi().post(_workflow_app(), _end_user())
-
-        assert result == {"result": "ok"}
-        assert "external_retrieval" not in mock_gen.call_args.kwargs
-
     @patch(
         "services.app_generate_service.AppGenerateService.generate",
         side_effect=ProviderTokenNotInitError(description="not init"),

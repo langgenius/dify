@@ -11,6 +11,7 @@ from services.data_source.credential_gateway import (
     DatasourceCredentialRefreshError,
 )
 from services.data_source.entities.notion_import import NotionPageType
+from services.data_source.website_crawl.contracts import CrawledPage
 from services.data_source.website_crawl.errors import (
     WebsiteCrawlCredentialError,
     WebsiteCrawlProviderError,
@@ -151,6 +152,33 @@ def test_datasource_adapters_resolve_file_website_and_notion_inputs() -> None:
     assert website_extraction.website_info.only_main_content is True
     assert notion_extraction.notion_info is not None
     assert notion_extraction.notion_info.notion_access_token == "stored-secret"
+
+
+def test_converted_website_reads_the_page_retained_for_its_recorded_job() -> None:
+    world = CrawlWorld()
+    provider = WebsiteCrawlProvider.FIRECRAWL
+    job = world.ref(provider, "job-1", tenant_id="workspace-1")
+    world.configure(provider, tenant_id=job.workspace_id)
+    page = CrawledPage(source_url="https://example.com/page", markdown="# Stored", title="Page", description=None)
+    world.job_store.save_retained_results(job, (page,))
+    source = _source(
+        "website_crawl",
+        {
+            "provider": provider.value,
+            "provider_instance_id": job.provider_instance_id,
+            "job_id": job.job_id,
+            "mode": "crawl",
+            "url": page.source_url,
+        },
+    )
+    documents = {source.document_ref: source}
+    adapter = WebsiteSourceAdapter(stored_sources=world.stored_sources)
+
+    assert (
+        adapter.read_converted_page(source.document_ref, load_source=documents.__getitem__, website_pages=world.pages)
+        == "# Stored"
+    )
+    assert world.gateways[provider].scrape_calls == []
 
 
 @pytest.mark.parametrize("mode", ["crawl", "scrape"])

@@ -1,4 +1,5 @@
 import type { HumanInputV2ErrorCategory } from './types'
+import { isUnansweredRequest } from '@/service/client-error'
 
 const CATEGORY_BY_CODE: Record<string, HumanInputV2ErrorCategory> = {
   expired: 'form-expired',
@@ -69,7 +70,7 @@ export const normalizeHumanInputV2Error = (error: unknown): HumanInputV2Transpor
     (status === 410 ? 'form-expired' : undefined) ??
     (status === 429 ? 'form-rate-limit' : undefined) ??
     (status === 501 ? 'unavailable' : undefined) ??
-    (candidate instanceof TypeError ? 'network' : undefined) ??
+    (isUnansweredRequest(error) ? 'network' : undefined) ??
     'unknown'
 
   return new HumanInputV2TransportError(category, code, status)

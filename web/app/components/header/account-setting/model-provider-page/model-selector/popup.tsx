@@ -18,14 +18,14 @@ import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import checkTaskStatus from '@/app/components/plugins/install-plugin/base/check-task-status'
 import useRefreshPluginList from '@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list'
-import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { PluginCategoryEnum, TaskStatus } from '@/app/components/plugins/types'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useMarketplace } from '@/features/marketplace/client'
+import { fetchMarketplacePluginDetail } from '@/features/marketplace/lookups'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { renderI18nObject } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
-import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
 import { CustomConfigurationStatusEnum, ModelFeatureEnum, ModelTypeEnum } from '../declarations'
 import { useLanguage } from '../hooks'
 import ModelIcon from '../model-icon'
@@ -99,7 +99,7 @@ function Popup({
     consoleQuery.workspaces.current.plugin.install.marketplace.post.mutationOptions(),
   )
   const { refreshPluginList } = useRefreshPluginList()
-  const { canInstallPlugin } = useWorkspacePluginInstallPermission()
+  const { canInstall: canInstallPlugin } = usePluginAccess()
   const [installingProvider, setInstallingProvider] = useState<ModelProviderQuotaGetPaid | null>(
     null,
   )
@@ -147,7 +147,7 @@ function Popup({
       if (!org || !name) return
       setInstallingProvider(key)
       try {
-        const pluginInfo = await fetchPluginInfoFromMarketPlace({ org, name })
+        const pluginInfo = await fetchMarketplacePluginDetail({ org, name })
         const uniqueIdentifier = pluginInfo.data.plugin.latest_package_identifier
         if (!uniqueIdentifier) return
         const { all_installed, task_id } = await installPackageFromMarketPlace({

@@ -1,5 +1,5 @@
 import type { TestRunOptions } from '../test-run-menu.types'
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import {
@@ -7,6 +7,7 @@ import {
   renderWorkflowComponent as renderWithStores,
 } from '../../__tests__/workflow-test-env'
 import { fullWorkflowAccessControl } from '../../hooks-store/store'
+import { WorkflowRunningStatus } from '../../types'
 import RunMode from '../run-mode'
 import { TriggerType } from '../test-run-menu.types'
 
@@ -16,6 +17,7 @@ const mockHandleWorkflowTriggerWebhookRunInWorkflow = vi.fn()
 const mockHandleWorkflowTriggerPluginRunInWorkflow = vi.fn()
 const mockHandleWorkflowRunAllTriggersInWorkflow = vi.fn()
 const mockHandleStopRun = vi.fn()
+const mockUseWorkflowRunValidation = vi.fn()
 let mockWarningNodes: Array<{ id: string }> = []
 let mockDynamicOptions: TestRunOptions
 
@@ -24,10 +26,13 @@ vi.mock('../../hooks/use-checklist', async (importOriginal) => {
 
   return {
     ...actual,
-    useWorkflowRunValidation: () => ({
-      warningNodes: mockWarningNodes,
-      hasValidationErrors: mockWarningNodes.length > 0,
-    }),
+    useWorkflowRunValidation: () => {
+      mockUseWorkflowRunValidation()
+      return {
+        warningNodes: mockWarningNodes,
+        hasValidationErrors: mockWarningNodes.length > 0,
+      }
+    },
   }
 })
 
@@ -142,4 +147,30 @@ it('blocks clicks and shortcuts when run permission is denied, including during 
   ).not.toBeInTheDocument()
   expect(mockHandleWorkflowStartRunInWorkflow).not.toHaveBeenCalled()
   expect(mockHandleStopRun).not.toHaveBeenCalled()
+})
+
+it('does not re-render or re-run validation when streaming text chunks arrive, and updates when the run finishes', () => {
+  const { store } = renderWorkflowComponent(<RunMode />, {
+    initialStoreState: { workflowRunningData: baseRunningData() },
+  })
+  expect(screen.getByRole('button', { name: /running/ })).toBeDisabled()
+  const initialCalls = mockUseWorkflowRunValidation.mock.calls.length
+
+  for (let i = 0; i < 20; i++) {
+    act(() => {
+      store.getState().setWorkflowRunningData(baseRunningData({ resultText: `chunk-${i}` }))
+    })
+  }
+
+  expect(mockUseWorkflowRunValidation).toHaveBeenCalledTimes(initialCalls)
+
+  // Positive control: finishing the run must update the rendered controls.
+  act(() => {
+    store
+      .getState()
+      .setWorkflowRunningData(
+        baseRunningData({ result: { status: WorkflowRunningStatus.Succeeded } }),
+      )
+  })
+  expect(screen.getByRole('button', { name: /workflow.common.run/ })).toBeEnabled()
 })

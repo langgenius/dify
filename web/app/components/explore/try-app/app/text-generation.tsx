@@ -1,18 +1,19 @@
-'use client'
-import type { InputValueTypes, Task } from '../../../share/text-generation/types'
+import type { InputValueTypes, Task } from '@/app/components/share/text-generation/types'
 import type { MoreLikeThisConfig, PromptConfig, TextToSpeechConfig } from '@/models/debug'
 import type { AppData, CustomConfigValueType, SiteInfo } from '@/models/share'
 import type { VisionFile, VisionSettings } from '@/types/app'
 import { Alert, AlertClose, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import Res from '@/app/components/share/text-generation/result'
+import RunOnce from '@/app/components/share/text-generation/run-once'
 import { TaskStatus } from '@/app/components/share/text-generation/types'
 import { appDefaultIconBackground } from '@/config'
 import { useWebAppStore } from '@/context/web-app-context'
@@ -20,7 +21,6 @@ import { AppSourceType } from '@/service/share'
 import { tryAppParamsQueryOptions } from '@/service/try-app-queries'
 import { Resolution, TransferMethod } from '@/types/app'
 import { userInputsFormToPromptVariables } from '@/utils/model-config'
-import RunOnce from '../../../share/text-generation/run-once'
 
 type Props = {
   appId: string
@@ -33,17 +33,17 @@ const TextGeneration = ({ appId, className, isWorkflow, appData }: Props) => {
   const { t } = useTranslation(['explore', 'share', 'common'])
   const [descExpanded, setDescExpanded] = useState(false)
   const [showDescToggle, setShowDescToggle] = useState(false)
-  const handleDescRef = useCallback((node: HTMLDivElement | null) => {
+  const handleDescRef = (node: HTMLDivElement | null) => {
     setShowDescToggle(!!node && node.scrollHeight > node.clientHeight)
-  }, [])
+  }
   const isBelowMd = useMediaQuery('(width < 48rem)', {})
 
   const [inputs, doSetInputs] = useState<Record<string, InputValueTypes>>({})
   const inputsRef = useRef<Record<string, InputValueTypes>>(inputs)
-  const setInputs = useCallback((newInputs: Record<string, InputValueTypes>) => {
+  const setInputs = (newInputs: Record<string, InputValueTypes>) => {
     doSetInputs(newInputs)
     inputsRef.current = newInputs
-  }, [])
+  }
 
   const updateAppInfo = useWebAppStore((s) => s.updateAppInfo)
   const { data: tryAppParams } = useQuery(tryAppParamsQueryOptions(appId))
@@ -66,11 +66,12 @@ const TextGeneration = ({ appId, className, isWorkflow, appData }: Props) => {
   })
   const [completionFiles, setCompletionFiles] = useState<VisionFile[]>([])
   const [isShowResultPanel, setIsShowResultPanel] = useState(false)
+  const showResultPanelTimeout = useTimeout()
   const showResultPanel = () => {
     // fix: useClickAway hideResSidebar will close sidebar
-    setTimeout(() => {
+    showResultPanelTimeout.start(0, () => {
       setIsShowResultPanel(true)
-    }, 0)
+    })
   }
 
   const handleSend = () => {
@@ -118,9 +119,9 @@ const TextGeneration = ({ appId, className, isWorkflow, appData }: Props) => {
   }, [appData, appParams])
 
   const [isCompleted, setIsCompleted] = useState(false)
-  const handleCompleted = useCallback(() => {
+  const handleCompleted = () => {
     setIsCompleted(true)
-  }, [])
+  }
   const [isHideTryNotice, setIsHideTryNotice] = useState(false)
 
   const renderRes = (task?: Task) => (
@@ -292,4 +293,4 @@ const TextGeneration = ({ appId, className, isWorkflow, appData }: Props) => {
   )
 }
 
-export default memo(TextGeneration)
+export default TextGeneration

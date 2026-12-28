@@ -45,27 +45,21 @@ export const useConfig = (
     handleLocalFileDataSourceInit()
   }, [handleLocalFileDataSourceInit])
 
-  const handleFileExtensionsChange = useCallback(
-    (fileExtensions: string[]) => {
-      const nodeData = getNodeData()
-      handleNodeDataUpdate({
-        ...nodeData?.data,
-        fileExtensions,
-      })
-    },
-    [handleNodeDataUpdate, getNodeData],
-  )
+  const handleFileExtensionsChange = (fileExtensions: string[]) => {
+    const nodeData = getNodeData()
+    handleNodeDataUpdate({
+      ...nodeData?.data,
+      fileExtensions,
+    })
+  }
 
-  const handleParametersChange = useCallback(
-    (datasource_parameters: ResourceVarInputs) => {
-      const nodeData = getNodeData()
-      handleNodeDataUpdate({
-        ...nodeData?.data,
-        datasource_parameters,
-      })
-    },
-    [handleNodeDataUpdate, getNodeData],
-  )
+  const handleParametersChange = (datasource_parameters: ResourceVarInputs) => {
+    const nodeData = getNodeData()
+    handleNodeDataUpdate({
+      ...nodeData?.data,
+      datasource_parameters,
+    })
+  }
 
   const outputSchema = useMemo(() => {
     if (!dataSourceList) return []

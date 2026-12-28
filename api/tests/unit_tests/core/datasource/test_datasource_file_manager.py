@@ -1,3 +1,6 @@
+import hashlib
+import hmac
+from base64 import urlsafe_b64encode
 from collections.abc import Callable
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
@@ -78,10 +81,14 @@ class TestDatasourceFileManager:
         signed_url = DatasourceFileManager.sign_file(datasource_file_id, extension)
 
         # Verify
-        assert signed_url.startswith("http://localhost:5001/files/datasources/file_id_123.png?")
-        assert "timestamp=1700000000" in signed_url
-        assert f"nonce={mock_urandom.return_value.hex()}" in signed_url
-        assert "sign=" in signed_url
+        nonce = b"1234567890abcdef".hex()
+        digest = hmac.new(
+            b"test_secret", f"file-preview|file_id_123|1700000000|{nonce}".encode(), hashlib.sha256
+        ).digest()
+        assert signed_url == (
+            "http://localhost:5001/files/datasources/file_id_123.png"
+            f"?timestamp=1700000000&nonce={nonce}&sign={urlsafe_b64encode(digest).decode()}"
+        )
 
     @patch("core.datasource.datasource_file_manager.storage")
     @patch("core.datasource.datasource_file_manager.uuid4")
@@ -116,29 +123,37 @@ class TestDatasourceFileManager:
         assert persisted_file is not None
         assert persisted_file.key == upload_file.key
 
+    @pytest.mark.parametrize(
+        ("filename", "mimetype", "expected_name", "expected_extension"),
+        [
+            ("test", "image/png", "test.png", ".png"),
+            (None, "application/pdf", "0123456789abcdef0123456789abcdef.pdf", ".pdf"),
+        ],
+        ids=["filename-without-extension", "no-filename"],
+    )
     @patch("core.datasource.datasource_file_manager.storage", new=MagicMock())
     @patch("core.datasource.datasource_file_manager.uuid4")
-    def test_create_file_by_raw_filename_no_extension(self, mock_uuid: MagicMock) -> None:
-        # Setup
+    def test_create_file_by_raw_completes_name(
+        self,
+        mock_uuid: MagicMock,
+        filename: str | None,
+        mimetype: str,
+        expected_name: str,
+        expected_extension: str,
+    ) -> None:
         mock_uuid.return_value = UUID("0123456789abcdef0123456789abcdef")
 
-        user_id = "user_123"
-        tenant_id = "tenant_456"
-        file_binary = b"fake binary data"
-        mimetype = "image/png"
-
-        # Execute
         upload_file = DatasourceFileManager.create_file_by_raw(
-            user_id=user_id,
-            tenant_id=tenant_id,
+            user_id="user_123",
+            tenant_id="tenant_456",
             conversation_id=None,
-            file_binary=file_binary,
+            file_binary=b"fake binary data",
             mimetype=mimetype,
-            filename="test",  # No extension
+            filename=filename,
         )
 
-        # Verify
-        assert upload_file.name == "test.png"  # Should append extension
+        assert upload_file.name == expected_name
+        assert upload_file.extension == expected_extension
 
     @patch("core.datasource.datasource_file_manager.storage", new=MagicMock())
     @patch("core.datasource.datasource_file_manager.uuid4")
@@ -161,66 +176,31 @@ class TestDatasourceFileManager:
         assert upload_file.extension == ".bin"
         assert upload_file.name == "0123456789abcdef0123456789abcdef.bin"
 
-    @patch("core.datasource.datasource_file_manager.storage", new=MagicMock())
-    @patch("core.datasource.datasource_file_manager.uuid4")
-    def test_create_file_by_raw_no_filename(self, mock_uuid: MagicMock) -> None:
-        # Setup
-        mock_uuid.return_value = UUID("0123456789abcdef0123456789abcdef")
-
-        # Execute
-        upload_file = DatasourceFileManager.create_file_by_raw(
-            user_id="user_123",
-            tenant_id="tenant_456",
-            conversation_id=None,
-            file_binary=b"data",
-            mimetype="application/pdf",
-        )
-
-        # Verify
-        assert upload_file.name == "0123456789abcdef0123456789abcdef.pdf"
-        assert upload_file.extension == ".pdf"
-
+    @pytest.mark.parametrize(
+        ("file_url", "expected_mimetype"),
+        [
+            ("https://example.com/photo.png", "image/png"),  # Guessed from .png in URL
+            ("https://example.com/unknown", "application/octet-stream"),  # No extension, no headers
+        ],
+    )
     @patch("core.datasource.datasource_file_manager.remote_fetcher")
     @patch("core.datasource.datasource_file_manager.storage", new=MagicMock())
     @patch("core.datasource.datasource_file_manager.uuid4")
-    def test_create_file_by_url_mimetype_from_guess(self, mock_uuid: MagicMock, mock_ssrf: MagicMock) -> None:
-        # Setup
+    def test_create_file_by_url_mimetype_without_content_type(
+        self, mock_uuid: MagicMock, mock_ssrf: MagicMock, file_url: str, expected_mimetype: str
+    ) -> None:
         mock_uuid.return_value = UUID("0123456789abcdef0123456789abcdef")
-        mock_response = httpx.Response(
-            200, content=b"bits", request=httpx.Request("GET", "https://example.com/photo.png")
+        mock_ssrf.make_request.return_value = httpx.Response(
+            200, content=b"bits", request=httpx.Request("GET", file_url)
         )
-        mock_ssrf.make_request.return_value = mock_response
 
-        # Execute
         tool_file = DatasourceFileManager.create_file_by_url(
             user_id="user_123",
             tenant_id="tenant_456",
-            file_url="https://example.com/photo.png",
+            file_url=file_url,
         )
 
-        # Verify
-        assert tool_file.mimetype == "image/png"  # Guessed from .png in URL
-
-    @patch("core.datasource.datasource_file_manager.remote_fetcher")
-    @patch("core.datasource.datasource_file_manager.storage", new=MagicMock())
-    @patch("core.datasource.datasource_file_manager.uuid4")
-    def test_create_file_by_url_mimetype_default(self, mock_uuid: MagicMock, mock_ssrf: MagicMock) -> None:
-        # Setup
-        mock_uuid.return_value = UUID("0123456789abcdef0123456789abcdef")
-        mock_response = httpx.Response(
-            200, content=b"bits", request=httpx.Request("GET", "https://example.com/unknown")
-        )
-        mock_ssrf.make_request.return_value = mock_response
-
-        # Execute
-        tool_file = DatasourceFileManager.create_file_by_url(
-            user_id="user_123",
-            tenant_id="tenant_456",
-            file_url="https://example.com/unknown",  # No extension, no headers
-        )
-
-        # Verify
-        assert tool_file.mimetype == "application/octet-stream"
+        assert tool_file.mimetype == expected_mimetype
 
     @patch("core.datasource.datasource_file_manager.remote_fetcher")
     @patch("core.datasource.datasource_file_manager.storage")
@@ -282,28 +262,15 @@ class TestDatasourceFileManager:
             [
                 _message_file("msg_file_id", url="http://localhost/files/tools/tool_id.png"),
                 _tool_file("tool_id"),
+                _message_file("m", url="http://localhost/files/tools/abcdef.jpg"),
+                _tool_file("abcdef", key="tk", mimetype="image/jpeg"),
             ]
         )
         sqlite_session.commit()
-        mock_storage.load_once.return_value = b"tool content"
+        mock_storage.load_once.side_effect = {"tool_key": b"tool content", "tk": b"bits"}.__getitem__
 
-        result = DatasourceFileManager.get_file_binary_by_message_file_id("msg_file_id")
-
-        # Verify
-        assert result == (b"tool content", "image/png")
-
-    @patch("core.datasource.datasource_file_manager.storage")
-    def test_get_file_binary_by_message_file_id_with_extension(
-        self, mock_storage: MagicMock, sqlite_session: Session
-    ) -> None:
-        sqlite_session.add_all(
-            [_message_file("m", url="http://localhost/files/tools/abcdef.png"), _tool_file("abcdef", key="tk")]
-        )
-        sqlite_session.commit()
-        mock_storage.load_once.return_value = b"bits"
-
-        result = DatasourceFileManager.get_file_binary_by_message_file_id("m")
-        assert result == (b"bits", "image/png")
+        assert DatasourceFileManager.get_file_binary_by_message_file_id("msg_file_id") == (b"tool content", "image/png")
+        assert DatasourceFileManager.get_file_binary_by_message_file_id("m") == (b"bits", "image/jpeg")
 
     @patch("core.datasource.datasource_file_manager.storage", new=MagicMock())
     def test_get_file_binary_by_message_file_id_failures(self, sqlite_session: Session) -> None:

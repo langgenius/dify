@@ -85,7 +85,7 @@ describe('Infotip composition', () => {
         <Infotip>
           <InfotipTrigger
             aria-label="Details"
-            className="absolute end-1 top-1/2 -translate-y-1/2"
+            className="absolute inset-e-1 top-1/2 -translate-y-1/2"
             openOnHover={false}
           />
           <InfotipContent aria-label="Details">Explanation</InfotipContent>
