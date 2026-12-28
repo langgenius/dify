@@ -91,7 +91,7 @@
   "members.transferModal.verifyContent2": "Kami akan mengirimkan kode verifikasi sementara ke email ini untuk autentikasi ulang.",
   "members.transferModal.verifyEmail": "Memverifikasi email Anda saat ini",
   "members.transferModal.warning": "Anda akan mentransfer kepemilikan “{{workspace}}”. Ini akan berlaku segera dan tidak dapat dibatalkan.",
-  "members.transferModal.warningTip": "Anda akan menjadi anggota admin, dan pemilik baru akan memiliki kendali penuh.",
+  "members.transferModal.warningTip": "Setelah pengalihan, Anda akan kehilangan hak sebagai pemilik ruang kerja ini. Penerima pengalihan akan menjadi pemilik baru.",
   "members.transferOwnership": "Pengalihan Kepemilikan",
   "members.you": "(Anda)"
 }

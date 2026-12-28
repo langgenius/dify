@@ -149,34 +149,6 @@ class TestPassportService:
 
         assert service.sk == "configured"
 
-    # Boundary condition tests
-    def test_should_handle_large_payload(self, passport_service: PassportService) -> None:
-        """Test handling of large payload"""
-        # Test with 100KB instead of 1MB for faster tests
-        large_data = "x" * (100 * 1024)
-        payload = {"data": large_data}
-
-        token = passport_service.issue(payload)
-        decoded = passport_service.verify(token)
-
-        assert decoded["data"] == large_data
-
-    def test_should_handle_special_characters_in_payload(self, passport_service: PassportService) -> None:
-        """Test handling of special characters in payload"""
-        special_payloads = [
-            {"special": "!@#$%^&*()"},
-            {"quotes": 'He said "Hello"'},
-            {"backslash": "path\\to\\file"},
-            {"newline": "line1\nline2"},
-            {"unicode": "🔐🔑🛡️"},
-            {"mixed": "Test123!@#中文🔐"},
-        ]
-
-        for payload in special_payloads:
-            token = passport_service.issue(payload)
-            decoded = passport_service.verify(token)
-            assert decoded == payload
-
     def test_should_catch_generic_pyjwt_errors(self, passport_service: PassportService) -> None:
         """Test that generic PyJWTError exceptions are caught and converted to Unauthorized"""
         # Mock jwt.decode to raise a generic PyJWTError

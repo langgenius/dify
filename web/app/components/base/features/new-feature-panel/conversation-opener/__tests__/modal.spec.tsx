@@ -5,7 +5,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
 import { InputVarType } from '@/app/components/workflow/types'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import FormContent from '../modal'
 
 function OpeningSettingModal({
@@ -58,7 +58,7 @@ describe('OpeningSettingModal', () => {
     const user = userEvent.setup()
     const onSave = vi.fn()
     render(<OpeningSettingModal data={defaultData} onSave={onSave} onCancel={vi.fn()} />)
-    expect(getPromptEditor()).toHaveTextContent(defaultData.opening_statement!)
+    expect(getPromptEditor()).toHaveTextContent(defaultData.opening_statement)
     await replacePromptEditorText(getPromptEditor(), 'Welcome!')
     await user.clear(screen.getByDisplayValue('Question 1'))
     await user.type(
