@@ -1,5 +1,11 @@
+import datetime
+import json
+from pathlib import Path
+
+import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
+from models.account import Tenant
 from models.provider import Provider
 from models.tools import BuiltinToolProvider
 from services.plugin.plugin_migration import PluginMigration
@@ -55,3 +61,26 @@ def test_extract_installed_plugin_ids_returns_empty_for_a_tenant_without_rows(
     assert (
         list(PluginMigration.extract_installed_plugin_ids(OTHER_TENANT_ID, session_maker=sqlite_session_factory)) == []
     )
+
+
+def test_extract_plugins_processes_tenants_through_the_injected_session_maker(
+    tmp_path: Path,
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    tenant = Tenant(name="Plugin tenant")
+    sqlite_session.add(tenant)
+    sqlite_session.flush()
+    sqlite_session.execute(
+        sa.text("UPDATE tenants SET created_at = :created_at WHERE id = :id"),
+        {"created_at": datetime.datetime(2023, 4, 3, 10, 0, 0), "id": tenant.id},
+    )
+    sqlite_session.add(Provider(tenant_id=tenant.id, provider_name="openai"))
+    sqlite_session.commit()
+
+    output_file = tmp_path / "plugins.jsonl"
+    PluginMigration.extract_plugins(str(output_file), workers=1, session_maker=sqlite_session_factory)
+
+    assert [json.loads(line) for line in output_file.read_text().splitlines()] == [
+        {"tenant_id": tenant.id, "plugins": ["langgenius/openai"]}
+    ]
