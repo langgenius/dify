@@ -416,6 +416,7 @@ def start_authorization(
     tenant_id: str,
     scope: str | None = None,
     redis_state: _RedisStateClient | None = None,
+    resource: str | None = None,
 ) -> tuple[str, str]:
     """Begins the authorization flow with secure Redis state storage.
 
@@ -461,6 +462,10 @@ def start_authorization(
     # Add scope if provided
     if scope:
         params["scope"] = scope
+
+    # RFC 8707 resource indicator: tell the authorization server which MCP server the token is for
+    if resource:
+        params["resource"] = resource
 
     authorization_url = f"{authorization_url}?{urllib.parse.urlencode(params)}"
     return authorization_url, code_verifier
@@ -510,6 +515,7 @@ def exchange_authorization(
     redirect_uri: str,
     *,
     http_post: _HttpPost | None = None,
+    resource: str | None = None,
 ) -> OAuthTokens:
     """Exchange an authorization code for an access token.
 
@@ -537,6 +543,9 @@ def exchange_authorization(
     if client_information.client_secret:
         params["client_secret"] = client_information.client_secret
 
+    if resource:
+        params["resource"] = resource
+
     post = ssrf_proxy.post if http_post is None else http_post
     response = post(token_url, data=params)
     if not response.is_success:
@@ -551,6 +560,7 @@ def refresh_authorization(
     refresh_token: str,
     *,
     http_post: _HttpPost | None = None,
+    resource: str | None = None,
 ) -> OAuthTokens:
     """Exchange a refresh token for an updated access token.
 
@@ -577,6 +587,9 @@ def refresh_authorization(
 
     if client_information.client_secret:
         params["client_secret"] = client_information.client_secret
+
+    if resource:
+        params["resource"] = resource
     post = ssrf_proxy.post if http_post is None else http_post
     try:
         response = post(token_url, data=params)
@@ -594,6 +607,7 @@ def client_credentials_flow(
     scope: str | None = None,
     *,
     http_post: _HttpPost | None = None,
+    resource: str | None = None,
 ) -> OAuthTokens:
     """Execute Client Credentials Flow to get access token.
 
@@ -617,6 +631,9 @@ def client_credentials_flow(
 
     if scope:
         data["scope"] = scope
+
+    if resource:
+        data["resource"] = resource
 
     # If client_secret is provided, use Basic Auth (preferred method)
     if client_information.client_secret:
@@ -743,6 +760,10 @@ def auth(
     # Determine effective scope using priority-based strategy
     effective_scope = get_effective_scope(scope_from_www_auth, prm, server_metadata, credentials.get("scope"))
 
+    # RFC 8707 resource indicator, only when the server publishes protected resource
+    # metadata. Servers without metadata keep the historical request shape.
+    resource = prm.resource if prm else None
+
     if not client_information:
         if authorization_code is not None:
             raise ValueError("Existing OAuth client information is required when exchanging an authorization code")
@@ -779,6 +800,7 @@ def auth(
                 client_information,
                 effective_scope,
                 http_post=http_post,
+                resource=resource,
             )
 
             # Return action to save tokens and grant type
@@ -827,6 +849,7 @@ def auth(
             code_verifier,
             redirect_uri,
             http_post=http_post,
+            resource=resource,
         )
 
         # Return action to save tokens
@@ -852,6 +875,7 @@ def auth(
                 client_information,
                 provider_tokens.refresh_token,
                 http_post=http_post,
+                resource=resource,
             )
 
             # Return action to save new tokens
@@ -881,6 +905,7 @@ def auth(
         tenant_id,
         effective_scope,
         redis_state=redis_state,
+        resource=resource,
     )
 
     # Return action to save code verifier

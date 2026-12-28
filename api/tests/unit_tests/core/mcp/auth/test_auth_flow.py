@@ -1,6 +1,7 @@
 """Unit tests for MCP OAuth authentication flow."""
 
 import json
+import urllib.parse
 from collections.abc import Callable
 
 import httpx
@@ -1069,6 +1070,95 @@ class TestAuthOrchestration:
         urls = build_oauth_authorization_server_metadata_discovery_urls(None, "https://api.example.com/tenant")
         assert "https://api.example.com/.well-known/oauth-authorization-server/tenant" in urls
         assert "https://api.example.com/tenant/.well-known/openid-configuration" in urls
+
+    def test_oauth_requests_include_resource_indicator(self) -> None:
+        resource = "https://mcp.example.com/mcp"
+        metadata = OAuthMetadata(
+            authorization_endpoint="https://auth.example.com/authorize",
+            token_endpoint="https://auth.example.com/token",
+            response_types_supported=["code"],
+            grant_types_supported=["authorization_code", "refresh_token", "client_credentials"],
+        )
+        client_info = OAuthClientInformation(client_id="test-client-id", client_secret="test-secret")
+        token_response = httpx.Response(
+            200,
+            json={"access_token": "token", "token_type": "Bearer", "expires_in": 3600},
+            headers={"content-type": "application/json"},
+        )
+
+        auth_url, _ = start_authorization(
+            resource,
+            metadata,
+            client_info,
+            "https://redirect.example.com",
+            "provider-id",
+            "tenant-id",
+            redis_state=FakeRedisStateClient(),
+            resource=resource,
+        )
+        assert dict(urllib.parse.parse_qsl(urllib.parse.urlparse(auth_url).query))["resource"] == resource
+
+        client, requests = _client_with_outcomes([token_response])
+        with client:
+            exchange_authorization(
+                resource,
+                metadata,
+                client_info,
+                "auth-code",
+                "code-verifier",
+                "https://redirect.example.com",
+                http_post=client.post,
+                resource=resource,
+            )
+        assert dict(httpx.QueryParams(requests[-1].content.decode()))["resource"] == resource
+
+        client, requests = _client_with_outcomes([token_response])
+        with client:
+            refresh_authorization(resource, metadata, client_info, "refresh-token", http_post=client.post, resource=resource)
+        assert dict(httpx.QueryParams(requests[-1].content.decode()))["resource"] == resource
+
+        client, requests = _client_with_outcomes([token_response])
+        with client:
+            client_credentials_flow(resource, metadata, client_info, "read", http_post=client.post, resource=resource)
+        assert dict(httpx.QueryParams(requests[-1].content.decode()))["resource"] == resource
+
+    def test_oauth_requests_omit_resource_when_not_provided(self) -> None:
+        metadata = OAuthMetadata(
+            authorization_endpoint="https://auth.example.com/authorize",
+            token_endpoint="https://auth.example.com/token",
+            response_types_supported=["code"],
+            grant_types_supported=["authorization_code"],
+        )
+        client_info = OAuthClientInformation(client_id="test-client-id", client_secret="test-secret")
+        token_response = httpx.Response(
+            200,
+            json={"access_token": "token", "token_type": "Bearer", "expires_in": 3600},
+            headers={"content-type": "application/json"},
+        )
+
+        auth_url, _ = start_authorization(
+            "https://api.example.com",
+            metadata,
+            client_info,
+            "https://redirect.example.com",
+            "provider-id",
+            "tenant-id",
+            redis_state=FakeRedisStateClient(),
+        )
+        assert "resource" not in dict(urllib.parse.parse_qsl(urllib.parse.urlparse(auth_url).query))
+
+        client, requests = _client_with_outcomes([token_response])
+        with client:
+            exchange_authorization(
+                "https://api.example.com",
+                metadata,
+                client_info,
+                "auth-code",
+                "code-verifier",
+                "https://redirect.example.com",
+                http_post=client.post,
+            )
+        assert "resource" not in httpx.QueryParams(requests[-1].content.decode())
 
     def test_discover_protected_resource_metadata(self) -> None:
         prm_payload = {
