@@ -1,71 +1,105 @@
-import type AudioPlayer from '@/app/components/base/audio-btn/audio'
-import type { IOtherOptions } from '@/service/base'
+import type { AudioPlayer } from '@/app/components/base/audio-btn/audio'
+import type { StreamCallbacks } from '@/service/event-stream'
 import { AudioPlayerManager } from '@/app/components/base/audio-btn/audio.player.manager'
-import { sseGet } from '@/service/base'
+import {
+  hasExternalWaitReason,
+  hasHumanInputWaitReason,
+} from '@/app/components/workflow/nodes/agent-v2/execution'
+import { streamEvents } from '@/service/event-stream'
+import { CLIENT_STREAM_ERROR_CODES } from '@/service/stream-error'
+import { workflowRunEventsRequest } from '@/service/workflow-events'
 
 type ContainerSize = {
   clientWidth: number
   clientHeight: number
 }
 
+function isExternalRunWaiting(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || !('result' in value)) return false
+  const result = value.result
+  return Boolean(
+    result &&
+    typeof result === 'object' &&
+    'external_wait' in result &&
+    result.external_wait &&
+    'status' in result &&
+    result.status === 'paused',
+  )
+}
+
+/** The text of a failed connection follows the user's language, so analytics gets its code. */
+const getFailureReason = (message: string, code?: string) =>
+  code === CLIENT_STREAM_ERROR_CODES.connection ? code : message
+
 type WorkflowRunEventHandlers = {
-  handleWorkflowStarted: NonNullable<IOtherOptions['onWorkflowStarted']>
-  handleWorkflowFinished: NonNullable<IOtherOptions['onWorkflowFinished']>
-  handleWorkflowFailed: () => void
-  handleWorkflowNodeStarted: (params: Parameters<NonNullable<IOtherOptions['onNodeStarted']>>[0], containerParams: ContainerSize) => void
-  handleWorkflowNodeFinished: NonNullable<IOtherOptions['onNodeFinished']>
-  handleWorkflowNodeHumanInputRequired: NonNullable<IOtherOptions['onHumanInputRequired']>
-  handleWorkflowNodeHumanInputFormFilled: NonNullable<IOtherOptions['onHumanInputFormFilled']>
-  handleWorkflowNodeHumanInputFormTimeout: NonNullable<IOtherOptions['onHumanInputFormTimeout']>
-  handleWorkflowNodeIterationStarted: (params: Parameters<NonNullable<IOtherOptions['onIterationStart']>>[0], containerParams: ContainerSize) => void
-  handleWorkflowNodeIterationNext: NonNullable<IOtherOptions['onIterationNext']>
-  handleWorkflowNodeIterationFinished: NonNullable<IOtherOptions['onIterationFinish']>
-  handleWorkflowNodeLoopStarted: (params: Parameters<NonNullable<IOtherOptions['onLoopStart']>>[0], containerParams: ContainerSize) => void
-  handleWorkflowNodeLoopNext: NonNullable<IOtherOptions['onLoopNext']>
-  handleWorkflowNodeLoopFinished: NonNullable<IOtherOptions['onLoopFinish']>
-  handleWorkflowNodeRetry: NonNullable<IOtherOptions['onNodeRetry']>
-  handleWorkflowAgentLog: NonNullable<IOtherOptions['onAgentLog']>
-  handleWorkflowTextChunk: NonNullable<IOtherOptions['onTextChunk']>
-  handleWorkflowTextReplace: NonNullable<IOtherOptions['onTextReplace']>
-  handleWorkflowPaused: () => void
+  handleWorkflowStarted: NonNullable<StreamCallbacks['onWorkflowStarted']>
+  handleWorkflowFinished: NonNullable<StreamCallbacks['onWorkflowFinished']>
+  handleWorkflowFailed: (error?: string) => void
+  handleWorkflowNodeStarted: (
+    params: Parameters<NonNullable<StreamCallbacks['onNodeStarted']>>[0],
+    containerParams: ContainerSize,
+  ) => void
+  handleWorkflowNodeFinished: NonNullable<StreamCallbacks['onNodeFinished']>
+  handleWorkflowNodeHumanInputRequired: NonNullable<StreamCallbacks['onHumanInputRequired']>
+  handleWorkflowNodeHumanInputFormFilled: NonNullable<StreamCallbacks['onHumanInputFormFilled']>
+  handleWorkflowNodeHumanInputFormTimeout: NonNullable<StreamCallbacks['onHumanInputFormTimeout']>
+  handleWorkflowNodeIterationStarted: (
+    params: Parameters<NonNullable<StreamCallbacks['onIterationStart']>>[0],
+    containerParams: ContainerSize,
+  ) => void
+  handleWorkflowNodeIterationNext: NonNullable<StreamCallbacks['onIterationNext']>
+  handleWorkflowNodeIterationFinished: NonNullable<StreamCallbacks['onIterationFinish']>
+  handleWorkflowNodeLoopStarted: (
+    params: Parameters<NonNullable<StreamCallbacks['onLoopStart']>>[0],
+    containerParams: ContainerSize,
+  ) => void
+  handleWorkflowNodeLoopNext: NonNullable<StreamCallbacks['onLoopNext']>
+  handleWorkflowNodeLoopFinished: NonNullable<StreamCallbacks['onLoopFinish']>
+  handleWorkflowNodeRetry: NonNullable<StreamCallbacks['onNodeRetry']>
+  handleWorkflowAgentLog: NonNullable<StreamCallbacks['onAgentLog']>
+  handleWorkflowTextChunk: NonNullable<StreamCallbacks['onTextChunk']>
+  handleWorkflowTextReplace: NonNullable<StreamCallbacks['onTextReplace']>
+  handleWorkflowReasoning: NonNullable<StreamCallbacks['onReasoning']>
+  handleWorkflowPaused: NonNullable<StreamCallbacks['onWorkflowPaused']>
 }
 
 type UserCallbackHandlers = {
-  onWorkflowStarted?: IOtherOptions['onWorkflowStarted']
-  onWorkflowFinished?: IOtherOptions['onWorkflowFinished']
-  onNodeStarted?: IOtherOptions['onNodeStarted']
-  onNodeFinished?: IOtherOptions['onNodeFinished']
-  onIterationStart?: IOtherOptions['onIterationStart']
-  onIterationNext?: IOtherOptions['onIterationNext']
-  onIterationFinish?: IOtherOptions['onIterationFinish']
-  onLoopStart?: IOtherOptions['onLoopStart']
-  onLoopNext?: IOtherOptions['onLoopNext']
-  onLoopFinish?: IOtherOptions['onLoopFinish']
-  onNodeRetry?: IOtherOptions['onNodeRetry']
-  onAgentLog?: IOtherOptions['onAgentLog']
-  onError?: IOtherOptions['onError']
-  onWorkflowPaused?: IOtherOptions['onWorkflowPaused']
-  onHumanInputRequired?: IOtherOptions['onHumanInputRequired']
-  onHumanInputFormFilled?: IOtherOptions['onHumanInputFormFilled']
-  onHumanInputFormTimeout?: IOtherOptions['onHumanInputFormTimeout']
-  onCompleted?: IOtherOptions['onCompleted']
+  onWorkflowStarted?: StreamCallbacks['onWorkflowStarted']
+  onWorkflowFinished?: StreamCallbacks['onWorkflowFinished']
+  onNodeStarted?: StreamCallbacks['onNodeStarted']
+  onNodeFinished?: StreamCallbacks['onNodeFinished']
+  onIterationStart?: StreamCallbacks['onIterationStart']
+  onIterationNext?: StreamCallbacks['onIterationNext']
+  onIterationFinish?: StreamCallbacks['onIterationFinish']
+  onLoopStart?: StreamCallbacks['onLoopStart']
+  onLoopNext?: StreamCallbacks['onLoopNext']
+  onLoopFinish?: StreamCallbacks['onLoopFinish']
+  onNodeRetry?: StreamCallbacks['onNodeRetry']
+  onAgentLog?: StreamCallbacks['onAgentLog']
+  onError?: StreamCallbacks['onError']
+  onWorkflowPaused?: StreamCallbacks['onWorkflowPaused']
+  onHumanInputRequired?: StreamCallbacks['onHumanInputRequired']
+  onHumanInputFormFilled?: StreamCallbacks['onHumanInputFormFilled']
+  onHumanInputFormTimeout?: StreamCallbacks['onHumanInputFormTimeout']
+  onCompleted?: StreamCallbacks['onCompleted']
 }
+
+export type RunStreamCallbacks = StreamCallbacks & { ownerSignal: AbortSignal }
 
 type CallbackContext = {
   clientWidth: number
   clientHeight: number
-  runHistoryUrl: string
   isInWorkflowDebug: boolean
   fetchInspectVars: (params: Record<string, never>) => void
   invalidAllLastRun: () => void
-  invalidateRunHistory: (url: string) => void
-  clearAbortController: () => void
+  invalidateRunHistory: () => void
   clearListeningState: () => void
   getWorkflowRunningData: () => unknown
   trackWorkflowRunFailed: (params: unknown, workflowData: unknown) => void
   handlers: WorkflowRunEventHandlers
   callbacks: UserCallbackHandlers
-  restCallback: IOtherOptions
+  restCallback: RunStreamCallbacks
+  registerResume?: (resume: (runId: string) => void) => void
 }
 
 type BaseCallbacksContext = CallbackContext & {
@@ -73,20 +107,17 @@ type BaseCallbacksContext = CallbackContext & {
 }
 
 type FinalCallbacksContext = CallbackContext & {
-  baseSseOptions: IOtherOptions
+  baseSseOptions: RunStreamCallbacks
   player: AudioPlayer | null
-  setAbortController: (controller: AbortController) => void
 }
 
 export const createBaseWorkflowRunCallbacks = ({
   clientWidth,
   clientHeight,
-  runHistoryUrl,
   isInWorkflowDebug,
   fetchInspectVars,
   invalidAllLastRun,
   invalidateRunHistory,
-  clearAbortController,
   clearListeningState,
   getWorkflowRunningData,
   trackWorkflowRunFailed,
@@ -94,7 +125,8 @@ export const createBaseWorkflowRunCallbacks = ({
   callbacks,
   restCallback,
   getOrCreatePlayer,
-}: BaseCallbacksContext): IOtherOptions => {
+  registerResume,
+}: BaseCallbacksContext): RunStreamCallbacks => {
   const {
     handleWorkflowStarted,
     handleWorkflowFinished,
@@ -114,6 +146,7 @@ export const createBaseWorkflowRunCallbacks = ({
     handleWorkflowAgentLog,
     handleWorkflowTextChunk,
     handleWorkflowTextReplace,
+    handleWorkflowReasoning,
     handleWorkflowPaused,
   } = handlers
   const {
@@ -136,43 +169,44 @@ export const createBaseWorkflowRunCallbacks = ({
     onHumanInputFormTimeout,
     onCompleted,
   } = callbacks
+  let hasStartedResumeStream = false
+  const resume = (runId: string, callbacks: RunStreamCallbacks) => {
+    if (hasStartedResumeStream) return
+    hasStartedResumeStream = true
+    streamEvents(workflowRunEventsRequest(runId), callbacks)
+  }
 
-  const wrappedOnError: IOtherOptions['onError'] = (params, code) => {
-    clearAbortController()
-    handleWorkflowFailed()
+  const wrappedOnError: StreamCallbacks['onError'] = (params, code) => {
+    handleWorkflowFailed(params)
     const workflowData = getWorkflowRunningData()
-    invalidateRunHistory(runHistoryUrl)
+    invalidateRunHistory()
     clearListeningState()
 
-    if (onError)
-      onError(params, code)
+    if (onError) onError(params, code)
 
-    trackWorkflowRunFailed(params, workflowData)
+    trackWorkflowRunFailed(getFailureReason(params, code), workflowData)
   }
 
-  const wrappedOnCompleted: IOtherOptions['onCompleted'] = async (hasError, errorMessage) => {
-    clearAbortController()
+  const wrappedOnCompleted: StreamCallbacks['onCompleted'] = async (hasError, errorMessage) => {
     clearListeningState()
-    if (onCompleted)
-      onCompleted(hasError, errorMessage)
+    if (!hasError && isExternalRunWaiting(getWorkflowRunningData())) return
+    if (onCompleted) return onCompleted(hasError, errorMessage)
   }
 
-  const baseSseOptions: IOtherOptions = {
+  const baseSseOptions: RunStreamCallbacks = {
     ...restCallback,
     onWorkflowStarted: (params) => {
       handleWorkflowStarted(params)
-      invalidateRunHistory(runHistoryUrl)
+      invalidateRunHistory()
 
-      if (onWorkflowStarted)
-        onWorkflowStarted(params)
+      if (onWorkflowStarted) onWorkflowStarted(params)
     },
     onWorkflowFinished: (params) => {
       clearListeningState()
       handleWorkflowFinished(params)
-      invalidateRunHistory(runHistoryUrl)
+      invalidateRunHistory()
 
-      if (onWorkflowFinished)
-        onWorkflowFinished(params)
+      if (onWorkflowFinished) onWorkflowFinished(params)
       if (isInWorkflowDebug) {
         fetchInspectVars({})
         invalidAllLastRun()
@@ -181,62 +215,52 @@ export const createBaseWorkflowRunCallbacks = ({
     onNodeStarted: (params) => {
       handleWorkflowNodeStarted(params, { clientWidth, clientHeight })
 
-      if (onNodeStarted)
-        onNodeStarted(params)
+      if (onNodeStarted) onNodeStarted(params)
     },
     onNodeFinished: (params) => {
       handleWorkflowNodeFinished(params)
 
-      if (onNodeFinished)
-        onNodeFinished(params)
+      if (onNodeFinished) onNodeFinished(params)
     },
     onIterationStart: (params) => {
       handleWorkflowNodeIterationStarted(params, { clientWidth, clientHeight })
 
-      if (onIterationStart)
-        onIterationStart(params)
+      if (onIterationStart) onIterationStart(params)
     },
     onIterationNext: (params) => {
       handleWorkflowNodeIterationNext(params)
 
-      if (onIterationNext)
-        onIterationNext(params)
+      if (onIterationNext) onIterationNext(params)
     },
     onIterationFinish: (params) => {
       handleWorkflowNodeIterationFinished(params)
 
-      if (onIterationFinish)
-        onIterationFinish(params)
+      if (onIterationFinish) onIterationFinish(params)
     },
     onLoopStart: (params) => {
       handleWorkflowNodeLoopStarted(params, { clientWidth, clientHeight })
 
-      if (onLoopStart)
-        onLoopStart(params)
+      if (onLoopStart) onLoopStart(params)
     },
     onLoopNext: (params) => {
       handleWorkflowNodeLoopNext(params)
 
-      if (onLoopNext)
-        onLoopNext(params)
+      if (onLoopNext) onLoopNext(params)
     },
     onLoopFinish: (params) => {
       handleWorkflowNodeLoopFinished(params)
 
-      if (onLoopFinish)
-        onLoopFinish(params)
+      if (onLoopFinish) onLoopFinish(params)
     },
     onNodeRetry: (params) => {
       handleWorkflowNodeRetry(params)
 
-      if (onNodeRetry)
-        onNodeRetry(params)
+      if (onNodeRetry) onNodeRetry(params)
     },
     onAgentLog: (params) => {
       handleWorkflowAgentLog(params)
 
-      if (onAgentLog)
-        onAgentLog(params)
+      if (onAgentLog) onAgentLog(params)
     },
     onTextChunk: (params) => {
       handleWorkflowTextChunk(params)
@@ -244,59 +268,58 @@ export const createBaseWorkflowRunCallbacks = ({
     onTextReplace: (params) => {
       handleWorkflowTextReplace(params)
     },
-    onTTSChunk: (messageId: string, audio: string) => {
-      if (!audio || audio === '')
-        return
+    onReasoning: (params) => {
+      handleWorkflowReasoning(params)
+    },
+    onTTSChunk: (messageId: string, audio: string, audioType?: string) => {
+      if (!audio || audio === '') return
       const audioPlayer = getOrCreatePlayer()
       if (audioPlayer) {
-        audioPlayer.playAudioWithAudio(audio, true)
+        audioPlayer.playAudioWithAudio(audio, true, audioType)
         AudioPlayerManager.getInstance().resetMsgId(messageId)
       }
     },
     onTTSEnd: (_messageId: string, audio: string) => {
       const audioPlayer = getOrCreatePlayer()
-      if (audioPlayer)
-        audioPlayer.playAudioWithAudio(audio, false)
+      if (audioPlayer) audioPlayer.playAudioWithAudio(audio, false)
     },
     onWorkflowPaused: (params) => {
-      handleWorkflowPaused()
-      invalidateRunHistory(runHistoryUrl)
-      if (onWorkflowPaused)
-        onWorkflowPaused(params)
-      const url = `/workflow/${params.workflow_run_id}/events`
-      sseGet(url, {}, baseSseOptions)
+      handleWorkflowPaused(params)
+      invalidateRunHistory()
+      if (onWorkflowPaused) onWorkflowPaused(params)
+      if (
+        !hasExternalWaitReason(params.data.reasons) ||
+        hasHumanInputWaitReason(params.data.reasons)
+      )
+        resume(params.workflow_run_id, baseSseOptions)
     },
     onHumanInputRequired: (params) => {
       handleWorkflowNodeHumanInputRequired(params)
-      if (onHumanInputRequired)
-        onHumanInputRequired(params)
+      if (onHumanInputRequired) onHumanInputRequired(params)
     },
     onHumanInputFormFilled: (params) => {
       handleWorkflowNodeHumanInputFormFilled(params)
-      if (onHumanInputFormFilled)
-        onHumanInputFormFilled(params)
+      if (onHumanInputFormFilled) onHumanInputFormFilled(params)
     },
     onHumanInputFormTimeout: (params) => {
       handleWorkflowNodeHumanInputFormTimeout(params)
-      if (onHumanInputFormTimeout)
-        onHumanInputFormTimeout(params)
+      if (onHumanInputFormTimeout) onHumanInputFormTimeout(params)
     },
     onError: wrappedOnError,
     onCompleted: wrappedOnCompleted,
   }
 
+  registerResume?.((runId) => resume(runId, baseSseOptions))
   return baseSseOptions
 }
 
 export const createFinalWorkflowRunCallbacks = ({
   clientWidth,
   clientHeight,
-  runHistoryUrl,
   isInWorkflowDebug,
   fetchInspectVars,
   invalidAllLastRun,
   invalidateRunHistory,
-  clearAbortController,
   clearListeningState,
   getWorkflowRunningData,
   trackWorkflowRunFailed,
@@ -305,8 +328,8 @@ export const createFinalWorkflowRunCallbacks = ({
   restCallback,
   baseSseOptions,
   player,
-  setAbortController,
-}: FinalCallbacksContext): IOtherOptions => {
+  registerResume,
+}: FinalCallbacksContext): RunStreamCallbacks => {
   const {
     handleWorkflowFinished,
     handleWorkflowFailed,
@@ -325,6 +348,7 @@ export const createFinalWorkflowRunCallbacks = ({
     handleWorkflowAgentLog,
     handleWorkflowTextChunk,
     handleWorkflowTextReplace,
+    handleWorkflowReasoning,
     handleWorkflowPaused,
   } = handlers
   const {
@@ -345,93 +369,83 @@ export const createFinalWorkflowRunCallbacks = ({
     onHumanInputFormFilled,
     onHumanInputFormTimeout,
   } = callbacks
+  let hasStartedResumeStream = false
+  const resume = (runId: string, callbacks: RunStreamCallbacks) => {
+    if (hasStartedResumeStream) return
+    hasStartedResumeStream = true
+    streamEvents(workflowRunEventsRequest(runId), callbacks)
+  }
 
-  const finalCallbacks: IOtherOptions = {
+  const finalCallbacks: RunStreamCallbacks = {
     ...baseSseOptions,
-    getAbortController: (controller: AbortController) => {
-      setAbortController(controller)
-    },
     onWorkflowFinished: (params) => {
       handleWorkflowFinished(params)
-      invalidateRunHistory(runHistoryUrl)
+      invalidateRunHistory()
 
-      if (onWorkflowFinished)
-        onWorkflowFinished(params)
+      if (onWorkflowFinished) onWorkflowFinished(params)
       if (isInWorkflowDebug) {
         fetchInspectVars({})
         invalidAllLastRun()
       }
     },
     onError: (params, code) => {
-      clearAbortController()
-      handleWorkflowFailed()
+      handleWorkflowFailed(params)
       const workflowData = getWorkflowRunningData()
-      invalidateRunHistory(runHistoryUrl)
+      invalidateRunHistory()
       clearListeningState()
 
-      if (onError)
-        onError(params, code)
-      trackWorkflowRunFailed(params, workflowData)
+      if (onError) onError(params, code)
+      trackWorkflowRunFailed(getFailureReason(params, code), workflowData)
     },
     onNodeStarted: (params) => {
       handleWorkflowNodeStarted(params, { clientWidth, clientHeight })
 
-      if (onNodeStarted)
-        onNodeStarted(params)
+      if (onNodeStarted) onNodeStarted(params)
     },
     onNodeFinished: (params) => {
       handleWorkflowNodeFinished(params)
 
-      if (onNodeFinished)
-        onNodeFinished(params)
+      if (onNodeFinished) onNodeFinished(params)
     },
     onIterationStart: (params) => {
       handleWorkflowNodeIterationStarted(params, { clientWidth, clientHeight })
 
-      if (onIterationStart)
-        onIterationStart(params)
+      if (onIterationStart) onIterationStart(params)
     },
     onIterationNext: (params) => {
       handleWorkflowNodeIterationNext(params)
 
-      if (onIterationNext)
-        onIterationNext(params)
+      if (onIterationNext) onIterationNext(params)
     },
     onIterationFinish: (params) => {
       handleWorkflowNodeIterationFinished(params)
 
-      if (onIterationFinish)
-        onIterationFinish(params)
+      if (onIterationFinish) onIterationFinish(params)
     },
     onLoopStart: (params) => {
       handleWorkflowNodeLoopStarted(params, { clientWidth, clientHeight })
 
-      if (onLoopStart)
-        onLoopStart(params)
+      if (onLoopStart) onLoopStart(params)
     },
     onLoopNext: (params) => {
       handleWorkflowNodeLoopNext(params)
 
-      if (onLoopNext)
-        onLoopNext(params)
+      if (onLoopNext) onLoopNext(params)
     },
     onLoopFinish: (params) => {
       handleWorkflowNodeLoopFinished(params)
 
-      if (onLoopFinish)
-        onLoopFinish(params)
+      if (onLoopFinish) onLoopFinish(params)
     },
     onNodeRetry: (params) => {
       handleWorkflowNodeRetry(params)
 
-      if (onNodeRetry)
-        onNodeRetry(params)
+      if (onNodeRetry) onNodeRetry(params)
     },
     onAgentLog: (params) => {
       handleWorkflowAgentLog(params)
 
-      if (onAgentLog)
-        onAgentLog(params)
+      if (onAgentLog) onAgentLog(params)
     },
     onTextChunk: (params) => {
       handleWorkflowTextChunk(params)
@@ -439,40 +453,42 @@ export const createFinalWorkflowRunCallbacks = ({
     onTextReplace: (params) => {
       handleWorkflowTextReplace(params)
     },
-    onTTSChunk: (messageId: string, audio: string) => {
-      if (!audio || audio === '')
-        return
-      player?.playAudioWithAudio(audio, true)
+    onReasoning: (params) => {
+      handleWorkflowReasoning(params)
+    },
+    onTTSChunk: (messageId: string, audio: string, audioType?: string) => {
+      if (!audio || audio === '') return
+      player?.playAudioWithAudio(audio, true, audioType)
       AudioPlayerManager.getInstance().resetMsgId(messageId)
     },
     onTTSEnd: (_messageId: string, audio: string) => {
       player?.playAudioWithAudio(audio, false)
     },
     onWorkflowPaused: (params) => {
-      handleWorkflowPaused()
-      invalidateRunHistory(runHistoryUrl)
-      if (onWorkflowPaused)
-        onWorkflowPaused(params)
-      const url = `/workflow/${params.workflow_run_id}/events`
-      sseGet(url, {}, finalCallbacks)
+      handleWorkflowPaused(params)
+      invalidateRunHistory()
+      if (onWorkflowPaused) onWorkflowPaused(params)
+      if (
+        !hasExternalWaitReason(params.data.reasons) ||
+        hasHumanInputWaitReason(params.data.reasons)
+      )
+        resume(params.workflow_run_id, finalCallbacks)
     },
     onHumanInputRequired: (params) => {
       handleWorkflowNodeHumanInputRequired(params)
-      if (onHumanInputRequired)
-        onHumanInputRequired(params)
+      if (onHumanInputRequired) onHumanInputRequired(params)
     },
     onHumanInputFormFilled: (params) => {
       handleWorkflowNodeHumanInputFormFilled(params)
-      if (onHumanInputFormFilled)
-        onHumanInputFormFilled(params)
+      if (onHumanInputFormFilled) onHumanInputFormFilled(params)
     },
     onHumanInputFormTimeout: (params) => {
       handleWorkflowNodeHumanInputFormTimeout(params)
-      if (onHumanInputFormTimeout)
-        onHumanInputFormTimeout(params)
+      if (onHumanInputFormTimeout) onHumanInputFormTimeout(params)
     },
     ...restCallback,
   }
 
+  registerResume?.((runId) => resume(runId, finalCallbacks))
   return finalCallbacks
 }

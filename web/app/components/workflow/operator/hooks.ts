@@ -1,19 +1,19 @@
 import type { NoteNodeType } from '../note-node/types'
+import { useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback } from 'react'
-import { useAppContext } from '@/context/app-context'
-import { useLocalStorage } from '@/hooks/use-local-storage'
-import {
-  CUSTOM_NOTE_NODE,
-  NOTE_SHOW_AUTHOR_STORAGE_KEY,
-} from '../note-node/constants'
+import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { CUSTOM_NOTE_NODE } from '../note-node/constants'
 import { NoteTheme } from '../note-node/types'
-import { useWorkflowStore } from '../store'
-import { generateNewNode } from '../utils'
+import { noteShowAuthorStorage } from '../persistence/local-storage-options'
+import { useWorkflowStore } from '../store/workflow'
+import { generateNewNode } from '../utils/node'
 
 export const useOperator = () => {
   const workflowStore = useWorkflowStore()
-  const { userProfile } = useAppContext()
-  const [showAuthorStorage] = useLocalStorage<string>(NOTE_SHOW_AUTHOR_STORAGE_KEY, 'true', { raw: true })
+  const { data: userProfile } = useSuspenseQuery({
+    ...userProfileQueryOptions(),
+    select: (data) => data.profile,
+  })
 
   const handleAddNote = useCallback(() => {
     const { newNode } = generateNewNode({
@@ -25,7 +25,7 @@ export const useOperator = () => {
         text: '',
         theme: NoteTheme.blue,
         author: userProfile?.name || '',
-        showAuthor: showAuthorStorage !== 'false',
+        showAuthor: noteShowAuthorStorage.get(),
         width: 240,
         height: 88,
         _isCandidate: true,
@@ -38,7 +38,7 @@ export const useOperator = () => {
     workflowStore.setState({
       candidateNode: newNode,
     })
-  }, [workflowStore, userProfile, showAuthorStorage])
+  }, [workflowStore, userProfile])
 
   return {
     handleAddNote,

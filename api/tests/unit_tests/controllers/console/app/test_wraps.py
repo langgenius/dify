@@ -1,218 +1,136 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
+from collections.abc import Callable
+from uuid import uuid4
 
 import pytest
+from sqlalchemy.orm import Session
 
+from controllers.common.session import with_session
 from controllers.console.app import wraps as wraps_module
 from controllers.console.app.error import AppNotFoundError
-from models.model import AppMode
+from models.agent import Agent, AgentScope, AgentSource, AgentStatus
+from models.model import App, AppMode
 
 
-class FakeSession:
-    app_model: object | None
-    committed: bool
-    rolled_back: bool
-    closed: bool
-    scalar_called: bool
-
-    def __init__(self, app_model: object | None = None) -> None:
-        self.app_model = app_model
-        self.committed = False
-        self.rolled_back = False
-        self.closed = False
-        self.scalar_called = False
-
-    def scalar(self, *_args: object, **_kwargs: object) -> object | None:
-        self.scalar_called = True
-        return self.app_model
-
-    def commit(self) -> None:
-        self.committed = True
-
-    def rollback(self) -> None:
-        self.rolled_back = True
+def _persist_app(sqlite_session: Session, *, mode: AppMode = AppMode.CHAT) -> App:
+    app_model = App(
+        tenant_id=str(uuid4()),
+        name="Test App",
+        mode=mode,
+        enable_site=True,
+        enable_api=True,
+    )
+    app_model.id = str(uuid4())
+    sqlite_session.add(app_model)
+    sqlite_session.commit()
+    return app_model
 
 
-class FakeSessionBegin:
-    session: FakeSession
-    entered: bool
-    exited: bool
-    exc_type: object | None
-
-    def __init__(self, session: FakeSession) -> None:
-        self.session = session
-        self.entered = False
-        self.exited = False
-        self.exc_type = None
-
-    def __enter__(self) -> FakeSession:
-        self.entered = True
-        return self.session
-
-    def __exit__(self, exc_type: object | None, *_args: object) -> None:
-        self.exited = True
-        self.exc_type = exc_type
-        if exc_type is None:
-            self.session.commit()
-        else:
-            self.session.rollback()
-        self.session.closed = True
-
-
-class FakeSessionContext:
-    session: FakeSession
-    entered: bool
-    exited: bool
-    exc_type: object | None
-
-    def __init__(self, session: FakeSession) -> None:
-        self.session = session
-        self.entered = False
-        self.exited = False
-        self.exc_type = None
-
-    def __enter__(self) -> FakeSession:
-        self.entered = True
-        return self.session
-
-    def __exit__(self, exc_type: object | None, *_args: object) -> None:
-        self.exited = True
-        self.exc_type = exc_type
-        self.session.closed = True
-
-
-class FakeSessionMaker:
-    begin_context: FakeSessionBegin
-
-    def __init__(self, session: FakeSession) -> None:
-        self.begin_context = FakeSessionBegin(session)
-
-    def begin(self) -> FakeSessionBegin:
-        return self.begin_context
-
-
-def test_get_app_model_injects_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    app_model = SimpleNamespace(id="app-1", mode=AppMode.CHAT.value, status="normal", tenant_id="t1")
-    monkeypatch.setattr(wraps_module, "current_account_with_tenant", lambda: (None, "t1"))
-    monkeypatch.setattr(wraps_module.db, "session", SimpleNamespace(scalar=lambda *_args, **_kwargs: app_model))
+def test_get_app_model_injects_model(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+    app_model = _persist_app(sqlite_session)
+    monkeypatch.setattr(wraps_module, "current_account_with_tenant", lambda: (None, app_model.tenant_id))
+    monkeypatch.setattr(wraps_module.db, "session", sqlite_session)
 
     @wraps_module.get_app_model
-    def handler(app_model):
+    def handler(app_model: App) -> str:
         return app_model.id
 
-    assert handler(app_id="app-1") == "app-1"
+    decorated: Callable[..., str] = handler
+    assert decorated(app_id=app_model.id) == app_model.id
 
 
-def test_get_app_model_rejects_wrong_mode(monkeypatch: pytest.MonkeyPatch) -> None:
-    app_model = SimpleNamespace(id="app-1", mode=AppMode.CHAT.value, status="normal", tenant_id="t1")
-    monkeypatch.setattr(wraps_module, "current_account_with_tenant", lambda: (None, "t1"))
-    monkeypatch.setattr(wraps_module.db, "session", SimpleNamespace(scalar=lambda *_args, **_kwargs: app_model))
+def test_get_app_model_rejects_wrong_mode(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+    app_model = _persist_app(sqlite_session)
+    monkeypatch.setattr(wraps_module, "current_account_with_tenant", lambda: (None, app_model.tenant_id))
+    monkeypatch.setattr(wraps_module.db, "session", sqlite_session)
 
     @wraps_module.get_app_model(mode=[AppMode.COMPLETION])
-    def handler(app_model):
+    def handler(app_model: App) -> str:
         return app_model.id
 
+    decorated: Callable[..., str] = handler
     with pytest.raises(AppNotFoundError):
-        handler(app_id="app-1")
+        decorated(app_id=app_model.id)
 
 
 def test_get_app_model_requires_app_id() -> None:
     @wraps_module.get_app_model
-    def handler(app_model):
+    def handler(app_model: App) -> str:
         return app_model.id
 
-    with pytest.raises(ValueError):
-        handler()
+    decorated: Callable[..., str] = handler
+    with pytest.raises(ValueError, match="missing app_id in path parameters"):
+        decorated()
 
 
-def test_with_session_defaults_to_write_session_for_get_app_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    app_model = SimpleNamespace(id="app-1", mode=AppMode.CHAT.value, status="normal", tenant_id="t1")
-    session = FakeSession(app_model)
-    session_maker = FakeSessionMaker(session)
-    monkeypatch.setattr(wraps_module.session_factory, "get_session_maker", lambda: session_maker)
-    monkeypatch.setattr(wraps_module, "current_account_with_tenant", lambda: (None, "t1"))
-    monkeypatch.setattr(
-        wraps_module.db,
-        "session",
-        SimpleNamespace(scalar=lambda *_args, **_kwargs: pytest.fail("db.session should not be used")),
-    )
+def test_wraps_with_session_reexports_common_session_decorator() -> None:
+    assert wraps_module.with_session is with_session
+
+
+def test_get_app_model_prefers_injected_session(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+) -> None:
+    app_model = _persist_app(sqlite_session)
+    monkeypatch.setattr(wraps_module, "current_account_with_tenant", lambda: (None, app_model.tenant_id))
 
     class Handler:
-        @wraps_module.with_session
         @wraps_module.get_app_model
-        def get(self, injected_session, app_model):
-            assert injected_session is session
+        def get(self, _injected_session, app_model: App) -> str:
             return app_model.id
 
-    assert Handler().get(app_id="app-1") == "app-1"
-    assert session.scalar_called
-    assert session.committed
-    assert not session.rolled_back
-    assert session.closed
-    assert session_maker.begin_context.entered
-    assert session_maker.begin_context.exited
-    assert session_maker.begin_context.exc_type is None
+    # An unbound real Session fails on query, so success proves the injected
+    # request Session was preferred over the legacy scoped-session fallback.
+    with Session() as scoped_session:
+        monkeypatch.setattr(wraps_module.db, "session", scoped_session)
+        decorated: Callable[..., str] = Handler().get
+        assert decorated(sqlite_session, app_id=app_model.id) == app_model.id
 
 
-def test_with_session_read_mode_does_not_commit(monkeypatch: pytest.MonkeyPatch) -> None:
-    session = FakeSession()
-    session_context = FakeSessionContext(session)
-    monkeypatch.setattr(wraps_module.session_factory, "create_session", lambda: session_context)
-
-    class Handler:
-        @wraps_module.with_session(write=False)
-        def get(self, injected_session):
-            assert injected_session is session
-            return "ok"
-
-    assert Handler().get() == "ok"
-
-    assert session.closed
-    assert not session.committed
-    assert not session.rolled_back
-    assert session_context.entered
-    assert session_context.exited
-    assert session_context.exc_type is None
-
-
-def test_with_session_write_commits_on_success(monkeypatch: pytest.MonkeyPatch) -> None:
-    session = FakeSession()
-    session_maker = FakeSessionMaker(session)
-    monkeypatch.setattr(wraps_module.session_factory, "get_session_maker", lambda: session_maker)
-
-    class Handler:
-        @wraps_module.with_session(write=True)
-        def post(self, injected_session):
-            assert injected_session is session
-            return "ok"
-
-    assert Handler().post() == "ok"
-
-    assert session.closed
-    assert session.committed
-    assert not session.rolled_back
-    assert session_maker.begin_context.entered
-    assert session_maker.begin_context.exited
-    assert session_maker.begin_context.exc_type is None
-
-
-def test_with_session_write_rolls_back_on_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    session = FakeSession()
-    session_maker = FakeSessionMaker(session)
-    monkeypatch.setattr(wraps_module.session_factory, "get_session_maker", lambda: session_maker)
+@pytest.mark.parametrize(
+    ("scope", "source", "has_public_app"),
+    [
+        (AgentScope.ROSTER, AgentSource.AGENT_APP, True),
+        (AgentScope.ROSTER, AgentSource.ROSTER, False),
+        (AgentScope.WORKFLOW_ONLY, AgentSource.WORKFLOW, False),
+    ],
+)
+@pytest.mark.parametrize("status", [AgentStatus.ACTIVE, AgentStatus.ARCHIVED])
+def test_get_app_model_hides_internal_backing_apps(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    scope: AgentScope,
+    source: AgentSource,
+    has_public_app: bool,
+    status: AgentStatus,
+) -> None:
+    app_model = _persist_app(sqlite_session, mode=AppMode.AGENT)
+    sqlite_session.add(
+        Agent(
+            tenant_id=app_model.tenant_id,
+            name="Bound agent",
+            scope=scope,
+            source=source,
+            status=status,
+            app_id=app_model.id if has_public_app else None,
+            backing_app_id=app_model.id,
+        )
+    )
+    sqlite_session.commit()
+    monkeypatch.setattr(wraps_module, "current_account_with_tenant", lambda: (None, app_model.tenant_id))
+    monkeypatch.setattr(wraps_module.db, "session", sqlite_session)
 
     class Handler:
-        @wraps_module.with_session(write=True)
-        def get(self, _session):
-            raise RuntimeError("boom")
+        @wraps_module.get_app_model
+        def get(self, *_args: object, app_model: App) -> str:
+            return app_model.id
 
-    with pytest.raises(RuntimeError, match="boom"):
-        Handler().get()
-
-    assert session.closed
-    assert not session.committed
-    assert session.rolled_back
-    assert session_maker.begin_context.entered
-    assert session_maker.begin_context.exited
-    assert session_maker.begin_context.exc_type is RuntimeError
+    decorated: Callable[..., str] = Handler().get
+    for inject_session in (False, True):
+        args: tuple[object, ...] = (sqlite_session,) if inject_session else ()
+        if not has_public_app:
+            with pytest.raises(AppNotFoundError):
+                decorated(*args, app_id=app_model.id)
+        else:
+            assert decorated(*args, app_id=app_model.id) == app_model.id

@@ -1,105 +1,104 @@
-import type { FC } from 'react'
-import type {
-  Credential,
-  ModelItem,
-  ModelProvider,
-} from '../declarations'
-import {
-  RiArrowRightSLine,
-} from '@remixicon/react'
-import { useCallback } from 'react'
+import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { DialogActions } from '@langgenius/dify-ui/dialog'
+import type { ModelItem, ModelProvider } from '../declarations'
+import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { useQueryClient } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
+import { Suspense, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  AddCustomModel,
-  ManageCustomModelCredentials,
-} from '@/app/components/header/account-setting/model-provider-page/model-auth'
-import { useAppContext } from '@/context/app-context'
-import { useModalContextSelector } from '@/context/modal-context'
-import {
-  ConfigurationMethodEnum,
-} from '../declarations'
-// import Tab from './tab'
+import { consoleQuery } from '@/service/console'
+import { canConfigureModelsAtom } from '../atoms'
+import { ConfigurationMethodEnum } from '../declarations'
+import { CustomModelActions } from './custom-model-actions'
+import { ModelLoadBalancingSession } from './lazy-model-load-balancing-session'
 import ModelListItem from './model-list-item'
+import { ModelLoadBalancingLoading } from './model-load-balancing-header'
 
 type ModelListProps = {
-  provider: ModelProvider
+  provider: ModelProvider | ModelProviderSummaryResponse
   models: ModelItem[]
   onCollapse: () => void
   onChange?: (provider: string) => void
 }
-const ModelList: FC<ModelListProps> = ({
-  provider,
-  models,
-  onCollapse,
-  onChange,
-}) => {
-  const { t } = useTranslation()
-  const configurativeMethods = provider.configurate_methods.filter(method => method !== ConfigurationMethodEnum.fetchFromRemote)
-  const { isCurrentWorkspaceManager } = useAppContext()
-  const isConfigurable = configurativeMethods.includes(ConfigurationMethodEnum.customizableModel)
-  const setShowModelLoadBalancingModal = useModalContextSelector(state => state.setShowModelLoadBalancingModal)
-  const onModifyLoadBalancing = useCallback((model: ModelItem, credential?: Credential) => {
-    setShowModelLoadBalancingModal({
-      provider,
-      credential,
-      configurateMethod: model.fetch_from,
-      model: model!,
-      open: !!model,
-      onClose: () => setShowModelLoadBalancingModal(null),
-      onSave: onChange,
-    })
-  }, [onChange, provider, setShowModelLoadBalancingModal])
 
-  return (
-    <div className="rounded-b-xl px-2 pb-2">
-      <div className="rounded-lg bg-components-panel-bg py-1">
-        <div className="flex items-center pr-[3px] pl-1">
-          <span className="group mr-2 flex shrink-0 items-center">
-            <span className="inline-flex h-6 items-center pr-1.5 pl-1 system-xs-medium text-text-tertiary group-hover:hidden">
-              {t('modelProvider.modelsNum', { ns: 'common', num: models.length })}
-              <RiArrowRightSLine className="mr-0.5 size-4 rotate-90" />
-            </span>
-            <span
-              className="hidden h-6 cursor-pointer items-center rounded-lg bg-state-base-hover pr-1.5 pl-1 system-xs-medium text-text-tertiary group-hover:inline-flex"
-              onClick={() => onCollapse()}
-            >
-              {t('modelProvider.modelsNum', { ns: 'common', num: models.length })}
-              <RiArrowRightSLine className="mr-0.5 size-4 rotate-90" />
-            </span>
-          </span>
-          {
-            isConfigurable && isCurrentWorkspaceManager && (
-              <div className="flex grow justify-end">
-                <ManageCustomModelCredentials
-                  provider={provider}
-                  currentCustomConfigurationModelFixedFields={undefined}
-                />
-                <AddCustomModel
-                  provider={provider}
-                  configurationMethod={ConfigurationMethodEnum.customizableModel}
-                  currentCustomConfigurationModelFixedFields={undefined}
-                />
-              </div>
-            )
-          }
-        </div>
-        {
-          models.map(model => (
-            <ModelListItem
-              key={`${model.model}-${model.model_type}-${model.fetch_from}`}
-              {...{
-                model,
-                provider,
-                isConfigurable,
-                onChange,
-                onModifyLoadBalancing,
-              }}
-            />
-          ))
-        }
-      </div>
-    </div>
-  )
+const getModelKey = (model: ModelItem) => `${model.model}-${model.model_type}-${model.fetch_from}`
+
+const saveFilter = {
+  mutationKey: consoleQuery.workspaces.current.modelProviders.byProvider.models.post.mutationKey(),
+  exact: true,
 }
 
-export default ModelList
+export default function ModelList({ provider, models, onCollapse, onChange }: ModelListProps) {
+  const { t } = useTranslation(['modelProvider'])
+  const queryClient = useQueryClient()
+  const dialogActionsRef = useRef<DialogActions>(null)
+  const canConfigureModels = useAtomValue(canConfigureModelsAtom)
+  const isConfigurable = provider.configurate_methods.some(
+    (method) => method === ConfigurationMethodEnum.customizableModel,
+  )
+
+  return (
+    <Dialog<ModelItem>
+      actionsRef={dialogActionsRef}
+      disablePointerDismissal
+      onOpenChange={(open, details) => {
+        if (!open && details.reason !== 'imperative-action' && queryClient.isMutating(saveFilter))
+          details.cancel()
+      }}
+    >
+      {({ payload: selectedModel }) => (
+        <>
+          <div className="rounded-b-xl px-2 pb-2">
+            <div className="rounded-lg bg-components-panel-bg py-1">
+              <div className="flex items-center ps-1 pe-0.75">
+                <span className="me-2 flex shrink-0 items-center">
+                  <button
+                    type="button"
+                    className="inline-flex h-6 items-center rounded-lg border-none bg-transparent ps-1 pe-1.5 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+                    aria-expanded="true"
+                    onClick={() => onCollapse()}
+                  >
+                    {t(($) => $['modelProvider.modelsNum'], {
+                      ns: 'modelProvider',
+                      num: models.length,
+                    })}
+                    <span className="me-0.5 i-ri-arrow-right-s-line size-4 rotate-90" />
+                  </button>
+                </span>
+                {isConfigurable && canConfigureModels && (
+                  <div className="flex grow justify-end">
+                    <CustomModelActions provider={provider} />
+                  </div>
+                )}
+              </div>
+              {models.map((model) => (
+                <ModelListItem
+                  key={getModelKey(model)}
+                  model={model}
+                  provider={provider}
+                  isConfigurable={isConfigurable}
+                  onChange={onChange}
+                />
+              ))}
+            </div>
+          </div>
+          <DialogContent className="w-160">
+            {selectedModel && (
+              <Suspense
+                fallback={<ModelLoadBalancingLoading provider={provider} model={selectedModel} />}
+              >
+                <ModelLoadBalancingSession
+                  key={getModelKey(selectedModel)}
+                  provider={provider}
+                  model={selectedModel}
+                  onSaved={() => onChange?.(provider.provider)}
+                  onClose={() => dialogActionsRef.current?.close()}
+                />
+              </Suspense>
+            )}
+          </DialogContent>
+        </>
+      )}
+    </Dialog>
+  )
+}

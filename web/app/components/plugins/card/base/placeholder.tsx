@@ -1,53 +1,35 @@
-import { cn } from '@langgenius/dify-ui/cn'
-import { SkeletonContainer, SkeletonPoint, SkeletonRectangle, SkeletonRow } from '@/app/components/base/skeleton'
-import { Group } from '../../../base/icons/src/vender/other'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
+import CardFrame from './frame'
 import Title from './title'
 
 type Props = {
-  wrapClassName: string
+  className?: string
   loadingFileName?: string
 }
 
-export const LoadingPlaceholder = ({ className }: { className?: string }) => (
-  <div className={cn('h-2 rounded-xs bg-text-quaternary opacity-20', className)} />
-)
-
-const Placeholder = ({
-  wrapClassName,
-  loadingFileName,
-}: Props) => {
+const Placeholder = ({ className, loadingFileName }: Props) => {
   return (
-    <div className={cn(wrapClassName, 'p-3')}>
-      <SkeletonRow>
-        <div
-          className="flex h-10 w-10 items-center justify-center gap-2 rounded-[10px] border-[0.5px]
-              border-components-panel-border bg-background-default p-1 backdrop-blur-xs"
-        >
-          <div className="flex size-5 items-center justify-center">
-            <Group className="text-text-tertiary" />
+    <CardFrame className={className}>
+      <div className="p-4 pb-3">
+        <div className="flex">
+          <Skeleton className="size-10 rounded-[10px]" />
+          <div className="ms-3 w-0 grow">
+            <div className="flex h-5 items-center">
+              {loadingFileName ? (
+                <Title title={loadingFileName} />
+              ) : (
+                <SkeletonText className="w-2/5 system-md-semibold" />
+              )}
+            </div>
+            <SkeletonText className="mt-0.5 w-1/3 system-xs-regular" />
           </div>
         </div>
-        <div className="grow">
-          <SkeletonContainer>
-            <div className="flex h-5 items-center">
-              {loadingFileName
-                ? (
-                    <Title title={loadingFileName} />
-                  )
-                : (
-                    <SkeletonRectangle className="w-[260px]" />
-                  )}
-            </div>
-            <SkeletonRow className="h-4">
-              <SkeletonRectangle className="w-[41px]" />
-              <SkeletonPoint />
-              <SkeletonRectangle className="w-[180px]" />
-            </SkeletonRow>
-          </SkeletonContainer>
+        <div className="mt-3">
+          <SkeletonText className="w-full system-xs-regular" />
+          <SkeletonText className="w-2/3 system-xs-regular" />
         </div>
-      </SkeletonRow>
-      <SkeletonRectangle className="mt-3 w-[420px]" />
-    </div>
+      </div>
+    </CardFrame>
   )
 }
 

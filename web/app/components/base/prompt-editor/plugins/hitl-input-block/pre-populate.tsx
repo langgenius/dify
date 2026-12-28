@@ -1,10 +1,8 @@
-'use client'
-import type { FC } from 'react'
+import type { TextareaProps } from '@langgenius/dify-ui/textarea'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
 import { VarType } from '@/app/components/workflow/types'
@@ -18,7 +16,7 @@ type Props = {
   valueSelector?: ValueSelector
   onValueSelectorChange?: (valueSelector: ValueSelector | string) => void
   value?: string
-  onValueChange?: (value: string) => void
+  onValueChange?: TextareaProps['onValueChange']
 }
 
 const i18nPrefix = 'nodes.humanInput.insertInputField'
@@ -34,24 +32,27 @@ type PlaceholderProps = {
   }
   onTypeClick: (isVariable: boolean) => void
 }
-const Placeholder = ({
-  varPickerProps,
-  onTypeClick,
-}: PlaceholderProps) => {
-  const { t } = useTranslation()
+const Placeholder = ({ varPickerProps, onTypeClick }: PlaceholderProps) => {
+  const { t } = useTranslation(['workflowHumanInput'])
   return (
-    <div className="mt-1 h-[80px] rounded-lg bg-components-input-bg-normal px-3 pt-2 system-sm-regular text-text-tertiary">
+    <div className="mt-1 h-20 rounded-lg bg-components-input-bg-normal px-3 pt-2 system-sm-regular text-text-tertiary">
       <div className="flex flex-wrap items-center leading-5">
         <Trans
-          i18nKey={`${i18nPrefix}.prePopulateFieldPlaceholder`}
-          ns="workflow"
+          i18nKey={($) => $[`${i18nPrefix}.prePopulateFieldPlaceholder`]}
+          ns="workflowHumanInput"
           components={{
-            staticContent: <TagLabel type="edit" className="mx-1" onClick={() => onTypeClick(false)}>{t(`${i18nPrefix}.staticContent`, { ns: 'workflow' })}</TagLabel>,
+            staticContent: (
+              <TagLabel type="edit" className="mx-1" onClick={() => onTypeClick(false)}>
+                {t(($) => $[`${i18nPrefix}.staticContent`], { ns: 'workflowHumanInput' })}
+              </TagLabel>
+            ),
             variable: (
               <VarReferencePicker
                 {...varPickerProps}
                 trigger={
-                  <TagLabel type="variable" className="mx-1">{t(`${i18nPrefix}.variable`, { ns: 'workflow' })}</TagLabel>
+                  <TagLabel type="variable" className="mx-1">
+                    {t(($) => $[`${i18nPrefix}.variable`], { ns: 'workflowHumanInput' })}
+                  </TagLabel>
                 }
               />
             ),
@@ -62,7 +63,7 @@ const Placeholder = ({
   )
 }
 
-const PrePopulate: FC<Props> = ({
+const PrePopulate = ({
   isVariable = false,
   onIsVariableChange,
   nodeId,
@@ -70,15 +71,16 @@ const PrePopulate: FC<Props> = ({
   onValueSelectorChange,
   value,
   onValueChange,
-}) => {
-  const { t } = useTranslation()
+}: Props) => {
+  const { t } = useTranslation(['workflowHumanInput'])
   const [onPlaceholderClicked, setOnPlaceholderClicked] = useState(false)
-  const handleTypeChange = useCallback((isVar: boolean) => {
+  const handleTypeChange = (isVar: boolean) => {
     setOnPlaceholderClicked(true)
     onIsVariableChange?.(isVar)
-  }, [onIsVariableChange])
+  }
 
   const [isFocus, setIsFocus] = useState(false)
+  const staticTextareaRef = useRef<HTMLTextAreaElement>(null)
 
   const varPickerProps = {
     nodeId,
@@ -86,37 +88,27 @@ const PrePopulate: FC<Props> = ({
     onChange: onValueSelectorChange!,
     readonly: false,
     filterVar: (varPayload: Var) => {
-      return [VarType.string, VarType.number, VarType.secret].includes(varPayload.type)
+      const textVariableTypes: readonly VarType[] = [VarType.string, VarType.number, VarType.secret]
+      return textVariableTypes.includes(varPayload.type)
     },
   }
 
-  const isShowPlaceholder = !onPlaceholderClicked && (isVariable ? (!valueSelector || valueSelector.length === 0) : !value)
+  const isShowPlaceholder =
+    !onPlaceholderClicked && (isVariable ? !valueSelector || valueSelector.length === 0 : !value)
 
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Tab' && !onPlaceholderClicked) {
-        e.preventDefault()
-        setOnPlaceholderClicked(true)
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [onPlaceholderClicked, setOnPlaceholderClicked])
+    if (!isShowPlaceholder && !isVariable) staticTextareaRef.current?.focus()
+  }, [isShowPlaceholder, isVariable])
 
   if (isShowPlaceholder)
     return <Placeholder varPickerProps={varPickerProps} onTypeClick={handleTypeChange} />
 
   if (isVariable) {
     return (
-      <div className="relative h-[80px] rounded-lg border border-transparent bg-components-input-bg-normal px-3 pt-2">
-        <VarReferencePicker
-          {...varPickerProps}
-          isJustShowValue
-        />
+      <div className="relative h-20 rounded-lg border border-transparent bg-components-input-bg-normal px-3 pt-2">
+        <VarReferencePicker {...varPickerProps} isJustShowValue />
         <TypeSwitch
-          className="absolute bottom-1 left-1.5"
+          className="absolute inset-s-1.5 bottom-1"
           isVariable={isVariable}
           onIsVariableChange={handleTypeChange}
         />
@@ -124,25 +116,32 @@ const PrePopulate: FC<Props> = ({
     )
   }
   return (
-    <div className={cn('relative min-h-[80px] rounded-lg border border-transparent bg-components-input-bg-normal pb-1', isFocus && 'border-components-input-border-active bg-components-input-bg-active shadow-xs')}>
+    <div
+      className={cn(
+        'relative min-h-20 rounded-lg border border-transparent bg-components-input-bg-normal pb-1',
+        isFocus &&
+          'bg-components-input-bg-active outline-2 outline-offset-0 outline-state-accent-solid outline-solid',
+      )}
+    >
       <Textarea
-        aria-label={t(`${i18nPrefix}.staticContent`, { ns: 'workflow' })}
+        ref={staticTextareaRef}
+        aria-label={t(($) => $[`${i18nPrefix}.staticContent`], { ns: 'workflowHumanInput' })}
         value={value || ''}
-        className="h-[43px] min-h-[43px] rounded-none border-none bg-transparent px-3 hover:bg-transparent focus:bg-transparent focus:shadow-none"
-        onValueChange={value => onValueChange?.(value)}
+        // oxlint-disable-next-line shadcn/no-restyle -- The enclosing pre-population surface paints the focus outline around the textarea and type switch.
+        className="h-10.75 min-h-10.75 rounded-none border-none bg-transparent px-3 hover:bg-transparent focus:bg-transparent focus:outline-none"
+        onValueChange={(nextValue, eventDetails) => onValueChange?.(nextValue, eventDetails)}
         onFocus={() => {
           setOnPlaceholderClicked(true)
           setIsFocus(true)
         }}
         onBlur={() => setIsFocus(false)}
-        autoFocus
       />
       <TypeSwitch
-        className="absolute bottom-1 left-1.5"
+        className="absolute inset-s-1.5 bottom-1"
         isVariable={isVariable}
         onIsVariableChange={handleTypeChange}
       />
     </div>
   )
 }
-export default React.memo(PrePopulate)
+export default PrePopulate

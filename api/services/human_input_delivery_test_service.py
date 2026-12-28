@@ -8,6 +8,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import sessionmaker
 
 from configs import dify_config
+from core.db.session_factory import get_session_maker
 from core.workflow.human_input_adapter import (
     DeliveryChannelConfig,
     EmailDeliveryConfig,
@@ -15,7 +16,6 @@ from core.workflow.human_input_adapter import (
     ExternalRecipient,
     MemberRecipient,
 )
-from extensions.ext_database import db
 from extensions.ext_mail import mail
 from graphon.runtime import VariablePool
 from libs.email_template_renderer import render_email_template
@@ -119,10 +119,11 @@ class HumanInputDeliveryTestService:
 
 class EmailDeliveryTestHandler:
     def __init__(self, session_factory: sessionmaker | Engine | None = None) -> None:
-        if session_factory is None:
-            session_factory = sessionmaker(bind=db.engine)
-        elif isinstance(session_factory, Engine):
-            session_factory = sessionmaker(bind=session_factory)
+        match session_factory:
+            case None:
+                session_factory = get_session_maker()
+            case Engine():
+                session_factory = sessionmaker(bind=session_factory)
         self._session_factory = session_factory
 
     def supports(self, method: DeliveryChannelConfig) -> bool:
@@ -179,11 +180,12 @@ class EmailDeliveryTestHandler:
         emails: list[str] = []
         bound_reference_ids: list[str] = []
         for recipient in recipients.items:
-            if isinstance(recipient, MemberRecipient):
-                bound_reference_ids.append(recipient.reference_id)
-            elif isinstance(recipient, ExternalRecipient):
-                if recipient.email:
-                    emails.append(recipient.email)
+            match recipient:
+                case MemberRecipient():
+                    bound_reference_ids.append(recipient.reference_id)
+                case ExternalRecipient():
+                    if recipient.email:
+                        emails.append(recipient.email)
 
         if recipients.include_bound_group:
             bound_reference_ids = []

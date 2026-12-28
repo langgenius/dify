@@ -1,30 +1,28 @@
-import type { FC } from 'react'
+import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
+import type { MouseEvent as ReactMouseEvent } from 'react'
 import type { SchemaRoot } from '../../../types'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { CompletionParams, Model } from '@/types/app'
-import { cn } from '@langgenius/dify-ui/cn'
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@langgenius/dify-ui/popover'
-import { toast } from '@langgenius/dify-ui/toast'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { useMutation } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { autoGenModelStorage } from '@/app/components/app/configuration/config/auto-gen-model-storage'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
-import useTheme from '@/hooks/use-theme'
-import { useGenerateStructuredOutputRules } from '@/service/use-common'
-import { ModelModeType, Theme } from '@/types/app'
-import { useMittContext } from '../visual-editor/context'
+import { toast } from '@/app/notifications'
+import { consoleQuery } from '@/service/console'
+import { ModelModeType } from '@/types/app'
+import { useStorageValue } from '@/utils/storage'
+import { useMittContext } from '../visual-editor/mitt-context'
 import { useVisualEditorStore } from '../visual-editor/store'
-import { SchemaGeneratorDark, SchemaGeneratorLight } from './assets'
+import SchemaGeneratorDark from './assets/schema-generator-dark'
+import SchemaGeneratorLight from './assets/schema-generator-light'
 import GeneratedResult from './generated-result'
 import PromptEditor from './prompt-editor'
 
-type JsonSchemaGeneratorProps = {
+type JsonSchemaGeneratorProps = Pick<PopoverContentProps, 'alignOffset'> & {
   onApply: (schema: SchemaRoot) => void
-  crossAxisOffset?: number
 }
 
 const GENERATOR_VIEWS = {
@@ -32,7 +30,7 @@ const GENERATOR_VIEWS = {
   result: 'result',
 } as const
 
-type GeneratorView = typeof GENERATOR_VIEWS[keyof typeof GENERATOR_VIEWS]
+type GeneratorView = (typeof GENERATOR_VIEWS)[keyof typeof GENERATOR_VIEWS]
 
 const createEmptyModel = (): Model => ({
   name: '',
@@ -41,37 +39,20 @@ const createEmptyModel = (): Model => ({
   completion_params: {} as CompletionParams,
 })
 
-const getStoredModel = (): Model | null => {
-  if (typeof window === 'undefined')
-    return null
-
-  const savedModel = window.localStorage.getItem('auto-gen-model')
-
-  if (!savedModel)
-    return null
-
-  return JSON.parse(savedModel) as Model
-}
-
-const JsonSchemaGenerator: FC<JsonSchemaGeneratorProps> = ({
-  onApply,
-  crossAxisOffset,
-}) => {
+export function JsonSchemaGenerator({ onApply, alignOffset }: JsonSchemaGeneratorProps) {
+  const { t } = useTranslation(['workflowModels'])
   const [open, setOpen] = useState(false)
   const [view, setView] = useState<GeneratorView>(GENERATOR_VIEWS.promptEditor)
-  const [model, setModel] = useState<Model | null>(() => getStoredModel())
+  const model = useStorageValue(autoGenModelStorage)
   const [instruction, setInstruction] = useState('')
   const [schema, setSchema] = useState<SchemaRoot | null>(null)
-  const { theme } = useTheme()
-  const {
-    defaultModel,
-  } = useModelListAndDefaultModelAndCurrentProviderAndModel(ModelTypeEnum.textGeneration)
-  const resolvedModel = React.useMemo<Model>(() => {
-    if (model)
-      return model
+  const { defaultModel } = useModelListAndDefaultModelAndCurrentProviderAndModel(
+    ModelTypeEnum.textGeneration,
+  )
+  const resolvedModel = useMemo<Model>(() => {
+    if (model) return model
 
-    if (!defaultModel)
-      return createEmptyModel()
+    if (!defaultModel) return createEmptyModel()
 
     return {
       ...createEmptyModel(),
@@ -79,45 +60,56 @@ const JsonSchemaGenerator: FC<JsonSchemaGeneratorProps> = ({
       provider: defaultModel.provider.provider,
     }
   }, [defaultModel, model])
-  const advancedEditing = useVisualEditorStore(state => state.advancedEditing)
-  const isAddingNewField = useVisualEditorStore(state => state.isAddingNewField)
+  const advancedEditing = useVisualEditorStore((state) => state.advancedEditing)
+  const isAddingNewField = useVisualEditorStore((state) => state.isAddingNewField)
   const { emit } = useMittContext()
-  const SchemaGenerator = theme === Theme.light ? SchemaGeneratorLight : SchemaGeneratorDark
 
-  const handleTrigger = useCallback((e: React.MouseEvent<HTMLElement, MouseEvent>) => {
+  const handleTrigger = (e: ReactMouseEvent<HTMLElement, MouseEvent>) => {
     e.stopPropagation()
-    if (advancedEditing || isAddingNewField)
-      emit('quitEditing', {})
-  }, [advancedEditing, isAddingNewField, emit])
+    if (advancedEditing || isAddingNewField) emit('quitEditing', {})
+  }
 
-  const onClose = useCallback(() => {
+  const onClose = () => {
     setOpen(false)
-  }, [])
+  }
 
-  const handleModelChange = useCallback((newValue: { modelId: string, provider: string, mode?: string, features?: string[] }) => {
+  const handleModelChange = (newValue: {
+    modelId: string
+    provider: string
+    mode?: string
+    features?: string[]
+  }) => {
     const newModel = {
       ...resolvedModel,
       provider: newValue.provider,
       name: newValue.modelId,
       mode: newValue.mode as ModelModeType,
     }
-    setModel(newModel)
-    window.localStorage.setItem('auto-gen-model', JSON.stringify(newModel))
-  }, [resolvedModel])
+    autoGenModelStorage.set(newModel)
+  }
 
-  const handleCompletionParamsChange = useCallback((newParams: FormValue) => {
+  const handleCompletionParamsChange = (newParams: FormValue) => {
     const newModel = {
       ...resolvedModel,
       completion_params: newParams as CompletionParams,
     }
-    setModel(newModel)
-    window.localStorage.setItem('auto-gen-model', JSON.stringify(newModel))
-  }, [resolvedModel])
+    autoGenModelStorage.set(newModel)
+  }
 
-  const { mutateAsync: generateStructuredOutputRules, isPending: isGenerating } = useGenerateStructuredOutputRules()
+  const { mutateAsync: generateStructuredOutputRules, isPending: isGenerating } = useMutation(
+    consoleQuery.ruleStructuredOutputGenerate.post.mutationOptions(),
+  )
 
-  const generateSchema = useCallback(async () => {
-    const { output, error } = await generateStructuredOutputRules({ instruction, model_config: resolvedModel })
+  const generateSchema = async () => {
+    const { output, error } = await generateStructuredOutputRules({
+      body: {
+        instruction,
+        model_config: {
+          ...resolvedModel,
+          mode: resolvedModel.mode === 'completion' ? 'completion' : 'chat',
+        },
+      },
+    })
     if (error) {
       toast.error(error)
       setSchema(null)
@@ -125,26 +117,24 @@ const JsonSchemaGenerator: FC<JsonSchemaGeneratorProps> = ({
       return
     }
     return output
-  }, [generateStructuredOutputRules, instruction, resolvedModel])
+  }
 
-  const handleGenerate = useCallback(async () => {
+  const handleGenerate = async () => {
     setView(GENERATOR_VIEWS.result)
     const output = await generateSchema()
-    if (output === undefined)
-      return
+    if (output === undefined) return
     setSchema(JSON.parse(output))
-  }, [generateSchema])
+  }
 
   const goBackToPromptEditor = () => {
     setView(GENERATOR_VIEWS.promptEditor)
   }
 
-  const handleRegenerate = useCallback(async () => {
+  const handleRegenerate = async () => {
     const output = await generateSchema()
-    if (output === undefined)
-      return
+    if (output === undefined) return
     setSchema(JSON.parse(output))
-  }, [generateSchema])
+  }
 
   const handleApply = () => {
     onApply(schema!)
@@ -152,29 +142,25 @@ const JsonSchemaGenerator: FC<JsonSchemaGeneratorProps> = ({
   }
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={setOpen}
-    >
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        render={(
+        render={
           <button
             type="button"
+            aria-label={t(($) => $['nodes.llm.jsonSchema.generateJsonSchema'])}
             onClick={handleTrigger}
-            className={cn(
-              'flex size-6 items-center justify-center rounded-md p-0.5 hover:bg-state-accent-hover',
-              open && 'bg-state-accent-active',
-            )}
+            className="flex size-6 items-center justify-center rounded-md p-0.5 hover:bg-state-accent-hover data-popup-open:bg-state-accent-active data-popup-open:hover:bg-state-accent-hover"
           >
-            <SchemaGenerator />
+            <SchemaGeneratorLight className="dark:hidden" />
+            <SchemaGeneratorDark className="not-dark:hidden" />
           </button>
-        )}
+        }
       />
       <PopoverContent
-        placement="bottom-end"
+        align="end"
         sideOffset={4}
-        alignOffset={crossAxisOffset ?? 0}
-        popupClassName="border-none bg-transparent shadow-none"
+        alignOffset={alignOffset}
+        className="border-none bg-transparent shadow-none"
       >
         {view === GENERATOR_VIEWS.promptEditor && (
           <PromptEditor
@@ -201,5 +187,3 @@ const JsonSchemaGenerator: FC<JsonSchemaGeneratorProps> = ({
     </Popover>
   )
 }
-
-export default JsonSchemaGenerator

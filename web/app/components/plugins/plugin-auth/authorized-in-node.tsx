@@ -1,119 +1,123 @@
 import type { StatusDotStatus } from '@langgenius/dify-ui/status-dot'
-import type {
-  Credential,
-  PluginPayload,
-} from './types'
+import type { ComponentProps } from 'react'
+import type { Credential, PluginPayload } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { RiArrowDownSLine } from '@remixicon/react'
-import {
-  memo,
-  useCallback,
-  useState,
-} from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  Authorized,
-  usePluginAuth,
-} from '.'
+import Authorized from './authorized'
+import { usePluginAuth } from './hooks/use-plugin-auth'
 
 type AuthorizedInNodeProps = {
   pluginPayload: PluginPayload
   onAuthorizationItemClick: (id: string) => void
   credentialId?: string
+  onDefaultCredentialChange?: (id?: string) => void
 }
 const AuthorizedInNode = ({
   pluginPayload,
   onAuthorizationItemClick,
   credentialId,
+  onDefaultCredentialChange,
 }: AuthorizedInNodeProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'plugin'])
   const [isOpen, setIsOpen] = useState(false)
   const {
     canApiKey,
     canOAuth,
     credentials,
-    disabled,
+    isLoading,
     invalidPluginCredentialInfo,
     notAllowCustomCredential,
   } = usePluginAuth(pluginPayload, true, credentialId ? [credentialId] : undefined)
-  const renderTrigger = useCallback((open?: boolean) => {
+  const defaultCredentialId = credentials.find((c) => c.is_default)?.id
+
+  useEffect(() => {
+    onDefaultCredentialChange?.(defaultCredentialId)
+  }, [defaultCredentialId, onDefaultCredentialChange])
+
+  const renderTrigger = (open: boolean, triggerProps: ComponentProps<'button'>) => {
     let label = ''
     let removed = false
     let unavailable = false
     let color: StatusDotStatus = 'success'
     let defaultUnavailable = false
     if (!credentialId) {
-      label = t('auth.workspaceDefault', { ns: 'plugin' })
+      label = t(($) => $['auth.workspaceDefault'], { ns: 'plugin' })
 
-      const defaultCredential = credentials.find(c => c.is_default)
+      const defaultCredential = credentials.find((c) => c.is_default)
 
-      if (defaultCredential?.not_allowed_to_use) {
+      if (isLoading) {
+        color = 'disabled'
+      } else if (!defaultCredential) {
+        color = 'error'
+        defaultUnavailable = true
+      } else if (defaultCredential.not_allowed_to_use) {
         color = 'disabled'
         defaultUnavailable = true
       }
-    }
-    else {
-      const credential = credentials.find(c => c.id === credentialId)
-      label = credential ? credential.name : t('auth.authRemoved', { ns: 'plugin' })
-      removed = !credential
+    } else {
+      const credential = credentials.find((c) => c.id === credentialId)
+      if (credential) label = credential.name
+      else if (isLoading) {
+        label = t(($) => $.loading, { ns: 'common' })
+        color = 'disabled'
+      } else {
+        label = t(($) => $['auth.authRemoved'], { ns: 'plugin' })
+        removed = true
+      }
       unavailable = !!credential?.not_allowed_to_use && !credential?.from_enterprise
 
-      if (removed)
-        color = 'error'
-      else if (unavailable)
-        color = 'disabled'
+      if (removed) color = 'error'
+      else if (unavailable) color = 'disabled'
     }
     return (
       <Button
-        size="small"
+        {...triggerProps}
+        size="sm"
         className={cn(
+          triggerProps.className,
           open && !removed && 'bg-components-button-ghost-bg-hover',
           removed && 'bg-transparent text-text-destructive',
         )}
-        variant={(defaultUnavailable || unavailable) ? 'ghost' : 'secondary'}
+        variant={defaultUnavailable || unavailable ? 'ghost' : 'secondary'}
       >
-        <StatusDot
-          className="mr-1.5"
-          status={color}
-        />
+        <StatusDot status={color} />
         {label}
-        {
-          (unavailable || defaultUnavailable) && (
-            <>
-              &nbsp;
-              {t('auth.unavailable', { ns: 'plugin' })}
-            </>
-          )
-        }
-        <RiArrowDownSLine
+        {(unavailable || defaultUnavailable) && (
+          <>
+            &nbsp;
+            {t(($) => $['auth.unavailable'], { ns: 'plugin' })}
+          </>
+        )}
+        <span
+          aria-hidden="true"
           className={cn(
-            'size-3.5 text-components-button-ghost-text',
+            'i-ri-arrow-down-s-line size-3.5 text-components-button-ghost-text',
             removed && 'text-text-destructive',
           )}
         />
       </Button>
     )
-  }, [credentialId, credentials, t])
-  const defaultUnavailable = credentials.find(c => c.is_default)?.not_allowed_to_use
+  }
+  const defaultUnavailable = credentials.find((c) => c.is_default)?.not_allowed_to_use
   const extraAuthorizationItems: Credential[] = [
     {
       id: '__workspace_default__',
-      name: t('auth.workspaceDefault', { ns: 'plugin' }),
+      name: t(($) => $['auth.workspaceDefault'], { ns: 'plugin' }),
       provider: '',
       is_default: !credentialId,
       isWorkspaceDefault: true,
       not_allowed_to_use: defaultUnavailable,
     },
   ]
-  const handleAuthorizationItemClick = useCallback((id: string) => {
-    onAuthorizationItemClick(id)
+  const handleAuthorizationItemClick = (id: string) => {
+    onAuthorizationItemClick(
+      id === '__workspace_default__' && onDefaultCredentialChange ? defaultCredentialId || id : id,
+    )
     setIsOpen(false)
-  }, [
-    onAuthorizationItemClick,
-    setIsOpen,
-  ])
+  }
 
   return (
     <Authorized
@@ -124,11 +128,10 @@ const AuthorizedInNode = ({
       renderTrigger={renderTrigger}
       isOpen={isOpen}
       onOpenChange={setIsOpen}
-      offset={4}
-      placement="bottom-end"
+      sideOffset={4}
+      align="end"
       triggerPopupSameWidth={false}
-      popupClassName="w-[360px]"
-      disabled={disabled}
+      popupClassName="w-90"
       disableSetDefault
       onItemClick={handleAuthorizationItemClick}
       extraAuthorizationItems={extraAuthorizationItems}
@@ -140,4 +143,4 @@ const AuthorizedInNode = ({
   )
 }
 
-export default memo(AuthorizedInNode)
+export default AuthorizedInNode

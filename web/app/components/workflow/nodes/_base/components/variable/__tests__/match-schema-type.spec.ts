@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import matchTheSchemaType from '../match-schema-type'
 
 describe('match the schema type', () => {
@@ -11,13 +13,21 @@ describe('match the schema type', () => {
   })
 
   it('should ignore values and only compare types', () => {
-    expect(matchTheSchemaType({ type: 'string', value: 'hello' }, { type: 'string', value: 'world' })).toBe(true)
-    expect(matchTheSchemaType({ type: 'number', value: 42 }, { type: 'number', value: 100 })).toBe(true)
+    expect(
+      matchTheSchemaType({ type: 'string', value: 'hello' }, { type: 'string', value: 'world' }),
+    ).toBe(true)
+    expect(matchTheSchemaType({ type: 'number', value: 42 }, { type: 'number', value: 100 })).toBe(
+      true,
+    )
   })
 
   it('should return true for structural differences but no types', () => {
-    expect(matchTheSchemaType({ type: 'string', other: { b: 'xxx' } }, { type: 'string', other: 'xxx' })).toBe(true)
-    expect(matchTheSchemaType({ type: 'string', other: { b: 'xxx' } }, { type: 'string' })).toBe(true)
+    expect(
+      matchTheSchemaType({ type: 'string', other: { b: 'xxx' } }, { type: 'string', other: 'xxx' }),
+    ).toBe(true)
+    expect(matchTheSchemaType({ type: 'string', other: { b: 'xxx' } }, { type: 'string' })).toBe(
+      true,
+    )
   })
 
   it('should handle nested objects with same structure and types', () => {
@@ -111,9 +121,7 @@ describe('match the schema type', () => {
           description: 'file related id',
         },
       },
-      required: [
-        'name',
-      ],
+      required: ['name'],
     }
     const file = {
       type: 'object',
@@ -153,10 +161,53 @@ describe('match the schema type', () => {
           description: 'file related id',
         },
       },
-      required: [
-        'name',
-      ],
+      required: ['name'],
     }
     expect(matchTheSchemaType(fileSchema, file)).toBe(true)
+  })
+
+  it('should not vacuously match a bare object or array schema against a typed target schema', () => {
+    const fileSchema = {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        size: { type: 'number' },
+        extension: { type: 'string' },
+        type: { type: 'string' },
+        mime_type: { type: 'string' },
+        transfer_method: { type: 'string' },
+        url: { type: 'string' },
+        related_id: { type: 'string' },
+      },
+      required: ['name'],
+    }
+    const qaStructureSchema = {
+      type: 'object',
+      properties: {
+        qa_chunks: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              question: { type: 'string' },
+              answer: { type: 'string' },
+            },
+          },
+        },
+      },
+    }
+    const generalStructureSchema = {
+      type: 'array',
+      items: { type: 'string' },
+    }
+
+    expect(matchTheSchemaType({ type: 'object', description: '' }, fileSchema)).toBe(false)
+    expect(matchTheSchemaType({ type: 'object' }, fileSchema)).toBe(false)
+    expect(matchTheSchemaType({ type: 'object', properties: {} }, qaStructureSchema)).toBe(false)
+    expect(
+      matchTheSchemaType({ type: 'object', properties: { name: { type: 'string' } } }, fileSchema),
+    ).toBe(false)
+    expect(matchTheSchemaType({ type: 'array' }, generalStructureSchema)).toBe(false)
+    expect(matchTheSchemaType(null, fileSchema)).toBe(false)
   })
 })

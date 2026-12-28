@@ -1,6 +1,4 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import ScoreThresholdItem from '@/app/components/base/param-item/score-threshold-item'
 import TopKItem from '@/app/components/base/param-item/top-k-item'
@@ -11,38 +9,46 @@ type RetrievalSettingsProps = {
   scoreThresholdEnabled: boolean
   isInHitTesting?: boolean
   isInRetrievalSetting?: boolean
-  onChange: (data: { top_k?: number, score_threshold?: number, score_threshold_enabled?: boolean }) => void
+  readonly?: boolean
+  onChange: (data: {
+    top_k?: number
+    score_threshold?: number
+    score_threshold_enabled?: boolean
+  }) => void
 }
 
-const RetrievalSettings: FC<RetrievalSettingsProps> = ({
+const RetrievalSettings = ({
   topK,
   scoreThreshold,
   scoreThresholdEnabled,
   onChange,
   isInHitTesting = false,
   isInRetrievalSetting = false,
-}) => {
-  const { t } = useTranslation()
+  readonly = false,
+}: RetrievalSettingsProps) => {
+  const { t } = useTranslation(['dataset'])
 
   const handleScoreThresholdChange = (enabled: boolean) => {
     onChange({ score_threshold_enabled: enabled })
   }
 
   return (
-    <div className={cn('flex flex-col gap-2 self-stretch', isInRetrievalSetting && 'w-full max-w-[480px]')}>
+    <div
+      className={cn('flex flex-col gap-2 self-stretch', isInRetrievalSetting && 'w-full max-w-120')}
+    >
       {!isInHitTesting && !isInRetrievalSetting && (
         <div className="flex h-7 flex-col gap-2 self-stretch pt-1">
-          <label className="system-sm-semibold text-text-secondary">{t('retrievalSettings', { ns: 'dataset' })}</label>
+          <label className="system-sm-semibold text-text-secondary">
+            {t(($) => $.retrievalSettings, { ns: 'dataset' })}
+          </label>
         </div>
       )}
-      <div className={cn(
-        'flex gap-4 self-stretch',
-        {
+      <div
+        className={cn('flex gap-4 self-stretch', {
           'flex-col': isInHitTesting,
           'flex-row': isInRetrievalSetting,
           'flex-col sm:flex-row': !isInHitTesting && !isInRetrievalSetting,
-        },
-      )}
+        })}
       >
         <div className="flex grow flex-col gap-1">
           <TopKItem
@@ -50,6 +56,7 @@ const RetrievalSettings: FC<RetrievalSettingsProps> = ({
             value={topK}
             onChange={(_key, v) => onChange({ top_k: v })}
             enable={true}
+            disabled={readonly}
           />
         </div>
         <div className="flex grow flex-col gap-1">
@@ -60,6 +67,7 @@ const RetrievalSettings: FC<RetrievalSettingsProps> = ({
             enable={scoreThresholdEnabled}
             hasSwitch={true}
             onSwitchChange={(_key, v) => handleScoreThresholdChange(v)}
+            disabled={readonly}
           />
         </div>
       </div>

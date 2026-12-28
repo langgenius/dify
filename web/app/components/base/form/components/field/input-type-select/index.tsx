@@ -4,10 +4,12 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
-import { useFieldContext } from '../../..'
+import { useFieldContext } from '../../../form-context'
 import Label from '../../label'
 import { useInputTypeOptions } from './hooks'
 import Option from './option'
@@ -31,37 +33,31 @@ const InputTypeSelectField = ({
 }: InputTypeSelectFieldProps) => {
   const field = useFieldContext<InputType>()
   const inputTypeOptions = useInputTypeOptions(supportFile)
-  const selected = inputTypeOptions.find(option => option.value === field.state.value)
+  const selected = inputTypeOptions.find((option) => option.value === field.state.value)
 
   const handleInputTypeChange = (next: string | null) => {
     const inputType = InputTypeEnum.safeParse(next)
-    if (inputType.success)
-      field.handleChange(inputType.data)
+    if (inputType.success) field.handleChange(inputType.data)
   }
 
   return (
     <div className={cn('flex flex-col gap-y-0.5', className)}>
-      <Label
-        htmlFor={field.name}
-        label={label}
-        {...(labelOptions ?? {})}
-      />
+      <Label htmlFor={field.name} label={label} {...(labelOptions ?? {})} />
       <Select
         items={inputTypeOptions}
         value={field.state.value ?? null}
         disabled={disabled}
         onValueChange={handleInputTypeChange}
       >
-        <SelectTrigger id={field.name} className="gap-x-0.5 px-2">
-          <Trigger option={selected} />
+        <SelectTrigger id={field.name} className="gap-x-0.5 ps-2">
+          <SelectValue className="flex items-center">
+            <Trigger option={selected} />
+          </SelectValue>
+          <SelectIcon />
         </SelectTrigger>
-        <SelectContent popupClassName="w-[368px] bg-components-panel-bg-blur shadow-shadow-shadow-5">
+        <SelectContent className="w-92 bg-components-panel-bg-blur shadow-shadow-shadow-5">
           {inputTypeOptions.map((option: FileTypeSelectOption) => (
-            <SelectItem
-              key={option.value}
-              value={option.value}
-              className="gap-x-1"
-            >
+            <SelectItem key={option.value} value={option.value} className="gap-x-1">
               <Option option={option} />
             </SelectItem>
           ))}

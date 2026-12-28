@@ -2,8 +2,7 @@ import type { TextareaProps } from '@langgenius/dify-ui/textarea'
 import type { LabelProps } from '../label'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
-import { useFieldContext } from '../..'
+import { useFieldContext } from '../../form-context'
 import Label from '../label'
 
 type TextAreaFieldProps = {
@@ -12,26 +11,17 @@ type TextAreaFieldProps = {
   className?: string
 } & Omit<TextareaProps, 'className' | 'defaultValue' | 'onBlur' | 'onValueChange' | 'value' | 'id'>
 
-const TextAreaField = ({
-  label,
-  labelOptions,
-  className,
-  ...inputProps
-}: TextAreaFieldProps) => {
+const TextAreaField = ({ label, labelOptions, className, ...inputProps }: TextAreaFieldProps) => {
   const field = useFieldContext<string>()
 
   return (
     <div className={cn('flex flex-col gap-y-0.5', className)}>
-      <Label
-        htmlFor={field.name}
-        label={label}
-        {...(labelOptions ?? {})}
-      />
+      <Label htmlFor={field.name} label={label} {...(labelOptions ?? {})} />
       <Textarea
         {...inputProps}
         id={field.name}
         value={field.state.value}
-        onValueChange={value => field.handleChange(value)}
+        onValueChange={(value) => field.handleChange(value)}
         onBlur={field.handleBlur}
       />
     </div>

@@ -1,13 +1,13 @@
-'use client'
+import type { ReactNode } from 'react'
 import type { Props as CreateContentProps } from './create-content'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import * as React from 'react'
+import { isValidElement } from 'react'
 import { CreateContent } from './create-content'
 
 type Props = {
   open: boolean
   setOpen: (open: boolean) => void
-  trigger: React.ReactNode
+  trigger: ReactNode
   popupLeft?: number
 } & CreateContentProps
 
@@ -18,25 +18,28 @@ export function CreateMetadataModal({
   popupLeft = 20,
   ...createContentProps
 }: Props) {
-  const triggerElement = React.isValidElement(trigger)
-    ? trigger
-    : <button type="button">{trigger}</button>
+  const triggerElement = isValidElement(trigger) ? (
+    trigger
+  ) : (
+    <button type="button">{trigger}</button>
+  )
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={setOpen}
-    >
-      <PopoverTrigger render={triggerElement as React.ReactElement} />
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger render={triggerElement} />
       <PopoverContent
-        placement="left-start"
+        side="left"
+        align="start"
         sideOffset={popupLeft}
         alignOffset={-38}
-        popupClassName="w-[320px]"
+        className="w-[320px]"
       >
-        <CreateContent {...createContentProps} onClose={() => setOpen(false)} onBack={() => setOpen(false)} />
+        <CreateContent
+          {...createContentProps}
+          onClose={() => setOpen(false)}
+          onBack={() => setOpen(false)}
+        />
       </PopoverContent>
     </Popover>
-
   )
 }

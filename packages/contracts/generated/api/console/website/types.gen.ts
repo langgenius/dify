@@ -8,8 +8,61 @@ export type WebsiteCrawlPayload = {
   options: {
     [key: string]: unknown
   }
-  provider: 'firecrawl' | 'jinareader' | 'watercrawl'
+  provider: WebsiteCrawlProvider
   url: string
+}
+
+export type WebsiteCrawlResponse = WebsiteCrawlStartedResponse | WebsitePageCrawledResponse
+
+export type ErrorResponse = {
+  code: string
+  details?: {
+    [key: string]: unknown
+  }
+  message: string
+  params?: string
+  status: number
+}
+
+export type CrawlFailedError = ErrorResponse & {
+  code: 'crawl_failed'
+  status: 500
+}
+
+export type WebsiteCrawlProgressResponse = {
+  current: number
+  data: Array<CrawledPage>
+  job_id: string
+  status: string
+  time_consuming?: string | number | null
+  total: number
+}
+
+export type WebsiteCrawlProvider = 'firecrawl' | 'jinareader' | 'watercrawl'
+
+export type WebsiteCrawlStartedResponse = {
+  job_id: string
+  status: string
+}
+
+export type WebsitePageCrawledResponse = {
+  data: ScrapedPage
+  status: string
+}
+
+export type CrawledPage = {
+  description: string | null
+  markdown: string | null
+  source_url: string | null
+  title: string | null
+}
+
+export type ScrapedPage = {
+  content?: string | null
+  description?: string | null
+  title?: string | null
+  url?: string | null
+  [key: string]: unknown
 }
 
 export type PostWebsiteCrawlData = {
@@ -20,17 +73,15 @@ export type PostWebsiteCrawlData = {
 }
 
 export type PostWebsiteCrawlErrors = {
-  400: {
-    [key: string]: unknown
-  }
+  422: ErrorResponse
+  500: CrawlFailedError | ErrorResponse
+  default: ErrorResponse
 }
 
 export type PostWebsiteCrawlError = PostWebsiteCrawlErrors[keyof PostWebsiteCrawlErrors]
 
 export type PostWebsiteCrawlResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: WebsiteCrawlResponse
 }
 
 export type PostWebsiteCrawlResponse = PostWebsiteCrawlResponses[keyof PostWebsiteCrawlResponses]
@@ -47,22 +98,17 @@ export type GetWebsiteCrawlStatusByJobIdData = {
 }
 
 export type GetWebsiteCrawlStatusByJobIdErrors = {
-  400: {
-    [key: string]: unknown
-  }
-  404: {
-    [key: string]: unknown
-  }
+  422: ErrorResponse
+  500: CrawlFailedError | ErrorResponse
+  default: ErrorResponse
 }
 
-export type GetWebsiteCrawlStatusByJobIdError
-  = GetWebsiteCrawlStatusByJobIdErrors[keyof GetWebsiteCrawlStatusByJobIdErrors]
+export type GetWebsiteCrawlStatusByJobIdError =
+  GetWebsiteCrawlStatusByJobIdErrors[keyof GetWebsiteCrawlStatusByJobIdErrors]
 
 export type GetWebsiteCrawlStatusByJobIdResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: WebsiteCrawlProgressResponse
 }
 
-export type GetWebsiteCrawlStatusByJobIdResponse
-  = GetWebsiteCrawlStatusByJobIdResponses[keyof GetWebsiteCrawlStatusByJobIdResponses]
+export type GetWebsiteCrawlStatusByJobIdResponse =
+  GetWebsiteCrawlStatusByJobIdResponses[keyof GetWebsiteCrawlStatusByJobIdResponses]

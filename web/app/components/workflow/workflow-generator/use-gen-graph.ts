@@ -1,8 +1,12 @@
-import type { GenerateWorkflowResponse } from './types'
-import { useSessionStorageState } from 'ahooks'
-import { useCallback } from 'react'
+import type { WorkflowGenerateResponse } from '@dify/contracts/api/console/workflow-generate/types.gen'
+import { useStorageValue } from '@/utils/storage'
+import { generatedWorkflowHistoryStorage } from './storage'
 
-const KEY_PREFIX = 'workflow-gen-'
+// Upper bound on retained generations. Each version embeds a full graph
+// (tens of KB for a large refine), and sessionStorage offers ~5MB for the
+// whole origin — an unbounded history can hit the quota mid-session and
+// silently stop persisting. Ten comfortably covers "compare a few attempts".
+const MAX_VERSIONS = 10
 
 type Params = {
   storageKey: string
@@ -16,29 +20,31 @@ type Params = {
  * version selector) matches the existing Prompt Generator.
  */
 const useGenGraph = ({ storageKey }: Params) => {
-  const [versions, setVersions] = useSessionStorageState<GenerateWorkflowResponse[]>(
-    `${KEY_PREFIX}${storageKey}-versions`,
-    { defaultValue: [] },
-  )
+  const historyItem = generatedWorkflowHistoryStorage(storageKey)
+  const { versions, index } = useStorageValue(historyItem)
 
-  const [currentVersionIndex, setCurrentVersionIndex] = useSessionStorageState<number>(
-    `${KEY_PREFIX}${storageKey}-version-index`,
-    { defaultValue: 0 },
-  )
+  const currentVersionIndex = Math.min(index, Math.max(versions.length - 1, 0))
 
-  const current = versions?.[currentVersionIndex ?? 0]
+  const addVersion = (version: WorkflowGenerateResponse) => {
+    historyItem.set((current) => {
+      const nextVersions = [...current.versions, version].slice(-MAX_VERSIONS)
+      return { versions: nextVersions, index: nextVersions.length - 1 }
+    })
+  }
 
-  const addVersion = useCallback((version: GenerateWorkflowResponse) => {
-    setCurrentVersionIndex(() => versions?.length || 0)
-    setVersions(prev => [...(prev ?? []), version])
-  }, [setVersions, setCurrentVersionIndex, versions?.length])
+  const setCurrentVersionIndex = (next: number | ((current: number) => number)) => {
+    historyItem.set((current) => ({
+      ...current,
+      index: typeof next === 'function' ? next(current.index) : next,
+    }))
+  }
 
   return {
     versions,
     addVersion,
     currentVersionIndex,
     setCurrentVersionIndex,
-    current,
+    current: versions[currentVersionIndex],
   }
 }
 
