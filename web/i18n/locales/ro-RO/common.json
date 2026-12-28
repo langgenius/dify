@@ -360,6 +360,7 @@
   "toast.notifications": "Notificări",
   "triggerPage.description": "Transformă evenimentele terților în intrări pe care aplicațiile le pot recunoaște și folosi — automatizează workflowuri fără declanșatoare manuale.",
   "unit.char": "caractere",
+  "usageLimits.maxActiveRequests.invalid": "Introduceți un număr întreg mai mare sau egal cu 0.",
   "usageLimits.maxActiveRequests.label": "Număr maxim de solicitări active",
   "usageLimits.maxActiveRequests.placeholder": "Introdu 0 pentru a elimina limita",
   "usageLimits.maxActiveRequests.tip": "0 înseamnă fără limită. Această limită se aplică solicitărilor obișnuite de generare ale aplicațiilor din acest spațiu de lucru.",

@@ -360,6 +360,7 @@
   "toast.notifications": "Notifications",
   "triggerPage.description": "Convert third-party events into inputs your apps can recognize and act on — automate workflows without manual triggers.",
   "unit.char": "chars",
+  "usageLimits.maxActiveRequests.invalid": "Enter a whole number greater than or equal to 0.",
   "usageLimits.maxActiveRequests.label": "Max active requests",
   "usageLimits.maxActiveRequests.placeholder": "Enter 0 for unlimited",
   "usageLimits.maxActiveRequests.tip": "0 means unlimited. This limit applies to normal app generation requests in this workspace.",

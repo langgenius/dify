@@ -360,6 +360,7 @@
   "toast.notifications": "Bildirimler",
   "triggerPage.description": "Üçüncü taraf olaylarını uygulamalarınızın tanıyıp işleyebileceği girdilere dönüştürün — manuel tetikleyiciler olmadan iş akışlarını otomatikleştirin.",
   "unit.char": "karakter",
+  "usageLimits.maxActiveRequests.invalid": "0 veya daha büyük bir tam sayı girin.",
   "usageLimits.maxActiveRequests.label": "En fazla etkin istek sayısı",
   "usageLimits.maxActiveRequests.placeholder": "Sınırsız olması için 0 girin",
   "usageLimits.maxActiveRequests.tip": "0, sınır olmadığı anlamına gelir. Bu sınır, bu çalışma alanındaki uygulamaların normal üretim istekleri için geçerlidir.",

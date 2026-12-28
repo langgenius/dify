@@ -360,6 +360,7 @@
   "toast.notifications": "Notifications",
   "triggerPage.description": "Transformez les événements tiers en entrées que vos apps peuvent reconnaître et exploiter — automatisez les workflows sans déclencheurs manuels.",
   "unit.char": "caractères",
+  "usageLimits.maxActiveRequests.invalid": "Saisissez un nombre entier supérieur ou égal à 0.",
   "usageLimits.maxActiveRequests.label": "Nombre maximal de requêtes actives",
   "usageLimits.maxActiveRequests.placeholder": "Saisissez 0 pour ne pas fixer de limite",
   "usageLimits.maxActiveRequests.tip": "0 signifie qu’il n’y a aucune limite. Cette limite s’applique aux requêtes de génération standard des applications de cet espace de travail.",

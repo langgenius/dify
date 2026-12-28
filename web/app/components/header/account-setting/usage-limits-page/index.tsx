@@ -1,8 +1,10 @@
 import { Button } from '@langgenius/dify-ui/button'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
+import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import {
@@ -18,79 +20,72 @@ export default function UsageLimitsPage() {
   const isCurrentWorkspaceLoading = useAtomValue(currentWorkspaceLoadingAtom)
   const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const updateSettings = useMutation(
-    consoleQuery.workspaces.current.settings.post.mutationOptions(),
+    consoleQuery.workspaces.current.settings.post.mutationOptions({
+      meta: { errorMessage: t(($) => $['actionMsg.modifiedUnsuccessfully']) },
+    }),
   )
-  const inputId = useId()
   const [draft, setDraft] = useState<string | null>(null)
 
   const currentValue = String(currentWorkspace.max_active_requests)
   const inputValue = draft ?? currentValue
-  const normalizedValue = inputValue.trim()
-  const parsedValue = normalizedValue === '' ? Number.NaN : Number(normalizedValue)
-  const isValidValue = Number.isInteger(parsedValue) && parsedValue >= 0
-  const canSave =
-    isCurrentWorkspaceManager &&
-    !isCurrentWorkspaceLoading &&
-    !updateSettings.isPending &&
-    isValidValue &&
-    normalizedValue !== currentValue
+  const canEdit = isCurrentWorkspaceManager && !isCurrentWorkspaceLoading
+  const unchanged = Number(inputValue) === Number(currentValue) && inputValue !== ''
 
-  const handleSave = async () => {
-    if (!canSave) return
-
-    try {
-      await updateSettings.mutateAsync({ body: { max_active_requests: parsedValue } })
-      setDraft(null)
-      toast.success(t(($) => $['actionMsg.modifiedSuccessfully']))
-    } catch {
-      toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully']))
-    }
+  const handleSave = () => {
+    if (!canEdit || unchanged || updateSettings.isPending) return
+    updateSettings.mutate(
+      { body: { max_active_requests: Number(inputValue) } },
+      {
+        onSuccess: () => {
+          setDraft(null)
+          toast.success(t(($) => $['actionMsg.modifiedSuccessfully']))
+        },
+      },
+    )
   }
 
   return (
-    <div className="max-w-2xl">
+    <Form className="max-w-2xl" validationMode="onChange" onFormSubmit={handleSave}>
       <div className="mb-6">
-        <div className="system-md-semibold text-text-primary">
+        <h4 className="system-md-semibold text-text-primary">
           {t(($) => $['usageLimits.requestConcurrency.title'])}
-        </div>
+        </h4>
         <div className="mt-1 system-sm-regular text-text-tertiary">
           {t(($) => $['usageLimits.requestConcurrency.description'])}
         </div>
       </div>
 
-      <label htmlFor={inputId} className="mb-2 block system-sm-medium text-text-primary">
-        {t(($) => $['usageLimits.maxActiveRequests.label'])}
-      </label>
-      <div className="max-w-xs">
-        <Input
-          id={inputId}
-          type="number"
-          min={0}
-          step={1}
-          value={inputValue}
-          disabled={
-            !isCurrentWorkspaceManager || isCurrentWorkspaceLoading || updateSettings.isPending
-          }
-          aria-invalid={normalizedValue !== '' && !isValidValue}
-          placeholder={t(($) => $['usageLimits.maxActiveRequests.placeholder'])}
-          onChange={(event) => setDraft(event.target.value)}
-        />
-      </div>
-      <div className="mt-2 body-xs-regular text-text-tertiary">
-        {t(($) => $['usageLimits.maxActiveRequests.tip'])}
-      </div>
+      <Field name="max_active_requests">
+        <FieldLabel>{t(($) => $['usageLimits.maxActiveRequests.label'])}</FieldLabel>
+        <div className="max-w-xs">
+          <Input
+            type="number"
+            required
+            min={0}
+            step={1}
+            value={inputValue}
+            disabled={!canEdit}
+            readOnly={updateSettings.isPending}
+            placeholder={t(($) => $['usageLimits.maxActiveRequests.placeholder'])}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+        </div>
+        <FieldError>{t(($) => $['usageLimits.maxActiveRequests.invalid'])}</FieldError>
+        <FieldDescription>{t(($) => $['usageLimits.maxActiveRequests.tip'])}</FieldDescription>
+      </Field>
 
       <div className="mt-6 flex justify-end">
         <Button
           size="lg"
           variant="primary"
-          disabled={!canSave}
+          type="submit"
+          disabled={!canEdit || unchanged}
+          focusableWhenDisabled={canEdit}
           loading={updateSettings.isPending}
-          onClick={() => void handleSave()}
         >
           {t(($) => $['operation.save'])}
         </Button>
       </div>
-    </div>
+    </Form>
   )
 }

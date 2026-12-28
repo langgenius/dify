@@ -81,6 +81,12 @@ describe('UsageLimitsPage', () => {
   it('shows the current workspace limit', () => {
     renderPage()
 
+    expect(
+      screen.getByRole('heading', {
+        level: 4,
+        name: 'common.usageLimits.requestConcurrency.title',
+      }),
+    ).toBeInTheDocument()
     expect(getLimitInput()).toHaveValue(5)
   })
 
@@ -93,35 +99,43 @@ describe('UsageLimitsPage', () => {
     expect(getSaveButton()).toBeDisabled()
   })
 
-  it('saves a valid limit through the workspace API', async () => {
-    const user = userEvent.setup()
-    renderPage()
+  it.each(['click', 'enter'])(
+    'saves a valid limit via %s and keeps keyboard focus',
+    async (method) => {
+      const user = userEvent.setup()
+      renderPage()
 
-    await user.clear(getLimitInput())
-    await user.type(getLimitInput(), '12')
-    await user.click(getSaveButton())
+      await user.clear(getLimitInput())
+      await user.type(getLimitInput(), '12')
+      if (method === 'enter') await user.keyboard('{Enter}')
+      else await user.click(getSaveButton())
 
-    await waitFor(() => {
-      expect(mockState.update).toHaveBeenCalledWith(
-        { body: { max_active_requests: 12 } },
-        expect.anything(),
-      )
-      expect(mockState.success).toHaveBeenCalledWith('common.actionMsg.modifiedSuccessfully')
-    })
-  })
+      await waitFor(() => {
+        expect(mockState.update).toHaveBeenCalledWith(
+          { body: { max_active_requests: 12 } },
+          expect.anything(),
+        )
+        expect(mockState.success).toHaveBeenCalledWith('common.actionMsg.modifiedSuccessfully')
+        expect(method === 'enter' ? getLimitInput() : getSaveButton()).toHaveFocus()
+      })
+    },
+  )
 
-  it('rejects negative limits', async () => {
-    const user = userEvent.setup()
-    renderPage()
+  it.each(['-1', '1.5', ''])(
+    'explains an invalid limit of "%s" without submitting',
+    async (value) => {
+      const user = userEvent.setup()
+      renderPage()
+      await user.clear(getLimitInput())
+      if (value) await user.type(getLimitInput(), value)
+      await user.click(getSaveButton())
+      expect(await screen.findByText('common.usageLimits.maxActiveRequests.invalid')).toBeVisible()
+      expect(getLimitInput()).toBeInvalid()
+      expect(mockState.update).not.toHaveBeenCalled()
+    },
+  )
 
-    await user.clear(getLimitInput())
-    await user.type(getLimitInput(), '-1')
-
-    expect(getSaveButton()).toBeDisabled()
-    expect(mockState.update).not.toHaveBeenCalled()
-  })
-
-  it('reports a save failure', async () => {
+  it('keeps the draft on failure and leaves notifications to the mutation cache', async () => {
     const user = userEvent.setup()
     mockState.update.mockRejectedValue(new Error('update failed'))
     renderPage()
@@ -130,8 +144,10 @@ describe('UsageLimitsPage', () => {
     await user.type(getLimitInput(), '8')
     await user.click(getSaveButton())
 
-    await waitFor(() => {
-      expect(mockState.error).toHaveBeenCalledWith('common.actionMsg.modifiedUnsuccessfully')
-    })
+    await waitFor(() => expect(mockState.update).toHaveBeenCalledOnce())
+    await waitFor(() => expect(getLimitInput()).not.toHaveAttribute('readonly'))
+    expect(getLimitInput()).toHaveValue(8)
+    expect(mockState.error).not.toHaveBeenCalled()
+    expect(mockState.success).not.toHaveBeenCalled()
   })
 })

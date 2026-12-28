@@ -360,6 +360,7 @@
   "toast.notifications": "การแจ้งเตือน",
   "triggerPage.description": "แปลงเหตุการณ์จากบุคคลที่สามเป็นอินพุตที่แอปของคุณรู้จักและดำเนินการได้ — ทำให้ workflow ทำงานอัตโนมัติโดยไม่ต้อง trigger ด้วยตนเอง",
   "unit.char": "รถ ถัง",
+  "usageLimits.maxActiveRequests.invalid": "ป้อนจำนวนเต็มที่มากกว่าหรือเท่ากับ 0",
   "usageLimits.maxActiveRequests.label": "จำนวนคำขอที่กำลังทำงานสูงสุด",
   "usageLimits.maxActiveRequests.placeholder": "ป้อน 0 หากไม่ต้องการจำกัด",
   "usageLimits.maxActiveRequests.tip": "0 หมายถึงไม่จำกัด ขีดจำกัดนี้ใช้กับคำขอสร้างเนื้อหาปกติของแอปในพื้นที่ทำงานนี้",

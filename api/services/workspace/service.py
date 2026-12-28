@@ -8,6 +8,7 @@ from machinery.context import RequestContext
 from services.errors.file import UnsupportedFileTypeError
 from services.errors.workspace import WorkspaceArchivedError, WorkspaceNotFoundError
 from services.workspace.contracts import (
+    CurrentWorkspaceSummary,
     EffectiveCreditPool,
     WorkspaceCustomConfig,
     WorkspaceCustomConfigChanges,
@@ -17,6 +18,7 @@ from services.workspace.contracts import (
     WorkspaceRecord,
     WorkspaceSnapshot,
     WorkspaceSummary,
+    WorkspaceTenantInfo,
 )
 
 
@@ -97,7 +99,7 @@ class WorkspaceService:
             raise WorkspaceNotFoundError()
         return workspace
 
-    def current_summary(self, context: RequestContext) -> dict[str, object]:
+    def current_summary(self, context: RequestContext) -> CurrentWorkspaceSummary:
         workspace = self._current(context)
         if workspace.status == "archive":
             raise WorkspaceArchivedError()
@@ -117,14 +119,16 @@ class WorkspaceService:
     def switch_membership(self, account_id: str, workspace_id: str) -> WorkspaceSnapshot:
         return self._workspaces.switch(account_id=account_id, workspace_id=workspace_id)
 
-    def switch(self, context: RequestContext, workspace_id: str) -> dict[str, object]:
+    def switch(self, context: RequestContext, workspace_id: str) -> WorkspaceTenantInfo:
         workspace = self.switch_membership(context.account_id, workspace_id)
         return self._tenant_info(workspace)
 
     def custom_config(self, context: RequestContext) -> WorkspaceCustomConfig:
         return self._public_config(self._current(context))
 
-    def update_custom_config(self, context: RequestContext, changes: WorkspaceCustomConfigChanges) -> dict[str, object]:
+    def update_custom_config(
+        self, context: RequestContext, changes: WorkspaceCustomConfigChanges
+    ) -> WorkspaceTenantInfo:
         current = self._current(context).custom_config
         config = WorkspaceCustomConfig(
             remove_webapp_brand=changes.remove_webapp_brand
@@ -139,7 +143,7 @@ class WorkspaceService:
         )
         return self._tenant_info(workspace)
 
-    def rename(self, context: RequestContext, name: str) -> dict[str, object]:
+    def rename(self, context: RequestContext, name: str) -> WorkspaceTenantInfo:
         workspace = self._workspaces.rename(
             workspace_id=context.active_workspace_id, account_id=context.account_id, name=name
         )
@@ -150,7 +154,7 @@ class WorkspaceService:
             raise UnsupportedFileTypeError()
         return self._logos.upload(context, filename=filename, content=content, mimetype=mimetype)
 
-    def update_settings(self, context: RequestContext, max_active_requests: int) -> dict[str, object]:
+    def update_settings(self, context: RequestContext, max_active_requests: int) -> WorkspaceTenantInfo:
         workspace = self._workspaces.update_settings(
             workspace_id=context.active_workspace_id,
             account_id=context.account_id,
@@ -169,11 +173,11 @@ class WorkspaceService:
             else None,
         )
 
-    def _tenant_info(self, workspace: WorkspaceSnapshot) -> dict[str, object]:
+    def _tenant_info(self, workspace: WorkspaceSnapshot) -> WorkspaceTenantInfo:
         # Repository writes have committed and closed before Feature/Billing I/O.
         features = self._features.get_features(workspace.id)
         credits = features.credits
-        info: dict[str, object] = {
+        info: WorkspaceTenantInfo = {
             "id": workspace.id,
             "name": workspace.name,
             "status": workspace.status,

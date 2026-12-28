@@ -393,18 +393,48 @@ describe('evaluation config save policies', () => {
   )
 })
 
+it('keeps the saved request limit through an older read and a failed refresh', async () => {
+  const { client, context } = setup()
+  const workspace = consoleQuery.workspaces.current
+  const queryKey = workspace.summary.get.queryKey()
+  const summary = {
+    id: 'workspace',
+    name: 'Workspace',
+    plan: null,
+    credits: null,
+    role: 'owner' as const,
+    max_active_requests: 12,
+  }
+  client.setQueryData(queryKey, summary)
+  const stale = createDeferred<typeof summary>()
+  const queryFn = vi.fn().mockReturnValue(stale.promise)
+  const read = client.query({ queryKey, queryFn }).catch(() => undefined)
+  await workspace.settings.post.mutationOptions().onSuccess!(
+    { result: 'success', tenant: { id: summary.id, max_active_requests: 20 } },
+    { body: { max_active_requests: 20 } },
+    undefined,
+    context,
+  )
+  stale.resolve(summary)
+  await read
+  await expect(
+    client.query({
+      queryKey,
+      retry: false,
+      queryFn: async () => {
+        throw new Error('refresh failed')
+      },
+    }),
+  ).rejects.toThrow('refresh failed')
+  expect(client.getQueryData(queryKey)).toEqual({ ...summary, max_active_requests: 20 })
+})
+
 describe('saves whose editor reopens from the refreshed data', () => {
   const workspace = () => consoleQuery.workspaces.current
   const rbac = () => workspace().rbac
   type Case = [string, () => unknown, QueryKey, unknown]
   const memberParams = { member_id: 'member-1' }
   it.each<Case>([
-    [
-      'workspace request limit save',
-      () => workspace().settings.post.mutationOptions,
-      workspace().summary.get.queryKey(),
-      { body: { max_active_requests: 12 } },
-    ],
     ['role create', () => rbac().roles.post.mutationOptions, rbac().roles.get.key(), { body: {} }],
     [
       'role edit',

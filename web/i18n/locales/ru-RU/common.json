@@ -360,6 +360,7 @@
   "toast.notifications": "Уведомления",
   "triggerPage.description": "Преобразуйте сторонние события во входные данные, которые приложения могут распознавать и обрабатывать — автоматизируйте workflow без ручных триггеров.",
   "unit.char": "символов",
+  "usageLimits.maxActiveRequests.invalid": "Введите целое число не меньше 0.",
   "usageLimits.maxActiveRequests.label": "Максимальное число активных запросов",
   "usageLimits.maxActiveRequests.placeholder": "Введите 0, чтобы снять ограничение",
   "usageLimits.maxActiveRequests.tip": "0 означает отсутствие лимита. Лимит действует на обычные запросы на генерацию от приложений в этом рабочем пространстве.",

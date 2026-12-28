@@ -360,6 +360,7 @@
   "toast.notifications": "Thông báo",
   "triggerPage.description": "Chuyển sự kiện bên thứ ba thành đầu vào mà ứng dụng có thể nhận biết và xử lý — tự động hóa workflow mà không cần trigger thủ công.",
   "unit.char": "ký tự",
+  "usageLimits.maxActiveRequests.invalid": "Nhập số nguyên lớn hơn hoặc bằng 0.",
   "usageLimits.maxActiveRequests.label": "Số yêu cầu đang hoạt động tối đa",
   "usageLimits.maxActiveRequests.placeholder": "Nhập 0 để không giới hạn",
   "usageLimits.maxActiveRequests.tip": "0 nghĩa là không giới hạn. Giới hạn này áp dụng cho các yêu cầu tạo nội dung thông thường của ứng dụng trong không gian làm việc này.",

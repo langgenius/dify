@@ -80,9 +80,19 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
       settings: {
         post: {
           mutationOptions: {
-            // The usage limits editor clears its draft after the workspace limit reloads.
-            onSuccess: (_data, _variables, _result, { client }) =>
-              invalidateQueryKeys(client, [consoleQuery.workspaces.current.summary.get.queryKey()]),
+            onSuccess: async ({ tenant }, _variables, _result, { client }) => {
+              const queryKey = consoleQuery.workspaces.current.summary.get.queryKey()
+              const limit = tenant.max_active_requests
+              if (limit == null) {
+                await invalidateQueryKeys(client, [queryKey])
+                return
+              }
+              // Keep the confirmed limit if the background workspace refresh fails.
+              await client.cancelQueries({ queryKey, exact: true })
+              client.setQueryData(queryKey, (current) =>
+                current?.id === tenant.id ? { ...current, max_active_requests: limit } : current,
+              )
+            },
           },
         },
       },

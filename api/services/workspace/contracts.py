@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Literal, NamedTuple
+from typing import Literal, NamedTuple, NotRequired, TypedDict
 
 from enums import CloudPlan
 
@@ -12,6 +12,33 @@ from enums import CloudPlan
 class WorkspaceCustomConfig:
     remove_webapp_brand: bool = False
     replace_webapp_logo: str | None = None
+
+
+class WorkspaceTenantInfo(TypedDict):
+    """Committed tenant details with optional branding and credit information."""
+
+    id: str
+    name: str
+    status: str
+    created_at: datetime
+    role: str | None
+    plan: CloudPlan | None
+    max_active_requests: int
+    trial_end_reason: str | None
+    custom_config: NotRequired[WorkspaceCustomConfig]
+    next_credit_reset_date: NotRequired[int | None]
+    trial_credits: NotRequired[int]
+    trial_credits_used: NotRequired[int | None]
+    trial_credits_exhausted_at: NotRequired[int]
+
+
+class CurrentWorkspaceSummary(TypedDict):
+    id: str
+    name: str
+    role: str | None
+    plan: CloudPlan | None
+    credits: int | None
+    max_active_requests: int
 
 
 @dataclass(frozen=True)
