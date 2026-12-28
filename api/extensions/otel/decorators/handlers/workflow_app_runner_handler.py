@@ -2,7 +2,7 @@ import logging
 from collections.abc import Callable
 from typing import override
 
-from opentelemetry.trace import SpanKind, Status, StatusCode, Tracer
+from opentelemetry.trace import NoOpTracer, SpanKind, Status, StatusCode, Tracer
 from opentelemetry.util.types import AttributeValue
 
 from core.logging.context import get_logging_context, workflow_logging_context
@@ -15,6 +15,8 @@ logger = logging.getLogger(__name__)
 
 class WorkflowAppRunnerHandler(SpanHandler):
     """Trace the workflow driver's full execution, including graph preparation."""
+
+    wrap_when_disabled = True
 
     @override
     def wrapper[**P, R](
@@ -54,6 +56,11 @@ class WorkflowAppRunnerHandler(SpanHandler):
         except Exception as exc:
             logger.warning("Failed to prepare workflow execution span attributes: %s", exc, exc_info=True)
             return wrapped(*args, **kwargs)
+
+        if isinstance(tracer, NoOpTracer):
+            # Even a no-op span would replace an unrelated ambient recording span.
+            with workflow_context:
+                return wrapped(*args, **kwargs)
 
         with (
             workflow_context,

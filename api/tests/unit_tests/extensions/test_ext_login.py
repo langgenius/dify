@@ -37,7 +37,8 @@ def test_unauthorized_handler_returns_json_response() -> None:
     }
 
 
-def test_on_user_logged_in_sets_account_logging_identity() -> None:
+def test_on_user_logged_in_sets_account_logging_identity(config_overrides: Callable[..., None]) -> None:
+    config_overrides(ENABLE_OTEL=True)
     account = ext_login.Account(name="Test Account", email="test@example.com")
     account.id = "account-id"
     account._current_tenant = ext_login.Tenant(name="Test Tenant")

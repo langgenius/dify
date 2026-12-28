@@ -19,7 +19,7 @@ from opentelemetry.trace.status import StatusCode
 from configs import dify_config
 from core.logging.context import get_logging_context, set_identity_context
 from dify_app import DifyApp
-from extensions.otel.runtime import is_celery_worker
+from extensions.otel.runtime import is_celery_worker, is_instrument_flag_enabled
 from extensions.otel.semconv import DifySpanAttributes, GenAIAttributes
 from extensions.otel.workflow_collaboration import init_workflow_collaboration_metrics
 
@@ -27,7 +27,9 @@ logger = logging.getLogger(__name__)
 
 
 def set_correlation_span_attributes() -> None:
-    """Copy resolved logging identifiers to the active recording span without affecting request handling."""
+    """Enrich a recording span only when manual or external instrumentation is enabled."""
+    if not (dify_config.ENABLE_OTEL or is_instrument_flag_enabled()):
+        return
     with contextlib.suppress(Exception):
         span = get_current_span()
         if not span.is_recording():

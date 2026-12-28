@@ -403,7 +403,7 @@ class TestWrapsCases:
         clear_request_context()
 
     @staticmethod
-    def test_validate_jwt_token_sets_logging_identity_before_view(app: Flask) -> None:
+    def test_validate_jwt_token_sets_logging_identity_before_view(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         from controllers.web import wraps
         from libs.external_api import ExternalApi
 
@@ -420,6 +420,7 @@ class TestWrapsCases:
 
         api = ExternalApi(app)
         api.add_resource(ProtectedApi, "/protected")
+        apply_config_overrides(monkeypatch, ENABLE_OTEL=True)
         ext_request_logging.init_app(app)
         tracer = TracerProvider().get_tracer(__name__)
         with (

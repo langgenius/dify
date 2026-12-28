@@ -161,8 +161,9 @@ def admission_app(
 
 @pytest.mark.parametrize("admission_app", [(AppMode.WORKFLOW, "app", WhereisUserArg.JSON)], indirect=True)
 def test_service_admission_correlates_only_resolved_identities(
-    admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session]
+    admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session], config_overrides: Callable[..., None]
 ) -> None:
+    config_overrides(ENABLE_OTEL=True)
     _publish(admission_app, sqlite_session_factory, credential_source="workspace")
     tracer = TracerProvider().get_tracer(__name__)
     snapshots: list[LoggingContext] = []

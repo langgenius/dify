@@ -293,6 +293,7 @@ def instrumented_api() -> Iterator[tuple[Flask, InMemorySpanExporter]]:
 
 @pytest.mark.parametrize("incoming", ["gateway_Ab.01-Z", "x", "x" * 128, None, "", "x" * 129, "a b", "a/b", "é"])
 @pytest.mark.usefixtures("enable_request_logging")
+@config_overrides_context(ENABLE_OTEL=True)
 def test_access_correlation_and_header_validation(
     instrumented_api: tuple[Flask, InMemorySpanExporter], incoming: str | None, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -336,6 +337,7 @@ def test_access_correlation_and_header_validation(
 
 
 @pytest.mark.usefixtures("enable_request_logging")
+@config_overrides_context(ENABLE_OTEL=True)
 def test_denied_request_has_only_request_correlation(
     instrumented_api: tuple[Flask, InMemorySpanExporter], caplog: pytest.LogCaptureFixture
 ) -> None:

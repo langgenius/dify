@@ -52,7 +52,9 @@ def test_task_correlation_and_worker_reuse_after_failure_and_success() -> None:
     tracer = TracerProvider().get_tracer(__name__)
     with (
         setup_default_app(TestApp()),
-        config_overrides_context(CELERY_BROKER_URL="memory://", CELERY_BACKEND="disabled", DISABLE_TELEMETRY=True),
+        config_overrides_context(
+            CELERY_BROKER_URL="memory://", CELERY_BACKEND="disabled", DISABLE_TELEMETRY=True, ENABLE_OTEL=True
+        ),
         init_app(DifyApp(__name__)) as app,
     ):
         entered: list[LoggingContext] = []

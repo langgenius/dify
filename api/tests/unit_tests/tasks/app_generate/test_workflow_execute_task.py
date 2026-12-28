@@ -540,8 +540,9 @@ def test_app_runner_forwards_knowledge_retrieval_to_generator(
 
 
 def test_delayed_workflow_publication_keeps_the_originating_request(
-    sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
 ) -> None:
+    config_overrides(ENABLE_OTEL=True)
     with task_logging_context("stream-request"):
         params = AppExecutionParams.new(
             app_model=_make_app(),
@@ -564,12 +565,14 @@ def test_delayed_workflow_publication_keeps_the_originating_request(
 
 
 def test_workflow_execution_task_runs_the_generator_with_the_payload(
+    config_overrides: Callable[..., None],
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     knowledge_retrieval: KnowledgeRetriever,
 ) -> None:
+    config_overrides(ENABLE_OTEL=True)
     with sqlite_session_factory.begin() as session:
         session.add_all([_make_app(), _make_workflow(), _make_account()])
     exec_params = AppExecutionParams(
