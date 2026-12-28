@@ -519,6 +519,34 @@ class TestStreamEvents:
         ]
         assert _saved(sqlite_session).answer == "Hello"
 
+    def test_finished_message_survives_expiring_caller_session(
+        self,
+        sqlite_engine: Engine,
+        sqlite_session: Session,
+        stored_message: _StoreMessage,
+        created_messages: Signal,
+    ) -> None:
+        stored_message()
+        observed_ids: list[str] = []
+
+        def observe(message: Message, **kwargs: object) -> None:
+            _ = kwargs
+            observed_ids.append(message.id)
+
+        created_messages.connect(observe)
+        try:
+            responses = _stream(
+                _make_pipeline(session_factory=sessionmaker(bind=sqlite_engine, expire_on_commit=True)),
+                _llm("hi"),
+                _end("hi"),
+            )
+        finally:
+            created_messages.disconnect(observe)
+
+        assert isinstance(responses[-1], MessageEndStreamResponse)
+        assert observed_ids == ["msg"]
+        assert _saved(sqlite_session).answer == "hi"
+
     def test_message_file_event_uses_injected_session_factory_after_global_rebind(
         self,
         sqlite_session: Session,

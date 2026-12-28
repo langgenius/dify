@@ -310,7 +310,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
 
     def _handle_error_event(self, event: QueueErrorEvent) -> Generator[ErrorStreamResponse]:
         """Persist the message error before exposing its existing transport classification."""
-        with self._session_factory() as session:
+        with self._session_factory(expire_on_commit=False) as session:
             err = self.handle_error(event=event, session=session, message_id=self._message_id)
             session.commit()
         self._emit_message_trace()
@@ -381,7 +381,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
 
                     stopped_agent_message: Message | None = None
                     completed_chat_message: Message | None = None
-                    with self._session_factory() as session:
+                    with self._session_factory(expire_on_commit=False) as session:
                         # A stopped Agent run may persist provider-reported usage after
                         # cancellation completes. Do not replace it with local token estimates.
                         if isinstance(event, QueueStopEvent):
