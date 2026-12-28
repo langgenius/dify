@@ -30,6 +30,7 @@
   "retrievalTest.quality": "品質",
   "retrievalTest.queryImages": "查詢圖片",
   "retrievalTest.queryPlaceholder": "輸入查詢以測試檢索…",
+  "retrievalTest.recordCount": "取回 {{count}} 個片段",
   "retrievalTest.recordSummary": "{{duration}} 內取回 {{count}} 個片段",
   "retrievalTest.records": "記錄",
   "retrievalTest.removeImage": "移除 {{name}}",

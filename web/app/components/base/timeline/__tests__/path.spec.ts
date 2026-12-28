@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { easeInOut, easeOut, pathAt } from '../path'
 
 const path = [

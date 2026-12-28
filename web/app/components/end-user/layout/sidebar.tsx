@@ -1,11 +1,8 @@
-'use client'
-
 import { useTranslation } from 'react-i18next'
+import { Link, useLocation } from 'react-router'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import MainNavLink from '@/app/components/main-nav/components/nav-link'
 import BuildAppLink from '@/app/components/share/build-app-link'
-import Link from '@/next/link'
-import { usePathname } from '@/next/navigation'
 import AccountMenu from './account-menu'
 
 const navigationItems = [
@@ -31,13 +28,13 @@ const navigationItems = [
 
 export default function Sidebar() {
   const { t } = useTranslation(['app'])
-  const pathname = usePathname()
+  const { pathname } = useLocation()
 
   return (
     <div className="flex shrink-0 flex-col gap-4 border-b border-divider-subtle p-3 md:w-60 md:gap-0 md:border-0 md:p-0">
       <div className="flex h-8 items-center px-3 md:h-auto md:ps-4 md:pe-2 md:pt-3 md:pb-2">
         <Link
-          href="/my-apps"
+          to="/my-apps"
           className="flex h-8 shrink-0 items-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         >
           <DifyLogo alt="Dify" size="medium" className="md:h-[21.335px]" />

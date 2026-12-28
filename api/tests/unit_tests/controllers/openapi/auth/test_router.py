@@ -87,7 +87,7 @@ def test_endpoint_edition_gate_404s_before_the_bearer_is_read(
     monkeypatch.setattr(f"{ROUTER}.extract_bearer_token", never_reached)
     view = _guard(_nothing, edition=ENTERPRISE_ONLY)
 
-    with app.test_request_context("/openapi/v1/permitted-external-apps"):
+    with app.test_request_context("/openapi/v1/apps"):
         with pytest.raises(NotFound):
             view()
 

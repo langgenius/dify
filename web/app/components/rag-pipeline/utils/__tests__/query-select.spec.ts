@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from 'vite-plus/test'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { ChunkingMode } from '@/models/datasets'

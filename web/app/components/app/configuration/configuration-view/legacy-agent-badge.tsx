@@ -1,9 +1,7 @@
-'use client'
-
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { TextLink } from '@/app/components/base/text-link'
-import Link from '@/next/link'
 
 export function LegacyAgentBadge() {
   const { t } = useTranslation(['appDebug'])
@@ -27,7 +25,7 @@ export function LegacyAgentBadge() {
         <div>{description}</div>
         <TextLink
           target="_blank"
-          render={<Link href="/agents" />}
+          render={<Link to="/agents" />}
           className="mt-1 inline-block system-xs-medium"
         >
           {t(($) => $['legacyAgentBadge.action'], { ns: 'appDebug' })}

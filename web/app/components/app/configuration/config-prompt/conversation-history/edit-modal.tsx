@@ -1,4 +1,3 @@
-'use client'
 import type { ConversationHistoriesRole } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -9,7 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
@@ -91,4 +90,4 @@ const EditModal = ({ isShow, saveLoading, data, onClose, onSave }: Props) => {
   )
 }
 
-export default memo(EditModal)
+export default EditModal

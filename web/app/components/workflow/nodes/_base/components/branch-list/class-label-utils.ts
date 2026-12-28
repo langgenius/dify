@@ -1,5 +1,3 @@
-'use client'
-
 import type { TFunction } from 'i18next'
 
 const i18nPrefix = 'nodes.questionClassifiers'

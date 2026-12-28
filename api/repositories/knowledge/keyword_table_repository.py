@@ -4,7 +4,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
-import orjson
+import meteorjson
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
@@ -45,7 +45,7 @@ def _decode_table(payload: str | bytes, *, decode_sets: bool) -> dict[str, Any]:
 
     Invalid JSON raises a decoder error and leaves the stored payload unchanged.
     """
-    return json.loads(payload, object_hook=_decode_sets) if decode_sets else orjson.loads(payload)
+    return json.loads(payload, object_hook=_decode_sets) if decode_sets else meteorjson.loads(payload)
 
 
 def load_keyword_table(
@@ -137,7 +137,7 @@ def lock_keyword_table_state(
 def save_keyword_table(
     *, storage: _KeywordStorage, tenant_id: str, dataset_id: str, storage_type: str, table: dict[str, set[str]]
 ) -> str:
-    data = orjson.dumps(
+    data = meteorjson.dumps(
         {"__type__": "keyword_table", "__data__": {"index_id": dataset_id, "summary": None, "table": table}},
         default=_encode_sets,
     )
