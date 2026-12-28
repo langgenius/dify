@@ -1,15 +1,20 @@
-import { Suspense } from 'react'
+import { useQueryState } from 'nuqs'
+import { lazy, Suspense } from 'react'
 import { useParams } from 'react-router'
 import { AppLogs } from '@/app/components/app/log/page'
-import { WorkflowCallerSheet } from '@/features/logs/workflow-caller-sheet'
+
+const WorkflowCallerSheet = lazy(async () => ({
+  default: (await import('@/features/logs/workflow-caller-sheet')).WorkflowCallerSheet,
+}))
 
 export function Component() {
   const { appId = '' } = useParams<{ appId: string }>()
+  const [callId] = useQueryState('call_id')
   return (
     <>
       <AppLogs appId={appId} />
       <Suspense fallback={null}>
-        <WorkflowCallerSheet appId={appId} />
+        {callId !== null && <WorkflowCallerSheet appId={appId} />}
       </Suspense>
     </>
   )
