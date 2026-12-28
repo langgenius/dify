@@ -2,16 +2,19 @@ import type { KnowledgeFsUpgradeJobResponse } from '@dify/contracts/api/console/
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { page } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { render } from '@/test/render-with-router'
 import { KnowledgeUpgradeProvider } from '../../upgrade/knowledge-upgrade-context'
 import { NewKnowledgeList } from '../new-knowledge-list'
 
 type KnowledgeFsSpaceListResponse = Awaited<ReturnType<typeof consoleClient.knowledgeFs.spaces.get>>
 type KnowledgeFsSpaceListItemResponse = KnowledgeFsSpaceListResponse['data'][number]
+type KnowledgeFsSpaceDetailResponse = Awaited<
+  ReturnType<typeof consoleClient.knowledgeFs.spaces.byControlSpaceId.get>
+>
 export type DatasetListResponse = Awaited<ReturnType<typeof consoleClient.datasets.get>>
 
 export const space = (
@@ -37,6 +40,24 @@ export const space = (
     revision: 1,
     slug: id,
   },
+  updated_at: '2026-07-18T00:00:00Z',
+  visibility: 'only_me',
+  ...overrides,
+})
+
+export const spaceDetail = (
+  id: string,
+  overrides: Partial<KnowledgeFsSpaceDetailResponse> = {},
+): KnowledgeFsSpaceDetailResponse => ({
+  control_space_id: id,
+  created_at: '2026-07-15T00:00:00Z',
+  knowledge_space_id: id,
+  owner_account_id: 'account-1',
+  permission_keys: ['knowledge_space_read'],
+  resource_version: 1,
+  state: 'active',
+  technical_status: 'available',
+  technical_summary: null,
   updated_at: '2026-07-18T00:00:00Z',
   visibility: 'only_me',
   ...overrides,

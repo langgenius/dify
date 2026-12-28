@@ -2,7 +2,8 @@ import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
 import { onTestFinished } from 'vite-plus/test'
-import useMatchSchemaType, { getMatchedSchemaType } from '../use-match-schema-type'
+import { getMatchedSchemaType } from '../match-schema-type'
+import useMatchSchemaType from '../use-match-schema-type'
 
 // Built-in definitions as served by /spec/schema-definitions (api/core/schemas/builtin).
 const schemaDefinitions = [
@@ -73,5 +74,7 @@ describe('useMatchSchemaType', () => {
       'general_structure',
     )
     expect(getMatchedSchemaType({ type: 'object', properties: {} }, definitions)).toBe('')
+    expect(getMatchedSchemaType({ type: 'object', description: '' }, definitions)).toBe('')
+    expect(getMatchedSchemaType({ type: 'array' }, definitions)).toBe('')
   })
 })

@@ -1,8 +1,6 @@
-import type { FC } from 'react'
 import type { KnowledgeRetrievalNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
-import { intersectionBy } from 'es-toolkit/compat'
-import { memo, useMemo } from 'react'
+import intersectionBy from 'es-toolkit/compat/intersectionBy'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import OutputVars, { VarItem } from '@/app/components/workflow/nodes/_base/components/output-vars'
@@ -16,7 +14,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.knowledgeRetrieval'
 
-const Panel: FC<NodePanelProps<KnowledgeRetrievalNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<KnowledgeRetrievalNodeType>) => {
   const { t } = useTranslation(['workflow', 'workflowModels'])
 
   const {
@@ -49,18 +47,16 @@ const Panel: FC<NodePanelProps<KnowledgeRetrievalNodeType>> = ({ id, data }) => 
     showImageQueryVarSelector,
   } = useConfig(id, data)
 
-  const metadataList = useMemo(() => {
-    return intersectionBy(
-      ...selectedDatasets
-        .filter((dataset) => {
-          return !!dataset.doc_metadata
-        })
-        .map((dataset) => {
-          return dataset.doc_metadata!
-        }),
-      'name',
-    )
-  }, [selectedDatasets])
+  const metadataList = intersectionBy(
+    ...selectedDatasets
+      .filter((dataset) => {
+        return !!dataset.doc_metadata
+      })
+      .map((dataset) => {
+        return dataset.doc_metadata
+      }),
+    'name',
+  )
 
   return (
     <div className="pt-2">
@@ -205,4 +201,4 @@ const Panel: FC<NodePanelProps<KnowledgeRetrievalNodeType>> = ({ id, data }) => 
   )
 }
 
-export default memo(Panel)
+export default Panel

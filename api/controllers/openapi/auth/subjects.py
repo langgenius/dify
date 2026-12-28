@@ -14,14 +14,13 @@ from werkzeug.exceptions import Unauthorized
 
 from constants.oauth_bearer import Scope, SubjectType
 from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import ExternalIdentity
+from controllers.openapi.auth.data import AuthContext, ExternalIdentity
 from controllers.openapi.auth.loaders import load_app, load_workspace, route_has_app
+from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
-from libs.oauth_bearer import AuthContext
-from models.account import Account
-from models.enums import CreatorUserRole, EndUserType
+from models.account import Account, AccountStatus
+from models.enums import EndUserType
 from models.model import EndUser
-from services.enterprise.enterprise_service import WebAppAccessMode
 
 _SUBJECT_CLASSES: dict[SubjectType, type[Subject]] = {}
 
@@ -29,7 +28,6 @@ _SUBJECT_CLASSES: dict[SubjectType, type[Subject]] = {}
 class Subject(ABC):
     subject_type: ClassVar[SubjectType]
     caller_role: ClassVar[CreatorUserRole]
-    webapp_modes: ClassVar[frozenset[WebAppAccessMode]]
 
     def __init_subclass__(cls, **kwargs: object) -> None:
         super().__init_subclass__(**kwargs)
@@ -68,27 +66,22 @@ class Subject(ABC):
     @abstractmethod
     def mounts_caller(self, ctx: Context) -> bool: ...
 
-    @abstractmethod
-    def webapp_user_id(self, session: Session) -> str | None: ...
+    def bound_workspace_id(self, ctx: Context) -> str | None:
+        """The workspace this login is bound to whatever the request names; None for a login that may act in many."""
+        return None
 
 
 class AccountSubject(Subject):
     subject_type = SubjectType.ACCOUNT
     caller_role = CreatorUserRole.ACCOUNT
-    webapp_modes = frozenset(
-        {
-            WebAppAccessMode.PUBLIC,
-            WebAppAccessMode.SSO_VERIFIED,
-            WebAppAccessMode.PRIVATE_ALL,
-            WebAppAccessMode.PRIVATE,
-        }
-    )
 
     @override
     def resolve_caller(self, ctx: Context, session: Session) -> Account:
         account = application_services().accounts.identity.get_account_by_id(str(self.account_id))
         if account is None:
             raise Unauthorized("account not found")
+        if account.status != AccountStatus.ACTIVE:
+            raise Unauthorized("account is not active")
         if ctx._workspace is not None:
             account.set_current_tenant_with_session(ctx._workspace, session=session)
         return account
@@ -97,20 +90,10 @@ class AccountSubject(Subject):
     def mounts_caller(self, ctx: Context) -> bool:
         return True
 
-    @override
-    def webapp_user_id(self, session: Session) -> str | None:
-        return str(self.account_id) if self.account_id is not None else None
-
 
 class ExternalSsoSubject(Subject):
     subject_type = SubjectType.EXTERNAL_SSO
     caller_role = CreatorUserRole.END_USER
-    webapp_modes = frozenset(
-        {
-            WebAppAccessMode.PUBLIC,
-            WebAppAccessMode.SSO_VERIFIED,
-        }
-    )
 
     @property
     def external_identity(self) -> ExternalIdentity | None:
@@ -137,19 +120,10 @@ class ExternalSsoSubject(Subject):
         """
         return route_has_app(ctx)
 
-    @override
-    def webapp_user_id(self, session: Session) -> str | None:
-        identity = self.external_identity
-        if identity is None:
-            return None
-        account = application_services().accounts.identity.get_account_by_email(identity.email)
-        return account.id if account is not None else None
-
 
 class ResourceAccessSubject(Subject):
     subject_type = SubjectType.RESOURCE_ACCESS
     caller_role = CreatorUserRole.END_USER
-    webapp_modes = frozenset[WebAppAccessMode]()
 
     @override
     def resolve_caller(self, ctx: Context, session: Session) -> EndUser:
@@ -165,8 +139,9 @@ class ResourceAccessSubject(Subject):
         return route_has_app(ctx)
 
     @override
-    def webapp_user_id(self, session: Session) -> str | None:
-        return None
+    def bound_workspace_id(self, ctx: Context) -> str | None:
+        """A workspace token's own workspace, which admission loaded from its grant."""
+        return str(ctx.workspace.id)
 
 
 def subject_from_auth(auth: AuthContext) -> Subject:

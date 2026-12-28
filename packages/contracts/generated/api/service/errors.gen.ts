@@ -130,11 +130,27 @@ const zConversationVariableTypeMismatchError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zDatasetConcurrentUpdateError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('dataset_concurrent_update'),
+      status: z.literal(409),
+    }),
+  ))()
+
 const zDatasetNameDuplicateError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
       code: z.literal('dataset_name_duplicate'),
       status: z.literal(409),
+    }),
+  ))()
+
+const zDatasetNotInitializedError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('dataset_not_initialized'),
+      status: z.literal(400),
     }),
   ))()
 
@@ -378,14 +394,6 @@ const zProviderNotInitializeError = /* @__PURE__ */ (() =>
     }),
   ))()
 
-const zProviderNotSupportSpeechToTextError = /* @__PURE__ */ (() =>
-  zErrorResponse.and(
-    z.object({
-      code: z.literal('provider_not_support_speech_to_text'),
-      status: z.literal(400),
-    }),
-  ))()
-
 const zProviderQuotaExceededError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -531,16 +539,21 @@ export const post2Errors = {
 }
 
 export const post3Errors = {
+  app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+  app_api_disabled: { status: 403, data: zAppApiDisabledError },
+  app_not_found: { status: 403, data: zAppNotFoundError },
   app_unavailable: { status: 400, data: zAppUnavailableError },
   audio_too_large: { status: 413, data: zAudioTooLargeError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
+  forbidden: { status: 403, data: zForbiddenError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   no_audio_uploaded: { status: 400, data: zNoAudioUploadedError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
-  provider_not_support_speech_to_text: { status: 400, data: zProviderNotSupportSpeechToTextError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   speech_to_text_disabled: { status: 400, data: zSpeechToTextDisabledError },
   unsupported_audio_type: { status: 415, data: zUnsupportedAudioTypeError },
+  workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+  workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
 }
 
 export const post4Errors = { not_chat_app: { status: 400, data: zNotChatAppError } }
@@ -568,6 +581,7 @@ export const post7Errors = {
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+  rate_limit_error: { status: 429, data: zRateLimitError },
 }
 
 export const post8Errors = {
@@ -647,25 +661,33 @@ export const post9Errors = {
 export const post13Errors = {
   file_too_large: { status: 413, data: zFileTooLargeError },
   filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+  model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   no_file_uploaded: { status: 400, data: zNoFileUploadedError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   too_many_files: { status: 400, data: zTooManyFilesError },
 }
 
 export const post14Errors = {
   file_too_large: { status: 413, data: zFileTooLargeError },
   filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+  model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   no_file_uploaded: { status: 400, data: zNoFileUploadedError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   too_many_files: { status: 400, data: zTooManyFilesError },
 }
 
 export const post15Errors = {
+  model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
 }
 
 export const post16Errors = {
+  model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
 }
 
 export const patch2Errors = { invalid_action: { status: 400, data: zInvalidActionError } }
@@ -675,6 +697,7 @@ export const post19Errors = {
 }
 
 export const post20Errors = {
+  invalid_action: { status: 400, data: zInvalidActionError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
 }
 
@@ -689,7 +712,9 @@ export const post21Errors = {
 export const post22Errors = {
   file_too_large: { status: 413, data: zFileTooLargeError },
   filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+  model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   too_many_files: { status: 400, data: zTooManyFilesError },
   unsupported_file_type: { status: 415, data: zUnsupportedFileTypeError },
 }
@@ -697,17 +722,23 @@ export const post22Errors = {
 export const post23Errors = {
   file_too_large: { status: 413, data: zFileTooLargeError },
   filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+  model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   too_many_files: { status: 400, data: zTooManyFilesError },
   unsupported_file_type: { status: 415, data: zUnsupportedFileTypeError },
 }
 
 export const post24Errors = {
+  model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
 }
 
 export const post25Errors = {
+  model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
 }
 
 export const delete6Errors = {
@@ -719,13 +750,16 @@ export const get13Errors = { invalid_metadata: { status: 400, data: zInvalidMeta
 export const patch4Errors = {
   file_too_large: { status: 413, data: zFileTooLargeError },
   filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+  model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   too_many_files: { status: 400, data: zTooManyFilesError },
   unsupported_file_type: { status: 415, data: zUnsupportedFileTypeError },
 }
 
 export const post26Errors = {
   completion_request_error: { status: 400, data: zCompletionRequestError },
+  dataset_not_initialized: { status: 400, data: zDatasetNotInitializedError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
@@ -735,9 +769,14 @@ export const post30Errors = { pipeline_run_error: { status: 500, data: zPipeline
 
 export const post31Errors = {
   completion_request_error: { status: 400, data: zCompletionRequestError },
+  dataset_not_initialized: { status: 400, data: zDatasetNotInitializedError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+}
+
+export const patch6Errors = {
+  dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError },
 }
 
 export const post32Errors = {
@@ -1477,11 +1516,17 @@ export const get64Errors = {
 }
 
 export const post59Errors = {
+  app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+  app_api_disabled: { status: 403, data: zAppApiDisabledError },
+  app_not_found: { status: 403, data: zAppNotFoundError },
   app_unavailable: { status: 400, data: zAppUnavailableError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
+  forbidden: { status: 403, data: zForbiddenError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+  workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+  workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
 }
 
 export const get66Errors = { not_workflow_app: { status: 400, data: zNotWorkflowAppError } }

@@ -1,14 +1,15 @@
 import type { AgentInviteOptionResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { RagPipelineDatasourceProviderResponse } from '@dify/contracts/api/console/rag/types.gen'
+import type { TypeWithI18N } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type {
   ParametersSchema,
   PluginMeta,
   PluginTriggerSubscriptionConstructor,
   SupportedCreationMethods,
   TriggerEvent,
-} from '../../plugins/types'
-import type { Collection, CollectionProviderType, Event } from '../../tools/types'
-import type { TypeWithI18N } from '@/app/components/header/account-setting/model-provider-page/declarations'
+} from '@/app/components/plugins/types'
+import type { Collection, CollectionProviderType, Event } from '@/app/components/tools/types'
+import type { ExternalAgentWorkflowPreviewDefaultValue } from '@/features/agent-v2/external-agent/workflow-preview/types'
 
 export const TabType = {
   Start: 'start',
@@ -123,7 +124,10 @@ type AgentDefaultValue = {
 
 export type PluginDefaultValue = ToolDefaultValue | DataSourceDefaultValue | TriggerDefaultValue
 
-export type BlockDefaultValue = PluginDefaultValue | AgentDefaultValue
+export type BlockDefaultValue =
+  | PluginDefaultValue
+  | AgentDefaultValue
+  | ExternalAgentWorkflowPreviewDefaultValue
 
 export type ToolValue = {
   provider_name: string

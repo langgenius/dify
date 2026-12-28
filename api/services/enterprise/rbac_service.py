@@ -4,8 +4,6 @@ import logging
 from collections.abc import Sequence
 from typing import Any, override
 
-from sqlalchemy.orm import Session
-
 from configs import dify_config
 from core.db.session_factory import session_factory
 from core.rbac.entities import RBACPermission
@@ -127,60 +125,85 @@ def _resource_id_params(resource_type: RBACResourceType | str, resource_id: str)
     return {"resource_type": resolved.value, resolved.route.id_param: resource_id.strip()}
 
 
+def sync_creator_access_policy_member_bindings(
+    tenant_id: str,
+    account_id: str,
+    resource_type: RBACResourceType | str,
+    resource_id: str,
+) -> None:
+    """Create the creator bindings required for immediate resource access.
+
+    Callers that cannot return a usable resource without creator access should
+    use this strict variant and compensate their resource write on failure.
+    """
+    if not dify_config.RBAC_ENABLED:
+        return
+    bindings = RBACService.AccessPolicies.sync_creator_access_policy_member_bindings(
+        tenant_id,
+        account_id,
+        resource_type=resource_type,
+        resource_id=resource_id,
+    )
+    if resource_type in (RBACResourceType.APP, RBACResourceType.DATASET, RBACResourceType.AGENT):
+        policy_ids = sorted(
+            {
+                binding.access_policy_id
+                for binding in bindings
+                if binding.tenant_id == tenant_id
+                and binding.resource_type == resource_type
+                and binding.resource_id == resource_id
+                and binding.account_id == account_id
+                and binding.access_policy_id
+            }
+        )
+        if not policy_ids:
+            raise ValueError("Creator sync returned no matching resource policy binding")
+        # Policy bindings alone do not satisfy the resource whitelist gate.
+        # Append the returned creator policies without replacing other members or policies.
+        if resource_type == RBACResourceType.APP:
+            RBACService.AppAccess.append_whitelist_members_batch(
+                tenant_id,
+                account_id,
+                [
+                    AppendAppWhitelistMembersBatchItem(
+                        app_id=resource_id, account_ids=[account_id], policy_id=policy_id
+                    )
+                    for policy_id in policy_ids
+                ],
+            )
+        elif resource_type == RBACResourceType.DATASET:
+            RBACService.DatasetAccess.append_whitelist_members_batch(
+                tenant_id,
+                account_id,
+                [
+                    AppendDatasetWhitelistMembersBatchItem(
+                        dataset_id=resource_id, account_ids=[account_id], policy_id=policy_id
+                    )
+                    for policy_id in policy_ids
+                ],
+            )
+        else:
+            RBACService.AgentAccess.append_whitelist_members_batch(
+                tenant_id,
+                account_id,
+                [
+                    AppendAgentWhitelistMembersBatchItem(
+                        agent_id=resource_id, account_ids=[account_id], policy_id=policy_id
+                    )
+                    for policy_id in policy_ids
+                ],
+            )
+
+
 def try_sync_creator_access_policy_member_bindings(
     tenant_id: str,
     account_id: str,
     resource_type: RBACResourceType | str,
     resource_id: str,
 ) -> None:
-    """Best-effort creator bindings, including app and dataset whitelist visibility gates."""
-    if not dify_config.RBAC_ENABLED:
-        return
+    """Best-effort creator bindings for legacy callers that cannot compensate."""
     try:
-        bindings = RBACService.AccessPolicies.sync_creator_access_policy_member_bindings(
-            tenant_id,
-            account_id,
-            resource_type=resource_type,
-            resource_id=resource_id,
-        )
-        if resource_type in (RBACResourceType.APP, RBACResourceType.DATASET):
-            policy_ids = sorted(
-                {
-                    binding.access_policy_id
-                    for binding in bindings
-                    if binding.tenant_id == tenant_id
-                    and binding.resource_type == resource_type
-                    and binding.resource_id == resource_id
-                    and binding.account_id == account_id
-                    and binding.access_policy_id
-                }
-            )
-            if not policy_ids:
-                raise ValueError("Creator sync returned no matching resource policy binding")
-            # Policy bindings alone do not satisfy the resource whitelist gate.
-            # Append the returned creator policies without replacing other members or policies.
-            if resource_type == RBACResourceType.APP:
-                RBACService.AppAccess.append_whitelist_members_batch(
-                    tenant_id,
-                    account_id,
-                    [
-                        AppendAppWhitelistMembersBatchItem(
-                            app_id=resource_id, account_ids=[account_id], policy_id=policy_id
-                        )
-                        for policy_id in policy_ids
-                    ],
-                )
-            else:
-                RBACService.DatasetAccess.append_whitelist_members_batch(
-                    tenant_id,
-                    account_id,
-                    [
-                        AppendDatasetWhitelistMembersBatchItem(
-                            dataset_id=resource_id, account_ids=[account_id], policy_id=policy_id
-                        )
-                        for policy_id in policy_ids
-                    ],
-                )
+        sync_creator_access_policy_member_bindings(tenant_id, account_id, resource_type, resource_id)
     except Exception:
         logger.warning(
             "Failed to sync creator access policy member binding for "
@@ -505,13 +528,19 @@ class RBACService:
     class Catalog:
         @staticmethod
         def workspace(
-            tenant_id: str, account_id: str | None = None, *, language: str | None = None
+            tenant_id: str,
+            account_id: str | None = None,
+            *,
+            billing_enabled: bool | None = None,
+            language: str | None = None,
         ) -> PermissionCatalogResponse:
+            params = {"billing_enabled": billing_enabled} if billing_enabled is not None else None
             data = _inner_call(
                 "GET",
                 f"{_INNER_PREFIX}/role-permissions/catalog",
                 tenant_id=tenant_id,
                 account_id=account_id,
+                params=params,
                 language=language,
             )
             return PermissionCatalogResponse.model_validate(data or {})
@@ -543,13 +572,13 @@ class RBACService:
             tenant_id: str,
             account_id: str | None = None,
             include_owner: int | None = None,
-            biiling_enabled: bool | None = None,
+            billing_enabled: bool | None = None,
             *,
             options: ListOption | None = None,
             language: str | None = None,
         ) -> Paginated[RBACRole]:
             params = (options or ListOption()).to_params(
-                {"include_owner": include_owner, "biiling_enabled": biiling_enabled}
+                {"include_owner": include_owner, "billing_enabled": billing_enabled}
             )
             params["dataset_operator_enabled"] = dify_config.DATASET_OPERATOR_ENABLED
             data = _inner_call(
@@ -1248,13 +1277,11 @@ class RBACService:
             tenant_id: str,
             account_id: str | None,
             control_space_ids: list[str],
-            *,
-            session: Session,
         ) -> dict[str, list[str]]:
+            """Return RBAC keys for the supplied IDs, using Enterprise only when RBAC is enabled."""
             if not control_space_ids:
                 return {}
             if not dify_config.RBAC_ENABLED:
-                _ = session
                 # KnowledgeFS reuses the legacy knowledge base permission points; without
                 # RBAC every caller holds all of them.
                 permissions = [
