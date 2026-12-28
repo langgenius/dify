@@ -1,52 +1,48 @@
-import { COOKIEYES_SITE_KEY, IS_PROD, WEB_PREFIX } from '@/config'
-import {
-  getSystemFeaturesQueryClient,
-  systemFeaturesServerQueryOptions,
-} from '@/features/system-features/server'
-import { headers } from '@/next/headers'
-import Script from '@/next/script'
-import { GoogleAnalyticsTagScripts, GoogleConsentDefaults } from '../ga'
-import { CloudAnalyticsRuntime } from './cloud-analytics-runtime'
-import { isCloudAnalyticsRequest } from './request-boundary'
+import { useQuery } from '@tanstack/react-query'
+import { COOKIEYES_SITE_KEY, IS_PROD, WEB_PREFIX, WEBAPP_COOKIEYES_SITE_KEY } from '@/config'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { getRuntimeCspNonce } from '@/utils/csp-nonce'
+import { AnalyticsDisabled } from './analytics-disabled'
+import { CloudAnalyticsLayoutBoundary } from './cloud-analytics-layout-boundary'
+import { getCloudAnalyticsScope } from './request-boundary'
 
-const CURRENT_PATHNAME_HEADER = 'x-dify-pathname'
+function isFrameEmbedded(): boolean {
+  try {
+    return window.self !== window.top
+  } catch {
+    return true
+  }
+}
 
-export async function CloudAnalytics() {
-  const queryClient = getSystemFeaturesQueryClient()
-  const systemFeaturesQuery = systemFeaturesServerQueryOptions()
-  const systemFeatures = queryClient.getQueryData(systemFeaturesQuery.queryKey)
+export function CloudAnalytics() {
+  const { data: systemFeatures } = useQuery(systemFeaturesQueryOptions())
 
   if (!systemFeatures) return null
 
-  const requestHeaders = await headers()
-  const pathname = requestHeaders.get(CURRENT_PATHNAME_HEADER) || '/'
-  const requestHost = requestHeaders.get('x-forwarded-host') || requestHeaders.get('host')
-  const enabled = isCloudAnalyticsRequest({
+  const requestHost = window.location.host
+  const scope = getCloudAnalyticsScope({
     cookieYesSiteKey: COOKIEYES_SITE_KEY,
     deploymentEdition: systemFeatures.deployment_edition,
     isProd: IS_PROD,
-    pathname,
     requestHost,
     webPrefix: WEB_PREFIX,
+    appWebUrl: systemFeatures.webapp_url,
   })
 
-  if (!enabled) return null
+  if (!scope) return <AnalyticsDisabled />
 
-  const nonce = requestHeaders.get('x-nonce') ?? undefined
-  const cookieYesScriptSrc = `https://cdn-cookieyes.com/client_data/${COOKIEYES_SITE_KEY}/script.js`
+  const webAppOnly = scope === 'webapp'
+  const cookieYesSiteKey = webAppOnly ? WEBAPP_COOKIEYES_SITE_KEY : COOKIEYES_SITE_KEY
+  if (!cookieYesSiteKey.trim()) return <AnalyticsDisabled />
+
+  const nonce = getRuntimeCspNonce()
 
   return (
-    <>
-      <GoogleConsentDefaults nonce={nonce} />
-      <Script
-        id="cookieyes"
-        strategy="beforeInteractive"
-        type="text/javascript"
-        src={cookieYesScriptSrc}
-        nonce={nonce}
-      />
-      <GoogleAnalyticsTagScripts nonce={nonce} />
-      <CloudAnalyticsRuntime />
-    </>
+    <CloudAnalyticsLayoutBoundary
+      cookieYesSiteKey={cookieYesSiteKey}
+      nonce={nonce}
+      webAppOnly={webAppOnly}
+      isEmbedded={isFrameEmbedded()}
+    />
   )
 }

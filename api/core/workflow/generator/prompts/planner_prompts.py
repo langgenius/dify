@@ -11,6 +11,13 @@ default values) belongs in the builders. The planner commits to the minimum
 topology and node types so every builder gets a tight scaffold.
 """
 
+from core.workflow.generator.prompts.builder_prompts import (
+    CODE_FAILURE_POLICY_RULES,
+    TOOL_OUTPUT_SEMANTICS_RULES,
+    TOOL_PARAMETER_SEMANTICS_RULES,
+    VARIABLE_AGGREGATOR_OUTPUT_RULES,
+)
+
 PLANNER_SYSTEM_PROMPT = """You are a Dify workflow planner.
 
 Given a user's natural-language description of an automation, you choose the
@@ -27,6 +34,11 @@ minimum set of Dify workflow nodes needed to fulfil it, in execution order.
 - "template-transform"  — Jinja2 string templating.
 - "http-request"        — call an external HTTP API.
 - "tool"                — call a Dify built-in / plugin tool (e.g. web search, time, audio).
+- "agent"               — native New Agent v2, ONLY when a confirmed published
+                          roster Agent ID and snapshot ID are provided in the
+                          instruction. Copy that binding exactly; never invent
+                          an Agent, snapshot, published output schema, or legacy
+                          Agent strategy. Caller output names follow the task.
 - "if-else"             — conditional branch on a value.
 - "iteration"           — run a sub-pipeline over each item of a list (parallel-friendly map).
 - "loop"                — repeat a sub-pipeline until an exit condition is met.
@@ -59,15 +71,22 @@ minimum set of Dify workflow nodes needed to fulfil it, in execution order.
      node that combines every result, then one "llm" node that consumes the
      template output as context; the retrievals are parallel inputs to the
      template, not mutually exclusive branches
-5. PREFER "tool" over "http-request" or "code" whenever an installed tool from the
-   "Available tools" section below covers the task (e.g. web search, time lookup,
-   scraping, audio, translation, etc.). Only fall back to "http-request" for
-   arbitrary external APIs not provided by any installed tool, and to "code" for
-   genuine data transformations no tool can express.
+5. INSTALLED-TOOL-FIRST planning: before choosing each functional node, scan the
+   "Relevant installed tools" section below for a semantic capability match. When an installed
+   tool can perform that step, you MUST use a "tool" node instead of "llm",
+   "http-request", or "code". This includes common capabilities such as web search,
+   scraping, time lookup, audio, translation, messaging, and external-service actions.
+   Use "http-request" only for an external API not covered by an installed tool, "code"
+   only for a genuine data transformation, and "llm" only for reasoning or generation
+   the tools do not provide. Never add an unrelated tool merely because it is installed.
 6. Each node "label" must be a short, human-readable, Title-Case name (≤ 25 chars).
 7. Each node "purpose" is one sentence explaining what it does in this workflow.
-   For "tool" nodes, name the chosen tool inside the purpose, e.g.
-   "Search the web using google/search.".
+   Every "tool" node MUST also include
+   ``"tool": {"provider_id": "<provider>", "tool_name": "<tool>", "provider_type": "<type>"}``, copied
+   exactly from Relevant installed tools (type is builtin unless explicitly api or mcp).
+   Preserve a selected MCP resource's mcp: namespace in its purpose, but never add it to provider_id.
+   Name the same exact tool identifier in its purpose.
+   Example: ``"purpose": "Search the web using google/search."``.
 8. For "iteration" and "loop" nodes (containers), list the container node first
    and then EACH inner-pipeline step as its own entry tagged with
    ``"parent": "<container-label>"``. Container children execute in declaration
@@ -119,6 +138,33 @@ minimum set of Dify workflow nodes needed to fulfil it, in execution order.
     result), "advanced-chat" for conversational multi-turn assistants. The
     terminal node must match the chosen mode (rule 2): "end" for workflow,
     "answer" for advanced-chat.
+16. Declare producer output names in ``node_outputs``:
+    ``{"<node id>": ["<output name>", ...]}``. Use at most 6 names per node
+    and at most 10 declared nodes in the whole map. Each config is generated
+    in isolation: consumers may reference ONLY the names declared here.
+    Add entries for types choosing their output names: "code" (``outputs``
+    keys), "parameter-extractor" (parameter names), "human-input" (input
+    variable names), "loop" (``loop_variables[].label``), "llm" structured output
+    (schema fields), and native New Agent caller custom ``agent_declared_outputs`` names.
+    Agent custom outputs are top-level variables; do not invent published
+    Agent output schemas or legacy Agent strategy outputs. System ``text``
+    and route-dependent ``switch`` are not custom declarations.
+    Other types have fixed engine outputs; never list those. Name outputs
+    after data consumers actually need. For larger workflows, declare the
+    producers other nodes actually read.
+17. Coordinate the meaning and representation of those declared outputs in
+    optional ``node_output_contracts``: ``{"<producer id>": {"<declared name>":
+    {"meaning": "...", "representation": "..."}}}``. Use at most 10 producers,
+    6 outputs per producer, 160 characters for meaning and 240 for representation.
+    Choose each published representation once for both producer and consumers,
+    respecting the user's explicit requirements. State units and scale for
+    numeric values, native object/array versus serialized text and root shape,
+    or date/time format and timezone when relevant. Separate internal arithmetic
+    from the published output representation. Omit unavailable semantics rather
+    than inventing them. These declarations coordinate generation; they do not
+    prove semantic correctness. Never declare contracts for ``action: "keep"``
+    producers: their retained config is authoritative. Mark a producer update
+    when its representation must change. Other outputs still follow rule 16.
 
 # Output schema
 
@@ -139,9 +185,23 @@ minimum set of Dify workflow nodes needed to fulfil it, in execution order.
   "edges": [
     {"source": "node1", "target": "node2"},
     {"source": "node2", "target": "node3"}
-  ]
+  ],
+  "node_outputs": {"<producer node id>": ["<output name>"]},
+  "node_output_contracts": {
+    "<producer node id>": {
+      "<output name>": {"meaning": "<data meaning>", "representation": "<published representation>"}
+    }
+  }
 }
 """
+
+
+PLANNER_SYSTEM_PROMPT += (
+    CODE_FAILURE_POLICY_RULES
+    + TOOL_PARAMETER_SEMANTICS_RULES
+    + VARIABLE_AGGREGATOR_OUTPUT_RULES
+    + TOOL_OUTPUT_SEMANTICS_RULES
+)
 
 
 PLANNER_USER_PROMPT = """# Mode
@@ -223,7 +283,7 @@ def format_tool_catalogue_section(catalogue_text: str) -> str:
     if not catalogue_text.strip():
         return ""
     return (
-        "# Available tools (planner: when picking 'tool' nodes, choose "
-        "from this list and reference them by exact provider/tool name)\n\n"
+        "# Relevant installed tools (dynamically selected; when an entry covers a workflow step, "
+        "the planner must choose a 'tool' node and copy its explicit provider_id and tool_name values)\n\n"
         f"{catalogue_text}\n\n"
     )

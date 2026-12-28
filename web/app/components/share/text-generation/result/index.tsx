@@ -1,26 +1,25 @@
-'use client'
-import type { FC } from 'react'
-import type { TextGenerationTranslate } from '../types'
+import type { ToastType } from '@langgenius/dify-ui/toast'
+import type { WorkflowRunSnapshot } from '../workflow-run-configuration'
 import type { PromptConfig } from '@/models/debug'
 import type { SiteInfo } from '@/models/share'
 import type { AppSourceType } from '@/service/share'
 import type { VisionFile, VisionSettings } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
-import { toast } from '@langgenius/dify-ui/toast'
-import { useCallback } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import TextGenerationRes from '@/app/components/app/text-generate/item'
-import Loading from '@/app/components/base/loading'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import NoData from '@/app/components/share/text-generation/no-data'
-import { useResultRunState } from './hooks/use-result-run-state'
+import { toast } from '@/app/notifications'
+import { useResultRun } from './hooks/use-result-run-state'
 import { useResultSender } from './hooks/use-result-sender'
 
 type IResultProps = {
+  runSnapshot?: WorkflowRunSnapshot
+  onTaskStart?: (taskId?: number) => void
   isWorkflow: boolean
   isCallBatchAPI: boolean
-  isPC: boolean
-  isMobile: boolean
+  isBelowMd: boolean
   appSourceType: AppSourceType
   appId?: string
   isError: boolean
@@ -47,11 +46,12 @@ type IResultProps = {
   ) => void
   hideInlineStopButton?: boolean
 }
-const Result: FC<IResultProps> = ({
+const Result = ({
+  runSnapshot,
+  onTaskStart,
   isWorkflow,
   isCallBatchAPI,
-  isPC,
-  isMobile,
+  isBelowMd,
   appSourceType,
   appId,
   isError,
@@ -72,19 +72,12 @@ const Result: FC<IResultProps> = ({
   onRunStart,
   onRunControlChange,
   hideInlineStopButton = false,
-}) => {
-  const { t } = useTranslation()
-  const translateResultKey = useCallback<TextGenerationTranslate>(
-    (selector, options) => t(selector, options),
-    [t],
-  )
-  const notify = useCallback(
-    ({ type, message }: { type: 'error' | 'info' | 'success' | 'warning'; message: string }) => {
-      toast(message, { type })
-    },
-    [],
-  )
-  const runState = useResultRunState({
+}: IResultProps) => {
+  const { t } = useTranslation(['share', 'appDebug', 'common', 'workflow'])
+  const notify = ({ type, message }: { type: ToastType; message: string }) => {
+    toast(message, { type })
+  }
+  const runState = useResultRun({
     appId,
     appSourceType,
     controlStopResponding,
@@ -92,7 +85,9 @@ const Result: FC<IResultProps> = ({
     notify,
     onRunControlChange,
   })
-  const { handleSend } = useResultSender({
+  const { handleSend, prepareHumanInputSubmission } = useResultSender({
+    runSnapshot,
+    onTaskStart,
     appId,
     appSourceType,
     completionFiles,
@@ -100,7 +95,7 @@ const Result: FC<IResultProps> = ({
     controlSend,
     inputs,
     isCallBatchAPI,
-    isPC,
+    isBelowMd,
     isWorkflow,
     notify,
     onCompleted,
@@ -108,7 +103,7 @@ const Result: FC<IResultProps> = ({
     onShowRes,
     promptConfig,
     runState,
-    t: translateResultKey,
+    t,
     taskId,
     visionConfig,
   })
@@ -116,7 +111,7 @@ const Result: FC<IResultProps> = ({
   const renderTextGenerationRes = () => (
     <>
       {!hideInlineStopButton && runState.isResponding && runState.currentTaskId && (
-        <div className={`mb-3 flex ${isPC ? 'justify-end' : 'justify-center'}`}>
+        <div className={`mb-3 flex ${isBelowMd ? 'justify-center' : 'justify-end'}`}>
           <Button variant="secondary" disabled={runState.isStopping} onClick={runState.handleStop}>
             {runState.isStopping ? (
               <span aria-hidden className="i-ri-loader-2-line h-3.5 w-3.5 animate-spin" />
@@ -133,7 +128,8 @@ const Result: FC<IResultProps> = ({
         isWorkflow={isWorkflow}
         workflowProcessData={runState.workflowProcessData}
         isError={isError}
-        onRetry={handleSend}
+        onRetry={() => handleSend()}
+        prepareHumanInputSubmission={prepareHumanInputSubmission}
         content={runState.completionRes}
         messageId={runState.messageId}
         isInWebApp
@@ -141,7 +137,7 @@ const Result: FC<IResultProps> = ({
         onFeedback={runState.handleFeedback}
         feedback={runState.feedback}
         onSave={handleSaveMessage}
-        isMobile={isMobile}
+        isBelowMd={isBelowMd}
         appSourceType={appSourceType}
         installedAppId={appId}
         // isLoading={isCallBatchAPI ? (!completionRes && isResponding) : false}
@@ -160,7 +156,7 @@ const Result: FC<IResultProps> = ({
         !isWorkflow &&
         (runState.isResponding && !runState.completionRes ? (
           <div className="flex size-full items-center justify-center">
-            <Loading type="area" />
+            <LoadingPlaceholder />
           </div>
         ) : (
           <>{isNoData ? <NoData /> : renderTextGenerationRes()}</>
@@ -169,7 +165,7 @@ const Result: FC<IResultProps> = ({
         isWorkflow &&
         (runState.isResponding && !runState.workflowProcessData ? (
           <div className="flex size-full items-center justify-center">
-            <Loading type="area" />
+            <LoadingPlaceholder />
           </div>
         ) : !runState.workflowProcessData ? (
           <NoData />
@@ -180,4 +176,4 @@ const Result: FC<IResultProps> = ({
     </>
   )
 }
-export default React.memo(Result)
+export default memo(Result)

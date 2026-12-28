@@ -1,18 +1,18 @@
 import type { CommonNodeType, Node, ValueSelector, VarType } from '@/app/components/workflow/types'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes, useReactFlow, useStoreApi } from 'reactflow'
+import { BlockEnum } from '@/app/components/workflow/types'
+import { isExceptionVariable } from '@/app/components/workflow/utils/variable'
+import { getNodeInfoById } from './variable/node-used-vars'
 import {
-  getNodeInfoById,
   isConversationVar,
   isENV,
   isGlobalVar,
   isRagVariableVar,
   isSystemVar,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import { VariableLabelInSelect } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
-import { BlockEnum } from '@/app/components/workflow/types'
-import { isExceptionVariable } from '@/app/components/workflow/utils'
+} from './variable/var-prefix'
+import VariableLabelInSelect from './variable/variable-label/variable-label-in-select'
 
 type VariableTagProps = {
   valueSelector: ValueSelector
@@ -47,22 +47,23 @@ const VariableTag = ({ valueSelector, varType, isShort, availableNodes }: Variab
   const reactflow = useReactFlow()
   const store = useStoreApi()
 
-  const handleVariableJump = useCallback(() => {
+  const handleVariableJump = () => {
+    if (!node) return
     const workflowContainer = document.getElementById('workflow-container')
     const { clientWidth, clientHeight } = workflowContainer!
 
     const { setViewport } = reactflow
-    const { transform } = store.getState()
+    const { transform, nodeInternals } = store.getState()
     const zoom = transform[2]
-    const position = node.position
+    const { position } = nodeInternals.get(node.id) ?? node
     setViewport({
       x: (clientWidth - 400 - node.width! * zoom) / 2 - position!.x * zoom,
       y: (clientHeight - node.height! * zoom) / 2 - position!.y * zoom,
       zoom: transform[2],
     })
-  }, [node, reactflow, store])
+  }
 
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'])
   return (
     <VariableLabelInSelect
       variables={valueSelector}
