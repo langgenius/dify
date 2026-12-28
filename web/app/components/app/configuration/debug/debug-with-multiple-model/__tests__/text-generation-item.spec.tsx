@@ -35,7 +35,6 @@ const renderWithConsoleQuery = createRouterTestRenderer(
 const requests = vi.hoisted(() => ({
   stream: vi.fn<import('@/test/stream-recorder').RecordedStreamCall>(),
   log: vi.fn(),
-  notifyError: vi.fn(),
 }))
 
 const streams = await vi.hoisted(async () => {
@@ -68,9 +67,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/app/components/app/configuration/toast', () => ({
-  toast: { error: requests.notifyError },
-}))
 
 const model: ModelAndParameter = {
   id: 'model-1',
@@ -321,10 +317,9 @@ describe('TextGenerationItem', () => {
     expect(screen.queryByLabelText('common.loading')).not.toBeInTheDocument()
   })
 
-  it('reports service notification errors', () => {
+  it('delegates service notification errors to the default stream handler', () => {
     const { send } = renderItem()
     send()
-    act(() => streamCallbacks().onNotifyError?.('Base model not found'))
-    expect(requests.notifyError).toHaveBeenCalledWith('Base model not found')
+    expect(streamCallbacks().onNotifyError).toBeUndefined()
   })
 })

@@ -63,7 +63,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 const mockToastError = vi.fn()
 
 let mockLocale = 'en-US'
-vi.mock('@/app/components/app/configuration/toast', () => ({
+vi.mock('@/app/notifications', () => ({
   toast: {
     error: (...args: unknown[]) => mockToastError(...args),
   },
