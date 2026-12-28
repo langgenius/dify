@@ -6,9 +6,11 @@ from dify_app_proto.application.v1 import application_pb2 as app
 from google.protobuf.message import Message
 
 HEADER = Struct("!BBI")
+CURSOR = Struct("!Q")
 FRAME_VERSION = 1
 FRAME_INVOKE = 0x01
 FRAME_BUNDLE = 0x02
+FRAME_RESUME = 0x03
 FRAME_ACCEPTED = 0x10
 FRAME_EVENT = 0x11
 FRAME_PREPARE = 0x12
@@ -50,23 +52,30 @@ def read_exact(conn: socket, size: int) -> bytes:
     return bytes(data)
 
 
-def read_frame(conn: socket, expected: int) -> bytes:
+def read_frame(conn: socket, *expected: int) -> tuple[int, bytes]:
     version, kind, size = HEADER.unpack(read_exact(conn, HEADER.size))
-    if version != FRAME_VERSION or kind != expected or size > MAX_FRAME_BYTES:
+    if version != FRAME_VERSION or kind not in expected or size > MAX_FRAME_BYTES:
         raise ValueError("invalid request frame")
-    return read_exact(conn, size)
+    return kind, read_exact(conn, size)
 
 
-def read_request(conn: socket) -> tuple[app.InvokeRequest, bytes]:
-    request = app.InvokeRequest.FromString(read_frame(conn, FRAME_INVOKE))
-    return request, read_frame(conn, FRAME_BUNDLE) if request.revision_id else b""
+def read_request(conn: socket) -> tuple[app.InvokeRequest | app.ResumeRunRequest, bytes]:
+    kind, data = read_frame(conn, FRAME_INVOKE, FRAME_RESUME)
+    if kind == FRAME_RESUME:
+        return app.ResumeRunRequest.FromString(data), b""
+    request = app.InvokeRequest.FromString(data)
+    return request, read_frame(conn, FRAME_BUNDLE)[1] if request.revision_id else b""
 
 
-def read_control(conn: socket) -> int:
+def read_control(conn: socket) -> tuple[int, int]:
     version, kind, size = HEADER.unpack(read_exact(conn, HEADER.size))
-    if version != FRAME_VERSION or kind not in (FRAME_COMMIT, FRAME_STOP, FRAME_TIMEOUT) or size != 0:
+    if version != FRAME_VERSION:
         raise ValueError("invalid control frame")
-    return kind
+    if kind == FRAME_COMMIT and size == CURSOR.size:
+        return kind, CURSOR.unpack(read_exact(conn, size))[0]
+    if kind in (FRAME_STOP, FRAME_TIMEOUT) and size == 0:
+        return kind, 0
+    raise ValueError("invalid control frame")
 
 
 def send(conn: socket, kind: int, message: Message | None = None) -> None:

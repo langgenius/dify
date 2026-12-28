@@ -37,6 +37,10 @@ class Host:
     start: rt.StartRunContext
     templates: Mapping[str, rt.WorkflowTemplate] = field(default_factory=dict)
     commands: AbortBroadcaster = field(default_factory=AbortBroadcaster)
+    allow_pause: bool = False
+    form: rt.FormOutcome | None = None
+    form_id: str = ""
+    previous_steps: int = 0
     workflow_tool_path: tuple[str, ...] = ()
     ancestor_workflow_ids: tuple[str, ...] = ()
     parent_execution_id: str = ""
@@ -96,7 +100,7 @@ class ExecutionRecorder(Layer):
                 rt.NodeExecution(
                     execution_id=node.execution_id,
                     node_id=node.id,
-                    index=len(host.executions) + 1,
+                    index=host.previous_steps + len(host.executions) + 1,
                     parent_execution_id=host.parent_execution_id,
                     workflow_tool_invocation_id=host.invocation_id,
                     source_workflow_id=node.workflow_id if host.parent_execution_id else "",

@@ -5,11 +5,16 @@ from collections.abc import Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
-from threading import Event
+from threading import Event, Lock
+from uuid import uuid4
 
 import grpc
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
+from graphon.entities.pause_reason import PauseReason, SchedulingPause
+from graphon.runtime import RuntimeState
+from graphon.runtime.execution import ROOT_FRAME_ID
+from pydantic import TypeAdapter
 
 
 def authenticate(context: grpc.ServicerContext) -> None:
@@ -21,6 +26,7 @@ class FakeRuntimeServer(
     rpc.RuntimeDiscoveryServiceServicer,
     rpc.RevisionServiceServicer,
     rpc.ExecutionStateServiceServicer,
+    rpc.PauseServiceServicer,
     rpc.ModelServiceServicer,
     rpc.KnowledgeServiceServicer,
     rpc.ToolAndComputeServiceServicer,
@@ -29,6 +35,13 @@ class FakeRuntimeServer(
         self.bundle = rt.RevisionBundle(revision_id="rev", dsl=dsl).SerializeToString()
         self.fetches: list[rt.FetchRevisionBundleRequest] = []
         self.starts: list[rt.StartRunRequest] = []
+        self.pauses: list[rt.PauseRunRequest] = []
+        self.claims: list[rt.LoadResumeRequest] = []
+        self.attempts: dict[str, str] = {}
+        self.pending: dict[str, tuple[rt.PauseRunRequest, bytes]] = {}
+        self.pause_lock = Lock()
+        self.form = rt.FormOutcome()
+        self.target = ""
         self.batches: list[rt.BatchSaveNodeExecutionsRequest] = []
         self.finishes: list[rt.FinishRunRequest] = []
         self.message_id = "msg"
@@ -73,6 +86,73 @@ class FakeRuntimeServer(
             workflow_call_max_depth=self.max_depth,
             persist_workflow_tool_nodes=True,
         )
+
+    def PauseRun(self, request: rt.PauseRunRequest, context: grpc.ServicerContext) -> rt.PauseRunResponse:
+        authenticate(context)
+        with self.pause_lock:
+            self.pauses.append(request)
+            pause_id = str(uuid4())
+            state = RuntimeState.from_snapshot(request.checkpoint.decode())
+            (reason,) = state.graph_execution.pause_reasons
+            assert isinstance(reason, SchedulingPause) and state.graph_execution.paused
+            assert len(request.checkpoint) <= 1 << 20
+            saved = rt.PauseRunRequest()
+            saved.CopyFrom(request)
+            form_id = ""
+            if request.node_id:
+                # The real host replaces the scheduling marker with its v2 session binding.
+                assert request.last_seq == 5 and state.node_run_steps == 2
+                form_id = str(uuid4())
+                state.graph_execution.pause_reasons[0] = TypeAdapter(PauseReason).validate_python(
+                    {
+                        "TYPE": "hitl_required",
+                        "node_id": request.node_id,
+                        "node_title": "Review",
+                        "session_id": f"hitlv2:{form_id}",
+                    }
+                )
+                saved.checkpoint = state.dumps().encode()
+            self.pending[pause_id] = (saved, self.bundle)
+            return rt.PauseRunResponse(pause_id=pause_id, form_id=form_id)
+
+    def LoadResumeContext(self, request: rt.LoadResumeRequest, context: grpc.ServicerContext) -> rt.ResumeContext:
+        authenticate(context)
+        with self.pause_lock:
+            self.claims.append(request)
+            if request.pause_id not in self.pending:
+                context.abort(grpc.StatusCode.ALREADY_EXISTS, "pause already claimed")
+            pause, bundle = self.pending[request.pause_id]
+            if (request.run_id, request.identity, request.pause_type) != (
+                pause.run_id,
+                pause.identity,
+                pause.pause_type,
+            ):
+                context.abort(grpc.StatusCode.PERMISSION_DENIED, "pause mismatch")
+            scope = pause.identity.scope
+            resume = rt.ResumeContext(
+                pause_id=request.pause_id,
+                revision_id=scope.revision_id,
+                generation=scope.generation,
+                last_seq=pause.last_seq,
+                checkpoint=pause.checkpoint,
+                revision_bundle=bundle,
+                identity=rt.RunIdentity(scope=scope, end_user_id=pause.identity.end_user_id, attempt_id=str(uuid4())),
+                context=rt.StartRunContext(
+                    authorized_scope=scope,
+                    task_id="task",
+                    bundle_sha256=hashlib.sha256(bundle).digest(),
+                    persist_node_executions=True,
+                ),
+            )
+            if pause.node_id:
+                state = RuntimeState.from_snapshot(pause.checkpoint.decode())
+                execution = state.graph_execution.node_executions[ROOT_FRAME_ID, pause.node_id]
+                resume.form.CopyFrom(self.form)
+                resume.form.node_id = pause.node_id
+                resume.form.execution_id = execution.execution_id
+            del self.pending[request.pause_id]
+            self.attempts[request.pause_id] = resume.identity.attempt_id
+            return resume
 
     def BatchSaveNodeExecutions(
         self, request: rt.BatchSaveNodeExecutionsRequest, context: grpc.ServicerContext
@@ -142,6 +222,9 @@ class FakeRuntimeServer(
     def AuthorizeFiles(self, request: rt.AuthorizeFilesRequest, context: grpc.ServicerContext) -> rt.RunFileContext:
         authenticate(context)
         self.authorizations.append(request)
+        if request.run_id == "stop-before-pause":
+            self.blocked.set()
+            self.release.wait(8)
         if request.file_ids != ["upload"]:
             context.abort(grpc.StatusCode.PERMISSION_DENIED, "unknown file")
         return rt.RunFileContext(grants=[rt.FileGrant(file_id="upload", size_bytes=5)])
@@ -182,13 +265,15 @@ class FakeRuntimeServer(
             rpc.add_RuntimeDiscoveryServiceServicer_to_server(self, server)
             rpc.add_RevisionServiceServicer_to_server(self, server)
             rpc.add_ExecutionStateServiceServicer_to_server(self, server)
+            rpc.add_PauseServiceServicer_to_server(self, server)
             rpc.add_ModelServiceServicer_to_server(self, server)
             rpc.add_KnowledgeServiceServicer_to_server(self, server)
             rpc.add_ToolAndComputeServiceServicer_to_server(self, server)
             port = server.add_secure_port("127.0.0.1:0", credentials)
             server.start()
             try:
-                yield f"127.0.0.1:{port}", cert
+                self.target = f"127.0.0.1:{port}"
+                yield self.target, cert
             finally:
                 self.release.set()
                 server.stop(0).wait()

@@ -66,6 +66,18 @@ class NodeFactory:
             return MEMORY_NODES[data.type]
         if self.host is not None:
             # Import gRPC adapters only in the one-shot child.
+            if data.type == BuiltinNodeTypes.HUMAN_INPUT:
+                from .human_input import HumanInputNode
+
+                if (
+                    data.version != HumanInputNode.version()
+                    or data.get("container_id")
+                    or self.init_params.call_depth
+                    or self.host.workflow_tool_path
+                ):
+                    raise ValueError("Only root human-input v2 nodes are supported")
+                return HumanInputNode
+
             from .compute import CodeNode, HttpNode, TemplateNode
             from .files import DocumentNode
             from .knowledge import KnowledgeNode

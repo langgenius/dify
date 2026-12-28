@@ -7,6 +7,7 @@ from google.protobuf.descriptor import FieldDescriptor
 from graphon import engine_events as ge
 from graphon.enums import WorkflowNodeExecutionMetadataKey as Key
 from graphon.node_events.base import NodeRunResult
+from graphon.variables.segments import StringSegment
 
 from dify_app_runner.events import EventProjector
 
@@ -102,6 +103,86 @@ def test_unsuccessful_terminal(abort: bool) -> None:
 
 NODE = {"id": "execution", "node_id": "n", "node_type": "llm"}
 START = datetime(2025, 1, 1, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("detail", [False, True])
+def test_settled_pause_and_resumption(detail: bool) -> None:
+    events: list[app.ApplicationEvent] = []
+    request = app.InvokeRequest(run_id="r", detail_view=detail)
+    projector = EventProjector(request, events.append, last_seq=8)
+    result = projector.result
+    result.state, result.status = app.RUN_STATE_PAUSED, "PAUSED"
+    result.total_steps, result.total_tokens = 4, 17
+    result.paused_nodes.append("n")
+    reason = {"type": "hitl_required", "form_version": "2", "pause_id": "p", "form_id": "f", "node_id": "n"}
+    result.pause_reasons.add(pause_type="hitl_required", node_id="n", payload_json=json.dumps(reason).encode())
+    projector.finish()
+    (pause,) = events
+    assert pause.event_type == "workflow_paused" and not result.HasField("finished_at") and not result.error
+    assert decode(pause) == dict(
+        workflow_run_id="r",
+        status="paused",
+        paused_nodes=["n"],
+        outputs={},
+        reasons=[reason],
+        pause_id="p",
+        form_id="f",
+        total_steps=4,
+        created_at=result.created_at,
+        elapsed_time=result.elapsed_time,
+        **({"total_tokens": 17} if detail else {}),
+    )
+
+    resumed = EventProjector(request, events.append, last_seq=pause.seq, form_id="f")
+    resumed.project(ge.GraphRunStartedEvent(reason="resumption"))
+    resumed.project(
+        ge.NodeRunHumanInputFormFilledEvent(
+            id="execution",
+            node_id="n",
+            node_type="human-input",
+            node_title="Review",
+            rendered_content="Reviewed",
+            action_id="yes",
+            action_text="Approve",
+            submitted_data={"note": StringSegment(value="private")},
+        )
+    )
+    assert [e.seq for e in events] == [9, 10, 11]
+    assert decode(events[1])["reason"] == "resumption"
+    filled = events[2]
+    assert filled.event_type == "human_input_form_filled"
+    assert decode(filled) == {
+        "form_id": "f",
+        "node_id": "n",
+        "node_title": "Review",
+        "rendered_content": "Reviewed",
+        "action_id": "yes",
+        "action_text": "Approve",
+        "submitted_data": {"note": "private"} if detail else None,
+    }
+    assert (b"private" in filled.SerializeToString()) == detail
+
+
+def test_empty_pause_and_timeout() -> None:
+    events: list[app.ApplicationEvent] = []
+    projector = EventProjector(app.InvokeRequest(), events.append)
+    projector.result.state = app.RUN_STATE_PAUSED
+    projector.finish()
+    assert decode(events[0])["paused_nodes"] == [] and decode(events[0])["reasons"] == []
+    resumed = EventProjector(app.InvokeRequest(), events.append, last_seq=1, form_id="f")
+    resumed.project(
+        ge.NodeRunHumanInputFormTimeoutEvent(
+            id="execution", node_id="n", node_type="human-input", node_title="Review", expiration_time=START
+        )
+    )
+    timeout = events[1]
+    assert timeout.event_type == "human_input_form_timeout"
+    assert decode(timeout) == {
+        "form_id": "f",
+        "node_id": "n",
+        "node_title": "Review",
+        "expiration_time": int(START.timestamp()),
+    }
 
 
 @pytest.mark.parametrize("detail", [False, True])

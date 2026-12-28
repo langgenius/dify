@@ -56,6 +56,7 @@ func (r *RunSession) accept(info *app.RunStatusResponse) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.accepted = info
+	r.lastSeq = info.LastSeq
 	r.admission <- nil
 }
 
@@ -66,14 +67,14 @@ func (r *RunSession) admitted() bool {
 }
 
 // Once the worker owns settlement, a later Stop cannot change the host result.
-func (r *RunSession) commit() bool {
+func (r *RunSession) commit() (uint64, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.state != app.RunState_RUN_STATE_RUNNING || r.committed {
-		return false
+		return 0, false
 	}
 	r.committed = true
-	return true
+	return r.lastSeq + 1, true
 }
 
 func (r *RunSession) stop(cause error, reason string) bool {
@@ -95,6 +96,12 @@ func (r *RunSession) stop(cause error, reason string) bool {
 	}
 }
 
+func (r *RunSession) initialSeq() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.accepted.GetLastSeq()
+}
+
 func (r *RunSession) status() *app.RunStatusResponse {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -112,6 +119,8 @@ func (r *RunSession) status() *app.RunStatusResponse {
 		State:          r.state,
 		Status:         strings.TrimPrefix(r.state.String(), "RUN_STATE_"),
 		OutputsJson:    r.result.GetOutputsJson(),
+		PauseReasons:   r.result.GetPauseReasons(),
+		ActiveNodeIds:  r.result.GetPausedNodes(),
 		Error:          r.result.GetError(),
 	}
 }
@@ -147,7 +156,8 @@ func (r *RunSession) appendLocked(event *app.ApplicationEvent) {
 func (r *RunSession) finish(result *app.InvokeResponse, terminal *app.ApplicationEvent) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if result == nil || (terminal == nil && result.State != app.RunState_RUN_STATE_STOPPED) {
+	paused := terminal.GetWorkflowPaused() != nil
+	if result == nil || (terminal == nil && result.State != app.RunState_RUN_STATE_STOPPED) || paused != (result.State == app.RunState_RUN_STATE_PAUSED) {
 		result = &app.InvokeResponse{
 			RunId:      r.runID,
 			WorkflowId: r.appID,
@@ -159,6 +169,10 @@ func (r *RunSession) finish(result *app.InvokeResponse, terminal *app.Applicatio
 	} else if r.state == app.RunState_RUN_STATE_STOPPING {
 		result.State, result.Status = app.RunState_RUN_STATE_STOPPED, "STOPPED"
 		result.OutputsJson = nil
+		if paused {
+			terminal = nil
+			result.PauseReasons, result.PausedNodes = nil, nil
+		}
 		if r.stopReason != "" {
 			result.Error = r.stopReason
 		} else if result.Error == "" {
@@ -169,6 +183,17 @@ func (r *RunSession) finish(result *app.InvokeResponse, terminal *app.Applicatio
 		result.TaskId = r.accepted.TaskId
 		result.WorkflowId = r.accepted.WorkflowId
 	}
+	if result.State != app.RunState_RUN_STATE_PAUSED {
+		terminal = r.finishedEvent(result, terminal)
+	}
+	r.state, r.result = result.State, result
+	r.finishedAt = time.Now()
+	r.appendLocked(terminal)
+	close(r.done)
+	r.cancel(nil)
+}
+
+func (r *RunSession) finishedEvent(result *app.InvokeResponse, terminal *app.ApplicationEvent) *app.ApplicationEvent {
 	if terminal == nil {
 		finished := &app.WorkflowFinished{Id: proto.String(r.runID), WorkflowId: proto.String(result.WorkflowId)}
 		terminal = &app.ApplicationEvent{
@@ -193,11 +218,7 @@ func (r *RunSession) finish(result *app.InvokeResponse, terminal *app.Applicatio
 		finished.Error = nil
 		terminal.NullFields = append(terminal.NullFields, "error")
 	}
-	r.state, r.result = result.State, result
-	r.finishedAt = time.Now()
-	r.appendLocked(terminal)
-	close(r.done)
-	r.cancel(nil)
+	return terminal
 }
 
 func (r *RunSession) stream(ctx context.Context, after uint64, send func(*app.ApplicationEvent) error) error {

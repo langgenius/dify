@@ -20,6 +20,7 @@ const (
 	ipcVersion    = 1
 	frameInvoke   = 0x01
 	frameBundle   = 0x02
+	frameResume   = 0x03
 	frameAccepted = 0x10
 	frameEvent    = 0x11
 	framePrepare  = 0x12
@@ -31,20 +32,27 @@ const (
 	maxFrameBytes = 4 << 20
 	workerWait    = 2 * time.Second
 	stopGrace     = 2 * time.Second
-	// Allow two seconds beyond the Python FinishRun timeout (5s) for the final IPC frames.
-	commitGrace = 7 * time.Second
+	// Pausing can require both BatchSaveNodeExecutions and PauseRun (5s each), then final IPC.
+	commitGrace = 12 * time.Second
 )
 
-var ErrRequestTooLarge = errors.New("invoke request exceeds 4 MiB")
+var ErrRequestTooLarge = errors.New("request exceeds 4 MiB")
 
 func MarshalRequest(req *app.InvokeRequest) ([]byte, error) {
-	// An inline request is a single frame, so the frame limit also bounds the entire request.
+	return marshalFrame(frameInvoke, req)
+}
+
+func MarshalResume(req *app.ResumeRunRequest) ([]byte, error) {
+	return marshalFrame(frameResume, req)
+}
+
+func marshalFrame(kind byte, req proto.Message) ([]byte, error) {
 	size := proto.Size(req)
 	if size > maxFrameBytes {
 		return nil, ErrRequestTooLarge
 	}
 	header := make([]byte, 6, 6+size)
-	header[0], header[1] = ipcVersion, frameInvoke
+	header[0], header[1] = ipcVersion, kind
 	binary.BigEndian.PutUint32(header[2:], uint32(size))
 	return proto.MarshalOptions{}.MarshalAppend(header, req)
 }
@@ -94,11 +102,19 @@ type Job struct {
 	Bundle string
 	Accept func(*app.RunStatusResponse)
 	Emit   func(*app.ApplicationEvent)
-	Commit func() bool
+	Commit func() (uint64, bool)
+}
+
+func (j Job) resume() bool {
+	return len(j.Frame) >= 6 && j.Frame[1] == frameResume
+}
+
+func (j Job) hosted() bool {
+	return j.Bundle != "" || j.resume()
 }
 
 func (p *Pool) Invoke(ctx context.Context, job Job) (*app.InvokeResponse, error) {
-	// Exactly one INVOKE and at most one BUNDLE bound the payload to 8 MiB.
+	// RESUME carries no bundle: the host supplies the pinned snapshot to Python.
 	if len(job.Bundle) > maxFrameBytes {
 		return nil, errors.New("bundle exceeds 4 MiB")
 	}
@@ -153,7 +169,7 @@ func (p *Pool) Invoke(ctx context.Context, job Job) (*app.InvokeResponse, error)
 	if err != nil {
 		return nil, err
 	}
-	if job.Bundle != "" {
+	if job.hosted() {
 		if err := readAdmission(conn, job); err != nil {
 			return nil, err
 		}
@@ -196,12 +212,15 @@ func readAdmission(conn io.Reader, job Job) error {
 	if kind != frameAccepted || proto.Unmarshal(data, &info) != nil || info.RunId != job.RunID {
 		return errors.New("invalid worker admission")
 	}
+	if job.resume() && (info.LastSeq == 0 || info.LastSeq >= 1<<63) {
+		return errors.New("invalid resume cursor")
+	}
 	job.Accept(&info)
 	return nil
 }
 
 func readResponse(conn net.Conn, job Job) (*app.InvokeResponse, error) {
-	prepared := job.Bundle == ""
+	prepared := !job.hosted()
 	for {
 		kind, data, err := readFrame(conn)
 		if err != nil {
@@ -210,9 +229,10 @@ func readResponse(conn net.Conn, job Job) (*app.InvokeResponse, error) {
 		if kind == framePrepare && !prepared {
 			prepared = true
 			// Cancellation already sends STOP/TIMEOUT via AfterFunc. Never send both.
-			if job.Commit() {
+			if next, ok := job.Commit(); ok {
 				conn.SetDeadline(time.Now().Add(commitGrace))
-				if _, err := conn.Write([]byte{ipcVersion, frameCommit, 0, 0, 0, 0}); err != nil {
+				commit := binary.BigEndian.AppendUint64([]byte{ipcVersion, frameCommit, 0, 0, 0, 8}, next)
+				if _, err := conn.Write(commit); err != nil {
 					return nil, err
 				}
 			}
@@ -228,7 +248,7 @@ func readResponse(conn net.Conn, job Job) (*app.InvokeResponse, error) {
 			}
 			switch response.State {
 			case app.RunState_RUN_STATE_SUCCEEDED, app.RunState_RUN_STATE_PARTIAL_SUCCEEDED,
-				app.RunState_RUN_STATE_FAILED, app.RunState_RUN_STATE_STOPPED:
+				app.RunState_RUN_STATE_FAILED, app.RunState_RUN_STATE_STOPPED, app.RunState_RUN_STATE_PAUSED:
 				return &response, nil
 			default:
 				return nil, errors.New("invalid terminal state")
@@ -238,7 +258,8 @@ func readResponse(conn net.Conn, job Job) (*app.InvokeResponse, error) {
 		if err := proto.Unmarshal(data, &msg); err != nil {
 			return nil, err
 		}
-		if kind != frameEvent || msg.RunId != job.RunID || msg.Event == nil || (!prepared && msg.GetWorkflowFinished() != nil) {
+		terminal := msg.GetWorkflowFinished() != nil || msg.GetWorkflowPaused() != nil
+		if kind != frameEvent || msg.RunId != job.RunID || msg.Event == nil || (!prepared && terminal) {
 			return nil, errors.New("invalid worker event")
 		}
 		job.Emit(&msg)

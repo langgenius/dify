@@ -48,14 +48,22 @@ ContainerEnd = (
 
 class EventProjector:
     def __init__(
-        self, request: app.InvokeRequest, emit: Callable[[app.ApplicationEvent], None], *, message_id: str = ""
+        self,
+        request: app.InvokeRequest,
+        emit: Callable[[app.ApplicationEvent], None],
+        *,
+        message_id: str = "",
+        last_seq: int = 0,
+        form_id: str = "",
+        previous_steps: int = 0,
     ) -> None:
         self._request = request
         self._emit = emit
         self._message_id = message_id
+        self._form_id = form_id
         self._started = time.monotonic()
-        self._seq = 0
-        self._index = 0
+        self._seq = last_seq
+        self._index = previous_steps
         self._exceptions = 0
         self._nodes: dict[str, app.NodeEvent] = {}
         self._containers: dict[str, str] = {}
@@ -127,6 +135,25 @@ class EventProjector:
                 result.state, result.status = app.RUN_STATE_STOPPED, "STOPPED"
                 result.error = event.reason or "Stopped"
                 result.ClearField("outputs_json")
+            case ge.NodeRunHumanInputFormFilledEvent():
+                filled = app.HumanInputEvent(
+                    form_id=self._form_id or event.id,
+                    node_id=event.node_id,
+                    node_title=event.node_title,
+                    rendered_content=event.rendered_content,
+                    action_id=event.action_id,
+                    action_text=event.action_text,
+                    submitted_data_json=_json(event.submitted_data) if self._request.detail_view else b"",
+                )
+                self._publish(app.ApplicationEvent(human_input_form_filled=filled), "submitted_data")
+            case ge.NodeRunHumanInputFormTimeoutEvent():
+                timeout = app.HumanInputEvent(
+                    form_id=self._form_id or event.id,
+                    node_id=event.node_id,
+                    node_title=event.node_title,
+                    expiration_time=int(_seconds(event.expiration_time)),
+                )
+                self._publish(app.ApplicationEvent(human_input_form_timeout=timeout))
             case _ if isinstance(event, NodeLifecycle):
                 self._node(event)
             case _ if isinstance(event, ContainerStart | ContainerNext | ContainerEnd):
@@ -278,6 +305,30 @@ class EventProjector:
     def finish(self) -> None:
         """Publish the settled outcome, including failures before the engine started."""
         result = self.result
+        if result.state == app.RUN_STATE_PAUSED:
+            result.ClearField("error")
+            if not result.HasField("elapsed_time"):
+                result.elapsed_time = time.monotonic() - self._started
+            reasons = [json.loads(reason.payload_json) for reason in result.pause_reasons]
+            reason = reasons[0] if len(reasons) == 1 else {}
+            paused = app.WorkflowPaused(
+                workflow_run_id=result.run_id,
+                paused_nodes=result.paused_nodes,
+                outputs_json=result.outputs_json or b"{}",
+                reasons_json=_json(reasons),
+                status="paused",
+                created_at=result.created_at,
+                elapsed_time=result.elapsed_time,
+                total_tokens=result.total_tokens if self._request.detail_view else None,
+                total_steps=result.total_steps,
+                pause_id=reason.get("pause_id"),
+                form_id=reason.get("form_id"),
+            )
+            event = app.ApplicationEvent(workflow_paused=paused)
+            if not result.paused_nodes:
+                event.empty_lists.append("paused_nodes")
+            self._publish(event)
+            return
         if not result.HasField("finished_at"):
             self._record_time()
         finished = app.WorkflowFinished(

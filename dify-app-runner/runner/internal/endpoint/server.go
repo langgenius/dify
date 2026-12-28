@@ -7,6 +7,8 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,7 +34,7 @@ type Server struct {
 
 type service struct {
 	app.UnimplementedApplicationServiceServer
-	pool            *worker.Pool
+	invokeWorker    func(context.Context, worker.Job) (*app.InvokeResponse, error)
 	runtimeEndpoint string
 	revisions       *revision.Store
 	runnerID        string
@@ -41,6 +43,7 @@ type service struct {
 	mu              sync.Mutex
 	active          int
 	sessions        map[string]*RunSession
+	pending         map[string]bool
 	completed       []string
 	draining        bool
 	inflight        sync.WaitGroup
@@ -82,13 +85,14 @@ func New(pool *worker.Pool, capacity int, key, runtimeEndpoint string, revisions
 		runnerID = "runner"
 	}
 	s := &service{
-		pool:            pool,
+		invokeWorker:    pool.Invoke,
 		runtimeEndpoint: runtimeEndpoint,
 		revisions:       revisions,
 		capacity:        capacity,
 		runnerID:        runnerID,
 		runnerEpoch:     time.Now().UnixNano(),
 		sessions:        make(map[string]*RunSession),
+		pending:         make(map[string]bool),
 	}
 	app.RegisterApplicationServiceServer(server, s)
 	return &Server{Server: server, service: s}, nil
@@ -146,6 +150,32 @@ func (s *service) InvokeStream(req *app.InvokeRequest, stream grpc.ServerStreami
 	return r.stream(stream.Context(), 0, stream.Send)
 }
 
+func (s *service) ResumeRun(req *app.ResumeRunRequest, stream grpc.ServerStreamingServer[app.ApplicationEvent]) error {
+	if s.runtimeEndpoint == "" || (req.PauseType != "scheduled_pause" && req.PauseType != "hitl_required") {
+		return status.Error(codes.Unimplemented, "runtime unavailable or unsupported pause type")
+	}
+	if req.RuntimeEndpoint != "" && req.RuntimeEndpoint != s.runtimeEndpoint {
+		return status.Error(codes.PermissionDenied, "runtime endpoint mismatch")
+	}
+	for _, id := range []string{req.AppId, req.RunId, req.RevisionId, req.PauseId, req.Actor.GetUserId(), req.Actor.GetTenantId(), req.Actor.GetEnvironmentId()} {
+		if strings.TrimSpace(id) == "" || len(id) > 256 {
+			return status.Error(codes.InvalidArgument, "invalid resume identity")
+		}
+	}
+	if req.Generation < 0 || len(req.AttemptId) > 256 || req.RunToken != "" || len(req.ResumePayloadJson) != 0 || len(req.Metadata) != 0 {
+		return status.Error(codes.InvalidArgument, "invalid resume request")
+	}
+	frame, err := worker.MarshalResume(req)
+	if err != nil {
+		return status.Error(codes.InvalidArgument, err.Error())
+	}
+	r, err := s.dispatch(stream.Context(), req.AppId, req.RunId, frame, "", true)
+	if err != nil {
+		return err
+	}
+	return r.stream(stream.Context(), r.initialSeq(), stream.Send)
+}
+
 func (s *service) start(ctx context.Context, req *app.InvokeRequest) (*RunSession, error) {
 	hasRevision := req.RevisionId != ""
 	hasInline := len(req.InlineDsl) > 0
@@ -155,7 +185,10 @@ func (s *service) start(ctx context.Context, req *app.InvokeRequest) (*RunSessio
 	if req.RuntimeEndpoint != "" && req.RuntimeEndpoint != s.runtimeEndpoint {
 		return nil, status.Error(codes.PermissionDenied, "runtime endpoint mismatch")
 	}
-	if req.PauseBeforeStart || (hasInline && len(req.Files) > 0) || req.TargetNodeId != "" {
+	if req.PauseBeforeStart && (!req.AllowPause || !hasRevision || s.runtimeEndpoint == "" || s.revisions == nil) {
+		return nil, status.Error(codes.InvalidArgument, "scheduling handoff requires a published pausable workflow")
+	}
+	if (hasInline && len(req.Files) > 0) || req.TargetNodeId != "" {
 		return nil, status.Error(codes.Unimplemented, "unsupported workflow options")
 	}
 	frame, err := worker.MarshalRequest(req)
@@ -181,12 +214,16 @@ func (s *service) start(ctx context.Context, req *app.InvokeRequest) (*RunSessio
 			return nil, err
 		}
 	}
-	r, err := s.reserve(req)
+	return s.dispatch(ctx, req.AppId, req.RunId, frame, bundle, false)
+}
+
+func (s *service) dispatch(ctx context.Context, appID, runID string, frame []byte, bundle string, resume bool) (*RunSession, error) {
+	r, err := s.reserve(appID, runID, bundle != "", resume)
 	if err != nil {
 		return nil, err
 	}
 	go s.execute(r, frame, bundle)
-	if hasRevision {
+	if r.admission != nil {
 		select {
 		case err := <-r.admission:
 			if err != nil {
@@ -199,24 +236,28 @@ func (s *service) start(ctx context.Context, req *app.InvokeRequest) (*RunSessio
 	return r, nil
 }
 
-func (s *service) reserve(req *app.InvokeRequest) (*RunSession, error) {
+func (s *service) reserve(appID, runID string, published, resume bool) (*RunSession, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.draining {
 		return nil, status.Error(codes.Unavailable, "runner draining")
 	}
 	s.evict(time.Now())
-	if s.sessions[req.RunId] != nil {
+	previous := s.sessions[runID]
+	if s.pending[runID] || (previous != nil && (!resume || previous.appID != appID || previous.status().State != app.RunState_RUN_STATE_PAUSED)) {
 		return nil, status.Error(codes.AlreadyExists, "run already exists")
 	}
 	if s.active >= s.capacity {
 		return nil, status.Error(codes.ResourceExhausted, "workers busy")
 	}
-	r := newSession(req.AppId, req.RunId)
-	if req.RevisionId != "" {
+	r := newSession(appID, runID)
+	if published || resume {
+		// Keep any paused session visible until the worker confirms the claim.
+		s.pending[runID] = true
 		r.admission = make(chan error, 1)
+	} else {
+		s.sessions[runID] = r
 	}
-	s.sessions[r.runID] = r
 	s.active++
 	s.inflight.Add(1)
 	return r, nil
@@ -227,20 +268,30 @@ func (s *service) execute(r *RunSession, frame []byte, bundle string) {
 	timer := time.AfterFunc(runTimeout, func() { r.stop(context.DeadlineExceeded, "Execution timed out") })
 	defer timer.Stop()
 	var terminal *app.ApplicationEvent
-	job := worker.Job{RunID: r.runID, Frame: frame, Bundle: bundle, Accept: r.accept, Commit: r.commit}
+	job := worker.Job{RunID: r.runID, Frame: frame, Bundle: bundle, Commit: r.commit}
+	job.Accept = func(info *app.RunStatusResponse) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.pending, r.runID)
+		if i := slices.Index(s.completed, r.runID); i >= 0 {
+			s.completed = slices.Delete(s.completed, i, i+1)
+		}
+		s.sessions[r.runID] = r
+		r.accept(info)
+	}
 	job.Emit = func(event *app.ApplicationEvent) {
-		if event.GetWorkflowFinished() != nil {
+		if event.GetWorkflowFinished() != nil || event.GetWorkflowPaused() != nil {
 			terminal = event
 			return
 		}
 		r.publish(event)
 	}
-	result, err := s.pool.Invoke(r.ctx, job)
+	result, err := s.invokeWorker(r.ctx, job)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.active--
 	if !r.admitted() {
-		delete(s.sessions, r.runID)
+		delete(s.pending, r.runID)
 		r.cancel(nil)
 		if _, ok := status.FromError(err); !ok || err == nil {
 			err = status.Error(codes.Unavailable, "worker failed before admission")
