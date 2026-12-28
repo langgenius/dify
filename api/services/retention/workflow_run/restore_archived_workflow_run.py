@@ -25,7 +25,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from typing_extensions import TypedDict
 
-from extensions.ext_database import db
+from core.db.session_factory import get_session_maker
 from libs.archive_storage import (
     ArchiveStorage,
     ArchiveStorageNotConfiguredError,
@@ -265,14 +265,14 @@ class WorkflowRunRestore:
         return result
 
     def _get_session_maker(self) -> sessionmaker[Session]:
-        """Return the injected session maker or one bound to the Flask database engine.
+        """Return the injected session maker or the shared session factory.
 
         Preconditions: when injected, the session maker is bound to the workflow database.
         Postconditions: returns a session maker without opening a session or transaction.
         """
         if self._session_maker is not None:
             return self._session_maker
-        return sessionmaker(bind=db.engine, expire_on_commit=False)
+        return get_session_maker()
 
     def _get_workflow_run_repo(self) -> APIWorkflowRunRepository:
         if self.workflow_run_repo is not None:
