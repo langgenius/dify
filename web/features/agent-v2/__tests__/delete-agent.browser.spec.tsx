@@ -4,7 +4,6 @@ import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { AgentPermission } from '@/features/agent-v2/acl'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import app from '@/i18n/locales/en-US/app.json'
@@ -13,7 +12,9 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { hold, installFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
+import { render } from '@/test/render-with-router'
 import RosterPage from '../roster/page'
+import { difyRosterInfiniteOptions, parseDifyRosterUrlQuery } from '../roster/queries'
 
 vi.unmock('react-i18next')
 
@@ -66,9 +67,11 @@ async function setup(initialAgents: AgentAppPartial[]) {
           },
         },
       },
+      tags: {
+        get: () => [],
+      },
     },
   })
-  onTestFinished(fake)
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
@@ -77,6 +80,7 @@ async function setup(initialAgents: AgentAppPartial[]) {
     interpolation: { escapeValue: false },
   })
   const { queryClient } = createConsoleQueryWrapper({ systemFeatures: {} })
+  await queryClient.infiniteQuery(difyRosterInfiniteOptions(parseDifyRosterUrlQuery()))
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
       <NuqsTestingAdapter>
@@ -88,6 +92,11 @@ async function setup(initialAgents: AgentAppPartial[]) {
       </NuqsTestingAdapter>
     </QueryClientTestProvider>,
   )
+  // Unmount before the fake API leaves, so a late refetch cannot reach the real network.
+  onTestFinished(async () => {
+    await screen.unmount()
+    await fake()
+  })
   await expect.element(screen.getByRole('list', { name: 'Agent list', exact: true })).toBeVisible()
   await expect
     .element(screen.getByRole('link', { name: 'Learn more about Agent' }))

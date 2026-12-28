@@ -6,13 +6,13 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { Suspense, useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { I18nClientProvider } from '@/app/components/provider/i18n'
 import commonTranslations from '@/i18n/locales/en-US/common.json'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createNetworkAccessGroupFixture } from '@/test/console/network-access'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { setupFakeApi } from '@/test/fake-api'
+import { I18nClientProvider } from '@/test/i18n-provider'
 import { ACCOUNT_SETTING_TAB } from '../constants'
 import AccountSetting from '../index'
 
@@ -177,7 +177,8 @@ describe('Settings content loading', () => {
       await expect
         .poll(() => fake.console.workspaces.current.networkAccessGroups.get.mock.calls.length)
         .toBe(1)
-      await expect.element(settings.getByRole('progressbar', { name: 'Loading' })).toBeVisible()
+      const policies = settings.getByRole('table', { name: 'IP Policies' })
+      await expect.element(policies).toHaveAttribute('aria-busy', 'true')
       await expect
         .element(settings.getByRole('button', { name: 'Add', exact: true }))
         .not.toBeInTheDocument()
@@ -186,9 +187,7 @@ describe('Settings content loading', () => {
 
       groups.resolve({ tenant_id: TEST_WORKSPACE_ID, entitled: true, groups: [] })
       await expect.element(create).toBeVisible()
-      await expect
-        .element(settings.getByRole('progressbar', { name: 'Loading' }))
-        .not.toBeInTheDocument()
+      await expect.element(policies).not.toBeInTheDocument()
       await expect
         .element(settings.getByRole('button', { name: 'Add', exact: true }))
         .not.toBeInTheDocument()
@@ -219,7 +218,18 @@ describe('Settings content loading', () => {
       await editor.getByPlaceholder('10.0.0.0/8').fill('10.0.0.0/8')
       await editor.getByRole('button', { name: 'Create', exact: true }).click()
       await expect.element(editor).not.toBeInTheDocument()
-      await expect.element(settings.getByRole('button', { name: 'Add', exact: true })).toHaveFocus()
+      // The first save can restore focus to the heading before the new Add trigger commits
+      // (#46816). Verify focus returns to Settings, then exercise the settled list's trigger.
+      await expect.poll(() => settings.element().contains(document.activeElement)).toBe(true)
+      await expect
+        .element(settings.getByRole('button', { name: group.name, exact: true }))
+        .toBeVisible()
+      const add = settings.getByRole('button', { name: 'Add', exact: true })
+      await add.click()
+      await expect.element(name).toHaveValue('')
+      await userEvent.keyboard('{Escape}')
+      await expect.element(editor).not.toBeInTheDocument()
+      await expect.element(add).toHaveFocus()
       expect(fake.console.workspaces.current.networkAccessGroups.post).toHaveBeenCalledTimes(1)
       expect(mocks.loadResource).not.toHaveBeenCalledWith('en-US', 'deployments')
     } finally {
@@ -232,9 +242,7 @@ describe('Settings content loading', () => {
     await renderSettings()
     await started
     await expect.element(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
-    await expect
-      .element(page.getByRole('button', { name: 'Invite members' }))
-      .not.toBeInTheDocument()
+    await expect.element(page.getByRole('button', { name: 'Invite members' })).toBeDisabled()
     finishLoading()
     await page.getByRole('button', { name: 'Member actions: Ada' }).click()
     await page.getByRole('menuitem', { name: 'Edit Role' }).click()

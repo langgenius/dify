@@ -1,14 +1,11 @@
-'use client'
-
 import type {
   AgentSoulAppFeaturesConfig,
   FileTransferMethod,
   FileType,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { Features } from '@/app/components/base/features/types'
-import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FeaturesProvider } from '@/app/components/base/features'
+import { FeaturesProvider } from '@/app/components/base/features/context'
 import { useFeaturesStore } from '@/app/components/base/features/hooks'
 import NewFeaturePanel from '@/app/components/base/features/new-feature-panel'
 import {
@@ -106,7 +103,7 @@ function toPanelFeatures(appFeatures?: AgentSoulAppFeaturesConfig): Features {
     moderation:
       (appFeatures?.sensitive_word_avoidance as Features['moderation'] | undefined) ??
       defaultFeatureState.moderation,
-    file: (appFeatures?.file_upload as Features['file'] | undefined) ?? defaultFeatureState.file,
+    file: appFeatures?.file_upload ?? defaultFeatureState.file,
     annotationReply:
       (appFeatures?.annotation_reply as Features['annotationReply'] | undefined) ??
       defaultFeatureState.annotationReply,
@@ -125,7 +122,7 @@ function toAppFeatures(
       : [],
     suggested_questions_after_answer:
       features.suggested as AgentSoulAppFeaturesConfig['suggested_questions_after_answer'],
-    text_to_speech: features.text2speech as AgentSoulAppFeaturesConfig['text_to_speech'],
+    text_to_speech: features.text2speech,
     speech_to_text: features.speech2text,
     retriever_resource: features.citation,
     show_thoughts: features.showThoughts,
@@ -142,7 +139,7 @@ function AgentChatFeaturesPanelContent({
   const { t } = useTranslation(['agentV2'])
   const featuresStore = useFeaturesStore()
   const setAppFeatures = useSetAppFeatures()
-  const handleChange = useCallback(() => {
+  const handleChange = () => {
     if (disabled) return
 
     const features = featuresStore?.getState().features
@@ -151,7 +148,7 @@ function AgentChatFeaturesPanelContent({
     setAppFeatures((currentAppFeatures) =>
       toAppFeatures(features, currentAppFeatures ?? appFeatures),
     )
-  }, [appFeatures, disabled, featuresStore, setAppFeatures])
+  }
 
   return (
     <NewFeaturePanel
@@ -162,7 +159,6 @@ function AgentChatFeaturesPanelContent({
       showThoughtsToggle
       showModeration={false}
       showAnnotationReply={false}
-      drawerClassName="bg-components-panel-bg! data-[swipe-direction=right]:top-1! data-[swipe-direction=right]:right-0! data-[swipe-direction=right]:bottom-1! data-[swipe-direction=right]:rounded-r-none!"
       title={t(($) => $['agentDetail.configure.chatFeatures.title'])}
       description={t(($) => $['agentDetail.configure.chatFeatures.description'])}
       onChange={handleChange}
@@ -177,7 +173,7 @@ export function AgentChatFeaturesPanel({
 }: AgentChatFeaturesPanelProps) {
   const draftAppFeatures = useAppFeatures()
   const appFeatures = props.disabled ? snapshotAppFeatures : draftAppFeatures
-  const features = useMemo(() => toPanelFeatures(appFeatures), [appFeatures])
+  const features = toPanelFeatures(appFeatures)
   // Keep transient feature switches while editing, including an empty opener
   // that has been enabled but has not had its statement saved yet.
   const featuresKey = props.disabled ? JSON.stringify(appFeatures ?? {}) : 'draft'

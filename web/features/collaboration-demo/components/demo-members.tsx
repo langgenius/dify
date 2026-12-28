@@ -1,5 +1,3 @@
-'use client'
-
 import { useTranslation } from 'react-i18next'
 import { CollaboratorAvatar } from '@/app/components/workflow/collaboration/components/collaborator-avatar'
 import { CollaboratorPill } from '@/app/components/workflow/collaboration/components/collaborator-pill'
@@ -24,12 +22,8 @@ export function DemoMembers({ listed, pillRef }: DemoMembersProps) {
           names: new Intl.ListFormat(i18n.language).format(members.map(({ name }) => name)),
         })}
       >
-        {members.map((member, index) => (
-          <CollaboratorAvatar
-            key={member.id}
-            collaborator={member}
-            style={{ zIndex: members.length - index }}
-          />
+        {members.map((member) => (
+          <CollaboratorAvatar key={member.id} collaborator={member} />
         ))}
       </CollaboratorPill>
       {listed && (

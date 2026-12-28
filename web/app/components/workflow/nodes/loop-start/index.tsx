@@ -1,6 +1,5 @@
 import type { NodeProps } from 'reactflow'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiHome5Fill } from '@remixicon/react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NodeSourceHandle } from '@/app/components/workflow/nodes/_base/components/node-handle'
@@ -15,7 +14,10 @@ const LoopStartNode = ({ id, data }: NodeProps) => {
           aria-label={t(($) => $['blocks.loop-start'], { ns: 'workflow' })}
           className="flex h-6 w-6 items-center justify-center rounded-full border-[0.5px] border-components-panel-border-subtle bg-util-colors-blue-brand-blue-brand-500 p-0"
         >
-          <RiHome5Fill className="size-3 text-text-primary-on-surface" />
+          <span
+            aria-hidden="true"
+            className="i-ri-home-5-fill size-3 text-text-primary-on-surface"
+          />
         </TooltipTrigger>
         <TooltipContent>{t(($) => $['blocks.loop-start'], { ns: 'workflow' })}</TooltipContent>
       </Tooltip>
@@ -39,7 +41,10 @@ export const LoopStartNodeDumb = () => {
           aria-label={t(($) => $['blocks.loop-start'], { ns: 'workflow' })}
           className="flex h-6 w-6 items-center justify-center rounded-full border-[0.5px] border-components-panel-border-subtle bg-util-colors-blue-brand-blue-brand-500 p-0"
         >
-          <RiHome5Fill className="size-3 text-text-primary-on-surface" />
+          <span
+            aria-hidden="true"
+            className="i-ri-home-5-fill size-3 text-text-primary-on-surface"
+          />
         </TooltipTrigger>
         <TooltipContent>{t(($) => $['blocks.loop-start'], { ns: 'workflow' })}</TooltipContent>
       </Tooltip>

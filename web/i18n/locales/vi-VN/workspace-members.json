@@ -91,7 +91,7 @@
   "members.transferModal.verifyContent2": "Chúng tôi sẽ gửi một mã xác minh tạm thời đến email này để thực hiện xác thực lại.",
   "members.transferModal.verifyEmail": "Xác minh email hiện tại của bạn",
   "members.transferModal.warning": "Bạn sắp chuyển quyền sở hữu của \"{{workspace}}\". Điều này có hiệu lực ngay lập tức và không thể hoàn tác.",
-  "members.transferModal.warningTip": "Bạn sẽ trở thành thành viên quản trị, và chủ sở hữu mới sẽ có toàn quyền kiểm soát.",
+  "members.transferModal.warningTip": "Sau khi chuyển quyền sở hữu, bạn sẽ không còn quyền của chủ sở hữu đối với không gian làm việc này. Người nhận sẽ trở thành chủ sở hữu mới.",
   "members.transferOwnership": "Chuyển quyền sở hữu",
   "members.you": "(Bạn)"
 }
