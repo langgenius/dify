@@ -155,6 +155,7 @@ def test_run_succeeded_event_round_trips_explicit_json_null_output() -> None:
     assert isinstance(decoded, RunSucceededEvent)
     assert decoded.data.output is None
     assert b'"output":null' in payload
+    assert b'"agent_call_input_gap_reason"' not in payload
     assert b'"deferred_tool_call"' not in payload
 
 
@@ -247,6 +248,21 @@ def test_run_succeeded_event_round_trips_complete_pricing_usage() -> None:
     assert decoded.data.usage.latency == 0.4
     assert decoded.data.usage.time_to_first_token == 0.1
     assert decoded.data.usage.time_to_generate == 0.3
+
+
+@pytest.mark.parametrize("key", ["", "   ", "\t\n"])
+def test_create_run_request_rejects_blank_idempotency_key(key: str) -> None:
+    with pytest.raises(ValidationError) as invalid:
+        CreateRunRequest.model_validate({"composition": {"layers": []}, "idempotency_key": key})
+
+    assert invalid.value.errors()[0]["loc"] == ("idempotency_key",)
+
+
+@pytest.mark.parametrize("key", [None, "retry-1", "  retry-1\t\n"])
+def test_create_run_request_preserves_nonblank_idempotency_key(key: str | None) -> None:
+    request = CreateRunRequest.model_validate({"composition": {"layers": []}, "idempotency_key": key})
+
+    assert request.idempotency_key == key
 
 
 def test_create_run_request_rejects_removed_top_level_execution_context() -> None:

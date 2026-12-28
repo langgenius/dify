@@ -16,9 +16,9 @@ export class RequestURLBlockNode extends DecoratorNode<React.JSX.Element> {
   }
 
   override createDOM(): HTMLElement {
-    const div = document.createElement('div')
-    div.classList.add('inline-flex', 'items-center', 'align-middle')
-    return div
+    const span = document.createElement('span')
+    span.classList.add('inline-flex', 'items-center', 'align-middle')
+    return span
   }
 
   override updateDOM(): false {
@@ -37,8 +37,8 @@ export class RequestURLBlockNode extends DecoratorNode<React.JSX.Element> {
 
   override exportJSON(): SerializedLexicalNode {
     return {
+      ...super.exportJSON(),
       type: 'request-url-block',
-      version: 1,
     }
   }
 

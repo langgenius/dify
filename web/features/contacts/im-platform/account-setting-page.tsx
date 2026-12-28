@@ -1,6 +1,3 @@
-'use client'
-
-import { useMemo } from 'react'
 import { ContactsImPlatformRuntimeProvider } from './composition'
 import { ContactsImPlatformManagementSurface } from './management-surface'
 
@@ -11,18 +8,17 @@ export function ContactsImPlatformAccountSettingPage({
   canManage: boolean
   organizationId: string
 }) {
-  const organization = useMemo(
-    () => ({
-      canManage,
-      organizationId,
-      workspaceId: organizationId,
-    }),
-    [canManage, organizationId],
-  )
+  const organization = {
+    canManage,
+    organizationId,
+    workspaceId: organizationId,
+  }
 
   return (
     <ContactsImPlatformRuntimeProvider organization={organization}>
-      <ContactsImPlatformManagementSurface />
+      <div className="-mt-2">
+        <ContactsImPlatformManagementSurface />
+      </div>
     </ContactsImPlatformRuntimeProvider>
   )
 }

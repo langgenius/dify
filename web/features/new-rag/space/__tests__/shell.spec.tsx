@@ -7,18 +7,21 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createKnowledgeSpaceFixture } from '@/test/knowledge-space'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { KnowledgeSpaceShell } from '../shell'
+
+const testNavigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 const service = vi.hoisted(() => ({
   getExternalAccess: vi.fn<() => Promise<KnowledgeFsExternalAccessResponse>>(),
   getSpace: vi.fn<() => Promise<KnowledgeFsSpaceDetailResponse>>(),
-}))
-const pathnameMock = vi.hoisted(() => ({ value: '/datasets/new/space-1/sources' }))
-
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => pathnameMock.value,
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -27,21 +30,12 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.apiBaseInfo.get': async () => ({ api_base_url: 'https://api.example.com/v1/' }),
       'knowledgeFs.spaces.byControlSpaceId.externalAccess.get': service.getExternalAccess,
       'knowledgeFs.spaces.byControlSpaceId.get': service.getSpace,
     }),
   }
 })
-
-// The dialog owns endpoint and key management; the shell only decides when and with what status.
-vi.mock('../api-access-dialog', () => ({
-  KnowledgeFsApiAccessDialog: ({ status, open }: { status: string; open: boolean }) =>
-    open ? (
-      <div role="dialog" aria-label="knowledge-fs-api-access">
-        {status}
-      </div>
-    ) : null,
-}))
 
 const externalAccess = (
   overrides: Partial<KnowledgeFsExternalAccessResponse> = {},
@@ -76,7 +70,7 @@ function renderShell(children: ReactNode = 'source content', knowledgeSpaceId = 
 describe('KnowledgeSpaceShell', () => {
   beforeEach(() => {
     document.title = ''
-    pathnameMock.value = '/datasets/new/space-1/sources'
+    testNavigation.navigate('/datasets/new/space-1/sources')
     service.getSpace.mockResolvedValue(space())
     service.getExternalAccess.mockResolvedValue(externalAccess())
   })
@@ -90,7 +84,7 @@ describe('KnowledgeSpaceShell', () => {
     ['/datasets/new/space-1/quality', 'knowledgeSpace.quality'],
     ['/datasets/new/space-1/settings', 'common.datasetMenus.settings'],
   ])('identifies the current detail page for %s', async (pathname, pageTitle) => {
-    pathnameMock.value = pathname
+    testNavigation.navigate(pathname)
 
     renderShell()
 
@@ -100,7 +94,7 @@ describe('KnowledgeSpaceShell', () => {
   })
 
   it('delegates a document detail title to the document page', async () => {
-    pathnameMock.value = '/datasets/new/space-1/documents/document-1'
+    testNavigation.navigate('/datasets/new/space-1/documents/document-1')
     function DocumentPage() {
       useDocumentTitle('Refund policy.pdf')
       return <p>document content</p>
@@ -112,17 +106,13 @@ describe('KnowledgeSpaceShell', () => {
     await waitFor(() => expect(document.title).toBe('Refund policy.pdf - Dify'))
   })
 
-  it('renders the header, breadcrumb, and route navigation once the space loads', async () => {
+  // spec: knowledge-spaces/sections-of-the-workspace
+  it('renders the header, return link, and route navigation once the space loads', async () => {
     renderShell()
 
     expect(await screen.findByRole('heading', { name: 'Support knowledge' })).toBeInTheDocument()
     expect(service.getSpace).toHaveBeenCalledWith({ params: { control_space_id: 'space-1' } })
-    const breadcrumb = screen.getByRole('navigation', { name: 'dataset.knowledge' })
-    expect(within(breadcrumb).getAllByRole('listitem')).toHaveLength(2)
-    expect(
-      within(breadcrumb).getByRole('link', { name: 'navigation.mainNav.home' }),
-    ).toHaveAttribute('href', '/')
-    expect(within(breadcrumb).getByRole('link', { name: 'dataset.knowledge' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'navigation.menus.datasets' })).toHaveAttribute(
       'href',
       '/datasets?view=agent',
     )
@@ -137,6 +127,7 @@ describe('KnowledgeSpaceShell', () => {
       '/datasets/new/space-1/documents',
       '/datasets/new/space-1/retrieval',
       '/datasets/new/space-1/quality',
+      '/datasets/new/space-1/tidy',
       '/datasets/new/space-1/settings',
     ])
     expect(await screen.findByText('knowledgeSpace.apiAccessActive')).toBeInTheDocument()
@@ -149,7 +140,7 @@ describe('KnowledgeSpaceShell', () => {
     ['/datasets/new/space-1/retrieval', 'knowledgeSpace.retrievalTest.title'],
     ['/datasets/new/space-1/settings', 'common.datasetMenus.settings'],
   ])('marks only the navigation item for %s as current', async (pathname, linkName) => {
-    pathnameMock.value = pathname
+    testNavigation.navigate(pathname)
 
     renderShell()
 
@@ -160,6 +151,7 @@ describe('KnowledgeSpaceShell', () => {
     expect(current).toEqual([within(navigation).getByRole('link', { name: linkName })])
   })
 
+  // spec: knowledge-spaces/member-not-allowed-to-configure-access
   it('does not report API access status when the user cannot inspect its configuration', async () => {
     service.getSpace.mockResolvedValue(space({ permission_keys: [] }))
 
@@ -181,6 +173,7 @@ describe('KnowledgeSpaceShell', () => {
     expect(await screen.findByText(`knowledgeSpace.apiAccess${status}`)).toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/member-allowed-to-configure-access
   it('opens the KnowledgeFS API access dialog with the loaded status', async () => {
     const user = userEvent.setup()
     renderShell()
@@ -188,23 +181,33 @@ describe('KnowledgeSpaceShell', () => {
     await screen.findByText('knowledgeSpace.apiAccessActive')
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.apiAgentAccess' }))
 
-    expect(screen.getByRole('dialog', { name: 'knowledge-fs-api-access' })).toHaveTextContent(
-      'active',
-    )
+    const dialog = screen.getByRole('dialog', { name: 'knowledgeSpace.apiAgentAccess' })
+    expect(
+      await within(dialog).findByText('https://api.example.com/v1/knowledge-fs/spaces/space-1'),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText('knowledgeSpace.settings.viewOnly')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
+  // spec: knowledge-spaces/collapsing-the-side-navigation
   it('lets users collapse and restore the knowledge detail sidebar', async () => {
     const user = userEvent.setup()
     renderShell()
 
-    expect(await screen.findByRole('navigation', { name: 'dataset.knowledge' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('link', { name: 'navigation.menus.datasets' }),
+    ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'layout.sidebar.collapseSidebar' }))
-    expect(screen.queryByRole('navigation', { name: 'dataset.knowledge' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: 'navigation.menus.datasets' }),
+    ).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'layout.sidebar.expandSidebar' }))
-    expect(screen.getByRole('navigation', { name: 'dataset.knowledge' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'navigation.menus.datasets' })).toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/opening-a-knowledge-base-right-after-creation
   it('waits for a provisioning space before mounting data-plane children', async () => {
     service.getSpace
       .mockResolvedValueOnce(space({ state: 'provisioning' }))
@@ -234,6 +237,7 @@ describe('KnowledgeSpaceShell', () => {
     },
   )
 
+  // spec: knowledge-spaces/temporary-load-failure
   it('offers a retry after transient loading errors are exhausted', async () => {
     const user = userEvent.setup()
     service.getSpace.mockRejectedValue(new Error('temporary failure'))
@@ -246,5 +250,20 @@ describe('KnowledgeSpaceShell', () => {
     await user.click(retry)
 
     expect(await screen.findByText('source content')).toBeInTheDocument()
+  })
+
+  it('describes a load failure with the translated error code under the fixed title', async () => {
+    service.getSpace.mockRejectedValue(
+      createHttpError(new Response(null, { status: 400 }), {
+        code: 'invalid_input',
+        message: 'Server says why',
+      }),
+    )
+
+    renderShell()
+
+    expect(await screen.findByText('requestErrors.code.invalid_input')).toBeInTheDocument()
+    expect(screen.getByText('knowledgeSpace.detailErrorTitle')).toBeInTheDocument()
+    expect(screen.queryByText('knowledgeSpace.detailErrorDescription')).not.toBeInTheDocument()
   })
 })

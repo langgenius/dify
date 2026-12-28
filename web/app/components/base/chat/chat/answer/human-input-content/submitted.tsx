@@ -1,5 +1,4 @@
 import type { SubmittedHumanInputContentProps } from './type'
-import { useMemo } from 'react'
 import ExecutedAction from './executed-action'
 import SubmittedContent from './submitted-content'
 import SubmittedFieldValues from './submitted-field-values'
@@ -9,12 +8,10 @@ export const SubmittedHumanInputContent = ({ formData }: SubmittedHumanInputCont
   const { rendered_content, action_id, action_text, form_content, submitted_data, inputs } =
     formData
 
-  const executedAction = useMemo(() => {
-    return {
-      id: action_id,
-      title: action_text,
-    }
-  }, [action_id, action_text])
+  const executedAction = {
+    id: action_id,
+    title: action_text,
+  }
 
   const content =
     form_content && inputs && submitted_data && Object.keys(submitted_data).length > 0 ? (

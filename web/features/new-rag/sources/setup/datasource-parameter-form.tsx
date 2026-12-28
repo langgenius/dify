@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type {
   DatasourceParameters,
@@ -15,12 +13,15 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -35,7 +36,7 @@ function ParameterLabel({ label, required }: { label: string; required: boolean 
     <>
       {label}
       {required && (
-        <span aria-hidden className="ml-0.5 text-text-destructive">
+        <span aria-hidden className="ms-0.5 text-text-destructive">
           *
         </span>
       )}
@@ -65,8 +66,6 @@ function DatasourceParameterField({
   const description = showDescription
     ? localizedDatasourceText(parameter.description, i18n.language, '')
     : ''
-  const descriptionId = description ? `${generatedId}-description` : undefined
-  const errorId = `${generatedId}-error`
   const label =
     parameter.labelTranslationKey === 'rootUrl'
       ? t(($) => $.rootUrl, { ns: 'knowledgeSources' })
@@ -80,9 +79,8 @@ function DatasourceParameterField({
     : localizedDatasourceText(parameter.placeholder, i18n.language, '')
   const invalid = Boolean(
     (parameter.required && (value === undefined || (typeof value === 'string' && !value.trim()))) ||
-    invalidDatasourceParameters([parameter], {
-      ...(value === undefined ? {} : { [parameter.name]: value }),
-    }).length,
+    invalidDatasourceParameters([parameter], value === undefined ? {} : { [parameter.name]: value })
+      .length,
   )
   const showError = touched && invalid
   const error = showError
@@ -94,8 +92,6 @@ function DatasourceParameterField({
         ? `${label}: ${parameter.min}–${parameter.max}`
         : t(($) => $.invalidDatasourceParameter, { ns: 'knowledgeSources', parameter: label })
     : undefined
-  const describedBy =
-    [descriptionId, error ? errorId : undefined].filter(Boolean).join(' ') || undefined
   const numberStep = parameter.integer
     ? 1
     : parameter.precision === undefined
@@ -129,28 +125,21 @@ function DatasourceParameterField({
             className="mt-0.5"
             checked={value === true}
             disabled={disabled}
-            aria-describedby={describedBy}
             onCheckedChange={(checked) => {
               setTouched(true)
               onChange(checked)
             }}
           />
-          <span className="min-w-0 flex-1">
-            <span className="block system-xs-medium text-text-primary">
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="system-xs-medium text-text-primary">
               <ParameterLabel label={label} required={parameter.required} />
             </span>
             {description && (
-              <span id={descriptionId} className="mt-0.5 block body-xs-regular text-text-tertiary">
-                {description}
-              </span>
+              <span className="body-xs-regular text-text-tertiary">{description}</span>
             )}
           </span>
         </FieldLabel>
-        {error && (
-          <FieldError id={errorId} match>
-            {error}
-          </FieldError>
-        )}
+        {error && <FieldError match>{error}</FieldError>}
       </Field>
     )
 
@@ -167,9 +156,7 @@ function DatasourceParameterField({
               <ParameterLabel label={label} required={parameter.required} />
             </FieldLabel>
             {description && (
-              <FieldDescription id={descriptionId} className="mt-0.5 py-0 wrap-break-word">
-                {description}
-              </FieldDescription>
+              <FieldDescription className="wrap-break-word">{description}</FieldDescription>
             )}
           </div>
           <Switch
@@ -177,18 +164,13 @@ function DatasourceParameterField({
             className="mt-0.5"
             checked={value === true}
             disabled={disabled}
-            aria-describedby={describedBy}
             onCheckedChange={(checked) => {
               setTouched(true)
               onChange(checked)
             }}
           />
         </div>
-        {error && (
-          <FieldError id={errorId} match>
-            {error}
-          </FieldError>
-        )}
+        {error && <FieldError match>{error}</FieldError>}
       </Field>
     )
 
@@ -209,14 +191,17 @@ function DatasourceParameterField({
           <SelectLabel>
             <ParameterLabel label={label} required={parameter.required} />
           </SelectLabel>
-          <SelectTrigger aria-describedby={describedBy} size="large">
-            {parameter.options.find((option) => option.value === selectedValue)
-              ? localizedDatasourceText(
-                  parameter.options.find((option) => option.value === selectedValue)?.label,
-                  i18n.language,
-                  selectedValue ?? '—',
-                )
-              : '—'}
+          <SelectTrigger size="lg">
+            <SelectValue>
+              {parameter.options.find((option) => option.value === selectedValue)
+                ? localizedDatasourceText(
+                    parameter.options.find((option) => option.value === selectedValue)?.label,
+                    i18n.language,
+                    selectedValue ?? '—',
+                  )
+                : '—'}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {!parameter.required && (
@@ -235,12 +220,8 @@ function DatasourceParameterField({
             ))}
           </SelectContent>
         </Select>
-        {description && <FieldDescription id={descriptionId}>{description}</FieldDescription>}
-        {error && (
-          <FieldError id={errorId} match>
-            {error}
-          </FieldError>
-        )}
+        {description && <FieldDescription>{description}</FieldDescription>}
+        {error && <FieldError match>{error}</FieldError>}
       </Field>
     )
   }
@@ -251,7 +232,6 @@ function DatasourceParameterField({
         <ParameterLabel label={label} required={parameter.required} />
       </FieldLabel>
       <Input
-        aria-describedby={describedBy}
         autoComplete="off"
         disabled={disabled}
         inputMode={
@@ -290,13 +270,22 @@ function DatasourceParameterField({
           if (parameter.type === 'number' && numberDraft !== undefined) setNumberDraft(undefined)
         }}
       />
-      {description && <FieldDescription id={descriptionId}>{description}</FieldDescription>}
-      {error && (
-        <FieldError id={errorId} match>
-          {error}
-        </FieldError>
-      )}
+      {description && <FieldDescription>{description}</FieldDescription>}
+      {error && <FieldError match>{error}</FieldError>}
     </Field>
+  )
+}
+
+function DatasourceParameterFieldSkeleton() {
+  const { t } = useTranslation(['common'])
+
+  return (
+    <div role="status" aria-label={t(($) => $.loading, { ns: 'common' })} className="grid gap-1.5">
+      <div className="py-1">
+        <SkeletonText className="w-24 system-sm-medium" />
+      </div>
+      <Skeleton className="h-8 rounded-lg" />
+    </div>
   )
 }
 
@@ -346,13 +335,22 @@ export function DatasourceParameterForm({
 export function WebsiteDatasourceParameterForm({
   additionalPrimaryField,
   disabled = false,
+  loading = false,
   parameters,
   schemas,
+  primaryFallback,
   onChange,
 }: {
   additionalPrimaryField?: ReactNode
   disabled?: boolean
+  /** Keeps the place of the root URL and the crawl options until the schemas arrive. */
+  loading?: boolean
   parameters: DatasourceParameters
+  /**
+   * Shown next to `additionalPrimaryField` while the schemas are unavailable. Rendering it here
+   * keeps that field mounted, and focused, when the schemas arrive.
+   */
+  primaryFallback?: ReactNode
   schemas: DatasourceParameterSchema[]
   onChange: (parameters: DatasourceParameters) => void
 }) {
@@ -370,7 +368,7 @@ export function WebsiteDatasourceParameterForm({
     onChange({ ...next, ...optionDefaults })
   }
 
-  if (!schemas.length) return null
+  if (!schemas.length && !primaryFallback && !loading) return null
 
   return (
     <div className="flex flex-col gap-3">
@@ -391,10 +389,13 @@ export function WebsiteDatasourceParameterForm({
             }}
           />
         ))}
+        {loading && <DatasourceParameterFieldSkeleton />}
+        {primaryFallback}
       </div>
-      {optionSchemas.length > 0 && (
+      {(loading || optionSchemas.length > 0) && (
         <Collapsible
           open={optionsOpen}
+          disabled={loading}
           className="rounded-lg border border-divider-subtle bg-background-default"
           onOpenChange={setOptionsOpen}
         >
@@ -412,17 +413,17 @@ export function WebsiteDatasourceParameterForm({
               <span className="truncate">
                 {t(($) => $.crawlOptions, { ns: 'knowledgeSources' })}
               </span>
-              {!optionsOpen && usingDefaultOptions && (
-                <span aria-hidden className="ml-auto shrink-0 system-xs-regular text-text-tertiary">
+              {!loading && !optionsOpen && usingDefaultOptions && (
+                <span aria-hidden className="ms-auto shrink-0 system-xs-regular text-text-tertiary">
                   {t(($) => $.usingDefaults, { ns: 'knowledgeSources' })}
                 </span>
               )}
             </CollapsibleTrigger>
             {optionsOpen && (
               <Button
-                className="mr-2"
+                className="me-2"
                 disabled={disabled}
-                size="small"
+                size="sm"
                 variant="tertiary"
                 onClick={resetOptions}
               >
