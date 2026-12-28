@@ -171,6 +171,8 @@
   "results.status.failed": "Не пройдено",
   "results.status.passed": "Пройдено",
   "results.title": "Подробности теста",
+  "testRunGuidance.action": "Перейти к оценке",
+  "testRunGuidance.description": "Тестируйте несколько случаев одновременно и смотрите, какие результаты соответствуют вашим критериям.",
   "title": "Оценка",
   "unpublishedPreview.agents.description": "Оценка выполняется только для опубликованных агентов.",
   "unpublishedPreview.agents.title": "Опубликуйте агента перед настройкой оценки.",

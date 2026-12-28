@@ -169,6 +169,8 @@
   "results.status.failed": "不合格",
   "results.status.passed": "合格",
   "results.title": "テスト詳細",
+  "testRunGuidance.action": "評価へ移動",
+  "testRunGuidance.description": "複数のケースを一度にテストし、どの出力が基準を満たしているかを確認できます。",
   "title": "評価",
   "unpublishedPreview.agents.description": "評価は公開済みのエージェントでのみ実行されます。",
   "unpublishedPreview.agents.title": "評価を設定する前に、エージェントを公開してください。",

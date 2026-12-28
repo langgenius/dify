@@ -170,6 +170,8 @@
   "results.status.failed": "Échec",
   "results.status.passed": "Réussi",
   "results.title": "Détails du test",
+  "testRunGuidance.action": "Accéder à Évaluation",
+  "testRunGuidance.description": "Testez plusieurs cas à la fois et voyez quelles sorties répondent à vos critères.",
   "title": "Évaluation",
   "unpublishedPreview.agents.description": "L’évaluation ne s’exécute que sur les agents publiés.",
   "unpublishedPreview.agents.title": "Publiez votre agent avant de configurer l’évaluation.",

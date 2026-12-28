@@ -170,6 +170,8 @@
   "results.status.failed": "Non superato",
   "results.status.passed": "Superato",
   "results.title": "Dettagli del test",
+  "testRunGuidance.action": "Vai a Valutazione",
+  "testRunGuidance.description": "Testa più casi contemporaneamente e scopri quali output soddisfano i tuoi criteri.",
   "title": "Valutazione",
   "unpublishedPreview.agents.description": "La valutazione viene eseguita solo sugli agenti pubblicati.",
   "unpublishedPreview.agents.title": "Pubblica il tuo agente prima di configurare la valutazione.",

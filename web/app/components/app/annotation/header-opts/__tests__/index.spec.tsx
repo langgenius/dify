@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event'
 import { useLocale } from '#i18n'
 import { LanguagesSupported } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import HeaderOptions from '../index'
 
 const mockJsonToCSV = vi.fn((_: unknown) => 'csv-content')

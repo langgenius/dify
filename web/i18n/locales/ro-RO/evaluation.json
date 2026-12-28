@@ -170,6 +170,8 @@
   "results.status.failed": "Eșuat",
   "results.status.passed": "Trecut",
   "results.title": "Detaliile testului",
+  "testRunGuidance.action": "Accesați Evaluare",
+  "testRunGuidance.description": "Testați mai multe cazuri simultan și vedeți ce rezultate îndeplinesc criteriile dvs.",
   "title": "Evaluare",
   "unpublishedPreview.agents.description": "Evaluarea rulează doar pe agenții publicați.",
   "unpublishedPreview.agents.title": "Publicați agentul înainte de a configura evaluarea.",

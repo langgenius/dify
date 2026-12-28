@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { createHttpError } from '@/service/http-error'
 import {
   createKnowledge,

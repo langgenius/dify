@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AppDetailSiteResponse,
   AppDetailWithSite,
@@ -47,12 +45,7 @@ import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import {
-  IconPicker,
-  IconPickerContent,
-  IconPickerIcon,
-  IconPickerTrigger,
-} from '@/app/components/base/icon-picker'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import { PremiumBadgeButton } from '@/app/components/base/premium-badge'
 import { TextLink } from '@/app/components/base/text-link'
 import {
@@ -61,6 +54,7 @@ import {
 } from '@/app/components/billing/pricing/query-params'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { languages } from '@/i18n/language'
+import { normalizeLocale } from '@/i18n/locale'
 import { consoleQuery } from '@/service/console'
 
 type SettingsDialogProps = {
@@ -69,6 +63,8 @@ type SettingsDialogProps = {
   appInfo?: SettingsAppInfo
   disabled?: boolean
   triggerLabel?: string
+  /** Offers Agent Faces for the site icon, when the web app belongs to a native Agent. */
+  enableAgentFaces?: boolean
   onSave: (params: AppSiteUpdatePayload) => Promise<boolean>
 }
 
@@ -205,15 +201,18 @@ function SettingsForm({
   canDeploy = false,
   appInfo,
   disabled,
+  enableAgentFaces,
   pending,
   onSubmit,
-}: Pick<SettingsDialogProps, 'isChat' | 'canDeploy' | 'disabled'> & {
+}: Pick<SettingsDialogProps, 'isChat' | 'canDeploy' | 'disabled' | 'enableAgentFaces'> & {
   appInfo: SettingsAppInfo
   pending: boolean
   onSubmit: (params: AppSiteUpdatePayload) => Promise<void>
 }) {
   const [inputInfo, setInputInfo] = useState(() => createInputInfo(appInfo))
-  const [language, setLanguage] = useState(appInfo.site.default_language)
+  const [language, setLanguage] = useState<Language>(() =>
+    normalizeLocale(appInfo.site.default_language),
+  )
   const { t } = useTranslation(['app', 'appOverview', 'common'])
   const [appIcon, setAppIcon] = useState<SettingsAppIconSelection>(() => createAppIcon(appInfo))
   const settingsResetKey = getSettingsResetKey(appInfo)
@@ -222,7 +221,7 @@ function SettingsForm({
   if (previousSettingsResetKey !== settingsResetKey) {
     setPreviousSettingsResetKey(settingsResetKey)
     setInputInfo(createInputInfo(appInfo))
-    setLanguage(appInfo.site.default_language)
+    setLanguage(normalizeLocale(appInfo.site.default_language))
     setAppIcon(createAppIcon(appInfo))
   }
 
@@ -340,13 +339,12 @@ function SettingsForm({
             onValueChange={setAppIcon}
           >
             <IconPickerTrigger
+              size="2xl"
               disabled={pending}
               aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
-              className="shrink-0 self-center rounded-2xl"
-            >
-              <IconPickerIcon size="xxl" />
-            </IconPickerTrigger>
-            <IconPickerContent />
+              className="self-center"
+            />
+            <IconPickerContent enableAgentFaces={enableAgentFaces} />
           </IconPicker>
         </div>
 
@@ -623,6 +621,7 @@ export function SettingsDialog({
   canDeploy,
   disabled,
   triggerLabel,
+  enableAgentFaces,
   onSave,
 }: SettingsDialogProps) {
   const { t } = useTranslation(['appOverview', 'common', 'navigation'])
@@ -679,6 +678,7 @@ export function SettingsDialog({
           isChat={isChat}
           canDeploy={canDeploy}
           disabled={disabled}
+          enableAgentFaces={enableAgentFaces}
           pending={pending}
           onSubmit={handleSave}
         />

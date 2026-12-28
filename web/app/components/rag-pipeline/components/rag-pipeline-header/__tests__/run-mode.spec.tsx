@@ -10,7 +10,6 @@ import { fullWorkflowAccessControl } from '@/app/components/workflow/hooks-store
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { createRagPipelineSliceSlice } from '../../../store'
 import { RunMode } from '../run-mode'
 
@@ -37,9 +36,9 @@ const renderRunMode = ({
 }: { initialStoreState?: Record<string, unknown>; canRun?: boolean } = {}) => {
   const eventEmitter = new EventEmitter<EventEmitterValue>()
   const view = renderWorkflowComponent(
-    <ContextSelectorProvider context={EventEmitterContext} value={{ eventEmitter }}>
+    <EventEmitterContext value={{ eventEmitter }}>
       <RunMode />
-    </ContextSelectorProvider>,
+    </EventEmitterContext>,
     {
       resource: { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
       injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,

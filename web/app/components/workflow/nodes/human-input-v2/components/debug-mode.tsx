@@ -1,5 +1,3 @@
-'use client'
-
 import type { HumanInputV2DebugChannel, HumanInputV2DebugMode } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
@@ -121,7 +119,7 @@ const DebugMode = ({ value, onChange, readonly, email }: DebugModeProps) => {
                 {configured.isError && (
                   <div role="alert" className="px-2 py-1 system-xs-regular text-text-destructive">
                     {t(($) => $['imPlatform.loadError.title'], { ns: 'contacts' })}
-                    <Button size="small" onClick={() => void configured.refetch()}>
+                    <Button size="sm" onClick={() => void configured.refetch()}>
                       {t(($) => $['operation.retry'], { ns: 'common' })}
                     </Button>
                   </div>

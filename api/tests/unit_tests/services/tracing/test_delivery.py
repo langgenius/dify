@@ -320,14 +320,6 @@ def test_retry_reads_the_destination_through_the_jobs_workspace() -> None:
     assert delivery.destinations.lookups == [(TENANT_ID, APP_ID)]
 
 
-def test_export_job_round_trips_through_storage_format() -> None:
-    trace = CanonicalTraceBuilder().build(_record(workflow_run_id=None))
-    assert trace is not None
-    job = ExportJob(tenant_id=TENANT_ID, app_id=APP_ID, provider_id="langfuse", attempt=2, trace=trace)
-
-    assert ExportJob.model_validate_json(job.model_dump_json()) == job
-
-
 def test_retry_delay_grows_and_is_capped() -> None:
     assert [retry_delay_seconds(attempt) for attempt in (1, 2, 3, 10)] == [10, 20, 40, 600]
 

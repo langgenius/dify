@@ -169,6 +169,8 @@
   "results.status.failed": "Không đạt",
   "results.status.passed": "Đạt",
   "results.title": "Chi tiết kiểm thử",
+  "testRunGuidance.action": "Đi tới Đánh giá",
+  "testRunGuidance.description": "Kiểm thử nhiều trường hợp cùng lúc và xem đầu ra nào đáp ứng tiêu chí của bạn.",
   "title": "Đánh giá",
   "unpublishedPreview.agents.description": "Đánh giá chỉ chạy trên các tác nhân đã xuất bản.",
   "unpublishedPreview.agents.title": "Hãy xuất bản tác nhân trước khi thiết lập đánh giá.",
