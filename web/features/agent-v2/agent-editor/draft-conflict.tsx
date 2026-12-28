@@ -16,30 +16,52 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useBlocker } from 'react-router'
 
-export function AgentDraftConflict({
-  onReload,
+export function AgentDraftDiscardDialog({
+  hasDraftConflict,
   discardAndClose,
   onStay,
 }: {
-  onReload?: () => Promise<boolean>
+  hasDraftConflict: boolean
   discardAndClose?: () => void
   onStay?: () => void
 }) {
+  const { t } = useTranslation(['permission'])
   const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) => currentLocation.pathname !== nextLocation.pathname,
+    ({ currentLocation, nextLocation }) =>
+      (hasDraftConflict || !!discardAndClose) && currentLocation.pathname !== nextLocation.pathname,
   )
-  const { t } = useTranslation(['workflow', 'permission', 'requestErrors'])
-  const [reloadOpen, setReloadOpen] = useState(false)
-  const [reloadStatus, setReloadStatus] = useState<'idle' | 'pending' | 'failed'>('idle')
   const onLeave = blocker.proceed ?? discardAndClose
-  const leaving = !!onLeave
+
+  return (
+    <AlertDialog
+      open={!!onLeave}
+      onOpenChange={(open) => {
+        if (open) return
+        blocker.reset?.()
+        onStay?.()
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t(($) => $['discard.title'])}</AlertDialogTitle>
+          <AlertDialogDescription>{t(($) => $['discard.description'])}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancelButton>{t(($) => $['discard.keepEditing'])}</AlertDialogCancelButton>
+          <AlertDialogConfirmButton onClick={onLeave}>
+            {t(($) => $['discard.confirm'])}
+          </AlertDialogConfirmButton>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
+export function AgentDraftConflict({ onReload }: { onReload: () => Promise<boolean> }) {
+  const { t } = useTranslation(['workflow', 'permission', 'requestErrors'])
+  const [reloadStatus, setReloadStatus] = useState<'idle' | 'pending' | 'failed'>('idle')
   const pending = reloadStatus === 'pending'
   const confirm = async () => {
-    if (onLeave) {
-      onLeave()
-      return
-    }
-    if (!onReload) return
     setReloadStatus('pending')
     // Success starts a fresh editor session. Keep the local draft visible on failure.
     if (!(await onReload())) setReloadStatus('failed')
@@ -47,41 +69,27 @@ export function AgentDraftConflict({
 
   return (
     <AlertDialog
-      open={leaving || reloadOpen}
       onOpenChange={(open, details) => {
         if (pending) return details.cancel()
-        if (!open && leaving) {
-          blocker.reset?.()
-          onStay?.()
-        }
-        setReloadOpen(open)
-        setReloadStatus('idle')
+        if (open) setReloadStatus('idle')
       }}
     >
-      {onReload && (
-        <Alert type="error">
-          <AlertTitle>{t(($) => $['draftConflict.unsaved'])}</AlertTitle>
-          <AlertDescription>
-            {t(($) => $['code.agent_version_conflict_error'], { ns: 'requestErrors' })}
-          </AlertDescription>
-          <AlertActions>
-            <AlertDialogTrigger render={<Button size="sm" />}>
-              {t(($) => $['draftConflict.resolve'])}
-            </AlertDialogTrigger>
-          </AlertActions>
-        </Alert>
-      )}
+      <Alert type="error">
+        <AlertTitle>{t(($) => $['draftConflict.unsaved'])}</AlertTitle>
+        <AlertDescription>
+          {t(($) => $['code.agent_version_conflict_error'], { ns: 'requestErrors' })}
+        </AlertDescription>
+        <AlertActions>
+          <AlertDialogTrigger render={<Button size="sm" />}>
+            {t(($) => $['draftConflict.resolve'])}
+          </AlertDialogTrigger>
+        </AlertActions>
+      </Alert>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>
-            {leaving
-              ? t(($) => $['discard.title'], { ns: 'permission' })
-              : t(($) => $['draftConflict.title'])}
-          </AlertDialogTitle>
+          <AlertDialogTitle>{t(($) => $['draftConflict.title'])}</AlertDialogTitle>
           <AlertDialogDescription>
-            {leaving
-              ? t(($) => $['discard.description'], { ns: 'permission' })
-              : t(($) => $['draftConflict.description'])}
+            {t(($) => $['draftConflict.description'])}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {reloadStatus === 'failed' && (
@@ -96,9 +104,7 @@ export function AgentDraftConflict({
             {t(($) => $['discard.keepEditing'], { ns: 'permission' })}
           </AlertDialogCancelButton>
           <AlertDialogConfirmButton loading={pending} onClick={() => void confirm()}>
-            {leaving
-              ? t(($) => $['discard.confirm'], { ns: 'permission' })
-              : t(($) => $['draftConflict.confirmReload'])}
+            {t(($) => $['draftConflict.confirmReload'])}
           </AlertDialogConfirmButton>
         </AlertDialogFooter>
       </AlertDialogContent>

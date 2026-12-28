@@ -977,6 +977,24 @@ describe('Agent panel bindings', () => {
     return { user, textbox, router: env.router }
   }
 
+  it('restores focus and keeps the draft after cancelling an offline discard', async () => {
+    const { user, textbox } = await editInlineDraft()
+    api.saveComposer.mockRejectedValueOnce(new TypeError('Offline'))
+    const close = screen.getByRole('button', { name: 'common.operation.close' })
+    await user.click(close)
+    await user.click(await screen.findByRole('button', { name: 'permission.discard.keepEditing' }))
+    await waitFor(() => expect(close).toHaveFocus())
+    expect(textbox).toHaveTextContent('Local instructions')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+
+    api.saveComposer.mockResolvedValueOnce(
+      createComposer({ agent_soul: { prompt: { system_prompt: 'Local instructions' } } }),
+    )
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(textbox).not.toBeInTheDocument())
+    expect(api.saveComposer).toHaveBeenCalledTimes(2)
+  })
+
   it('allows explicit discard when an inline save fails offline', async () => {
     const { user, textbox } = await editInlineDraft()
     api.saveComposer.mockRejectedValueOnce(new TypeError('Offline'))

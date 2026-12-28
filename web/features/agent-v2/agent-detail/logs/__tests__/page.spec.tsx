@@ -212,7 +212,7 @@ const messagesResponse: AgentLogMessageListResponse = {
   total: 1,
 }
 
-const renderPage = (agentId = 'agent-1', searchParams = '') => {
+const renderPage = (agentId = 'agent-1', searchParams = '', timezone = 'UTC') => {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
@@ -224,7 +224,7 @@ const renderPage = (agentId = 'agent-1', searchParams = '') => {
     consoleQuery.systemFeatures.get.queryKey(),
     createSystemFeaturesFixture({ deployment_edition: 'COMMUNITY' }),
   )
-  seedAccountProfileQuery(queryClient, { timezone: 'UTC' })
+  seedAccountProfileQuery(queryClient, { timezone })
   queryClient.setQueryDefaults(consoleQuery.account.profile.get.queryKey(), { staleTime: Infinity })
 
   const { wrapper: UrlState } = createNuqsTestWrapper({ searchParams })
@@ -344,6 +344,44 @@ describe('AgentLogsPage', () => {
       )
     },
   )
+
+  // spec: agent-v2-conversation-runtime/return-to-the-immediate-caller
+  it('finds an off-page caller during the first occurrence of a repeated hour', async () => {
+    const conversation_id = '019a0000-0000-7000-8000-000000000101'
+    const message_id = '019a0000-0000-7000-8000-000000000201'
+    const created_at = Date.parse('2026-11-01T05:20:00Z') / 1000
+    mocks.messagesQueryFn.mockResolvedValue({
+      ...messagesResponse,
+      data: [{ ...messagesResponse.data[0], conversation_id, message_id, created_at }],
+    })
+    mocks.nativeCalls.mockResolvedValue({
+      target_execution: { agent_id: 'agent-1', conversation_id, message_id },
+      page: { items: [] },
+    })
+    mocks.logsQueryFn.mockResolvedValueOnce(emptyLogsResponse).mockResolvedValue({
+      ...populatedLogsResponse,
+      data: [
+        {
+          ...populatedLogsResponse.data[0],
+          conversation_id,
+          is_sub_agent: true,
+          caller_agent_name: 'Reviewer',
+        },
+      ],
+    })
+    renderPage(
+      'agent-1',
+      `?conversation_id=${conversation_id}&message_id=${message_id}`,
+      'America/New_York',
+    )
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(await dialog.findByText(/agentV2.agentDetail.logs.table.calledBy/)).toBeVisible()
+    expect(getLatestLogsQueryInput().query).toMatchObject({
+      sources: ['webapp'],
+      start: '2026-11-01 00:59',
+      end: '2026-11-01 01:00',
+    })
+  })
 
   // spec: agent-v2-conversation-runtime/return-to-the-immediate-caller
   it.each(['list', 'lookup'])(

@@ -1159,6 +1159,37 @@ it('keeps polling when the stop receipt arrives before the external run has fini
   expect(onCompleted).toHaveBeenCalledOnce()
 })
 
+it('keeps the external poller when the run resumes before the stop receipt', async () => {
+  const { result, store, onSnapshot, onCompleted } = await startExternalWait()
+  const receipt = createDeferred<Awaited<ReturnType<typeof api.stop>>>()
+  api.stop.mockReturnValueOnce(receipt.promise)
+  api.runDetail.mockResolvedValue({ ...pausedRun, status: 'running' })
+  await act(async () => {
+    result.current.run.handleStopRun('task-1')
+    await vi.advanceTimersByTimeAsync(1500)
+  })
+  expect(store.getState().workflowRunningData?.result.status).toBe('running')
+  await act(async () => {
+    receipt.resolve({ result: 'success' })
+    await vi.advanceTimersByTimeAsync(1500)
+  })
+  expect(store.getState().workflowRunningData?.result.status).toBe('running')
+  expect(onCompleted).not.toHaveBeenCalled()
+
+  api.runDetail.mockResolvedValue({
+    ...pausedRun,
+    status: 'succeeded',
+    outputs: { answer: 'Done' },
+  })
+  await act(async () => vi.advanceTimersByTimeAsync(1500))
+  expect(store.getState().workflowRunningData).toMatchObject({
+    result: { status: 'succeeded' },
+    resultText: 'Done',
+  })
+  expect(onSnapshot.mock.calls.at(-1)?.[0].status).toBe('succeeded')
+  expect(onCompleted).toHaveBeenCalledOnce()
+})
+
 it('does not publish a second terminal snapshot when polling finishes before a stop receipt', async () => {
   const { result, onSnapshot, onCompleted } = await startExternalWait()
   const receipt = createDeferred<Awaited<ReturnType<typeof api.stop>>>()

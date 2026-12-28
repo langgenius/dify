@@ -47,7 +47,7 @@ import { AgentBuildDraftBar } from './configuration/build-draft-bar'
 import { AgentMetadataFilterContext } from './configuration/knowledge/metadata-filter-context'
 import { ClearSessionConfirmDialogContent } from './confirm-clear-session-dialog'
 import { useAgentPreviewEnabled } from './data'
-import { AgentDraftConflict } from './draft-conflict'
+import { AgentDraftConflict, AgentDraftDiscardDialog } from './draft-conflict'
 import { useAgentEditorModel } from './model'
 import { AgentBuildPanelBackground } from './preview/build-background'
 import { AgentPreviewHeader } from './preview/header'
@@ -668,12 +668,8 @@ function WorkflowInlineAgentEditorContent({
           buildDraftChangedKeys={buildDraft.changedKeys}
           showPublishBar={false}
           bottomAction={
-            hasDraftConflict || discardAndClose ? (
-              <AgentDraftConflict
-                onReload={hasDraftConflict ? reloadDraft : undefined}
-                discardAndClose={discardAndClose}
-                onStay={() => setDiscardAndClose(undefined)}
-              />
+            hasDraftConflict ? (
+              <AgentDraftConflict onReload={reloadDraft} />
             ) : !readOnly && buildDraft.isActive ? (
               <AgentBuildDraftBar
                 changeSummary={buildDraft.changeSummary}
@@ -749,6 +745,11 @@ function WorkflowInlineAgentEditorContent({
           </AgentConfigurePreviewSurface>
         )}
       </section>
+      <AgentDraftDiscardDialog
+        hasDraftConflict={hasDraftConflict}
+        discardAndClose={discardAndClose}
+        onStay={() => setDiscardAndClose(undefined)}
+      />
       <Dialog handle={workingDirectoryDialog}>
         {({ payload }) => <AgentWorkingDirectoryDialogContent source={payload} />}
       </Dialog>

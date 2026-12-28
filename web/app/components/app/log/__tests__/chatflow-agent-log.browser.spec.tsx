@@ -5,6 +5,7 @@ import type {
 import type { Namespace } from '@/i18n/resources'
 import { createInstance } from 'i18next'
 import resourcesToBackend from 'i18next-resources-to-backend'
+import { useQueryStates } from 'nuqs'
 import { Suspense } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
@@ -14,9 +15,10 @@ import {
   renderChatOwner,
 } from '@/app/components/base/chat/chat/__tests__/chat-owner-preset'
 import { Component as LogsRoute } from '@/app/routes/console/app-detail/logs.route'
-import { WorkflowCallerSheet } from '@/features/logs/workflow-caller-sheet'
+import { workflowCallParsers } from '@/features/logs/agent-log-location'
 import { loadI18nResource } from '@/i18n/load-resource'
 import { getInitOptions } from '@/i18n/settings'
+import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { TEST_AGENT_ID, TEST_APP_ID } from '@/test/console/ids'
 import { createDeferred } from '@/test/deferred'
 import { apiError, networkError, setupFakeApi } from '@/test/fake-api'
@@ -392,21 +394,50 @@ it('keeps a later answer without recorded activity free of the previous run’s 
   await expect.element(agent).not.toBeInTheDocument()
 })
 
-// spec: agent-v2-conversation-runtime/return-to-the-immediate-caller
-it('opens the exact caller exchange without reading the full workflow run', async () => {
-  const { wrapper: Location } = createNuqsTestWrapper({
-    searchParams: {
-      workflow_run_id: workflowRunId,
-      node_execution_id: executionId,
-      call_id: call.call_id,
-    },
-    hasMemory: true,
-  })
-  await renderChatOwner(
-    <Location>
-      <WorkflowCallerSheet appId={TEST_APP_ID} />
-    </Location>,
+function OpenCaller() {
+  const [location, setLocation] = useQueryStates(workflowCallParsers)
+  return (
+    <button
+      type="button"
+      aria-expanded={location.call_id !== null}
+      onClick={() =>
+        void setLocation({
+          workflow_run_id: workflowRunId,
+          node_execution_id: executionId,
+          call_id: call.call_id,
+        })
+      }
+    >
+      Open caller
+    </button>
   )
+}
+
+// spec: agent-v2-conversation-runtime/return-to-the-immediate-caller
+it('opens just the caller exchange and restores focus after its sheet closes', async () => {
+  vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false)
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  await emulateReducedMotion(false)
+  const { NavigationProvider } = createTestNavigation({
+    url: `/app/${TEST_APP_ID}/logs`,
+    params: { appId: TEST_APP_ID },
+  })
+  const { wrapper: Location, onUrlUpdate } = createNuqsTestWrapper({ hasMemory: true })
+  await renderChatOwner(
+    <NavigationProvider>
+      <Location>
+        <OpenCaller />
+        <LogsRoute />
+      </Location>
+    </NavigationProvider>,
+  )
+  const opener = page.getByRole('button', { name: 'Open caller' })
+  expect(getRunLog().nodeExecutions.byNodeExecutionId.agentCalls.get).not.toHaveBeenCalled()
+  await opener.click()
+  const dialog = page.getByRole('dialog', { name: 'Subagent calls' })
+  await expect.element(dialog).toBeVisible()
   await expect.element(page.getByText(task)).toBeVisible()
   await expect.element(page.getByText(result)).toBeVisible()
   expect(getRunLog().nodeExecutions.byNodeExecutionId.agentCalls.get).toHaveBeenCalledWith({
@@ -414,6 +445,15 @@ it('opens the exact caller exchange without reading the full workflow run', asyn
     query: expect.objectContaining({ call_id: call.call_id, view: 'handoff' }),
   })
   expect(fake.console.apps.byAppId.workflowRuns.byRunId.nodeExecutions.get).not.toHaveBeenCalled()
-  await page.getByRole('button', { name: 'Close' }).click()
-  await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+  const popup = dialog.element()
+  await expect.poll(() => popup.getAnimations().length).toBe(0)
+  const exitFrames: string[] = []
+  popup.addEventListener('transitionrun', (event) => {
+    if (event.target === popup) exitFrames.push(popup.textContent ?? '')
+  })
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect.poll(() => popup.isConnected).toBe(false)
+  expect(exitFrames).toContainEqual(expect.stringContaining(task))
+  await expect.element(opener).toHaveFocus()
+  expect(onUrlUpdate.mock.lastCall?.[0].searchParams.toString()).toBe('')
 })

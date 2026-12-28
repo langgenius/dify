@@ -493,13 +493,9 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
   const onStopSuccess = (taskId: string) => {
     const current = workflowStore.getState().workflowRunningData
     if (current?.task_id !== taskId) return
-    if (
-      current.result.status === WorkflowRunningStatus.Paused &&
-      current.result.external_wait &&
-      !current.result.human_input_wait
-    ) {
+    // The poller still owns a resumed run even after its external_wait flag clears.
+    if (current.result.id && refreshExternalWaitRun(queryClient, appId, current.result.id)) {
       workflowStore.getState().setShowVariableInspectPanel(true)
-      if (current.result.id) refreshExternalWaitRun(queryClient, appId, current.result.id)
       return
     }
     const getActiveRun = () => {

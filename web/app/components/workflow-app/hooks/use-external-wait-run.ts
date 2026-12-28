@@ -31,7 +31,10 @@ function snapshotKey(appId: string, runId: string) {
 // A stop receipt can race a resume or a terminal result. Let the active poller
 // reconcile both the canvas and the Chatflow answer from the same snapshot.
 export function refreshExternalWaitRun(client: QueryClient, appId: string, runId: string) {
-  void client.refetchQueries({ queryKey: snapshotKey(appId, runId), exact: true, type: 'active' })
+  const filters = { queryKey: snapshotKey(appId, runId), exact: true, type: 'active' } as const
+  if (!client.getQueryCache().find(filters)) return false
+  void client.refetchQueries(filters)
+  return true
 }
 
 /** Bridges the asynchronous engine read model into the existing SSE-owned run store. */

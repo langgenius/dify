@@ -56,7 +56,7 @@ function useLinkedPage(
         message.conversation_id === params?.conversation_id &&
         message.created_at != null &&
         timezone
-          ? linkedLogRange(message.created_at, timezone)?.start
+          ? linkedLogRange(message.created_at, timezone).start
           : undefined,
       retry: false,
       gcTime: 0,
