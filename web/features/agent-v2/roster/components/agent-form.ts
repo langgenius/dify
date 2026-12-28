@@ -24,7 +24,7 @@ export type AgentIconSelection =
       url: string
     }
 
-export const defaultAgentIcon = {
+const defaultAgentIcon = {
   type: 'emoji',
   icon: '🧸',
   background: '#F5F3FF',

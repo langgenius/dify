@@ -51,7 +51,7 @@
   "knowledgeDescription": "Description des connaissances",
   "knowledgeDescriptionPlaceholder": "Décrivez le contenu de cette base de connaissances. Une description détaillée permet à l’IA d’accéder plus précisément au contenu de l’ensemble de données. S’il est vide, Dify utilisera la stratégie d’accès par défaut. (Facultatif)",
   "knowledgeNameAndIconPlaceholder": "Entrez le nom de la base de connaissances",
-  "onlineDocument.pageSelectorTitle": "{{name}} pages",
+  "onlineDocument.pageSelectorTitle": "Pages {{name}}",
   "onlineDrive.breadcrumbs.allBuckets": "Tous les compartiments de stockage dans le cloud",
   "onlineDrive.breadcrumbs.allFiles": "Tous les fichiers",
   "onlineDrive.breadcrumbs.searchPlaceholder": "Rechercher des fichiers...",

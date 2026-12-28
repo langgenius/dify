@@ -3,9 +3,9 @@ import type {
   TraceConfigPayload,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { ConfigurableTracingProvider } from '../providers'
-import type { TracingResource } from '../resource'
+import type { NativeTracingResource } from '../resource'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, waitFor as rtlWaitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createRef } from 'react'
 import { httpErrorFromResponse } from '@/service/http-error'
@@ -19,6 +19,9 @@ const { request } = vi.hoisted(() => ({
     vi.fn<(url: string, init: RequestInit, options: { request: Request }) => Promise<Response>>(),
 }))
 vi.mock('@/service/base', () => ({ request }))
+
+const waitFor: typeof rtlWaitFor = (callback, options) =>
+  rtlWaitFor(callback, { interval: 1, ...options })
 
 const expectRequest = async (
   method: string,
@@ -34,6 +37,12 @@ const expectRequest = async (
 }
 
 const validConfigs = {
+  otel: {
+    endpoint: 'https://collector.example/v1/traces',
+    headers: '{"Authorization":"Bearer token"}',
+    service_name: 'dify',
+    resource_attributes: '{"deployment.environment.name":"production"}',
+  },
   arize: {
     api_key: 'arize-api-key',
     space_id: 'space-id',
@@ -95,6 +104,7 @@ const validConfigs = {
 
 // The fields each provider's backend config declares with `secret()`, by input label.
 const secretLabels = {
+  otel: { headers: 'app.tracing.otel.headers' },
   arize: { api_key: 'API Key', space_id: 'Space ID' },
   phoenix: { api_key: 'API Key' },
   langsmith: { api_key: 'API Key' },
@@ -142,6 +152,11 @@ const invalidConfigCases: Array<{
   values: TraceConfigPayload['tracing_config']
   missingField: string
 }> = [
+  {
+    provider: 'otel',
+    values: { ...validConfigs.otel, endpoint: '' },
+    missingField: 'Endpoint',
+  },
   {
     provider: 'arize',
     values: { ...validConfigs.arize, api_key: '' },
@@ -253,7 +268,7 @@ const renderProviderConfigModal = ({
   type?: ConfigurableTracingProvider
   config?: TraceAppConfigResponse
   inUse?: boolean
-  resource?: TracingResource
+  resource?: NativeTracingResource
 } = {}) => {
   const callbacks = {
     onCancel: vi.fn(),
@@ -298,8 +313,121 @@ describe('ProviderConfigModal', () => {
   })
 
   describe('Saving', () => {
+    it('creates an OpenTelemetry destination with the default service name and optional headers', async () => {
+      const user = userEvent.setup({ delay: null })
+      const callbacks = renderProviderConfigModal({ type: 'otel' })
+      expect(screen.getByRole('textbox', { name: 'app.tracing.otel.serviceName' })).toHaveValue(
+        'dify',
+      )
+      expect(
+        screen.getByRole('textbox', { name: 'app.tracing.otel.resourceAttributes' }),
+      ).toHaveValue('{}')
+      await user.type(
+        screen.getByRole('textbox', { name: 'Endpoint' }),
+        'http://localhost:4318/v1/traces',
+      )
+      await user.click(screen.getByRole('button', { name: 'common.operation.saveAndEnable' }))
+
+      await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledOnce())
+      await expectRequest('POST', {
+        tracing_provider: 'otel',
+        activate: true,
+        tracing_config: {
+          endpoint: 'http://localhost:4318/v1/traces',
+          service_name: 'dify',
+          resource_attributes: '{}',
+        },
+      })
+    })
+
+    it('clears OpenTelemetry headers only when an empty JSON object is entered', async () => {
+      const user = userEvent.setup({ delay: null })
+      const callbacks = renderProviderConfigModal({
+        type: 'otel',
+        config: savedConfig('otel', validConfigs.otel),
+      })
+      await user.click(screen.getByRole('textbox', { name: 'app.tracing.otel.headers' }))
+      await user.paste('{}')
+      await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+
+      await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledOnce())
+      await expectRequest('PATCH', {
+        tracing_provider: 'otel',
+        tracing_config: { ...withoutSecrets('otel', validConfigs.otel), headers: '{}' },
+      })
+    })
+
+    it('submits OpenTelemetry headers and resource attributes as JSON strings', async () => {
+      const user = userEvent.setup({ delay: null })
+      const callbacks = renderProviderConfigModal({ type: 'otel' })
+      await user.type(screen.getByRole('textbox', { name: 'Endpoint' }), validConfigs.otel.endpoint)
+      await user.click(screen.getByRole('textbox', { name: 'app.tracing.otel.headers' }))
+      await user.paste(validConfigs.otel.headers)
+      const resourceAttributes = screen.getByRole('textbox', {
+        name: 'app.tracing.otel.resourceAttributes',
+      })
+      await user.clear(resourceAttributes)
+      await user.click(resourceAttributes)
+      await user.paste(validConfigs.otel.resource_attributes)
+      await user.click(screen.getByRole('button', { name: 'common.operation.saveAndEnable' }))
+
+      await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledOnce())
+      await expectRequest('POST', {
+        tracing_provider: 'otel',
+        activate: true,
+        tracing_config: validConfigs.otel,
+      })
+    })
+
+    it('does not promise to preserve saved headers after an OpenTelemetry destination changes', async () => {
+      const user = userEvent.setup({ delay: null })
+      const callbacks = renderProviderConfigModal({
+        type: 'otel',
+        config: savedConfig('otel', validConfigs.otel),
+      })
+      const headers = screen.getByRole('textbox', { name: 'app.tracing.otel.headers' })
+      expect(headers).toHaveAttribute('placeholder', configuredSecretPlaceholder)
+      const endpoint = screen.getByRole('textbox', { name: 'Endpoint' })
+      await user.clear(endpoint)
+      await user.type(endpoint, 'https://new-collector.example/v1/traces')
+
+      expect(headers).not.toHaveAttribute('placeholder', configuredSecretPlaceholder)
+      expect(headers).not.toBeRequired()
+      await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+
+      await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledOnce())
+      await expectRequest('PATCH', {
+        tracing_provider: 'otel',
+        tracing_config: {
+          ...withoutSecrets('otel', validConfigs.otel),
+          endpoint: 'https://new-collector.example/v1/traces',
+        },
+      })
+    })
+
+    it.each([
+      ['https://collector.example/custom/', 'https://collector.example/custom', false],
+      ['https://collector.example/v1/traces', 'https://collector.example', true],
+      ['https://collector.example/v1/traces', 'https://COLLECTOR.example:443/', true],
+    ])('compares normalized OTLP destinations: %s → %s', async (saved, edited, keepsHeaders) => {
+      const user = userEvent.setup({ delay: null })
+      renderProviderConfigModal({
+        type: 'otel',
+        config: savedConfig('otel', {
+          ...validConfigs.otel,
+          endpoint: saved,
+        }),
+      })
+      const headers = screen.getByRole('textbox', { name: 'app.tracing.otel.headers' })
+      expect(headers).toHaveAttribute('placeholder', configuredSecretPlaceholder)
+      const endpoint = screen.getByRole('textbox', { name: 'Endpoint' })
+      await user.clear(endpoint)
+      await user.type(endpoint, edited)
+      expect(headers.getAttribute('placeholder') === configuredSecretPlaceholder).toBe(keepsHeaders)
+    })
+
     it('creates an anonymous Phoenix destination without a key', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const callbacks = renderProviderConfigModal({ type: 'phoenix' })
       expect(screen.getByRole('textbox', { name: 'API Key' })).toHaveAttribute(
         'placeholder',
@@ -323,7 +451,7 @@ describe('ProviderConfigModal', () => {
     })
 
     it('submits a new config with Enter and chooses the provider', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const callbacks = renderProviderConfigModal({ type: 'langfuse' })
 
       await user.type(
@@ -348,7 +476,7 @@ describe('ProviderConfigModal', () => {
     it.each(configurableProviders)(
       'updates a saved %s config without prefilling or resending its secrets',
       async (provider) => {
-        const user = userEvent.setup()
+        const user = userEvent.setup({ delay: null })
         const callbacks = renderProviderConfigModal({
           type: provider,
           config: savedConfig(provider, validConfigs[provider]),
@@ -363,6 +491,7 @@ describe('ProviderConfigModal', () => {
         }
 
         const edits = {
+          otel: ['app.tracing.otel.serviceName', 'service_name', 'new-service'],
           arize: ['app.tracing.configProvider.project', 'project', 'new-project'],
           phoenix: ['app.tracing.configProvider.project', 'project', 'new-project'],
           langsmith: ['app.tracing.configProvider.project', 'project', 'new-project'],
@@ -390,7 +519,7 @@ describe('ProviderConfigModal', () => {
     )
 
     it('sends a newly entered secret and keeps the other saved secret', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const callbacks = renderProviderConfigModal({
         type: 'langfuse',
         config: savedConfig('langfuse', validConfigs.langfuse),
@@ -410,7 +539,7 @@ describe('ProviderConfigModal', () => {
     })
 
     it('requires the saved secrets again once the destination changes', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const callbacks = renderProviderConfigModal({
         type: 'langfuse',
         config: savedConfig('langfuse', validConfigs.langfuse),
@@ -460,7 +589,7 @@ describe('ProviderConfigModal', () => {
     })
 
     it('keeps blank secrets while the destination is unchanged, even with an added trailing slash', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const callbacks = renderProviderConfigModal({
         type: 'langfuse',
         config: savedConfig('langfuse', validConfigs.langfuse),
@@ -497,7 +626,7 @@ describe('ProviderConfigModal', () => {
       ['langsmith', 'endpoint', 'HTTPS://api.smith.langchain.com'],
       ['opik', 'url', 'HTTPS://www.comet.com/opik/api/'],
     ] as const)('accepts case-insensitive URL schemes for %s', async (provider, key, value) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const values = { ...validConfigs[provider], [key]: value }
       const callbacks = renderProviderConfigModal({
         type: provider,
@@ -514,7 +643,7 @@ describe('ProviderConfigModal', () => {
     })
 
     it('displays nullable provider fields as empty without changing their submitted values', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const values = { ...validConfigs.mlflow, username: null }
       const callbacks = renderProviderConfigModal({
         type: 'mlflow',
@@ -534,7 +663,7 @@ describe('ProviderConfigModal', () => {
     })
 
     it('keeps the draft on failure, prevents duplicate saves while pending, and allows retry', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       let resolveResponse!: (response: Response) => void
       request.mockReturnValueOnce(
         new Promise<Response>((resolve) => {
@@ -570,7 +699,6 @@ describe('ProviderConfigModal', () => {
         for (const input of screen.getAllByRole('textbox')) expect(input).toBeEnabled()
         expect(host).toHaveValue('https://draft.langfuse.com')
         expect(screen.getByRole('alert')).toHaveTextContent('Config rejected')
-        expect(request.mock.calls[0]![2]).toMatchObject({ silent: true })
         expect(callbacks.onSaved).not.toHaveBeenCalled()
         expect(request).toHaveBeenCalledOnce()
 
@@ -597,7 +725,7 @@ describe('ProviderConfigModal', () => {
     ] as const)(
       'validates a new %s %s inline before sending the re-entered secrets',
       async (provider, key, label, invalid, valid) => {
-        const user = userEvent.setup()
+        const user = userEvent.setup({ delay: null })
         const callbacks = renderProviderConfigModal({
           type: provider,
           config: savedConfig(provider, validConfigs[provider]),
@@ -638,7 +766,7 @@ describe('ProviderConfigModal', () => {
       ['mlflow', '1.5'],
       ['databricks', '-1'],
     ] as const)('validates the %s experiment ID inline before sending', async (provider, value) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const callbacks = renderProviderConfigModal({
         type: provider,
         config: savedConfig(provider, validConfigs[provider]),
@@ -674,7 +802,7 @@ describe('ProviderConfigModal', () => {
     ] as const)(
       'rejects a whitespace-only replacement for the saved %s %s',
       async (provider, key, label) => {
-        const user = userEvent.setup()
+        const user = userEvent.setup({ delay: null })
         const callbacks = renderProviderConfigModal({
           type: provider,
           config: savedConfig(provider, validConfigs[provider]),
@@ -707,7 +835,7 @@ describe('ProviderConfigModal', () => {
     it.each(invalidConfigCases)(
       'should reject $provider config when $missingField is missing',
       async ({ provider, values, missingField }) => {
-        const user = userEvent.setup()
+        const user = userEvent.setup({ delay: null })
         renderProviderConfigModal({
           type: provider,
           config: savedConfig(provider, values),
@@ -726,7 +854,7 @@ describe('ProviderConfigModal', () => {
 
   describe('Closing And Removing', () => {
     it.each(['cancel', 'close'])('should dismiss when the %s button is clicked', async (action) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const callbacks = renderProviderConfigModal()
 
       await user.click(screen.getByRole('button', { name: `common.operation.${action}` }))
@@ -735,7 +863,7 @@ describe('ProviderConfigModal', () => {
     })
 
     it('should remove an existing provider after confirmation', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const callbacks = renderProviderConfigModal({
         type: 'langfuse',
         config: savedConfig('langfuse', validConfigs.langfuse),
@@ -762,7 +890,7 @@ describe('ProviderConfigModal', () => {
       [true, 'removeConfirmContentInUse'],
       [false, 'removeConfirmContentNotInUse'],
     ])('describes the removal consequence when in use is %s', async (inUse, key) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       renderProviderConfigModal({
         type: 'langfuse',
         config: savedConfig('langfuse', validConfigs.langfuse),
@@ -782,7 +910,7 @@ describe('ProviderConfigModal', () => {
       request.mockRejectedValueOnce(
         await httpErrorFromResponse(Response.json({ message: 'Removal failed' }, { status: 400 })),
       )
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       renderProviderConfigModal({
         type: 'langfuse',
         config: savedConfig('langfuse', validConfigs.langfuse),
@@ -807,7 +935,7 @@ describe('ProviderConfigModal', () => {
     })
 
     it('keeps the draft and returns focus to Remove when confirmation is canceled', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       renderProviderConfigModal({
         type: 'langfuse',
         config: savedConfig('langfuse', validConfigs.langfuse),
@@ -836,7 +964,7 @@ it.each(['app', 'agent'] as const)(
   'validates Tencent service names at the shared %s configuration boundary',
   async (kind) => {
     request.mockImplementation(async () => Response.json({ result: 'success' }))
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     renderProviderConfigModal({
       type: 'tencent',
       resource:

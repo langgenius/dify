@@ -1,6 +1,6 @@
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useFieldContext } from '../..'
+import { useFieldContext } from '../../form-context'
 
 type CheckboxFieldProps = {
   label: string

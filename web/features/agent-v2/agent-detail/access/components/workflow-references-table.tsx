@@ -1,13 +1,15 @@
-'use client'
-
-import type { AgentReferencingWorkflowResponse } from '@dify/contracts/api/console/agent/types.gen'
+import type {
+  AgentAppReferenceResponse,
+  AgentReferencingWorkflowResponse,
+} from '@dify/contracts/api/console/agent/types.gen'
 import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
+import { getReferencedAppPath, referencingApps } from '@/features/agent-v2/agent-references'
 import useTimestamp from '@/hooks/use-timestamp'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 
 type WorkflowReferencesTableProps = {
@@ -17,11 +19,8 @@ type WorkflowReferencesTableProps = {
 
 const workflowTableColSpan = 5
 
-const getWorkflowReferenceHref = (reference: AgentReferencingWorkflowResponse) =>
-  `/app/${reference.app_id}/workflow`
-
 export function WorkflowReferencesTable({ agentId, enabled = true }: WorkflowReferencesTableProps) {
-  const { t } = useTranslation(['agentV2'])
+  const { t } = useTranslation(['agentV2', 'agentRoster'])
   const { t: tCommon } = useTranslation(['common'])
   const workflowReferencesQuery = useQuery(
     consoleQuery.agent.byAgentId.referencingWorkflows.get.queryOptions({
@@ -33,50 +32,61 @@ export function WorkflowReferencesTable({ agentId, enabled = true }: WorkflowRef
       enabled,
     }),
   )
-  const workflowReferences = workflowReferencesQuery.data?.data ?? []
+  const references = referencingApps(
+    agentId,
+    workflowReferencesQuery.data?.data,
+    workflowReferencesQuery.data?.agent_app_references,
+  )
 
   return (
     <div className="min-w-0 overflow-x-auto">
-      <table className="w-full min-w-303 table-fixed border-collapse">
+      <h3
+        id="agent-workflow-access-title"
+        className="mb-3 flex items-center gap-2 system-md-semibold text-text-primary"
+      >
+        {t(($) => $['external.overview.usedInApps'], { ns: 'agentRoster' })}
+        {enabled && workflowReferencesQuery.isSuccess && (
+          <span className="system-sm-regular text-text-tertiary">{references.length}</span>
+        )}
+      </h3>
+      <table className="w-full min-w-200 table-fixed border-collapse">
         <colgroup>
-          <col className="w-143" />
+          <col />
           <col className="w-40" />
           <col className="w-32" />
           <col className="w-51" />
           <col className="w-36" />
         </colgroup>
         <thead>
-          <tr className="h-7 rounded-lg bg-background-section-burn text-start system-xs-semibold-uppercase text-text-tertiary">
-            <th scope="col" className="rounded-s-lg px-3 text-start font-semibold">
+          <tr className="h-7 rounded-lg bg-background-section-burn system-xs-semibold-uppercase text-text-tertiary">
+            <th scope="col" className="rounded-s-lg px-3">
               {t(($) => $['agentDetail.access.workflow.table.name'])}
             </th>
-            <th scope="col" className="px-3 text-start font-semibold">
+            <th scope="col" className="px-3">
               {t(($) => $['agentDetail.access.workflow.table.version'])}
             </th>
-            <th scope="col" className="px-3 text-start font-semibold">
+            <th scope="col" className="px-3">
               {t(($) => $['agentDetail.access.workflow.table.nodes'])}
             </th>
-            <th scope="col" className="px-3 text-start font-semibold">
+            <th scope="col" className="px-3">
               {t(($) => $['agentDetail.access.workflow.table.lastUpdated'])}
             </th>
-            <th scope="col" className="rounded-e-lg px-3 text-start font-semibold">
+            <th scope="col" className="rounded-e-lg px-3">
               {t(($) => $['agentDetail.access.workflow.table.actions'])}
             </th>
           </tr>
         </thead>
         <tbody className="system-sm-regular text-text-secondary">
           {enabled && workflowReferencesQuery.isPending && (
-            <WorkflowAccessStateRow>
-              {t(($) => $['agentDetail.access.workflow.loading'])}
-            </WorkflowAccessStateRow>
+            <WorkflowAccessStateRow>{tCommon(($) => $.loading)}</WorkflowAccessStateRow>
           )}
           {enabled && workflowReferencesQuery.isError && (
             <WorkflowAccessStateRow>
               <div className="flex items-center justify-center gap-2">
-                <span>{t(($) => $['agentDetail.access.workflow.loadFailed'])}</span>
+                <span>{tCommon(($) => $['errorBoundary.title'])}</span>
                 <Button
                   variant="secondary"
-                  size="small"
+                  size="sm"
                   onClick={() => {
                     void workflowReferencesQuery.refetch()
                   }}
@@ -86,18 +96,15 @@ export function WorkflowReferencesTable({ agentId, enabled = true }: WorkflowRef
               </div>
             </WorkflowAccessStateRow>
           )}
-          {enabled && workflowReferencesQuery.isSuccess && workflowReferences.length === 0 && (
+          {enabled && workflowReferencesQuery.isSuccess && references.length === 0 && (
             <WorkflowAccessStateRow>
-              {t(($) => $['agentDetail.access.workflow.empty'])}
+              {t(($) => $['external.overview.emptyApps'], { ns: 'agentRoster' })}
             </WorkflowAccessStateRow>
           )}
           {enabled &&
             workflowReferencesQuery.isSuccess &&
-            workflowReferences.map((reference) => (
-              <WorkflowAccessRow
-                key={`${reference.app_id}:${reference.workflow_id}`}
-                reference={reference}
-              />
+            references.map((reference) => (
+              <WorkflowAccessRow key={reference.app_id} reference={reference} />
             ))}
         </tbody>
       </table>
@@ -105,8 +112,12 @@ export function WorkflowReferencesTable({ agentId, enabled = true }: WorkflowRef
   )
 }
 
-function WorkflowAccessRow({ reference }: { reference: AgentReferencingWorkflowResponse }) {
-  const { t } = useTranslation(['agentV2', 'agentRoster'])
+function WorkflowAccessRow({
+  reference,
+}: {
+  reference: AgentReferencingWorkflowResponse | AgentAppReferenceResponse
+}) {
+  const { t } = useTranslation(['agentV2', 'agentRoster', 'app'])
   const { formatTime } = useTimestamp()
   const updatedAt =
     reference.app_updated_at != null
@@ -115,7 +126,7 @@ function WorkflowAccessRow({ reference }: { reference: AgentReferencingWorkflowR
           t(($) => $['roster.dateTimeFormat'], { ns: 'agentRoster' }),
         )
       : t(($) => $['agentDetail.access.workflow.notAvailable'])
-  const nodeCount = reference.node_ids?.length ?? 0
+  const callerId = 'agent_id' in reference ? reference.agent_id : null
 
   return (
     <tr className="h-10 border-b border-divider-subtle hover:bg-background-default-hover">
@@ -134,25 +145,38 @@ function WorkflowAccessRow({ reference }: { reference: AgentReferencingWorkflowR
             />
           </span>
           <span className="truncate">{reference.app_name}</span>
+          {callerId && (
+            <span className="shrink-0 system-xs-regular text-text-tertiary">
+              {t(($) => $['types.agent'], { ns: 'app' })}
+            </span>
+          )}
         </div>
       </td>
       <td className="truncate px-3" translate="no">
-        {reference.workflow_version}
+        {'workflow_version' in reference
+          ? reference.workflow_version
+          : t(($) => $['agentDetail.access.workflow.notAvailable'])}
       </td>
       <td className="px-3 tabular-nums">
-        {t(($) => $['agentDetail.access.workflow.nodeCount'], { count: nodeCount })}
+        {'agent_id' in reference
+          ? t(($) => $['agentDetail.access.workflow.notAvailable'])
+          : t(($) => $['agentDetail.access.workflow.nodeCount'], {
+              count: reference.node_ids?.length ?? 0,
+            })}
       </td>
       <td className="px-3 tabular-nums" translate="no">
         {updatedAt}
       </td>
       <td className="px-3">
         <Link
-          href={getWorkflowReferenceHref(reference)}
+          to={getReferencedAppPath(reference.app_id, callerId)}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-0.5 rounded-sm text-text-secondary hover:text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="inline-flex items-center gap-0.5 rounded-sm text-text-secondary hover:text-text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         >
-          {t(($) => $['agentDetail.access.workflow.openInStudio'])}
+          {callerId
+            ? t(($) => $['agentDetail.sections.configure'])
+            : t(($) => $['agentDetail.access.workflow.openInStudio'])}
           <span className="sr-only">{reference.app_name}</span>
           <span aria-hidden className="i-ri-external-link-line size-4" />
         </Link>

@@ -5,7 +5,7 @@ import { act, waitFor } from '@testing-library/react'
 import { ModelFeatureEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
-import { renderHookWithConsoleQuery as renderHook } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHook } from '@/test/console/render'
 import { Type } from '../../types'
 import useLLMStructuredOutputConfig from '../use-llm-structured-output-config'
 
@@ -145,7 +145,7 @@ describe('use-llm-structured-output-config', () => {
       useLLMStructuredOutputConfig({
         id: 'llm-node',
         model: createPayload().model,
-        inputRef: { current: createPayload() } as RefObject<LLMNodeType>,
+        inputRef: { current: createPayload() },
         setInputs: vi.fn(),
         deleteNodeInspectorVars: vi.fn(),
       }),

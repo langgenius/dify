@@ -102,6 +102,9 @@ func TestMakefileBuildTargets(t *testing.T) {
 			t.Errorf("Makefile missing build source %s", src)
 		}
 	}
+	if !strings.Contains(content, "-f docker/Dockerfile ..") {
+		t.Error("Makefile integration-up must build with repository root context (-f docker/Dockerfile ..)")
+	}
 }
 
 func TestDockerfileBuildsAndCopiesAllBinaries(t *testing.T) {
@@ -131,6 +134,8 @@ func TestDockerfileBuildsAndCopiesAllBinaries(t *testing.T) {
 		"COPY --from=go-builder /bin/shellctl-sanitize-pty /usr/local/bin/shellctl-sanitize-pty",
 		"COPY --from=go-builder /bin/shellctl-runner-exit /usr/local/bin/shellctl-runner-exit",
 		"COPY --from=go-builder /bin/dify-agent /usr/local/bin/dify-agent",
+		"COPY --from=difyctl-builder --chmod=0755 /bin/difyctl /usr/local/libexec/dify-agent/difyctl",
+		"COPY skills/difyctl /usr/local/share/dify-agent/skills/difyctl",
 	}
 	for _, line := range copyLines {
 		if !strings.Contains(content, line) {
@@ -143,8 +148,8 @@ func TestDockerfileBuildsAndCopiesAllBinaries(t *testing.T) {
 		"CMD":    `CMD ["shellctl", "serve", "--listen", "0.0.0.0:5004"]`,
 		"EXPOSE": "EXPOSE 5004",
 		"USER":   "USER dify",
-		"bash": "bash",
-		"git":  "git",
+		"bash":   "bash",
+		"git":    "git",
 		// iproute2 is required by the OpenShell runtime backend: its sandbox
 		// supervisor needs the ip helper for network-namespace isolation.
 		"iproute2": "iproute2",
@@ -160,5 +165,11 @@ func TestDockerfileBuildsAndCopiesAllBinaries(t *testing.T) {
 	// Must NOT reference the Python shellctl-server
 	if strings.Contains(content, "shellctl-server") {
 		t.Error("Dockerfile must not reference shellctl-server (Python)")
+	}
+
+	// The repo skill source copied into /usr/local/share/dify-agent/skills/difyctl must exist
+	skillPath := filepath.Join(filepath.Dir(root), "skills", "difyctl", "SKILL.md")
+	if _, err := os.Stat(skillPath); err != nil {
+		t.Errorf("repo skill source missing (%s): %v", skillPath, err)
 	}
 }
