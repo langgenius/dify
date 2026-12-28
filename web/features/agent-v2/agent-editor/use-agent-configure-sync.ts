@@ -624,7 +624,7 @@ export function useAgentConfigureSync({
       })
       return { kind: published.publication_kind, draft }
     } catch (error) {
-      const issues = getCallAgentPublishIssues(error, draft.prompt)
+      const issues = await getCallAgentPublishIssues(error, draft.prompt)
       if (issues.length) showCallAgentPublishError(issues, tAgent)
       else toast.error(getErrorMessage(error) ?? tCommon(($) => $['api.actionFailed']))
       throw error
