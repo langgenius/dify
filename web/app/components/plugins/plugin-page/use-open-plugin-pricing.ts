@@ -1,12 +1,11 @@
-import { useQueryState } from 'nuqs'
-import {
-  pricingQueryParamName,
-  pricingQueryParser,
-} from '@/app/components/billing/pricing/query-params'
+import { atom, useSetAtom } from 'jotai'
+import { pricingQueryGroup } from '@/app/components/billing/pricing/query-params'
+
+const openPluginPricingAtom = atom(null, (get, set) => {
+  const pricing = pricingQueryGroup.fields.pricing
+  if (get(pricing) !== 'open') void set(pricing, 'open')
+})
 
 export function useOpenPluginPricing() {
-  const [pricing, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
-  return () => {
-    if (pricing !== 'open') void setPricing('open')
-  }
+  return useSetAtom(openPluginPricingAtom)
 }

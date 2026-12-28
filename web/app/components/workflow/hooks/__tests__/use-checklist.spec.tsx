@@ -1366,10 +1366,20 @@ describe('useChecklistBeforePublish', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('does not reject valid saved App user authorization as missing Workspace authorization', async () => {
+  // spec: credential-management/workflow-checklist-identifies-missing-test-run-connections
+  it('allows publishing valid App user authorization without a test connection', async () => {
     const { nodes, edges, options } = buildUnauthorizedToolGraph()
     const { wrapper, graph } = createChecklistWrapper({ nodes, edges }, options)
-    const { result } = renderHook(() => useChecklistBeforePublish(), { wrapper })
+    const { result } = renderHook(
+      () => {
+        const { needWarningNodes } = useChecklist(
+          useNodes<CommonNodeType>(),
+          useWorkflowConnections(),
+        )
+        return useChecklistBeforePublish({ hasUnresolvedItems: needWarningNodes.length > 0 })
+      },
+      { wrapper },
+    )
     act(() => setNodeAuthorization(graph, 'tool', validAppUserAuth))
     await act(async () => expect(await result.current.handleCheckBeforePublish()).toBe(true))
   })

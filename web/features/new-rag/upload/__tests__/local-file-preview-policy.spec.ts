@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { canPreviewLocalFile } from '../local-file-preview-policy'
 
 // spec: knowledge-documents/preview-before-processing

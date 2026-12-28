@@ -213,18 +213,30 @@ class LogExportStorageIo:
     load: MagicMock
     save_from_path: MagicMock
     generate_presigned_url: MagicMock
+    exists_for_read: MagicMock
 
 
 @dataclass
 class LogExportArchiveStorageIo:
     files: dict[str, str] = field(default_factory=dict)
     uploads: list[str] = field(default_factory=list)
+    exists_checks: list[str] = field(default_factory=list)
+    missing_keys: set[str] = field(default_factory=set)
+    exists_error: Exception | None = None
     signing_requests: list[tuple[str, int, str | None, str | None]] = field(default_factory=list)
     signing_error: Exception | None = None
 
     def upload_file(self, key: str, filename: str) -> None:
         self.uploads.append(key)
         self.files[key] = Path(filename).read_text(encoding="utf-8-sig")
+
+    def object_exists(self, key: str) -> bool:
+        self.exists_checks.append(key)
+        if self.exists_error is not None:
+            raise self.exists_error
+        if key in self.missing_keys:
+            return False
+        return key in self.files if self.uploads else True
 
     def generate_presigned_url(
         self, key: str, *, expires_in: int, filename: str | None = None, content_type: str | None = None
@@ -242,8 +254,9 @@ def log_export_storage() -> Iterator[LogExportStorageIo]:
         patch.object(storage, "load") as load,
         patch.object(storage, "save_from_path") as save_from_path,
         patch.object(storage, "generate_presigned_url") as sign,
+        patch.object(storage, "exists_for_read", return_value=True) as exists_for_read,
     ):
-        yield LogExportStorageIo(load, save_from_path, sign)
+        yield LogExportStorageIo(load, save_from_path, sign, exists_for_read)
 
 
 @pytest.fixture

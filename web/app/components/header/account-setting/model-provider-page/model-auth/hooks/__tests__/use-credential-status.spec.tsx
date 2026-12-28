@@ -1,7 +1,7 @@
 import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { renderHook } from '@testing-library/react'
 import { createProviderResponseFixture } from '@/test/console/model-provider'
-import { modelProviderDetailsQueryOptions } from '../../../utils'
+import { modelProviderDetailsQueryOptions } from '../../../query-options'
 import { useCredentialStatus } from '../use-credential-status'
 
 const credentials = [{ credential_id: '123', credential_name: 'Key' }]

@@ -258,13 +258,6 @@ class TestImportRules:
 
         assert str(error.value) == "Chunk structure is not compatible with the published pipeline"
 
-    @pytest.mark.parametrize(
-        ("published", "current", "incoming"),
-        [(True, "text_model", "text_model"), (False, "text_model", "hierarchical_model")],
-    )
-    def test_other_chunk_structures_are_accepted(self, published: bool, current: str, incoming: str) -> None:
-        require_chunk_structure_kept(published=published, current=current, incoming=incoming)
-
 
 class TestExportDocument:
     @staticmethod

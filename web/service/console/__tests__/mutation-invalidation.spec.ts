@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { MutationKey, MutationMeta, QueryKey } from '@tanstack/react-query'
 import {
   InfiniteQueryObserver,
@@ -783,4 +785,19 @@ describe('mutation invalidation with console policies', () => {
         ?.alsoInvalidate,
     ).toContain('workspaces.current.customizedSnippets')
   })
+})
+
+it('refreshes the usage counts of trigger subscriptions after a workflow is published', async () => {
+  const client = createClient()
+  const { mutationKey, meta } = consoleQuery.apps.byAppId.workflows.publish.post.mutationOptions()
+  const subscriptions = await mountQuery(
+    client,
+    consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.list.get.queryKey({
+      input: { params: { provider: 'github' } },
+    }),
+  )
+
+  await mutate(client, { mutationKey, meta })
+
+  await vi.waitFor(() => expect(subscriptions).toHaveBeenCalledTimes(2))
 })

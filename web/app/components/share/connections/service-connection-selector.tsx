@@ -1,5 +1,3 @@
-'use client'
-
 import type { RefObject } from 'react'
 import type { ApiKeyValues } from './api-key-form'
 import type { RequiredConnectionService } from './required-services'
@@ -98,7 +96,7 @@ function AccountActions({
         }
       />
       <MenuContent
-        className="w-50 max-w-(--available-width)"
+        className="w-50"
         align="end"
         finalFocus={() => (transferringFocusRef.current ? false : returnFocus.current)}
       >
@@ -283,7 +281,7 @@ export default function ServiceConnectionSelector({
                       </div>
                       {invalidApiKey ? (
                         <PopoverClose
-                          render={<Button size="small" variant="secondary-accent" />}
+                          render={<Button size="sm" variant="secondary-accent" />}
                           disabled={disabled || !onReplace}
                           aria-describedby={accountLabelId}
                           onClick={() => requestReplacement(connection)}
@@ -292,7 +290,7 @@ export default function ServiceConnectionSelector({
                         </PopoverClose>
                       ) : expired || invalid ? (
                         <Button
-                          size="small"
+                          size="sm"
                           variant="secondary-accent"
                           disabled={disabled || !onReconnect}
                           aria-describedby={accountLabelId}

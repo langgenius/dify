@@ -5,7 +5,7 @@ import type { ConsoleClient } from '@/service/console'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutUrlState } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutUrlState } from '@/test/console/render'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import FormContent from '../moderation-setting-modal'
 

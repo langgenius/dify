@@ -1,4 +1,3 @@
-'use client'
 import type { InputVarType } from '@/app/components/workflow/types'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -17,7 +16,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import InputVarTypeIcon from '@/app/components/workflow/nodes/_base/components/input-var-type-icon'
-import { inputVarTypeToVarType } from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import { inputVarTypeToVarType } from '@/app/components/workflow/nodes/_base/components/variable/var-type'
 
 export type Item = {
   value: InputVarType
