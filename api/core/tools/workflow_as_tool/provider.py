@@ -4,10 +4,10 @@ from collections.abc import Mapping
 from typing import override
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
-from core.db.session_factory import session_factory
+from core.db.session_factory import session_factory, sessionmaker_for
 from core.plugin.entities.parameters import PluginParameterOption
 from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.__base.tool_runtime import ToolRuntime
@@ -23,7 +23,6 @@ from core.tools.entities.tool_entities import (
 )
 from core.tools.utils.workflow_configuration_sync import WorkflowToolConfigurationUtils
 from core.tools.workflow_as_tool.tool import WorkflowTool
-from extensions.ext_database import db
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from models.account import Account
 from models.model import App, AppMode
@@ -46,10 +45,17 @@ class WorkflowToolProviderController(ToolProviderController[ToolProviderEntity, 
     provider_id: str
     tools: list[WorkflowTool] | None
 
-    def __init__(self, entity: ToolProviderEntity, provider_id: str):
+    def __init__(
+        self,
+        entity: ToolProviderEntity,
+        provider_id: str,
+        *,
+        session_factory: sessionmaker[Session] | None = None,
+    ):
         super().__init__(entity=entity)
         self.provider_id = provider_id
         self.tools = None
+        self._session_factory = session_factory
 
     @classmethod
     def from_db(cls, db_provider: WorkflowToolProvider) -> WorkflowToolProviderController:
@@ -72,6 +78,7 @@ class WorkflowToolProviderController(ToolProviderController[ToolProviderEntity, 
                     plugin_id=None,
                 ),
                 provider_id=db_provider.id,
+                session_factory=sessionmaker_for(session),
             )
 
             controller.tools = [
@@ -219,8 +226,10 @@ class WorkflowToolProviderController(ToolProviderController[ToolProviderEntity, 
         """
         if self.tools is not None:
             return self.tools
+        if self._session_factory is None:
+            raise ValueError("session_factory is required to load workflow tool")
 
-        with Session(db.engine, expire_on_commit=False) as session, session.begin():
+        with self._session_factory() as session, session.begin():
             db_provider: WorkflowToolProvider | None = session.scalar(
                 select(WorkflowToolProvider)
                 .where(

@@ -2,16 +2,11 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Iterator
-from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import PropertyMock, patch
 
 import pytest
-from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.db.session_factory import session_factory
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
@@ -25,32 +20,18 @@ from core.tools.entities.tool_entities import (
 )
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from core.tools.workflow_as_tool.tool import WorkflowTool
-from extensions.ext_database import db
-from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from models.account import Account
-from models.base import TypeBase
 from models.model import App, AppMode
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow
 from tests.helpers.unit.model_factories import make_account, make_app, make_workflow
 
 
-@pytest.fixture
-def database_session(sqlite_engine: Engine) -> Iterator[Session]:
-    models = (Account, App, Workflow, WorkflowToolProvider)
-    tables = [model.metadata.tables[model.__tablename__] for model in models]
-    TypeBase.metadata.create_all(sqlite_engine, tables=tables)
-    session_maker = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
-
-    with (
-        patch.object(session_factory, "create_session", session_maker),
-        patch.object(type(db), "engine", new_callable=PropertyMock, return_value=sqlite_engine),
-    ):
-        with session_maker() as session:
-            yield session
-
-
-def _controller(provider_id: str = "provider-1") -> WorkflowToolProviderController:
+def _controller(
+    provider_id: str = "provider-1",
+    *,
+    session_factory: sessionmaker[Session] | None = None,
+) -> WorkflowToolProviderController:
     entity = ToolProviderEntity(
         identity=ToolProviderIdentity(
             author="author",
@@ -61,7 +42,7 @@ def _controller(provider_id: str = "provider-1") -> WorkflowToolProviderControll
         ),
         credentials_schema=[],
     )
-    return WorkflowToolProviderController(entity=entity, provider_id=provider_id)
+    return WorkflowToolProviderController(entity=entity, provider_id=provider_id, session_factory=session_factory)
 
 
 def _app() -> App:
@@ -79,12 +60,19 @@ def _account() -> Account:
     return make_account(account_id=None, name="Alice", email="alice@example.com")
 
 
-def _workflow(app: App, account: Account | None = None) -> Workflow:
+def _workflow(
+    app: App,
+    account: Account | None = None,
+    *,
+    graph: dict[str, object] | None = None,
+    features: dict[str, object] | None = None,
+) -> Workflow:
     return make_workflow(
         tenant_id=app.tenant_id,
         app_id=app.id,
         version="1",
-        graph={"nodes": []},
+        graph=graph if graph is not None else {"nodes": []},
+        features=features if features is not None else "{}",
         created_by=account.id if account else str(uuid.uuid4()),
     )
 
@@ -138,10 +126,12 @@ def _persist_provider_graph(
     parameter_configuration: str = "[]",
     include_app: bool = True,
     include_workflow: bool = True,
+    graph: dict[str, object] | None = None,
+    features: dict[str, object] | None = None,
 ) -> tuple[WorkflowToolProvider, App, Account, Workflow]:
     account = _account()
     app = _app()
-    workflow = _workflow(app, account)
+    workflow = _workflow(app, account, graph=graph, features=features)
     db_provider = _db_provider(app, account, parameter_configuration=parameter_configuration)
 
     session.add_all([account, db_provider])
@@ -153,47 +143,59 @@ def _persist_provider_graph(
     return db_provider, app, account, workflow
 
 
-def test_get_db_provider_tool_builds_entity(database_session: Session) -> None:
+def test_get_db_provider_tool_builds_entity(sqlite_session: Session) -> None:
+    graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "start",
+                "data": {
+                    "type": "start",
+                    "variables": [
+                        {
+                            "variable": "country",
+                            "label": "Country",
+                            "description": "Country",
+                            "type": "select",
+                            "required": True,
+                            "options": ["US", "IN"],
+                        }
+                    ],
+                },
+            },
+            {
+                "id": "end",
+                "data": {
+                    "type": "end",
+                    "outputs": [
+                        {"variable": "json", "value_type": "string", "value_selector": ["start", "json"]},
+                        {"variable": "answer", "value_type": "string", "value_selector": ["start", "answer"]},
+                    ],
+                },
+            },
+        ]
+    }
+    features: dict[str, object] = {
+        "file_upload": {
+            "enabled": True,
+            "allowed_file_types": ["image"],
+            "allowed_file_upload_methods": ["local_file"],
+            "number_limits": 3,
+        }
+    }
     db_provider, app, user, _ = _persist_provider_graph(
-        database_session,
+        sqlite_session,
         parameter_configuration=json.dumps(
             [
                 {"name": "country", "description": "Country", "form": ToolParameter.ToolParameterForm.FORM.value},
                 {"name": "files", "description": "files", "form": ToolParameter.ToolParameterForm.FORM.value},
             ]
         ),
+        graph=graph,
+        features=features,
     )
     controller = _controller(db_provider.id)
-    variables = [
-        VariableEntity(
-            variable="country",
-            label="Country",
-            description="Country",
-            type=VariableEntityType.SELECT,
-            required=True,
-            options=["US", "IN"],
-        )
-    ]
-    outputs = [
-        SimpleNamespace(variable="json", value_type="string"),
-        SimpleNamespace(variable="answer", value_type="string"),
-    ]
 
-    with (
-        patch(
-            "core.tools.workflow_as_tool.provider.WorkflowAppConfigManager.convert_features",
-            return_value=SimpleNamespace(file_upload=True),
-        ),
-        patch(
-            "core.tools.workflow_as_tool.provider.WorkflowToolConfigurationUtils.get_workflow_graph_variables",
-            return_value=variables,
-        ),
-        patch(
-            "core.tools.workflow_as_tool.provider.WorkflowToolConfigurationUtils.get_workflow_graph_output",
-            return_value=outputs,
-        ),
-    ):
-        tool = controller._get_db_provider_tool(db_provider, session=database_session, user=user)
+    tool = controller._get_db_provider_tool(db_provider, session=sqlite_session, user=user)
 
     assert tool.entity.identity.name == "workflow_tool"
     # "json" output is reserved for ToolInvokeMessage.VariableMessage and filtered out.
@@ -214,24 +216,10 @@ def test_get_tool_returns_hit_or_none() -> None:
     assert controller.get_tool("missing") is None
 
 
-def test_from_db_builds_controller(database_session: Session) -> None:
-    db_provider, app, user, workflow = _persist_provider_graph(database_session)
+def test_from_db_builds_controller(sqlite_session: Session) -> None:
+    db_provider, app, user, workflow = _persist_provider_graph(sqlite_session)
 
-    with (
-        patch(
-            "core.tools.workflow_as_tool.provider.WorkflowAppConfigManager.convert_features",
-            return_value=SimpleNamespace(file_upload=False),
-        ),
-        patch(
-            "core.tools.workflow_as_tool.provider.WorkflowToolConfigurationUtils.get_workflow_graph_variables",
-            return_value=[],
-        ),
-        patch(
-            "core.tools.workflow_as_tool.provider.WorkflowToolConfigurationUtils.get_workflow_graph_output",
-            return_value=[],
-        ),
-    ):
-        built = WorkflowToolProviderController.from_db(db_provider)
+    built = WorkflowToolProviderController.from_db(db_provider)
 
     assert isinstance(built, WorkflowToolProviderController)
     assert built.entity.identity.author == user.name
@@ -241,21 +229,25 @@ def test_from_db_builds_controller(database_session: Session) -> None:
     assert built.tools[0].workflow_id == workflow.id
 
 
-def test_get_tools_returns_empty_when_provider_missing(database_session: Session) -> None:
-    db_provider, _, _, _ = _persist_provider_graph(database_session)
-    controller = _controller(db_provider.id)
+def test_get_tools_returns_empty_when_provider_missing(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    db_provider, _, _, _ = _persist_provider_graph(sqlite_session)
+    controller = _controller(db_provider.id, session_factory=sqlite_session_factory)
     controller.tools = None
 
     assert controller.get_tools(str(uuid.uuid4())) == []
 
 
-def test_get_tools_raises_when_app_missing(database_session: Session) -> None:
+def test_get_tools_raises_when_app_missing(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     db_provider, _, _, _ = _persist_provider_graph(
-        database_session,
+        sqlite_session,
         include_app=False,
         include_workflow=False,
     )
-    controller = _controller(db_provider.id)
+    controller = _controller(db_provider.id, session_factory=sqlite_session_factory)
     controller.tools = None
 
     with pytest.raises(ValueError, match="app not found"):
