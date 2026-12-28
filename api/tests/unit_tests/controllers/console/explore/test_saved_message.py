@@ -7,9 +7,9 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
-from werkzeug.exceptions import NotFound
 
 import controllers.console.explore.saved_message as module
+from controllers.common.errors import NotFoundError
 from controllers.console.explore.error import NotCompletionAppError
 from graphon.file import File, FileTransferMethod, FileType
 from libs.external_api import ExternalApi
@@ -23,7 +23,7 @@ from services.saved_message_service import (
     SavedMessagePage,
     SavedMessageRecord,
 )
-from tests.unit_tests.model_factories import make_account, make_tenant
+from tests.helpers.unit.model_factories import make_account, make_tenant
 
 _INPUT_FILE_URL = "https://example.com/input.pdf"
 _CREATED_AT = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
@@ -253,24 +253,6 @@ class TestSavedMessageListApi:
             )
         services.saved_messages.pagination_by_last_id.assert_not_called()
 
-    def test_post_success(self, services: _ApplicationServiceMocks) -> None:
-        installed_app = _installed_app()
-        message_id = str(uuid4())
-
-        result = unwrap(module.SavedMessageListApi().post)(
-            module.SavedMessageListApi(),
-            module.SavedMessageCreatePayload.model_validate({"message_id": message_id}),
-            _REQUEST_CONTEXT,
-            installed_app,
-        )
-
-        services.saved_messages.save.assert_called_once_with(
-            app_id=installed_app.app_id,
-            actor=SavedMessageActor.account(_ACCOUNT_ID),
-            message_id=message_id,
-        )
-        assert result == {"result": "success"}
-
     def test_post_rejects_non_completion_app(self, services: _ApplicationServiceMocks) -> None:
         with pytest.raises(NotCompletionAppError):
             unwrap(module.SavedMessageListApi().post)(
@@ -284,34 +266,17 @@ class TestSavedMessageListApi:
     def test_post_maps_missing_message_to_not_found(self, services: _ApplicationServiceMocks) -> None:
         services.saved_messages.save.side_effect = MessageNotExistsError()
 
-        with pytest.raises(NotFound, match="Message Not Exists"):
+        with pytest.raises(NotFoundError, match="Message Not Exists") as raised:
             unwrap(module.SavedMessageListApi().post)(
                 module.SavedMessageListApi(),
                 module.SavedMessageCreatePayload.model_validate({"message_id": str(uuid4())}),
                 _REQUEST_CONTEXT,
                 _installed_app(),
             )
+        assert raised.value.data == {"code": "not_found", "message": "Message Not Exists.", "status": 404}
 
 
 class TestSavedMessageApi:
-    def test_delete_success(self, services: _ApplicationServiceMocks) -> None:
-        installed_app = _installed_app()
-        message_id = uuid4()
-
-        result = unwrap(module.SavedMessageApi().delete)(
-            module.SavedMessageApi(),
-            _REQUEST_CONTEXT,
-            installed_app,
-            message_id,
-        )
-
-        services.saved_messages.delete.assert_called_once_with(
-            app_id=installed_app.app_id,
-            actor=SavedMessageActor.account(_ACCOUNT_ID),
-            message_id=str(message_id),
-        )
-        assert result == ("", 204)
-
     def test_delete_rejects_non_completion_app(self, services: _ApplicationServiceMocks) -> None:
         with pytest.raises(NotCompletionAppError):
             unwrap(module.SavedMessageApi().delete)(

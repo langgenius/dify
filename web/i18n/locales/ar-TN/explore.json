@@ -1,7 +1,6 @@
 {
   "appCard.try": "التفاصيل",
   "appCustomize.nameRequired": "اسم التطبيق مطلوب",
-  "appCustomize.subTitle": "أيقونة التطبيق واسمه",
   "appCustomize.title": "إنشاء تطبيق من {{name}}",
   "apps.allCategories": "موصى به",
   "apps.description": "قوالب جاهزة للاستخدام من المجتمع وفريق Dify.",
@@ -33,7 +32,6 @@
   "sidebar.action.pin": "تثبيت",
   "sidebar.action.rename": "إعادة تسمية",
   "sidebar.action.unpin": "إلغاء التثبيت",
-  "sidebar.webApps": "تطبيقات الويب",
   "tryApp.agentConfiguration": "إعدادات الوكيل",
   "tryApp.category": "الفئة",
   "tryApp.createFromSampleApp": "إنشاء من هذا التطبيق النموذجي",
@@ -43,5 +41,5 @@
   "tryApp.retrying": "جارٍ إعادة المحاولة…",
   "tryApp.tabHeader.detail": "تفاصيل التنسيق",
   "tryApp.tabHeader.try": "جرب",
-  "tryApp.tryInfo": "هذا تطبيق نموذجي. يمكنك تجربة ما يصل إلى 5 رسائل. لمواصلة استخدامه، انقر فوق \"إنشاء من هذا التطبيق النموذجي\" وقم بإعداده!"
+  "tryApp.tryInfo": "هذا تطبيق نموذجي بعدد محدود من رسائل التجربة. لمواصلة استخدامه، انقر فوق \"إنشاء من هذا التطبيق النموذجي\" وقم بإعداده!"
 }
