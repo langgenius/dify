@@ -1,6 +1,6 @@
 import type { KnowledgeRetrievalV2SpaceSummary } from '../types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
@@ -12,12 +12,9 @@ type Props = {
 const KnowledgeSpaceList = ({ list, onChange, readonly }: Props) => {
   const { t } = useTranslation(['workflow', 'common'])
   const [removeHoveredId, setRemoveHoveredId] = useState<string>()
-  const remove = useCallback(
-    (controlSpaceId: string) => {
-      onChange(list.filter((space) => space.control_space_id !== controlSpaceId))
-    },
-    [list, onChange],
-  )
+  const remove = (controlSpaceId: string) => {
+    onChange(list.filter((space) => space.control_space_id !== controlSpaceId))
+  }
 
   if (!list.length) {
     return (

@@ -5,7 +5,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { transcribeAudio } from './api'
-import s from './index.module.css'
 import { startVoiceRecorder } from './recorder'
 
 const MAX_RECORDING_DURATION = 600
@@ -202,7 +201,10 @@ function VoiceInput({
   const isConverting = status === 'converting'
 
   return (
-    <div ref={ref} className={cn(s.wrapper, 'absolute inset-0 rounded-xl')}>
+    <div
+      ref={ref}
+      className="absolute inset-0 rounded-xl bg-linear-[131deg,#2250f2_0%,#0ebcf3_100%] shadow-lg"
+    >
       <div className="absolute inset-[1.5px] flex items-center overflow-hidden rounded-[10.5px] bg-util-colors-blue-brand-blue-brand-50 py-3.5 ps-[14.5px] pe-[6.5px] dark:bg-components-panel-bg">
         <canvas ref={canvasRef} className="absolute inset-s-0 bottom-0 h-4 w-full" />
         {(isStarting || isConverting) && (
@@ -223,7 +225,10 @@ function VoiceInput({
             </div>
           )}
           {isConverting && (
-            <div className={cn(s.convert, 'text-sm')} role="status">
+            <div
+              className="bg-linear-[91.92deg,#104ae1_-1.74%,#0098ee_75.74%] bg-clip-text text-sm text-transparent dark:bg-linear-[91.92deg,#6694ff_-1.74%,#36bffa_75.74%]"
+              role="status"
+            >
               {t(($) => $['voiceInput.converting'], { ns: 'common' })}
             </div>
           )}

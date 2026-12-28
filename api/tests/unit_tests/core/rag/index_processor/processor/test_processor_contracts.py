@@ -205,28 +205,27 @@ def test_summary_preview_cancels_jobs_after_timeout(
 
 
 @pytest.mark.parametrize("processor_class", [ParagraphIndexProcessor, ParentChildIndexProcessor])
-@pytest.mark.parametrize("phase", ["input", "output"])
-@pytest.mark.parametrize("unavailable", [False, True])
 def test_summary_preview_preserves_model_moderation_errors(
     sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
     processor_class: type[ParagraphIndexProcessor] | type[ParentChildIndexProcessor],
-    phase: ModerationPhase,
-    unavailable: bool,
 ) -> None:
-    instance, _ = make_failing_moderated_model(phase=phase, unavailable=unavailable)
-    assert instance.moderation is not None
-    manager, _, provider = make_moderated_manager(moderation=instance.moderation, cache=False, system=False)
     schema = make_model_config(provider="test-provider", model="test-model", mode="chat").model_schema
-    monkeypatch.setattr(ModelManager, "for_tenant", lambda **_kwargs: manager)
-    monkeypatch.setattr(provider, "get_model_schema", lambda _model, _credentials: schema)
+    phases: tuple[ModerationPhase, ...] = ("input", "output")
+    for phase in phases:
+        for unavailable in (False, True):
+            instance, _ = make_failing_moderated_model(phase=phase, unavailable=unavailable)
+            assert instance.moderation is not None
+            manager, _, provider = make_moderated_manager(moderation=instance.moderation, cache=False, system=False)
+            monkeypatch.setattr(ModelManager, "for_tenant", lambda _m=manager, **_kwargs: _m)
+            monkeypatch.setattr(provider, "get_model_schema", lambda _model, _credentials, _s=schema: _s)
 
-    with pytest.raises(ModerationInvocationError) as rejected:
-        processor_class().generate_summary_preview(
-            "test-tenant-id",
-            [PreviewDetail(content="content")],
-            {"enable": True, "model_name": "test-model", "model_provider_name": "test-provider"},
-            session=sqlite_session,
-        )
-    assert rejected.value.error_code == ("moderation_unavailable" if unavailable else "moderation_rejected")
-    assert provider.invocations == (0 if phase == "input" else 1)
+            with pytest.raises(ModerationInvocationError) as rejected:
+                processor_class().generate_summary_preview(
+                    "test-tenant-id",
+                    [PreviewDetail(content="content")],
+                    {"enable": True, "model_name": "test-model", "model_provider_name": "test-provider"},
+                    session=sqlite_session,
+                )
+            assert rejected.value.error_code == ("moderation_unavailable" if unavailable else "moderation_rejected")
+            assert provider.invocations == (0 if phase == "input" else 1)

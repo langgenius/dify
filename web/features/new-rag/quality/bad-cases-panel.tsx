@@ -8,9 +8,9 @@ import { Menu, MenuContent, MenuItem, MenuSeparator } from '@langgenius/dify-ui/
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
-import { useRouter } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { getErrorMessage } from '@/utils/error-message'
@@ -214,7 +214,7 @@ function BadCaseRow({
   const canEdit = useKnowledgeSpacePermission('knowledge_space_edit')
   const knowledgeSpaceId = space.control_space_id
   const queryClient = useQueryClient()
-  const router = useRouter()
+  const navigate = useNavigate()
   const [pending, setPending] = useState(false)
   const { mutateAsync: updateBadCase } = useMutation(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.byBadCaseId.patch.mutationOptions(
@@ -238,7 +238,7 @@ function BadCaseRow({
           ? { retest: reference.trace_id, trace: reference.trace_id }
           : { trace: reference.trace_id },
       )
-      router.push(`${newKnowledgeRetrievalTestPath(knowledgeSpaceId)}?${search.toString()}`)
+      void navigate(`${newKnowledgeRetrievalTestPath(knowledgeSpaceId)}?${search.toString()}`)
     } catch (error) {
       toast.error(getErrorMessage(error) ?? t(($) => $.unknownError, { ns: 'dataset' }))
       setPending(false)

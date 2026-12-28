@@ -1,7 +1,6 @@
 import type { InstallStatus, Plugin, VersionProps } from '../../../types'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Card from '@/app/components/plugins/card'
 import useGetIcon from '../../base/use-get-icon'
@@ -70,4 +69,4 @@ const Installed = ({ list, installStatus, versionInfo, onCancel, isHideButton }:
   )
 }
 
-export default memo(Installed)
+export default Installed

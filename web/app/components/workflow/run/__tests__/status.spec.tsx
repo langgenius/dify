@@ -1,8 +1,8 @@
 import type { WorkflowPauseDetailsResponse } from '@dify/contracts/api/console/workflow/types.gen'
+import type { ComponentProps } from 'react'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { cloneElement, isValidElement } from 'react'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { createDocLinkMock, resolveDocLink } from '../../__tests__/i18n'
 import Status from '../status'
 
@@ -17,50 +17,23 @@ vi.mock('@/config', async (importOriginal) => ({
 const mockDocLink = createDocLinkMock()
 const mockPauseDetails = vi.hoisted(() => vi.fn())
 
-vi.mock('react-i18next', async () => {
-  const { withSelectorKey, withSelectorKeyProps } = await import('@/test/i18n-mock')
+// boundary: Render the translated tracing action with the real Trans component.
+vi.mock('react-i18next', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-i18next')>()
+  const { createInstance } = await import('i18next')
+  const { createReactI18nextMock } = await import('@/test/i18n-mock')
+  const { default: workflow } = await import('@/i18n/locales/en-US/workflow.json')
+  const i18n = createInstance()
+  await i18n.init({
+    lng: 'en-US',
+    keySeparator: false,
+    resources: { 'en-US': { workflow } },
+    interpolation: { escapeValue: false },
+  })
   return {
-    useTranslation: () => ({
-      t: withSelectorKey((key: string, options?: Record<string, unknown>) => {
-        const ns = typeof options?.ns === 'string' ? options.ns : undefined
-        const fullKey = ns ? `${ns}.${key}` : key
-        if (fullKey === 'workflow.nodes.common.errorHandle.partialSucceeded.tip')
-          return 'There are {{num}} nodes in the process running abnormally, please go to TRACING to check the logs.'
-
-        const params = { ...options }
-        delete params.ns
-        const suffix = Object.keys(params).length > 0 ? `:${JSON.stringify(params)}` : ''
-        return `${fullKey}${suffix}`
-      }),
-    }),
-    Trans: withSelectorKeyProps(
-      ({
-        i18nKey,
-        values,
-        components,
-      }: {
-        i18nKey: string
-        values?: {
-          num?: string | number
-        }
-        components?: Record<string, React.ReactNode>
-      }) => {
-        if (i18nKey !== 'nodes.common.errorHandle.partialSucceeded.tip')
-          return <span>{i18nKey}</span>
-
-        const tracingLink = components?.tracingLink
-        const tracingNode = isValidElement(tracingLink)
-          ? cloneElement(tracingLink, undefined, 'TRACING')
-          : 'TRACING'
-
-        return (
-          <span>
-            There are {values?.num} nodes in the process running abnormally, please go to{' '}
-            {tracingNode} to check the logs.
-          </span>
-        )
-      },
-    ),
+    ...actual,
+    ...createReactI18nextMock(),
+    Trans: (props: ComponentProps<typeof actual.Trans>) => <actual.Trans {...props} i18n={i18n} />,
   }
 })
 
@@ -142,26 +115,18 @@ describe('Status', () => {
 
     expect(screen.getByText('appLog.status.failed')).toBeInTheDocument()
     expect(screen.getByText('Something broke')).toBeInTheDocument()
-    expect(
-      screen.getAllByText(
-        (_, element) =>
-          element?.textContent ===
-          'There are 2 nodes in the process running abnormally, please go to TRACING to check the logs.',
-      ),
-    ).toHaveLength(2)
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'There are 2 nodes in the process running abnormally, please go to TRACING to check the logs.',
+    )
   })
 
   it('renders the partial-succeeded warning summary', () => {
     render(<Status status="partial-succeeded" exceptionCounts={3} />)
 
     expect(screen.getByText('appLog.status.partial-succeeded')).toBeInTheDocument()
-    expect(
-      screen.getAllByText(
-        (_, element) =>
-          element?.textContent ===
-          'There are 3 nodes in the process running abnormally, please go to TRACING to check the logs.',
-      ),
-    ).toHaveLength(2)
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'There are 3 nodes in the process running abnormally, please go to TRACING to check the logs.',
+    )
   })
 
   it('opens the tracing tab when clicking the TRACING action', async () => {

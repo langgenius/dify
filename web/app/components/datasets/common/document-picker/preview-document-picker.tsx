@@ -1,7 +1,7 @@
 import type { DocumentItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { memo, useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import FileIcon from '../document-file-icon'
@@ -20,13 +20,10 @@ const PreviewDocumentPicker = ({ className, value, files, onChange }: Props) => 
 
   const [open, setOpen] = useState(false)
 
-  const handleChange = useCallback(
-    (item: DocumentItem) => {
-      onChange(item)
-      setOpen(false)
-    },
-    [onChange],
-  )
+  const handleChange = (item: DocumentItem) => {
+    onChange(item)
+    setOpen(false)
+  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -80,7 +77,7 @@ const PreviewDocumentPicker = ({ className, value, files, onChange }: Props) => 
     </Popover>
   )
 }
-export default memo(PreviewDocumentPicker)
+export default PreviewDocumentPicker
 
 function PreviewDocumentList({
   list,

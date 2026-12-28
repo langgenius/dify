@@ -1,35 +1,32 @@
 import type { ReactNode } from 'react'
 import type { PluginDetail } from '../../types'
-import { useCallback, useRef } from 'react'
+import { useRef } from 'react'
 import PluginItem from '../../plugin-item'
 
 type PluginListItemProps = {
-  canDeletePlugin: boolean
-  canUpdatePlugin: boolean
-  onDeletePlugin?: (plugin: PluginDetail, item: HTMLDivElement | null) => void
+  isSelected: boolean
+  onDeletePlugin: (plugin: PluginDetail, item: HTMLDivElement | null) => void
+  onSelectPlugin: (id: string) => void
   plugin: PluginDetail
   stepByStepTourTarget?: string
 }
 
 const PluginListItem = ({
-  canDeletePlugin,
-  canUpdatePlugin,
+  isSelected,
   onDeletePlugin,
+  onSelectPlugin,
   plugin,
   stepByStepTourTarget,
 }: PluginListItemProps) => {
   const itemRef = useRef<HTMLDivElement>(null)
-  const handleDelete = useCallback(() => {
-    onDeletePlugin?.(plugin, itemRef.current)
-  }, [onDeletePlugin, plugin])
 
   return (
     <div ref={itemRef} data-step-by-step-tour-target={stepByStepTourTarget}>
       <PluginItem
         plugin={plugin}
-        canDeletePlugin={canDeletePlugin}
-        canUpdatePlugin={canUpdatePlugin}
-        onDelete={handleDelete}
+        isSelected={isSelected}
+        onDelete={() => onDeletePlugin(plugin, itemRef.current)}
+        onSelect={() => onSelectPlugin(plugin.plugin_id)}
       />
     </div>
   )
@@ -43,32 +40,30 @@ export function PluginListGrid({ children }: { children: ReactNode }) {
   )
 }
 
-type IPluginListProps = {
-  canDeletePlugin?: boolean
-  canUpdatePlugin?: boolean
+type PluginListProps = Pick<PluginListItemProps, 'onDeletePlugin' | 'onSelectPlugin'> & {
   children?: ReactNode
   firstPluginTarget?: string
-  onDeletePlugin?: (plugin: PluginDetail, item: HTMLDivElement | null) => void
   pluginList: PluginDetail[]
+  selectedPluginId?: string
 }
 
 const PluginList = ({
-  canDeletePlugin = true,
-  canUpdatePlugin = true,
   children,
   firstPluginTarget,
   onDeletePlugin,
+  onSelectPlugin,
   pluginList,
-}: IPluginListProps) => {
+  selectedPluginId,
+}: PluginListProps) => {
   return (
     <PluginListGrid>
       {pluginList.map((plugin, index) => (
         <PluginListItem
           key={plugin.plugin_id}
           plugin={plugin}
-          canDeletePlugin={canDeletePlugin}
-          canUpdatePlugin={canUpdatePlugin}
+          isSelected={plugin.plugin_id === selectedPluginId}
           onDeletePlugin={onDeletePlugin}
+          onSelectPlugin={onSelectPlugin}
           stepByStepTourTarget={index === 0 ? firstPluginTarget : undefined}
         />
       ))}

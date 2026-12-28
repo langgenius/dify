@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 
 type DetailSidebarReturnLinkProps = {
   href: string
@@ -9,7 +9,7 @@ type DetailSidebarReturnLinkProps = {
 export function DetailSidebarReturnLink({ href, children }: DetailSidebarReturnLinkProps) {
   return (
     <Link
-      href={href}
+      to={href}
       className="me-auto inline-flex h-8 min-w-0 items-center rounded-lg py-2 ps-0.5 pe-1.5 system-sm-semibold-uppercase text-text-secondary outline-offset-0 outline-state-accent-solid transition-colors hover:bg-background-default-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-solid"
     >
       <span

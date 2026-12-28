@@ -9,7 +9,7 @@ type Props = {
   open?: boolean
   onClose: () => void
   subscription: TriggerSubscription
-  pluginDetail?: PluginDetail
+  pluginDetail: PluginDetail
 }
 
 export const EditModal = ({ open = true, onClose, subscription, pluginDetail }: Props) => {

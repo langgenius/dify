@@ -12,11 +12,12 @@ import { useTranslation } from 'react-i18next'
 
 type ConfirmModalProps = {
   show: boolean
+  isConfirming?: boolean
   onConfirm?: () => void
   onClose: () => void
 }
 
-const ConfirmModal = ({ show, onConfirm, onClose }: ConfirmModalProps) => {
+const ConfirmModal = ({ show, isConfirming, onConfirm, onClose }: ConfirmModalProps) => {
   const { t } = useTranslation(['common', 'tools'])
 
   return (
@@ -43,7 +44,7 @@ const ConfirmModal = ({ show, onConfirm, onClose }: ConfirmModalProps) => {
         </DialogHeader>
         <DialogFooter>
           <Button onClick={onClose}>{t(($) => $['operation.cancel'], { ns: 'common' })}</Button>
-          <Button variant="primary" tone="destructive" onClick={onConfirm}>
+          <Button variant="primary" tone="destructive" loading={isConfirming} onClick={onConfirm}>
             {t(($) => $['operation.confirm'], { ns: 'common' })}
           </Button>
         </DialogFooter>

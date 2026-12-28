@@ -5,7 +5,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useCallback, useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import SimplePieChart from '@/app/components/base/simple-pie-chart'
 import { toast } from '@/app/notifications'
@@ -21,16 +21,13 @@ const CSVUploader = ({ file, updateFile }: Props) => {
   const { t } = useTranslation(['common', 'datasetCreation', 'datasetDocuments'])
   const describeRequestError = useRequestErrorDescriber()
   const { data: fileUploadConfigResponse } = useQuery(consoleQuery.files.upload.get.queryOptions())
-  const fileUploadConfig = useMemo(
-    () => ({
-      ...fileUploadConfigResponse,
-      file_size_limit:
-        fileUploadConfigResponse?.knowledge_file_size_limit ??
-        fileUploadConfigResponse?.file_size_limit ??
-        15,
-    }),
-    [fileUploadConfigResponse],
-  )
+  const fileUploadConfig = {
+    ...fileUploadConfigResponse,
+    file_size_limit:
+      fileUploadConfigResponse?.knowledge_file_size_limit ??
+      fileUploadConfigResponse?.file_size_limit ??
+      15,
+  }
   const fileUpload = useCallback(
     async (fileItem: FileItem): Promise<FileItem> => {
       fileItem.progress = 0
@@ -79,39 +76,30 @@ const CSVUploader = ({ file, updateFile }: Props) => {
     },
     [t, updateFile, describeRequestError],
   )
-  const uploadFile = useCallback(
-    async (fileItem: FileItem) => {
-      await fileUpload(fileItem)
-    },
-    [fileUpload],
-  )
-  const initialUpload = useCallback(
-    (file?: File) => {
-      if (!file) return false
-      const newFile: FileItem = {
-        fileID: `file0-${Date.now()}`,
-        file,
-        progress: -1,
-      }
-      updateFile(newFile)
-      uploadFile(newFile)
-    },
-    [updateFile, uploadFile],
-  )
-  const isValid = useCallback(
-    (file: File) => {
-      const isValidSize = file.size <= fileUploadConfig.file_size_limit * 1024 * 1024
-      if (!isValidSize)
-        toast.error(
-          t(($) => $['stepOne.uploader.validation.size'], {
-            ns: 'datasetCreation',
-            size: fileUploadConfig.file_size_limit,
-          }),
-        )
-      return isValidSize
-    },
-    [fileUploadConfig, t],
-  )
+  const uploadFile = async (fileItem: FileItem) => {
+    await fileUpload(fileItem)
+  }
+  const initialUpload = (file?: File) => {
+    if (!file) return false
+    const newFile: FileItem = {
+      fileID: `file0-${Date.now()}`,
+      file,
+      progress: -1,
+    }
+    updateFile(newFile)
+    uploadFile(newFile)
+  }
+  const isValid = (file: File) => {
+    const isValidSize = file.size <= fileUploadConfig.file_size_limit * 1024 * 1024
+    if (!isValidSize)
+      toast.error(
+        t(($) => $['stepOne.uploader.validation.size'], {
+          ns: 'datasetCreation',
+          size: fileUploadConfig.file_size_limit,
+        }),
+      )
+    return isValidSize
+  }
   const selectFile = (currentFile: File) => {
     if (!isValid(currentFile)) return
     initialUpload(currentFile)
@@ -191,4 +179,4 @@ const CSVUploader = ({ file, updateFile }: Props) => {
     </div>
   )
 }
-export default memo(CSVUploader)
+export default CSVUploader

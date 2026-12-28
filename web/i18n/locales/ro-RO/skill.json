@@ -142,6 +142,7 @@
   "skillManagement.detail.uploadFailureTitle": "Unele încărcări nu au reușit",
   "skillManagement.detail.uploadFileSuccess": "Fișier încărcat.",
   "skillManagement.detail.uploadFilesButton": "Încărcați fișiere {{count}}",
+  "skillManagement.detail.uploadFilesFailedStatus_few": "Încărcarea a {{count}} fișiere a eșuat.",
   "skillManagement.detail.uploadFilesFailedStatus_one": "Încărcarea fișierului {{count}} a eșuat.",
   "skillManagement.detail.uploadFilesFailedStatus_other": "Încărcarea fișierului {{count}} nu a reușit.",
   "skillManagement.detail.uploadFilesMenu": "Încărcați fișiere...",

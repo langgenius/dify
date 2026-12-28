@@ -61,14 +61,14 @@ function renderMenu(
   permissions = ['credential.use', 'credential.create', 'credential.manage'],
 ) {
   return renderCredentialComponent(
-    <CredentialMenu provider={provider} onRemove={onRemove}>
+    <CredentialMenu onRemove={onRemove}>
       <PopoverTrigger>Open credentials</PopoverTrigger>
       <CredentialMenuContent>
         <CredentialMenuTitle>Saved credentials</CredentialMenuTitle>
         <CredentialMenuList>
-          <CredentialGroup model={model} credentials={credentials} {...group} />
+          <CredentialGroup provider={provider} model={model} credentials={credentials} {...group} />
         </CredentialMenuList>
-        <CredentialMenuAddButton model={model} />
+        <CredentialMenuAddButton provider={provider} model={model} />
       </CredentialMenuContent>
     </CredentialMenu>,
     { workspacePermissionKeys: permissions },

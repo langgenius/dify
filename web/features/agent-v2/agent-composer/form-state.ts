@@ -86,6 +86,8 @@ type AgentToolBase = {
 }
 
 export type AgentToolAction = {
+  enabled?: boolean
+  providerWide?: boolean
   id: string
   name: string
   toolName: string

@@ -78,13 +78,18 @@ def _post_multipart(app: Flask, *, query: dict[str, str], with_file: bool = True
     )
 
 
-@pytest.fixture
-def files_app(config_overrides: Callable[..., None]) -> Flask:
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+@pytest.fixture(scope="module")
+def _files_app() -> Flask:
     app = Flask(__name__)
     app.config["TESTING"] = True
     app.register_blueprint(files_blueprint)
     return app
+
+
+@pytest.fixture
+def files_app(_files_app: Flask, config_overrides: Callable[..., None]) -> Flask:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+    return _files_app
 
 
 class TestPluginUploadFileApi:

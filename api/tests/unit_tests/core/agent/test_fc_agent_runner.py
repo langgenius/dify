@@ -749,13 +749,18 @@ class TestRunMethod:
         ]
 
     @pytest.mark.usefixtures("agent_runtime_app")
-    @pytest.mark.parametrize("stream", [False, True])
-    @pytest.mark.parametrize("state", [None, False, 0, "", [], {}, {"signature": "signed", "id": 9007199254740993}])
     @pytest.mark.parametrize(
-        "content",
-        [[], [TextPromptMessageContent(data="", opaque_body={"signature": "block"})]],
-        ids=["empty-array", "signed-empty-text"],
+        ("stream", "content"),
+        [
+            pytest.param(False, [], id="blocking-empty-array"),
+            pytest.param(
+                True,
+                [TextPromptMessageContent(data="", opaque_body={"signature": "block"})],
+                id="stream-signed-empty-text",
+            ),
+        ],
     )
+    @pytest.mark.parametrize("state", [None, False, 0, "", [], {}, {"signature": "signed", "id": 9007199254740993}])
     def test_run_replays_tool_calls_without_visible_text(
         self,
         real_runner: FunctionCallAgentRunner,

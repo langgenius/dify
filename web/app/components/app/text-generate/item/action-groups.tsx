@@ -5,7 +5,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Toggle } from '@langgenius/dify-ui/toggle'
 import copy from 'copy-to-clipboard'
 import { useTranslation } from 'react-i18next'
-import NewAudioButton from '@/app/components/base/new-audio-button'
+import { AudioBtn } from '@/app/components/base/audio-btn'
 import { toast } from '@/app/notifications'
 import { AppSourceType as AppSourceTypeEnum } from '@/service/share'
 import { getCopyContent, MAX_GENERATION_DEPTH } from './utils'
@@ -92,7 +92,7 @@ const GenerationActionGroups = ({
             <span aria-hidden="true" className="i-ri-sparkling-line size-4" />
           </IconButton>
         )}
-        {isShowTextToSpeech && !isTryApp && <NewAudioButton id={messageId!} voice={voice} />}
+        {isShowTextToSpeech && !isTryApp && <AudioBtn id={messageId!} voice={voice} />}
         {showCopyAction && (
           <IconButton
             aria-label={t(($) => $['operation.copy'], { ns: 'common' })}

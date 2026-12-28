@@ -1,22 +1,13 @@
-import type { ComponentProps, ReactNode } from 'react'
-import type { PluginPageSelection } from '../context'
-import type { FilterState } from '../filter-management'
-import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import type { ComponentProps } from 'react'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { consoleQuery } from '@/service/console'
-import { createCatalogModelFixture, createModelCatalogFixture } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createInstalledPluginFixture } from '@/test/fixtures/plugin'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { PluginCategoryEnum, PluginSource } from '../../types'
-import { PluginPageContext } from '../context'
 import PluginsPanel from '../plugins-panel'
-
-const emptyFilters: FilterState = { categories: [], tags: [], searchQuery: '' }
 
 const createPlugin = (
   id: string,
@@ -46,22 +37,13 @@ const createPlugin = (
 }
 
 let installedPlugins: ReturnType<typeof createPlugin>[] = []
-let modelCatalog: ReturnType<typeof createModelCatalogFixture>[] = []
 
 const fake = setupFakeApi({
   console: {
     workspaces: {
       current: {
-        models: {
-          modelTypes: {
-            byModelType: {
-              get: () => ({ data: modelCatalog }),
-            },
-          },
-        },
         plugin: {
           list: {
-            get: () => ({ plugins: installedPlugins, total: installedPlugins.length }),
             installations: {
               ids: {
                 post: () => ({ plugins: [] }),
@@ -88,7 +70,6 @@ const fake = setupFakeApi({
               installedPlugins = installedPlugins.filter(
                 (plugin) => plugin.installation_id !== body.plugin_installation_id,
               )
-              modelCatalog = []
               return { success: true }
             },
           },
@@ -98,50 +79,27 @@ const fake = setupFakeApi({
   },
 })
 
-const PluginPageContextProvider = PluginPageContext.Provider
-
-function PluginPageHarness({ children }: { children: ReactNode }) {
-  const [filters, setFilters] = useState(emptyFilters)
-  const [selectedItem, setSelectedItem] = useState<PluginPageSelection>()
-  return (
-    <PluginPageContextProvider
-      value={{
-        filters,
-        setFilters,
-        selectedItem,
-        setSelectedItem,
-      }}
-    >
-      {children}
-    </PluginPageContextProvider>
-  )
-}
-
-function ModelCatalogStatus() {
-  const { data = [] } = useQuery(
-    consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
-      input: { params: { model_type: ModelTypeEnum.textGeneration } },
-      select: (response) =>
-        response.data.flatMap((provider) => provider.models.map((model) => model.model)),
-    }),
-  )
-  return <output aria-label="model ids">{data.join(',') || 'none'}</output>
-}
-
 async function renderPluginsPanel(
-  props: ComponentProps<typeof PluginsPanel> = {},
-  { enableMarketplace = false, extra }: { enableMarketplace?: boolean; extra?: ReactNode } = {},
+  category: ComponentProps<typeof PluginsPanel>['category'] = PluginCategoryEnum.tool,
 ) {
   const { wrapper } = createConsoleQueryWrapper({
-    systemFeatures: { enable_marketplace: enableMarketplace },
+    systemFeatures: { enable_marketplace: false },
+    workspacePermissionKeys: ['plugin.delete'],
   })
   const { wrapper: UrlProvider } = createNuqsTestWrapper()
   return render(
     <UrlProvider>
-      <PluginPageHarness>
-        <PluginsPanel {...props} />
-        {extra}
-      </PluginPageHarness>
+      <PluginsPanel
+        category={category}
+        githubDialog={createDialogHandle()}
+        localPackageDialog={createDialogHandle()}
+        layout={({ body, toolbar }) => (
+          <>
+            {toolbar}
+            {body}
+          </>
+        )}
+      />
     </UrlProvider>,
     { wrapper },
   )
@@ -160,7 +118,6 @@ async function openDeleteForCard(cardName: string, index = 0) {
 beforeEach(async () => {
   await page.viewport(1024, 720)
   installedPlugins = []
-  modelCatalog = []
 })
 
 describe('installed plugin uninstall dialog', () => {
@@ -252,7 +209,7 @@ describe('installed plugin uninstall dialog', () => {
       await expect.element(dialog.getByRole('alert')).toBeVisible()
       await expect.element(dialog).toBeVisible()
       await expect.element(cancelButton).toBeEnabled()
-      expect(fake.console.workspaces.current.plugin.list.get).toHaveBeenCalledTimes(1)
+      expect(fake.console.workspaces.current.plugin.byCategory.list.get).toHaveBeenCalledTimes(1)
 
       await confirmButton.click()
       await expect.element(dialog).not.toBeInTheDocument()
@@ -288,31 +245,21 @@ describe('installed plugin uninstall dialog', () => {
     await expect.element(dialog.getByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('restores focus to a mounted fallback and refreshes dependent queries when the last plugin is uninstalled', async () => {
-    installedPlugins = [
-      createPlugin('install-model', 'model-plugin', 'Model Plugin', PluginCategoryEnum.model),
-    ]
-    modelCatalog = [
-      createModelCatalogFixture({
-        models: [createCatalogModelFixture({ model: 'catalog-model' })],
-      }),
-    ]
+  it('restores focus to the toolbar when the empty state replaces the last plugin', async () => {
+    installedPlugins = [createPlugin('install-alpha', 'alpha-plugin', 'Alpha Plugin')]
+    await renderPluginsPanel()
+    await expect.element(page.getByRole('button', { name: 'Alpha Plugin' })).toBeVisible()
 
-    await renderPluginsPanel({}, { enableMarketplace: false, extra: <ModelCatalogStatus /> })
-    await expect.element(page.getByRole('button', { name: 'Model Plugin' })).toBeVisible()
-    await expect
-      .element(page.getByRole('status', { name: 'model ids' }))
-      .toHaveTextContent('catalog-model')
-
-    await openDeleteForCard('Model Plugin', 0)
+    await openDeleteForCard('Alpha Plugin', 0)
     const dialog = uninstallDialog()
     await dialog.getByRole('button', { name: 'common.operation.confirm' }).click()
 
     await expect.element(dialog).not.toBeInTheDocument()
-    await expect.element(page.getByRole('button', { name: 'Model Plugin' })).not.toBeInTheDocument()
-    await expect.element(page.getByRole('status', { name: 'model ids' })).toHaveTextContent('none')
+    await expect.element(page.getByText('plugin.list.noInstalled')).toBeVisible()
+    expect(document.activeElement).toContainElement(
+      page.getByRole('searchbox', { name: 'plugin.search' }).element() as HTMLElement,
+    )
     expect(document.activeElement).not.toBe(document.body)
-    expect(document.activeElement?.isConnected).toBe(true)
   })
 
   it('restores focus to the category scroll region when uninstalling the last plugin on an integration page', async () => {
@@ -325,10 +272,7 @@ describe('installed plugin uninstall dialog', () => {
       ),
     ]
 
-    await renderPluginsPanel(
-      { fixedCategory: PluginCategoryEnum.trigger },
-      { enableMarketplace: false },
-    )
+    await renderPluginsPanel(PluginCategoryEnum.trigger)
     await expect.element(page.getByRole('button', { name: 'Trigger Plugin' })).toBeVisible()
 
     await openDeleteForCard('Trigger Plugin', 0)

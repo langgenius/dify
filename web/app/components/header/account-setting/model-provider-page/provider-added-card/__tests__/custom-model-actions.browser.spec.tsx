@@ -1,15 +1,16 @@
 import type { ProviderResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { AppToaster } from '@/app/notifications/app-toaster'
 import {
   createProviderResponseFixture,
   createProviderSummaryFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { setupFakeApi } from '@/test/fake-api'
+import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { ModelCredentialDialog } from '../../model-modal/dialog'
-import LazyCustomModelActions from '../lazy-custom-model-actions'
+import { CustomModelActions } from '../custom-model-actions'
 
 const provider = 'langgenius/openai/openai'
 const configurate_methods: ProviderResponse['configurate_methods'] = ['customizable-model']
@@ -49,7 +50,7 @@ async function setup(addableModels: string[] = []) {
   seedModelProviderQueries(queryClient)
   return render(
     <Wrapper>
-      <LazyCustomModelActions
+      <CustomModelActions
         provider={createProviderSummaryFixture({
           provider,
           configurate_methods,
@@ -57,6 +58,7 @@ async function setup(addableModels: string[] = []) {
         })}
       />
       <ModelCredentialDialog />
+      <AppToaster />
     </Wrapper>,
   )
 }
@@ -77,3 +79,34 @@ it.each([
     await expect.element(trigger).toHaveFocus()
   },
 )
+
+it('keeps the pressed button while the provider loads and announces its popup throughout', async () => {
+  const screen = await setup()
+  const request = hold(fake.console.workspaces.current.modelProviders.get)
+  const trigger = screen.getByRole('button', { name: /manageCredentials/ })
+  await expect.element(trigger).toHaveAttribute('aria-haspopup', 'dialog')
+  const pressed = trigger.element()
+  await trigger.click()
+  await request.arrived
+  await expect.element(trigger).toHaveAttribute('aria-disabled', 'true')
+  await expect.element(trigger).toHaveFocus()
+  await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+  request.release()
+  await expect.element(screen.getByRole('dialog', { name: /customModelCredentials/ })).toBeVisible()
+  expect(trigger.element()).toBe(pressed)
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'true')
+})
+
+it('leaves the button usable after the provider fails to load', async () => {
+  const screen = await setup()
+  fake.console.workspaces.current.modelProviders.get.mockRejectedValueOnce(
+    apiError({ status: 500, message: 'Provider service is down' }),
+  )
+  const trigger = screen.getByRole('button', { name: /manageCredentials/ })
+  await trigger.click()
+  await expect.element(screen.getByText('Provider service is down')).toBeVisible()
+  await expect.element(screen.getByRole('dialog', { name: /customModel/ })).not.toBeInTheDocument()
+  // The toast covers the button in this narrow viewport.
+  await userEvent.keyboard('{Enter}')
+  await expect.element(screen.getByRole('dialog', { name: /customModelCredentials/ })).toBeVisible()
+})

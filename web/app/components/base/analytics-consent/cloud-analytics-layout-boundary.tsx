@@ -1,6 +1,7 @@
+import { useLocation, useMatches } from 'react-router'
 import { GoogleAnalyticsTagScripts, GoogleConsentDefaults } from '@/app/components/base/ga'
-import { useSelectedLayoutSegments } from '@/next/navigation'
-import Script from '@/next/script'
+import { Script } from '@/app/components/base/script'
+import { getMatchedRouteGroup } from '@/app/routes/handle'
 import { AnalyticsDisabled } from './analytics-disabled'
 import { ConsoleAnalyticsRuntime } from './console-analytics-runtime'
 import { WebAppAnalyticsRuntime } from './web-app-analytics-runtime'
@@ -20,9 +21,10 @@ export function CloudAnalyticsLayoutBoundary({
   webAppOnly = false,
   isEmbedded = false,
 }: CloudAnalyticsLayoutBoundaryProps) {
-  const [routeGroup, route, childRoute] = useSelectedLayoutSegments()
-  const isWebApp = routeGroup === '(webapp)'
-  const isConsumer = isWebApp || routeGroup === '(end-user)'
+  const routeGroup = getMatchedRouteGroup(useMatches())
+  const [route, childRoute] = useLocation().pathname.split('/').filter(Boolean)
+  const isWebApp = routeGroup === 'webapp'
+  const isConsumer = isWebApp || routeGroup === 'end-user'
   const isTrackedWebApp =
     PUBLISHED_WEB_APP_ROUTES.some((publishedRoute) => publishedRoute === route) ||
     (route === 'environment' && (childRoute === 'chat' || childRoute === 'workflow'))
@@ -33,7 +35,6 @@ export function CloudAnalyticsLayoutBoundary({
   const cookieYesScript = (
     <Script
       id="cookieyes"
-      strategy={isConsumer ? 'afterInteractive' : 'beforeInteractive'}
       type="text/javascript"
       src={`https://cdn-cookieyes.com/client_data/${cookieYesSiteKey}/script.js`}
       nonce={nonce}

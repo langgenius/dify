@@ -28,7 +28,8 @@ from clients.agent_backend import (
 )
 from constants.workflow_agent import WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY
 from core.agent.workspace import AgentWorkspaceNotFoundError
-from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom
+from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
+from core.app.file_access import bind_file_access_scope
 from core.tools.entities.common_entities import I18nObjectDict
 from core.tools.entities.tool_entities import EmojiIconDict
 from core.workflow.agent_log_events import (
@@ -66,6 +67,7 @@ from graphon.runtime.execution import ROOT_FRAME_ID, GraphExecution
 from models.agent_config_entities import WorkflowNodeJobConfig, WorkflowOutputRoutes
 from services.agent.knowledge_citations import knowledge_sources_from_stream_event
 from services.agent.prompt_mentions import extract_workflow_node_output_selectors
+from services.agent_calls.logs import AgentCallThinking
 
 from .binding_resolver import WorkflowAgentBindingError, WorkflowAgentBindingResolver
 from .entities import DifyAgentNodeData
@@ -75,6 +77,12 @@ from .output_failure_orchestrator import (
     OutputFailureDecision,
     OutputFailureKind,
     OutputFailureOrchestrator,
+)
+from .output_file_access import (
+    LegacyOutputGrants,
+    WorkflowOutputFileAuthority,
+    grant_published_tool_files,
+    workflow_output_file_scope,
 )
 from .output_type_checker import OutputTypeCheckOutcome, PerOutputTypeChecker
 from .runtime_request_builder import (
@@ -134,8 +142,10 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         type_checker: PerOutputTypeChecker,
         failure_orchestrator: OutputFailureOrchestrator,
         session_store: WorkflowAgentWorkspaceStore,
+        legacy_output_grants: LegacyOutputGrants,
         root_runtime_state: RuntimeState | None = None,
         root_graph_config: Mapping[str, Any] | None = None,
+        output_file_authority: WorkflowOutputFileAuthority | None = None,
     ) -> None:
         super().__init__(
             node_id=node_id,
@@ -153,19 +163,20 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         self._event_adapter = event_adapter
         self._output_adapter = output_adapter
         self._type_checker = type_checker
+        self._output_file_authority = output_file_authority
+        self._legacy_output_grants = legacy_output_grants
         self._failure_orchestrator = failure_orchestrator
         self._session_store = session_store
         self._root_runtime_state = root_runtime_state if root_runtime_state is not None else runtime_state
         self._root_graph_config = root_graph_config if root_graph_config is not None else init_params.graph_config
 
-    def _session_branch_id(self) -> str:
-        """Name a parallel branch from the engine's public container ledger.
+    def _session_branch_id(self, *, include_serial_iterations: bool = False) -> str:
+        """Identify the session's Iteration path from the engine's container ledger.
 
         Pre: the engine bound this execution ID and the factory retained the
-        run's root runtime state. Post: each parallel iteration item has its own
-        stable ancestor/index path; sequential loops do not split its session.
-        Branches never merge histories or workspaces. Missing/inconsistent child
-        lineage fails closed. Direct root/single-node execution uses empty scope.
+        run's root runtime state. Post: Workflow uses every Iteration item,
+        Chatflow only parallel items. Loop steps never split a session. Missing
+        or inconsistent child lineage fails closed. Root executions use no path.
         """
         execution = self.runtime_state.graph_execution
         if not isinstance(execution, GraphExecution):
@@ -178,13 +189,20 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             ),
             ROOT_FRAME_ID,
         )
+        if frame_id == ROOT_FRAME_ID:
+            return ""
         frames = {frame.frame_id: frame for frame in self._root_runtime_state.container_frames()}
         runs = {run.invocation_id: run for run in self._root_runtime_state.container_runs()}
-        graph_nodes = {
-            node["id"]: node["data"]
-            for node in self._root_graph_config.get("nodes", [])
-            if isinstance(node, Mapping) and "id" in node and isinstance(node.get("data"), Mapping)
-        }
+        parallel_ids: set[str] = set()
+        if not include_serial_iterations:
+            parallel_ids = {
+                node["id"]
+                for node in self._root_graph_config.get("nodes", [])
+                if isinstance(node, Mapping)
+                and "id" in node
+                and isinstance(node.get("data"), Mapping)
+                and node["data"].get("is_parallel")
+            }
         branches: list[tuple[str, int]] = []
         visited: set[str] = set()
         while frame_id != ROOT_FRAME_ID:
@@ -195,7 +213,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             run = runs.get(frame.parent_invocation_id)
             if run is None:
                 raise ValueError("Workflow Agent container invocation is unavailable")
-            if isinstance(run, IterationRunState) and graph_nodes.get(run.node_id, {}).get("is_parallel"):
+            if isinstance(run, IterationRunState) and (include_serial_iterations or run.node_id in parallel_ids):
                 if not isinstance(frame, IterationFrameState):
                     raise ValueError("Workflow Agent iteration lineage does not match")
                 branches.append((run.node_id, frame.index))
@@ -328,6 +346,13 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                 conversation_id=conversation_id,
                 workflow_tool_invocation_id=dify_ctx.workflow_tool_invocation_id,
             )
+            # Freeze one path for both config selection and allocation. Resumed
+            # callers may predate Iteration isolation and own the unbranched key.
+            session_branch = ""
+            if existing_scope is not None:
+                session_branch = existing_scope.session_branch
+            elif dify_ctx.workflow_tool_invocation_id is None and (conversation_id or workflow_run_id):
+                session_branch = self._session_branch_id(include_serial_iterations=not conversation_id)
             bundle = self._binding_resolver.resolve(
                 tenant_id=dify_ctx.tenant_id,
                 app_id=dify_ctx.app_id,
@@ -335,7 +360,8 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                 node_id=self._node_id,
                 binding_id=existing_scope.workflow_agent_binding_id if existing_scope is not None else None,
                 snapshot_id=existing_scope.agent_config_snapshot_id if existing_scope is not None else None,
-                conversation_id=conversation_id if dify_ctx.workflow_tool_invocation_id is None else None,
+                conversation_id=conversation_id,
+                workflow_tool_invocation_id=dify_ctx.workflow_tool_invocation_id,
                 workflow_run_id=workflow_run_id,
                 node_execution_id=self.execution_id,
                 continue_agent_session=(
@@ -348,13 +374,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                     if existing_scope is not None
                     else self.node_data.agent_session_generation
                 ),
-                session_branch=(
-                    existing_scope.session_branch
-                    if existing_scope is not None
-                    else self._session_branch_id()
-                    if conversation_id and dify_ctx.workflow_tool_invocation_id is None
-                    else ""
-                ),
+                session_branch=session_branch,
             )
         except WorkflowAgentBindingError as error:
             yield self._failure_event(
@@ -398,9 +418,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             workflow_tool_invocation_id=dify_ctx.workflow_tool_invocation_id,
             continue_agent_session=self.node_data.continue_agent_session,
             session_generation=self.node_data.agent_session_generation,
-            session_branch=(
-                self._session_branch_id() if conversation_id and dify_ctx.workflow_tool_invocation_id is None else ""
-            ),
+            session_branch=session_branch,
         )
         process_data[CONTINUE_AGENT_SESSION_KEY] = session_scope.continue_agent_session
         process_data[AGENT_SESSION_GENERATION_KEY] = session_scope.session_generation
@@ -480,93 +498,126 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             )
 
             try:
-                create_response = self._agent_backend_client.create_run(runtime_request.request)
-            except AgentBackendError as error:
-                yield self._failure_event(
+                try:
+                    create_response = self._agent_backend_client.create_run(runtime_request.request)
+                except AgentBackendError as error:
+                    if runtime_request.delegation is not None:
+                        runtime_request.delegation.close()
+                    yield self._failure_event(
+                        inputs=inputs,
+                        process_data=process_data,
+                        metadata=metadata,
+                        error=str(error),
+                        error_type=self._agent_backend_error_type(error),
+                    )
+                    return
+
+                # Builder diagnostics describe the same first request shown in Input.
+                if attempt == 0 and dify_ctx.invoke_from == InvokeFrom.DEBUGGER:
+                    first_input_text_truncations = runtime_request.input_text_truncations
+                    if first_input_text_truncations:
+                        metadata[WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY] = first_input_text_truncations
+
+                metadata["agent_backend"] = {
+                    **dict(metadata.get("agent_backend") or {}),
+                    "run_id": create_response.run_id,
+                    "status": create_response.status,
+                }
+
+                terminal_event, exhausted = yield from self._consume_event_stream(
+                    create_response.run_id,
                     inputs=inputs,
                     process_data=process_data,
                     metadata=metadata,
-                    error=str(error),
-                    error_type=self._agent_backend_error_type(error),
+                    stream_text=not custom_outputs
+                    and not node_job.output_routes.enabled
+                    and self.error_strategy != ErrorStrategy.DEFAULT_VALUE,
+                    evaluation_trace_collector=evaluation_trace_collector,
+                    tool_labels=runtime_request.tool_labels,
+                    tool_icons=runtime_request.tool_icons,
+                    use_call_ledger=runtime_request.delegation is not None
+                    and runtime_request.delegation.logs is not None,
+                    thinking=(
+                        runtime_request.delegation.thinking()
+                        if runtime_request.delegation is not None
+                        and dify_ctx.invoke_from == InvokeFrom.DEBUGGER
+                        and dify_ctx.user_from == UserFrom.ACCOUNT
+                        else None
+                    ),
                 )
-                return
-
-            # Builder diagnostics describe the same first request shown in Input.
-            if attempt == 0 and dify_ctx.invoke_from == InvokeFrom.DEBUGGER:
-                first_input_text_truncations = runtime_request.input_text_truncations
-                if first_input_text_truncations:
-                    metadata[WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY] = first_input_text_truncations
-
-            metadata["agent_backend"] = {
-                **dict(metadata.get("agent_backend") or {}),
-                "run_id": create_response.run_id,
-                "status": create_response.status,
-            }
-
-            terminal_event, exhausted = yield from self._consume_event_stream(
-                create_response.run_id,
-                inputs=inputs,
-                process_data=process_data,
-                metadata=metadata,
-                stream_text=not custom_outputs
-                and not node_job.output_routes.enabled
-                and self.error_strategy != ErrorStrategy.DEFAULT_VALUE,
-                evaluation_trace_collector=evaluation_trace_collector,
-                tool_labels=runtime_request.tool_labels,
-                tool_icons=runtime_request.tool_icons,
-            )
-            if metadata.get("knowledge_fs_sources"):
-                yield RunRetrieverResourceEvent(retriever_resources=metadata["knowledge_fs_sources"], context="")
-            if terminal_event is not None:
-                # Terminal summaries include inherited reservations. An absent
-                # summary cannot erase reservations from earlier attempts.
-                accumulated_tool_call_limits.update(terminal_event.tool_call_limits)
-                self._record_tool_call_limits(metadata, accumulated_tool_call_limits)
-                # A missing snapshot leaves the last available state untouched.
-                if terminal_event.session_snapshot is not None:
-                    current_session_snapshot = terminal_event.session_snapshot
-                    self._save_session_snapshot(
-                        session_scope=session_scope,
-                        binding_id=stored_session.binding_id,
-                        snapshot=current_session_snapshot,
-                        metadata=metadata,
+                if metadata.get("knowledge_fs_sources"):
+                    yield RunRetrieverResourceEvent(retriever_resources=metadata["knowledge_fs_sources"], context="")
+                persisted = False
+                if terminal_event is not None:
+                    # Terminal summaries include inherited reservations. An absent
+                    # summary cannot erase reservations from earlier attempts.
+                    accumulated_tool_call_limits.update(terminal_event.tool_call_limits)
+                    self._record_tool_call_limits(metadata, accumulated_tool_call_limits)
+                    # A missing snapshot leaves the last available state untouched.
+                    if terminal_event.session_snapshot is not None:
+                        current_session_snapshot = terminal_event.session_snapshot
+                        persisted = self._save_session_snapshot(
+                            session_scope=session_scope,
+                            binding_id=stored_session.binding_id,
+                            snapshot=current_session_snapshot,
+                            metadata=metadata,
+                        )
+                if runtime_request.delegation is not None and not isinstance(
+                    terminal_event, AgentBackendRunSucceededInternalEvent
+                ):
+                    runtime_request.delegation.close()
+                if exhausted is not None:
+                    # Streaming error / unexpected end — surface immediately without
+                    # retrying because the failure is transport-level.
+                    yield exhausted
+                    return
+                if terminal_event is None:
+                    yield StreamCompletedEvent(
+                        node_run_result=self._output_adapter.build_stream_exhausted_result(
+                            inputs=inputs,
+                            process_data=process_data,
+                            metadata=metadata,
+                        )
                     )
-            if exhausted is not None:
-                # Streaming error / unexpected end — surface immediately without
-                # retrying because the failure is transport-level.
-                yield exhausted
-                return
-            if terminal_event is None:
-                yield StreamCompletedEvent(
-                    node_run_result=self._output_adapter.build_stream_exhausted_result(
-                        inputs=inputs,
-                        process_data=process_data,
-                        metadata=metadata,
-                    )
-                )
-                return
+                    return
 
-            # A failed attempt does not retire the product-owned Binding. The
-            # Workflow Run terminal lifecycle event owns that transition.
-            if not isinstance(terminal_event, AgentBackendRunSucceededInternalEvent):
-                yield StreamCompletedEvent(
-                    node_run_result=self._output_adapter.build_failure_result(
-                        event=terminal_event,
-                        inputs=inputs,
-                        process_data=process_data,
-                        metadata=metadata,
+                # A failed attempt does not retire the product-owned Binding. The
+                # Workflow Run terminal lifecycle event owns that transition.
+                if not isinstance(terminal_event, AgentBackendRunSucceededInternalEvent):
+                    yield StreamCompletedEvent(
+                        node_run_result=self._output_adapter.build_failure_result(
+                            event=terminal_event,
+                            inputs=inputs,
+                            process_data=process_data,
+                            metadata=metadata,
+                        )
                     )
-                )
-                return
+                    return
+
+                if persisted and runtime_request.delegation is not None:
+                    runtime_request.delegation.acknowledge(create_response.run_id, terminal_event.session_snapshot)
+            finally:
+                if runtime_request.delegation is not None:
+                    runtime_request.delegation.close()
 
             success_event = terminal_event
+            parent_scope = runtime_request.delegation.scope if runtime_request.delegation is not None else None
+            file_scope, authorized_files = workflow_output_file_scope(
+                dify_ctx,
+                terminal_event.output,
+                parent_scope,
+                create_response.run_id,
+                self._output_file_authority,
+                self._legacy_output_grants,
+            )
             if custom_outputs:
                 # ──── Stage 4: per-output type check ────
-                type_check = self._type_checker.check(
-                    declared_outputs=custom_outputs,
-                    raw_output=terminal_event.output,
-                    tenant_id=dify_ctx.tenant_id,
-                )
+                with bind_file_access_scope(file_scope):
+                    type_check = self._type_checker.check(
+                        declared_outputs=custom_outputs,
+                        raw_output=terminal_event.output,
+                        tenant_id=dify_ctx.tenant_id,
+                    )
                 self._record_type_check_metadata(metadata, type_check)
 
                 if type_check.has_failures:
@@ -628,8 +679,8 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                     output=success_event.output
                 ).model_dump(mode="json")
 
-            yield StreamCompletedEvent(
-                node_run_result=self._output_adapter.build_success_result(
+            with bind_file_access_scope(file_scope):
+                node_result = self._output_adapter.build_success_result(
                     event=success_event,
                     edge_source_handle=edge_source_handle,
                     inputs=inputs,
@@ -637,7 +688,8 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                     metadata=metadata,
                     declared_outputs=custom_outputs,
                 )
-            )
+            grant_published_tool_files(node_result.outputs, authorized_files, parent_scope, create_response.run_id)
+            yield StreamCompletedEvent(node_run_result=node_result)
             return
 
     def _consume_event_stream(
@@ -651,6 +703,8 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         evaluation_trace_collector: AgentV2TraceCollector | None = None,
         tool_labels: Mapping[str, I18nObjectDict] | None = None,
         tool_icons: Mapping[str, str | EmojiIconDict] | None = None,
+        thinking: AgentCallThinking | None = None,
+        use_call_ledger: bool = False,
     ) -> Generator[
         StreamChunkEvent | AgentLogEvent,
         None,
@@ -687,6 +741,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             node_title=self.title,
             tool_labels=tool_labels,
             tool_icons=tool_icons,
+            use_call_ledger=use_call_ledger,
         )
         terminal_event, transport_failure = yield from self._read_event_stream(
             run_id,
@@ -696,6 +751,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             stream_text=stream_text,
             evaluation_trace_collector=evaluation_trace_collector,
             projector=projector,
+            thinking=thinking,
         )
         finish_status, finish_error = self._tool_activity_finish(
             terminal_event=terminal_event,
@@ -730,6 +786,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         stream_text: bool,
         projector: WorkflowAgentToolActivityProjector,
         evaluation_trace_collector: AgentV2TraceCollector | None = None,
+        thinking: AgentCallThinking | None = None,
     ) -> Generator[
         StreamChunkEvent | AgentLogEvent,
         None,
@@ -751,7 +808,34 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                 stream_event_count += 1
                 if public_event.id is not None:
                     last_event_id = public_event.id
-                for internal_event in self._event_adapter.adapt(public_event):
+                adapted = self._event_adapter.adapt(public_event)
+                if thinking is not None and not self._is_graph_aborted():
+                    force = any(
+                        item.type
+                        not in (
+                            AgentBackendInternalEventType.RUN_STARTED,
+                            AgentBackendInternalEventType.AGENT_MESSAGE_DELTA,
+                            AgentBackendInternalEventType.STREAM_EVENT,
+                        )
+                        or (
+                            isinstance(item, AgentBackendStreamInternalEvent)
+                            and item.event_kind in {"function_tool_call", "function_tool_result"}
+                        )
+                        for item in adapted
+                    )
+                    for change in thinking.changes(force=force):
+                        yield AgentLogEvent(
+                            message_id=change.call_id,
+                            label="Agent Call",
+                            node_execution_id=self.execution_id,
+                            parent_id=None,
+                            error=None,
+                            status=change.status.value,
+                            data=change.model_dump(mode="json"),
+                            metadata={"type": "agent_call"},
+                            node_id=self._node_id,
+                        )
+                for internal_event in adapted:
                     if evaluation_trace_collector is not None:
                         evaluation_trace_collector.consume(internal_event)
                     if internal_event.type == AgentBackendInternalEventType.RUN_STARTED:
@@ -916,7 +1000,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         binding_id: str,
         snapshot: SessionSnapshot | None,
         metadata: dict[str, Any],
-    ) -> None:
+    ) -> bool:
         try:
             self._session_store.save_active_snapshot(
                 scope=session_scope,
@@ -926,6 +1010,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             agent_backend = dict(metadata.get("agent_backend") or {})
             agent_backend["session_snapshot_persisted"] = snapshot is not None
             metadata["agent_backend"] = agent_backend
+            return snapshot is not None
         except Exception:
             logger.warning(
                 "Failed to persist workflow Agent Binding session snapshot: "
@@ -941,6 +1026,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             agent_backend["session_snapshot_persisted"] = False
             agent_backend["session_snapshot_persist_error"] = "workflow_agent_workspace_store_error"
             metadata["agent_backend"] = agent_backend
+            return False
 
     @staticmethod
     def _patch_event_with_defaults(

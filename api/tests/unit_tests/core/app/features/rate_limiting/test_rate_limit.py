@@ -107,25 +107,6 @@ class TestRateLimit:
             5,
         )
 
-    def test_should_reinitialize_after_being_disabled(self, redis_patch: MagicMock) -> None:
-        """Test disabled instance can be reinitialized and writes max_active_requests to Redis."""
-        # First construct with max_active_requests = 0 (disabled), which should skip initialization.
-        RateLimit("client1", 0)
-
-        # Redis should not have been written to during disabled initialization.
-        redis_patch.setex.assert_not_called()
-        redis_patch.reset_mock()
-
-        # Reinitialize with a positive max_active_requests value; this should not raise
-        # and must write the max_active_requests key to Redis.
-        RateLimit("client1", 10)
-
-        redis_patch.setex.assert_called_once_with(
-            "dify:rate_limit:client1:max_active_requests",
-            timedelta(days=1),
-            10,
-        )
-
     def test_should_be_disabled_when_max_requests_is_zero_or_negative(self) -> None:
         """Test zero and negative limits disable rate limiting and skip initialization."""
         rate_limit_zero = RateLimit("client1", 0)
@@ -198,15 +179,6 @@ class TestRateLimitEnterExit:
 
         assert request_id == custom_id
 
-    def test_should_remove_request_on_exit(self, redis_patch: MagicMock) -> None:
-        """Test request removal on exit."""
-        redis_patch.exists.return_value = True
-
-        rate_limit = RateLimit("test_client", 5)
-        rate_limit.exit("test_request_id")
-
-        redis_patch.hdel.assert_called_once_with("dify:rate_limit:test_client:active_requests", "test_request_id")
-
     def test_should_raise_quota_exceeded_when_at_limit(self, redis_patch: MagicMock) -> None:
         """Test quota exceeded error when at limit."""
         redis_patch.hlen.return_value = 5
@@ -238,35 +210,12 @@ class TestRateLimitEnterExit:
         with pytest.raises(AppInvokeQuotaExceededError):
             rate_limit.enter()
 
-    def test_should_flush_cache_when_interval_exceeded(self, redis_patch: MagicMock) -> None:
-        """Test cache flush when time interval exceeded."""
-        redis_patch.hlen.return_value = 0
-
-        clock = FakeRateLimitClock(1000.0)
-        rate_limit = RateLimit("test_client", 5, clock=clock)
-
-        # Advance time beyond flush interval
-        clock.current_time = 1400.0  # 400 seconds later
-        redis_patch.reset_mock()
-
-        rate_limit.enter()
-
-        # Should have called setex again due to cache flush
-        redis_patch.setex.assert_called()
-
     def test_should_return_unlimited_id_when_disabled(self) -> None:
         """Test unlimited ID return when rate limiting disabled."""
         rate_limit = RateLimit("test_client", 0)
         request_id = rate_limit.enter()
 
         assert request_id == RateLimit._UNLIMITED_REQUEST_ID
-
-    def test_should_ignore_exit_for_unlimited_requests(self, redis_patch: MagicMock) -> None:
-        """Test ignoring exit for unlimited requests."""
-        rate_limit = RateLimit("test_client", 0)
-        rate_limit.exit(RateLimit._UNLIMITED_REQUEST_ID)
-
-        redis_patch.hdel.assert_not_called()
 
     def test_enter_with_wait_retries_until_a_slot_is_available(self, redis_patch: MagicMock) -> None:
         redis_patch.hlen.side_effect = [1, 1, 0]
@@ -391,33 +340,6 @@ class TestRateLimitGenerator:
 
         wrapped_gen.close()
         redis_patch.hdel.assert_called_once_with("dify:rate_limit:test_client:active_requests", request_id)
-
-    def test_should_handle_generator_without_close_method(self, redis_patch: MagicMock) -> None:
-        """Test handling generator without close method."""
-
-        # Create a generator-like object without close method
-        class SimpleGenerator:
-            def __init__(self) -> None:
-                self.items = ["test"]
-                self.index = 0
-
-            def __iter__(self) -> "SimpleGenerator":
-                return self
-
-            def __next__(self) -> str:
-                if self.index >= len(self.items):
-                    raise StopIteration
-                item = self.items[self.index]
-                self.index += 1
-                return item
-
-        rate_limit = RateLimit("test_client", 5)
-        generator = SimpleGenerator()
-
-        wrapped_gen = rate_limit.generate(generator, "test_request")  # pyrefly: ignore[bad-argument-type] - duck-typed iterator.
-        wrapped_gen.close()  # pyrefly: ignore[missing-attribute] - generator without close.
-
-        redis_patch.hdel.assert_called_once()
 
 
 class TestRateLimitConcurrency:

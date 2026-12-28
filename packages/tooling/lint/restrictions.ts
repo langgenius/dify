@@ -85,9 +85,18 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
         'Use @langgenius/dify-ui/sheet for side panels. Reserve @langgenius/dify-ui/drawer for gesture-driven bottom sheets or mobile drawers, and add an inline suppression with a reason when gestures are required.',
     },
     {
-      name: 'next',
+      name: 'es-toolkit',
       message:
-        'Next.js has been removed. Use the Vite SPA / @/next/* compatibility modules instead.',
+        'Import from an es-toolkit category subpath (for example, `es-toolkit/array`, `es-toolkit/function`, `es-toolkit/object`, `es-toolkit/predicate`, `es-toolkit/string`) instead of the `es-toolkit` root barrel.',
+    },
+    {
+      name: 'es-toolkit/compat',
+      message:
+        'Import individual functions from `es-toolkit/compat/<fn>` (for example, `es-toolkit/compat/debounce` or `es-toolkit/compat/get`) instead of the `es-toolkit/compat` root barrel.',
+    },
+    {
+      name: 'next',
+      message: 'web is a Vite SPA. Use react-router and React APIs instead of Next.js.',
     },
     {
       name: 'react',
@@ -100,7 +109,7 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
     {
       group: ['next/*'],
       message:
-        'Next.js has been removed. Import router/script/dynamic helpers from @/next/* instead of next/*.',
+        'web is a Vite SPA. Use react-router for navigation and links, React.lazy for code splitting, and @/app/components/base/script for scripts.',
     },
     {
       group: ['@base-ui/react', '@base-ui/react/*'],
@@ -131,7 +140,7 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
   ],
 }
 
-/** Disallow importing `next-themes` directly outside `@/features/theme`. */
+/** Disallow importing `next-themes` in `web/`. */
 export const nextThemesRestrictedImport: RestrictedImportOptions = {
   paths: [
     {
@@ -422,21 +431,6 @@ export const handwrittenApiPreThemeOverrides = [
         serviceRelativeRestrictedImports,
         { patterns: [rawHttpImports] },
       ),
-    },
-  },
-  {
-    files: ['web/features/theme/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': restrictImports(webBaseRestrictedImports),
-    },
-  },
-  {
-    ...handwrittenApiScope,
-    files: ['web/features/theme/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': restrictImports(webBaseRestrictedImports, {
-        patterns: [rawHttpImports],
-      }),
     },
   },
 ] satisfies OxlintOverride[]

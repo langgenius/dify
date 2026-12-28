@@ -1,5 +1,4 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
 
 type Props = {
   id?: string
@@ -22,4 +21,4 @@ const Label = ({ id, isDeleted, className, text }: Props) => {
     </div>
   )
 }
-export default memo(Label)
+export default Label

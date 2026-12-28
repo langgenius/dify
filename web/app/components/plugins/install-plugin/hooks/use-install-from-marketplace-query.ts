@@ -1,5 +1,6 @@
 import type { Dependency, PluginDeclaration, PluginManifestInMarket } from '../../types'
 import { useEffect, useState } from 'react'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { parseMarketplacePluginId } from '@/app/components/plugins/plugin-routes'
 import { reportRequestError } from '@/app/query-error-toast'
 import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
@@ -24,28 +25,23 @@ async function resolveMarketplaceUniqueIdentifier(packageId: string) {
   return data.plugin.latest_package_identifier
 }
 
-export type UseInstallFromMarketplaceQueryOptions = {
-  canInstallPlugin: boolean
-  isPermissionLoading?: boolean
-  onPackageCategoryResolved?: (category: string | undefined, packageId: string) => boolean
-}
-
-export const useInstallFromMarketplaceQuery = ({
-  canInstallPlugin,
-  isPermissionLoading = false,
-  onPackageCategoryResolved,
-}: UseInstallFromMarketplaceQueryOptions) => {
+export const useInstallFromMarketplaceQuery = () => {
+  const { canInstall, isInstallError, isInstallPending, retryInstall } = usePluginAccess()
   const [{ packageId, bundleInfo }, setInstallState] = usePluginInstallation()
   const [marketplaceInstall, setMarketplaceInstall] = useState<MarketplaceInstall | null>(null)
   const [dependencies, setDependencies] = useState<Dependency[]>([])
   const [isShowInstallFromMarketplace, setIsShowInstallFromMarketplace] = useState(false)
+  // Retrying clears the error, which stays on screen until there is an answer.
+  const [hasAccessFailed, setHasAccessFailed] = useState(isInstallError)
+  if (isInstallError !== hasAccessFailed && !isInstallPending) setHasAccessFailed(isInstallError)
 
   useEffect(() => {
     if (!packageId && !bundleInfo) return
 
-    if (isPermissionLoading) return
+    // Not a refusal: the link stays until the answer is known.
+    if (isInstallPending || isInstallError) return
 
-    if (!canInstallPlugin) {
+    if (!canInstall) {
       setInstallState(null)
       return
     }
@@ -60,9 +56,6 @@ export const useInstallFromMarketplaceQuery = ({
           if (ignore) return
 
           const { plugin, version } = data
-          const redirected = onPackageCategoryResolved?.(plugin.category, packageId)
-          if (redirected) return
-
           setMarketplaceInstall({
             packageId,
             uniqueIdentifier,
@@ -98,14 +91,7 @@ export const useInstallFromMarketplaceQuery = ({
     return () => {
       ignore = true
     }
-  }, [
-    bundleInfo,
-    canInstallPlugin,
-    isPermissionLoading,
-    onPackageCategoryResolved,
-    packageId,
-    setInstallState,
-  ])
+  }, [bundleInfo, canInstall, isInstallError, isInstallPending, packageId, setInstallState])
 
   const hideInstallFromMarketplace = () => {
     setMarketplaceInstall(null)
@@ -115,10 +101,13 @@ export const useInstallFromMarketplaceQuery = ({
   }
 
   return {
+    accessFailed: hasAccessFailed && Boolean(packageId || bundleInfo),
     bundleInfo,
     dependencies,
     hideInstallFromMarketplace,
+    isRetryingAccess: hasAccessFailed && isInstallPending,
     isShowInstallFromMarketplace,
     marketplaceInstall: marketplaceInstall?.packageId === packageId ? marketplaceInstall : null,
+    retryAccess: retryInstall,
   }
 }

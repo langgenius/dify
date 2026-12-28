@@ -6,7 +6,7 @@ import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useAtomValueRawSync } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 import {
   newKnowledgeDetailPath,
   newKnowledgeDocumentsPath,
@@ -208,7 +208,7 @@ export function AttentionPanel() {
                       )}
                     </div>
                     <Button
-                      render={<Link href={action.href} />}
+                      render={<Link to={action.href} />}
                       nativeButton={false}
                       size="sm"
                       tone={issue.severity === 'critical' ? 'destructive' : 'default'}
@@ -261,7 +261,7 @@ export function AttentionPanel() {
               })}
             </p>
             <Button
-              render={<Link href={newKnowledgeDocumentsPath(knowledgeSpaceId)} />}
+              render={<Link to={newKnowledgeDocumentsPath(knowledgeSpaceId)} />}
               nativeButton={false}
               size="sm"
               variant="secondary"

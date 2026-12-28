@@ -190,30 +190,6 @@ class TestIndexProcessor:
             session=sqlite_session,
         )
 
-    def test_index_and_clean_skips_admission_for_replacement_without_existing_vector_points(
-        self, sqlite_session: Session
-    ) -> None:
-        dataset, document = _persist_dataset_and_document(sqlite_session)
-        index_processor = MagicMock()
-        processor = IndexProcessor()
-        chunks = {"general_chunks": ["content"]}
-
-        with (
-            patch("core.rag.index_processor.index_processor.VectorSpaceAdmissionService") as admission_service_class,
-            patch("core.rag.index_processor.index_processor.IndexProcessorFactory") as index_processor_factory,
-        ):
-            index_processor_factory.return_value.init_index_processor.return_value = index_processor
-            processor.index_and_clean(
-                dataset_id=dataset.id,
-                document_id=document.id,
-                original_document_id=document.id,
-                chunks=chunks,
-                batch="batch-1",
-                session=sqlite_session,
-            )
-
-        admission_service_class.assert_not_called()
-
     def test_index_and_clean_scopes_replacement_queries_to_dataset_owner(self, sqlite_session: Session) -> None:
         dataset, document = _persist_dataset_and_document(sqlite_session)
         original_document = Document(

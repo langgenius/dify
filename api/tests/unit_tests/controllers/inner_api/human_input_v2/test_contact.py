@@ -25,13 +25,18 @@ _URL = "/inner/api/enterprise/human-input/v2/contacts:batch-get-by-account-ids"
 _HEADERS = {"X-Inner-Api-Key": "test-key"}
 
 
-@pytest.fixture
-def client(config_overrides: Callable[..., None]) -> FlaskClient:
-    """Serve the registered Inner API against the test Session factory."""
-    config_overrides(INNER_API=True, INNER_API_KEY="test-key")
+@pytest.fixture(scope="module")
+def _inner_contact_app() -> Flask:
     app = Flask(__name__)
     app.register_blueprint(bp)
-    return app.test_client()
+    return app
+
+
+@pytest.fixture
+def client(_inner_contact_app: Flask, config_overrides: Callable[..., None]) -> FlaskClient:
+    """Serve the registered Inner API against the test Session factory."""
+    config_overrides(INNER_API=True, INNER_API_KEY="test-key")
+    return _inner_contact_app.test_client()
 
 
 def _identity(account_id: str) -> HumanInputContactIdentity:

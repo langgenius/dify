@@ -162,13 +162,13 @@ export function AccessPointEndpoint({
       <div className="flex h-6 items-center system-xs-medium text-text-secondary">{label}</div>
       <div className="flex min-h-9 min-w-0 flex-wrap items-center gap-0.5 rounded-lg border-[0.5px] border-divider-subtle bg-components-input-bg-normal py-1 ps-2 pe-1">
         {unavailable && !loading && <Badge size="xs">{unavailableLabel}</Badge>}
-        <div className="flex min-w-20 flex-1 items-center px-1">
+        <div className="flex min-w-20 flex-1 items-center px-1 system-sm-regular">
           {loading ? (
-            <SkeletonText className="w-[42%] system-sm-regular" />
+            <SkeletonText className="w-[42%]" />
           ) : (
             <span
               className={cn(
-                'truncate system-sm-regular text-text-secondary',
+                'truncate text-text-secondary',
                 (dimmed || unavailable) && 'text-text-tertiary',
               )}
               translate="no"

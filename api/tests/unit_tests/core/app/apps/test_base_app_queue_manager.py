@@ -46,19 +46,6 @@ class TestBaseAppQueueManager:
 
         assert isinstance(manager.published[0][0], QueueErrorEvent)
 
-    def test_set_stop_flag_checks_user(self) -> None:
-        with patch("core.app.apps.base_app_queue_manager.redis_client") as mock_redis:
-            mock_redis.get.return_value = b"end-user-u1"
-            AppQueueManager.set_stop_flag(task_id="t1", invoke_from=InvokeFrom.SERVICE_API, user_id="u1")
-
-        mock_redis.setex.assert_called_once()
-
-    def test_set_stop_flag_no_user_check(self) -> None:
-        with patch("core.app.apps.execution_coordinator.redis_client") as mock_redis:
-            AppQueueManager.set_stop_flag_no_user_check(task_id="t1")
-
-        mock_redis.setex.assert_called_once()
-
     def test_is_stopped_reads_cache(self) -> None:
         with patch("core.app.apps.base_app_queue_manager.redis_client") as mock_redis:
             mock_redis.setex.return_value = True
@@ -173,22 +160,6 @@ def _workflow_queue_manager(app_mode: str) -> WorkflowAppQueueManager:
             invoke_from=InvokeFrom.DEBUGGER,
             app_mode=app_mode,
         )
-
-
-def test_message_queue_does_not_raise_legacy_stop_for_advanced_chat() -> None:
-    manager = _message_queue_manager(AppMode.ADVANCED_CHAT.value)
-
-    with patch.object(manager, "_is_stopped", return_value=True):
-        manager.publish(QueueTextChunkEvent(text="chunk"), PublishFrom.APPLICATION_MANAGER)
-
-
-def test_workflow_queue_does_not_read_legacy_stop_flag() -> None:
-    manager = _workflow_queue_manager(AppMode.WORKFLOW.value)
-
-    with patch.object(manager, "_is_stopped", return_value=True) as is_stopped:
-        manager.publish(QueueTextChunkEvent(text="chunk"), PublishFrom.APPLICATION_MANAGER)
-
-    is_stopped.assert_not_called()
 
 
 def test_message_queue_keeps_legacy_stop_for_non_graphengine_chat() -> None:

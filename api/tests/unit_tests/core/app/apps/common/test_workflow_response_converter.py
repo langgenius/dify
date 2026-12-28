@@ -1231,9 +1231,8 @@ def test_mixed_human_input_versions_preserve_order_and_wire_payloads(sqlite_paus
 
 
 @pytest.fixture
-def sqlite_pause_session(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> Session:
-    """Bind pause-response queries to the shared SQLite session's database."""
-    monkeypatch.setattr(workflow_response_converter, "db", SimpleNamespace(engine=sqlite_session.get_bind()))
+def sqlite_pause_session(sqlite_session: Session) -> Session:
+    """Pause-response queries use the autouse SQLite session factory's database."""
     return sqlite_session
 
 

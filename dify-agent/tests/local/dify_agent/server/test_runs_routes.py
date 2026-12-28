@@ -1,12 +1,19 @@
+import asyncio
+from hashlib import sha256
+
+import httpx
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from fakeredis.aioredis import FakeRedis
 
 from dify_agent.protocol import CancelRunResponse, DIFY_AGENT_MODEL_LAYER_ID, RunFailureType
 from dify_agent.protocol.schemas import CreateRunRequest, RunStatus
-from dify_agent.runtime.run_scheduler import RunCancellationConflictError, SchedulerStoppingError
+from dify_agent.runtime.run_scheduler import RunCancellationConflictError, RunScheduler, SchedulerStoppingError
 from dify_agent.server.routes.runs import create_runs_router
 from dify_agent.server.schemas import RunRecord
-from dify_agent.storage.redis_run_store import IdempotencyConflictError, RunNotFoundError
+from dify_agent.storage.redis_keys import run_idempotency_key, run_record_key
+from dify_agent.storage.redis_run_store import IdempotencyConflictError, RedisRunStore, RunNotFoundError
 
 
 class FakeScheduler:
@@ -23,9 +30,44 @@ class FakeStore:
     pass
 
 
-def test_get_run_status_returns_failure_type() -> None:
-    from fastapi import FastAPI
+def test_admission_read_recovers_only_matching_records_without_creating_or_renewing_runs() -> None:
+    async def scenario() -> None:
+        async with FakeRedis() as redis:
+            store = RedisRunStore(redis, prefix="admission-lookup")
+            key = "accepted-child"
+            key_digest = sha256(key.encode()).hexdigest()
+            accepted, created = await store.create_run_idempotent(idempotency_key=key, request_fingerprint="request")
+            assert created
+            claim = run_idempotency_key(store.prefix, key_digest)
+            record = run_record_key(store.prefix, accepted.run_id)
+            await redis.expire(claim, 30)
+            await redis.expire(record, 30)
 
+            def unused_scheduler() -> RunScheduler:
+                pytest.fail("a read must never ask the scheduler to create a run")
+
+            app = FastAPI()
+            app.include_router(create_runs_router(lambda: store, unused_scheduler))
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                path = f"/runs/admissions/{key_digest}"
+                found = await client.get(path)
+                assert found.status_code == 200
+                assert found.json() == {"run_id": accepted.run_id, "status": "running"}
+                assert 0 < await redis.ttl(claim) <= 30
+                assert 0 < await redis.ttl(record) <= 30
+
+                missing = await client.get(f"/runs/admissions/{sha256(b'unsubmitted').hexdigest()}")
+                assert missing.status_code == 404
+                assert (await client.get("/runs/admissions/not-a-digest")).status_code == 422
+
+                unrelated = await store.create_run()
+                await redis.set(claim, unrelated.run_id)
+                assert (await client.get(path)).status_code == 404
+
+    asyncio.run(scenario())
+
+
+def test_get_run_status_returns_failure_type() -> None:
     class FailedRunStore:
         async def get_run(self, run_id: str) -> RunRecord:
             return RunRecord(

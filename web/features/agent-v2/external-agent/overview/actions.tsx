@@ -4,8 +4,8 @@ import { Menu, MenuContent, MenuLinkItem, MenuTrigger } from '@langgenius/dify-u
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
-import Link from '@/next/link'
 import { ExternalAgentManageMenu } from '../manage-menu'
 import { ExternalAgentTestPanel } from './test-run'
 
@@ -38,14 +38,14 @@ export function ExternalAgentOverviewActions({ overview }: { overview: ExternalA
           <Menu>
             <MenuTrigger render={createAppButton} />
             <MenuContent align="end" className="min-w-64">
-              <MenuLinkItem render={<Link href="/apps?create=blank&mode=workflow" />}>
+              <MenuLinkItem render={<Link to="/apps?create=blank&mode=workflow" />}>
                 <span
                   aria-hidden
                   className="i-ri-exchange-2-line size-4 shrink-0 text-text-primary"
                 />
                 <span className="px-1">{t(($) => $['types.workflow'], { ns: 'app' })}</span>
               </MenuLinkItem>
-              <MenuLinkItem render={<Link href="/apps?create=blank&mode=advanced-chat" />}>
+              <MenuLinkItem render={<Link to="/apps?create=blank&mode=advanced-chat" />}>
                 <span
                   aria-hidden
                   className="i-ri-message-3-line size-4 shrink-0 text-text-primary"

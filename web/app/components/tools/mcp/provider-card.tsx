@@ -3,7 +3,7 @@ import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot, StatusDotSkeleton } from '@langgenius/dify-ui/status-dot'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import { useCanManageMCP } from '@/app/components/tools/hooks/use-tool-permissions'
@@ -24,12 +24,14 @@ function MCPCardContent({ icon, name, identifier, summary, status }: MCPCardCont
       <div className="flex shrink-0 items-center gap-3 rounded-t-xl p-4">
         {icon}
         <div className="flex min-w-0 grow flex-col gap-1">
-          {name}
-          {identifier}
+          <div className="system-md-semibold text-text-secondary">{name}</div>
+          <div className="system-xs-regular text-text-tertiary">{identifier}</div>
         </div>
       </div>
       <div className="flex items-center gap-1 rounded-b-xl ps-4 pe-2.5 pt-1.5 pb-2.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2">{summary}</div>
+        <div className="flex min-w-0 flex-1 items-center gap-2 system-xs-regular text-text-tertiary">
+          {summary}
+        </div>
         {status}
       </div>
     </>
@@ -41,9 +43,9 @@ export function MCPCardSkeleton() {
     <div className="flex flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg shadow-xs">
       <MCPCardContent
         icon={<Skeleton className="size-10 rounded-[10px]" />}
-        name={<SkeletonText className="w-2/5 system-md-semibold" />}
-        identifier={<SkeletonText className="w-3/5 system-xs-regular" />}
-        summary={<SkeletonText className="w-40 system-xs-regular" />}
+        name={<SkeletonText className="w-2/5" />}
+        identifier={<SkeletonText className="w-3/5" />}
+        summary={<SkeletonText className="w-40" />}
         status={<StatusDotSkeleton size="sm" />}
       />
     </div>
@@ -69,9 +71,9 @@ const MCPCard = ({ currentProvider, data, onEdit, onDelete, handleSelect }: Prop
 
   const [isOperationShow, setIsOperationShow] = useState(false)
 
-  const handleSelectProvider = useCallback(() => {
+  const handleSelectProvider = () => {
     handleSelect(data.id)
-  }, [data.id, handleSelect])
+  }
 
   return (
     <div
@@ -91,37 +93,31 @@ const MCPCard = ({ currentProvider, data, onEdit, onDelete, handleSelect }: Prop
         <MCPCardContent
           icon={<Icon src={data.icon} darkSrc={data.icon_dark} category="mcp" />}
           name={
-            <div className="truncate system-md-semibold text-text-secondary" title={data.name}>
+            <div className="truncate" title={data.name}>
               {data.name}
             </div>
           }
           identifier={
-            <div
-              className="truncate system-xs-regular text-text-tertiary"
-              title={data.server_identifier}
-            >
+            <div className="truncate" title={data.server_identifier}>
               {data.server_identifier}
             </div>
           }
           summary={
             <>
               {data.tools.length > 0 && (
-                <div className="min-w-0 truncate system-xs-regular text-text-tertiary">
+                <div className="min-w-0 truncate">
                   {t(($) => $['mcp.toolsCount'], { ns: 'tools', count: data.tools.length })}
                 </div>
               )}
               {!data.tools.length && (
-                <div className="min-w-0 truncate system-xs-regular text-text-tertiary">
+                <div className="min-w-0 truncate">
                   {t(($) => $['mcp.noTools'], { ns: 'tools' })}
                 </div>
               )}
               {updatedAtText && (
                 <>
-                  <div className="system-xs-regular text-divider-deep">·</div>
-                  <div
-                    className="truncate system-xs-regular text-text-tertiary"
-                    title={updatedAtText}
-                  >
+                  <div className="text-divider-deep">·</div>
+                  <div className="truncate" title={updatedAtText}>
                     {updatedAtText}
                   </div>
                 </>

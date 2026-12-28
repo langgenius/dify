@@ -13,7 +13,7 @@ import { PreviewCardTrigger } from '@langgenius/dify-ui/preview-card'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   modelCredentialDialog,
@@ -86,10 +86,10 @@ function PopupItem({
     modelCredentialDialog.openWithPayload({ type: 'provider-credential', provider: detail })
   }
 
-  const handleCloseDropdown = useCallback(() => {
+  const handleCloseDropdown = () => {
     setDropdownOpen(false)
     onHide()
-  }, [onHide])
+  }
 
   const handleDropdownOpenChange = async (nextOpen: boolean) => {
     if (!nextOpen) {

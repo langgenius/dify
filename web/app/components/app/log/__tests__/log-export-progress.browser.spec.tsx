@@ -11,8 +11,10 @@ import { AppToaster } from '@/app/notifications/app-toaster'
 import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
-  expectedAutoLogExportDownload,
+  conversationDownloadUrlHandler,
+  expectedLogExportDownload,
   logExportResultDismissHandlers,
+  useFakeLogExportTimers,
 } from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
@@ -146,6 +148,7 @@ const fake = setupFakeApi(() => {
                 emailState = body.enabled ? 'waiting' : 'off'
                 return { email_notification: emailState }
               },
+              downloadUrl: conversationDownloadUrlHandler(),
               cancel: {
                 post: ({ params }) => {
                   if (latestTask && latestTask.task_id === params.task_id)
@@ -175,11 +178,15 @@ async function renderNotifications() {
   await render(<AppToaster timeout={0} />)
 }
 
+const byTaskId = () => fake.console.apps.byAppId.conversationLogExports.byTaskId
+const serverError = () => {
+  throw apiError({ status: 500, message: 'Internal error' })
+}
 const progressDialog = page.getByRole('dialog', { name: 'appLog.export.title' })
 const progressBar = progressDialog.getByRole('progressbar', { name: 'appLog.export.title' })
 const progressStatus = progressDialog.getByRole('status')
 const progressClose = progressDialog.getByRole('button', { name: 'common.operation.close' }).last()
-const progressDownload = progressDialog.getByRole('link', { name: 'try downloading it again' })
+const progressDownload = progressDialog.getByRole('button', { name: 'try downloading it again' })
 const cancelExport = progressDialog.getByRole('button', { name: 'appLog.export.cancel' })
 const canceledToast = page.getByRole('dialog', { name: 'appLog.export.canceled' })
 const emailWhenFinishedCheckbox = progressDialog.getByRole('checkbox', {
@@ -225,11 +232,10 @@ it('reports successful cancellation after the user closes the progress dialog', 
   await renderNotifications()
   nextStatus = () => ({ status: 'pending' })
   const { trigger, dialog } = await renderLogs()
-  const { byTaskId } = fake.console.apps.byAppId.conversationLogExports
 
   await trigger.click()
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
-  const cancelHold = hold(byTaskId.cancel.post)
+  const cancelHold = hold(byTaskId().cancel.post)
   await cancelExport.click()
   await cancelHold.arrived
 
@@ -246,11 +252,10 @@ it('shows the running export when the worker starts before cancellation', async 
   let status: ConversationLogExportStatusResponse['status'] = 'pending'
   nextStatus = () => ({ status })
   const { trigger, dialog } = await renderLogs()
-  const { byTaskId } = fake.console.apps.byAppId.conversationLogExports
 
   await trigger.click()
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
-  byTaskId.cancel.post.mockImplementationOnce(() => {
+  byTaskId().cancel.post.mockImplementationOnce(() => {
     status = 'processing'
     throw apiError({
       status: 409,
@@ -269,13 +274,10 @@ it('shows an error alert when canceling a queued export fails', async () => {
   await renderNotifications()
   nextStatus = () => ({ status: 'pending' })
   const { trigger, dialog } = await renderLogs()
-  const { byTaskId } = fake.console.apps.byAppId.conversationLogExports
 
   await trigger.click()
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
-  byTaskId.cancel.post.mockImplementationOnce(() => {
-    throw apiError({ status: 500, message: 'Internal error' })
-  })
+  byTaskId().cancel.post.mockImplementationOnce(serverError)
   await cancelExport.click()
   await expect
     .element(progressDialog.getByRole('alert'))
@@ -286,11 +288,7 @@ it('shows an error alert when canceling a queued export fails', async () => {
 
 it('lets the user retry when polling export progress fails', async () => {
   const { trigger, dialog } = await renderLogs()
-  const { byTaskId } = fake.console.apps.byAppId.conversationLogExports
-  const serverError = () => {
-    throw apiError({ status: 500, message: 'Internal error' })
-  }
-  byTaskId.get.mockImplementationOnce(serverError).mockImplementationOnce(serverError)
+  byTaskId().get.mockImplementationOnce(serverError).mockImplementationOnce(serverError)
 
   await trigger.click()
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
@@ -303,6 +301,7 @@ it('lets the user retry when polling export progress fails', async () => {
 })
 
 it('resumes progress after a page remount and retries with the original export request', async () => {
+  const advance = useFakeLogExportTimers()
   previewRows = 300
   let current: TaskOverride = { status: 'processing', progress: null }
   nextStatus = () => current
@@ -316,10 +315,12 @@ it('resumes progress after a page remount and retries with the original export r
   expect(post.mock.calls[0]?.[0].body.estimated_rows).toBe(300)
 
   current = { status: 'processing', progress: { stage: 'writing', rows_written: 125 } }
+  await advance()
   await expect.element(progressBar).toHaveAttribute('aria-valuenow', '41')
   await expect.element(progressBar).toHaveAttribute('aria-valuetext', '125 of 300 estimated rows')
 
   current = { status: 'processing', progress: { stage: 'writing', rows_written: 225 } }
+  await advance()
   await expect.element(progressBar).toHaveAttribute('aria-valuenow', '75')
   await progressClose.click()
   await expect.element(progressDialog).not.toBeInTheDocument()
@@ -332,6 +333,7 @@ it('resumes progress after a page remount and retries with the original export r
   await expect.element(progressBar).toHaveAttribute('aria-valuenow', '75')
 
   current = { status: 'failed' }
+  await advance()
   const retry = progressDialog.getByRole('button', { name: 'appLog.export.tryAgain' })
   await expect.element(retry).toBeEnabled()
   current = { status: 'processing', progress: { stage: 'uploading', rows_written: 350 } }
@@ -346,20 +348,19 @@ it('resumes progress after a page remount and retries with the original export r
   expect(retriedTaskId).not.toBe(taskId)
 
   current = { ...current, status: 'ready' }
+  await advance()
   await expect.element(progressDownload).toBeVisible()
   await expect.element(progressBar).toHaveAttribute('aria-valuenow', '100')
   await expect
-    .element(progressDownload)
-    .toHaveAttribute(
-      'href',
-      `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${retriedTaskId}`,
-    )
+    .poll(() => downloadRequests)
+    .toEqual([expectedLogExportDownload('conversation', appId, retriedTaskId!)])
   expect(new Set(byTaskId.get.mock.calls.map(([{ params }]) => params.task_id))).toEqual(
     new Set([taskId, retriedTaskId]),
   )
 })
 
 it('downloads once while email status is still polling and lets the user download again', async () => {
+  const advance = useFakeLogExportTimers()
   let status: ConversationLogExportStatusResponse['status'] = 'processing'
   let notification: ConversationLogExportStatusResponse['email_notification'] = 'waiting'
   nextStatus = () => ({
@@ -386,17 +387,18 @@ it('downloads once while email status is still polling and lets the user downloa
   await expect.element(emailWhenFinishedCheckbox).toBeChecked()
 
   status = 'ready'
+  await advance()
   await expect.element(progressDownload).toBeVisible()
-  const href = `/log-exports/${TEST_WORKSPACE_ID}/conversation/${appId}/${taskId}`
-  const expectedAuto = expectedAutoLogExportDownload(href)
-  await expect.poll(() => downloadRequests).toEqual([expectedAuto])
-  await expect.element(progressDownload).toHaveAttribute('href', href)
+  const expected = expectedLogExportDownload('conversation', appId, taskId)
+  await expect.poll(() => downloadRequests).toEqual([expected])
   await expect.element(emailWhenFinishedCheckbox).not.toBeInTheDocument()
   notification = 'queued'
+  await advance()
   await expect.element(progressDialog.getByText('appLog.export.emailQueued')).toBeVisible()
-  expect(downloadRequests).toEqual([expectedAuto])
+  expect(downloadRequests).toEqual([expected])
   await progressDownload.click()
-  expect(downloadRequests).toEqual([expectedAuto, { href, target: null, rel: null, frame: null }])
+  await expect.poll(() => downloadRequests).toEqual([expected, expected])
+  expect(byTaskId.downloadUrl.post).toHaveBeenCalledTimes(2)
   expect(
     byTaskId.put.mock.calls.map(([{ params, body }]) => ({ taskId: params.task_id, ...body })),
   ).toEqual([
@@ -409,11 +411,10 @@ it('downloads once while email status is still polling and lets the user downloa
 it('lets the user retry opting in to email before the export completes', async () => {
   nextStatus = () => ({ status: 'processing' })
   const { trigger, dialog } = await renderLogs({ isEmailSetup: true })
-  const { byTaskId } = fake.console.apps.byAppId.conversationLogExports
 
   await trigger.click()
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
-  byTaskId.put.mockImplementationOnce(() => {
+  byTaskId().put.mockImplementationOnce(() => {
     throw apiError({ status: 500, message: 'Email toggle failed' })
   })
   await emailWhenFinishedCheckbox.click()
@@ -440,12 +441,11 @@ it('hides email when the status response omits the per-export preference', async
 
 it('offers the CSV download without an email action after an export completes', async () => {
   const { trigger, dialog } = await renderLogs({ isEmailSetup: true })
-  const { byTaskId } = fake.console.apps.byAppId.conversationLogExports
   await trigger.click()
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
   await expect.element(progressDownload).toBeVisible()
   await expect.element(emailWhenFinishedCheckbox).not.toBeInTheDocument()
-  expect(byTaskId.put).not.toHaveBeenCalled()
+  expect(byTaskId().put).not.toHaveBeenCalled()
 })
 
 it('allows an export after preview fails and shows indeterminate progress with the rows written', async () => {
@@ -470,8 +470,7 @@ it('allows an export after preview fails and shows indeterminate progress with t
 it('stops polling a ready export after the 10s email grace window', async () => {
   nextStatus = () => ({ status: 'ready', email_notification: 'waiting' })
   const { trigger, dialog } = await renderLogs({ isEmailSetup: true })
-  const { byTaskId } = fake.console.apps.byAppId.conversationLogExports
-  const firstPoll = hold(byTaskId.get)
+  const firstPoll = hold(byTaskId().get)
 
   await trigger.click()
   await dialog.getByRole('button', { name: 'appLog.export.submit' }).click()
@@ -484,16 +483,16 @@ it('stops polling a ready export after the 10s email grace window', async () => 
   firstPoll.release()
   await vi.advanceTimersByTimeAsync(0)
   await vi.advanceTimersByTimeAsync(0)
-  expect(byTaskId.get).toHaveBeenCalledTimes(1)
+  expect(byTaskId().get).toHaveBeenCalledTimes(1)
 
   // First 1.5s tick triggers poll #2; 6 more ticks reach t=10.5s where the 10s deadline stops polling.
   await vi.advanceTimersByTimeAsync(1_500)
-  expect(byTaskId.get).toHaveBeenCalledTimes(2)
+  expect(byTaskId().get).toHaveBeenCalledTimes(2)
   await vi.advanceTimersByTimeAsync(9_000)
-  expect(byTaskId.get).toHaveBeenCalledTimes(8)
+  expect(byTaskId().get).toHaveBeenCalledTimes(8)
 
   await vi.advanceTimersByTimeAsync(20_000)
-  expect(byTaskId.get).toHaveBeenCalledTimes(8)
+  expect(byTaskId().get).toHaveBeenCalledTimes(8)
   vi.useRealTimers()
   await expect.element(progressDownload).toBeVisible()
 })
