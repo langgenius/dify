@@ -1387,6 +1387,57 @@ describe('useChat', () => {
       },
     )
 
+    it.each(['send', 'resume', 'history'])(
+      'does not suggest questions once the server confirms a stop via %s',
+      async (source) => {
+        const onGetSuggestedQuestions = vi.fn().mockResolvedValue({ data: ['Try again?'] })
+        const onConversationComplete = vi.fn()
+        const history = source === 'resume' ? createPausedChatTree() : undefined
+        const { result } = renderHookWithConsoleQuery(() =>
+          useChat(
+            { suggested_questions_after_answer: { enabled: true } } as ChatConfig,
+            undefined,
+            history,
+          ),
+        )
+        const options = { onGetSuggestedQuestions, onConversationComplete, isPublicAPI: true }
+        act(() => {
+          if (source === 'resume') {
+            void result.current.handleResume('m-1', 'wr-1', options)
+          } else {
+            void result.current.handleSend(
+              streams.sender('chat-messages'),
+              { query: 'translate' },
+              {
+                ...options,
+                onGetConversationMessages:
+                  source === 'history'
+                    ? async () => ({
+                        data: [{ id: 'm-1', answer: 'Partial', status: 'stopped' }],
+                      })
+                    : undefined,
+              },
+            )
+          }
+        })
+        const stream = source === 'resume' ? sseGet : ssePost
+        const callbacks = vi.mocked(stream).mock.calls[0]![2] as HookCallbacks
+        await act(async () => {
+          callbacks.onWorkflowStarted({
+            workflow_run_id: 'wr-1',
+            task_id: 't-1',
+            message_id: 'm-1',
+          })
+          callbacks.onData('Partial', true, { messageId: 'm-1', conversationId: 'c-1' })
+          if (source !== 'history') callbacks.onWorkflowFinished({ data: { status: 'stopped' } })
+          await callbacks.onCompleted()
+        })
+        expect(onConversationComplete).toHaveBeenCalledOnce()
+        expect(onGetSuggestedQuestions).not.toHaveBeenCalled()
+        expect(result.current.suggestedQuestions).toEqual([])
+      },
+    )
+
     it('does not mark a stopped answer as failed', async () => {
       const { result } = renderHookWithConsoleQuery(() => useChat({} as ChatConfig))
 
