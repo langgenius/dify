@@ -4,7 +4,7 @@ import { consoleQuery } from '@/service/console'
 import { seedDatasetCardPrefetch } from '@/test/console/datasets'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { DatasetACLPermission } from '@/utils/permission'
 import DatasetCard from '../index'
 
@@ -48,6 +48,10 @@ it('makes the whole card the entry while footer details and tags stay separate c
   expect(getComputedStyle(card, '::after').outlineWidth).toBe('2px')
   expect(getComputedStyle(card, '::after').outlineOffset).toBe('-2px')
 
+  await userEvent.keyboard('{Tab}')
+  await expect
+    .element(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
+    .toHaveFocus()
   await userEvent.keyboard('{Tab}')
   const tags = screen.getByRole('combobox', { name: /^common.tag/ })
   await expect.element(tags).toHaveFocus()

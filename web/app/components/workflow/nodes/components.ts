@@ -1,4 +1,5 @@
 import type { ComponentProps, ComponentType } from 'react'
+import type { NodeProps } from '../types'
 import { createElement } from 'react'
 import { ExternalAgentWorkflowPreviewNode } from '@/features/agent-v2/external-agent/workflow-preview/node'
 import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
@@ -35,7 +36,7 @@ import TriggerWebhookNode from './trigger-webhook/node'
 import VariableAssignerNode from './variable-assigner/node'
 
 type WorkflowAgentNodeProps = ComponentProps<typeof AgentNode> | ComponentProps<typeof AgentV2Node>
-type WorkflowComponentMap = Record<string, ComponentType<Record<string, never>>>
+type WorkflowComponentMap = Record<string, ComponentType<NodeProps>>
 
 function WorkflowAgentNode(props: WorkflowAgentNodeProps) {
   if (isExternalAgentWorkflowPreviewData(props.data))

@@ -1,5 +1,6 @@
 import type { TSESLint, TSESTree } from '@typescript-eslint/utils'
 import type { Rule } from 'eslint'
+import { createComponentImportTracker } from './component-imports.ts'
 
 const DELAY_OWNERS = new Map<string, ReadonlySet<string>>([
   ['@langgenius/dify-ui/context-menu', new Set(['ContextMenuSubmenuTrigger'])],
@@ -26,40 +27,12 @@ const rule: TSESLint.RuleModule<'delayOverride', []> = {
     defaultOptions: [],
   },
   create(context) {
-    const componentNames = new Map<string, string>()
-    const namespaceNames = new Map<string, ReadonlySet<string>>()
+    const imports = createComponentImportTracker(DELAY_OWNERS)
 
     return {
-      ImportDeclaration(node) {
-        if (node.importKind === 'type') return
-        const components = DELAY_OWNERS.get(node.source.value)
-        if (!components) return
-
-        for (const specifier of node.specifiers) {
-          if (specifier.type === 'ImportSpecifier') {
-            if (specifier.importKind === 'type') continue
-            const importedName =
-              specifier.imported.type === 'Identifier'
-                ? specifier.imported.name
-                : specifier.imported.value
-            if (components.has(importedName)) componentNames.set(specifier.local.name, importedName)
-          } else if (specifier.type === 'ImportNamespaceSpecifier') {
-            namespaceNames.set(specifier.local.name, components)
-          }
-        }
-      },
+      ImportDeclaration: imports.ImportDeclaration,
       JSXOpeningElement(node) {
-        let component: string | undefined
-        if (node.name.type === 'JSXIdentifier') {
-          component = componentNames.get(node.name.name)
-        } else if (
-          node.name.type === 'JSXMemberExpression' &&
-          node.name.object.type === 'JSXIdentifier' &&
-          node.name.property.type === 'JSXIdentifier'
-        ) {
-          const components = namespaceNames.get(node.name.object.name)
-          if (components?.has(node.name.property.name)) component = node.name.property.name
-        }
+        const component = imports.resolve(node.name)
         if (!component) return
 
         for (const attribute of node.attributes) {

@@ -217,3 +217,23 @@ it('hides the input and remove buttons while disabled', async () => {
     .element(page.getByRole('button', { name: /recipients\.remove/ }))
     .not.toBeInTheDocument()
 })
+
+it('marks a removed member invalid and describes the selection on the input', async () => {
+  await render(
+    <Caller
+      initial={[
+        { type: 'external', email: 'guest@example.com' },
+        { type: 'member', user_id: 'removed-member' },
+      ]}
+    />,
+  )
+  await expect
+    .element(input())
+    .toHaveAccessibleDescription('workflow.nodes.humanInputV2.recipients.selectionHint:{"count":2}')
+  await userEvent.click(input())
+  await userEvent.keyboard('{ArrowLeft}')
+  expect(document.activeElement).toHaveAttribute('aria-invalid', 'true')
+  await userEvent.keyboard('{ArrowLeft}')
+  expect(document.activeElement).toMatchTextContent('guest@example.com')
+  expect(document.activeElement).not.toHaveAttribute('aria-invalid')
+})

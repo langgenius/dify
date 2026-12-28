@@ -153,7 +153,7 @@
   "otherError.historyNoBeEmpty": "История разговоров должна быть установлена в промпте",
   "otherError.promptNoBeEmpty": "Промпт не может быть пустой",
   "otherError.queryNoBeEmpty": "Запрос должен быть установлен в промпте",
-  "pageTitle.line1": "PROMPT",
+  "pageTitle.line1": "ПРОМПТ",
   "promptMode.advanced": "Экспертный режим",
   "promptMode.contextMissing": "Отсутствует компонент контекста, эффективность промпта может быть невысокой.",
   "promptMode.operation.addMessage": "Добавить сообщение",

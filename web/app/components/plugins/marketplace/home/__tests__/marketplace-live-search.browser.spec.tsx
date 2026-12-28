@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import MarketplaceLiveSearch from '../marketplace-live-search'
 
 function renderSearch(ui: ReactNode) {
@@ -41,7 +41,7 @@ describe('Marketplace live search routing', () => {
       q: 'legal research',
       tags: 'agent',
     })
-    expect(options).toEqual({ scroll: false })
+    expect(options).toEqual({ preventScrollReset: true })
     await expect.element(search).toHaveValue('  legal research  ')
   })
 
@@ -56,12 +56,12 @@ describe('Marketplace live search routing', () => {
     expect(navigation.router.replace).not.toHaveBeenCalled()
     await expect
       .poll(() => navigation.router.replace)
-      .toHaveBeenCalledExactlyOnceWith('/plugins/tool?q=weather', { scroll: false })
+      .toHaveBeenCalledExactlyOnceWith('/plugins/tool?q=weather', { preventScrollReset: true })
 
     await search.clear()
     await expect
       .poll(() => navigation.router.replace)
-      .toHaveBeenLastCalledWith('/plugins/tool', { scroll: false })
+      .toHaveBeenLastCalledWith('/plugins/tool', { preventScrollReset: true })
     expect(navigation.router.replace).toHaveBeenCalledTimes(2)
     await expect.element(search).toHaveFocus()
   })

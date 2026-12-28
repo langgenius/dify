@@ -1,5 +1,3 @@
-'use client'
-
 import { TabsList, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useTranslation } from 'react-i18next'
 

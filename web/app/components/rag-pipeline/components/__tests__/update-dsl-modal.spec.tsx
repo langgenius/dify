@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { beforeEach, expect, it, vi } from 'vite-plus/test'
 import { renderEditor as render } from '@/app/components/workflow/editor-resource/__tests__/render'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
@@ -78,12 +79,23 @@ const setup = () => {
   const onCancel = vi.fn()
   const onBackup = vi.fn()
   const onImport = vi.fn()
-  const view = render(
-    <UpdateDSLModal onCancel={onCancel} onBackup={onBackup} onImport={onImport} />,
-    {
-      resource: { kind: 'knowledge-pipeline', pipelineId: 'test-pipeline-id' },
-    },
-  )
+  function Harness() {
+    const [open, setOpen] = useState(true)
+    return (
+      <UpdateDSLModal
+        open={open}
+        onOpenChange={(nextOpen) => {
+          setOpen(nextOpen)
+          if (!nextOpen) onCancel()
+        }}
+        onBackup={onBackup}
+        onImport={onImport}
+      />
+    )
+  }
+  const view = render(<Harness />, {
+    resource: { kind: 'knowledge-pipeline', pipelineId: 'test-pipeline-id' },
+  })
   return { ...view, onCancel, onBackup, onImport, user: userEvent.setup() }
 }
 const importButton = () =>

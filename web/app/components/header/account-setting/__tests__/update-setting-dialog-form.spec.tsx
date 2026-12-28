@@ -4,7 +4,6 @@ import { Dialog } from '@langgenius/dify-ui/dialog'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render as renderWithoutUrlState, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { cloneElement } from 'react'
 import {
   AUTO_UPDATE_MODE,
   AUTO_UPDATE_STRATEGY,
@@ -21,9 +20,16 @@ vi.mock('react-i18next', async () => {
   return {
     ...createReactI18nextMock(),
     Trans: withSelectorKeyProps(
-      ({ i18nKey, components }: { i18nKey: string; components?: Record<string, ReactElement> }) => {
+      ({
+        i18nKey,
+        components,
+      }: {
+        i18nKey: string
+        components?: { setTimezone?: ReactElement<{ children?: string }> }
+      }) => {
         const setTimezone = components?.setTimezone
-        if (setTimezone) return cloneElement(setTimezone, undefined, i18nKey)
+        if (setTimezone)
+          return <setTimezone.type {...setTimezone.props}>{i18nKey}</setTimezone.type>
 
         return <span>{i18nKey}</span>
       },

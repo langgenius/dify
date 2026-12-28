@@ -34,15 +34,6 @@ export type Snippet = Omit<SnippetListItem, 'created_by' | 'updated_by' | 'autho
   updated_by: SnippetAccount | null
 }
 
-export type SnippetDSLImportResponse = {
-  id: string
-  status: string
-  snippet_id: string | null
-  current_dsl_version: string
-  imported_dsl_version: string
-  error: string
-}
-
 export type SnippetWorkflow = {
   id: string
   graph: Record<string, unknown>

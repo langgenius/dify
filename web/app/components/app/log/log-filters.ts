@@ -2,8 +2,8 @@ import type {
   Conversation,
   ConversationWithSummary,
   GetAppsByAppIdChatConversationsData,
+  LogExportIdentityLabel,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type {
   CloudSandboxPlanState,
   LogCustomDateRange,
@@ -23,7 +23,7 @@ export type QueryParam = {
   annotation_status?: ConversationsQuery['annotation_status']
   keyword?: string
   sort_by?: ConversationsQuery['sort_by']
-  identities?: LogIdentity[]
+  identities?: LogExportIdentityLabel[]
 }
 
 export function useLogFilterOptions(appId: string, planState: CloudSandboxPlanState) {
@@ -38,13 +38,21 @@ export function useLogFilterOptions(appId: string, planState: CloudSandboxPlanSt
     { value: 'all', label: t(($) => $['filter.annotation.all'], { ns: 'appLog' }) },
     {
       value: 'annotated',
-      label: t(($) => $['filter.annotation.annotated'], { ns: 'appLog', count: data?.count ?? 0 }),
+      label: t(($) => $['filter.annotated'], { ns: 'appLog' }),
+      menuLabel: t(($) => $['filter.annotation.annotated'], {
+        ns: 'appLog',
+        count: data?.count ?? 0,
+      }),
     },
     {
       value: 'not_annotated',
       label: t(($) => $['filter.annotation.not_annotated'], { ns: 'appLog' }),
     },
-  ] satisfies { value: NonNullable<QueryParam['annotation_status']>; label: string }[]
+  ] satisfies {
+    value: NonNullable<QueryParam['annotation_status']>
+    label: string
+    menuLabel?: string
+  }[]
 
   return {
     ...time,
@@ -55,23 +63,31 @@ export function useLogFilterOptions(appId: string, planState: CloudSandboxPlanSt
 
 export type LogFilterOptions = ReturnType<typeof useLogFilterOptions>
 
-export function getLogIdentities(logs: (Conversation | ConversationWithSummary)[]): LogIdentity[] {
-  const identities = new Map<string, LogIdentity>()
+export function getConversationLogIdentity(
+  log: Conversation | ConversationWithSummary,
+): LogExportIdentityLabel | undefined {
+  if (log.from_source === 'api' && log.from_end_user_id) {
+    return {
+      id: log.from_end_user_id,
+      label: log.from_end_user_session_id || log.from_end_user_id,
+      source: 'end-user',
+    }
+  }
+  if (log.from_source === 'console' && log.from_account_id) {
+    return {
+      id: log.from_account_id,
+      label: log.from_account_name || log.from_account_id,
+      source: 'account',
+    }
+  }
+}
+
+export function getLogIdentities(
+  logs: (Conversation | ConversationWithSummary)[],
+): LogExportIdentityLabel[] {
+  const identities = new Map<string, LogExportIdentityLabel>()
   for (const log of logs) {
-    const identity =
-      log.from_source === 'api' && log.from_end_user_id
-        ? {
-            id: log.from_end_user_id,
-            label: log.from_end_user_session_id || log.from_end_user_id,
-            source: 'end-user' as const,
-          }
-        : log.from_source === 'console' && log.from_account_id
-          ? {
-              id: log.from_account_id,
-              label: log.from_account_name || log.from_account_id,
-              source: 'account' as const,
-            }
-          : undefined
+    const identity = getConversationLogIdentity(log)
     if (identity) identities.set(identityKey(identity), identity)
   }
   return [...identities.values()]

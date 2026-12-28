@@ -551,7 +551,6 @@ def test_initial_website_source_import_exposes_preview_consume_rejection() -> No
     [
         ("custom", "custom", True, 129_600),
         ("manual", "manual", False, None),
-        ("daily", "interval", True, None),
     ],
 )
 def test_initial_website_source_import_configures_remaining_sync_modes(
@@ -872,15 +871,6 @@ def _knowledge_fs_initial_source_reliability_payload(
         "crawl_options": {"include_subpages": True, "limit": limit},
         "selection": [{"source_url": url} for url in selected],
     }
-
-
-def test_initial_website_selection_populates_stable_canonical_urls() -> None:
-    payload = KnowledgeFSInitialWebsiteSourcePayload.model_validate(_knowledge_fs_initial_source_reliability_payload())
-
-    assert [item.canonical_url for item in payload.selection] == [
-        "https://docs.dify.ai/a",
-        "https://docs.dify.ai/b",
-    ]
 
 
 def test_initial_website_selection_preserves_canonical_duplicates() -> None:

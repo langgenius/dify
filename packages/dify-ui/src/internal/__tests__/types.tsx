@@ -10,13 +10,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { InputGroupAddon } from '@langgenius/dify-ui/input-group'
 import { Kbd } from '@langgenius/dify-ui/kbd'
-import {
-  NumberFieldDecrement,
-  NumberFieldGroup,
-  NumberFieldIncrement,
-  NumberFieldInput,
-  NumberFieldUnit,
-} from '@langgenius/dify-ui/number-field'
+import { NumberFieldGroup } from '@langgenius/dify-ui/number-field'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { cva } from 'class-variance-authority'
 import { expectTypeOf } from 'vite-plus/test'
@@ -59,7 +53,7 @@ export function nonNullableVariantPropsContracts(
   >()
   expectTypeOf<KbdProps['color']>().toEqualTypeOf<'gray' | 'white' | undefined>()
   expectTypeOf<KbdProps['disabled']>().toEqualTypeOf<boolean | undefined>()
-  expectTypeOf<NumberFieldGroupProps['size']>().toEqualTypeOf<'md' | 'lg' | undefined>()
+  expectTypeOf<NumberFieldGroupProps['size']>().toEqualTypeOf<'sm' | 'md' | 'lg' | undefined>()
   expectTypeOf<TextareaProps['size']>().toEqualTypeOf<'sm' | 'md' | 'lg' | undefined>()
 
   const validSample: SampleProps = { size: undefined, disabled: true }
@@ -113,20 +107,8 @@ export function nonNullableVariantPropsContracts(
 
   const numberGroupUndefined = <NumberFieldGroup size={undefined} />
   const numberGroupForwardedSize = <NumberFieldGroup size={optionalNumberFieldSize} />
-  const numberInputUndefined = <NumberFieldInput size={undefined} />
-  const numberUnitForwardedSize = <NumberFieldUnit size={optionalNumberFieldSize} />
-  const numberIncrementUndefined = <NumberFieldIncrement size={undefined} />
-  const numberDecrementForwardedSize = <NumberFieldDecrement size={optionalNumberFieldSize} />
   // @ts-expect-error NumberFieldGroup size does not accept null.
   const numberGroup = <NumberFieldGroup size={null} />
-  // @ts-expect-error NumberFieldInput size does not accept null.
-  const numberInput = <NumberFieldInput size={null} />
-  // @ts-expect-error NumberFieldUnit size does not accept null.
-  const numberUnit = <NumberFieldUnit size={null} />
-  // @ts-expect-error NumberFieldIncrement size does not accept null.
-  const numberIncrement = <NumberFieldIncrement size={null} />
-  // @ts-expect-error NumberFieldDecrement size does not accept null.
-  const numberDecrement = <NumberFieldDecrement size={null} />
 
   const kbdUndefined = (
     <Kbd color={undefined} disabled={undefined}>
@@ -165,15 +147,7 @@ export function nonNullableVariantPropsContracts(
     iconButtonTone,
     numberGroupUndefined,
     numberGroupForwardedSize,
-    numberInputUndefined,
-    numberUnitForwardedSize,
-    numberIncrementUndefined,
-    numberDecrementForwardedSize,
     numberGroup,
-    numberInput,
-    numberUnit,
-    numberIncrement,
-    numberDecrement,
     kbdUndefined,
     kbdForwardedColor,
     kbdColor,
