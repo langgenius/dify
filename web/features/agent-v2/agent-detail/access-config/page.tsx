@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccessPolicyMemberBindingRemoval } from '@/app/components/access-rules-editor'
 import { Button } from '@langgenius/dify-ui/button'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -7,9 +5,9 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import AccessRulesEditor from '@/app/components/access-rules-editor'
+import { RESOURCE_ACCESS_SETTINGS_PAGE_SIZE } from '@/app/components/access-rules-editor/constants'
 import { useAgentPermissions } from '@/features/agent-v2/permissions'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
-import { RESOURCE_ACCESS_SETTINGS_PAGE_SIZE } from '@/service/access-control/constants'
 import { consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
 

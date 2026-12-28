@@ -6,6 +6,7 @@ import { ORPCError } from '@orpc/client'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { FeaturesProvider } from '@/app/components/base/features/context'
 import { CollectionType } from '@/app/components/tools/types'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
@@ -14,9 +15,10 @@ import {
   createNode,
   createStartNode,
 } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowComponent as renderWorkflowComponentWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
 import agentDefault from '@/app/components/workflow/nodes/agent-v2/default'
 import codeDefault from '@/app/components/workflow/nodes/code/default'
+import { ToolCredentialSource } from '@/app/components/workflow/nodes/tool/types'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
@@ -36,9 +38,19 @@ import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import { createWorkflowSlice } from '../../store/workflow/workflow-slice'
 import WorkflowMain from '../workflow-main'
+
+const testNavigation = createTestNavigation({
+  url: '/app/app-1/workflow',
+  params: { appId: 'app-1' },
+})
+const renderWorkflowComponent = createRouterTestRenderer(
+  renderWorkflowComponentWithoutRouter,
+  testNavigation,
+)
 
 const api = vi.hoisted(() => ({
   save: vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.workflows.draft.post>(),
@@ -48,6 +60,10 @@ const api = vi.hoisted(() => ({
     vi.fn<
       typeof import('@/service/console').consoleClient.workspaces.current.toolProvider.workflow.create.post
     >(),
+  updateTool:
+    vi.fn<
+      typeof import('@/service/console').consoleClient.workspaces.current.toolProvider.workflow.update.post
+    >(),
   toolDetail:
     vi.fn<
       typeof import('@/service/console').consoleClient.workspaces.current.toolProvider.workflow.get.get
@@ -56,13 +72,10 @@ const api = vi.hoisted(() => ({
   published:
     vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.workflows.publish.get>(),
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-  useSearchParams: () => new URLSearchParams(),
-  usePathname: () => '/app/app-1/workflow',
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-}))
+
+// boundary: observe successful publications at the Amplitude integration.
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
+
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =
@@ -77,6 +90,10 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.toolProvider.workflow.get.get': api.toolDetail,
       'workspaces.current.tools.workflow.get': async () => [],
       'apps.byAppId.workflows.publish.get': api.published,
+      'apps.byAppId.workflows.draft.callAgentChecklist.get': async () => ({
+        status: 'valid',
+        findings: [],
+      }),
       'apps.byAppId.workflows.draft.environmentVariables.get': async () => ({ items: [] }),
       'apps.byAppId.workflows.draft.conversationVariables.get': async () => ({ items: [] }),
       'apps.byAppId.workflows.draft.systemVariables.get': async () => ({ items: [] }),
@@ -84,6 +101,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'enterprise.appDeploy.deploymentService.listAppEnvironments': async () => ({ data: [] }),
       'codeBasedExtension.get': async () => undefined,
       'workspaces.current.toolProvider.workflow.create.post': api.createTool,
+      'workspaces.current.toolProvider.workflow.update.post': api.updateTool,
       // Refetched by the invalidation fallback after a publish.
       'agent.byAgentId.get': async () => createAgentFixture(),
       'agent.byAgentId.referencingWorkflows.get': async () => ({ data: [] }),
@@ -96,12 +114,16 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
+const publishReceipt = { result: 'success', created_at: 1704067200 }
+
 beforeEach(() => {
+  vi.mocked(trackEvent).mockClear()
   api.save.mockReset().mockResolvedValue({ result: 'success', hash: 'saved-hash', updated_at: 2 })
-  api.publish.mockReset().mockResolvedValue({ result: 'success', created_at: 1704067200 })
+  api.publish.mockReset().mockResolvedValue(publishReceipt)
   api.published.mockReset().mockResolvedValue(createWorkflowResponseFixture())
   api.app.mockReset()
   api.createTool.mockReset().mockResolvedValue({ result: 'success' })
+  api.updateTool.mockReset().mockResolvedValue({ result: 'success' })
   api.toolDetail.mockReset().mockResolvedValue({
     workflow_app_id: 'app-1',
     workflow_tool_id: 'tool-1',
@@ -347,11 +369,97 @@ it('waits for the current graph to save before publishing and updates the public
     params: { app_id: 'app-1' },
     body: { marked_name: '', marked_comment: '' },
   })
+  expect(trackEvent).toHaveBeenCalledWith('app_published_time', {
+    action_mode: 'app',
+    app_id: 'app-1',
+    app_name: 'Workflow app',
+    app_mode: 'workflow',
+    has_external_agent: false,
+    has_end_user_auth: false,
+  })
   expect(store.getState()).toMatchObject({
     publishedAt: 1704067200000,
     lastPublishedHasUserInput: true,
   })
 })
+
+it.each([
+  {
+    description: 'a bound agent and App user tool in the new snapshot',
+    bindingEpoch: 'binding-1',
+    toolCredentialSources: [ToolCredentialSource.EndUser],
+    refreshed: true,
+    hasExternalAgent: true,
+    hasEndUserAuth: true,
+  },
+  {
+    description: 'an unbound agent and tools with Workspace or reused credentials',
+    bindingEpoch: null,
+    toolCredentialSources: [ToolCredentialSource.Workspace, ToolCredentialSource.ReuseNode],
+    refreshed: true,
+    hasExternalAgent: false,
+    hasEndUserAuth: false,
+  },
+  {
+    description: 'a bound agent and App user tool only in the previous snapshot',
+    bindingEpoch: 'binding-1',
+    toolCredentialSources: [ToolCredentialSource.EndUser],
+    refreshed: false,
+    hasExternalAgent: false,
+    hasEndUserAuth: false,
+  },
+])(
+  'tracks the Chatflow publication with $description',
+  async ({ bindingEpoch, toolCredentialSources, refreshed, hasExternalAgent, hasEndUserAuth }) => {
+    const snapshot = createWorkflowResponseFixture({
+      created_at: publishReceipt.created_at,
+      graph: {
+        edges: [],
+        nodes: [
+          {
+            id: 'external-1',
+            data: {
+              type: BlockEnum.Agent,
+              version: '2',
+              agent_node_kind: 'external_a2a',
+              agent_binding: {
+                binding_type: 'roster_agent',
+                agent_id: 'agent-1',
+                binding_epoch: bindingEpoch,
+              },
+            },
+          },
+          ...toolCredentialSources.map((credentialSource) => ({
+            id: `tool-${credentialSource}`,
+            data: { type: BlockEnum.Tool, credential_source: credentialSource },
+          })),
+        ],
+      },
+    })
+    if (refreshed) {
+      api.publish.mockImplementationOnce(async () => {
+        api.published.mockResolvedValue({ ...snapshot, id: 'workflow-new' })
+        return publishReceipt
+      })
+    } else {
+      api.published.mockResolvedValue(snapshot)
+    }
+
+    const user = userEvent.setup()
+    renderEditor({ mode: 'advanced-chat' })
+    await user.click(await openPublisher(user))
+    await waitFor(() =>
+      expect(trackEvent).toHaveBeenCalledWith('app_published_time', {
+        action_mode: 'app',
+        app_id: 'app-1',
+        app_name: 'Workflow app',
+        app_mode: 'chatflow',
+        has_external_agent: hasExternalAgent,
+        has_end_user_auth: hasEndUserAuth,
+      }),
+    )
+  },
+)
 
 it('keeps publishing available for retry when saving the draft fails', async () => {
   const user = userEvent.setup()
@@ -435,8 +543,7 @@ it('shows the server advisory instead of a success toast after publishing', asyn
   const warning = vi.spyOn(toast, 'warning')
   const success = vi.spyOn(toast, 'success')
   api.publish.mockResolvedValueOnce({
-    result: 'success',
-    created_at: 1704067200,
+    ...publishReceipt,
     warning: '"Answer" ← "Producer"',
   })
   renderEditor()
@@ -552,6 +659,49 @@ it('publishes the workflow with legacy image input as a tool and reports one suc
   expect(await screen.findByText('workflow.common.workflowAsToolReady')).toBeInTheDocument()
 })
 
+it('configures the current workflow tool and publishes and saves it once', async () => {
+  const user = userEvent.setup()
+  renderEditor({ initialStoreState: { toolPublished: true } })
+  await openPublisher(user)
+  const configure = await screen.findByRole('button', {
+    name: /workflow.common.(configure|workflowAsToolReconfigure)$/,
+  })
+  await waitFor(() => expect(configure).toBeEnabled())
+
+  const current = await api.toolDetail({ query: { workflow_app_id: 'app-1' } })
+  const reload = createDeferred<typeof current>()
+  api.toolDetail.mockReturnValue(reload.promise)
+  await user.click(configure)
+  const drawer = await screen.findByRole('dialog', { name: 'navigation.common.workflowAsTool' })
+  expect(
+    within(drawer).queryByRole('button', { name: 'common.operation.save' }),
+  ).not.toBeInTheDocument()
+  await act(async () => reload.resolve({ ...current, label: 'Renamed elsewhere' }))
+  expect(
+    await within(drawer).findByRole('textbox', { name: /^tools.createTool.name\b/ }),
+  ).toHaveValue('Renamed elsewhere')
+
+  const publishing = createDeferred<Awaited<ReturnType<typeof api.publish>>>()
+  api.publish.mockReturnValue(publishing.promise)
+  await user.click(within(drawer).getByRole('button', { name: 'common.operation.save' }))
+  const confirm = within(
+    await screen.findByRole('dialog', { name: 'tools.createTool.confirmTitle' }),
+  ).getByRole('button', { name: 'common.operation.confirm' })
+  await user.click(confirm)
+  await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'true'))
+  await user.click(confirm)
+  await act(async () => publishing.resolve(publishReceipt))
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('dialog', { name: 'navigation.common.workflowAsTool' }),
+    ).not.toBeInTheDocument(),
+  )
+  expect(api.publish).toHaveBeenCalledOnce()
+  expect(api.updateTool).toHaveBeenCalledExactlyOnceWith({
+    body: expect.objectContaining({ workflow_tool_id: 'tool-1', label: 'Renamed elsewhere' }),
+  })
+})
+
 it('refreshes roster caches after publishing a workflow with a roster agent node', async () => {
   const user = userEvent.setup()
   const graph = validGraph()
@@ -610,7 +760,9 @@ it('refreshes roster caches after publishing a workflow with a roster agent node
   })
   expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false)
   expect(queryClient.getQueryState(referencesKey)?.isInvalidated).toBe(false)
-  await user.click(await openPublisher(user))
+  const publish = await openPublisher(user)
+  await waitFor(() => expect(publish).toBeEnabled())
+  await user.click(publish)
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'workflow.common.published' })).toBeDisabled(),
   )

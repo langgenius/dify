@@ -12,15 +12,15 @@ import {
 import * as React from 'react'
 
 export function FileTreeDisabledDemo() {
-  const [selectedFile, setSelectedFile] = React.useState('manifest.yaml')
+  const [selectedFile, setSelectedFile] = React.useState('package.json')
 
   return (
-    <FileTree aria-label="Installed plugin files" className="w-full max-w-80">
+    <FileTree aria-label="Project files" className="w-full max-w-80">
       <FileTreeList>
         <FileTreeFolder disabled>
           <FileTreeFolderTrigger>
             <FileTreeIcon type="folder" />
-            <FileTreeLabel>.venv</FileTreeLabel>
+            <FileTreeLabel>node_modules</FileTreeLabel>
             <FileTreeMeta>generated</FileTreeMeta>
           </FileTreeFolderTrigger>
           <FileTreeFolderPanel />
@@ -28,25 +28,25 @@ export function FileTreeDisabledDemo() {
         <FileTreeFolder defaultOpen disabled>
           <FileTreeFolderTrigger>
             <FileTreeIcon type="folder" />
-            <FileTreeLabel>schemas</FileTreeLabel>
-            <FileTreeMeta>locked open</FileTreeMeta>
+            <FileTreeLabel>dist</FileTreeLabel>
+            <FileTreeMeta>read-only</FileTreeMeta>
           </FileTreeFolderTrigger>
           <FileTreeFolderPanel>
             <FileTreeFile
-              selected={selectedFile === 'schemas/input.json'}
-              onClick={() => setSelectedFile('schemas/input.json')}
+              selected={selectedFile === 'dist/index.js'}
+              onClick={() => setSelectedFile('dist/index.js')}
             >
-              <FileTreeIcon type="json" />
-              <FileTreeLabel>input.json</FileTreeLabel>
+              <FileTreeIcon type="code" />
+              <FileTreeLabel>index.js</FileTreeLabel>
             </FileTreeFile>
           </FileTreeFolderPanel>
         </FileTreeFolder>
         <FileTreeFile
-          selected={selectedFile === 'manifest.yaml'}
-          onClick={() => setSelectedFile('manifest.yaml')}
+          selected={selectedFile === 'package.json'}
+          onClick={() => setSelectedFile('package.json')}
         >
-          <FileTreeIcon type="code" />
-          <FileTreeLabel>manifest.yaml</FileTreeLabel>
+          <FileTreeIcon type="json" />
+          <FileTreeLabel>package.json</FileTreeLabel>
         </FileTreeFile>
         <FileTreeFile disabled>
           <FileTreeIcon type="file" />

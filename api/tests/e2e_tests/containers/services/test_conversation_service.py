@@ -1,24 +1,23 @@
 from __future__ import annotations
 
-from datetime import datetime
-from decimal import Decimal
 from uuid import uuid4
 
 import pytest
 from sqlalchemy.orm import Session
 
-from core.app.entities.app_invoke_entities import InvokeFrom
+from enums import IconType
 from models import TenantAccountRole
 from models.account import Account, Tenant, TenantAccountJoin
-from models.enums import ConversationFromSource, EndUserType
-from models.model import App, Conversation, EndUser, Message
+from models.enums import ConversationFromSource, ConversationStatus, EndUserType, InvokeFrom
+from models.model import App, AppMode, Conversation, EndUser
 from services.conversation_service import ConversationService
 from services.errors.conversation import ConversationNotExistsError
 
 
 class ConversationServiceIntegrationTestDataFactory:
     @staticmethod
-    def create_app_and_account(db_session_with_containers: Session):
+    def create_app_and_account(db_session_with_containers: Session) -> tuple[App, Account]:
+        """Persist a workspace and return its chat app and owner in the supplied session."""
         tenant = Tenant(name=f"Tenant {uuid4()}")
         db_session_with_containers.add(tenant)
         db_session_with_containers.flush()
@@ -47,8 +46,8 @@ class ConversationServiceIntegrationTestDataFactory:
             tenant_id=tenant.id,
             name=f"App {uuid4()}",
             description="",
-            mode="chat",
-            icon_type="emoji",
+            mode=AppMode.CHAT,
+            icon_type=IconType.EMOJI,
             icon="bot",
             icon_background="#FFFFFF",
             enable_site=False,
@@ -67,7 +66,8 @@ class ConversationServiceIntegrationTestDataFactory:
         return app, account
 
     @staticmethod
-    def create_end_user(db_session_with_containers, app: App):
+    def create_end_user(db_session_with_containers: Session, app: App) -> EndUser:
+        """Return a distinct, persisted API end user for an existing app."""
         end_user = EndUser(
             tenant_id=app.tenant_id,
             app_id=app.id,
@@ -83,13 +83,12 @@ class ConversationServiceIntegrationTestDataFactory:
 
     @staticmethod
     def create_conversation(
-        db_session_with_containers,
+        db_session_with_containers: Session,
         app: App,
         user: Account | EndUser,
-        *,
-        invoke_from: InvokeFrom = InvokeFrom.WEB_APP,
-        updated_at: datetime | None = None,
-    ):
+    ) -> Conversation:
+        """Persist a conversation with the invocation source and owner fields for this actor."""
+        is_end_user = isinstance(user, EndUser)
         conversation = Conversation(
             app_id=app.id,
             app_model_config_id=None,
@@ -103,74 +102,26 @@ class ConversationServiceIntegrationTestDataFactory:
             introduction="",
             system_instruction="",
             system_instruction_tokens=0,
-            status="normal",
-            invoke_from=invoke_from.value,
-            from_source=ConversationFromSource.API if isinstance(user, EndUser) else ConversationFromSource.CONSOLE,
-            from_end_user_id=user.id if isinstance(user, EndUser) else None,
-            from_account_id=user.id if isinstance(user, Account) else None,
+            status=ConversationStatus.NORMAL,
+            invoke_from=InvokeFrom.SERVICE_API if is_end_user else InvokeFrom.EXPLORE,
+            from_source=ConversationFromSource.API if is_end_user else ConversationFromSource.CONSOLE,
+            from_end_user_id=user.id if is_end_user else None,
+            from_account_id=None if is_end_user else user.id,
             dialogue_count=0,
             is_deleted=False,
         )
         conversation.inputs = {}
-        if updated_at is not None:
-            conversation.updated_at = updated_at
 
         db_session_with_containers.add(conversation)
         db_session_with_containers.commit()
         return conversation
 
-    @staticmethod
-    def create_message(
-        db_session_with_containers,
-        app: App,
-        conversation: Conversation,
-        user: Account | EndUser,
-        *,
-        query: str = "Test query",
-        answer: str = "Test answer",
-        created_at: datetime | None = None,
-    ):
-        message = Message(
-            app_id=app.id,
-            model_provider=None,
-            model_id="",
-            override_model_configs=None,
-            conversation_id=conversation.id,
-            _inputs={},
-            query=query,
-            message={"messages": [{"role": "user", "content": query}]},
-            message_tokens=0,
-            message_unit_price=Decimal(0),
-            message_price_unit=Decimal("0.001"),
-            answer=answer,
-            answer_tokens=0,
-            answer_unit_price=Decimal(0),
-            answer_price_unit=Decimal("0.001"),
-            parent_message_id=None,
-            provider_response_latency=0,
-            total_price=Decimal(0),
-            currency="USD",
-            status="normal",
-            invoke_from=InvokeFrom.WEB_APP,
-            from_source=ConversationFromSource.API if isinstance(user, EndUser) else ConversationFromSource.CONSOLE,
-            from_end_user_id=user.id if isinstance(user, EndUser) else None,
-            from_account_id=user.id if isinstance(user, Account) else None,
-        )
-        if created_at is not None:
-            message.created_at = created_at
-
-        db_session_with_containers.add(message)
-        db_session_with_containers.commit()
-        return message
-
 
 class TestConversationServiceRetrieval:
-    """
-    Test conversation and message retrieval operations.
-    """
+    """Check conversation visibility for console accounts and API end users."""
 
-    def test_get_conversation_success(self, db_session_with_containers: Session):
-        """Test successful retrieval of conversation."""
+    def test_get_conversation_success(self, db_session_with_containers: Session) -> None:
+        """An account can retrieve its conversation until it is soft-deleted."""
         # Arrange
         app_model, user = ConversationServiceIntegrationTestDataFactory.create_app_and_account(
             db_session_with_containers
@@ -189,8 +140,15 @@ class TestConversationServiceRetrieval:
         # Assert
         assert result == conversation
 
-    def test_get_conversation_not_found(self, db_session_with_containers: Session):
-        """Test ConversationNotExistsError when conversation doesn't exist."""
+        conversation.is_deleted = True
+        db_session_with_containers.flush()
+        with pytest.raises(ConversationNotExistsError):
+            ConversationService.get_conversation(
+                app_model=app_model, conversation_id=conversation.id, user=user, session=db_session_with_containers
+            )
+
+    def test_get_conversation_not_found(self, db_session_with_containers: Session) -> None:
+        """An unknown ID raises ConversationNotExistsError even for the app owner."""
         # Arrange
         app_model, user = ConversationServiceIntegrationTestDataFactory.create_app_and_account(
             db_session_with_containers
@@ -205,12 +163,8 @@ class TestConversationServiceRetrieval:
                 session=db_session_with_containers,
             )
 
-    def test_get_conversation_for_end_user(self, db_session_with_containers: Session):
-        """
-        Test retrieving conversation created by end user via API.
-
-        End users (API) and accounts (console) have different access patterns.
-        """
+    def test_get_conversation_for_end_user(self, db_session_with_containers: Session) -> None:
+        """Only the owning end user can retrieve an API conversation within the same app."""
         # Arrange
         app_model, _ = ConversationServiceIntegrationTestDataFactory.create_app_and_account(db_session_with_containers)
         end_user = ConversationServiceIntegrationTestDataFactory.create_end_user(db_session_with_containers, app_model)
@@ -232,3 +186,14 @@ class TestConversationServiceRetrieval:
 
         # Assert
         assert result == conversation
+
+        other_user = ConversationServiceIntegrationTestDataFactory.create_end_user(
+            db_session_with_containers, app_model
+        )
+        with pytest.raises(ConversationNotExistsError):
+            ConversationService.get_conversation(
+                app_model=app_model,
+                conversation_id=conversation.id,
+                user=other_user,
+                session=db_session_with_containers,
+            )

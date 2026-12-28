@@ -108,12 +108,13 @@ class VerificationResult:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SendRequest:
-    """Validated input Parts with new message ID; context_id is server-returned only."""
+    """One new message with optional IDs read from the exact remote context or active Task."""
 
     message_id: str
     parts: tuple[JsonObject, ...]
     context_id: str | None = None
     accepted_output_modes: tuple[str, ...] = ()
+    task_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -162,6 +163,7 @@ class GatewayError(ValueError):
         verification_subreason: VerificationFailureSubreason | None = None,
         card_errors: tuple[AgentCardFieldError, ...] = (),
         response_issue: ResponseIssue | None = None,
+        response_received: bool = False,
     ) -> None:
         """Retain safe gateway facts without changing runtime dispatch semantics.
 
@@ -170,6 +172,7 @@ class GatewayError(ValueError):
         failure or an observation after a known receipt.
         Post: omitted diagnostics mean no reliable refinement; runtime codes,
         acceptance uncertainty and retry policy remain independent of them.
+        response_received records HTTP evidence, not acceptance of the operation.
         """
         super().__init__(message)
         self.code = code
@@ -180,6 +183,7 @@ class GatewayError(ValueError):
         self.verification_subreason = verification_subreason
         self.card_errors = card_errors
         self.response_issue = response_issue
+        self.response_received = response_received
 
 
 class GatewayPort(Protocol):

@@ -14,8 +14,8 @@ from models.agent_config_entities import AgentSoulConfig
 from models.knowledge_fs import KnowledgeFSControlSpacePermissionRole
 from services.agent.errors import InvalidComposerConfigError
 from services.agent.knowledge_store import AgentKnowledgeAuthoringStore
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_authorization import KnowledgeFSProductRBACPort, effective_product_permissions
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 
 
 class AgentKnowledgeBindingAuthorizer(Protocol):

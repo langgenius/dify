@@ -1,9 +1,8 @@
-'use client'
 import type { FileDropRejection } from '@langgenius/dify-ui/file-drop'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { memo, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatFileSize } from '@/utils/format'
 
@@ -44,7 +43,7 @@ const Uploader = ({ file, updateFile, className }: Props) => {
                 {t(($) => $['dslUploader.button'], { ns: 'app' })}
                 <FileDropTrigger
                   aria-describedby={error ? errorId : undefined}
-                  className="inline rounded-sm border-none bg-transparent p-0 ps-1 text-start text-text-accent"
+                  className="ms-1 rounded-sm text-text-accent hover:not-data-disabled:underline active:not-data-disabled:opacity-80 data-disabled:text-text-disabled"
                 >
                   {t(($) => $['dslUploader.browse'], { ns: 'app' })}
                 </FileDropTrigger>
@@ -66,7 +65,9 @@ const Uploader = ({ file, updateFile, className }: Props) => {
               </span>
               <div className="font-inter flex h-3 items-center gap-1 self-stretch text-2xs leading-3 font-medium text-text-tertiary uppercase">
                 <span>PIPELINE</span>
-                <span className="text-text-quaternary">·</span>
+                <span aria-hidden="true" className="text-text-quaternary">
+                  ·
+                </span>
                 <span>{formatFileSize(file.size)}</span>
               </div>
             </div>
@@ -92,4 +93,4 @@ const Uploader = ({ file, updateFile, className }: Props) => {
     </div>
   )
 }
-export default memo(Uploader)
+export default Uploader

@@ -20,12 +20,12 @@ from models.model import App, AppMode
 from services.knowledge_fs.errors import (
     KnowledgeFSAppBindingManagementError,
 )
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_dto import (
     KnowledgeFSAppBindingListResponse,
     KnowledgeFSAppBindingPayload,
     KnowledgeFSAppBindingResponse,
 )
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 from services.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandPort
 
 
