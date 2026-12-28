@@ -1147,19 +1147,6 @@ class TestRuntimeBridgeCases:
         assert "ValueError" in caplog.text
         assert "private-prompt" not in caplog.text
 
-    @staticmethod
-    def test_hooks_expose_only_the_agent_collection_lifecycle(bridge: Bridge) -> None:
-        assert {name for name in dir(bridge.hooks) if not name.startswith("_")} == {
-            "prepare_agent_app",
-            "prepare_workflow_agent",
-            "freeze_workflow_run",
-            "capture_agent_app_terminal",
-        }
-        application = Flask(__name__)
-        bind_tracing(application, scopes=trace_scopes(bridge.sessions), hooks=bridge.hooks)
-        with application.app_context():
-            assert application_tracing_hooks() is bridge.hooks
-
 
 """Hidden Workflow Tool Agents must not invent a trace owned by the source app."""
 

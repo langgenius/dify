@@ -1,4 +1,5 @@
 import type { DatasourceCredentialResponse } from '@dify/contracts/api/console/auth/types.gen'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Input } from '@langgenius/dify-ui/input'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
@@ -48,16 +49,17 @@ const Item = ({
       {renaming && (
         <div className="flex w-full items-center space-x-1">
           <Input
+            size="sm"
             ref={renameInputRef}
             aria-label={`${t(($) => $['operation.rename'], { ns: 'common' })} ${credentialItem.name}`}
-            className="h-6 min-w-0 grow"
+            className="min-w-0 grow"
             value={renameValue}
             onChange={(e) => setRenameValue(e.target.value)}
             placeholder={t(($) => $['placeholder.input'], { ns: 'common' })}
             onClick={(e) => e.stopPropagation()}
           />
           <Button
-            size="small"
+            size="sm"
             variant="primary"
             onClick={(e) => {
               e.stopPropagation()
@@ -71,7 +73,7 @@ const Item = ({
             {t(($) => $['operation.save'], { ns: 'common' })}
           </Button>
           <Button
-            size="small"
+            size="sm"
             onClick={(e) => {
               e.stopPropagation()
               exitRename()
@@ -87,9 +89,7 @@ const Item = ({
             {credentialItem.name}
           </div>
           {credentialItem.is_default && (
-            <div className="shrink-0 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 system-2xs-medium-uppercase text-text-tertiary">
-              {t(($) => $['auth.default'], { ns: 'plugin' })}
-            </div>
+            <Badge size="xs">{t(($) => $['auth.default'], { ns: 'plugin' })}</Badge>
           )}
         </>
       )}

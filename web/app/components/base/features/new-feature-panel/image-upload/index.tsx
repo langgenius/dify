@@ -1,9 +1,9 @@
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { produce } from 'immer'
-import { useCallback, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import FeatureCard from '@/app/components/base/features/new-feature-panel/feature-card'
 import SettingModal from '@/app/components/base/features/new-feature-panel/file-upload/setting-modal'
@@ -21,26 +21,21 @@ const FileUpload = ({ disabled, onChange }: Props) => {
   const [modalOpen, setModalOpen] = useState(false)
   const [isHovering, setIsHovering] = useState(false)
 
-  const supportedTypes = useMemo(() => {
-    return file?.allowed_file_types?.join(',') || '-'
-  }, [file?.allowed_file_types])
+  const supportedTypes = file?.allowed_file_types?.join(',') || '-'
 
-  const handleChange = useCallback(
-    (type: FeatureEnum, enabled: boolean) => {
-      const { features, setFeatures } = featuresStore!.getState()
+  const handleChange = (type: FeatureEnum, enabled: boolean) => {
+    const { features, setFeatures } = featuresStore!.getState()
 
-      const newFeatures = produce(features, (draft) => {
-        draft[type] = {
-          ...draft[type],
-          enabled,
-          image: { enabled },
-        }
-      })
-      setFeatures(newFeatures)
-      if (onChange) onChange()
-    },
-    [featuresStore, onChange],
-  )
+    const newFeatures = produce(features, (draft) => {
+      draft[type] = {
+        ...draft[type],
+        enabled,
+        image: { enabled },
+      }
+    })
+    setFeatures(newFeatures)
+    if (onChange) onChange()
+  }
 
   return (
     <FeatureCard
@@ -55,10 +50,9 @@ const FileUpload = ({ disabled, onChange }: Props) => {
       title={
         <div className="flex items-center">
           {t(($) => $['feature.imageUpload.title'], { ns: 'fileUpload' })}
-          <Badge
-            text="LEGACY"
-            className="mx-1 shrink-0 border-text-accent-secondary text-text-accent-secondary"
-          />
+          <Badge tone="accent" className="mx-1">
+            LEGACY
+          </Badge>
         </div>
       }
       value={file?.enabled}

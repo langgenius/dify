@@ -1,6 +1,6 @@
-'use client'
 import type { UpdateFromMarketPlacePayload } from '../types'
 import { AlertDialog, AlertDialogContent } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -15,7 +15,6 @@ import {
 import { useIsMutating, useMutation } from '@tanstack/react-query'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge/index'
 import Card from '@/app/components/plugins/card'
 import { pluginManifestToCardPluginProps } from '@/app/components/plugins/install-plugin/utils'
 import { toast } from '@/app/notifications'
@@ -134,11 +133,9 @@ const UpdateFromMarketplaceContent = ({
                 })}
                 className="w-full"
                 titleLeft={
-                  <>
-                    <Badge className="mx-1" size="s" variant="warning">
-                      {`${originalPackageInfo.payload.version} -> ${targetPackageInfo.version}`}
-                    </Badge>
-                  </>
+                  <Badge className="mx-1" tone="warning">
+                    {`${originalPackageInfo.payload.version} -> ${targetPackageInfo.version}`}
+                  </Badge>
                 }
               />
             </div>
@@ -184,7 +181,7 @@ export default function MarketplaceUpdateDialog({
           if (!nextOpen) onClose()
         }}
       >
-        <DialogContent className="w-140" backdropProps={{ forceRender: true }}>
+        <DialogContent className="w-140">
           <UpdateFromMarketplaceContent {...session} onSuccess={onClose} />
         </DialogContent>
       </Dialog>
@@ -195,7 +192,7 @@ export default function MarketplaceUpdateDialog({
           else if (!nextOpen) onClose()
         }}
       >
-        <AlertDialogContent className="w-160" backdropProps={{ forceRender: true }}>
+        <AlertDialogContent className="w-160">
           <UpdateFromMarketplaceContent {...session} warnAboutAutoUpdate onSuccess={onClose} />
         </AlertDialogContent>
       </AlertDialog>

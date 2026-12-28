@@ -1,7 +1,5 @@
-'use client'
 import type { JSX } from 'react'
-import { useBoolean } from 'ahooks'
-import { memo, useCallback } from 'react'
+import { useState } from 'react'
 import Base from './base'
 
 type Props = {
@@ -27,12 +25,12 @@ const TextEditor = ({
   readonly,
   isInNode,
 }: Props) => {
-  const [isFocus, { setTrue: setIsFocus, setFalse: setIsNotFocus }] = useBoolean(false)
+  const [isFocus, setIsFocus] = useState(false)
 
-  const handleBlur = useCallback(() => {
-    setIsNotFocus()
+  const handleBlur = () => {
+    setIsFocus(false)
     onBlur?.()
-  }, [setIsNotFocus, onBlur])
+  }
 
   return (
     <div>
@@ -47,7 +45,7 @@ const TextEditor = ({
         <textarea
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          onFocus={setIsFocus}
+          onFocus={() => setIsFocus(true)}
           onBlur={handleBlur}
           className="h-full w-full resize-none border-none bg-transparent px-3 text-[13px] leading-4.5 font-normal text-text-primary placeholder:text-components-input-text-placeholder focus:outline-hidden"
           placeholder={placeholder}
@@ -57,4 +55,4 @@ const TextEditor = ({
     </div>
   )
 }
-export default memo(TextEditor)
+export default TextEditor

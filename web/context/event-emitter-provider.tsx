@@ -1,21 +1,15 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { EventEmitterValue } from './event-emitter'
-import { useEventEmitter } from 'ahooks'
-import { EventEmitterContext } from './event-emitter'
-import { ContextSelectorProvider } from './selector-provider'
+import { useState } from 'react'
+import { EventEmitter, EventEmitterContext } from './event-emitter'
 
 type EventEmitterContextProviderProps = {
   children: ReactNode
 }
 
 export const EventEmitterContextProvider = ({ children }: EventEmitterContextProviderProps) => {
-  const eventEmitter = useEventEmitter<EventEmitterValue>()
+  const [eventEmitter] = useState(() => new EventEmitter<EventEmitterValue>())
+  const value = { eventEmitter }
 
-  return (
-    <ContextSelectorProvider context={EventEmitterContext} value={{ eventEmitter }}>
-      {children}
-    </ContextSelectorProvider>
-  )
+  return <EventEmitterContext value={value}>{children}</EventEmitterContext>
 }

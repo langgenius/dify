@@ -1,8 +1,8 @@
-import type { FileUploaderInAttachmentWrapperProps } from '../../../file-uploader/file-uploader-in-attachment'
-import type { FileEntity } from '../../../file-uploader/types'
 import type { LabelProps } from '../label'
+import type { FileUploaderInAttachmentWrapperProps } from '@/app/components/base/file-uploader/file-uploader-in-attachment'
+import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import FileUploaderInAttachmentWrapper from '../../../file-uploader/file-uploader-in-attachment'
+import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import { useFieldContext } from '../../form-context'
 import Label from '../label'
 

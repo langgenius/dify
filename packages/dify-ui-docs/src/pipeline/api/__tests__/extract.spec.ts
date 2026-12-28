@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { extractApiReference, inspectApiReference } from '../extract'
+import { readModuleGraph, resolveDifyUiModule } from '../dify-ui'
+import { apiCacheKey, extractApiReference, inspectApiReference } from '../extract'
 import { apiReferenceToMarkdown } from '../markdown'
 
 describe('extractApiReference', { timeout: 60_000 }, () => {
@@ -40,7 +41,7 @@ describe('extractApiReference', { timeout: 60_000 }, () => {
     expect(portal?.inherited?.part).toBe('Dialog.Portal')
     expect(portal?.inherited?.props.map((prop) => prop.name)).toContain('keepMounted')
     const content = parts.find((part) => part.name === 'DialogContent')
-    expect(content?.props.map((prop) => prop.name)).toEqual(['children', 'backdropProps'])
+    expect(content?.props.map((prop) => prop.name)).toEqual(['children'])
     expect(content?.inherited?.part).toBe('Dialog.Popup')
     expect(content?.dataAttributes.map((attribute) => attribute.name)).toContain('data-nested')
     expect(content?.cssVariables.map((variable) => variable.name)).toEqual(['--nested-dialogs'])
@@ -112,6 +113,12 @@ describe('extractApiReference', { timeout: 60_000 }, () => {
 
     const mergeProps = await inspectApiReference('merge-props')
     expect(mergeProps.functions.map((fn) => fn.name)).toEqual(['mergeProps'])
+
+    const timeout = await inspectApiReference('use-timeout')
+    expect(timeout.functions.map((fn) => fn.name)).toEqual(['useTimeout'])
+    expect(timeout.functions[0]?.signature).toBe('useTimeout(): Timeout')
+    expect(timeout.functions[0]?.returns?.type).toBe('Timeout')
+    expect(timeout.problems).toEqual([])
   })
   it('preserves every overload in the generated reference without exposing unexported helpers', async () => {
     const refs = await inspectApiReference('use-merged-refs')
@@ -137,5 +144,36 @@ describe('extractApiReference', { timeout: 60_000 }, () => {
     expect(render.functions[0]?.signature).toMatch(
       /Enabled extends (?:boolean \| undefined|undefined \| boolean) = undefined/,
     )
+  })
+
+  it('tracks cross-subpath dependencies and cache invalidation while scoping attribute coverage to the module', async () => {
+    const passwordField = await inspectApiReference('password-field')
+    const iconButtonFile = resolveDifyUiModule('icon-button')
+
+    expect(passwordField.dependencies).toContain(resolveDifyUiModule('password-field'))
+    expect(passwordField.dependencies).toContain(iconButtonFile)
+    expect(passwordField.dependencies).toEqual(
+      [...passwordField.dependencies].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    )
+    expect(passwordField.problems).toEqual([])
+
+    const alertDialog = await inspectApiReference('alert-dialog')
+    expect(alertDialog.dependencies).toContain(resolveDifyUiModule('alert-dialog'))
+    expect(alertDialog.dependencies).toContain(resolveDifyUiModule('button'))
+    expect(alertDialog.dependencies).toEqual(
+      [...alertDialog.dependencies].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    )
+
+    const dependencyGraph = readModuleGraph(resolveDifyUiModule('password-field'), {
+      includePublicEntries: true,
+    })
+    const keyBefore = apiCacheKey('password-field', dependencyGraph)
+    const keyAfterSiblingEdit = apiCacheKey(
+      'password-field',
+      dependencyGraph.map((entry) =>
+        entry.file === iconButtonFile ? { ...entry, source: `${entry.source}\n// edit` } : entry,
+      ),
+    )
+    expect(keyAfterSiblingEdit).not.toBe(keyBefore)
   })
 })

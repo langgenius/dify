@@ -166,7 +166,8 @@ class SQLAlchemyMetadataRepository:
                 document.doc_metadata = values
             return self._record(row)
 
-    def delete(self, ref: DatasetRef, metadata_id: str) -> MetadataRecord:
+    def delete(self, ref: DatasetRef, metadata_id: str) -> None:
+        """Remove the owned field, bindings and document values atomically or raise if absent."""
         with self._sessions.begin() as session:
             self._dataset(session, ref, write=True)
             row = session.scalar(self._fields(ref).where(DatasetMetadata.id == metadata_id))
@@ -184,7 +185,6 @@ class SQLAlchemyMetadataRepository:
             for binding in bindings:
                 session.delete(binding)
             session.delete(row)
-            return self._record(row)
 
     @staticmethod
     def _document_uploaders(session: Session, documents: Sequence[Document]) -> dict[str, str]:

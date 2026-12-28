@@ -1,3 +1,4 @@
+import type { AgentV2NodeType } from '@/app/components/workflow/nodes/agent-v2/types'
 import type { HumanInputV2NodeType } from '@/app/components/workflow/nodes/human-input-v2/types'
 import type { ExternalAgentWorkflowPreviewNodeData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { ORPCError } from '@orpc/client'
@@ -108,6 +109,59 @@ describe('useOneStepRun single-run input vars', () => {
     window.history.replaceState(null, '', originalUrl)
     vi.restoreAllMocks()
     await act(async () => toast.dismiss())
+  })
+
+  it('retains the native Agent POST result of the first single run', async () => {
+    const data: AgentV2NodeType = {
+      type: BlockEnum.AgentV2,
+      title: 'Agent',
+      desc: '',
+      version: '2',
+      agent_node_kind: 'dify_agent',
+    }
+    const execution = {
+      id: 'first-execution',
+      node_id: 'agent',
+      node_type: BlockEnum.Agent,
+      status: NodeRunningStatus.Succeeded,
+      execution_metadata: {
+        agent_log: {
+          input_text_truncations: [
+            {
+              selector: ['start', 'body'],
+              original_characters: 4001,
+              limit: 4000,
+              sent_characters: 4000,
+            },
+          ],
+        },
+      },
+    }
+    runExternal.mockResolvedValueOnce(execution)
+    const resource = {
+      kind: 'app',
+      appId: 'app-id',
+      mode: 'workflow',
+      collaborationEnabled: false,
+    } as const
+    const { result } = renderHook(
+      () =>
+        useOneStepRun({
+          id: 'agent',
+          resource,
+          data,
+          defaultRunInputData: {},
+          isRunAfterSingleRun: false,
+          isPaused: false,
+        }),
+      { resource, nodes: [createNode({ id: 'agent', data })] },
+    )
+
+    await act(async () => {
+      await result.current.handleRun({})
+    })
+
+    expect(result.current.runResult).toMatchObject(execution)
   })
 
   it('preserves the asynchronous external execution status and never pretends local Stop cancelled the remote task', async () => {

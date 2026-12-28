@@ -1,17 +1,26 @@
-'use client'
-import type { Dependency, Plugin, PluginDeclaration } from '../../../types'
+import type { Dependency, PluginDeclaration } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { ORPCError } from '@orpc/client'
-import { memo, useCallback, useEffect } from 'react'
+import { useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { uploadFile } from '@/service/plugins'
-import Card from '../../../card'
+import { consoleClient } from '@/service/console'
+import Placeholder from '../../../card/base/placeholder'
 
 const i18nPrefix = 'installModal'
 
 type PackageUploadResponse = {
   unique_identifier: string
   manifest: PluginDeclaration
+}
+
+// Packages can be large: the upload transport keeps the legacy XHR behavior of no client timeout.
+const uploadOptions = { context: { onUploadProgress: () => {} } }
+
+function uploadPluginFile(file: File, isBundle: boolean): Promise<unknown> {
+  const upload = consoleClient.workspaces.current.plugin.upload
+  return isBundle
+    ? upload.bundle.post({ body: { bundle: file } }, uploadOptions)
+    : upload.pkg.post({ body: { pkg: file } }, uploadOptions)
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -69,7 +78,7 @@ const Uploading = ({
 
   const handleUpload = useCallback(async () => {
     try {
-      handleUploadedResponse(await uploadFile(file, isBundle))
+      handleUploadedResponse(await uploadPluginFile(file, isBundle))
     } catch (error: unknown) {
       // Only server answers carry a user-facing message; transport errors use the localized fallback.
       const message = error instanceof ORPCError ? error.message : undefined
@@ -97,13 +106,7 @@ const Uploading = ({
           </div>
         </div>
         <div className="flex flex-wrap content-start items-start gap-1 self-stretch rounded-2xl bg-background-section-burn p-2">
-          <Card
-            className="w-full"
-            payload={{ name: fileName } as Plugin}
-            isLoading
-            loadingFileName={fileName}
-            installed={false}
-          />
+          <Placeholder className="w-full" loadingFileName={fileName} />
         </div>
       </div>
 
@@ -120,4 +123,4 @@ const Uploading = ({
   )
 }
 
-export default memo(Uploading)
+export default Uploading

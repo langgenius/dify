@@ -14,16 +14,8 @@ from models.agent_config_entities import AgentSoulConfig
 from models.knowledge_fs import KnowledgeFSControlSpacePermissionRole
 from services.agent.errors import InvalidComposerConfigError
 from services.agent.knowledge_store import AgentKnowledgeAuthoringStore
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_authorization import KnowledgeFSProductRBACPort, effective_product_permissions
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
-
-
-class AgentKnowledgeSpaceRoleReader(Protocol):
-    def __call__(
-        self, *, tenant_id: str, account_id: str, ids: list[str]
-    ) -> dict[str, KnowledgeFSControlSpacePermissionRole | None]:
-        """Read local roles for active spaces within the tenant."""
-        ...
 
 
 class AgentKnowledgeBindingAuthorizer(Protocol):
@@ -82,26 +74,6 @@ class AgentKnowledgeAuthorization:
                 actor_account_id=account_id,
                 control_space_ids=[binding.control_space_id for binding in soul.knowledge.spaces],
             )
-
-
-def validate_agent_knowledge_spaces(
-    *,
-    read_roles: AgentKnowledgeSpaceRoleReader,
-    rbac: KnowledgeFSProductRBACPort,
-    tenant_id: str,
-    account_id: str,
-    agent_soul: AgentSoulConfig,
-) -> None:
-    """Apply the shared authoring policy to legacy callers' local role reads.
-
-    Legacy configuration writers can supply reads within their own transaction.
-    No grants are issued. Missing or unauthorized selected spaces are rejected.
-    """
-    ids = _selected_space_ids(agent_soul)
-    if not ids:
-        return
-    roles = read_roles(tenant_id=tenant_id, account_id=account_id, ids=ids)
-    _require_agent_knowledge_space_access(rbac=rbac, tenant_id=tenant_id, account_id=account_id, ids=ids, roles=roles)
 
 
 def _selected_space_ids(soul: AgentSoulConfig) -> list[str]:

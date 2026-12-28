@@ -1,12 +1,6 @@
 import type { DocEntry, GenerateOptions, Project } from 'fumadocs-typescript'
-import type { Node, ParameterDeclaration } from 'typescript/ast'
-import type {
-  Checker,
-  Signature,
-  Project as TsProject,
-  Symbol as TsSymbol,
-  Type,
-} from 'typescript/sync'
+import type { Node, ParameterDeclaration } from 'tsrs/ast'
+import type { Checker, Signature, Project as TsProject, Symbol as TsSymbol, Type } from 'tsrs/sync'
 import type {
   ApiAttribute,
   ApiFunction,
@@ -27,8 +21,8 @@ import {
   createProject,
   generateHash,
 } from 'fumadocs-typescript'
-import { ModifierFlags, SyntaxKind } from 'typescript/ast'
-import { SignatureKind, SymbolFlags, TypeFlags, TypeFormatFlags } from 'typescript/sync'
+import { ModifierFlags, SyntaxKind } from 'tsrs/ast'
+import { SignatureKind, SymbolFlags, TypeFlags, TypeFormatFlags } from 'tsrs/sync'
 import { parseRichText } from '../rich-text'
 import {
   baseUiPartLabel,
@@ -690,10 +684,11 @@ async function extractPart(
 async function extractModule(
   module: string,
   file: string,
-  graph: ModuleFile[],
+  ownGraph: ModuleFile[],
+  dependencyGraph: ModuleFile[],
   registered: ModuleAttributes,
 ): Promise<ApiInspection> {
-  const source = graph[0]?.source ?? ''
+  const source = ownGraph.find((entry) => entry.file === file)?.source ?? ''
   const partNames = componentParts(source)
   const exportedValues = readExportManifest(source).values
   const hiddenProps = new Set(
@@ -726,7 +721,7 @@ async function extractModule(
     problems.unshift(
       ...checkDifyAttributeCoverage({
         module,
-        sources: graph.map((entry) => entry.source),
+        sources: ownGraph.map((entry) => entry.source),
         parts: partNames,
         registered,
         inherited: new Set(
@@ -740,14 +735,14 @@ async function extractModule(
       parts,
       functions: symbols.functions,
       problems,
-      dependencies: graph.map((entry) => entry.file),
+      dependencies: dependencyGraph.map((entry) => entry.file),
     }
   } finally {
     releaseProject()
   }
 }
 
-const cacheSchemaVersion = 'v5'
+const cacheSchemaVersion = 'v6'
 
 const baseUiVersion = (() => {
   const pkgPath = createRequire(import.meta.url).resolve('@base-ui/react/package.json')
@@ -779,18 +774,27 @@ function isApiInspection(value: unknown): value is ApiInspection {
   )
 }
 
+function apiCacheKey(
+  module: string,
+  dependencyGraph: readonly ModuleFile[],
+  registered: ModuleAttributes = {},
+) {
+  return `${module}-${generateHash(
+    JSON.stringify([cacheSchemaVersion, baseUiVersion, module, dependencyGraph, registered]),
+  )}`
+}
+
 async function inspectApiReference(
   module: string,
   registered: ModuleAttributes = {},
 ): Promise<ApiInspection> {
   const file = resolveDifyUiModule(module)
-  const graph = readModuleGraph(file)
-  const hash = `${module}-${generateHash(
-    JSON.stringify([cacheSchemaVersion, baseUiVersion, module, graph, registered]),
-  )}`
+  const ownGraph = readModuleGraph(file)
+  const dependencyGraph = readModuleGraph(file, { includePublicEntries: true })
+  const hash = apiCacheKey(module, dependencyGraph, registered)
   const cached = await apiCache.read(hash)
   if (isApiInspection(cached)) return cached
-  const result = await extractModule(module, file, graph, registered)
+  const result = await extractModule(module, file, ownGraph, dependencyGraph, registered)
   await apiCache.write(hash, result)
   return result
 }
@@ -799,4 +803,4 @@ async function extractApiReference(module: string, registered: ModuleAttributes 
   return (await inspectApiReference(module, registered)).parts
 }
 
-export { extractApiReference, inspectApiReference }
+export { apiCacheKey, extractApiReference, inspectApiReference }

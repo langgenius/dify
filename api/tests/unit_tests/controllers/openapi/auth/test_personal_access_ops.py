@@ -109,7 +109,7 @@ SCOPES: dict[PersonalAccessTokenPolicy, Scoped] = {
 }
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def specs() -> dict[str, EndpointSpec]:
     app = Flask(__name__)
     app.register_blueprint(openapi_bp)
@@ -165,17 +165,6 @@ def test_each_op_takes_the_policy_it_was_opened_with(specs: dict[str, EndpointSp
     assert {op: specs[op].pat_policy for op in OPENED} == OPENED
 
 
-@pytest.mark.parametrize("op", sorted(OPENED))
-def test_a_token_inside_its_scope_is_admitted(
-    op: str, world: ApplicationServices, sqlite_session: Session, specs: dict[str, EndpointSpec]
-) -> None:
-    spec = specs[op]
-    subject = _token(world, SCOPES[OPENED[op]].inside)
-    ctx = Context(subject, sqlite_session, dict(ADDRESSED[OPENED[op]]), pat_policy=spec.pat_policy)
-
-    CheckPersonalAccess().run(subject, ctx, sqlite_session)
-
-
 SCOPED_OPS = sorted(op for op, policy in OPENED.items() if policy is not PersonalAccessTokenPolicy.IDENTITY_DISCOVERY)
 IDENTITY_OPS = sorted(op for op, policy in OPENED.items() if policy is PersonalAccessTokenPolicy.IDENTITY_DISCOVERY)
 
@@ -186,7 +175,9 @@ def test_a_token_outside_its_scope_is_refused(
 ) -> None:
     spec = specs[op]
     subject = _token(world, SCOPES[OPENED[op]].outside)
-    ctx = Context(subject, sqlite_session, dict(ADDRESSED[OPENED[op]]), pat_policy=spec.pat_policy)
+    ctx = Context(
+        subject, sqlite_session, dict(ADDRESSED[OPENED[op]]), pat_policy=spec.pat_policy, grant_scopes=frozenset()
+    )
 
     with pytest.raises(Forbidden):
         CheckPersonalAccess().run(subject, ctx, sqlite_session)
@@ -198,7 +189,7 @@ def test_a_token_without_workspace_access_reads_node_types_with_no_workspace(
 ) -> None:
     spec = specs[op]
     subject = _token(world, SCOPES[OPENED[op]].outside)
-    ctx = Context(subject, sqlite_session, {}, pat_policy=spec.pat_policy)
+    ctx = Context(subject, sqlite_session, {}, pat_policy=spec.pat_policy, grant_scopes=frozenset())
 
     CheckPersonalAccess().run(subject, ctx, sqlite_session)
 

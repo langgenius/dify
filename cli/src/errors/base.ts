@@ -125,6 +125,10 @@ export function unknownError(message: string, cause?: unknown): BaseError {
 
 export const LOGIN_HINT = `run ${BINARY} help login`
 
+// The server gives one answer for every rejected token, so the hint names each cause. Each
+// command reads the saved token again, so a login another process just saved works on retry.
+export const LOGIN_REJECTED_HINT = `the server no longer accepts this login: it expired, was logged out, or a newer login replaced it. If another ${BINARY} uses this config dir, retry once; otherwise run ${BINARY} help login`
+
 export function notLoggedInMessage(reason?: string): string {
   return reason === undefined ? 'not logged in' : `not logged in: ${reason}`
 }

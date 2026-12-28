@@ -7,10 +7,10 @@ from unittest.mock import MagicMock
 import pytest
 from pydantic import JsonValue
 
-from core.dify_builder.models import Graph
 from graphon.model_runtime.entities.message_entities import PromptMessage
 from models.agent_config_entities import WorkflowNodeJobConfig
 from services.workflow_generation.runner import WorkflowGenerator
+from tests.helpers.typed_fixtures import Graph
 
 
 def _native_agent() -> Graph:
