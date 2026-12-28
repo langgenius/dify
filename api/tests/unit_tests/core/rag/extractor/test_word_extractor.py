@@ -629,6 +629,10 @@ _EXPECTED_BASE_CONTENT = "Hello DOCX\n| A | B |\n| --- | --- |\n| C | D |"
 # LibreOffice's .docx -> .doc export flattens the table into a single paragraph,
 # so a .doc built that way holds the cell texts as "ABCD" rather than a table.
 _EXPECTED_LEGACY_CONTENT = "Hello DOCX\nABCD"
+# Strict OOXML renames the document namespaces and the relationship Type
+# URIs, but the OPC package relationships namespace stays
+# http://schemas.openxmlformats.org/package/2006/relationships, so it is
+# deliberately not replaced here.
 _STRICT_NAMESPACE_REPLACEMENTS = [
     (
         "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
@@ -639,8 +643,16 @@ _STRICT_NAMESPACE_REPLACEMENTS = [
         "http://purl.oclc.org/ooxml/officeDocument/relationships",
     ),
     (
-        "http://schemas.openxmlformats.org/package/2006/relationships",
-        "http://purl.oclc.org/ooxml/officeDocument/relationships",
+        "http://schemas.openxmlformats.org/drawingml/2006/main",
+        "http://purl.oclc.org/ooxml/drawingml/main",
+    ),
+    (
+        "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
+        "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing",
+    ),
+    (
+        "http://schemas.openxmlformats.org/officeDocument/2006/math",
+        "http://purl.oclc.org/ooxml/officeDocument/math",
     ),
 ]
 
@@ -691,9 +703,14 @@ def test_parse_docx_falls_back_to_direct_xml_for_strict_namespaces(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     strict_bytes = _rewrite_docx_zip(_make_base_docx_bytes(), _STRICT_NAMESPACE_REPLACEMENTS)
-    # Sanity: python-docx itself cannot open the Strict package.
-    with pytest.raises(AttributeError, match="Relationship_lst"):
-        Document(io.BytesIO(strict_bytes))
+    # The fixture is a valid Strict package: document namespaces and
+    # relationship Type URIs use the Strict forms, while the OPC package
+    # relationships namespace is preserved.
+    with zipfile.ZipFile(io.BytesIO(strict_bytes)) as package:
+        assert b"http://purl.oclc.org/ooxml/wordprocessingml/main" in package.read("word/document.xml")
+        root_rels = package.read("_rels/.rels")
+        assert b"http://schemas.openxmlformats.org/package/2006/relationships" in root_rels
+        assert b"http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument" in root_rels
 
     path = tmp_path / "strict.docx"
     path.write_bytes(strict_bytes)
