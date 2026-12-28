@@ -246,9 +246,15 @@ def test_app_cleanup_removes_agent_bindings_before_workflows(
     monkeypatch.setattr(remove_app_task_module, "_delete_workflow_agent_node_bindings", delete_bindings)
     monkeypatch.setattr(remove_app_task_module, "_delete_app_workflows", delete_workflows)
     monkeypatch.setattr(
-        remove_app_task_module, "_delete_app_workflow_node_executions", lambda *_args: events.append("executions")
+        remove_app_task_module,
+        "_delete_app_workflow_node_executions",
+        lambda *_args, **_kwargs: events.append("executions"),
     )
-    monkeypatch.setattr(remove_app_task_module, "_delete_app_workflow_runs", lambda *_args: events.append("runs"))
+    monkeypatch.setattr(
+        remove_app_task_module,
+        "_delete_app_workflow_runs",
+        lambda *_args, **_kwargs: events.append("runs"),
+    )
 
     remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
 
@@ -1193,12 +1199,86 @@ class TestDeleteArchivedWorkflowRunFiles:
         assert "Deleted 2 archive objects for app app-1" in caplog.text
 
 
-def test_delete_app_workflow_cleanup_helpers_use_the_shared_session_factory(
+def test_delete_app_workflow_cleanup_helpers_delete_only_the_requested_app(
     caplog: pytest.LogCaptureFixture,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    with caplog.at_level(logging.INFO, logger="tasks.remove_app_and_related_data_task"):
-        _delete_app_workflow_runs("tenant-1", "app-1")
-        _delete_app_workflow_node_executions("tenant-1", "app-1")
+    tenant_id = "tenant-1"
+    app_id = "app-1"
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                WorkflowRun(
+                    id="run-app-1",
+                    tenant_id=tenant_id,
+                    app_id=app_id,
+                    workflow_id="workflow-1",
+                    type=WorkflowType.WORKFLOW,
+                    triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+                    version="1",
+                    graph="{}",
+                    inputs="{}",
+                    status=WorkflowExecutionStatus.SUCCEEDED,
+                    created_by_role=CreatorUserRole.ACCOUNT,
+                    created_by="account-1",
+                ),
+                WorkflowRun(
+                    id="run-app-2",
+                    tenant_id=tenant_id,
+                    app_id="app-2",
+                    workflow_id="workflow-2",
+                    type=WorkflowType.WORKFLOW,
+                    triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+                    version="1",
+                    graph="{}",
+                    inputs="{}",
+                    status=WorkflowExecutionStatus.SUCCEEDED,
+                    created_by_role=CreatorUserRole.ACCOUNT,
+                    created_by="account-1",
+                ),
+                WorkflowNodeExecutionModel(
+                    id="execution-app-1",
+                    tenant_id=tenant_id,
+                    app_id=app_id,
+                    workflow_id="workflow-1",
+                    workflow_run_id="run-app-1",
+                    node_id="start",
+                    node_type="start",
+                    title="Start",
+                    index=1,
+                    triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                    status=WorkflowNodeExecutionStatus.SUCCEEDED,
+                    created_by_role=CreatorUserRole.ACCOUNT,
+                    created_by="account-1",
+                    process_data=None,
+                ),
+                WorkflowNodeExecutionModel(
+                    id="execution-app-2",
+                    tenant_id=tenant_id,
+                    app_id="app-2",
+                    workflow_id="workflow-2",
+                    workflow_run_id="run-app-2",
+                    node_id="start",
+                    node_type="start",
+                    title="Start",
+                    index=1,
+                    triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                    status=WorkflowNodeExecutionStatus.SUCCEEDED,
+                    created_by_role=CreatorUserRole.ACCOUNT,
+                    created_by="account-1",
+                    process_data=None,
+                ),
+            ]
+        )
 
-    assert "Deleted 0 workflow runs for app app-1" in caplog.text
-    assert "Deleted 0 workflow node executions for app app-1" in caplog.text
+    with caplog.at_level(logging.INFO, logger="tasks.remove_app_and_related_data_task"):
+        _delete_app_workflow_runs(tenant_id, app_id, session_maker=sqlite_session_factory)
+        _delete_app_workflow_node_executions(tenant_id, app_id, session_maker=sqlite_session_factory)
+
+    with sqlite_session_factory() as session:
+        assert session.get(WorkflowRun, "run-app-1") is None
+        assert session.get(WorkflowRun, "run-app-2") is not None
+        assert session.get(WorkflowNodeExecutionModel, "execution-app-1") is None
+        assert session.get(WorkflowNodeExecutionModel, "execution-app-2") is not None
+    assert "Deleted 1 workflow runs for app app-1" in caplog.text
+    assert "Deleted 1 workflow node executions for app app-1" in caplog.text
