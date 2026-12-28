@@ -6,8 +6,9 @@ import mimetypes
 import os
 import uuid
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal, NotRequired, TypedDict, assert_never, cast
+from typing import Annotated, Any, Literal, NotRequired, TypedDict, assert_never
 
+from pydantic import StringConstraints, TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -22,6 +23,8 @@ from .remote import get_remote_file_info
 from .validation import is_file_valid_with_config
 
 type FileTypeValue = FileType | Literal["image", "document", "audio", "video", "custom"]
+
+type _HttpUrl = Annotated[str, StringConstraints(pattern=r"^https?://\S+$", min_length=1)]
 
 type _LocalFileTransferMethod = Literal["local_file", FileTransferMethod.LOCAL_FILE]
 type _RemoteUrlTransferMethod = Literal["remote_url", FileTransferMethod.REMOTE_URL]
@@ -45,8 +48,8 @@ class RemoteUrlMapping(TypedDict):
     upload_file_id: NotRequired[str | None]  # Persisted UploadFile lookup priority 1.
     reference: NotRequired[str | None]  # Persisted UploadFile lookup priority 2; may be an opaque file reference.
     related_id: NotRequired[str | None]  # Persisted UploadFile lookup priority 3; legacy persisted field.
-    url: NotRequired[str | None]  # External URL lookup priority 1 when no UploadFile id is resolved.
-    remote_url: NotRequired[str | None]  # External URL lookup priority 2 when no UploadFile id is resolved.
+    url: NotRequired[_HttpUrl | None]  # External URL lookup priority 1 when no UploadFile id is resolved.
+    remote_url: NotRequired[_HttpUrl | None]  # External URL lookup priority 2 when no UploadFile id is resolved.
 
 
 class ToolFileMapping(TypedDict):
@@ -69,10 +72,15 @@ class DatasourceFileMapping(TypedDict):
 type FileMapping = LocalFileMapping | RemoteUrlMapping | ToolFileMapping | DatasourceFileMapping
 type FileMappingInput = FileMapping | Mapping[str, Any]
 
+_LOCAL_MAPPING_ADAPTER: TypeAdapter[LocalFileMapping] = TypeAdapter(LocalFileMapping)
+_REMOTE_URL_MAPPING_ADAPTER: TypeAdapter[RemoteUrlMapping] = TypeAdapter(RemoteUrlMapping)
+_TOOL_FILE_MAPPING_ADAPTER: TypeAdapter[ToolFileMapping] = TypeAdapter(ToolFileMapping)
+_DATASOURCE_FILE_MAPPING_ADAPTER: TypeAdapter[DatasourceFileMapping] = TypeAdapter(DatasourceFileMapping)
 
-def _validate_file_config(*, file: File, mapping: FileMappingInput, config: FileUploadConfig | None) -> None:
+
+def _validate_file_config(*, file: File, specified_type: FileTypeValue | None, config: FileUploadConfig | None) -> None:
     if config and not is_file_valid_with_config(
-        input_file_type=mapping.get("type") or FileType.CUSTOM,
+        input_file_type=specified_type or FileType.CUSTOM,
         file_extension=file.extension or "",
         file_transfer_method=file.transfer_method,
         config=config,
@@ -94,12 +102,13 @@ def build_from_mapping(
 
     transfer_method = FileTransferMethod.value_of(str(transfer_method_value))
     if transfer_method == FileTransferMethod.REMOTE_URL and resolve_mapping_file_id(mapping, "upload_file_id") is None:
+        parsed = _REMOTE_URL_MAPPING_ADAPTER.validate_python(mapping)
         file = _build_from_remote_url_external(
-            mapping=mapping,
+            mapping=parsed,
             transfer_method=transfer_method,
             strict_type_validation=strict_type_validation,
         )
-        _validate_file_config(file=file, mapping=mapping, config=config)
+        _validate_file_config(file=file, specified_type=parsed.get("type"), config=config)
         return file
 
     with session_factory.create_session() as session:
@@ -130,7 +139,7 @@ def build_from_mapping_with_session(
     match transfer_method:
         case FileTransferMethod.LOCAL_FILE:
             file = _build_from_local_file(
-                mapping=cast(LocalFileMapping, mapping),
+                mapping=_LOCAL_MAPPING_ADAPTER.validate_python(mapping),
                 tenant_id=tenant_id,
                 transfer_method=transfer_method,
                 strict_type_validation=strict_type_validation,
@@ -139,7 +148,7 @@ def build_from_mapping_with_session(
             )
         case FileTransferMethod.REMOTE_URL:
             file = _build_from_remote_url(
-                mapping=cast(RemoteUrlMapping, mapping),
+                mapping=_REMOTE_URL_MAPPING_ADAPTER.validate_python(mapping),
                 tenant_id=tenant_id,
                 transfer_method=transfer_method,
                 strict_type_validation=strict_type_validation,
@@ -148,7 +157,7 @@ def build_from_mapping_with_session(
             )
         case FileTransferMethod.TOOL_FILE:
             file = _build_from_tool_file(
-                mapping=cast(ToolFileMapping, mapping),
+                mapping=_TOOL_FILE_MAPPING_ADAPTER.validate_python(mapping),
                 tenant_id=tenant_id,
                 transfer_method=transfer_method,
                 strict_type_validation=strict_type_validation,
@@ -157,7 +166,7 @@ def build_from_mapping_with_session(
             )
         case FileTransferMethod.DATASOURCE_FILE:
             file = _build_from_datasource_file(
-                mapping=cast(DatasourceFileMapping, mapping),
+                mapping=_DATASOURCE_FILE_MAPPING_ADAPTER.validate_python(mapping),
                 tenant_id=tenant_id,
                 transfer_method=transfer_method,
                 strict_type_validation=strict_type_validation,
@@ -167,7 +176,7 @@ def build_from_mapping_with_session(
         case _:
             assert_never(transfer_method)
 
-    _validate_file_config(file=file, mapping=mapping, config=config)
+    _validate_file_config(file=file, specified_type=mapping.get("type"), config=config)
     return file
 
 
@@ -281,7 +290,7 @@ def _build_from_local_file(
 
 def _build_from_remote_url_external(
     *,
-    mapping: Mapping[str, Any],
+    mapping: RemoteUrlMapping,
     transfer_method: FileTransferMethod,
     strict_type_validation: bool = False,
 ) -> File:
