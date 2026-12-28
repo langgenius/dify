@@ -35,21 +35,23 @@ describe('MenuBar', () => {
     )
   }
 
-  it.each([
-    { hasSelectableSegments: true, isLoading: false },
-    { hasSelectableSegments: true, isLoading: true },
-    { hasSelectableSegments: false, isLoading: false },
-  ])(
-    'allows bulk selection only for selectable, loaded chunks: %j',
-    ({ hasSelectableSegments, isLoading }) => {
-      renderMenuBar({ hasSelectableSegments, isLoading })
+  it.each([{ isLoading: false }, { isLoading: true }])(
+    'sets select-all disabled state from loading=$isLoading when segments are selectable',
+    ({ isLoading }) => {
+      renderMenuBar({ hasSelectableSegments: true, isLoading })
       expect(screen.getByText('10 Chunks')).toBeInTheDocument()
-      const checkbox = screen.queryByRole('checkbox', { name: 'common.operation.selectAll' })
-      if (hasSelectableSegments)
-        expect(checkbox?.getAttribute('aria-disabled') === 'true').toBe(isLoading)
-      else expect(checkbox).not.toBeInTheDocument()
+      const checkbox = screen.getByRole('checkbox', { name: 'common.operation.selectAll' })
+      expect(checkbox.getAttribute('aria-disabled') === 'true').toBe(isLoading)
     },
   )
+
+  it('hides select-all checkbox when there are no selectable segments', () => {
+    renderMenuBar({ hasSelectableSegments: false, isLoading: false })
+    expect(screen.getByText('10 Chunks')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('checkbox', { name: 'common.operation.selectAll' }),
+    ).not.toBeInTheDocument()
+  })
 
   it('changes the status filter using the full status option, including numeric zero', async () => {
     const user = userEvent.setup()

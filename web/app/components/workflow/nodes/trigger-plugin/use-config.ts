@@ -3,14 +3,18 @@ import type { Event } from '@/app/components/tools/types'
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
 import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/types'
 import type { InputVar } from '@/app/components/workflow/types'
+import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
-import { useCallback, useEffect, useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import {
   getConfiguredValue,
   toolParametersToFormSchemas,
 } from '@/app/components/tools/utils/to-form-schema'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
-import { useAllTriggerPlugins, useTriggerSubscriptions } from '@/service/use-triggers'
+import {
+  allTriggerPluginsQueryOptions,
+  triggerSubscriptionsQueryOptions,
+} from '@/service/trigger-queries'
 import { useNodesReadOnly } from '../../hooks/use-workflow'
 import { VarKindType } from '../_base/types'
 
@@ -18,7 +22,7 @@ const normalizeEventParameters = (
   params: ResourceVarInputs | Record<string, unknown> | null | undefined,
   { allowScalars = false }: { allowScalars?: boolean } = {},
 ): ResourceVarInputs => {
-  if (!params || typeof params !== 'object' || Array.isArray(params)) return {} as ResourceVarInputs
+  if (!params || typeof params !== 'object' || Array.isArray(params)) return {}
 
   return Object.entries(params).reduce((acc, [key, entry]) => {
     if (!entry && entry !== 0 && entry !== false) return acc
@@ -61,7 +65,7 @@ const normalizeEventParameters = (
 
 const useConfig = (id: string, payload: PluginTriggerNodeType) => {
   const { nodesReadOnly: readOnly } = useNodesReadOnly()
-  const { data: triggerPlugins = [] } = useAllTriggerPlugins()
+  const { data: triggerPlugins = [] } = useQuery(allTriggerPluginsQueryOptions())
 
   const { inputs, setInputs: doSetInputs } = useNodeCrud<PluginTriggerNodeType>(id, payload)
 
@@ -74,29 +78,19 @@ const useConfig = (id: string, payload: PluginTriggerNodeType) => {
     subscription_id,
   } = inputs
 
-  const event_parameters = useMemo(
-    () => normalizeEventParameters(rawEventParameters),
-    [rawEventParameters],
+  const event_parameters = normalizeEventParameters(rawEventParameters)
+  const legacy_config_parameters = normalizeEventParameters(config, { allowScalars: true })
+
+  const currentProvider: TriggerWithProvider | undefined = triggerPlugins.find(
+    (provider) =>
+      provider.name === provider_name ||
+      provider.id === provider_id ||
+      (provider_id && provider.plugin_id === provider_id),
   )
-  const legacy_config_parameters = useMemo(
-    () => normalizeEventParameters(config, { allowScalars: true }),
-    [config],
-  )
 
-  const currentProvider = useMemo<TriggerWithProvider | undefined>(() => {
-    return triggerPlugins.find(
-      (provider) =>
-        provider.name === provider_name ||
-        provider.id === provider_id ||
-        (provider_id && provider.plugin_id === provider_id),
-    )
-  }, [triggerPlugins, provider_name, provider_id])
+  const { data: subscriptions = [] } = useQuery(triggerSubscriptionsQueryOptions(provider_id || ''))
 
-  const { data: subscriptions = [] } = useTriggerSubscriptions(provider_id || '')
-
-  const subscriptionSelected = useMemo(() => {
-    return subscriptions?.find((s) => s.id === subscription_id)
-  }, [subscriptions, subscription_id])
+  const subscriptionSelected = subscriptions?.find((s) => s.id === subscription_id)
 
   const currentEvent = useMemo<Event | undefined>(() => {
     return currentProvider?.events.find((event) => event.name === event_name)
@@ -120,7 +114,7 @@ const useConfig = (id: string, payload: PluginTriggerNodeType) => {
   }, [triggerSpecificParameterSchema])
 
   const triggerParameterValue = useMemo(() => {
-    if (!triggerParameterSchema.length) return {} as ResourceVarInputs
+    if (!triggerParameterSchema.length) return {}
 
     const hasStoredParameters = event_parameters && Object.keys(event_parameters).length > 0
     const baseValue = hasStoredParameters ? event_parameters : legacy_config_parameters
@@ -146,36 +140,30 @@ const useConfig = (id: string, payload: PluginTriggerNodeType) => {
     doSetInputs(newInputs)
   }, [doSetInputs, event_parameters, inputs, triggerParameterSchema, triggerParameterValue])
 
-  const setTriggerParameterValue = useCallback(
-    (value: ResourceVarInputs) => {
-      const sanitizedValue = normalizeEventParameters(value)
-      const newInputs = produce(inputs, (draft) => {
-        draft.event_parameters = sanitizedValue
-        draft.config = sanitizedValue
-      })
-      doSetInputs(newInputs)
-    },
-    [inputs, doSetInputs],
-  )
+  const setTriggerParameterValue = (value: ResourceVarInputs) => {
+    const sanitizedValue = normalizeEventParameters(value)
+    const newInputs = produce(inputs, (draft) => {
+      draft.event_parameters = sanitizedValue
+      draft.config = sanitizedValue
+    })
+    doSetInputs(newInputs)
+  }
 
-  const setInputVar = useCallback(
-    (variable: InputVar, varDetail: InputVar) => {
-      const newInputs = produce(inputs, (draft) => {
-        const nextEventParameters = normalizeEventParameters({
-          ...draft.event_parameters,
-          [variable.variable]: {
-            type: VarKindType.variable,
-            value: varDetail.variable,
-          },
-        } as ResourceVarInputs)
-
-        draft.event_parameters = nextEventParameters
-        draft.config = nextEventParameters
+  const setInputVar = (variable: InputVar, varDetail: InputVar) => {
+    const newInputs = produce(inputs, (draft) => {
+      const nextEventParameters = normalizeEventParameters({
+        ...draft.event_parameters,
+        [variable.variable]: {
+          type: VarKindType.variable,
+          value: varDetail.variable,
+        },
       })
-      doSetInputs(newInputs)
-    },
-    [inputs, doSetInputs],
-  )
+
+      draft.event_parameters = nextEventParameters
+      draft.config = nextEventParameters
+    })
+    doSetInputs(newInputs)
+  }
 
   // Get output schema
   const outputSchema = useMemo(() => {

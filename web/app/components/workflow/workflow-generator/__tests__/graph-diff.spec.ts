@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { GeneratedGraph } from '../types'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { diffGraphs } from '../graph-diff'

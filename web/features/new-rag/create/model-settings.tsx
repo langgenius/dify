@@ -1,3 +1,4 @@
+import type { CollapsibleProps } from '@langgenius/dify-ui/collapsible'
 import type { Ref } from 'react'
 import type { CreationModelFieldState, useCreationModels } from './use-creation-models'
 import { Button } from '@langgenius/dify-ui/button'
@@ -92,7 +93,7 @@ export function CreationModelField({
       {field.issue === 'load-error' && (
         <Button
           type="button"
-          size="small"
+          size="sm"
           className={cn('self-start', inline && 'col-start-2 justify-self-start')}
           loading={field.refreshing}
           disabled={disabled}
@@ -112,10 +113,8 @@ export function CreateModelSettings({
   disabled,
   onChange,
   validationAttempt,
-}: {
+}: Required<Pick<CollapsibleProps, 'open' | 'onOpenChange'>> & {
   models: CreationModels
-  open: boolean
-  onOpenChange: (open: boolean) => void
   disabled: boolean
   onChange: () => void
   validationAttempt: number
@@ -154,7 +153,7 @@ export function CreateModelSettings({
         <span className="flex-1">{t(($) => $.modelSettings)}</span>
         <span
           aria-hidden
-          className="i-ri-arrow-down-s-line size-4 text-text-tertiary transition-transform group-data-panel-open:rotate-180"
+          className="i-ri-arrow-right-s-line size-4 text-text-tertiary transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none"
         />
       </CollapsibleTrigger>
       <p id={descriptionId} className="body-xs-regular text-text-tertiary">

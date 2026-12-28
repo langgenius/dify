@@ -1,17 +1,14 @@
-'use client'
-import type { FC } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { getCountQuota } from '../quota'
-import UsageInfo from '../usage-info'
+import { UsageInfo } from '../usage-info'
 
-type Props = Readonly<{
+type Props = {
   className?: string
-}>
+}
 
-const Usage: FC<Props> = ({ className }) => {
+const Usage = ({ className }: Props) => {
   const { t } = useTranslation(['billing'])
   const { data: annotationQuota } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -28,4 +25,4 @@ const Usage: FC<Props> = ({ className }) => {
     />
   )
 }
-export default React.memo(Usage)
+export default Usage
