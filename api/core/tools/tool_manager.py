@@ -780,7 +780,7 @@ class ToolManager:
                     controllers = cast(
                         list[ToolProviderController], [item["controller"] for item in api_provider_controllers]
                     )
-                    labels = ToolLabelManager.get_tools_labels(controllers)
+                    labels = ToolLabelManager.get_tools_labels(controllers, session=session)
 
                     for item in api_provider_controllers:
                         provider_controller = item["controller"]
@@ -817,7 +817,7 @@ class ToolManager:
                     workflow_controllers: list[ToolProviderController] = [
                         cast(ToolProviderController, controller) for controller in workflow_provider_controllers
                     ]
-                    labels = ToolLabelManager.get_tools_labels(workflow_controllers)
+                    labels = ToolLabelManager.get_tools_labels(workflow_controllers, session=session)
 
                     for workflow_provider_controller in workflow_provider_controllers:
                         provider_labels = labels.get(workflow_provider_controller.provider_id, [])
@@ -969,7 +969,7 @@ class ToolManager:
             icon = {"background": "#252525", "content": "\ud83d\ude01"}
 
         # add tool labels
-        labels = ToolLabelManager.get_tool_labels(controller)
+        labels = ToolLabelManager.get_tool_labels(controller, session=session)
         schema_type = provider_obj.schema_type
         schema_type_value = schema_type.value if isinstance(schema_type, ApiProviderSchemaType) else schema_type
 

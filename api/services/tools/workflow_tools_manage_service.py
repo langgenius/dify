@@ -6,12 +6,12 @@ from typing import Any
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import sessionmaker
 
-from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
     ToolProviderEntity,
     ToolProviderIdentity,
+    ToolProviderType,
     WorkflowToolParameterConfiguration,
     emoji_icon_adapter,
 )
@@ -121,9 +121,8 @@ class WorkflowToolManageService:
                 logger.warning(e, exc_info=True)
                 raise ValueError(str(e)) from e
             _session.add(workflow_tool_provider)
-
-        if labels is not None:
-            ToolLabelManager.update_tool_labels(controller, labels)
+            if labels is not None:
+                ToolLabelManager.update_tool_labels(controller, labels, _session)
 
         return {"result": "success"}
 
@@ -240,6 +239,9 @@ class WorkflowToolManageService:
             providers = list(
                 _session.scalars(select(WorkflowToolProvider).where(WorkflowToolProvider.tenant_id == tenant_id)).all()
             )
+            labels = ToolLabelManager.get_providers_tool_labels(
+                [provider.id for provider in providers], ToolProviderType.WORKFLOW, session=_session
+            )
 
         # Create a mapping from provider_id to app_id
         provider_id_to_app_id = {provider.id: provider.app_id for provider in providers}
@@ -251,8 +253,6 @@ class WorkflowToolManageService:
             except Exception:
                 # skip deleted tools
                 logger.exception("Failed to load workflow tool provider %s", provider.id)
-
-        labels = ToolLabelManager.get_tools_labels([tool for tool in tools if isinstance(tool, ToolProviderController)])
 
         result: list[ToolProviderApiEntity] = []
 
@@ -354,6 +354,7 @@ class WorkflowToolManageService:
             )
             if workflow_app is not None:
                 workflow = workflow_app.workflow_with_session(session=_session)
+            labels = ToolLabelManager.get_provider_tool_labels(db_tool.id, ToolProviderType.WORKFLOW, session=_session)
 
         if workflow_app is None:
             raise ValueError(f"App {db_tool.app_id} not found")
@@ -381,7 +382,7 @@ class WorkflowToolManageService:
             "output_schema": output_schema,
             "tool": ToolTransformService.convert_tool_entity_to_api_entity(
                 tool=tool.get_tools(db_tool.tenant_id)[0],
-                labels=ToolLabelManager.get_tool_labels(tool),
+                labels=labels,
                 tenant_id=tenant_id,
             ),
             "synced": workflow.version == db_tool.version,
@@ -400,12 +401,17 @@ class WorkflowToolManageService:
         """
 
         provider: WorkflowToolProvider | None = None
+        labels: list[str] = []
         with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
             provider = _session.scalar(
                 select(WorkflowToolProvider)
                 .where(WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.id == workflow_tool_id)
                 .limit(1)
             )
+            if provider is not None:
+                labels = ToolLabelManager.get_provider_tool_labels(
+                    provider.id, ToolProviderType.WORKFLOW, session=_session
+                )
 
         if provider is None:
             raise ValueError(f"Tool {workflow_tool_id} not found")
@@ -418,7 +424,7 @@ class WorkflowToolManageService:
         return [
             ToolTransformService.convert_tool_entity_to_api_entity(
                 tool=tool.get_tools(provider.tenant_id)[0],
-                labels=ToolLabelManager.get_tool_labels(tool),
+                labels=labels,
                 tenant_id=tenant_id,
             )
         ]

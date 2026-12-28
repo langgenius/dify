@@ -1,29 +1,19 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import Any, override
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-import core.tools.tool_label_manager as tool_label_manager_module
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.custom_tool.provider import ApiToolProviderController
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolLabelEnum, ToolProviderEntity, ToolProviderIdentity
+from core.tools.entities.tool_entities import ToolLabelEnum, ToolProviderEntity, ToolProviderIdentity, ToolProviderType
 from core.tools.tool_label_manager import ToolLabelManager
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from models.tools import ToolLabelBinding
-
-
-@dataclass(eq=False, repr=False)
-class _DatabaseBinding:
-    """Expose the SQLite engine to code that owns its session lifecycle."""
-
-    engine: Engine
 
 
 # Create a mock class for testing abstract/base classes
@@ -104,16 +94,14 @@ def test_tool_label_manager_update_tool_labels_db(sqlite_session: Session) -> No
 
 
 # Test error handling
-def test_tool_label_manager_update_tool_labels_unsupported() -> None:
+def test_tool_label_manager_update_tool_labels_unsupported(sqlite_session: Session) -> None:
     with pytest.raises(ValueError, match="Unsupported tool type"):
-        ToolLabelManager.update_tool_labels(object(), ["search"])  # type: ignore[arg-type]
+        ToolLabelManager.update_tool_labels(object(), ["search"], sqlite_session)  # type: ignore[arg-type]
 
 
 # Test retrieval logic
 @pytest.mark.parametrize("sqlite_session", [(ToolLabelBinding,)], indirect=True)
-def test_tool_label_manager_get_tool_labels_for_builtin_and_db(
-    monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine, sqlite_session: Session
-) -> None:
+def test_tool_label_manager_get_tool_labels_for_builtin_and_db(sqlite_session: Session) -> None:
     builtin = _builtin_controller(tags=[ToolLabelEnum.SEARCH, ToolLabelEnum.NEWS])
     assert ToolLabelManager.get_tool_labels(builtin) == ["search", "news"]
 
@@ -125,28 +113,32 @@ def test_tool_label_manager_get_tool_labels_for_builtin_and_db(
         ]
     )
     sqlite_session.commit()
-    monkeypatch.setattr(tool_label_manager_module, "db", _DatabaseBinding(sqlite_engine))
 
-    labels = ToolLabelManager.get_tool_labels(api)
+    labels = ToolLabelManager.get_tool_labels(api, session=sqlite_session)
     assert set(labels) == {"search", "news"}
 
 
-def test_tool_label_manager_get_tool_labels_unsupported() -> None:
+def test_tool_label_manager_get_tool_labels_requires_session_for_persistent_controller() -> None:
+    api = _api_controller("api-1")
+
+    with pytest.raises(ValueError, match="session is required"):
+        ToolLabelManager.get_tool_labels(api)
+
+
+def test_tool_label_manager_get_tool_labels_unsupported(sqlite_session: Session) -> None:
     """
     Negative Test: Ensure get_tool_labels raises ValueError for unsupported controller types.
     This protects the internal API contract against accidental regressions during refactoring.
     """
     # Passing a generic object() which doesn't match Api, Workflow, or Builtin controllers.
     with pytest.raises(ValueError, match="Unsupported tool type"):
-        ToolLabelManager.get_tool_labels(object())  # type: ignore[arg-type]
+        ToolLabelManager.get_tool_labels(object(), session=sqlite_session)  # type: ignore[arg-type]
 
 
 # Test batch processing and mapping
 @pytest.mark.parametrize("sqlite_session", [(ToolLabelBinding,)], indirect=True)
-def test_tool_label_manager_get_tools_labels_batch(
-    monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine, sqlite_session: Session
-) -> None:
-    assert ToolLabelManager.get_tools_labels([]) == {}
+def test_tool_label_manager_get_tools_labels_batch(sqlite_session: Session) -> None:
+    assert ToolLabelManager.get_tools_labels([], session=sqlite_session) == {}
 
     api = _api_controller("api-1")
     wf = _workflow_controller("wf-1")
@@ -159,16 +151,15 @@ def test_tool_label_manager_get_tools_labels_batch(
         ]
     )
     sqlite_session.commit()
-    monkeypatch.setattr(tool_label_manager_module, "db", _DatabaseBinding(sqlite_engine))
 
-    labels = ToolLabelManager.get_tools_labels([api, wf])
+    labels = ToolLabelManager.get_tools_labels([api, wf], session=sqlite_session)
 
     assert labels.keys() == {"api-1", "wf-1"}
     assert set(labels["api-1"]) == {"search", "news"}
     assert labels["wf-1"] == ["utilities"]
 
 
-def test_tool_label_manager_get_tools_labels_unsupported() -> None:
+def test_tool_label_manager_get_tools_labels_unsupported(sqlite_session: Session) -> None:
     """
     Negative Test: Ensure get_tools_labels raises ValueError if the list contains
     unsupported controller types, even alongside valid ones.
@@ -177,4 +168,37 @@ def test_tool_label_manager_get_tools_labels_unsupported() -> None:
 
     # Passing a list with one valid controller and one invalid object()
     with pytest.raises(ValueError, match="Unsupported tool type"):
-        ToolLabelManager.get_tools_labels([api, object()])  # type: ignore[list-item]
+        ToolLabelManager.get_tools_labels([api, object()], session=sqlite_session)  # type: ignore[list-item]
+
+
+@pytest.mark.parametrize("sqlite_session", [(ToolLabelBinding,)], indirect=True)
+def test_tool_label_manager_get_providers_tool_labels_scopes_by_provider_type(sqlite_session: Session) -> None:
+    sqlite_session.add_all(
+        [
+            ToolLabelBinding(tool_id="api-1", tool_type=ToolProviderType.API, label_name="search"),
+            ToolLabelBinding(tool_id="api-1", tool_type=ToolProviderType.API, label_name="news"),
+            ToolLabelBinding(tool_id="api-1", tool_type=ToolProviderType.WORKFLOW, label_name="utilities"),
+            ToolLabelBinding(tool_id="wf-1", tool_type=ToolProviderType.WORKFLOW, label_name="utilities"),
+        ]
+    )
+    sqlite_session.commit()
+
+    single = ToolLabelManager.get_provider_tool_labels("api-1", ToolProviderType.API, session=sqlite_session)
+    assert set(single) == {"search", "news"}
+
+    batch = ToolLabelManager.get_providers_tool_labels(["api-1", "api-2"], ToolProviderType.API, session=sqlite_session)
+    assert batch.keys() == {"api-1", "api-2"}
+    assert set(batch["api-1"]) == {"search", "news"}
+    assert batch["api-2"] == []
+    assert ToolLabelManager.get_providers_tool_labels(["wf-1"], ToolProviderType.WORKFLOW, session=sqlite_session)[
+        "wf-1"
+    ] == ["utilities"]
+    assert ToolLabelManager.get_providers_tool_labels([], ToolProviderType.API, session=sqlite_session) == {}
+
+
+@pytest.mark.parametrize("sqlite_session", [(ToolLabelBinding,)], indirect=True)
+def test_tool_label_manager_get_provider_tool_labels_rejects_non_persistent_types(sqlite_session: Session) -> None:
+    with pytest.raises(ValueError, match="Unsupported tool type"):
+        ToolLabelManager.get_provider_tool_labels("builtin-1", ToolProviderType.BUILT_IN, session=sqlite_session)
+    with pytest.raises(ValueError, match="Unsupported tool type"):
+        ToolLabelManager.get_providers_tool_labels(["builtin-1"], ToolProviderType.BUILT_IN, session=sqlite_session)

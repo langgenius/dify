@@ -15,6 +15,7 @@ from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import (
     ApiProviderAuthType,
     ApiProviderSchemaType,
+    ToolProviderType,
 )
 from core.tools.errors import ApiToolProviderNotFoundError
 from core.tools.tool_label_manager import ToolLabelManager
@@ -270,6 +271,7 @@ class ApiToolManageService:
 
         # create new session with automatic transaction management
         provider: ApiToolProvider | None = None
+        labels: list[str] = []
         with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
             provider = _session.scalar(
                 select(ApiToolProvider)
@@ -279,12 +281,11 @@ class ApiToolManageService:
                 )
                 .limit(1)
             )
+            if provider is not None:
+                labels = ToolLabelManager.get_provider_tool_labels(provider.id, ToolProviderType.API, session=_session)
 
         if provider is None:
             raise ValueError(f"you have not added provider {provider_name}")
-
-        controller = ToolTransformService.api_provider_to_controller(db_provider=provider)
-        labels = ToolLabelManager.get_tool_labels(controller)
 
         return [
             ToolTransformService.convert_tool_entity_to_api_entity(
@@ -567,16 +568,20 @@ class ApiToolManageService:
         # get all api providers
         # create new session with automatic transaction management
         providers: list[ApiToolProvider] = []
+        labels_by_provider: dict[str, list[str]] = {}
         with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
             providers = list(
                 _session.scalars(select(ApiToolProvider).where(ApiToolProvider.tenant_id == tenant_id)).all()
+            )
+            labels_by_provider = ToolLabelManager.get_providers_tool_labels(
+                [provider.id for provider in providers], ToolProviderType.API, session=_session
             )
 
         result: list[ToolProviderApiEntity] = []
         for provider in providers:
             # convert provider controller to user provider
             provider_controller = ToolTransformService.api_provider_to_controller(db_provider=provider)
-            labels = ToolLabelManager.get_tool_labels(provider_controller)
+            labels = labels_by_provider.get(provider.id, [])
             user_provider = ToolTransformService.api_provider_to_user_provider(
                 provider_controller, db_provider=provider, decrypt_credentials=True, session=db.session()
             )
