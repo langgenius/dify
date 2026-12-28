@@ -139,6 +139,7 @@ export default defineConfig(({ mode }) => {
         routeManifestPlugin(projectRoot, { enabledExtensionIds, extensionPackages }),
         !skipI18nAnalysis &&
           i18nAnalysisPlugin({
+            localesDirs: enabledLocalesDirs,
             routes: () =>
               routesFromManifest(
                 extractRouteManifest(projectRoot, { enabledExtensionIds, extensionPackages })
