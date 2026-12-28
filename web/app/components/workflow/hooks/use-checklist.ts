@@ -1139,7 +1139,7 @@ export const useChecklistBeforePublish = ({
 
     const filteredNeeds = getChecklistQueryNeeds(filteredNodes)
 
-    const fetchLatestModelProviders = async () => {
+    const fetchLatestModelProviders = async (): Promise<ModelProviderSummaryResponse[] | null> => {
       if (!filteredNeeds.hasLLM) return modelProviders
       try {
         const response = await queryClient.query(
@@ -1148,8 +1148,9 @@ export const useChecklistBeforePublish = ({
           }),
         )
         return response.data
-      } catch {
-        return modelProviders
+      } catch (error) {
+        reportRequestError(error)
+        return null
       }
     }
 
@@ -1163,8 +1164,9 @@ export const useChecklistBeforePublish = ({
           }),
         )
         return response.data
-      } catch {
-        return embeddingModelList
+      } catch (error) {
+        reportRequestError(error)
+        return null
       }
     }
 
@@ -1178,8 +1180,9 @@ export const useChecklistBeforePublish = ({
           }),
         )
         return response.data
-      } catch {
-        return rerankModelList
+      } catch (error) {
+        reportRequestError(error)
+        return null
       }
     }
 
@@ -1199,7 +1202,13 @@ export const useChecklistBeforePublish = ({
       fetchLatestRerankModels(),
     ])
 
-    if (datasets === null) return false
+    if (
+      datasets === null ||
+      resolvedModelProviders === null ||
+      resolvedEmbeddingModelList === null ||
+      resolvedRerankModelList === null
+    )
+      return false
 
     const installedPluginIds = new Set(
       resolvedModelProviders.map((p) => extractPluginId(p.provider)),

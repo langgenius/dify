@@ -1947,4 +1947,49 @@ describe('HITL contact recipient availability', () => {
     await publishPromise
     expect(publishResult).toBe(true)
   })
+
+  it('aborts publish with a request error instead of a missing-model error when model providers fail to load', async () => {
+    resolveModelProvidersSummary.mockRejectedValue(new Error('Provider service unavailable'))
+
+    const queryClient = createChecklistQueryClient()
+    queryClient.removeQueries({
+      queryKey: consoleQuery.workspaces.current.modelProviders.summary.get.queryKey(),
+    })
+
+    const startNode = createInputNode()
+    const llmNode = createNode({
+      id: 'llm',
+      data: {
+        ...llmDefault.defaultValue,
+        type: BlockEnum.LLM,
+        title: 'LLM',
+        model: {
+          provider: 'langgenius/openai/openai',
+          name: 'gpt-4o-mini',
+          mode: 'chat',
+          completion_params: {},
+        },
+        prompt_template: [{ role: PromptRole.user, text: 'hello' }],
+      },
+    })
+    const edges = [createEdge({ source: 'start', target: 'llm' })]
+
+    const { wrapper } = createChecklistWrapper(
+      { nodes: [startNode, llmNode], edges },
+      { queryClient },
+    )
+    const { result } = renderHook(() => useChecklistBeforePublish(), { wrapper })
+
+    const toastErrorSpy = vi.spyOn(toast, 'error')
+    let publishResult: boolean | undefined
+    await act(async () => {
+      publishResult = await result.current.handleCheckBeforePublish()
+    })
+
+    expect(publishResult).toBe(false)
+    expect(toastErrorSpy).not.toHaveBeenCalledWith(
+      expect.stringContaining('workflow.errorMsg.configureModel'),
+    )
+    toastErrorSpy.mockRestore()
+  })
 })
