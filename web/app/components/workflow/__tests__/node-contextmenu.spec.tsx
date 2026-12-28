@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
-import { fullWorkflowAccessControl } from '../hooks-store'
+import { fullWorkflowAccessControl } from '../hooks-store/store'
 import { NodeContextmenu } from '../node-contextmenu'
 import { BlockEnum } from '../types'
 import { CANVAS_NODES_STATUS_NAME, CanvasNodesCatalogProbe } from './canvas-nodes-catalog-probe'
@@ -72,39 +72,46 @@ function canvasNodeIds() {
   ).filter(Boolean)
 }
 
+async function triggerContextmenuShortcut(key: string) {
+  const user = userEvent.setup()
+  const { onClose, store } = renderNodeContextmenu('node-1')
+  await screen.findByRole('menu')
+  await user.keyboard('{ArrowDown}')
+
+  const mod = detectPlatform() === 'mac' ? 'Meta' : 'Control'
+  await user.keyboard(key.length === 1 ? `{${mod}>}${key}{/${mod}}` : `{${key}}`)
+
+  await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+  expect(onClose).toHaveBeenCalledOnce()
+  return { store }
+}
+
 describe('NodeContextmenu', () => {
-  it.each([
-    { key: 'c', action: 'copy' },
-    { key: 'd', action: 'duplicate' },
-    { key: 'Delete', action: 'delete' },
-  ] as const)('routes $key through the real $action action', async ({ key, action }) => {
-    const user = userEvent.setup()
-    const { onClose, store } = renderNodeContextmenu('node-1')
-    await screen.findByRole('menu')
-    await user.keyboard('{ArrowDown}')
+  it('routes c through the real copy action', async () => {
+    const { store } = await triggerContextmenuShortcut('c')
 
-    const mod = detectPlatform() === 'mac' ? 'Meta' : 'Control'
-    await user.keyboard(key.length === 1 ? `{${mod}>}${key}{/${mod}}` : `{${key}}`)
+    expect(store.getState().clipboardElements.map((node) => node.id)).toEqual(['node-1'])
+    await waitFor(async () => {
+      const clipboard = JSON.parse(await navigator.clipboard.readText()) as {
+        nodes: Array<{ id: string }>
+      }
+      expect(clipboard.nodes.map((node) => node.id)).toEqual(['node-1'])
+    })
+    expect(canvasNodeIds()).toEqual(['node-1'])
+  })
 
-    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
-    expect(onClose).toHaveBeenCalledOnce()
+  it('routes d through the real duplicate action', async () => {
+    await triggerContextmenuShortcut('d')
 
-    if (action === 'copy') {
-      expect(store.getState().clipboardElements.map((node) => node.id)).toEqual(['node-1'])
-      await waitFor(async () => {
-        const clipboard = JSON.parse(await navigator.clipboard.readText()) as {
-          nodes: Array<{ id: string }>
-        }
-        expect(clipboard.nodes.map((node) => node.id)).toEqual(['node-1'])
-      })
-      expect(canvasNodeIds()).toEqual(['node-1'])
-    } else if (action === 'duplicate') {
-      await waitFor(() => expect(canvasNodeIds()).toHaveLength(2))
-      expect(canvasNodeIds()).toContain('node-1')
-      expect(new Set(canvasNodeIds())).toHaveLength(2)
-    } else {
-      await waitFor(() => expect(canvasNodeIds()).toEqual([]))
-    }
+    await waitFor(() => expect(canvasNodeIds()).toHaveLength(2))
+    expect(canvasNodeIds()).toContain('node-1')
+    expect(new Set(canvasNodeIds())).toHaveLength(2)
+  })
+
+  it('routes Delete through the real delete action', async () => {
+    await triggerContextmenuShortcut('Delete')
+
+    await waitFor(() => expect(canvasNodeIds()).toEqual([]))
   })
 
   it('stays hidden when the node menu is absent', () => {

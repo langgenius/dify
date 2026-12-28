@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import * as datasetsService from '@/service/datasets'
+import { createDeferred } from '@/test/deferred'
 import {
   calculatePercent,
   isEmbeddingStatus,
@@ -13,11 +13,27 @@ import {
   useResumeIndexing,
 } from '../use-embedding-status'
 
-vi.mock('@/service/datasets')
+const { mockFetchIndexingStatus, mockPauseDocIndexing, mockResumeDocIndexing } = vi.hoisted(() => ({
+  mockFetchIndexingStatus: vi.fn(),
+  mockPauseDocIndexing: vi.fn(),
+  mockResumeDocIndexing: vi.fn(),
+}))
 
-const mockFetchIndexingStatus = vi.mocked(datasetsService.fetchIndexingStatus)
-const mockPauseDocIndexing = vi.mocked(datasetsService.pauseDocIndexing)
-const mockResumeDocIndexing = vi.mocked(datasetsService.resumeDocIndexing)
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.byDatasetId.documents.byDocumentId.indexingStatus.get': (input) =>
+        mockFetchIndexingStatus(input),
+      'datasets.byDatasetId.documents.byDocumentId.processing.pause.patch': (input) =>
+        mockPauseDocIndexing(input),
+      'datasets.byDatasetId.documents.byDocumentId.processing.resume.patch': (input) =>
+        mockResumeDocIndexing(input),
+    }),
+  }
+})
 
 const createConsoleQueryClient = () =>
   new QueryClient({
@@ -138,8 +154,7 @@ describe('use-embedding-status', () => {
       })
 
       expect(mockFetchIndexingStatus).toHaveBeenCalledWith({
-        datasetId: 'ds1',
-        documentId: 'doc1',
+        params: { dataset_id: 'ds1', document_id: 'doc1' },
       })
       expect(result.current.percent).toBe(50)
     })
@@ -218,7 +233,7 @@ describe('use-embedding-status', () => {
       await waitFor(() => expect(result.current.isPaused).toBe(true))
     })
 
-    it('should provide resetStatus function that clears data', async () => {
+    it('should provide resetStatus function that clears data and refetches status', async () => {
       mockFetchIndexingStatus.mockResolvedValue(mockIndexingStatus())
 
       const { result } = renderHook(
@@ -230,13 +245,22 @@ describe('use-embedding-status', () => {
         expect(result.current.data).toBeDefined()
       })
 
-      // Reset status should clear the data
+      const deferred = createDeferred<DocumentStatusResponse>()
+      mockFetchIndexingStatus.mockReturnValueOnce(deferred.promise)
+
+      // Reset status should clear the cached data and start a fresh fetch
       await act(async () => {
         result.current.resetStatus()
       })
 
       await waitFor(() => {
-        expect(result.current.data).toBeNull()
+        expect(result.current.data).toBeUndefined()
+      })
+      await act(async () => {
+        deferred.resolve(mockIndexingStatus({ indexing_status: 'paused' }))
+      })
+      await waitFor(() => {
+        expect(result.current.isPaused).toBe(true)
       })
     })
   })
@@ -257,7 +281,9 @@ describe('use-embedding-status', () => {
 
       await waitFor(() => {
         expect(onSuccess).toHaveBeenCalledOnce()
-        expect(mockPauseDocIndexing).toHaveBeenCalledWith({ datasetId: 'ds1', documentId: 'doc1' })
+        expect(mockPauseDocIndexing).toHaveBeenCalledWith({
+          params: { dataset_id: 'ds1', document_id: 'doc1' },
+        })
       })
     })
 
@@ -298,7 +324,9 @@ describe('use-embedding-status', () => {
 
       await waitFor(() => {
         expect(onSuccess).toHaveBeenCalledOnce()
-        expect(mockResumeDocIndexing).toHaveBeenCalledWith({ datasetId: 'ds1', documentId: 'doc1' })
+        expect(mockResumeDocIndexing).toHaveBeenCalledWith({
+          params: { dataset_id: 'ds1', document_id: 'doc1' },
+        })
       })
     })
   })

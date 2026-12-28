@@ -1,8 +1,11 @@
 import type { MarketPlaceInputs, PluginsSearchParams } from '@dify/contracts/marketplace'
+import type { QueryKey } from '@tanstack/react-query'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { marketplaceQuery } from '@/service/marketplace'
-import { getMarketplacePluginsInfiniteQueryOptions } from './query-options'
-import { getMarketplaceCollectionsAndPlugins } from './utils'
+import { isEqualWith } from 'es-toolkit/predicate'
+import {
+  getMarketplaceCollectionsAndPluginsQueryOptions,
+  getMarketplacePluginsInfiniteQueryOptions,
+} from './query-options'
 
 /** Cache lifetimes for panels that keep the catalog longer than the app default. */
 type MarketplaceCacheOptions = {
@@ -16,26 +19,37 @@ export const MARKETPLACE_PANEL_CACHE_OPTIONS = {
   gcTime: 1000 * 60 * 10,
 } satisfies MarketplaceCacheOptions
 
+/** Placeholder data for a list that is asked for again only because the installed plugins changed. */
+const keepListWhileExcluding =
+  (queryKey: QueryKey) =>
+  <TData>(previousData: TData | undefined, previousQuery: { queryKey: QueryKey } | undefined) =>
+    previousQuery &&
+    isEqualWith(previousQuery.queryKey, queryKey, (_value, _otherValue, property) =>
+      property === 'exclude' ? true : undefined,
+    )
+      ? previousData
+      : undefined
+
 export function useMarketplaceCollectionsAndPlugins(
   collectionsParams: MarketPlaceInputs['collections']['query'],
   enabled = true,
   cacheOptions?: MarketplaceCacheOptions,
 ) {
+  const queryOptions = getMarketplaceCollectionsAndPluginsQueryOptions(collectionsParams)
   return useQuery({
-    queryKey: marketplaceQuery.collections.queryKey({ input: { query: collectionsParams } }),
-    queryFn: ({ signal }) => getMarketplaceCollectionsAndPlugins(collectionsParams, { signal }),
+    ...queryOptions,
     enabled,
-    // Matches the plugins query: the shared client default of 3 retries holds
-    // isFetching true for ~7s of backoff, which the catalog renders as a
-    // spinner indistinguishable from a hang.
-    retry: false,
+    placeholderData: keepListWhileExcluding(queryOptions.queryKey),
     ...cacheOptions,
   })
 }
 
 type MarketplacePluginsOptions = MarketplaceCacheOptions & {
   enabled?: boolean
-  /** Shows the previous search while the next one loads (default). Off, each search starts empty. */
+  /**
+   * Shows the previous search while the next one loads (default). Off, each search starts empty,
+   * and only installing or removing a plugin keeps the list on screen.
+   */
   keepPreviousResults?: boolean
 }
 
@@ -47,7 +61,9 @@ export function useMarketplacePlugins(
   return useInfiniteQuery({
     ...queryOptions,
     enabled: enabled && queryOptions.enabled,
-    placeholderData: keepPreviousResults ? queryOptions.placeholderData : undefined,
+    placeholderData: keepPreviousResults
+      ? queryOptions.placeholderData
+      : keepListWhileExcluding(queryOptions.queryKey),
     ...cacheOptions,
   })
 }

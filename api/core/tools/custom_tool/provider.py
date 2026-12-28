@@ -22,6 +22,7 @@ from core.tools.entities.tool_entities import (
     ToolProviderIdentity,
     ToolProviderType,
 )
+from core.tools.errors import ToolNotFoundError
 from models.tools import ApiToolProvider
 
 
@@ -224,4 +225,4 @@ class ApiToolProviderController(ToolProviderController[ToolProviderEntity, ApiTo
             if tool.entity.identity.name == tool_name:
                 return tool
 
-        raise ValueError(f"tool {tool_name} not found")
+        raise ToolNotFoundError(f"tool {tool_name} not found")

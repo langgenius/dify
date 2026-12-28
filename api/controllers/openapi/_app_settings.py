@@ -9,7 +9,7 @@ from typing import Any, Final, cast
 
 from flask import request
 from pydantic import BaseModel
-from werkzeug.exceptions import NotFound
+from werkzeug.exceptions import Forbidden, NotFound
 
 from configs import dify_config
 from controllers.openapi._errors import (
@@ -30,10 +30,17 @@ from controllers.openapi.auth.context import Context
 from enums import WebAppAccessMode
 from extensions.ext_application_services import application_services
 from models import AppMode
+from services.agent.agent_app_contracts import AgentAppAccessNotReadyError, AgentAppNameConflictError
+from services.agent.errors import AgentAccessNotReadyError, AgentNameConflictError
+from services.app.run_access import AppTarget
+from services.app.webapp_access_settings import (
+    PublicWebAppAccessDisabledError,
+    WebAppAccessChange,
+    WebAppAccessSettingsRefusedError,
+)
 from services.app_site_service import AppSiteAppNotFoundError, AppSiteChanges, AppSiteNotFoundError
-from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.app_entities import AppFieldChanges, AppRecord
-from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
+from services.errors.app import ConsoleAppNotFoundError
 from services.webapp_access_query_service import WebAppAccessUnavailableError
 
 REGULAR_MODES: Final = (
@@ -47,7 +54,7 @@ REGULAR_MODES: Final = (
 _SETTABLE_ACCESS_MODES: Final = frozenset(
     {WebAppAccessMode.PUBLIC, WebAppAccessMode.PRIVATE_ALL, WebAppAccessMode.SSO_VERIFIED}
 )
-_ACCESS_POLICY: Final = EnterpriseWebAppAccessPolicyGateway(webapp_auth=EnterpriseService.WebAppAuth)
+_ACCESS_REFUSED: Final = "You may not read or change who opens this app."
 
 
 class WebAppPath(StrEnum):
@@ -108,9 +115,12 @@ def update_agent_app_info(ctx: Context, patch: AgentAppInfoPatch) -> AgentAppInf
 
 
 def _update_app_info(ctx: Context, changes: dict[str, Any]) -> AppRecord:
-    return application_services().apps.console.update_fields(
-        ctx.request_context, ctx.app.id, cast(AppFieldChanges, changes)
-    )
+    try:
+        return application_services().apps.console.update_fields(
+            ctx.request_context, ctx.app.id, cast(AppFieldChanges, changes)
+        )
+    except AgentAppNameConflictError as error:
+        raise AgentNameConflictError from error
 
 
 def _access_ready(ctx: Context) -> bool:
@@ -145,7 +155,10 @@ def agent_service_api(ctx: Context) -> AgentServiceApi:
 
 
 def update_agent_service_api(ctx: Context, enabled: bool) -> AgentServiceApi:
-    record = application_services().apps.console.set_api_enabled(ctx.request_context, ctx.app.id, enabled)
+    try:
+        record = application_services().apps.console.set_api_enabled(ctx.request_context, ctx.app.id, enabled)
+    except AgentAppAccessNotReadyError as error:
+        raise AgentAccessNotReadyError from error
     return _agent_service_api(ctx, record.enable_api)
 
 
@@ -181,7 +194,10 @@ def _update_site(ctx: Context, patch: BaseModel) -> None:
     except (AppSiteNotFoundError, AppSiteAppNotFoundError) as error:
         raise NotFound(str(error)) from error
     if enabled is not None:
-        application_services().apps.console.set_site_enabled(ctx.request_context, ctx.app.id, enabled)
+        try:
+            application_services().apps.console.set_site_enabled(ctx.request_context, ctx.app.id, enabled)
+        except AgentAppAccessNotReadyError as error:
+            raise AgentAccessNotReadyError from error
 
 
 def update_webapp[T: BaseModel](ctx: Context, patch: BaseModel, model: type[T]) -> T:
@@ -205,9 +221,17 @@ def reset_webapp(ctx: Context) -> WebAppToken:
     )
 
 
+def _member_and_app(ctx: Context) -> tuple[str, AppTarget]:
+    return ctx.request_context.account_id, AppTarget(workspace_id=str(ctx.workspace.id), app_id=ctx.app.id)
+
+
 def webapp_access(ctx: Context) -> WebAppAccess:
     try:
-        access_mode = application_services().webapp_access.get_configured_access_mode(app_id=ctx.app.id)
+        access_mode = application_services().apps.webapp_access_settings.get_mode(*_member_and_app(ctx))
+    except ConsoleAppNotFoundError as error:
+        raise NotFound(str(error)) from error
+    except WebAppAccessSettingsRefusedError as error:
+        raise Forbidden(_ACCESS_REFUSED) from error
     except WebAppAccessUnavailableError as error:
         raise WebAppAccessUnavailable() from error
     return WebAppAccess(access_mode=access_mode)
@@ -216,10 +240,16 @@ def webapp_access(ctx: Context) -> WebAppAccess:
 def update_webapp_access(ctx: Context, body: WebAppAccessPayload) -> WebAppAccess:
     if body.access_mode not in _SETTABLE_ACCESS_MODES:
         raise WebAppAccessModeConsoleOnly()
-    if body.access_mode == WebAppAccessMode.PUBLIC and not dify_config.WEBAPP_PUBLIC_ACCESS_ENABLED:
-        raise WebAppPublicAccessDisabled()
     try:
-        _ACCESS_POLICY.update_access_mode(ctx.app.id, body.access_mode)
+        application_services().apps.webapp_access_settings.update(
+            *_member_and_app(ctx), WebAppAccessChange(mode=body.access_mode)
+        )
+    except ConsoleAppNotFoundError as error:
+        raise NotFound(str(error)) from error
+    except WebAppAccessSettingsRefusedError as error:
+        raise Forbidden(_ACCESS_REFUSED) from error
+    except PublicWebAppAccessDisabledError as error:
+        raise WebAppPublicAccessDisabled() from error
     except WebAppAccessUnavailableError as error:
         raise WebAppAccessUnavailable() from error
     return WebAppAccess(access_mode=body.access_mode)

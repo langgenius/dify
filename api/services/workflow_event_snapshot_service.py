@@ -8,7 +8,7 @@ import threading
 import time
 from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, Final
 
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -40,6 +40,7 @@ from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input.pause_reason import (
     HumanInputRequired,
     PauseReason,
+    serialize_workflow_pause_reason,
 )
 from graphon.entities import WorkflowStartReason
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
@@ -53,11 +54,13 @@ from models.model import AppMode, Message
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
 from repositories.api_workflow_node_execution_repository import WorkflowNodeExecutionSnapshot
 from repositories.entities.workflow_pause import WorkflowPauseEntity
-from repositories.factory import DifyAPIRepositoryFactory
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.app_task_service import AppTaskService
 from services.workflow_pause_service import WorkflowPauseSnapshot, load_workflow_pause_snapshot
 
 logger = logging.getLogger(__name__)
+
+_PUBLISHED_APP_SURFACES: Final = frozenset({HumanInputSurface.WEB_APP, HumanInputSurface.OPENAPI})
 
 
 @dataclass(frozen=True)
@@ -104,8 +107,8 @@ def build_workflow_event_stream(
     building the snapshot never changes form recipients or their tokens.
     """
     topic = MessageGenerator.get_response_topic(app_mode, workflow_run.id)
-    workflow_run_repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
-    node_execution_repo = DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(session_maker)
+    workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
+    node_execution_repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(session_maker)
 
     pause_entity: WorkflowPauseEntity | None = None
     if workflow_run.status == WorkflowExecutionStatus.PAUSED:
@@ -295,8 +298,8 @@ def _get_message_context_by_app(
 ) -> MessageContext | None:
     """Look up a non-suspended or running Advanced Chat reconnect snapshot by app and workflow run.
 
-    This compatibility path applies only when no resumption context is expected. The app-scoped query is not optimal;
-    a dedicated index or stronger lookup key would be preferable.
+    This compatibility path applies only when no resumption context is expected. Its predicates match
+    ``message_app_workflow_run_idx``; selecting the latest matching message still requires ordering by creation time.
     """
     with session_maker() as session:
         stmt = (
@@ -470,6 +473,7 @@ def _build_paused_snapshot_events(
             task_id=task_id,
             pause_snapshot=pause_snapshot,
             legacy_forms=legacy_forms,
+            show_details=human_input_surface not in _PUBLISHED_APP_SURFACES,
         )
     )
     for event in pause_events:
@@ -728,6 +732,7 @@ def _build_pause_event(
     task_id: str,
     pause_snapshot: WorkflowPauseSnapshot,
     legacy_forms: _LegacyFormSnapshot,
+    show_details: bool,
 ) -> dict[str, Any]:
     state = pause_snapshot.runtime_state
     outputs = dict(WorkflowRuntimeTypeConverter().to_json_encodable(state.outputs or {}))
@@ -740,7 +745,7 @@ def _build_pause_event(
     paused_nodes = list(
         dict.fromkeys(reason.node_id for reason in resolved_pause_reasons if isinstance(reason, HumanInputRequired))
     )
-    reasons = [reason.model_dump(mode="json") for reason in resolved_pause_reasons]
+    reasons = [serialize_workflow_pause_reason(reason) for reason in resolved_pause_reasons]
     human_input_form_ids = [
         reason.form_id
         for reason in resolved_pause_reasons
@@ -782,7 +787,7 @@ def _build_pause_event(
             total_steps=int(workflow_run.total_steps or 0),
         ),
     )
-    payload = response.model_dump(mode="json")
+    payload = response.model_dump(mode="json") if show_details else response.to_ignore_detail_dict()
     payload["event"] = response.event.value
     return payload
 

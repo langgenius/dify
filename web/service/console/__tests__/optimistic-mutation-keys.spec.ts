@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
@@ -13,9 +15,7 @@ function sourceFiles(dir: string): string[] {
     const full = path.join(dir, entry.name)
     if (entry.isDirectory())
       return entry.name === 'node_modules' || entry.name === '__tests__' ? [] : sourceFiles(full)
-    return /\.tsx?$/.test(entry.name) && !/\.(?:spec|test|stories)\.tsx?$/.test(entry.name)
-      ? [full]
-      : []
+    return /\.tsx?$/.test(entry.name) && !/\.(?:spec|test)\.tsx?$/.test(entry.name) ? [full] : []
   })
 }
 
