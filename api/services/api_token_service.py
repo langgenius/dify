@@ -12,9 +12,8 @@ from typing import Any, override
 
 from pydantic import BaseModel
 from sqlalchemy import event, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from core.db.session_factory import session_factory
 from extensions.ext_redis import redis_client, redis_fallback
 from libs.datetime_utils import naive_utc_now
 from models.model import ApiToken
@@ -330,13 +329,13 @@ def get_effective_token_last_used_at(
 # ---------------------------------------------------------------------
 
 
-def query_token_from_db(auth_token: str, scope: str | None) -> ApiToken:
+def query_token_from_db(auth_token: str, scope: str | None, *, session_maker: sessionmaker[Session]) -> ApiToken:
     """
     Query API token from database and cache the result.
 
     Raises ApiTokenInvalidError if the token is invalid for the requested scope.
     """
-    with session_factory.create_session() as session:
+    with session_maker() as session:
         stmt = select(ApiToken).where(ApiToken.token == auth_token, ApiToken.type == scope)
         api_token = session.scalar(stmt)
 
@@ -349,7 +348,9 @@ def query_token_from_db(auth_token: str, scope: str | None) -> ApiToken:
         return api_token
 
 
-def fetch_token_with_single_flight(auth_token: str, scope: str | None) -> ApiToken | CachedApiToken:
+def fetch_token_with_single_flight(
+    auth_token: str, scope: str | None, *, session_maker: sessionmaker[Session]
+) -> ApiToken | CachedApiToken:
     """
     Fetch token from DB with single-flight pattern using Redis lock.
 
@@ -369,14 +370,14 @@ def fetch_token_with_single_flight(auth_token: str, scope: str | None) -> ApiTok
                     logger.debug("Token cached by concurrent request, using cached version")
                     return cached_token
 
-                return query_token_from_db(auth_token, scope)
+                return query_token_from_db(auth_token, scope, session_maker=session_maker)
             finally:
                 lock.release()
         else:
             logger.warning("Lock timeout for token: %s, proceeding with direct query", auth_token[:10])
-            return query_token_from_db(auth_token, scope)
+            return query_token_from_db(auth_token, scope, session_maker=session_maker)
     except ApiTokenInvalidError:
         raise
     except Exception as e:
         logger.warning("Redis lock failed for token query: %s, proceeding anyway", e)
-        return query_token_from_db(auth_token, scope)
+        return query_token_from_db(auth_token, scope, session_maker=session_maker)

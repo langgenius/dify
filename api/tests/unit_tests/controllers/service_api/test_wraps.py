@@ -223,7 +223,7 @@ class TestValidateAndGetApiToken:
         )
         api_token.token = "valid_token_123"
         monkeypatch.setattr(wraps_module.ApiTokenCache, "get", lambda _token, _scope: None)
-        monkeypatch.setattr(wraps_module, "fetch_token_with_single_flight", lambda _token, _scope: api_token)
+        monkeypatch.setattr(wraps_module, "fetch_token_with_single_flight", lambda _token, _scope, **_kwargs: api_token)
 
         with app.test_request_context("/", headers={"Authorization": "Bearer valid_token_123"}):
             assert validate_and_get_api_token("app") is api_token
@@ -231,7 +231,7 @@ class TestValidateAndGetApiToken:
     def test_invalid_token_raises_unauthorized(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(wraps_module.ApiTokenCache, "get", lambda _token, _scope: None)
 
-        def reject_token(_token: str, _scope: str | None) -> ApiToken:
+        def reject_token(_token: str, _scope: str | None, **_kwargs: object) -> ApiToken:
             raise ApiTokenInvalidError("Access token is invalid")
 
         monkeypatch.setattr(wraps_module, "fetch_token_with_single_flight", reject_token)

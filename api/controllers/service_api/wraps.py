@@ -21,6 +21,7 @@ from controllers.service_api.schema import (
     USER_QUERY_PARAM,
     USER_REQUIRED_ATTR,
 )
+from core.db.session_factory import get_session_maker
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from libs.login import current_user
@@ -341,7 +342,7 @@ def validate_and_get_api_token(scope: str | None = None) -> ApiToken | CachedApi
     # Cache miss - use Redis lock for single-flight mode
     # This ensures only one request queries DB for the same token concurrently
     try:
-        return fetch_token_with_single_flight(auth_token, scope)
+        return fetch_token_with_single_flight(auth_token, scope, session_maker=get_session_maker())
     except ApiTokenInvalidError as error:
         raise UnauthorizedError(str(error)) from error
 

@@ -29,6 +29,7 @@ from controllers.common.access_response import (
 )
 from controllers.mcp import mcp
 from controllers.service_api.flask_admission import DatasetApiResource
+from core.db.session_factory import get_session_maker
 from extensions import ext_request_logging
 from extensions.ext_redis import RedisClientWrapper
 from libs.external_api import ExternalApi
@@ -179,16 +180,18 @@ def test_invalid_token_final_response_and_no_usage(token_client: TokenClient) ->
     assert response.headers["Content-Type"] == "application/json"
     assert response.headers["Cache-Control"] == "no-store"
     assert response.headers["WWW-Authenticate"] == 'Bearer realm="api"'
-    fetch.assert_called_once_with("missing-token", "app")
+    fetch.assert_called_once_with("missing-token", "app", session_maker=get_session_maker())
     usage.assert_not_called()
 
 
-def test_invalid_token_database_path_does_not_record_usage(http_app: Flask, mocker: MockerFixture) -> None:
+def test_invalid_token_database_path_does_not_record_usage(
+    http_app: Flask, mocker: MockerFixture, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     usage = mocker.patch.object(token_service, "record_token_usage")
     mocker.patch.object(token_service.ApiTokenCache, "set")
     with http_app.app_context():
         with pytest.raises(token_service.ApiTokenInvalidError, match="Access token is invalid"):
-            token_service.query_token_from_db("missing-token", "app")
+            token_service.query_token_from_db("missing-token", "app", session_maker=sqlite_session_factory)
     usage.assert_not_called()
 
 
