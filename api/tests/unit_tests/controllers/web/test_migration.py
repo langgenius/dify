@@ -1590,18 +1590,14 @@ def test_chatbot_admission_preserves_trusted_app_default_file_grants(harness: Cl
                 )
 
 
-def test_chatbot_claim_rejects_stale_message_creation_and_history_reads(
-    harness: ClaimHarness, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine
-) -> None:
+def test_chatbot_claim_rejects_stale_message_creation_and_history_reads(harness: ClaimHarness) -> None:
     from core.app.apps.chat.app_generator import ChatAppGenerator
-    from core.memory import token_buffer_memory
     from core.memory.token_buffer_memory import TokenBufferMemory
     from core.model_manager import ModelInstance
     from models.model import Message
     from repositories.conversation_access import ConversationAccessDeniedError
     from services.errors.conversation import ConversationNotExistsError
 
-    monkeypatch.setattr(type(token_buffer_memory.db), "engine", property(lambda _: sqlite_engine))
     base = harness.oauth.base
     conversation_id, _, _, _ = persist_migration_history(harness, base.context)
     configure_chatbot(harness)

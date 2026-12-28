@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, load_only, sessionmaker
 
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.file_access import DatabaseFileAccessController
+from core.db.session_factory import session_factory
 from core.model_manager import ModelInstance
 from core.prompt.utils.extract_thread_messages import extract_thread_messages
 from extensions.ext_database import db
@@ -368,7 +369,7 @@ class TokenBufferMemory:
             )
         else:
             assert self._tenant_id is not None
-            with Session(db.engine, expire_on_commit=False) as session:
+            with session_factory.create_session() as session:
                 require_web_message_access(
                     session,
                     tenant_id=self._tenant_id,

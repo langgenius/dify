@@ -36,8 +36,8 @@ from models.agent import (
     AgentWorkspaceBinding,
 )
 from models.agent_config_entities import AgentSoulConfig
-from models.enums import ConversationFromSource, MessageFileBelongsTo
-from models.model import App, AppMode, Conversation, Message, MessageFile
+from models.enums import ConversationFromSource, EndUserType, MessageFileBelongsTo
+from models.model import App, AppMode, Conversation, EndUser, Message, MessageFile
 from models.workflow import (
     Workflow,
     WorkflowExecutionStatus,
@@ -290,6 +290,34 @@ class TestGetHistoryPromptMessages:
     @pytest.mark.usefixtures("bind_wrapper_session")
     def test_returns_empty_when_no_messages(self, database: Database) -> None:
         assert self._make_memory(database).get_history_prompt_messages() == []
+
+    def test_enrolled_web_history_uses_the_shared_session_factory(self, database: Database) -> None:
+        app = _make_app()
+        app.tenant_id = "tenant-1"
+        app.enable_site = True
+        conversation = _make_conversation(app_id=app.id)
+        conversation.from_end_user_id = "end-user-1"
+        end_user = EndUser(
+            id="end-user-1",
+            tenant_id="tenant-1",
+            app_id=app.id,
+            type=EndUserType.BROWSER,
+            session_id="session-1",
+        )
+        database.session.add_all([app, conversation, end_user])
+        database.session.commit()
+        _persist_message(database, conversation.id, query="My query", answer="My answer", answer_tokens=10)
+        memory = TokenBufferMemory(
+            conversation=conversation,
+            model_instance=_make_model_instance(),
+            tenant_id="tenant-1",
+            end_user_id="end-user-1",
+        )
+
+        result = memory.get_history_prompt_messages()
+
+        assert [prompt.content for prompt in result] == ["My query", "My answer"]
+        assert not database.session.in_transaction()
 
     @pytest.mark.usefixtures("bind_wrapper_session")
     def test_missing_app_preserves_text_history(self, database: Database) -> None:
