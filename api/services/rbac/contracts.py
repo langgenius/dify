@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
+from typing import Any, override
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
@@ -367,10 +367,10 @@ class ResourcePermissionSnapshot(_RBACModel):
 
     def permission_keys_by_resource_ids(self, resource_ids: list[str]) -> dict[str, list[str]]:
         result = {str(resource_id): list(self.default_permission_keys) for resource_id in resource_ids}
-        for override in self.overrides:
-            resource_id = str(override.resource_id)
+        for override_entry in self.overrides:
+            resource_id = str(override_entry.resource_id)
             if resource_id in result:
-                result[resource_id] = list(override.permission_keys)
+                result[resource_id] = list(override_entry.permission_keys)
         return result
 
 
@@ -458,4 +458,24 @@ class ListOption(_RBACModel):
             params["reverse"] = "true" if self.reverse else "false"
         if extra:
             params.update({k: v for k, v in extra.items() if v is not None})
+        return params
+
+
+class RoleListOption(ListOption):
+    include_owner: int | None = None
+    billing_enabled: bool | None = None
+    dataset_operator_enabled: bool | None = None
+
+    @override
+    def to_params(self, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Serialize pagination, caller extras, and set role-list filters.
+
+        Unset role-list filters are omitted so the enterprise service keeps
+        its own defaults; returns only the query parameters to send.
+        """
+        params = super().to_params(extra)
+        for name in ("include_owner", "billing_enabled", "dataset_operator_enabled"):
+            value = getattr(self, name)
+            if value is not None:
+                params[name] = value
         return params

@@ -285,7 +285,7 @@ class TestRoles:
         out = svc.RBACService.Roles.list(
             "tenant-1",
             "acct-1",
-            options=rbac_contracts.ListOption(page_number=2, results_per_page=50, reverse=True),
+            options=rbac_contracts.RoleListOption(page_number=2, results_per_page=50, reverse=True),
         )
 
         assert transport.only_request == _request(
@@ -1046,6 +1046,28 @@ class TestListOption:
             "page_number": 1,
             "resource_type": "app",
         }
+
+
+class TestRoleListOption:
+    def test_serializes_role_query_fields(self) -> None:
+        assert rbac_contracts.RoleListOption(
+            page_number=2,
+            results_per_page=50,
+            reverse=True,
+            include_owner=1,
+            billing_enabled=False,
+            dataset_operator_enabled=True,
+        ).to_params() == {
+            "page_number": 2,
+            "results_per_page": 50,
+            "reverse": "true",
+            "include_owner": 1,
+            "billing_enabled": False,
+            "dataset_operator_enabled": True,
+        }
+
+    def test_omits_unset_role_query_fields(self) -> None:
+        assert rbac_contracts.RoleListOption().to_params() == {}
 
 
 class _RecordingSession:

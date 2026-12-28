@@ -56,7 +56,7 @@ from services.errors.workspace import (
 from services.feature_service import FeatureService, ProviderCatalogBilling
 from services.file_service import FileService
 from services.plugin.plugin_auto_upgrade_service import PluginAutoUpgradeService
-from services.rbac.contracts import ListOption
+from services.rbac.contracts import ListOption, RoleListOption
 from services.system_feature_service import SystemFeatureService
 from services.workspace.contracts import (
     CreatedWorkspace,
@@ -386,7 +386,7 @@ class DeploymentWorkspaceMemberAccessGateway:
     @staticmethod
     def _role_id(workspace_id: str, actor_id: str | None, tag: str) -> str:
         roles = RBACService.Roles.list(
-            workspace_id, actor_id, options=ListOption(page_number=1, results_per_page=100)
+            workspace_id, actor_id, options=RoleListOption(page_number=1, results_per_page=100)
         ).data
         for role in roles:
             if role.is_builtin and role.category == "global_system_default" and role.role_tag == tag:

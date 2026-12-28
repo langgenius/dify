@@ -27,10 +27,10 @@ from models import (
 from services.enterprise.rbac_service import RBACService
 from services.rbac.contracts import (
     AgentRoleMigration,
-    ListOption,
     RBACResourceType,
     ReplaceMemberBindings,
     ReplaceUserAccessPolicies,
+    RoleListOption,
 )
 
 _RBAC_DEFAULT_ACCESS_POLICY_ID = "default"
@@ -60,7 +60,7 @@ def _resolve_builtin_role_ids(tenant_id: str, operator_account_id: str) -> dict[
     roles = RBACService.Roles.list(
         tenant_id=tenant_id,
         account_id=operator_account_id,
-        options=ListOption(page_number=1, results_per_page=100),
+        options=RoleListOption(page_number=1, results_per_page=100),
     ).data
     role_id_by_tag = {
         role.role_tag: role.id

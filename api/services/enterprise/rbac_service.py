@@ -46,6 +46,7 @@ from services.rbac.contracts import (
     ResourceWhitelistConfigsResponse,
     ResourceWhitelistResources,
     RoleBindingsResponse,
+    RoleListOption,
     RoleMutation,
     WorkspaceAccessMatrix,
     _RBACModel,
@@ -574,13 +575,21 @@ class RBACService:
             include_owner: int | None = None,
             billing_enabled: bool | None = None,
             *,
-            options: ListOption | None = None,
+            options: RoleListOption | None = None,
             language: str | None = None,
         ) -> Paginated[RBACRole]:
-            params = (options or ListOption()).to_params(
-                {"include_owner": include_owner, "billing_enabled": billing_enabled}
+            query = (
+                options.model_copy()
+                if isinstance(options, RoleListOption)
+                else RoleListOption.model_validate(options.model_dump() if options is not None else {})
             )
-            params["dataset_operator_enabled"] = dify_config.DATASET_OPERATOR_ENABLED
+            if include_owner is not None:
+                query = query.model_copy(update={"include_owner": include_owner})
+            if billing_enabled is not None:
+                query = query.model_copy(update={"billing_enabled": billing_enabled})
+            if query.dataset_operator_enabled is None:
+                query = query.model_copy(update={"dataset_operator_enabled": dify_config.DATASET_OPERATOR_ENABLED})
+            params = query.to_params()
             data = _inner_call(
                 "GET",
                 f"{_INNER_PREFIX}/roles",

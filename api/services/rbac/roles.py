@@ -8,6 +8,7 @@ from services.rbac.contracts import (
     Paginated,
     PermissionCatalogResponse,
     RBACRole,
+    RoleListOption,
     RoleMutation,
 )
 from services.rbac.ports import CatalogGateway, RBACSettings, RolesGateway
@@ -36,12 +37,17 @@ class RoleService:
                 include_owner=include_owner,
                 dataset_operator_enabled=self._settings.dataset_operator_enabled,
             )
+        query = RoleListOption.model_validate(options.model_dump()).model_copy(
+            update={
+                "include_owner": include_owner,
+                "billing_enabled": self._settings.billing_enabled,
+                "dataset_operator_enabled": self._settings.dataset_operator_enabled,
+            }
+        )
         return self._roles.list(
             context.active_workspace_id,
             context.account_id,
-            options=options,
-            include_owner=include_owner,
-            billing_enabled=self._settings.billing_enabled,
+            options=query,
             language=language,
         )
 

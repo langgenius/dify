@@ -31,6 +31,7 @@ from services.rbac.contracts import (
     ResourceWhitelist,
     ResourceWhitelistConfig,
     RoleBindingsResponse,
+    RoleListOption,
     RoleMutation,
     WorkspaceAccessMatrix,
 )
@@ -42,10 +43,8 @@ class RolesGateway(Protocol):
         self,
         tenant_id: str,
         account_id: str | None = None,
-        include_owner: int | None = None,
-        billing_enabled: bool | None = None,
         *,
-        options: ListOption | None = None,
+        options: RoleListOption | None = None,
         language: str | None = None,
     ) -> Paginated[RBACRole]: ...
 
