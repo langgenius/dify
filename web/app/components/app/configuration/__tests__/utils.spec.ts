@@ -1,5 +1,7 @@
+// @vitest-environment node
+
 import type { ModelConfig } from '@/models/debug'
-import { AppModeEnum, ModelModeType, Resolution, TransferMethod } from '@/types/app'
+import { ModelModeType, Resolution, TransferMethod } from '@/types/app'
 import {
   buildConfigurationFeaturesData,
   getConfigurationPublishingState,
@@ -16,14 +18,14 @@ const createModelConfig = (overrides: Partial<ModelConfig> = {}): ModelConfig =>
   },
   chat_prompt_config: {
     prompt: [],
-  } as ModelConfig['chat_prompt_config'],
+  },
   completion_prompt_config: {
     prompt: { text: '' },
     conversation_histories_role: {
       user_prefix: 'user',
       assistant_prefix: 'assistant',
     },
-  } as ModelConfig['completion_prompt_config'],
+  },
   opening_statement: '',
   more_like_this: { enabled: false },
   suggested_questions: [],
@@ -35,20 +37,13 @@ const createModelConfig = (overrides: Partial<ModelConfig> = {}): ModelConfig =>
   sensitive_word_avoidance: { enabled: false },
   annotation_reply: null,
   external_data_tools: [],
-  system_parameters: {
-    audio_file_size_limit: 1,
-    file_size_limit: 1,
-    image_file_size_limit: 1,
-    video_file_size_limit: 1,
-    workflow_file_upload_limit: 1,
-  },
   dataSets: [],
   agentConfig: {
     enabled: false,
     strategy: 'react',
     max_iteration: 1,
     tools: [],
-  } as ModelConfig['agentConfig'],
+  },
   ...overrides,
 })
 
@@ -120,14 +115,14 @@ describe('configuration utils', () => {
       const result = getConfigurationPublishingState({
         chatPromptConfig: {
           prompt: [],
-        } as never,
+        },
         completionPromptConfig: {
           prompt: { text: 'Answer' },
           conversation_histories_role: {
             user_prefix: 'user',
             assistant_prefix: 'assistant',
           },
-        } as never,
+        },
         hasSetBlockStatus: {
           context: false,
           history: false,
@@ -136,7 +131,7 @@ describe('configuration utils', () => {
         hasSetContextVar: false,
         hasSelectedDataSets: false,
         isAdvancedMode: true,
-        mode: AppModeEnum.CHAT,
+        mode: 'chat' as const,
         modelModeType: ModelModeType.completion,
         promptTemplate: 'ignored',
       })
@@ -149,14 +144,14 @@ describe('configuration utils', () => {
       const result = getConfigurationPublishingState({
         chatPromptConfig: {
           prompt: [],
-        } as never,
+        },
         completionPromptConfig: {
           prompt: { text: 'Completion prompt' },
           conversation_histories_role: {
             user_prefix: 'user',
             assistant_prefix: 'assistant',
           },
-        } as never,
+        },
         hasSetBlockStatus: {
           context: false,
           history: true,
@@ -165,7 +160,7 @@ describe('configuration utils', () => {
         hasSetContextVar: false,
         hasSelectedDataSets: true,
         isAdvancedMode: false,
-        mode: AppModeEnum.COMPLETION,
+        mode: 'completion' as const,
         modelModeType: ModelModeType.completion,
         promptTemplate: 'Prompt',
       })
@@ -179,14 +174,14 @@ describe('configuration utils', () => {
       const result = getConfigurationPublishingState({
         chatPromptConfig: {
           prompt: [{ text: '' }, { text: '' }],
-        } as never,
+        },
         completionPromptConfig: {
           prompt: { text: 'ignored' },
           conversation_histories_role: {
             user_prefix: 'user',
             assistant_prefix: 'assistant',
           },
-        } as never,
+        },
         hasSetBlockStatus: {
           context: true,
           history: true,
@@ -195,7 +190,7 @@ describe('configuration utils', () => {
         hasSetContextVar: true,
         hasSelectedDataSets: false,
         isAdvancedMode: true,
-        mode: AppModeEnum.COMPLETION,
+        mode: 'completion' as const,
         modelModeType: ModelModeType.chat,
         promptTemplate: 'ignored',
       })
@@ -208,14 +203,14 @@ describe('configuration utils', () => {
       const result = getConfigurationPublishingState({
         chatPromptConfig: {
           prompt: [{ text: 'ignored' }],
-        } as never,
+        },
         completionPromptConfig: {
           prompt: { text: '' },
           conversation_histories_role: {
             user_prefix: 'user',
             assistant_prefix: 'assistant',
           },
-        } as never,
+        },
         hasSetBlockStatus: {
           context: true,
           history: true,
@@ -224,7 +219,7 @@ describe('configuration utils', () => {
         hasSetContextVar: true,
         hasSelectedDataSets: false,
         isAdvancedMode: true,
-        mode: AppModeEnum.COMPLETION,
+        mode: 'completion' as const,
         modelModeType: ModelModeType.completion,
         promptTemplate: 'ignored',
       })

@@ -10,6 +10,9 @@ from models.base import TypeBase
 from models.model import App, AppMode
 from models.trigger import AppTrigger
 from models.workflow import Workflow
+from tests.unit_tests.events.event_handlers.test_sync_plugin_trigger_when_app_created import binding_app
+
+__all__ = ["binding_app"]
 
 
 def test_published_app_triggers_use_publish_session(sqlite_engine: Engine) -> None:
