@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent.entities import AgentEntity, AgentToolEntity
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
@@ -22,7 +22,7 @@ from core.app.entities.app_invoke_entities import (
 from core.app.file_access import DatabaseFileAccessController
 from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackHandler
 from core.callback_handler.index_tool_callback_handler import DatasetIndexToolCallbackHandler
-from core.db.session_factory import session_factory
+from core.db.session_factory import sessionmaker_for
 from core.memory.token_buffer_memory import TokenBufferMemory
 from core.model_manager import ModelInstance
 from core.prompt.utils.extract_thread_messages import extract_thread_messages
@@ -82,9 +82,11 @@ class BaseAgentRunner(AppRunner):
         model_instance: ModelInstance,
         memory: TokenBufferMemory | None = None,
         prompt_messages: list[PromptMessage] | None = None,
+        session_maker: sessionmaker[Session] | None = None,
     ):
         self._execution_driver = execution_driver
         self._knowledge_retrieval = knowledge_retrieval
+        self._session_maker = session_maker or sessionmaker_for(session)
         self.tenant_id = tenant_id
         self.application_generate_entity = application_generate_entity
         self.conversation = conversation
@@ -282,7 +284,7 @@ class BaseAgentRunner(AppRunner):
             created_by=self.user_id,
         )
 
-        with session_factory.create_session() as session:
+        with self._session_maker() as session:
             session.add(thought)
             session.commit()
             agent_thought_id = str(thought.id)
@@ -308,7 +310,7 @@ class BaseAgentRunner(AppRunner):
         When supplied, ordered calls are committed alongside the public name-keyed
         fields. Other updates leave private process data untouched.
         """
-        with session_factory.create_session() as session:
+        with self._session_maker() as session:
             stmt = select(MessageAgentThought).where(MessageAgentThought.id == agent_thought_id)
             agent_thought = session.scalar(stmt)
             if not agent_thought:
