@@ -89,15 +89,21 @@ class ModelConfigConverter:
             raise QuotaExceededError(f"Model provider {provider_name} quota exceeded.")
 
         # model config
-        # `stop` is already extracted out of `completion_params` by
-        # `ModelConfigManager.convert` and lives on `ModelConfigEntity.stop`. Read
-        # the canonical entity field rather than re-extracting from the dict, so
-        # non-workflow apps actually forward the configured stop sequences to the
-        # model runtime. The defensive `list(...)` copy prevents downstream
-        # consumers (e.g. `CoTAgentRunner` appending "Observation") from leaking
-        # state back into the per-request `ModelConfigEntity`.
-        completion_params = model_config.parameters
+        # `stop` is canonical on `ModelConfigEntity.stop`, where
+        # `ModelConfigManager.convert` puts it after lifting it out of
+        # `completion_params`; reading the entity field is what makes
+        # non-workflow apps forward the configured stop sequences to the model
+        # runtime at all. Callers that bypass the manager (the debugger override
+        # config) still hand `stop` over inside the parameters dict, so lift it
+        # out of there when the entity field is empty. Either way the runtime
+        # parameters never carry `stop`. The defensive `list(...)` copy prevents
+        # downstream consumers (e.g. `CoTAgentRunner` appending "Observation")
+        # from leaking state back into the per-request `ModelConfigEntity`.
+        completion_params = dict(model_config.parameters)
         stop = list(model_config.stop)
+        parameter_stop = completion_params.pop("stop", None)
+        if not stop and isinstance(parameter_stop, list):
+            stop = list(parameter_stop)
 
         model_schema = model_type_instance.get_model_schema(model_config.model, model_credentials)
 

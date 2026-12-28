@@ -12,7 +12,6 @@ import json
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import cast
 
 import httpx
 import pytest
@@ -443,9 +442,7 @@ class TestModelConfigConverter:
                 provider_model_bundle=bundle,
             )
 
-        # `parameters` is passed through unchanged — the converter no longer
-        # strips `stop` out of it (that extraction happens upstream in
-        # `ModelConfigManager.convert`).
+        # Without a `stop` anywhere the parameters pass through unchanged.
         assert result.stop == []
         assert result.parameters == parameters
 
@@ -487,6 +484,23 @@ class TestModelConfigConverter:
         assert app_config.model.stop == ["###"]
         assert result.stop == ["###", "Observation"]
 
+    def test_convert_lifts_stop_out_of_parameters_when_entity_field_empty(self) -> None:
+        # The debugger override config bypasses `ModelConfigManager.convert`, so
+        # `stop` still sits inside the parameters dict. The converter has to lift
+        # it out there as well, otherwise the override silently drops the stop
+        # sequences and forwards `stop` as a provider parameter.
+        bundle = _provider_model_bundle(_provider_configuration())
+
+        with _provider_schema_lookup(_model_schema()):
+            result = ModelConfigConverter.convert(
+                _app_config(parameters={"temperature": 0.7, "stop": ["END"]}),
+                provider_model_bundle=bundle,
+            )
+
+        assert result.stop == ["END"]
+        assert "stop" not in result.parameters
+        assert result.parameters == {"temperature": 0.7}
+
     def test_convert_end_to_end_stop_preserved_after_manager_extraction(self) -> None:
         # End-to-end regression for #41460. In the real call flow the
         # `EasyUIBasedAppConfig.model` is a `ModelConfigEntity` produced by
@@ -494,17 +508,14 @@ class TestModelConfigConverter:
         # `parameters` and moved it onto the entity field. The converter must
         # still surface it on `ModelConfigWithCredentialsEntity.stop`, so the
         # value reaches the model runtime at generation time.
-        saved_config = cast(
-            AppModelConfigDict,
-            {
-                "model": {
-                    "provider": PROVIDER_ID,
-                    "name": MODEL_NAME,
-                    "mode": "chat",
-                    "completion_params": {"temperature": 0.5, "stop": ["###"]},
-                }
-            },
-        )
+        saved_config: AppModelConfigDict = {
+            "model": {
+                "provider": PROVIDER_ID,
+                "name": MODEL_NAME,
+                "mode": "chat",
+                "completion_params": {"temperature": 0.5, "stop": ["###"]},
+            }
+        }
 
         model_entity = ModelConfigManager.convert(saved_config)
         assert model_entity.stop == ["###"]
