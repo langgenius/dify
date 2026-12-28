@@ -1,0 +1,23 @@
+{
+  "callback.error": "Autorisatie mislukt",
+  "callback.errorHint": "Ga terug naar de vorige pagina en probeer het opnieuw.",
+  "callback.success": "Autorisatie voltooid",
+  "callback.successHint": "Je kunt dit tabblad nu sluiten en teruggaan naar de vorige pagina.",
+  "connect": "Verbinden met",
+  "continue": "Doorgaan",
+  "error.authAppInfoFetchFailed": "Kan app-informatie voor autorisatie niet ophalen",
+  "error.authorizeFailed": "Autorisatie mislukt",
+  "error.invalidParams": "Ongeldige parameters",
+  "login": "Inloggen",
+  "scopes.avatar": "Avatar",
+  "scopes.email": "E-mail",
+  "scopes.languagePreference": "Taalvoorkeur",
+  "scopes.name": "Naam",
+  "scopes.timezone": "Tijdzone",
+  "switchAccount": "Van account wisselen",
+  "tips.common": "We respecteren je privacy en gebruiken deze informatie alleen om je ervaring met onze ontwikkelaarstools te verbeteren.",
+  "tips.loggedIn": "Deze app wil toegang tot de volgende gegevens uit je Dify Cloud-account.",
+  "tips.needLogin": "Log in om te autoriseren",
+  "tips.notLoggedIn": "Deze app wil toegang tot je Dify Cloud-account",
+  "unknownApp": "Onbekende app"
+}

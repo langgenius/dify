@@ -1,5 +1,12 @@
 {
-  "commit": "a0f50470612cc0b3656f89e4f2435aaf412e6e3b",
-  "openapiSha256": "f18910e9c45a64f0855e0643a7a626fb2889021b4f943458de86c6bd2469facb",
-  "repository": "https://github.com/langgenius/knowledge-fs"
+  "schemaVersion": 6,
+  "sourceCommit": "3d3d05b979aa0e91e10aa790d99620cace9deeb9",
+  "sourceTree": "d0046f6d89f6bc96afb54667904ebe6c8adca278",
+  "sourceProvenanceSha256": "22d39e506e45e1e09f738176691260d82b53a6cf369371eb9bae2b4c134bcb98",
+  "openapiSha256": "713fec1836280355885f02093894369d0a1d23d3ca748ec723046ad837c72bb5",
+  "capabilityPolicySha256": "bf18e57ffdc68232762deb55301991dc0bd021b8b1aee0e9f38abf2a4a00c5f6",
+  "capabilityV2AuthManifestSha256": "e322a2fa779d1f40b95c54c1021cffecaec77abbd7b34899573dcdf4ff353109",
+  "capabilityV2AuthTestVectorSha256": "ae0de37b1ff05c40f905cf17a7b410d8971acacf64db07d5ee3d6fecfa559ce3",
+  "productOperationManifestSha256": "ed7430a3ebc1764e79e21d01b073f07196d43822f38e8dab8548f6e1f646cd78",
+  "productOperationGapManifestSha256": "332c80165bd5cf8e79bc511374dde771a8175510404db603a8067f1a22d36df8"
 }

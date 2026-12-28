@@ -32,27 +32,30 @@ export const getItemVarTypeShowName = (itemVarType?: VarType, hasVariable?: bool
 export const supportsSubVariable = (varType?: VarType) => varType === WorkflowVarType.arrayFile
 
 export const canFilterVariable = (varPayload: Var) => {
-  return [
+  const supportedVariableTypes: readonly WorkflowVarType[] = [
     WorkflowVarType.arrayNumber,
     WorkflowVarType.arrayString,
     WorkflowVarType.arrayBoolean,
     WorkflowVarType.arrayFile,
-  ].includes(varPayload.type)
+  ]
+
+  return supportedVariableTypes.includes(varPayload.type)
 }
 
 export const buildFilterCondition = ({
   itemVarType,
   isFileArray,
-  existingKey,
 }: {
   itemVarType?: VarType
   isFileArray: boolean
-  existingKey?: string
-}): Condition => ({
-  key: isFileArray && !existingKey ? 'name' : '',
-  comparison_operator: getOperators(itemVarType, isFileArray ? { key: 'name' } : undefined)[0]!,
-  value: itemVarType === WorkflowVarType.boolean ? false : '',
-})
+}): Condition => {
+  const key = isFileArray ? 'name' : ''
+  return {
+    key,
+    comparison_operator: getOperators(itemVarType, isFileArray ? { key } : undefined)[0]!,
+    value: itemVarType === WorkflowVarType.boolean ? false : '',
+  }
+}
 
 export const updateListFilterVariable = ({
   inputs,
@@ -71,13 +74,7 @@ export const updateListFilterVariable = ({
     draft.variable = variable
     draft.var_type = varType
     draft.item_var_type = itemVarType
-    draft.filter_by.conditions = [
-      buildFilterCondition({
-        itemVarType,
-        isFileArray,
-        existingKey: draft.filter_by.conditions[0]?.key,
-      }),
-    ]
+    draft.filter_by.conditions = [buildFilterCondition({ itemVarType, isFileArray })]
 
     if (isFileArray && draft.order_by.enabled && !draft.order_by.key) draft.order_by.key = 'name'
   })

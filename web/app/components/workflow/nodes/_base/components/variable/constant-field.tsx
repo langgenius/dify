@@ -1,5 +1,5 @@
-'use client'
-import type { FC } from 'react'
+import type { SelectProps } from '@langgenius/dify-ui/select'
+import type { ChangeEvent } from 'react'
 import type {
   CredentialFormSchema,
   CredentialFormSchemaNumberInput,
@@ -9,36 +9,36 @@ import type { Var } from '@/app/components/workflow/types'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
-import { VarType as VarKindType } from '@/app/components/workflow/nodes/tool/types'
+import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 
-type Props = Readonly<{
+type Props = Pick<SelectProps<string>, 'onOpenChange'> & {
   schema: Partial<CredentialFormSchema>
   readonly: boolean
   value: string
   onChange: (value: string | number, varKindType: VarKindType, varInfo?: Var) => void
-  onOpenChange?: (open: boolean) => void
   isLoading?: boolean
-}>
+}
 
 const DEFAULT_SCHEMA = {} as CredentialFormSchema
 
-const ConstantField: FC<Props> = ({
+const ConstantField = ({
   schema = DEFAULT_SCHEMA,
   readonly,
   value,
   onChange,
   onOpenChange,
   isLoading,
-}) => {
+}: Props) => {
   const language = useLanguage()
   const placeholder = (schema as CredentialFormSchemaSelect).placeholder
   const selectOptions = useMemo(() => {
@@ -49,23 +49,15 @@ const ConstantField: FC<Props> = ({
       name: option.label[language] || option.label.en_US,
     }))
   }, [language, schema])
-  const selectedOption = useMemo(() => {
-    return selectOptions.find((option) => option.value === String(value)) ?? null
-  }, [selectOptions, value])
-  const handleStaticChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const value = e.target.value === '' ? '' : Number.parseFloat(e.target.value)
-      onChange(value, VarKindType.constant)
-    },
-    [onChange],
-  )
-  const handleSelectChange = useCallback(
-    (value: string | number) => {
-      value = value === null ? '' : value
-      onChange(value as string, VarKindType.constant)
-    },
-    [onChange],
-  )
+  const selectedOption = selectOptions.find((option) => option.value === String(value)) ?? null
+  const handleStaticChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const value = e.target.value === '' ? '' : Number.parseFloat(e.target.value)
+    onChange(value, VarKindType.constant)
+  }
+  const handleSelectChange = (value: string | number) => {
+    value = value === null ? '' : value
+    onChange(value, VarKindType.constant)
+  }
 
   return (
     <>
@@ -76,8 +68,14 @@ const ConstantField: FC<Props> = ({
           onValueChange={(nextValue) => nextValue && handleSelectChange(nextValue)}
           onOpenChange={onOpenChange}
         >
-          <SelectTrigger className="h-8 w-full" disabled={readonly || isLoading}>
-            {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US}
+          <SelectTrigger
+            aria-label={selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US}
+            disabled={readonly || isLoading}
+          >
+            <SelectValue>
+              {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US ?? ''}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {selectOptions.map((option) => (
@@ -92,7 +90,7 @@ const ConstantField: FC<Props> = ({
       {schema.type === FormTypeEnum.textNumber && (
         <input
           type="number"
-          className="h-8 w-full overflow-hidden rounded-lg bg-workflow-block-parma-bg p-2 text-[13px] leading-8 font-normal text-text-secondary placeholder:text-gray-400 focus:outline-hidden"
+          className="h-8 w-full overflow-hidden rounded-lg bg-workflow-block-parma-bg p-2 text-[13px] leading-8 font-normal text-text-secondary placeholder:text-components-input-text-placeholder focus:outline-hidden"
           value={value}
           onChange={handleStaticChange}
           readOnly={readonly}
@@ -104,4 +102,4 @@ const ConstantField: FC<Props> = ({
     </>
   )
 }
-export default React.memo(ConstantField)
+export default memo(ConstantField)

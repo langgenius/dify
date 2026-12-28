@@ -2,19 +2,16 @@ import type { DataSourceNodeType } from '../nodes/data-source/types'
 import type { ToolNodeType } from '../nodes/tool/types'
 import type { PluginTriggerNodeType } from '../nodes/trigger-plugin/types'
 import type { CommonNodeType } from '../types'
-import { useCallback, useMemo } from 'react'
-import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMemo } from 'react'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { CollectionType } from '@/app/components/tools/types'
-import { useInvalidDataSourceList } from '@/service/use-pipeline'
-import {
-  useAllBuiltInTools,
-  useAllCustomTools,
-  useAllMCPTools,
-  useAllWorkflowTools,
-  useInvalidToolsByType,
-} from '@/service/use-tools'
-import { useAllTriggerPlugins, useInvalidateAllTriggerPlugins } from '@/service/use-triggers'
-import { useStore } from '../store'
+import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
+import { getToolListQueryKey } from '@/app/components/tools/utils/tool-list-query-key'
+import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
+import { useStore } from '../store/workflow'
 import { BlockEnum } from '../types'
 import {
   matchDataSource,
@@ -50,11 +47,32 @@ const useToolInstallation = (
   const isWorkflow = enabled && data.provider_type === CollectionType.workflow
   const isMcp = enabled && data.provider_type === CollectionType.mcp
 
-  const builtInQuery = useAllBuiltInTools(isBuiltIn)
-  const customQuery = useAllCustomTools(isCustom)
-  const workflowQuery = useAllWorkflowTools(isWorkflow)
-  const mcpQuery = useAllMCPTools(isMcp)
-  const invalidateTools = useInvalidToolsByType(enabled ? data.provider_type : undefined)
+  const builtInQuery = useQuery(
+    consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
+      enabled: isBuiltIn,
+      select: selectToolsWithProvider,
+    }),
+  )
+  const customQuery = useQuery(
+    consoleQuery.workspaces.current.tools.api.get.queryOptions({
+      enabled: isCustom,
+      select: selectToolsWithProvider,
+    }),
+  )
+  const workflowQuery = useQuery(
+    consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+      enabled: isWorkflow,
+      select: selectToolsWithProvider,
+    }),
+  )
+  const mcpQuery = useQuery(
+    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
+      enabled: isMcp,
+      select: selectToolsWithProvider,
+    }),
+  )
+  const queryClient = useQueryClient()
+  const toolListQueryKey = enabled ? getToolListQueryKey(data.provider_type) : undefined
 
   const collectionInfo = useMemo(() => {
     if (!enabled) return undefined
@@ -110,9 +128,9 @@ const useToolInstallation = (
   const uniqueIdentifier = data.plugin_unique_identifier || data.plugin_id || data.provider_id
   const canInstall = Boolean(data.plugin_unique_identifier) && canInstallPlugin
 
-  const onInstallSuccess = useCallback(() => {
-    if (invalidateTools) invalidateTools()
-  }, [invalidateTools])
+  const onInstallSuccess = () => {
+    if (toolListQueryKey) void invalidateQueryKeys(queryClient, [toolListQueryKey])
+  }
 
   const shouldDim = (!!collectionInfo && !isResolved) || (isResolved && !matchedCollection)
 
@@ -131,8 +149,8 @@ const useTriggerInstallation = (
   enabled: boolean,
   canInstallPlugin: boolean,
 ): InstallationState => {
-  const triggerPluginsQuery = useAllTriggerPlugins(enabled)
-  const invalidateTriggers = useInvalidateAllTriggerPlugins()
+  const triggerPluginsQuery = useQuery(allTriggerPluginsQueryOptions(enabled))
+  const queryClient = useQueryClient()
 
   const triggerProviders = triggerPluginsQuery.data
   const isLoading = triggerPluginsQuery.isLoading
@@ -147,9 +165,11 @@ const useTriggerInstallation = (
   const uniqueIdentifier = data.plugin_unique_identifier || data.plugin_id || data.provider_id
   const canInstall = Boolean(data.plugin_unique_identifier) && canInstallPlugin
 
-  const onInstallSuccess = useCallback(() => {
-    invalidateTriggers()
-  }, [invalidateTriggers])
+  const onInstallSuccess = () => {
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }),
+    ])
+  }
 
   const shouldDim = isLoading || (!isLoading && !!triggerProviders && !matchedProvider)
 
@@ -168,8 +188,8 @@ const useDataSourceInstallation = (
   _enabled: boolean,
   canInstallPlugin: boolean,
 ): InstallationState => {
+  const queryClient = useQueryClient()
   const dataSourceList = useStore((s) => s.dataSourceList)
-  const invalidateDataSourceList = useInvalidDataSourceList()
 
   const { plugin_unique_identifier, plugin_id, provider_name } = data
   const matchedPlugin = useMemo(() => {
@@ -181,9 +201,9 @@ const useDataSourceInstallation = (
   const uniqueIdentifier = data.plugin_unique_identifier || data.plugin_id
   const canInstall = Boolean(data.plugin_unique_identifier) && canInstallPlugin
 
-  const onInstallSuccess = useCallback(() => {
-    invalidateDataSourceList()
-  }, [invalidateDataSourceList])
+  const onInstallSuccess = () => {
+    void invalidateQueryKeys(queryClient, [consoleQuery.rag.pipelines.datasourcePlugins.get.key()])
+  }
 
   const hasLoadedList = dataSourceList !== undefined
 
@@ -203,7 +223,7 @@ export const useNodePluginInstallation = (data: CommonNodeType): InstallationSta
   const isTool = data.type === BlockEnum.Tool
   const isTrigger = data.type === BlockEnum.TriggerPlugin
   const isDataSource = data.type === BlockEnum.DataSource
-  const { canInstallPlugin } = useWorkspacePluginInstallPermission()
+  const { canInstall: canInstallPlugin } = usePluginAccess()
 
   const toolInstallation = useToolInstallation(data as ToolNodeType, isTool, canInstallPlugin)
   const triggerInstallation = useTriggerInstallation(

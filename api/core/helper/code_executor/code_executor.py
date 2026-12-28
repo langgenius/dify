@@ -152,7 +152,7 @@ class CodeExecutor:
                     "Failed to execute code, which is likely a network issue,"
                     " please check if the sandbox service is running."
                     f" ( Error: {str(last_exc)} )"
-                )
+                ) from last_exc
             raise CodeExecutionError(
                 "Code execution service is unavailable after"
                 f" {attempts} attempts; please check if the sandbox service is running."

@@ -5,13 +5,6 @@ server {
     server_name ${NGINX_SERVER_NAME};
     resolver 127.0.0.11 valid=30s ipv6=off;
 
-    # Docker DNS resolver — re-resolves the upstream hostname every 30s so a
-    # container restart that frees/reassigns the cached IP doesn't leave
-    # nginx forwarding to a stale address. Required for partial restarts
-    # (`docker compose up -d api`, Watchtower/Diun image updates, etc.) to
-    # not produce 502 Connection Refused errors.
-    resolver 127.0.0.11 valid=30s ipv6=off;
-
     location /console/api {
       set $api_upstream api:5001;
       proxy_pass http://$api_upstream;
@@ -51,12 +44,6 @@ server {
       include proxy.conf;
     }
 
-    location /explore {
-      set $web_upstream web:3000;
-      proxy_pass http://$web_upstream;
-      include proxy.conf;
-    }
-
     location /e/ {
       set $plugin_daemon_upstream plugin_daemon:5002;
       proxy_pass http://$plugin_daemon_upstream;
@@ -76,7 +63,26 @@ server {
       include proxy.conf;
     }
 
+    # OAuth discovery for MCP clients (RFC 9728 and RFC 8414).
+    location /.well-known/oauth-protected-resource {
+      set $api_upstream api:5001;
+      proxy_pass http://$api_upstream;
+      include proxy.conf;
+    }
+
+    location /.well-known/oauth-authorization-server {
+      set $api_upstream api:5001;
+      proxy_pass http://$api_upstream;
+      include proxy.conf;
+    }
+
     location /triggers {
+      set $api_upstream api:5001;
+      proxy_pass http://$api_upstream;
+      include proxy.conf;
+    }
+
+    location /callbacks/human-input/v2/im/ {
       set $api_upstream api:5001;
       proxy_pass http://$api_upstream;
       include proxy.conf;
