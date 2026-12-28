@@ -732,6 +732,7 @@ def test_workflow_generate_stream_provider_error_emits_result_event(
         frames = _read_sse_frames(response)
 
     assert len(frames) == 1
+    assert frames[0]["event"] == "result"
     result = generator_module.WorkflowGenerateStreamEventResponse.model_validate(frames[0]).root
     assert isinstance(result, generator_module.WorkflowGenerateResultEventResponse)
     assert result.event == "result"
