@@ -13,7 +13,7 @@ from sqlalchemy.orm import sessionmaker
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-from core.app_runner.application import run_state
+from core.app.runner.application import run_state
 from enums.creator import CreatorUserRole
 from models.enums import EndUserType, WorkflowRunTriggeredFrom
 from models.model import App, EndUser
@@ -105,8 +105,11 @@ class ClaimedWorkflow:
         return self._restore()
 
 
-class LocalWorkflowApplication:
-    """Only caller-resolved ORM objects grant access. Protobuf selectors must agree with that scope."""
+class EmbeddedApplication:
+    """Execute one published Service API workflow inside the API or Celery process.
+
+    Only caller-resolved ORM objects grant access. Protobuf selectors must agree with that scope.
+    """
 
     def __init__(
         self,

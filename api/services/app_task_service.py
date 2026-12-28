@@ -311,6 +311,12 @@ class AppTaskService:
     ) -> bool:
         if run is None:
             return False
+        if run.status == WorkflowExecutionStatus.RUNNING and app_mode == AppMode.WORKFLOW:
+            from core.app.router.local import owns_initial_run
+            from core.app.runner.remote import stop_remote
+
+            if owns_initial_run(run):
+                return stop_remote(run)
         # The durable Workflow stop already verified app and caller. Close the
         # exact run's delegate tree even if the graph worker is paused or gone.
         from extensions.ext_application_services import application_agent_call_launch

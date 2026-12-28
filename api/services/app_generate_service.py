@@ -19,7 +19,10 @@ from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import RateLimit
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-from core.app_runner.local import CeleryStarter, workflow_request
+from core.app.runner import remote as remote_runner
+from core.app.runner.dispatch import generate_workflow
+from core.app.runner.embedded import CeleryStarter, workflow_request
+from core.app.runner.selector import selected_request
 from core.db import session_factory
 from enums import CloudPlan, DeploymentEdition, QuotaType
 from extensions.otel import AppGenerateHandler, trace_span
@@ -28,7 +31,6 @@ from models.enums import EndUserType
 from models.model import Account, App, AppMode, EndUser
 from models.workflow import Workflow
 from services.app_definition_query_service import require_service_api_end_user_workflow_access
-from services.app_runner import generate_workflow
 from services.consumer_service import CONSUMER_APP_MODES
 from services.end_user_connection_execution_adapters import (
     prepare_installed_connection_execution,
@@ -463,6 +465,30 @@ class AppGenerateService:
                             "_installed_workspace_id",
                         }
                     }
+                if (
+                    invoke_from == InvokeFrom.SERVICE_API
+                    and isinstance(user, EndUser)
+                    and connection_context is None
+                    and root_node_id is None
+                ):
+                    remote = selected_request(
+                        app=app_model,
+                        workflow=workflow,
+                        user=user,
+                        args=args,
+                        run_id=streamed_run_id if streaming and streamed_run_id else workflow_run_id,
+                        generator_factory=lambda: WorkflowAppGenerator(
+                            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
+                        ),
+                    )
+                    if remote is not None:
+                        _release_session_connection(session)
+                        return rate_limit.generate(
+                            WorkflowAppGenerator.convert_to_event_stream(
+                                remote_runner.dispatch(remote, streaming=streaming)
+                            ),
+                            request_id,
+                        )
                 if streaming:
                     payload = AppExecutionParams.new(
                         app_model=app_model,

@@ -4,7 +4,8 @@ import logging
 from dataclasses import dataclass
 
 from configs import dify_config
-from core.app_runner.runtime import resume_approval
+from core.app.router.local import resolve_resume_endpoint
+from core.app.runner.runtime import resume_approval
 from extensions.ext_storage import storage
 from graphon.enums import WorkflowExecutionStatus
 from models.workflow import WorkflowRun
@@ -45,7 +46,7 @@ class StandaloneApproval:
         A transport error cannot undo an accepted decision. Record the affected pause for reconciliation;
         never retry against another runner or publish a Celery task.
         """
-        endpoint = dify_config.APP_RUNNER_RESUME_ENDPOINT
+        endpoint = resolve_resume_endpoint()
         if not endpoint:
             return
         try:

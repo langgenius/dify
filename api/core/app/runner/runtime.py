@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from configs import dify_config
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
-from core.app_runner.application import GrpcApplication
+from core.app.runner.application import GrpcApplication
 
 
 def _credentials(endpoint: str) -> grpc.ChannelCredentials:
@@ -29,6 +29,13 @@ def _credentials(endpoint: str) -> grpc.ChannelCredentials:
 def _client(endpoint: str, key: str) -> GrpcRuntimeClient:
     """Open an authenticated channel to the configured host. Non-loopback connections require TLS."""
     return GrpcRuntimeClient(endpoint, _credentials(endpoint), key)
+
+
+@contextmanager
+def runner_application(endpoint: str, key: str) -> Generator[GrpcApplication]:
+    """Open a trusted Application channel for one call or stream; close it on errors and observer exit."""
+    with grpc.secure_channel(endpoint, _credentials(endpoint)) as channel:
+        yield GrpcApplication(channel, key=key)
 
 
 class _ResumeHeader(BaseModel):

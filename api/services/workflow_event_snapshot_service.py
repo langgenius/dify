@@ -106,6 +106,18 @@ def build_workflow_event_stream(
     are restricted by the current endpoint's surface, regardless of run origin;
     building the snapshot never changes form recipients or their tokens.
     """
+    if (
+        app_mode == AppMode.WORKFLOW
+        and human_input_surface == HumanInputSurface.SERVICE_API
+        and workflow_run.status == WorkflowExecutionStatus.RUNNING
+        and workflow_run.tenant_id == tenant_id
+        and workflow_run.app_id == app_id
+    ):
+        from core.app.router.local import owns_initial_run
+        from core.app.runner.remote import replay_remote
+
+        if owns_initial_run(workflow_run):
+            return replay_remote(workflow_run)
     topic = MessageGenerator.get_response_topic(app_mode, workflow_run.id)
     workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
     node_execution_repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(session_maker)

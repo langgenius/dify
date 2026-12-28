@@ -11,7 +11,7 @@ from dify_app_proto.application.v1 import application_pb2 as app
 from dify_app_proto.application.v1.application_pb2_grpc import ApplicationServiceStub
 
 from core.app.entities.task_entities import WorkflowAppBlockingResponse, WorkflowAppPausedBlockingResponse
-from core.app_runner.events import stream_response
+from core.app.runner.events import stream_response
 from graphon.enums import WorkflowExecutionStatus
 
 
@@ -48,6 +48,10 @@ class GrpcApplication:
         self._metadata = (("x-inner-api-key", key),)
         self._typed = (*self._metadata, ("x-dify-event-format", "typed"))
         self._timeout = timeout
+
+    def health_check(self) -> app.HealthCheckResponse:
+        """Query the configured runner once; propagate transport errors to the caller."""
+        return self._stub.HealthCheck(app.HealthCheckRequest(), metadata=self._metadata, timeout=5)
 
     def start(self, request: app.InvokeRequest) -> app.StartResponse:
         """Admit once and return the epoch needed for Stop. A timeout leaves admission uncertain."""

@@ -44,9 +44,9 @@ from core.app.file_access import (
     grant_upload_file_access,
 )
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-from core.app_runner.application import invoke_response
-from core.app_runner.runtime import bind_runtime
-from core.app_runner.workflow import WorkflowAppRunner
+from core.app.runner.application import invoke_response
+from core.app.runner.runtime import bind_runtime
+from core.app.runner.workflow import WorkflowAppRunner
 from core.db.session_factory import session_factory, sessionmaker_for
 from core.helper.trace_id_helper import (
     extract_external_trace_id_from_args,
@@ -185,6 +185,15 @@ class WorkflowAppGenerator(BaseAppGenerator):
         self._app_config_factory = app_config_factory
         self._file_access_scope_factory = file_access_scope_factory
         self._trace_scope_factory = trace_scope_factory
+
+    def prepare_runner_inputs(self, app_model: App, workflow: Workflow, inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        """Validate a file-free Service API Start form before remote dispatch, using local defaults and limits."""
+        config = self._app_config_factory(app_model=app_model, workflow=workflow)
+        if config.sensitive_word_avoidance is not None:
+            raise ValueError("Remote workflows do not support moderation")
+        return self._prepare_user_inputs(
+            user_inputs=inputs, variables=config.variables, tenant_id=app_model.tenant_id, strict_type_validation=True
+        )
 
     @staticmethod
     def _ensure_snippet_start_node_in_worker(*, session: Session, workflow: Workflow) -> Workflow:

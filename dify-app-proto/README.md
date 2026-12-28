@@ -104,7 +104,7 @@ host-derived task identity. `FinishRun` only accepts standalone runs.
 
 ## Workflow invocation
 
-The [Python Application protocol](../api/core/app_runner/application.py) has
+The [Python Application protocol](../api/core/app/runner/application.py) has
 three methods: `invoke(InvokeRequest)`, `invoke_stream(InvokeRequest)` and
 `get_run_status(GetRunStatusRequest)`. The local implementation is bound to
 one policy-checked Service API workflow and end user. `request()` returns a

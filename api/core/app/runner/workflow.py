@@ -1,4 +1,4 @@
-"""In-process workflow runner used by the API and Celery execution drivers."""
+"""In-process workflow execution shared by the API and Celery."""
 
 import logging
 import time

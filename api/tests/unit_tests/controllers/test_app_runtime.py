@@ -6,6 +6,8 @@ from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
+from threading import Event
+from typing import cast
 from uuid import uuid4
 
 import grpc
@@ -23,16 +25,20 @@ from configs import dify_config
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
+from core.app.features.rate_limiting import RateLimit
 from core.app.layers.pause_state_persist_layer import (
     PauseStateLayerConfig,
     WorkflowResumptionContext,
     _WorkflowGenerateEntityWrapper,
 )
-from core.app_runner.application import GrpcApplication
-from core.app_runner.events import stream_response
-from core.app_runner.local import LocalWorkflowApplication
+from core.app.router.local import owns_initial_run
+from core.app.runner.application import GrpcApplication
+from core.app.runner.embedded import EmbeddedApplication
+from core.app.runner.events import stream_response
+from core.app.runner.selector import selected_request
 from core.helper import encrypter
 from core.human_input_v2.shared.values import TenantId
+from core.workflow.human_input_policy import HumanInputSurface
 from enums.creator import CreatorUserRole
 from extensions.application_services.app_runtime import build_runtime_server
 from extensions.ext_storage import storage
@@ -58,7 +64,9 @@ from repositories.sqlalchemy_api_workflow_run_repository import (
     WorkflowRunNotPausedError,
 )
 from repositories.workflow.runtime_pins import pin_workflow_tools
-from services.app_runtime import ChatModel, Message, RetrieveKnowledge, Run, StreamTool, TextTool
+from services import app_task_service
+from services.app_generate_service import AppGenerateService
+from services.app_runtime import ChatModel, Message, RetrieveKnowledge, Run, StreamModel, StreamTool, TextTool
 from services.human_input_v2.form_service import handle_form_timeouts
 from services.human_input_v2.submission_service import (
     HumanInputFormError,
@@ -66,6 +74,7 @@ from services.human_input_v2.submission_service import (
     ServiceAPIFormActor,
 )
 from services.knowledge.entities.retrieval import Source, SourceMetadata
+from services.workflow_event_snapshot_service import build_workflow_event_stream
 from services.workflow_pause_service import load_workflow_pause_snapshot
 from services.workflow_run_agg import WorkflowRunAgg
 from tasks.app_generate import workflow_execute_task as execution
@@ -555,10 +564,10 @@ def test_celery_checks_publication_before_local_execution(
         server.stop(0).wait()
 
 
-def _local(sessions: sessionmaker[Session], run_id: str, name: str) -> LocalWorkflowApplication:
+def _local(sessions: sessionmaker[Session], run_id: str, name: str) -> EmbeddedApplication:
     with sessions() as db:
         workflow = db.get_one(Workflow, _REV)
-        return LocalWorkflowApplication(
+        return EmbeddedApplication(
             generator=WorkflowAppGenerator(
                 execution_driver=WorkflowRunAgg.run,
                 knowledge_retrieval=make_knowledge_retriever(),
@@ -765,10 +774,11 @@ def _runner(
     stream_tool: StreamTool | None = None,
     retrieve: RetrieveKnowledge | None = None,
     resume_config: pytest.MonkeyPatch | None = None,
+    stream_model: StreamModel = _chat,
 ) -> Generator[tuple[grpc.Channel, int]]:
     """Run a real local API host and runner for an already seeded workflow, closing both on exit."""
     runner_dir = Path(__file__).resolve().parents[4] / "dify-runner"
-    server = build_runtime_server(sqlite_session_factory, _KEY, _chat, stream_tool, retrieve)
+    server = build_runtime_server(sqlite_session_factory, _KEY, stream_model, stream_tool, retrieve)
     port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
     server.start()
     process = subprocess.Popen(
@@ -784,6 +794,7 @@ def _runner(
         assert "local runner listening on" in ready, ready
         if resume_config:
             resume_config.setattr(dify_config, "APP_RUNNER_RESUME_ENDPOINT", ready.split()[-1])
+            resume_config.setattr(dify_config, "APP_RUNNER_ENDPOINT", ready.split()[-1])
             resume_config.setattr(dify_config, "INNER_API_KEY", _KEY)
         with grpc.insecure_channel(ready.split()[-1]) as channel:
             yield channel, port
@@ -993,6 +1004,151 @@ def test_scheduling_handoff_to_another_runner(
             run = db.get_one(WorkflowRun, run_id)
             assert run.status == WorkflowExecutionStatus.SUCCEEDED
             assert run.total_steps == 2
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_rollback_keeps_running_attempt_on_runner(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rollback cannot redirect an authorized running task's stop or replay to Redis."""
+    sessions = sqlite_session_factory
+    _seed(sessions, chat=True)
+    entered, release = Event(), Event()
+
+    def wait_for_stop(_run: Run, _model: ChatModel, _messages: list[Message]) -> Iterator[str]:
+        entered.set()
+        if release.wait(15):
+            yield "late"
+
+    monkeypatch.setattr(app_task_service, "get_session_maker", lambda: sessions)
+    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "legacy")
+    run_id = str(uuid4())
+    with _runner(sessions, resume_config=monkeypatch, stream_model=wait_for_stop) as (channel, _):
+        try:
+            application = GrpcApplication(channel, key=_KEY, timeout=15)
+            application.start(_local(sessions, run_id, "blocked").request())
+            assert entered.wait(10)
+            with sessions() as db:
+                run = db.get_one(WorkflowRun, run_id)
+                assert run.task_id
+                stream = build_workflow_event_stream(
+                    app_mode=AppMode.WORKFLOW,
+                    workflow_run=run,
+                    tenant_id=_TENANT,
+                    app_id=_APP,
+                    session_maker=sessions,
+                    human_input_surface=HumanInputSurface.SERVICE_API,
+                )
+                start = next(stream)
+                assert isinstance(start, dict)
+                assert start["event"] == "workflow_started"
+
+                def stop(actor: str) -> bool:
+                    return app_task_service.AppTaskService.stop_workflow_task(
+                        tenant_id=_TENANT,
+                        app_id=_APP,
+                        task_id=run.task_id,
+                        app_mode=AppMode.WORKFLOW,
+                        owner=(CreatorUserRole.END_USER, actor),
+                    )
+
+                assert not stop(str(uuid4()))
+                assert stop(_USER)
+                release.set()
+                last = list(stream)[-1]
+                assert isinstance(last, dict)
+                assert last["data"]["status"] == "stopped"
+            with sessions() as db:
+                assert db.get_one(WorkflowRun, run_id).status == WorkflowExecutionStatus.STOPPED
+        finally:
+            release.set()
+
+
+def test_route_requires_exact_publication(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unlisted owner, changed revision, moderation or attached file must stay on the embedded path."""
+    _seed(sqlite_session_factory)
+    with sqlite_session_factory() as db:
+        model = db.get_one(App, _APP)
+        workflow = db.get_one(Workflow, _REV)
+        user = db.get_one(EndUser, _USER)
+        generator = WorkflowAppGenerator(
+            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+        )
+
+        def select_route(args: dict[str, object]) -> app.InvokeRequest | None:
+            return selected_request(
+                app=model,
+                workflow=workflow,
+                user=user,
+                args=args,
+                run_id=str(uuid4()),
+                generator_factory=lambda: generator,
+            )
+
+        monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({(_TENANT, _APP, _REV)}))
+        monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "legacy")
+        assert select_route({"inputs": {"name": "local"}}) is None
+        monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
+        assert select_route({"inputs": {"name": "remote"}}) is not None
+        for route in [(str(uuid4()), _APP, _REV), (_TENANT, str(uuid4()), _REV), (_TENANT, _APP, str(uuid4()))]:
+            monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({route}))
+            assert select_route({"inputs": {}}) is None
+        monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({(_TENANT, _APP, _REV)}))
+        assert select_route({"inputs": {}, "files": [{"id": "file"}]}) is None
+        workflow._features = '{"sensitive_word_avoidance":{"enabled":true}}'
+        assert select_route({"inputs": {}}) is None
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_service_api_standalone_dispatch(
+    sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An exact publication gets one remote invocation. Failed RPCs must never be retried locally."""
+    sessions = sqlite_session_factory
+    _seed(sessions)
+    monkeypatch.setattr(type(execution.db), "engine", property(lambda _: sqlite_engine))
+    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
+    monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({(_TENANT, _APP, _REV)}))
+    monkeypatch.setattr(AppGenerateService, "get_max_active_requests", staticmethod(lambda _app: 0))
+    monkeypatch.setattr(RateLimit, "enter", lambda _self, key: key)
+    monkeypatch.setattr(RateLimit, "flush_cache", lambda _self, **_kwargs: None)
+    monkeypatch.setattr(RateLimit, "exit", lambda _self, _key: None)
+    monkeypatch.setattr(
+        execution.workflow_based_app_execution_task, "delay", lambda *_args: pytest.fail("Unexpected Celery task")
+    )
+    service = AppGenerateService(knowledge_retrieval=make_knowledge_retriever())
+    with _runner(sessions, resume_config=monkeypatch) as (_, _port), sessions() as db:
+        model = db.get_one(App, _APP)
+        user = db.get_one(EndUser, _USER)
+
+        def invoke(streaming: bool) -> object:
+            return service.generate(
+                app_model=model,
+                user=user,
+                args={"inputs": {"name": "routed", "ignored": "private"}},
+                invoke_from=InvokeFrom.SERVICE_API,
+                streaming=streaming,
+                session=db,
+            )
+
+        result = invoke(False)
+        assert isinstance(result, dict)
+        assert result["data"]["outputs"] == {"answer": "routed"}
+        events = [json.loads(frame.removeprefix("data: ")) for frame in cast(Iterator[str], invoke(True))]
+        assert events[0]["event"] == "workflow_started"
+        assert events[-1]["data"]["outputs"] == {"answer": "routed"}
+        monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "legacy")
+        for run_id in [result["workflow_run_id"], events[-1]["workflow_run_id"]]:
+            record = db.get_one(WorkflowRun, run_id)
+            assert owns_initial_run(record)
+            assert json.loads(record.inputs or "{}") == {"name": "routed"}
+        monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
+        monkeypatch.setattr(dify_config, "INNER_API_KEY", "bad-key")
+        with pytest.raises(grpc.RpcError) as denied:
+            invoke(False)
+        assert denied.value.code() == grpc.StatusCode.UNAUTHENTICATED
 
 
 @pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")

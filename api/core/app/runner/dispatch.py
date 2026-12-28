@@ -7,8 +7,8 @@ from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-from core.app_runner.application import generate
-from core.app_runner.local import LocalWorkflowApplication
+from core.app.runner.application import generate
+from core.app.runner.embedded import EmbeddedApplication
 from models.account import Account
 from models.enums import EndUserType
 from models.model import App, EndUser
@@ -40,7 +40,7 @@ def generate_workflow(
         and connection_context is None
         and not args.get("files")
     ):
-        application = LocalWorkflowApplication(
+        application = EmbeddedApplication(
             generator=generator,
             app=app_model,
             workflow=workflow,

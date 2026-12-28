@@ -1284,9 +1284,9 @@ class TestWorkflowAppRunnerSingleNodeCases:
         mock_workflow_entry.run.return_value = iter([])
 
         with (
-            patch("core.app_runner.workflow.RedisChannel"),
-            patch("core.app_runner.workflow.redis_client"),
-            patch("core.app_runner.workflow.WorkflowEntry", return_value=mock_workflow_entry) as entry_class,
+            patch("core.app.runner.workflow.RedisChannel"),
+            patch("core.app.runner.workflow.redis_client"),
+            patch("core.app.runner.workflow.WorkflowEntry", return_value=mock_workflow_entry) as entry_class,
             patch.object(
                 runner,
                 "_prepare_single_node_execution",
@@ -1437,15 +1437,15 @@ class TestWorkflowAppRunnerSingleNodeCases:
         mock_workflow_entry.run.return_value = iter([])
 
         with (
-            patch("core.app_runner.workflow.RedisChannel"),
-            patch("core.app_runner.workflow.redis_client"),
-            patch("core.app_runner.workflow.WorkflowEntry", return_value=mock_workflow_entry),
-            patch("core.app_runner.workflow.build_system_variables", return_value={}),
-            patch("core.app_runner.workflow.build_bootstrap_variables", return_value=[]),
-            patch("core.app_runner.workflow.add_variables_to_pool"),
-            patch("core.app_runner.workflow.get_default_root_node_id", return_value="root-node"),
-            patch("core.app_runner.workflow.get_compatible_start_aliases", return_value=("legacy-start",)) as aliases,
-            patch("core.app_runner.workflow.add_node_inputs_to_pool") as add_inputs,
+            patch("core.app.runner.workflow.RedisChannel"),
+            patch("core.app.runner.workflow.redis_client"),
+            patch("core.app.runner.workflow.WorkflowEntry", return_value=mock_workflow_entry),
+            patch("core.app.runner.workflow.build_system_variables", return_value={}),
+            patch("core.app.runner.workflow.build_bootstrap_variables", return_value=[]),
+            patch("core.app.runner.workflow.add_variables_to_pool"),
+            patch("core.app.runner.workflow.get_default_root_node_id", return_value="root-node"),
+            patch("core.app.runner.workflow.get_compatible_start_aliases", return_value=("legacy-start",)) as aliases,
+            patch("core.app.runner.workflow.add_node_inputs_to_pool") as add_inputs,
             patch.object(runner, "_init_graph", return_value=MagicMock()) as init_graph,
         ):
             runner.prepare()

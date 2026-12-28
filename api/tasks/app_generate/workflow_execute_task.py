@@ -32,10 +32,11 @@ from core.app.entities.app_invoke_entities import (
 )
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig, WorkflowResumptionContext
 from core.app.layers.trigger_post_layer import TriggerPostLayer
-from core.app_runner.application import render_events
-from core.app_runner.events import failed_workflow_events, stream_response
-from core.app_runner.local import ClaimedWorkflow
-from core.app_runner.runtime import verify_local_pause, verify_publication
+from core.app.runner.application import render_events
+from core.app.runner.dispatch import generate_workflow
+from core.app.runner.embedded import ClaimedWorkflow
+from core.app.runner.events import failed_workflow_events, stream_response
+from core.app.runner.runtime import verify_local_pause, verify_publication
 from enums.creator import CreatorUserRole
 from extensions.ext_database import db
 from graphon.engine.filter import ResponseStreamFilter
@@ -57,7 +58,6 @@ from services.app_definition_query_service import (
     ServiceApiEndUserAuthError,
     require_service_api_end_user_workflow_access,
 )
-from services.app_runner import generate_workflow
 from services.app_task_service import AppTaskService
 from services.end_user_connection_execution_adapters import validate_connection_execution
 from services.end_user_connections.errors import ConnectionError, ConnectionIdentityError, ConnectionRequiredError

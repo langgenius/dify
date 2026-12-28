@@ -15,9 +15,9 @@ from core.app.entities.task_entities import (
     WorkflowAppStreamResponse,
     WorkflowPauseStreamResponse,
 )
-from core.app_runner.application import blocking_response, invoke_response
-from core.app_runner.events import stream_response
-from core.app_runner.local import CeleryStarter, ClaimedWorkflow
+from core.app.runner.application import blocking_response, invoke_response
+from core.app.runner.embedded import CeleryStarter, ClaimedWorkflow
+from core.app.runner.events import stream_response
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 
 

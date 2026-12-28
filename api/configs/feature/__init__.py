@@ -880,6 +880,15 @@ class InnerAPIConfig(BaseSettings):
     APP_RUNNER_RESUME_ENDPOINT: str | None = Field(
         default=None, description="Trusted Application gRPC host:port for direct approval resumes after commit"
     )
+    WORKFLOW_RUNTIME_BACKEND: Literal["legacy", "apprunner"] = Field(
+        default="legacy", description="Enable standalone dispatch for explicitly selected Service API publications"
+    )
+    APP_RUNNER_ENDPOINT: str | None = Field(
+        default=None, description="Stable Application gRPC host:port for CE invocation, stop and replay"
+    )
+    APP_RUNNER_ROUTES: frozenset[tuple[str, str, str]] = Field(
+        default=frozenset(), description="Exact tenant, app and published workflow ID triples for standalone dispatch"
+    )
     APP_RUNTIME_KNOWLEDGE_ENABLED: bool = Field(
         default=False, description="Allow standalone text retrieval from published workflow dataset bindings"
     )

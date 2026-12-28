@@ -22,7 +22,7 @@ from configs import dify_config
 from constants.trigger import TRIGGER_WEBHOOK_NODE_TYPE
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, UserFrom
 from core.app.llm.model_access import build_dify_model_access, fetch_model_config
-from core.app_runner.runtime import model_runtime
+from core.app.runner.runtime import model_runtime
 from core.credit_usage import created_by_from_app_type
 from core.db.session_factory import get_session_maker, session_factory
 from core.file import remote_fetcher

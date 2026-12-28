@@ -116,10 +116,10 @@ Vision, memory, structured output, polling and usage settlement are pending.
 
 ## Phase one: Celery and standalone execution
 
-Existing workflow callers import the in-process [runner library](../api/core/app_runner/workflow.py).
-Blocking API and streaming Celery dispatch use the same [Application interface](../api/core/app_runner/application.py)
+Existing workflow callers import the in-process [runner library](../api/core/app/runner/workflow.py).
+Blocking API and streaming Celery dispatch use the same [Application interface](../api/core/app/runner/application.py)
 for published Service API workflows without top-level file uploads or connection
-contexts. They select `LocalWorkflowApplication` by default. Other invocations
+contexts. They select [EmbeddedApplication](../api/core/app/runner/embedded.py) by default. Other invocations
 keep the existing generator. `GrpcApplication` is available for explicit remote
 calls. Both variants use the generated request, response, status and event types.
 Celery still executes the graph locally. Its existing `WorkflowRunAgg` owns
@@ -144,6 +144,42 @@ after a newer revision is published. Only digests and IDs cross the RPC.
 This adds a second storage read per resume attempt. A mismatch or RPC
 failure leaves the pause unclaimed. Celery retains the final atomic claim
 and cancellation reset.
+
+### CE Service API canary
+
+The [backend selector](../api/core/app/runner/selector.py) applies only to new requests.
+The [CE router](../api/core/app/router/local.py) resolves configured endpoints and identifies
+initial standalone runs. The [local scheduler](../api/core/app/scheduler/local.py) checks
+runner readiness and obtains the epoch for Stop. Cloud retains its existing Celery path.
+
+The API defaults to `WORKFLOW_RUNTIME_BACKEND=legacy`. For a single
+stable runner, configure the same `INNER_API_KEY` on the API, runner and
+runtime host, then set these API process variables:
+
+```dotenv
+WORKFLOW_RUNTIME_BACKEND=apprunner
+APP_RUNNER_ENDPOINT=127.0.0.1:50051
+APP_RUNNER_ROUTES='[["<tenant-id>","<app-id>","<published-workflow-id>"]]'
+```
+
+Use the actual runner port. Non-loopback addresses require TLS. Each
+triple admits one current publication. An empty list routes nothing.
+Republishing requires a new entry. Only Service API workflows with a
+single Start, scalar fields, local nodes or supported static text LLMs
+are eligible. Files, moderation, environment variables, connection
+contexts, custom entry nodes and unsupported graphs remain local. Check
+the host and model configuration before adding a route. Usage settlement
+and full trace parity are pending.
+
+The API applies its normal policy, quota, rate and Start input checks
+before calling `Invoke` or `InvokeStream`. Remote failures never trigger
+a second execution. Set the backend back to `legacy` to move new work
+back. Keep the endpoint and key available until existing runs drain:
+active generation-zero runs use the persisted task ID for stop and
+Service API replay, independent of current route membership. Replay is
+bounded by the runner's in-memory window. Completed runs use database
+history. This does not provide routing across a pool of interchangeable
+runner processes.
 
 ### Standalone scheduling handoff
 

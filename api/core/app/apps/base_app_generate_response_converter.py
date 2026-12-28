@@ -20,7 +20,7 @@ from clients.agent_backend.errors import (
 from core.app.apps.exc import ModerationInvocationError
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.task_entities import AppBlockingResponse, AppStreamResponse
-from core.app_runner.events import application_events, stream_response
+from core.app.runner.events import application_events, stream_response
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from graphon.model_runtime.errors.invoke import InvokeError, InvokeRateLimitError
 from libs.exception import BaseHTTPException

@@ -22,6 +22,7 @@ from core.app.apps.common.workflow_response_converter import WorkflowResponseCon
 from core.app.apps.message_generator import MessageGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.task_entities import StreamEvent
+from core.app.router.local import owns_initial_run
 from core.db.session_factory import session_factory
 from core.workflow.human_input_policy import HumanInputSurface
 from enums.creator import CreatorUserRole
@@ -118,10 +119,13 @@ class WorkflowEventsApi(Resource):
             raise NotFound("Workflow run not found")
 
         workflow_run_entity = workflow_run
+        standalone = app_mode == AppMode.WORKFLOW and owns_initial_run(workflow_run)
 
         if workflow_run_entity.finished_at is not None:
             response = WorkflowResponseConverter.workflow_run_result_to_finish_response(
-                task_id=workflow_run_entity.id,
+                task_id=(workflow_run_entity.task_id or workflow_run_entity.id)
+                if standalone
+                else workflow_run_entity.id,
                 workflow_run=workflow_run_entity,
                 creator_user=end_user,
             )
@@ -148,7 +152,8 @@ class WorkflowEventsApi(Resource):
             terminal_events: list[StreamEvent] | None = [] if continue_on_pause else None
 
             def _generate_stream_events():
-                if include_state_snapshot:
+                # Standalone streams live on the owning runner, including for clients omitting the snapshot flag.
+                if standalone or include_state_snapshot:
                     return generator.convert_to_event_stream(
                         build_workflow_event_stream(
                             app_mode=app_mode,
