@@ -19,7 +19,7 @@ type Snapshot = {
   commit: string
   vitePlus: string
   rolldown: string
-  totals: { js: Size; css: Size }
+  totals: { js: Size; css: Size; i18n?: Size }
   entries: Record<string, Size>
   packages: Record<string, number>
 }
@@ -103,11 +103,15 @@ export async function collect(appDirectory: string, commit: string): Promise<Sna
     return result
   }
   const css: string[] = []
+  const i18n: string[] = []
+  const i18nRoot = join(client, 'assets/i18n')
   const visit = async (directory: string): Promise<void> => {
     for (const item of await readdir(directory, { withFileTypes: true })) {
-      const path = join(directory, item.name)
-      if (item.isDirectory()) await visit(path)
-      else if (item.isFile() && item.name.endsWith('.css')) css.push(path)
+      const filePath = join(directory, item.name)
+      if (item.isDirectory()) await visit(filePath)
+      else if (item.isFile() && item.name.endsWith('.css')) css.push(filePath)
+      else if (item.isFile() && item.name.endsWith('.json') && filePath.startsWith(`${i18nRoot}/`))
+        i18n.push(filePath)
     }
   }
   await visit(client)
@@ -121,6 +125,7 @@ export async function collect(appDirectory: string, commit: string): Promise<Sna
     if (
       !source.startsWith('app/') &&
       !source.startsWith('features/') &&
+      !source.includes('packages/extensions/') &&
       !source.includes('index.html')
     )
       continue
@@ -170,7 +175,11 @@ export async function collect(appDirectory: string, commit: string): Promise<Sna
     commit,
     vitePlus: bundlerVersion,
     rolldown: analysis.meta.version,
-    totals: { js: await sumFiles(analysis.chunks.map((c) => c.name)), css: await sumFiles(css) },
+    totals: {
+      js: await sumFiles(analysis.chunks.map((c) => c.name)),
+      css: await sumFiles(css),
+      ...(i18n.length ? { i18n: await sumFiles(i18n) } : {}),
+    },
     entries,
     packages,
   }
@@ -188,6 +197,7 @@ export function parseSnapshot(text: string): Snapshot {
     !record(v.totals) ||
     !size(v.totals.js) ||
     !size(v.totals.css) ||
+    (v.totals.i18n !== undefined && !size(v.totals.i18n)) ||
     !record(v.entries) ||
     !Object.keys(v.entries).length ||
     !Object.values(v.entries).every(size) ||
@@ -351,6 +361,35 @@ export function compare(a: Snapshot, b: Snapshot): string {
   return `${lines.join('\n')}\n`
 }
 
+export type ProfileSnapshot = {
+  label: string
+  extensions: string
+  snapshot: Snapshot
+}
+
+export function compareProfiles(base: Snapshot, profiles: readonly ProfileSnapshot[]): string {
+  if (!profiles.length) return ''
+  const hasI18n =
+    base.totals.i18n !== undefined && profiles.every((p) => p.snapshot.totals.i18n !== undefined)
+  const lines = [
+    '',
+    '### Extension composition comparison (vs Base)',
+    '',
+    `| Profile | \`DIFY_EXTENSIONS\` | JS gzip | JS Δ vs Base | CSS gzip | CSS Δ vs Base |${hasI18n ? ' i18n gzip | i18n Δ vs Base |' : ''}`,
+    `| --- | --- | ---: | ---: | ---: | ---: |${hasI18n ? ' ---: | ---: |' : ''}`,
+  ]
+  for (const profile of profiles) {
+    const { snapshot } = profile
+    const i18nCols = hasI18n
+      ? ` ${kib(snapshot.totals.i18n!.gzip)} | ${delta(base.totals.i18n!.gzip, snapshot.totals.i18n!.gzip)} |`
+      : ''
+    lines.push(
+      `| **${profile.label}** | \`${profile.extensions}\` | ${kib(snapshot.totals.js.gzip)} | ${delta(base.totals.js.gzip, snapshot.totals.js.gzip)} | ${kib(snapshot.totals.css.gzip)} | ${delta(base.totals.css.gzip, snapshot.totals.css.gzip)} |${i18nCols}`,
+    )
+  }
+  return `${lines.join('\n')}\n`
+}
+
 async function instrument(app: string) {
   await rename(join(app, 'vite.config.ts'), join(app, 'vite.config.bundle-original.ts'))
   await writeFile(
@@ -370,11 +409,43 @@ export default defineConfig(async env => mergeConfig(await (typeof original === 
   )
 }
 async function main() {
-  const [command, first, second, output] = process.argv.slice(2)
+  const [command, first, second, output, ...rest] = process.argv.slice(2)
   if (command === 'instrument' && first) return instrument(first)
+  if (command === 'compare-profiles' && first && second) {
+    const specs = [output, ...rest].filter((item): item is string => Boolean(item))
+    if (!specs.length)
+      throw new Error(
+        'Usage: compare-profiles <base.json> <report.md> <label:extensions:snapshot.json>...',
+      )
+    const base = parseSnapshot(await readFile(first, 'utf8'))
+    const profiles: ProfileSnapshot[] = []
+    for (const spec of specs) {
+      const firstColon = spec.indexOf(':')
+      const secondColon = spec.indexOf(':', firstColon + 1)
+      if (firstColon === -1 || secondColon === -1)
+        throw new Error(`Invalid profile spec "${spec}". Expected <label>:<extensions>:<path>.`)
+      const profileLabel = spec.slice(0, firstColon)
+      const extensions = spec.slice(firstColon + 1, secondColon)
+      const snapshotPath = spec.slice(secondColon + 1)
+      profiles.push({
+        label: profileLabel,
+        extensions,
+        snapshot: parseSnapshot(await readFile(snapshotPath, 'utf8')),
+      })
+    }
+    const section = compareProfiles(base, profiles)
+    await mkdir(dirname(resolve(second)), { recursive: true })
+    await appendFile(second, section)
+    if (
+      process.env.GITHUB_OUTPUT &&
+      profiles.some((profile) => shouldComment(base, profile.snapshot))
+    )
+      await appendFile(process.env.GITHUB_OUTPUT, 'should-comment=true\n')
+    return
+  }
   if (!first || !second || !output)
     throw new Error(
-      'Usage: instrument <web> | collect <web> <sha> <json> | compare <base.json> <merge.json> <report.md>',
+      'Usage: instrument <web> | collect <web> <sha> <json> | compare <base.json> <merge.json> <report.md> | compare-profiles <base.json> <report.md> <label:extensions:snapshot.json>...',
     )
   let result: string
   if (command === 'collect') {

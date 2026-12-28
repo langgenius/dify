@@ -80,14 +80,6 @@ jobs:
           COMMIT_SHA: ${{ steps.revision.outputs.sha }}
         run: node "$RUNNER_TEMP/bundle-analysis.ts" collect web "$COMMIT_SHA" "$RUNNER_TEMP/bundle-size/summary.json"
 
-      - name: Upload snapshots
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: web-bundle-summary-${{ matrix.revision }}
-          path: ${{ runner.temp }}/bundle-size
-          if-no-files-found: error
-          retention-days: 14
-
       - name: Upload official Rolldown analysis
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -97,6 +89,28 @@ jobs:
             web/dist/client/bundle-analysis.md
             ${{ runner.temp }}/web-build.log
           include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Measure CE and EE extension compositions
+        if: matrix.revision == 'merge'
+        working-directory: web
+        shell: bash
+        env:
+          COMMIT_SHA: ${{ steps.revision.outputs.sha }}
+          DIFY_SKIP_I18N_ANALYSIS: 'true'
+        run: |
+          set -euo pipefail
+          DIFY_EXTENSIONS=none pnpm exec vp build
+          node "$RUNNER_TEMP/bundle-analysis.ts" collect . "$COMMIT_SHA" "$RUNNER_TEMP/bundle-size/summary-ce.json"
+          DIFY_EXTENSIONS=file-scan pnpm exec vp build
+          node "$RUNNER_TEMP/bundle-analysis.ts" collect . "$COMMIT_SHA" "$RUNNER_TEMP/bundle-size/summary-ee.json"
+
+      - name: Upload snapshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-bundle-summary-${{ matrix.revision }}
+          path: ${{ runner.temp }}/bundle-size
           if-no-files-found: error
           retention-days: 14
 
@@ -135,6 +149,14 @@ jobs:
             bundle-results/web-bundle-summary-base/summary.json \
             bundle-results/web-bundle-summary-merge/summary.json \
             bundle-report.md
+          if [ -f bundle-results/web-bundle-summary-merge/summary-ce.json ] && [ -f bundle-results/web-bundle-summary-merge/summary-ee.json ]; then
+            node web/scripts/bundle-analysis.ts compare-profiles \
+              bundle-results/web-bundle-summary-base/summary.json \
+              bundle-report.md \
+              "CE (Core):none:bundle-results/web-bundle-summary-merge/summary-ce.json" \
+              "EE:file-scan:bundle-results/web-bundle-summary-merge/summary-ee.json" \
+              "SaaS:education,file-scan:bundle-results/web-bundle-summary-merge/summary.json"
+          fi
           node web/scripts/react-compiler-report.ts compare \
             bundle-results/web-bundle-summary-base/react-compiler.json \
             bundle-results/web-bundle-summary-merge/react-compiler.json \

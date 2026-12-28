@@ -7,6 +7,7 @@ import { gzipSync } from 'node:zlib'
 import {
   collect,
   compare,
+  compareProfiles,
   parseAnalysis,
   parseSnapshot,
   shouldComment,
@@ -165,4 +166,41 @@ it('keeps tiny gzip changes and attribution-only or entry-boundary changes in th
   expect(report).toContain('New entry')
   expect(report).toContain('Removed entry')
   expect(report).toContain('example')
+})
+
+it('renders extension composition comparison table across CE, EE, and SaaS profiles', () => {
+  const base = {
+    ...snapshot(),
+    totals: {
+      js: { raw: 100000, gzip: 20000 },
+      css: { raw: 50000, gzip: 10000 },
+      i18n: { raw: 40000, gzip: 12000 },
+    },
+  }
+  const ce = {
+    ...snapshot(),
+    totals: {
+      js: { raw: 80000, gzip: 15000 },
+      css: { raw: 48000, gzip: 9500 },
+      i18n: { raw: 30000, gzip: 9000 },
+    },
+  }
+  const ee = {
+    ...snapshot(),
+    totals: {
+      js: { raw: 90000, gzip: 18000 },
+      css: { raw: 49000, gzip: 9800 },
+      i18n: { raw: 35000, gzip: 10500 },
+    },
+  }
+  const report = compareProfiles(base, [
+    { label: 'CE (Core)', extensions: 'none', snapshot: ce },
+    { label: 'EE', extensions: 'file-scan', snapshot: ee },
+    { label: 'SaaS', extensions: 'education,file-scan', snapshot: base },
+  ])
+  expect(report).toContain('### Extension composition comparison (vs Base)')
+  expect(report).toContain('| **CE (Core)** | `none` |')
+  expect(report).toContain('| **EE** | `file-scan` |')
+  expect(report).toContain('| **SaaS** | `education,file-scan` |')
+  expect(report).toContain('i18n gzip')
 })
