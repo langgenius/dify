@@ -23,6 +23,7 @@ from controllers.service_api.schema import (
     USER_QUERY_PARAM,
     USER_REQUIRED_ATTR,
 )
+from core.db.session_factory import sessionmaker_for
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from libs.login import current_user
@@ -33,7 +34,6 @@ from services.api_token_service import (
     ApiTokenInvalidError,
     CachedApiToken,
     fetch_token_with_single_flight,
-    open_api_token_session,
     record_token_usage,
 )
 from services.app_definition_query_service import (
@@ -100,6 +100,11 @@ def document_app_token_contract(view_func: Callable[..., object], fetch_user_arg
         dict[str, object],
         merge(getattr(view_func, "__apidoc__", {}), doc),
     )
+
+
+def open_api_token_session() -> AbstractContextManager[Session]:
+    """Open a fresh token-lookup session on the current Flask app's request bind."""
+    return sessionmaker_for(db.session())()
 
 
 def resolve_service_api_app_token(
@@ -348,8 +353,7 @@ def validate_and_get_api_token(
     # Cache miss - use Redis lock for single-flight mode
     # This ensures only one request queries DB for the same token concurrently
     try:
-        with session_factory() as session:
-            return fetch_token_with_single_flight(auth_token, scope, session=session)
+        return fetch_token_with_single_flight(auth_token, scope, session_factory=session_factory)
     except ApiTokenInvalidError as error:
         raise UnauthorizedError(str(error)) from error
 

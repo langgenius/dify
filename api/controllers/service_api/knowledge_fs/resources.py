@@ -32,7 +32,11 @@ from controllers.service_api.knowledge_fs.error import (
     KnowledgeFSServiceTimeoutHTTPError,
     KnowledgeFSServiceUpstreamUnavailableHTTPError,
 )
-from controllers.service_api.wraps import check_knowledge_rate_limit, validate_and_get_api_token
+from controllers.service_api.wraps import (
+    check_knowledge_rate_limit,
+    open_api_token_session,
+    validate_and_get_api_token,
+)
 from core.db.session_factory import session_factory
 from fields.knowledge_fs.documents import (
     KnowledgeFSBackgroundTaskListQuery,
@@ -50,7 +54,6 @@ from fields.knowledge_fs.sources import (
 )
 from libs.external_api import error_responses
 from libs.helper import dump_response
-from services.api_token_service import open_api_token_session
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.product_dto import (
     KnowledgeFSAdmittedQueryRequest,

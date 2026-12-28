@@ -20,6 +20,7 @@ from controllers.service_api.wraps import (
     FetchUserArg,
     admit_service_api_app,
     document_app_token_contract,
+    open_api_token_session,
     peek_service_api_bearer_token,
     resolve_service_api_app_token,
     resolve_service_api_end_user,
@@ -35,7 +36,6 @@ from machinery.context import (
     ServiceApiAccountRequestContext,
     ServiceApiEndUserContext,
 )
-from services.api_token_service import open_api_token_session
 from services.app_definition_query_service import ServiceApiAppRecord
 from services.auth.api_key_contracts import ServiceApiCredential
 from services.auth.resource_access_token_contracts import (

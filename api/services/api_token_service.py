@@ -6,7 +6,7 @@ Includes Redis cache operations, database queries, and single-flight concurrency
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from typing import Any, override
@@ -15,7 +15,6 @@ from pydantic import BaseModel
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
-from extensions.ext_database import db
 from extensions.ext_redis import redis_client, redis_fallback
 from libs.datetime_utils import naive_utc_now
 from models.model import ApiToken
@@ -331,19 +330,23 @@ def get_effective_token_last_used_at(
 # ---------------------------------------------------------------------
 
 
-def open_api_token_session() -> AbstractContextManager[Session]:
-    """Open a short-lived token lookup session bound to the current Flask app database."""
-    return Session(db.engine, expire_on_commit=False)
-
-
-def query_token_from_db(auth_token: str, scope: str | None, *, session: Session) -> ApiToken:
+def query_token_from_db(
+    auth_token: str,
+    scope: str | None,
+    *,
+    session_factory: Callable[[], AbstractContextManager[Session]],
+) -> ApiToken:
     """
-    Query API token from database and cache the result.
+    Query API token from a short-lived session and cache the result.
+
+    The session closes before cache and usage writes so a failed lookup never
+    leaves an invalidated transaction for the single-flight retry to reuse.
 
     Raises ApiTokenInvalidError if the token is invalid for the requested scope.
     """
     stmt = select(ApiToken).where(ApiToken.token == auth_token, ApiToken.type == scope)
-    api_token = session.scalar(stmt)
+    with session_factory() as session:
+        api_token = session.scalar(stmt)
 
     if not api_token:
         ApiTokenCache.set(auth_token, scope, None)
@@ -355,7 +358,10 @@ def query_token_from_db(auth_token: str, scope: str | None, *, session: Session)
 
 
 def fetch_token_with_single_flight(
-    auth_token: str, scope: str | None, *, session: Session
+    auth_token: str,
+    scope: str | None,
+    *,
+    session_factory: Callable[[], AbstractContextManager[Session]],
 ) -> ApiToken | CachedApiToken:
     """
     Fetch token from DB with single-flight pattern using Redis lock.
@@ -376,14 +382,14 @@ def fetch_token_with_single_flight(
                     logger.debug("Token cached by concurrent request, using cached version")
                     return cached_token
 
-                return query_token_from_db(auth_token, scope, session=session)
+                return query_token_from_db(auth_token, scope, session_factory=session_factory)
             finally:
                 lock.release()
         else:
             logger.warning("Lock timeout for token: %s, proceeding with direct query", auth_token[:10])
-            return query_token_from_db(auth_token, scope, session=session)
+            return query_token_from_db(auth_token, scope, session_factory=session_factory)
     except ApiTokenInvalidError:
         raise
     except Exception as e:
         logger.warning("Redis lock failed for token query: %s, proceeding anyway", e)
-        return query_token_from_db(auth_token, scope, session=session)
+        return query_token_from_db(auth_token, scope, session_factory=session_factory)

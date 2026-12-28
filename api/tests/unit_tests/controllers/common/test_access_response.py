@@ -179,21 +179,18 @@ def test_invalid_token_final_response_and_no_usage(token_client: TokenClient) ->
     assert response.headers["Content-Type"] == "application/json"
     assert response.headers["Cache-Control"] == "no-store"
     assert response.headers["WWW-Authenticate"] == 'Bearer realm="api"'
-    fetch.assert_called_once()
-    args, kwargs = fetch.call_args
-    assert args == ("missing-token", "app")
-    assert isinstance(kwargs["session"], Session)
+    fetch.assert_called_once_with("missing-token", "app", session_factory=token_wraps.open_api_token_session)
     usage.assert_not_called()
 
 
 def test_invalid_token_database_path_does_not_record_usage(
-    http_app: Flask, mocker: MockerFixture, sqlite_session: Session
+    http_app: Flask, mocker: MockerFixture, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     usage = mocker.patch.object(token_service, "record_token_usage")
     mocker.patch.object(token_service.ApiTokenCache, "set")
     with http_app.app_context():
         with pytest.raises(token_service.ApiTokenInvalidError, match="Access token is invalid"):
-            token_service.query_token_from_db("missing-token", "app", session=sqlite_session)
+            token_service.query_token_from_db("missing-token", "app", session_factory=sqlite_session_factory)
     usage.assert_not_called()
 
 
