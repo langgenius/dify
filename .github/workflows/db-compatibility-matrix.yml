@@ -1,0 +1,215 @@
+name: DB Compatibility Matrix
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/db-compatibility-matrix.yml'
+  schedule:
+    # Run daily at 02:00 UTC (10:00 UTC+8)
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-compatibility-matrix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  postgres-compatibility:
+    name: PostgreSQL ${{ matrix.pg-version }} Integration
+    runs-on: depot-ubuntu-24.04-4
+    strategy:
+      fail-fast: false
+      matrix:
+        pg-version:
+          - '15'
+          - '16'
+          - '17'
+          - '18'
+    env:
+      POSTGRES_IMAGE: postgres:${{ matrix.pg-version }}-alpine
+      TEST_POSTGRES_IMAGE: postgres:${{ matrix.pg-version }}-alpine
+      STORAGE_TYPE: opendal
+      OPENDAL_SCHEME: fs
+      OPENDAL_FS_ROOT: /tmp/dify-storage
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup UV and Python
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          python-version: '3.13'
+          cache-dependency-glob: api/uv.lock
+
+      - name: Install dependencies
+        run: uv sync --project api --dev --locked
+
+      - name: Prepare middleware env
+        run: |
+          cd docker
+          cp envs/middleware.env.example middleware.env
+
+      - name: Set up Middlewares
+        uses: hoverkraft-tech/compose-action@cdaf49f2d715a87c3387e86cb35c772b14f0efe0 # v3.2.1
+        with:
+          compose-file: |
+            docker/docker-compose.middleware.yaml
+          services: |
+            db_postgres
+            redis
+
+      - name: Prepare API config
+        run: |
+          cd api
+          cp .env.example .env
+
+      - name: Run DB Migration (PostgreSQL ${{ matrix.pg-version }})
+        env:
+          DEBUG: true
+        run: uv run --directory api flask upgrade-db
+
+      - name: Clean up migration middleware and config before container tests
+        run: |
+          docker compose -f docker/docker-compose.middleware.yaml down -v
+          rm -f api/.env
+
+      - name: Run PostgreSQL Container Integration Tests
+        run: |
+          uv run --project api pytest \
+            -p no:benchmark \
+            --no-cov \
+            -n auto \
+            -o 'addopts=-p no:opik -p no:langsmith_plugin --import-mode=importlib' \
+            --timeout "${PYTEST_TIMEOUT:-180}" \
+            --junitxml=test-results/pg-${{ matrix.pg-version }}-integration.xml \
+            api/tests/e2e_tests/containers
+
+      - name: Upload test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: db-matrix-pg-${{ matrix.pg-version }}
+          path: test-results/*.xml
+          if-no-files-found: warn
+          retention-days: 7
+
+  mysql-compatibility:
+    name: MySQL ${{ matrix.mysql-version }} Integration
+    runs-on: depot-ubuntu-24.04-4
+    strategy:
+      fail-fast: false
+      matrix:
+        mysql-version:
+          - '8.0'
+          - '8.4'
+    env:
+      MYSQL_IMAGE: mysql:${{ matrix.mysql-version }}
+      TEST_DB_TYPE: mysql
+      TEST_MYSQL_IMAGE: mysql:${{ matrix.mysql-version }}
+      STORAGE_TYPE: opendal
+      OPENDAL_SCHEME: fs
+      OPENDAL_FS_ROOT: /tmp/dify-storage
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup UV and Python
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          python-version: '3.13'
+          cache-dependency-glob: api/uv.lock
+
+      - name: Install dependencies
+        run: uv sync --project api --dev --locked
+
+      - name: Prepare middleware env for MySQL
+        run: |
+          cd docker
+          cp envs/middleware.env.example middleware.env
+          sed -i 's/DB_TYPE=postgresql/DB_TYPE=mysql/' middleware.env
+          sed -i 's/DB_HOST=db_postgres/DB_HOST=db_mysql/' middleware.env
+          sed -i 's/DB_PORT=5432/DB_PORT=3306/' middleware.env
+          sed -i 's/DB_USERNAME=postgres/DB_USERNAME=mysql/' middleware.env
+
+      - name: Set up Middlewares
+        uses: hoverkraft-tech/compose-action@cdaf49f2d715a87c3387e86cb35c772b14f0efe0 # v3.2.1
+        with:
+          compose-file: |
+            docker/docker-compose.middleware.yaml
+          services: |
+            db_mysql
+            redis
+
+      - name: Prepare API config for MySQL
+        run: |
+          cd api
+          cp .env.example .env
+          sed -i 's/DB_TYPE=postgresql/DB_TYPE=mysql/' .env
+          sed -i 's/DB_PORT=5432/DB_PORT=3306/' .env
+          sed -i 's/DB_USERNAME=postgres/DB_USERNAME=root/' .env
+
+      - name: Wait for MySQL to accept queries
+        run: |
+          set +e
+          for i in $(seq 1 60); do
+            if docker run --rm --network host "${MYSQL_IMAGE}" \
+                mysql -h 127.0.0.1 -P 3306 -uroot -pdifyai123456 \
+                -e 'SELECT 1' >/dev/null 2>&1; then
+              echo "MySQL ${MYSQL_IMAGE} ready after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "MySQL not ready after 60s; dumping container logs:"
+          docker compose -f docker/docker-compose.middleware.yaml --profile mysql logs --tail=200 db_mysql
+          exit 1
+
+      - name: Run DB Migration (MySQL ${{ matrix.mysql-version }})
+        working-directory: api
+        env:
+          DEBUG: true
+        run: uv run --env-file .env flask --app app.py upgrade-db
+
+      - name: Run MySQL Transaction and Concurrency Integration Tests
+        run: |
+          uv run --project api --env-file api/.env pytest \
+            --no-cov \
+            --junitxml=test-results/mysql-${{ matrix.mysql-version }}-tx.xml \
+            api/tests/mysql_integration_tests
+
+      - name: Clean up migration middleware and config before container tests
+        run: |
+          docker compose -f docker/docker-compose.middleware.yaml --profile mysql down -v
+          rm -f api/.env
+
+      - name: Run MySQL Container Integration Tests
+        run: |
+          uv run --project api pytest \
+            -p no:benchmark \
+            --no-cov \
+            -n auto \
+            -o 'addopts=-p no:opik -p no:langsmith_plugin --import-mode=importlib' \
+            --timeout "${PYTEST_TIMEOUT:-180}" \
+            --junitxml=test-results/mysql-${{ matrix.mysql-version }}-integration.xml \
+            api/tests/e2e_tests/containers
+
+      - name: Upload test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: db-matrix-mysql-${{ matrix.mysql-version }}
+          path: test-results/*.xml
+          if-no-files-found: warn
+          retention-days: 7

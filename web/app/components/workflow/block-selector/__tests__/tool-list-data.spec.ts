@@ -1,4 +1,6 @@
-import { CollectionType } from '../../../tools/types'
+// @vitest-environment node
+
+import { CollectionType } from '@/app/components/tools/types'
 import { createToolListData } from '../tool-list-data'
 import { createToolProvider } from './factories'
 

@@ -311,7 +311,7 @@ export function checkTranslationGraph(
               const nsIndex = api.namespaceArgument
               return {
                 namespaces:
-                  (call.arguments[nsIndex] && namespaceStrings(call.arguments[nsIndex]!)) ??
+                  (call.arguments[nsIndex] && namespaceStrings(call.arguments[nsIndex])) ??
                   (call.arguments[nsIndex] ? [...catalog.keys()] : ['app']),
                 prefix: strings(property(call.arguments[nsIndex + 1], 'keyPrefix'))?.[0] ?? '',
                 argument: 0,
