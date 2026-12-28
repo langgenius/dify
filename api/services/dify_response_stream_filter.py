@@ -64,11 +64,7 @@ class DifyResponseStreamFilter(ResponseStreamFilter):
 
     @staticmethod
     def _success_edges(session: _FrameSession, node_id: str) -> list[EdgeID]:
-        return [
-            EdgeID(edge.id)
-            for edge in session.graph.get_outgoing_edges(node_id)
-            if edge.source_handle == "source"
-        ]
+        return [EdgeID(edge.id) for edge in session.graph.get_outgoing_edges(node_id) if edge.source_handle == "source"]
 
     @staticmethod
     def _handle_streaming_success_edge(
