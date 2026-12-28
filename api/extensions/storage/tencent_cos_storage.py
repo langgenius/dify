@@ -2,6 +2,7 @@ from collections.abc import Generator
 from typing import override
 
 from qcloud_cos import CosConfig, CosS3Client
+from qcloud_cos.cos_exception import CosClientError, CosServiceError
 
 from configs import dify_config
 from extensions.storage.base_storage import BaseStorage
@@ -36,7 +37,14 @@ class TencentCosStorage(BaseStorage):
 
     @override
     def load_once(self, filename: str) -> bytes:
-        data: bytes = self.client.get_object(Bucket=self.bucket_name, Key=filename)["Body"].get_raw_stream().read()
+        try:
+            data: bytes = self.client.get_object(Bucket=self.bucket_name, Key=filename)["Body"].get_raw_stream().read()
+        except CosServiceError as error:
+            if error.get_error_code() == "NoSuchKey":
+                raise FileNotFoundError("File not found") from None
+            raise OSError("COS read failed") from None
+        except CosClientError:
+            raise OSError("COS read failed") from None
         return data
 
     @override
@@ -56,3 +64,18 @@ class TencentCosStorage(BaseStorage):
     @override
     def delete(self, filename: str):
         self.client.delete_object(Bucket=self.bucket_name, Key=filename)
+
+    @override
+    def scan(self, path: str, files: bool = True, directories: bool = False) -> list[str]:
+        keys: list[str] = []
+        marker = ""
+        while True:
+            page = self.client.list_objects(Bucket=self.bucket_name, Prefix=path, Marker=marker, MaxKeys=1000)
+            keys.extend(obj["Key"] for obj in page.get("Contents", []))
+            if str(page.get("IsTruncated", "false")).lower() != "true":
+                break
+            next_marker = page.get("NextMarker")
+            if not next_marker or next_marker == marker:
+                raise RuntimeError("COS object listing did not advance its pagination marker")
+            marker = next_marker
+        return self._filter_scan_keys(keys, files, directories)

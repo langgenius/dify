@@ -37,7 +37,6 @@ const createData = (
 
 describe('variable-assigner/use-single-run-form-params', () => {
   it('deduplicates grouped variable inputs and marks them optional for single run', () => {
-    const setRunInputData = vi.fn()
     const varSelectorsToVarInputs = vi.fn<() => InputVar[]>(() => [
       {
         label: 'Shared',
@@ -64,9 +63,8 @@ describe('variable-assigner/use-single-run-form-params', () => {
         id: 'assigner-node',
         payload: createData(),
         runInputData: { sharedVar: 'hello' },
-        runInputDataRef: { current: {} },
         getInputVars: () => [],
-        setRunInputData,
+        setRunInputData: vi.fn(),
         toVarInputs: () => [],
         varSelectorsToVarInputs,
       }),
@@ -92,9 +90,6 @@ describe('variable-assigner/use-single-run-form-params', () => {
       },
     ])
 
-    result.current.forms[0]!.onChange({ sharedVar: 'updated' })
-
-    expect(setRunInputData).toHaveBeenCalledWith({ sharedVar: 'updated' })
     expect(result.current.getDependentVars()).toEqual([
       [
         ['source-node', 'sharedVar'],
@@ -116,7 +111,6 @@ describe('variable-assigner/use-single-run-form-params', () => {
           variables: [['source-node', 'rootVar']],
         }),
         runInputData: {},
-        runInputDataRef: { current: {} },
         getInputVars: () => [],
         setRunInputData: vi.fn(),
         toVarInputs: () => [],

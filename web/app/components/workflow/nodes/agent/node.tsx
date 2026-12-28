@@ -1,8 +1,7 @@
-import type { FC } from 'react'
 import type { NodeProps } from '../../types'
 import type { ToolIconProps } from './components/tool-icon'
 import type { AgentNodeType } from './types'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
@@ -12,13 +11,13 @@ import { ModelBar } from './components/model-bar'
 import { ToolIcon } from './components/tool-icon'
 import useConfig from './use-config'
 
-const AgentNode: FC<NodeProps<AgentNodeType>> = (props) => {
+const AgentNode = (props: NodeProps<AgentNodeType>) => {
   const { inputs, currentStrategy, currentStrategyStatus, pluginDetail } = useConfig(
     props.id,
     props.data,
   )
   const renderI18nObject = useRenderI18nObject()
-  const { t } = useTranslation(['workflow'])
+  const { t } = useTranslation(['workflowAgent'])
   const models = useMemo(() => {
     if (!inputs) return []
     // if selected, show in node
@@ -54,9 +53,21 @@ const AgentNode: FC<NodeProps<AgentNodeType>> = (props) => {
         const value = inputs.agent_parameters?.[field]?.value
         if (Array.isArray(value)) {
           value.forEach((item, idx) => {
+            const providerName =
+              item?.provider_show_name ||
+              item?.provider_name ||
+              item?.provider_id ||
+              item?.plugin_id
+            if (!providerName) return
+            const providerType = item.type ?? item.provider_type
             tools.push({
               id: `${param.name}-${idx}`,
-              providerName: item.provider_name,
+              providerName,
+              providerId:
+                item.provider_id ??
+                (providerType || item.provider_show_name ? item.provider_name : undefined),
+              providerType,
+              pluginId: item.plugin_id,
             })
           })
         }
@@ -68,14 +79,14 @@ const AgentNode: FC<NodeProps<AgentNodeType>> = (props) => {
     <div className="mb-1 space-y-1 px-3">
       {inputs.agent_strategy_name ? (
         <SettingItem
-          label={t(($) => $['nodes.agent.strategy.shortLabel'], { ns: 'workflow' })}
+          label={t(($) => $['nodes.agent.strategy.shortLabel'], { ns: 'workflowAgent' })}
           status={
             currentStrategyStatus && !currentStrategyStatus.isExistInPlugin ? 'error' : undefined
           }
           tooltip={
             currentStrategyStatus && !currentStrategyStatus.isExistInPlugin
               ? t(($) => $['nodes.agent.strategyNotInstallTooltip'], {
-                  ns: 'workflow',
+                  ns: 'workflowAgent',
                   plugin: pluginDetail?.declaration.label
                     ? renderI18nObject(pluginDetail?.declaration.label)
                     : undefined,
@@ -87,13 +98,13 @@ const AgentNode: FC<NodeProps<AgentNodeType>> = (props) => {
           {inputs.agent_strategy_label}
         </SettingItem>
       ) : (
-        <SettingItem label={t(($) => $['nodes.agent.strategyNotSet'], { ns: 'workflow' })} />
+        <SettingItem label={t(($) => $['nodes.agent.strategyNotSet'], { ns: 'workflowAgent' })} />
       )}
       {models.length > 0 && (
         <Group
           label={
             <GroupLabel className="mt-1">
-              {t(($) => $['nodes.agent.model'], { ns: 'workflow' })}
+              {t(($) => $['nodes.agent.model'], { ns: 'workflowAgent' })}
             </GroupLabel>
           }
         >
@@ -106,13 +117,13 @@ const AgentNode: FC<NodeProps<AgentNodeType>> = (props) => {
         <Group
           label={
             <GroupLabel className="mt-1">
-              {t(($) => $['nodes.agent.toolbox'], { ns: 'workflow' })}
+              {t(($) => $['nodes.agent.toolbox'], { ns: 'workflowAgent' })}
             </GroupLabel>
           }
         >
           <div className="grid grid-cols-10 gap-0.5">
-            {tools.map((tool, i) => (
-              <ToolIcon key={tool.id + i} {...tool} />
+            {tools.map((tool) => (
+              <ToolIcon key={tool.id} {...tool} />
             ))}
           </div>
         </Group>
@@ -123,4 +134,4 @@ const AgentNode: FC<NodeProps<AgentNodeType>> = (props) => {
 
 AgentNode.displayName = 'AgentNode'
 
-export default memo(AgentNode)
+export default AgentNode
