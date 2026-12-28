@@ -41,6 +41,8 @@ jobs:
         id: changes
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
+          # Checkout already has full git history; avoid consuming GitHub REST API quota.
+          token: ''
           filters: |
             knowledge-fs:
               - 'api/knowledge-fs-contract/**'
