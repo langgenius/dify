@@ -11,18 +11,23 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import DifyRunContext
 from core.workflow.node_factory import DifyNodeFactory
-from core.workflow.node_runtime import build_knowledge_fs_node_dependencies
+from core.workflow.node_runtime import build_knowledge_fs_node_dependencies, build_knowledge_index_files
 from extensions import ext_application_services
 from extensions.application_services.tracing import TracingServices, build_tracing_services
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables import StringSegment
 from models.knowledge_fs import KnowledgeFSAppSpaceJoinType
+from repositories.api_based_extension_repository import APIBasedExtensionRepository
+from services.api_based_extension_adapters import WorkspaceTokenCipher
+from services.api_moderation_adapters import request_inputs, request_outputs
+from services.api_moderation_service import APIModerationService
 from services.knowledge_fs import runtime as runtime_module
 from services.knowledge_fs import workflow_runtime
 from services.knowledge_fs.knowledge_retrieval_v2.knowledge_retrieval_v2_node import KnowledgeRetrievalV2Node
 from services.knowledge_fs.resource import KnowledgeResourceRef
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSAppBindingPayload, KnowledgeFSRetrievalTestPayload
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 
 
@@ -81,6 +86,7 @@ class _FakeAccounts:
 @dataclass
 class _FakeApplicationServices:
     tracing: TracingServices
+    api_moderation: APIModerationService
     accounts: _FakeAccounts = field(default_factory=_FakeAccounts)
 
 
@@ -96,7 +102,15 @@ def test_application_registers_lazy_workflow_runtime_dependencies(monkeypatch: p
     monkeypatch.setattr(
         ext_application_services,
         "build_application_services",
-        lambda **_kwargs: _FakeApplicationServices(tracing=tracing),
+        lambda **_kwargs: _FakeApplicationServices(
+            tracing=tracing,
+            api_moderation=APIModerationService(
+                find_extension=APIBasedExtensionRepository(session_factory=session_maker).find_extension,
+                decrypt_key=WorkspaceTokenCipher().decrypt,
+                request_inputs=request_inputs,
+                request_outputs=request_outputs,
+            ),
+        ),
     )
 
     ext_application_services.init_app(app)
@@ -161,6 +175,8 @@ def test_graph_can_create_unused_retrieval_node_without_knowledge_fs_config(
     factory = DifyNodeFactory(
         init_params=build_test_graph_init_params(),
         runtime_state=RuntimeState(workflow_id="workflow", variable_pool=pool, start_at=time.perf_counter()),
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=build_knowledge_index_files(),
     )
 
     with app.app_context():

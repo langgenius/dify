@@ -7,14 +7,18 @@ from pydantic import BaseModel, Field
 
 from controllers.common.fields import BinaryFileResponse
 from controllers.common.file_response import harden_active_content_response
-from controllers.common.schema import query_params_from_model, register_response_schema_model, register_schema_model
+from controllers.common.schema import (
+    binary_response,
+    query_params_from_model,
+    register_response_schema_model,
+    register_schema_model,
+)
 from controllers.console.wraps import model_validate
 from controllers.service_api import service_api_ns
 from controllers.service_api.app.error import (
     FileAccessDeniedError,
     FileNotFoundError,
 )
-from controllers.service_api.schema import binary_response
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
 from extensions.ext_application_services import application_services
 from libs.external_api import error_responses

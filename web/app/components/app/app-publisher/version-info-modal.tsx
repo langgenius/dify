@@ -1,5 +1,4 @@
 import type { WorkflowResponse } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -13,7 +12,7 @@ import {
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 
@@ -27,12 +26,7 @@ type VersionInfoModalProps = {
 const TITLE_MAX_LENGTH = 15
 const RELEASE_NOTES_MAX_LENGTH = 100
 
-const VersionInfoModal: FC<VersionInfoModalProps> = ({
-  isOpen,
-  versionInfo,
-  onClose,
-  onPublish,
-}) => {
+const VersionInfoModal = ({ isOpen, versionInfo, onClose, onPublish }: VersionInfoModalProps) => {
   const { t } = useTranslation(['common', 'workflow', 'workflowHistory'])
   const [title, setTitle] = useState(versionInfo?.marked_name || '')
   const [releaseNotes, setReleaseNotes] = useState(versionInfo?.marked_comment || '')
@@ -70,9 +64,9 @@ const VersionInfoModal: FC<VersionInfoModalProps> = ({
     onClose()
   }
 
-  const handleDescriptionChange = useCallback((value: string) => {
+  const handleDescriptionChange = (value: string) => {
     setReleaseNotes(value)
-  }, [])
+  }
 
   return (
     <Dialog

@@ -1,13 +1,13 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { toast } from '@/app/components/app/configuration/toast'
+import { toast } from '@/app/notifications'
 import Result from '../result'
 import { GeneratorType } from '../types'
 
 const mockCopy = vi.fn()
 vi.mock('copy-to-clipboard', () => ({ default: (text: string) => mockCopy(text) }))
-vi.mock('@/app/components/app/configuration/toast', () => ({ toast: { success: vi.fn() } }))
+vi.mock('@/app/notifications', () => ({ toast: { success: vi.fn() } }))
 vi.mock('@/app/components/workflow/nodes/_base/hooks/use-available-var-list', () => ({
   default: () => ({ availableVars: [], availableNodes: [] }),
 }))
@@ -63,26 +63,28 @@ it('switches generated versions, copies the selected output and confirms before 
   expect(onApply).toHaveBeenCalledOnce()
 })
 
-it.each([GeneratorType.prompt, GeneratorType.code])(
-  'shows %s output in the corresponding read-only editor',
-  (generatorType) => {
-    render(
-      <Result
-        nodeId="node-1"
-        generatorType={generatorType}
-        current={versions[0]!}
-        currentVersionIndex={0}
-        setCurrentVersionIndex={vi.fn()}
-        versions={versions}
-        onApply={vi.fn()}
-      />,
-    )
-    if (generatorType === GeneratorType.code) {
-      expect(screen.getByRole('textbox', { name: 'Generated code' })).toHaveValue('First output')
-      expect(screen.getByRole('textbox', { name: 'Generated code' })).toHaveAttribute('readonly')
-    } else {
-      expect(screen.getByText('First output')).toBeInTheDocument()
-      expect(screen.getByRole('textbox')).toHaveAttribute('contenteditable', 'false')
-    }
-  },
-)
+function renderVersionResult(generatorType: GeneratorType) {
+  render(
+    <Result
+      nodeId="node-1"
+      generatorType={generatorType}
+      current={versions[0]!}
+      currentVersionIndex={0}
+      setCurrentVersionIndex={vi.fn()}
+      versions={versions}
+      onApply={vi.fn()}
+    />,
+  )
+}
+
+it('shows code output in the corresponding read-only editor', () => {
+  renderVersionResult(GeneratorType.code)
+  expect(screen.getByRole('textbox', { name: 'Generated code' })).toHaveValue('First output')
+  expect(screen.getByRole('textbox', { name: 'Generated code' })).toHaveAttribute('readonly')
+})
+
+it('shows prompt output in the corresponding read-only editor', () => {
+  renderVersionResult(GeneratorType.prompt)
+  expect(screen.getByText('First output')).toBeInTheDocument()
+  expect(screen.getByRole('textbox')).toHaveAttribute('contenteditable', 'false')
+})

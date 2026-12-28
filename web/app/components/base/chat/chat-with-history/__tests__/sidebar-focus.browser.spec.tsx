@@ -7,10 +7,10 @@ import {
 } from '@/app/components/base/chat/constants'
 import { useWebAppStore } from '@/context/web-app-context'
 import { AppSourceType } from '@/service/share'
-import { shareQueryKeys } from '@/service/use-share'
+import { shareQueryKeys } from '@/service/share-queries'
 import { createConsoleQueryClient, seedSystemFeatures } from '@/test/console/query-data'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import ChatWithHistory from '../index'
 

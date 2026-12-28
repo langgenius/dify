@@ -1,11 +1,10 @@
 import type { EnvironmentVariable } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiDeleteBinLine, RiEditLine, RiLock2Line } from '@remixicon/react'
 import { capitalize } from 'es-toolkit/string'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 
 type EnvItemProps = {
   env: EnvironmentVariable
@@ -44,14 +43,16 @@ const EnvItem = ({ env, onEdit, onDelete }: EnvItemProps) => {
             />
             <div className="system-sm-medium text-text-primary">{env.name}</div>
             <div className="system-xs-medium text-text-tertiary">{typeLabel}</div>
-            {env.value_type === 'secret' && <RiLock2Line className="size-3 text-text-tertiary" />}
+            {env.value_type === 'secret' && (
+              <span aria-hidden="true" className="i-ri-lock-2-line size-3 text-text-tertiary" />
+            )}
           </div>
           <div className="flex shrink-0 items-center gap-1 text-text-tertiary">
             <IconButton
               aria-label={`${t(($) => $['operation.edit'], { ns: 'common' })} ${env.name}`}
               onClick={() => onEdit(env)}
             >
-              <RiEditLine aria-hidden className="size-4" />
+              <span aria-hidden="true" className="i-ri-edit-line size-4" />
             </IconButton>
             <IconButton
               tone="destructive"
@@ -62,7 +63,7 @@ const EnvItem = ({ env, onEdit, onDelete }: EnvItemProps) => {
               onBlur={() => setDestructive(false)}
               onClick={() => onDelete(env)}
             >
-              <RiDeleteBinLine aria-hidden className="size-4" />
+              <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
             </IconButton>
           </div>
         </div>

@@ -1,0 +1,53 @@
+---
+title: CSP Provider
+description: Applies a Content Security Policy nonce to inline style and script elements rendered by components, or disables inline style elements.
+---
+
+## Usage guidelines
+
+- **Wrap the app once**: Mount one `CSPProvider` near the root when a strict `Content-Security-Policy` blocks inline `<style>` or `<script>` elements. The provider renders no element.
+- **Prefer `nonce`**: Forward the per-request nonce from `style-src-elem` and `script-src` so injected inline `<style>` and `<script>` elements pass CSP without external stylesheet overrides.
+- **Use `disableStyleElements` only with replacement CSS**: This omits injected `<style>` elements, so supply the replacement rules listed in [Base UI CSP Provider](https://base-ui.com/react/utils/csp-provider#disable-inline-style-elements). It does not suppress inline `<script>` elements; those still require `nonce`.
+- **Inline `style` attributes are separate**: `CSPProvider` applies only to `<style>` and `<script>` elements, not `style="..."` attributes governed by `style-src-attr`.
+
+## Anatomy
+
+```tsx
+import { CSPProvider } from '@langgenius/dify-ui/csp-provider'
+```
+
+```tsx
+<CSPProvider nonce={nonce}>{children}</CSPProvider>
+```
+
+## Examples
+
+### Supplying a nonce
+
+Forward the request nonce from the server or runtime HTML to cover injected inline `<style>` and `<script>` elements.
+
+```tsx
+import type * as React from 'react'
+import { CSPProvider } from '@langgenius/dify-ui/csp-provider'
+
+export function AppProviders({ nonce, children }: { nonce?: string; children: React.ReactNode }) {
+  return <CSPProvider nonce={nonce}>{children}</CSPProvider>
+}
+```
+
+### Disabling inline style elements
+
+Suppress injected `<style>` elements when your policy disallows them, and provide the upstream replacement stylesheet rules.
+
+```tsx
+import type * as React from 'react'
+import { CSPProvider } from '@langgenius/dify-ui/csp-provider'
+
+export function AppProviders({ children }: { children: React.ReactNode }) {
+  return <CSPProvider disableStyleElements>{children}</CSPProvider>
+}
+```
+
+## API reference
+
+<ApiReference module="csp-provider" />

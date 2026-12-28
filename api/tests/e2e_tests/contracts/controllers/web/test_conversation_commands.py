@@ -1,6 +1,6 @@
 """Conversation commands through real Web admission and SQLite transactions."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from http import HTTPStatus
 from typing import Literal
 from uuid import uuid4
@@ -26,11 +26,6 @@ rename_harness = rename_tests.harness
 
 def _unexpected_agent_workspace_collection(*, tenant_id: str, agent_workspace_ids: tuple[str, ...]) -> None:
     raise AssertionError(f"No Agent workspace collection expected: {tenant_id} {agent_workspace_ids}")
-
-
-@dataclass(frozen=True)
-class _Services:
-    conversation_commands: ConversationCommandService
 
 
 @dataclass(frozen=True)
@@ -74,12 +69,13 @@ def harness(rename_harness: RenameHarness) -> _Harness:
                 assert workspace.retired_at is not None
         cleanups.append((tenant_id, conversation_id, retired_workspace_ids))
 
-    rename_harness.app.extensions["application_services"] = _Services(
+    rename_harness.app.extensions["application_services"] = replace(
+        rename_harness.services,
         conversation_commands=ConversationCommandService(
             conversations=ConversationRepository(session_factory=rename_harness.repository_factory),
             enqueue_delete_cleanup=enqueue_cleanup,
             collect_agent_workspaces=_unexpected_agent_workspace_collection,
-        )
+        ),
     )
     rename_harness.api.add_resource(ConversationApi, "/conversations/<uuid:c_id>")
     rename_harness.api.add_resource(ConversationPinApi, "/conversations/<uuid:c_id>/pin")

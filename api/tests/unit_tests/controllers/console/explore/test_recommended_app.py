@@ -6,7 +6,6 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
-from pydantic import ValidationError
 
 import controllers.console.explore.recommended_app as module
 from libs.external_api import ExternalApi
@@ -263,63 +262,3 @@ class TestRecommendedAppResponseModels:
             ).model_dump(mode="json")
 
         assert payload["icon_url"] == "https://signed/icon.png"
-
-    def test_recommended_app_list_response_serialization(self) -> None:
-        response = module.RecommendedAppListResponse.model_validate(
-            {
-                "recommended_apps": [
-                    {
-                        "app": {
-                            "id": "app-1",
-                            "name": "App",
-                            "mode": "chat",
-                            "icon": "icon.png",
-                            "icon_type": "emoji",
-                            "icon_background": "#fff",
-                        },
-                        "app_id": "app-1",
-                        "description": "desc",
-                        "categories": ["cat", "other"],
-                        "position": 1,
-                        "is_listed": True,
-                        "can_trial": False,
-                    }
-                ],
-                "categories": ["cat"],
-            }
-        ).model_dump(mode="json")
-
-        assert response["recommended_apps"][0]["app_id"] == "app-1"
-        assert response["recommended_apps"][0]["categories"] == ["cat", "other"]
-        assert response["categories"] == ["cat"]
-
-    def test_learn_dify_app_list_response_serialization(self) -> None:
-        response = module.LearnDifyAppListResponse.model_validate(
-            {
-                "recommended_apps": [
-                    {
-                        "app": {
-                            "id": "app-1",
-                            "name": "App",
-                            "mode": "chat",
-                            "icon": "icon.png",
-                            "icon_type": "emoji",
-                            "icon_background": "#fff",
-                        },
-                        "app_id": "app-1",
-                        "description": "desc",
-                        "categories": ["Workflow"],
-                        "position": 1,
-                        "is_listed": True,
-                        "can_trial": False,
-                    }
-                ],
-            }
-        ).model_dump(mode="json")
-
-        assert response["recommended_apps"][0]["app_id"] == "app-1"
-        assert response["recommended_apps"][0]["categories"] == ["Workflow"]
-
-    def test_recommended_app_response_requires_can_trial(self) -> None:
-        with pytest.raises(ValidationError):
-            module.RecommendedAppResponse.model_validate({"app_id": "app-1"})

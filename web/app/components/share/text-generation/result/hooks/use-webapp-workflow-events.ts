@@ -18,14 +18,12 @@ export const useWebAppWorkflowEvents = ({
   }, [isResponding])
   useEffect(() => () => subscriptionRef.current?.dispose(), [])
 
-  const reset = useCallback(() => {
+  const reset = () => {
     subscriptionRef.current?.dispose()
     subscriptionRef.current = null
-  }, [])
-  const prepareHumanInputSubmission = useCallback(
-    () => subscriptionRef.current?.prepare() ?? Promise.resolve(true),
-    [],
-  )
+  }
+  const prepareHumanInputSubmission = () =>
+    subscriptionRef.current?.prepare() ?? Promise.resolve(true)
 
   const createStreamHandlers = useCallback(
     (options: Parameters<typeof createWorkflowStreamHandlers>[0]) => {
