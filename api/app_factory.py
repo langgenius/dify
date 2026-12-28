@@ -238,8 +238,6 @@ def initialize_extensions(app: DifyApp):
         ext_otel,
         ext_enterprise_telemetry,
         ext_request_logging,
-        ext_knowledge_fs_observability,
-        ext_application_services,
     ]
 
     def _load_extension(ext) -> None:
