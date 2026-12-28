@@ -1,5 +1,6 @@
 import type { GetFeaturesResponse } from '@dify/contracts/api/console/features/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { consoleQuery } from '@/service/console'
@@ -82,7 +83,9 @@ it('holds focus through Enter submission and returns it to Invite after a succes
   const invite = hold(fake.console.workspaces.current.members.inviteEmail.post)
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
-      <MembersPage />
+      <NuqsTestingAdapter>
+        <MembersPage />
+      </NuqsTestingAdapter>
     </QueryClientTestProvider>,
   )
   const trigger = screen.getByRole('button', { name: /members\.invite$/ })

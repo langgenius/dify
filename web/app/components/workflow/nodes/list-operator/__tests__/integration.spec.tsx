@@ -58,7 +58,6 @@ function LivePanel() {
           getInputVars: () => [],
           toVarInputs: () => [],
           runInputData: {},
-          runInputDataRef: { current: {} },
           setRunInputData: () => {},
           runResult: null,
         }}
@@ -102,7 +101,7 @@ function renderPanel(data = createData(), readonly = false) {
   })
 }
 const saved = (): ListFilterNodeType =>
-  JSON.parse(screen.getByRole('status', { name: 'Saved list configuration' }).textContent!)
+  JSON.parse(screen.getByRole('status', { name: 'Saved list configuration' }).textContent)
 
 // The panel's switches currently have no accessible names. Their visible order is
 // Filter, Extract, Limit, Order; use the role list until those controls are labelled.

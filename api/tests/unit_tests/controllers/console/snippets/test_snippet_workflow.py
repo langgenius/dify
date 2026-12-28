@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from datetime import datetime
 from inspect import unwrap
 from typing import TypedDict, Unpack
@@ -8,15 +9,47 @@ from unittest.mock import Mock
 
 import pytest
 from flask import Flask
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import HTTPException, NotFound
 
+from controllers.common import call_agent_publication
 from controllers.console.snippets import snippet_workflow as snippet_workflow_module
+from machinery.context import RequestContext
 from models.account import Account, TenantAccountRole
 from models.snippet import CustomizedSnippet
 from models.workflow import Workflow
+from services.agent_call_publication import (
+    CallAgentPublicationError,
+    PublicationCheckResult,
+    incomplete_publication_check,
+)
+from services.snippet_service import SnippetService
 from tests.helpers.unit.controllers.error_body import raised_error
 from tests.helpers.unit.model_factories import make_account
+from tests.unit_tests.services.snippet_test_utils import (
+    make_snippet_generation_service,
+    make_snippet_service,
+)
+
+
+@dataclass(frozen=True)
+class _SnippetApplicationServices:
+    snippets: object
+    snippet_generation: object
+
+
+@pytest.fixture(autouse=True)
+def snippet_application_services(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Expose snippet persistence and execution through the controller composition point."""
+    snippets = make_snippet_service(sqlite_session_factory)
+    services = _SnippetApplicationServices(
+        snippets=snippets,
+        snippet_generation=make_snippet_generation_service(sqlite_session_factory, snippets=snippets),
+    )
+    monkeypatch.setattr(snippet_workflow_module, "application_services", lambda: services)
 
 
 def _account(account_id: str = "account-1") -> Account:
@@ -272,6 +305,50 @@ def test_published_workflow_post_returns_400_when_publish_fails(
 
     assert status_code == 400
     assert response == {"code": "invalid_param", "message": "No valid workflow found."}
+    sqlite_session.refresh(snippet)
+    assert snippet.name == "Snippet"
+
+
+def test_publish_reference_error_renders_after_rollback_without_reopening_session(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+) -> None:
+    """A rolled-back snippet and publisher must not be reloaded to identify the error's owner."""
+    user = _account("publisher")
+    snippet = _snippet(tenant_id="workspace")
+    sqlite_session.add_all([snippet, user])
+    sqlite_session.commit()
+    failure = incomplete_publication_check()
+
+    def fail_publish(
+        _service: SnippetService, *, session: Session, snippet: CustomizedSnippet, account: Account
+    ) -> None:
+        assert session is sqlite_session
+        assert account is user
+        snippet.name = "Uncommitted"
+        session.flush()
+        raise CallAgentPublicationError(failure)
+
+    def render(
+        context: RequestContext, report: PublicationCheckResult, *, inline_edit_allowed: bool
+    ) -> dict[str, object]:
+        assert not sqlite_session.in_transaction()
+        assert (context.active_workspace_id, context.account_id) == ("workspace", "publisher")
+        assert report is failure
+        assert inline_edit_allowed
+        return {"status": report.status.value}
+
+    monkeypatch.setattr(SnippetService, "publish_workflow", fail_publish)
+    monkeypatch.setattr(call_agent_publication, "render_call_agent_check", render)
+    api = snippet_workflow_module.SnippetPublishedWorkflowApi()
+    handler = unwrap(api.post)
+    with app.test_request_context("/snippets/snippet-1/workflows/publish", method="POST", json={}):
+        response, status = raised_error(lambda: handler(api, sqlite_session, user, snippet))
+
+    assert status == 503
+    assert response["details"] == {"status": "incomplete", "reason": "check_incomplete", "retryable": True}
+    assert not sqlite_session.in_transaction()
     sqlite_session.refresh(snippet)
     assert snippet.name == "Snippet"
 

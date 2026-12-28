@@ -1,8 +1,5 @@
-import type { FC } from 'react'
 import type { NodeProps } from 'reactflow'
 import type { Condition, IfElseNodeType } from './types'
-import * as React from 'react'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '../../types'
 import { NodeSourceHandle } from '../_base/components/node-handle'
@@ -12,12 +9,12 @@ import { isEmptyRelatedOperator } from './utils'
 
 const i18nPrefix = 'nodes.ifElse'
 
-const IfElseNode: FC<NodeProps<IfElseNodeType>> = (props) => {
+const IfElseNode = (props: NodeProps<IfElseNodeType>) => {
   const { data } = props
   const { t } = useTranslation(['workflowLogic'])
   const { cases } = data
   const casesLength = cases.length
-  const checkIsConditionSet = useCallback((condition: Condition) => {
+  const checkIsConditionSet = (condition: Condition) => {
     if (!condition.variable_selector || condition.variable_selector.length === 0) return false
 
     if (condition.sub_variable_condition) {
@@ -35,7 +32,7 @@ const IfElseNode: FC<NodeProps<IfElseNodeType>> = (props) => {
         ? true
         : !!condition.value
     }
-  }, [])
+  }
   const conditionNotSet = (
     <div className="flex h-6 items-center space-x-1 rounded-md bg-workflow-block-parma-bg px-1 text-xs font-normal text-text-secondary">
       {t(($) => $[`${i18nPrefix}.conditionNotSetup`], { ns: 'workflowLogic' })}
@@ -108,4 +105,4 @@ const IfElseNode: FC<NodeProps<IfElseNodeType>> = (props) => {
   )
 }
 
-export default React.memo(IfElseNode)
+export default IfElseNode

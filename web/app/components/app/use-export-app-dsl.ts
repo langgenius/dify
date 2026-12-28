@@ -1,12 +1,9 @@
-'use client'
-
 import type {
   EnvironmentVariableItemResponse,
   GetAppsByAppIdExportData,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleClient, consoleQuery } from '@/service/console'
@@ -44,17 +41,14 @@ async function getSecretEnvironmentVariables(
   signal?: AbortSignal,
 ) {
   const input = { params: { app_id: appId } }
-  const context = { silent: true }
   const { items } = signal
     ? await consoleClient.apps.byAppId.workflows.draft.environmentVariables.get(input, {
         signal,
-        context,
       })
     : await queryClient.query(
         consoleQuery.apps.byAppId.workflows.draft.environmentVariables.get.queryOptions({
           input,
-          context,
-          staleTime: 0,
+          meta: { errorToast: false },
         }),
       )
   return items.filter((environmentVariable) => environmentVariable.value_type === 'secret')
@@ -82,15 +76,12 @@ export async function exportAppDslFile(
       ...(format && { format }),
     },
   }
-  const context = { silent: true }
   const response = signal
-    ? await consoleClient.apps.byAppId.export.get(input, { signal, context })
+    ? await consoleClient.apps.byAppId.export.get(input, { signal })
     : await queryClient.query(
         consoleQuery.apps.byAppId.export.get.queryOptions({
           input,
-          context,
-          staleTime: 0,
-          gcTime: 0,
+          meta: { errorToast: false },
         }),
       )
 
@@ -157,19 +148,17 @@ export function useExportAppDsl() {
   const messages = useExportAppDslMessages()
   const queryClient = useQueryClient()
   const { mutateAsync, isPending, error, reset } = useMutation({
+    meta: { errorToast: false },
     mutationFn: (input: ExportAppDslInput) => downloadAppDsl(queryClient, input, messages),
   })
 
-  const exportAppDsl = useCallback(
-    async (input: ExportAppDslInput): Promise<ExportAppDslResult> => {
-      try {
-        return await mutateAsync(input)
-      } catch {
-        return { status: 'failed' }
-      }
-    },
-    [mutateAsync],
-  )
+  const exportAppDsl = async (input: ExportAppDslInput): Promise<ExportAppDslResult> => {
+    try {
+      return await mutateAsync(input)
+    } catch {
+      return { status: 'failed' }
+    }
+  }
 
   return {
     exportAppDsl,
@@ -184,6 +173,7 @@ export function useExportWorkflowAppDsl() {
   const messages = useExportAppDslMessages()
   const queryClient = useQueryClient()
   const { mutateAsync, isPending, error, reset } = useMutation({
+    meta: { errorToast: false },
     mutationFn: async (input: ExportWorkflowAppDslInput): Promise<ExportWorkflowAppDslResult> => {
       if (input.signal?.aborted) return { status: 'cancelled' }
       let secretEnvList: EnvironmentVariableItemResponse[]
@@ -205,16 +195,15 @@ export function useExportWorkflowAppDsl() {
     },
   })
 
-  const exportWorkflowAppDsl = useCallback(
-    async (input: ExportWorkflowAppDslInput): Promise<ExportWorkflowAppDslResult> => {
-      try {
-        return await mutateAsync(input)
-      } catch {
-        return { status: 'failed' }
-      }
-    },
-    [mutateAsync],
-  )
+  const exportWorkflowAppDsl = async (
+    input: ExportWorkflowAppDslInput,
+  ): Promise<ExportWorkflowAppDslResult> => {
+    try {
+      return await mutateAsync(input)
+    } catch {
+      return { status: 'failed' }
+    }
+  }
 
   return {
     exportWorkflowAppDsl,

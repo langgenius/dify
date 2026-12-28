@@ -6,7 +6,7 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { TEST_APP_ID } from '@/test/console/ids'
 import { apiError, setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import ChatInputArea from '../index'
 
 // boundary: microphone capture and MP3 encoding are outside the composer's focus contract.
@@ -60,6 +60,7 @@ it('preserves the draft, reports transcription failure, and returns focus to the
     await microphone.click()
     await screen.getByRole('button', { name: 'common.voiceInput.stop' }).click()
 
+    // An uncataloged code shows the translated fallback instead of the server's English text.
     await expect
       .element(screen.getByRole('dialog', { name: 'common.api.actionFailed' }))
       .toBeVisible()

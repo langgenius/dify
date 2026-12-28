@@ -1,12 +1,13 @@
 import type { Locale } from '@/i18n/locale'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import Link from '@/next/link'
+import { TextLink } from '@/app/components/base/text-link'
 
 const websiteLocalePaths: Partial<Record<Locale, string>> = {
   'zh-Hans': '/zh',
   'ja-JP': '/ja',
   'ko-KR': '/ko',
+  'de-DE': '/de',
 }
 
 export function PricingFooter() {
@@ -22,17 +23,13 @@ export function PricingFooter() {
             {t(($) => $['plansCommon.taxTip'], { ns: 'billing' })}
           </span>
         </div>
-        <Link
+        <TextLink
           href={pricingPageURL}
-          className="group flex h-fit min-w-0 items-center gap-x-1 rounded-xs system-md-regular text-text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid xl:shrink-0"
           target="_blank"
-          rel="noopener noreferrer"
+          className="h-fit min-w-0 system-md-regular xl:shrink-0"
         >
-          <span className="group-hover:underline group-focus-visible:underline">
-            {t(($) => $['plansCommon.comparePlanAndFeatures'], { ns: 'billing' })}
-          </span>
-          <span aria-hidden className="i-ri-arrow-right-up-line size-6 shrink-0" />
-        </Link>
+          {t(($) => $['plansCommon.comparePlanAndFeatures'], { ns: 'billing' })}
+        </TextLink>
       </div>
     </div>
   )

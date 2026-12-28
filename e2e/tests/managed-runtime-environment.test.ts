@@ -1,8 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { isTcpPortReachable, runCommand, runForegroundProcess } from '../scripts/common.ts'
+import {
+  isTcpPortReachable,
+  runCommand,
+  runCommandOrThrow,
+  runForegroundProcess,
+} from '../scripts/common.ts'
 import {
   getAgentBackendEnvironment,
+  getManagedAgentBackendEnvironment,
   getManagedSandboxEnvironment,
+  startApi,
+  startCelery,
   startShellctlSandbox,
 } from '../scripts/setup.ts'
 
@@ -11,12 +19,18 @@ vi.mock('../scripts/common.ts', async (importOriginal) => ({
   getTcpPortListenerDescription: vi.fn().mockResolvedValue(''),
   isTcpPortReachable: vi.fn().mockResolvedValue(false),
   runCommand: vi.fn().mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' }),
+  runCommandOrThrow: vi.fn().mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' }),
   runForegroundProcess: vi.fn(),
 }))
 
 describe('managed runtime environment', () => {
   beforeEach(() => {
     for (const key of [
+      'AGENT_BACKEND_API_TOKEN',
+      'AGENT_BACKEND_BASE_URL',
+      'DIFY_AGENT_API_TOKEN',
+      'E2E_AGENT_BACKEND_URL',
+      'E2E_START_AGENT_BACKEND',
       'E2E_SHELLCTL_AUTH_TOKEN',
       'DIFY_AGENT_SHELLCTL_AUTH_TOKEN',
       'DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN',
@@ -58,6 +72,86 @@ describe('managed runtime environment', () => {
     expect(first.DIFY_AGENT_SHELLCTL_AUTH_TOKEN).toBe(first.E2E_SHELLCTL_AUTH_TOKEN)
     expect(second.E2E_SHELLCTL_AUTH_TOKEN).not.toBe(first.E2E_SHELLCTL_AUTH_TOKEN)
     expect(process.env.E2E_SHELLCTL_AUTH_TOKEN).toBe('')
+  })
+
+  it('generates a fresh nonblank control-plane API token for each managed lifecycle', () => {
+    const first = getManagedAgentBackendEnvironment()
+    const second = getManagedAgentBackendEnvironment()
+
+    expect(first.DIFY_AGENT_API_TOKEN).toMatch(/^[\da-f]{64}$/)
+    expect(first.AGENT_BACKEND_API_TOKEN).toBe(first.DIFY_AGENT_API_TOKEN)
+    expect(second.DIFY_AGENT_API_TOKEN).not.toBe(first.DIFY_AGENT_API_TOKEN)
+    expect(process.env.DIFY_AGENT_API_TOKEN).toBe('')
+    expect(process.env.AGENT_BACKEND_API_TOKEN).toBe('')
+  })
+
+  it('preserves explicit DIFY_AGENT_API_TOKEN over AGENT_BACKEND_API_TOKEN', async () => {
+    vi.stubEnv('DIFY_AGENT_API_TOKEN', ' explicit-agent-token ')
+    vi.stubEnv('AGENT_BACKEND_API_TOKEN', 'fallback-api-token')
+
+    expect(getManagedAgentBackendEnvironment()).toEqual({
+      AGENT_BACKEND_API_TOKEN: ' explicit-agent-token ',
+      DIFY_AGENT_API_TOKEN: ' explicit-agent-token ',
+    })
+    await expect(getAgentBackendEnvironment()).resolves.toMatchObject({
+      DIFY_AGENT_API_TOKEN: ' explicit-agent-token ',
+    })
+  })
+
+  it('falls back to explicit AGENT_BACKEND_API_TOKEN when DIFY_AGENT_API_TOKEN is unset', async () => {
+    vi.stubEnv('AGENT_BACKEND_API_TOKEN', 'api-side-token')
+
+    expect(getManagedAgentBackendEnvironment()).toEqual({
+      AGENT_BACKEND_API_TOKEN: 'api-side-token',
+      DIFY_AGENT_API_TOKEN: 'api-side-token',
+    })
+    await expect(getAgentBackendEnvironment()).resolves.toMatchObject({
+      DIFY_AGENT_API_TOKEN: 'api-side-token',
+    })
+  })
+
+  it('passes an empty DIFY_AGENT_API_TOKEN when no control-plane API token is configured', async () => {
+    await expect(getAgentBackendEnvironment()).resolves.toMatchObject({
+      DIFY_AGENT_API_TOKEN: '',
+    })
+  })
+
+  it('rejects a whitespace-only control-plane API token without leaking credentials', () => {
+    vi.stubEnv('DIFY_AGENT_API_TOKEN', ' \t ')
+    vi.stubEnv('AGENT_BACKEND_API_TOKEN', 'secret-do-not-log')
+    expect(() => getManagedAgentBackendEnvironment()).toThrow(
+      /DIFY_AGENT_API_TOKEN.*AGENT_BACKEND_API_TOKEN/,
+    )
+    expect(() => getManagedAgentBackendEnvironment()).not.toThrow('secret-do-not-log')
+
+    vi.stubEnv('DIFY_AGENT_API_TOKEN', '')
+    vi.stubEnv('AGENT_BACKEND_API_TOKEN', ' \t ')
+    expect(() => getManagedAgentBackendEnvironment()).toThrow(
+      /DIFY_AGENT_API_TOKEN.*AGENT_BACKEND_API_TOKEN/,
+    )
+  })
+
+  it('does not override inherited AGENT_BACKEND_API_TOKEN when starting api or celery', async () => {
+    vi.stubEnv('E2E_START_AGENT_BACKEND', '1')
+    vi.stubEnv('AGENT_BACKEND_API_TOKEN', 'lifecycle-token')
+
+    await startApi()
+    await startCelery()
+
+    expect(runCommandOrThrow).toHaveBeenCalledOnce()
+    const upgradeDbEnv = vi.mocked(runCommandOrThrow).mock.calls[0]?.[0].env
+    expect(upgradeDbEnv).toMatchObject({
+      AGENT_BACKEND_BASE_URL: 'http://127.0.0.1:5050',
+    })
+    expect(upgradeDbEnv).not.toHaveProperty('AGENT_BACKEND_API_TOKEN')
+
+    expect(runForegroundProcess).toHaveBeenCalledTimes(2)
+    for (const [options] of vi.mocked(runForegroundProcess).mock.calls) {
+      expect(options.env).toMatchObject({
+        AGENT_BACKEND_BASE_URL: 'http://127.0.0.1:5050',
+      })
+      expect(options.env).not.toHaveProperty('AGENT_BACKEND_API_TOKEN')
+    }
   })
 
   it('preserves the explicit E2E token over a different Agent token', async () => {
