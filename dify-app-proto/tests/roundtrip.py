@@ -24,6 +24,19 @@ class Endpoint(application.ApplicationServiceServicer):
         )
 
 
+class PauseHost(runtime.PauseServiceServicer):
+    def __init__(self):
+        self.pending = rt.LoadResumeRequest(run_id="example", pause_id="pause-2")
+
+    def LoadResumeContext(self, request, context):
+        if not request.pause_id:
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, "missing pause")
+        if request != self.pending:
+            context.abort(grpc.StatusCode.FAILED_PRECONDITION, "stale pause")
+        self.pending = None
+        return rt.ResumeContext(checkpoint=b"saved-graph")
+
+
 class Host(runtime.ToolAndComputeServiceServicer):
     def WriteToolFileStream(self, request_iterator, context):
         header = next(request_iterator).header
@@ -35,6 +48,7 @@ with ThreadPoolExecutor(max_workers=2) as pool:
     server = grpc.server(pool)
     application.add_ApplicationServiceServicer_to_server(Endpoint(), server)
     runtime.add_ToolAndComputeServiceServicer_to_server(Host(), server)
+    runtime.add_PauseServiceServicer_to_server(PauseHost(), server)
     port = server.add_insecure_port("127.0.0.1:0")
     server.start()
     try:
@@ -52,6 +66,24 @@ with ThreadPoolExecutor(max_workers=2) as pool:
             )
             assert last.workflow_finished.HasField("total_tokens")
             assert not last.workflow_finished.HasField("total_steps")
+            pause = runtime.PauseServiceStub(channel)
+            for pause_id, error in (
+                ("", grpc.StatusCode.INVALID_ARGUMENT),
+                ("pause-1", grpc.StatusCode.FAILED_PRECONDITION),
+                ("pause-2", None),
+                ("pause-2", grpc.StatusCode.FAILED_PRECONDITION),
+            ):
+                resume = app.ResumeRunRequest(run_id="example", pause_id=pause_id)
+                decoded = app.ResumeRunRequest.FromString(resume.SerializeToString())
+                claim = rt.LoadResumeRequest(
+                    run_id=decoded.run_id, pause_id=decoded.pause_id
+                )
+                try:
+                    saved = pause.LoadResumeContext(claim, timeout=5)
+                except grpc.RpcError as exc:
+                    assert exc.code() == error
+                else:
+                    assert error is None and saved.checkpoint == b"saved-graph"
             upload = runtime.ToolAndComputeServiceStub(channel).WriteToolFileStream
             chunks = [
                 rt.WriteToolFileChunk(header=rt.ToolFileHeader(name="sample")),

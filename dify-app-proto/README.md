@@ -142,6 +142,36 @@ window fails (`IndexError` locally, `OUT_OF_RANGE` remotely). The local
 publisher must be running or finished before attaching. Its cursor is
 segment-local and does not survive a Celery process change or resume.
 
+### Pause, resume and stop guarantees
+
+These rules apply when the endpoint supports the operation. They do not
+enable remote resume or state snapshots on the current standalone runner.
+
+- **Pause identity.** The host keeps the `pause_id` returned by `PauseRun`.
+  A remote `ResumeRun` must pass it through to `LoadResumeContext` unchanged.
+  Reject a missing ID with `INVALID_ARGUMENT`. The host must atomically
+  verify the authorized run is paused, has no stop request and still owns
+  that unclaimed pause before granting one worker permission to resume.
+  A stale, cancelled or duplicate claim fails with `FAILED_PRECONDITION`.
+  Never select the latest pause on a retry. Celery already performs this
+  claim locally before creating `ClaimedWorkflow`.
+- **Graph restoration.** Resume the graph saved for this run, even if the
+  draft has changed or the worker has been replaced. For inline DSL, the
+  checkpoint must contain the graph or a reference to an immutable snapshot.
+  Fail recovery if the saved graph is unavailable. Never use the live draft.
+- **Stop.** `StopResponse.accepted` acknowledges a cancellation request.
+  Use run status to observe completion. Once the host commits `STOPPED`,
+  late `FinishRun` or `PauseRun` callbacks must preserve that state and
+  resume must fail. A stop that wins the race with a claim blocks that claim.
+- **Reattachment.** For `include_state_snapshot`, the host supplies current
+  form state. The runner must include only `WAITING` forms in pending input
+  events, pause reasons and the corresponding paused nodes. If all forms
+  were submitted and no other reason remains, omit the stale pause and
+  continue with live events. This applies even while resume is queued.
+  A pause ends the stream unless `continue_on_pause` is set. Both current
+  replay adapters reject these flags (`NotImplementedError` locally,
+  `UNIMPLEMENTED` remotely) instead of substituting historical events.
+
 ## Application events
 
 `ApplicationEvent.event` is the shared `oneof` for Python in-process execution
