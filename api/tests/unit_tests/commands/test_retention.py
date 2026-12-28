@@ -26,12 +26,14 @@ from extensions import ext_application_services, ext_commands
 from extensions.ext_storage import storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
+from graphon.variables.segments import StringSegment
 from models.agent import Agent, AgentScope, AgentSource
 from models.enums import ConversationFromSource, CreatorUserRole, InvokeFrom, WorkflowRunTriggeredFrom
 from models.model import AppMode
 from models.workflow import (
     WorkflowAppLog,
     WorkflowAppLogCreatedFrom,
+    WorkflowDraftVariable,
     WorkflowNodeExecutionModel,
     WorkflowNodeExecutionTriggeredFrom,
     WorkflowRun,
@@ -1025,3 +1027,40 @@ class TestCleanExpiredMessagesCases:
                 before_days=kwargs["before_days"],
                 dry_run=False,
             )
+
+
+def test_orphaned_draft_variable_helpers_read_through_the_injected_session_factory(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add(make_app(app_id="existing-app", tenant_id="tenant-1", mode=AppMode.WORKFLOW))
+        session.add_all(
+            [
+                WorkflowDraftVariable.new_conversation_variable(
+                    app_id="existing-app", name="kept", value=StringSegment(value="kept")
+                ),
+                WorkflowDraftVariable.new_conversation_variable(
+                    app_id="orphan-1", name="first", value=StringSegment(value="first")
+                ),
+                WorkflowDraftVariable.new_conversation_variable(
+                    app_id="orphan-1", name="second", value=StringSegment(value="second")
+                ),
+                WorkflowDraftVariable.new_conversation_variable(
+                    app_id="orphan-2", name="third", value=StringSegment(value="third")
+                ),
+            ]
+        )
+
+    assert set(retention._find_orphaned_draft_variables(sqlite_session_factory, batch_size=10)) == {
+        "orphan-1",
+        "orphan-2",
+    }
+    assert retention._count_orphaned_draft_variables(sqlite_session_factory) == {
+        "total_orphaned_variables": 3,
+        "total_orphaned_files": 0,
+        "orphaned_app_count": 2,
+        "orphaned_by_app": {
+            "orphan-1": {"variables": 2, "files": 0},
+            "orphan-2": {"variables": 1, "files": 0},
+        },
+    }

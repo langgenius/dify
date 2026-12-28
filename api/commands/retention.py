@@ -1292,11 +1292,12 @@ def delete_archived_workflow_runs(
         )
 
 
-def _find_orphaned_draft_variables(batch_size: int = 1000) -> list[str]:
+def _find_orphaned_draft_variables(session_maker: sessionmaker[Session], *, batch_size: int = 1000) -> list[str]:
     """
     Find draft variables that reference non-existent apps.
 
     Args:
+        session_maker: Caller-owned session maker for the short read transaction
         batch_size: Maximum number of orphaned app IDs to return
 
     Returns:
@@ -1311,8 +1312,8 @@ def _find_orphaned_draft_variables(batch_size: int = 1000) -> list[str]:
         LIMIT :batch_size
     """
 
-    with db.engine.connect() as conn:
-        result = conn.execute(sa.text(query), {"batch_size": batch_size})
+    with session_maker() as session:
+        result = session.execute(sa.text(query), {"batch_size": batch_size})
         return [row[0] for row in result]
 
 
@@ -1328,9 +1329,12 @@ class OrphanedDraftVariableStatsDict(TypedDict):
     orphaned_by_app: dict[str, _AppOrphanCounts]
 
 
-def _count_orphaned_draft_variables() -> OrphanedDraftVariableStatsDict:
+def _count_orphaned_draft_variables(session_maker: sessionmaker[Session]) -> OrphanedDraftVariableStatsDict:
     """
     Count orphaned draft variables by app, including associated file counts.
+
+    Args:
+        session_maker: Caller-owned session maker for the short read transaction
 
     Returns:
         Dictionary with statistics about orphaned variables and files
@@ -1349,25 +1353,26 @@ def _count_orphaned_draft_variables() -> OrphanedDraftVariableStatsDict:
         ORDER BY variable_count DESC
     """
 
-    with db.engine.connect() as conn:
-        result = conn.execute(sa.text(variables_query))
-        orphaned_by_app: dict[str, _AppOrphanCounts] = {}
-        total_files = 0
+    with session_maker() as session:
+        rows = session.execute(sa.text(variables_query)).all()
 
-        for row in result:
-            app_id, variable_count, file_count = row
-            orphaned_by_app[app_id] = {"variables": variable_count, "files": file_count}
-            total_files += file_count
+    orphaned_by_app: dict[str, _AppOrphanCounts] = {}
+    total_files = 0
 
-        total_orphaned = sum(app_data["variables"] for app_data in orphaned_by_app.values())
-        app_count = len(orphaned_by_app)
+    for row in rows:
+        app_id, variable_count, file_count = row
+        orphaned_by_app[app_id] = {"variables": variable_count, "files": file_count}
+        total_files += file_count
 
-        return {
-            "total_orphaned_variables": total_orphaned,
-            "total_orphaned_files": total_files,
-            "orphaned_app_count": app_count,
-            "orphaned_by_app": orphaned_by_app,
-        }
+    total_orphaned = sum(app_data["variables"] for app_data in orphaned_by_app.values())
+    app_count = len(orphaned_by_app)
+
+    return {
+        "total_orphaned_variables": total_orphaned,
+        "total_orphaned_files": total_files,
+        "orphaned_app_count": app_count,
+        "orphaned_by_app": orphaned_by_app,
+    }
 
 
 @click.command()
@@ -1388,9 +1393,10 @@ def cleanup_orphaned_draft_variables(
     that no longer exist in the database.
     """
     logger = logging.getLogger(__name__)
+    session_maker = get_session_maker()
 
     # Get statistics
-    stats = _count_orphaned_draft_variables()
+    stats = _count_orphaned_draft_variables(session_maker)
 
     logger.info("Found %s orphaned draft variables", stats["total_orphaned_variables"])
     logger.info("Found %s associated offload files", stats["total_orphaned_files"])
@@ -1427,7 +1433,7 @@ def cleanup_orphaned_draft_variables(
             logger.info("Reached maximum app limit (%s). Stopping.", max_apps)
             break
 
-        orphaned_app_ids = _find_orphaned_draft_variables(batch_size=10)
+        orphaned_app_ids = _find_orphaned_draft_variables(session_maker, batch_size=10)
         if not orphaned_app_ids:
             logger.info("No more orphaned draft variables found.")
             break
