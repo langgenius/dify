@@ -18,6 +18,7 @@ from shellctl.client import ShellctlClientError
 
 from dify_agent.adapters.shell.protocols import ShellCommandProtocol
 from dify_agent.adapters.shell.shellctl import ShellctlClientProtocol
+from dify_agent.agent_stub.tunnel.types import AgentStubTunnelTarget
 from dify_agent.runtime_backend.errors import (
     BindingAcquireError,
     BindingCapacityExhaustedError,
@@ -284,8 +285,10 @@ class E2BExecutionBindingBackend:
         lease: E2BRuntimeLease | None = None
         try:
             sandbox = await self.control_plane.connect(binding_ref, timeout=self.active_timeout_seconds)
-            if not await sandbox.files.exists(self.layout.workspace_dir):
-                raise BindingLostError(f"E2B Binding {binding_ref!r} no longer contains its Workspace")
+            if not await sandbox.files.exists(self.layout.home_dir) or not await sandbox.files.exists(
+                self.layout.workspace_dir
+            ):
+                raise BindingLostError(f"E2B Binding {binding_ref!r} no longer contains its Home or Workspace")
             lease = await self._lease(sandbox)
             await _wait_for_shellctl_ready(lease.data_plane.client)
             return lease
@@ -360,9 +363,10 @@ class E2BExecutionBindingBackend:
         traffic_token = sandbox.traffic_access_token
         if not isinstance(traffic_token, str) or not traffic_token:
             raise BindingAcquireError("E2B sandbox did not provide a traffic access token")
+        headers = {"e2b-traffic-access-token": traffic_token}
         http_client = httpx.AsyncClient(
             base_url=entrypoint,
-            headers={"e2b-traffic-access-token": traffic_token},
+            headers=headers,
             follow_redirects=True,
             timeout=httpx.Timeout(60.0),
         )
@@ -387,6 +391,7 @@ class E2BExecutionBindingBackend:
             token="",
             client_factory=client_factory,
             owned_transport=http_client,
+            tunnel_headers=headers,
         )
         return E2BRuntimeLease(sandbox=sandbox, data_plane=data_plane)
 
@@ -409,6 +414,10 @@ class E2BRuntimeLease:
     @property
     def commands(self) -> ShellCommandProtocol:
         return self.data_plane.commands
+
+    @property
+    def agent_stub_tunnel_target(self) -> AgentStubTunnelTarget | None:
+        return self.data_plane.agent_stub_tunnel_target
 
 
 async def _wait_for_shellctl_ready(client: ShellctlClientProtocol) -> None:

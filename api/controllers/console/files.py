@@ -1,6 +1,5 @@
 from collections.abc import Generator
 from contextlib import contextmanager
-from typing import Literal
 from uuid import UUID
 
 from flask import request
@@ -16,12 +15,14 @@ from controllers.common.errors import (
     FilenameNotExistsError,
     FileTooLargeError,
     NoFileUploadedError,
+    NotFoundError,
     TooManyFilesError,
     UnsupportedFileTypeError,
 )
 from controllers.common.fields import AllowedExtensionsResponse, TextContentResponse
 from controllers.common.schema import JsonResponseWithStatus, register_response_schema_models
 from controllers.console import console_ns
+from controllers.console.file_upload_source import FileUploadSource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     account_initialization_required,
@@ -29,15 +30,17 @@ from controllers.console.wraps import (
     setup_required,
     with_current_user,
 )
+from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from fields.file_fields import FileResponse, UploadConfig
+from libs.external_api import error_responses
 from libs.helper import dump_response
 from libs.login import current_account_with_tenant, login_required
 from machinery.context import RequestContext
-from models import Account, UploadFile
-from models.enums import CreatorUserRole
+from models import Account
+from services.entities.upload_file import FileUploadActor, UploadFileRecord
+from services.errors.file import FileNotExistsError as FileNotExistsServiceError
 from services.feature_service import FeatureService
-from services.file_service import FileUploadActor, FileUploadResult
 
 register_response_schema_models(
     console_ns,
@@ -60,17 +63,14 @@ FILE_UPLOAD_PARAMS = {
         "description": "Optional upload source",
         "in": "formData",
         "type": "string",
-        "enum": ["datasets"],
+        "enum": [source.value for source in FileUploadSource],
         "required": False,
     },
 }
 
 
-def _parse_file_upload() -> tuple[FileStorage, str, Literal["datasets"] | None]:
+def _parse_file_upload() -> tuple[FileStorage, str, FileUploadSource | None]:
     """Validate multipart shape before checking source-specific permissions."""
-    source_str = request.args.get("source") or request.form.get("source")
-    source: Literal["datasets"] | None = "datasets" if source_str == "datasets" else None
-
     if "file" not in request.files:
         raise NoFileUploadedError()
 
@@ -81,7 +81,7 @@ def _parse_file_upload() -> tuple[FileStorage, str, Literal["datasets"] | None]:
     if not file.filename:
         raise FilenameNotExistsError()
 
-    return file, file.filename, source
+    return file, file.filename, FileUploadSource.from_request()
 
 
 @contextmanager
@@ -96,50 +96,65 @@ def _file_upload_errors() -> Generator[None]:
         raise BlockedFileExtensionError(blocked_extension_error.description) from blocked_extension_error
 
 
-def upload_file_from_request(*, current_user: Account, resource_tenant_id: str | None = None) -> UploadFile:
-    """Validate the multipart request and persist the file under the requested resource tenant."""
-    file, filename, source = _parse_file_upload()
-    if source == "datasets" and not current_user.is_dataset_editor:
-        raise Forbidden()
-
-    default_file_size_limit = (
-        FeatureService.get_knowledge_file_size_limit(resource_tenant_id or current_user.current_tenant_id)
-        if source == "datasets"
-        else None
-    )
+def _persist_file_upload(
+    *, file: FileStorage, filename: str, source: FileUploadSource | None, actor: FileUploadActor, tenant_id: str
+) -> UploadFileRecord:
+    """Apply the resource workspace's upload limits after admitting the caller."""
+    knowledge_limit = FeatureService.get_knowledge_file_size_limit(tenant_id) if source is not None else None
 
     with _file_upload_errors():
+        if source is FileUploadSource.KNOWLEDGE_PIPELINE and knowledge_limit is not None:
+            # Media-specific limits also apply in FileService, so cap the read at the knowledge limit.
+            max_bytes = knowledge_limit * 1024 * 1024
+            content = file.stream.read(max_bytes + 1)
+            if len(content) > max_bytes:
+                raise services.errors.file.FileTooLargeError()
+        else:
+            content = file.stream.read()
+
         return application_services().files.upload_file(
             filename=filename,
-            content=file.stream.read(),
+            content=content,
             mimetype=file.mimetype,
-            user=current_user,
-            tenant_id=resource_tenant_id,
-            source=source,
-            default_file_size_limit=default_file_size_limit,
+            actor=actor,
+            tenant_id=tenant_id,
+            allowed_extensions=frozenset(DOCUMENT_EXTENSIONS) if source is FileUploadSource.DATASETS else None,
+            default_file_size_limit=knowledge_limit,
         )
 
 
-def upload_file_from_request_context(*, request_context: RequestContext, resource_tenant_id: str) -> FileUploadResult:
-    """Admit a Console upload and pass only its creator and resource owner to storage."""
+def upload_file_from_request(*, current_user: Account, resource_tenant_id: str | None = None) -> UploadFileRecord:
+    """Validate the multipart request and persist the file under the requested resource tenant."""
     file, filename, source = _parse_file_upload()
-    if source == "datasets" and not current_account_with_tenant().account.is_dataset_editor:
+    if source is not None and not current_user.is_dataset_editor:
         raise Forbidden()
 
-    default_file_size_limit = (
-        FeatureService.get_knowledge_file_size_limit(resource_tenant_id) if source == "datasets" else None
+    tenant_id = resource_tenant_id or current_user.current_tenant_id
+    if tenant_id is None:
+        raise Forbidden()
+
+    return _persist_file_upload(
+        file=file,
+        filename=filename,
+        source=source,
+        actor=FileUploadActor(id=current_user.id, creator_role=CreatorUserRole.ACCOUNT),
+        tenant_id=tenant_id,
     )
-    actor = FileUploadActor(id=request_context.account_id, creator_role=CreatorUserRole.ACCOUNT)
-    with _file_upload_errors():
-        return application_services().files.upload_file_for_actor(
-            actor=actor,
-            resource_tenant_id=resource_tenant_id,
-            filename=filename,
-            content=file.stream.read(),
-            mimetype=file.mimetype,
-            source=source,
-            default_file_size_limit=default_file_size_limit,
-        )
+
+
+def upload_file_from_request_context(*, request_context: RequestContext, resource_tenant_id: str) -> UploadFileRecord:
+    """Admit a Console upload and pass only its creator and resource owner to storage."""
+    file, filename, source = _parse_file_upload()
+    if source is not None and not current_account_with_tenant().account.is_dataset_editor:
+        raise Forbidden()
+
+    return _persist_file_upload(
+        file=file,
+        filename=filename,
+        source=source,
+        actor=FileUploadActor(id=request_context.account_id, creator_role=CreatorUserRole.ACCOUNT),
+        tenant_id=resource_tenant_id,
+    )
 
 
 @console_ns.route("/files/upload")
@@ -163,6 +178,14 @@ class FileApi(Resource):
         )
         return dump_response(UploadConfig, config), 200
 
+    @error_responses(
+        BlockedFileExtensionError,
+        FilenameNotExistsError,
+        FileTooLargeError,
+        NoFileUploadedError,
+        TooManyFilesError,
+        UnsupportedFileTypeError,
+    )
     @setup_required
     @login_required
     @account_initialization_required
@@ -183,7 +206,10 @@ class FilePreviewApi(Resource):
     def get(self, request_context: RequestContext, file_id: UUID) -> dict[str, object]:
         current_tenant_id = request_context.active_workspace_id
         file_id_str = str(file_id)
-        text = application_services().files.get_file_preview(file_id=file_id_str, tenant_id=current_tenant_id)
+        try:
+            text = application_services().files.get_file_preview(file_id=file_id_str, tenant_id=current_tenant_id)
+        except FileNotExistsServiceError as error:
+            raise NotFoundError(description=error.description or "File not found") from error
         return dump_response(TextContentResponse, {"content": text})
 
 

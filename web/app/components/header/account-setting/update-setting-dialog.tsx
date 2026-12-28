@@ -1,24 +1,23 @@
-'use client'
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { AutoUpdateConfig } from '@/app/components/plugins/reference-setting-modal/auto-update-setting/types'
 import type { PluginCategoryEnum } from '@/app/components/plugins/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
-  DialogClose,
+  DialogBody,
   DialogContent,
+  DialogHeader,
+  DialogHeaderCloseButton,
   DialogTitle,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useRef } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { Suspense, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AUTO_UPDATE_STRATEGY } from '@/app/components/plugins/reference-setting-modal/auto-update-setting/types'
 import { toast } from '@/app/notifications'
-import {
-  useMutationPluginAutoUpgradeSettings,
-  usePluginAutoUpgradeSettings,
-} from '@/service/use-plugins'
+import { consoleQuery } from '@/service/console'
 import { UpdateSettingDialogForm } from './update-setting-dialog-form'
 
 type Props = {
@@ -33,14 +32,18 @@ export function UpdateSettingDialog({ category }: Props) {
     error,
     isFetching,
     isLoading,
-  } = usePluginAutoUpgradeSettings(category)
-  const { mutate: saveAutoUpgrade, isPending: isSavePending } =
-    useMutationPluginAutoUpgradeSettings({
-      category,
+  } = useQuery(
+    consoleQuery.workspaces.current.plugin.autoUpgrade.fetch.get.queryOptions({
+      input: { query: { category } },
+    }),
+  )
+  const { mutate: saveAutoUpgrade, isPending: isSavePending } = useMutation(
+    consoleQuery.workspaces.current.plugin.autoUpgrade.change.post.mutationOptions({
       onSuccess: () => {
         toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
       },
-    })
+    }),
+  )
   const savedAutoUpgrade = autoUpgradeSetting?.auto_upgrade
   const isSettingsLoading = !savedAutoUpgrade && !error && (isLoading || isFetching)
   const getStrategyLabel = (strategy: AUTO_UPDATE_STRATEGY) => {
@@ -60,66 +63,71 @@ export function UpdateSettingDialog({ category }: Props) {
     ? getStrategyLabel(savedAutoUpgrade.strategy_setting)
     : ''
   const handleSave = (autoUpgrade: AutoUpdateConfig) => {
-    saveAutoUpgrade(autoUpgrade)
-    actionsRef.current?.close()
+    saveAutoUpgrade(
+      { body: { category, auto_upgrade: autoUpgrade } },
+      // Closing is bound to this mounted dialog; the success toast stays on the mutation itself.
+      { onSuccess: () => actionsRef.current?.close() },
+    )
   }
+  const loadingBody = (
+    <DialogBody>
+      <div
+        role="status"
+        className="flex min-h-65 items-center justify-center gap-2 system-sm-regular text-text-tertiary"
+      >
+        <span
+          aria-hidden
+          className="i-ri-loader-2-line size-4 animate-spin motion-reduce:animate-none"
+        />
+        <span>{t(($) => $.loading, { ns: 'common' })}</span>
+      </div>
+    </DialogBody>
+  )
 
   return (
-    <Dialog actionsRef={actionsRef}>
+    <Dialog
+      actionsRef={actionsRef}
+      disablePointerDismissal
+      onOpenChange={(open, details) => {
+        if (!open && isSavePending && details.reason !== 'imperative-action') details.cancel()
+      }}
+    >
       <DialogTrigger
         render={
           <Button variant="secondary" className="h-8 system-sm-medium">
             <span aria-hidden className="i-custom-vender-system-auto-update-line size-4" />
             <span>{t(($) => $['autoUpdate.autoUpdate'], { ns: 'plugin' })}</span>
-            {selectedStrategyLabel && (
-              <span className="flex min-w-4 items-center justify-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary">
-                {selectedStrategyLabel}
-              </span>
-            )}
+            {selectedStrategyLabel && <Badge size="xs">{selectedStrategyLabel}</Badge>}
           </Button>
         }
       />
-      <DialogContent className="flex w-120 max-w-[calc(100vw-32px)] flex-col overflow-hidden! rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg p-0! text-left align-middle shadow-xl">
-        <div className="relative flex w-full items-start gap-2 px-6 pt-6 pr-14 pb-3">
-          <DialogTitle className="min-w-0 flex-1 title-2xl-semi-bold text-text-primary">
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
             {t(($) => $['autoUpdate.autoUpdateSettings'], { ns: 'plugin' })}
           </DialogTitle>
-          <DialogClose
-            render={
-              <IconButton
-                aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                size="lg"
-                className="absolute top-5 right-5"
-              >
-                <span aria-hidden className="i-ri-close-line size-4" />
-              </IconButton>
-            }
+          <DialogHeaderCloseButton
+            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+            disabled={isSavePending}
           />
-        </div>
-        {isSettingsLoading && (
-          <div
-            role="status"
-            className="flex min-h-65 items-center justify-center gap-2 px-6 py-6 system-sm-regular text-text-tertiary"
-          >
-            <span
-              aria-hidden
-              className="i-ri-loader-2-line size-4 animate-spin motion-reduce:animate-none"
-            />
-            <span>{t(($) => $.loading, { ns: 'common' })}</span>
-          </div>
-        )}
+        </DialogHeader>
+        {isSettingsLoading && loadingBody}
         {!isSettingsLoading && !savedAutoUpgrade && (
-          <div className="flex min-h-65 items-center justify-center px-6 py-6 text-center system-sm-regular text-text-tertiary">
-            {t(($) => $['api.actionFailed'], { ns: 'common' })}
-          </div>
+          <DialogBody>
+            <div className="flex min-h-65 items-center justify-center text-center system-sm-regular text-text-tertiary">
+              {t(($) => $['api.actionFailed'], { ns: 'common' })}
+            </div>
+          </DialogBody>
         )}
         {savedAutoUpgrade && (
-          <UpdateSettingDialogForm
-            initialAutoUpgrade={savedAutoUpgrade}
-            category={category}
-            isSavePending={isSavePending}
-            onSave={handleSave}
-          />
+          <Suspense fallback={loadingBody}>
+            <UpdateSettingDialogForm
+              initialAutoUpgrade={savedAutoUpgrade}
+              category={category}
+              isSavePending={isSavePending}
+              onSave={handleSave}
+            />
+          </Suspense>
         )}
       </DialogContent>
     </Dialog>

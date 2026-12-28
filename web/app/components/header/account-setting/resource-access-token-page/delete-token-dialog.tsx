@@ -1,37 +1,53 @@
-'use client'
-
+import type { AlertDialogContentProps } from '@langgenius/dify-ui/alert-dialog'
 import {
+  AlertDialogBody,
   AlertDialogCancelButton,
   AlertDialogConfirmButton,
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
+  AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { useTranslation } from 'react-i18next'
 
 export function DeleteTokenDialogContent({
   isPending,
+  canDelete,
+  error,
+  finalFocus,
   onConfirm,
 }: {
   isPending: boolean
+  canDelete: boolean
+  error: string | undefined
+  finalFocus: AlertDialogContentProps['finalFocus']
   onConfirm: () => void
 }) {
   const { t } = useTranslation(['common', 'accountSettings'])
 
   return (
-    <AlertDialogContent className="w-120 p-6 text-left" backdropProps={{ forceRender: true }}>
-      <AlertDialogTitle className="title-2xl-semi-bold text-text-primary">
-        {t(($) => $['resourceAccessToken.deleteTitle'], { ns: 'accountSettings' })}
-      </AlertDialogTitle>
-      <AlertDialogDescription className="mt-2 system-sm-regular text-text-tertiary">
-        {t(($) => $['resourceAccessToken.deleteDescription'], { ns: 'accountSettings' })}
-      </AlertDialogDescription>
-      <AlertDialogFooter className="mt-6 p-0">
+    <AlertDialogContent finalFocus={finalFocus}>
+      <AlertDialogHeader>
+        <AlertDialogTitle>
+          {t(($) => $['resourceAccessToken.deleteTitle'], { ns: 'accountSettings' })}
+        </AlertDialogTitle>
+        <AlertDialogDescription>
+          {t(($) => $['resourceAccessToken.deleteDescription'], { ns: 'accountSettings' })}
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      {error && (
+        <AlertDialogBody>
+          <p role="alert" className="text-text-destructive">
+            {error}
+          </p>
+        </AlertDialogBody>
+      )}
+      <AlertDialogFooter>
         <AlertDialogCancelButton disabled={isPending}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </AlertDialogCancelButton>
-        <AlertDialogConfirmButton loading={isPending} onClick={onConfirm}>
+        <AlertDialogConfirmButton disabled={!canDelete} loading={isPending} onClick={onConfirm}>
           {t(($) => $['operation.delete'], { ns: 'common' })}
         </AlertDialogConfirmButton>
       </AlertDialogFooter>

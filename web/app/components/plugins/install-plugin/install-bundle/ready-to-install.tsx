@@ -1,14 +1,11 @@
-'use client'
-import type { FC } from 'react'
 import type { Dependency, InstallStatus, Plugin, VersionProps } from '../../types'
 import type { InstallBundleCompleteCallback } from './index'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useState } from 'react'
 import { InstallStep } from '../../types'
 import Install from './steps/install'
 import Installed from './steps/installed'
 
-type Props = Readonly<{
+type Props = {
   step: InstallStep
   onStepChange: (step: InstallStep) => void
   onStartToInstall: () => void
@@ -17,9 +14,9 @@ type Props = Readonly<{
   onClose: () => void
   onInstallComplete?: InstallBundleCompleteCallback
   isFromMarketPlace?: boolean
-}>
+}
 
-const ReadyToInstall: FC<Props> = ({
+const ReadyToInstall = ({
   step,
   onStepChange,
   onStartToInstall,
@@ -28,21 +25,22 @@ const ReadyToInstall: FC<Props> = ({
   onClose,
   onInstallComplete,
   isFromMarketPlace,
-}) => {
+}: Props) => {
   const [installedPlugins, setInstalledPlugins] = useState<Plugin[]>([])
   const [installStatus, setInstallStatus] = useState<InstallStatus[]>([])
   const [installedVersionInfo, setInstalledVersionInfo] = useState<VersionProps[]>([])
-  const handleInstalled = useCallback(
-    (plugins: Plugin[], installStatus: InstallStatus[], versionInfo: VersionProps[]) => {
-      setInstallStatus(installStatus)
-      setInstalledPlugins(plugins)
-      setInstalledVersionInfo(versionInfo)
-      onStepChange(InstallStep.installed)
-      setIsInstalling(false)
-      onInstallComplete?.(plugins, installStatus, versionInfo)
-    },
-    [onInstallComplete, onStepChange, setIsInstalling],
-  )
+  const handleInstalled = (
+    plugins: Plugin[],
+    installStatus: InstallStatus[],
+    versionInfo: VersionProps[],
+  ) => {
+    setInstallStatus(installStatus)
+    setInstalledPlugins(plugins)
+    setInstalledVersionInfo(versionInfo)
+    onStepChange(InstallStep.installed)
+    setIsInstalling(false)
+    onInstallComplete?.(plugins, installStatus, versionInfo)
+  }
   return (
     <>
       {step === InstallStep.readyToInstall && (
@@ -65,4 +63,4 @@ const ReadyToInstall: FC<Props> = ({
     </>
   )
 }
-export default React.memo(ReadyToInstall)
+export default memo(ReadyToInstall)

@@ -25,6 +25,7 @@ def _settings(**overrides: Any) -> ServerSettings:
         "e2b_project_id": "project",
         "inner_api_key": "inner-only",
         "inner_api_url": "http://inner",
+        "sandbox_files_base_url": "http://files",
     }
     return ServerSettings(**(config | overrides))
 

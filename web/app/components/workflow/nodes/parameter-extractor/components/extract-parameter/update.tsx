@@ -1,12 +1,14 @@
-'use client'
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { Param } from '../../types'
 import type { MoreInfo } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
+  DialogFooter,
+  DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
@@ -15,6 +17,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -23,7 +26,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/app/configuration/config-var/config-modal/field'
 import ConfigSelect from '@/app/components/app/configuration/config-var/config-select'
@@ -42,10 +45,9 @@ const DEFAULT_PARAM: Param = {
   required: false,
 }
 
-type Props = Readonly<{
+type Props = {
   onSave: (payload: Param, moreInfo?: MoreInfo) => void
-}> &
-  ({ type: 'add'; payload?: never } | { type: 'edit'; payload: Param })
+} & ({ type: 'add'; payload?: never } | { type: 'edit'; payload: Param })
 
 const TYPES = [
   ParamType.string,
@@ -66,7 +68,7 @@ export function ParameterDialog(props: Props) {
     : `${t(($) => $['operation.edit'], { ns: 'common' })} ${props.payload.name}`
 
   return (
-    <Dialog actionsRef={actionsRef}>
+    <Dialog actionsRef={actionsRef} disablePointerDismissal>
       <DialogTrigger
         render={
           <IconButton aria-label={triggerLabel} className={isAdd ? 'mx-1' : undefined}>
@@ -77,8 +79,10 @@ export function ParameterDialog(props: Props) {
           </IconButton>
         }
       />
-      <DialogContent className="w-100! max-w-100! overflow-hidden! border-none p-4! text-left align-middle">
-        <DialogTitle className="title-2xl-semi-bold text-text-primary">{triggerLabel}</DialogTitle>
+      <DialogContent className="w-100">
+        <DialogHeader>
+          <DialogTitle>{triggerLabel}</DialogTitle>
+        </DialogHeader>
         <ParameterForm {...props} onSaved={() => actionsRef.current?.close()} />
       </DialogContent>
     </Dialog>
@@ -108,7 +112,7 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
       setParam((prev) => ({ ...prev, [key]: value }))
     }
 
-  const checkValid = useCallback(() => {
+  const checkValid = () => {
     let errMessage = ''
     if (!param.name)
       errMessage = t(($) => $[`${errorI18nPrefix}.fieldRequired`], {
@@ -139,7 +143,7 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
       return false
     }
     return true
-  }, [param, t])
+  }
 
   const handleSave = () => {
     if (!checkValid()) return
@@ -156,13 +160,14 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
 
   return (
     <form
+      className="contents"
       onSubmit={(event) => {
         event.preventDefault()
         event.stopPropagation()
         handleSave()
       }}
     >
-      <div className="space-y-2">
+      <DialogBody className="space-y-2">
         <Field title={nameLabel}>
           <Input
             aria-label={nameLabel}
@@ -170,7 +175,7 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
             onValueChange={(value) => handleParamChange('name')(value)}
             placeholder={t(($) => $[`${i18nPrefix}.addExtractParameterContent.namePlaceholder`], {
               ns: 'workflow',
-            })!}
+            })}
           />
         </Field>
         <Field
@@ -186,9 +191,10 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
               aria-label={t(($) => $[`${i18nPrefix}.addExtractParameterContent.type`], {
                 ns: 'workflowModels',
               })}
-              className="w-full capitalize"
+              className="capitalize"
             >
               <SelectValue />
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {TYPES.map((type) => (
@@ -219,7 +225,7 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
             placeholder={t(
               ($) => $[`${i18nPrefix}.addExtractParameterContent.descriptionPlaceholder`],
               { ns: 'workflow' },
-            )!}
+            )}
           />
         </Field>
         <Field
@@ -243,17 +249,17 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
             />
           </>
         </Field>
-      </div>
-      <div className="mt-4 flex justify-end space-x-2">
-        <DialogClose render={<Button className="w-23.75!" />}>
+      </DialogBody>
+      <DialogFooter>
+        <DialogClose render={<Button className="min-w-24" />}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </DialogClose>
-        <Button type="submit" className="w-23.75!" variant="primary">
+        <Button type="submit" className="min-w-24" variant="primary">
           {isAdd
             ? t(($) => $['operation.add'], { ns: 'common' })
             : t(($) => $['operation.save'], { ns: 'common' })}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   )
 }

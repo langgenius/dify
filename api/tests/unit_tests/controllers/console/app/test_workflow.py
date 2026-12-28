@@ -3,36 +3,64 @@ from __future__ import annotations
 import inspect
 import json
 from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
+from typing import NoReturn
 from unittest.mock import Mock
 
 import pytest
 from flask import Flask
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
-from werkzeug.exceptions import HTTPException, NotFound
+from pytest_mock import MockerFixture
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session, sessionmaker
+from werkzeug.exceptions import HTTPException, NotFound, ServiceUnavailable
 
 from controllers.common.errors import InvalidArgumentError
 from controllers.console.app import workflow as workflow_module
-from controllers.console.app.error import DraftWorkflowNotExist, DraftWorkflowNotSync
+from controllers.console.app.error import DraftWorkflowNotExist, DraftWorkflowNotSync, TriggerNodeLimitExceededError
+from controllers.console.app.workflow import EvaluationPublishedWorkflowApi, WorkflowKindConvertApi
+from core.helper import encrypter
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
+from extensions.ext_application_services import ApplicationServices
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.variables import SecretVariable, StringVariable
 from graphon.variables.variables import RAGPipelineVariable
 from models.account import Account
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowType
+from services import workflow_variable_reference_validator as variable_reference_validator
 from services.app.access import AppAccessFilter
-from tests.unit_tests.config_override import apply_config_overrides
+from services.errors.app import TriggerNodeLimitExceededError as TriggerNodeLimitExceededServiceError
+from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.controllers.error_body import raised_error
 
 
 @pytest.fixture(autouse=True)
 def _identity_workflow_encryption(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep variable serialization focused on ORM behavior, not the external key provider."""
 
-    monkeypatch.setattr(workflow_module.encrypter, "encrypt_token", lambda *, tenant_id, token: token)
-    monkeypatch.setattr(workflow_module.encrypter, "decrypt_token", lambda *, tenant_id, token: token)
+    monkeypatch.setattr(encrypter, "encrypt_token", lambda *, tenant_id, token: token)
+    monkeypatch.setattr(encrypter, "decrypt_token", lambda *, tenant_id, token: token)
+
+
+class _AppGenerationBoundary:
+    def generate(self, **_kwargs: object) -> object:
+        raise AssertionError("the test must install its generation behavior")
+
+
+@dataclass(frozen=True)
+class _AppGenerationServices:
+    app_generation: _AppGenerationBoundary
+
+
+@pytest.fixture
+def app_generation(monkeypatch: pytest.MonkeyPatch) -> _AppGenerationBoundary:
+    generator = _AppGenerationBoundary()
+    services = _AppGenerationServices(app_generation=generator)
+    monkeypatch.setattr(workflow_module, "application_services", lambda: services)
+    return generator
 
 
 def _account() -> Account:
@@ -111,17 +139,14 @@ def _make_workflow(**overrides) -> Workflow:
         type=WorkflowType.WORKFLOW,
         version="1",
         graph=json.dumps(graph),
-        features=json.dumps(features),
         marked_name="Release 1",
         marked_comment="Initial release",
         created_by="user-1",
-        created_at=datetime(2024, 1, 1, 12, 0, 0),
         updated_by=None,
-        updated_at=datetime(2024, 1, 1, 12, 1, 0),
-        environment_variables=[],
-        conversation_variables=[],
-        rag_pipeline_variables=[],
+        _features=json.dumps(features),
     )
+    workflow.created_at = datetime(2024, 1, 1, 12, 0, 0)
+    workflow.updated_at = datetime(2024, 1, 1, 12, 1, 0)
     if environment_variables and isinstance(environment_variables[0], dict):
         workflow._environment_variables = json.dumps(
             {str(index): value for index, value in enumerate(environment_variables)}
@@ -141,10 +166,13 @@ def _make_workflow(**overrides) -> Workflow:
 def test_publish_workflow_returns_success(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
     advisory: str,
 ) -> None:
     current_user = SimpleNamespace(id="account-1")
-    app_model = SimpleNamespace(id="app-1", tenant_id="tenant-1")
+    app_model = _app(app_id="app-1", tenant_id="tenant-1")
+    sqlite_session.add(app_model)
+    sqlite_session.commit()
     graph = {
         "nodes": [
             {"id": "start", "data": {"type": "start"}},
@@ -167,24 +195,18 @@ def test_publish_workflow_returns_success(
         graph={"clean": "{}", "empty": None, "non-object": "[]", "invalid-json": "{"}.get(advisory, json.dumps(graph)),
     )
     if advisory == "checker-error":
-        monkeypatch.setattr(workflow_module, "validate_variable_references", Mock(side_effect=RuntimeError("checker")))
+        monkeypatch.setattr(
+            variable_reference_validator, "validate_variable_references", Mock(side_effect=RuntimeError("checker"))
+        )
     elif advisory == "formatter-error":
         monkeypatch.setattr(
-            workflow_module, "format_variable_reference_errors", Mock(side_effect=RuntimeError("format"))
+            variable_reference_validator, "format_variable_reference_errors", Mock(side_effect=RuntimeError("format"))
         )
-    session = Mock()
-    session.get.return_value = app_model
     monkeypatch.setattr(
         workflow_module,
         "WorkflowService",
         Mock(return_value=SimpleNamespace(publish_workflow=Mock(return_value=workflow))),
     )
-    monkeypatch.setattr(
-        workflow_module,
-        "sessionmaker",
-        lambda _engine: SimpleNamespace(begin=lambda: nullcontext(session)),
-    )
-    monkeypatch.setattr(workflow_module, "db", SimpleNamespace(engine=object()))
     with app.test_request_context("/apps/app-1/workflows/publish", method="POST", json={}):
         response = inspect.unwrap(workflow_module.PublishedWorkflowApi.post)(
             workflow_module.PublishedWorkflowApi(),
@@ -194,7 +216,11 @@ def test_publish_workflow_returns_success(
         )
 
     assert response["result"] == "success"
-    assert app_model.workflow_id == workflow.id
+    sqlite_session.expire_all()
+    persisted_app = sqlite_session.get(App, app_model.id)
+    assert persisted_app is not None
+    assert persisted_app.workflow_id == workflow.id
+    assert persisted_app.updated_by == current_user.id
     assert isinstance(response["created_at"], int)
     if advisory == "warning":
         assert "Consumer" in response["warning"]
@@ -204,11 +230,47 @@ def test_publish_workflow_returns_success(
         assert "warning" not in response
 
 
+def test_publish_workflow_rolls_back_on_service_failure(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_engine: Engine
+) -> None:
+    app_model = _app(app_id="app-1", tenant_id="tenant-1")
+    sqlite_session.add(app_model)
+    sqlite_session.commit()
+
+    def fail_after_update(*, session: Session, **_kwargs: object) -> None:
+        persisted_app = session.get(App, app_model.id)
+        assert persisted_app is not None
+        persisted_app.name = "changed"
+        session.flush()
+        raise RuntimeError("publish failed")
+
+    service = workflow_module.WorkflowService(session_maker=sessionmaker(bind=sqlite_engine))
+    monkeypatch.setattr(service, "publish_workflow", fail_after_update)
+    monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
+    current_user = Account(name="Test", email="test@example.com")
+    current_user.id = "account-1"
+    with app.test_request_context("/apps/app-1/workflows/publish", method="POST", json={}):
+        with pytest.raises(RuntimeError, match="publish failed"):
+            inspect.unwrap(workflow_module.PublishedWorkflowApi.post)(
+                workflow_module.PublishedWorkflowApi(),
+                workflow_module.PublishWorkflowPayload.model_validate({}),
+                current_user,
+                app_model,
+            )
+
+    sqlite_session.expire_all()
+    persisted_app = sqlite_session.get(App, app_model.id)
+    assert persisted_app is not None
+    assert persisted_app.name == "Workflow App"
+    assert persisted_app.workflow_id is None
+
+
 @pytest.mark.parametrize("transaction_fails", [False, True], ids=["commit-succeeds", "commit-fails"])
 def test_delete_workflow_retires_candidates_only_after_transaction_exit(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     transaction_fails: bool,
+    application_service_graph: ApplicationServices,
 ) -> None:
     current_user = SimpleNamespace(id="account-1")
     app_model = SimpleNamespace(id="app-1", tenant_id="tenant-1")
@@ -235,7 +297,8 @@ def test_delete_workflow_retires_candidates_only_after_transaction_exit(
     )
     monkeypatch.setattr(workflow_module, "db", SimpleNamespace(engine=object()))
     retire_unowned = Mock(side_effect=lambda **_kwargs: events.append("retire"))
-    monkeypatch.setattr(workflow_module.WorkflowAgentRetirementService, "retire_unowned", retire_unowned)
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
+    monkeypatch.setattr(application_service_graph.workflow_agent_retirement, "retire_unowned", retire_unowned)
 
     with app.test_request_context("/apps/app-1/workflows/workflow-1", method="DELETE"):
         if transaction_fails:
@@ -316,39 +379,10 @@ def test_sync_draft_workflow_invalid_json(app: Flask, monkeypatch: pytest.Monkey
         data="[]",
         content_type="application/json",
     ):
-        response, status = handler(api, _account(), app_model=_app())
+        response, status = raised_error(lambda: handler(api, _account(), app_model=_app()))
 
     assert status == 400
     assert response["message"] == "Invalid JSON data"
-
-
-def test_sync_draft_workflow_success(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    workflow = _make_workflow(updated_at=None, created_at=datetime(2024, 1, 1))
-
-    monkeypatch.setattr(
-        workflow_module.variable_factory, "build_environment_variable_from_mapping", lambda *_args: "env"
-    )
-    monkeypatch.setattr(
-        workflow_module.variable_factory, "build_conversation_variable_from_mapping", lambda *_args: "conv"
-    )
-
-    sync_draft_workflow = Mock(return_value=workflow)
-    service = SimpleNamespace(sync_draft_workflow=sync_draft_workflow)
-    monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
-
-    api = workflow_module.DraftWorkflowApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/app/workflows/draft",
-        method="POST",
-        json={"graph": {}, "features": {}, "hash": "h"},
-    ):
-        response = handler(api, _account(), app_model=_app())
-
-    assert response["result"] == "success"
-    assert sync_draft_workflow.call_args.kwargs["environment_variables"] == []
-    assert sync_draft_workflow.call_args.kwargs["preserve_environment_variables"] is True
 
 
 @pytest.mark.parametrize("content_type", ["application/json", "text/plain"])
@@ -472,7 +506,7 @@ def test_sync_draft_workflow_rejects_non_boolean_force(
             with pytest.raises(ValidationError, match="Input should be a valid boolean"):
                 handler(api, _account(), app_model=_app())
         else:
-            response, status = handler(api, _account(), app_model=_app())
+            response, status = raised_error(lambda: handler(api, _account(), app_model=_app()))
             assert status == 400
             assert response["message"] == "Invalid JSON data"
 
@@ -526,6 +560,7 @@ def test_sync_draft_workflow_passes_environment_patch(app: Flask, monkeypatch: p
 
     assert response["result"] == "success"
     assert sync_draft_workflow.call_args.kwargs["preserve_environment_variables"] is True
+    assert sync_draft_workflow.call_args.kwargs["serialize_creation"] is True
     assert sync_draft_workflow.call_args.kwargs["environment_variable_upserts"] == [patched_variable]
     assert sync_draft_workflow.call_args.kwargs["deleted_environment_variable_ids"] == ["env-old"]
     build_environment_variable.assert_called_once()
@@ -554,25 +589,6 @@ def test_sync_draft_workflow_rejects_legacy_environment_variables() -> None:
                 "environment_variables": [],
             }
         )
-
-
-def test_sync_draft_workflow_hash_mismatch(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    def _raise(*_args, **_kwargs):
-        raise workflow_module.WorkflowHashNotEqualError()
-
-    service = SimpleNamespace(sync_draft_workflow=_raise)
-    monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
-
-    api = workflow_module.DraftWorkflowApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/app/workflows/draft",
-        method="POST",
-        json={"graph": {}, "features": {}, "hash": "h"},
-    ):
-        with pytest.raises(DraftWorkflowNotSync):
-            handler(api, _account(), app_model=_app())
 
 
 def test_sync_draft_workflow_variable_validation_error(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -779,7 +795,7 @@ def test_draft_workflow_get_serializes_response_model(monkeypatch: pytest.Monkey
         {
             "id": "env-1",
             "name": "API_KEY",
-            "value": workflow_module.encrypter.full_mask_token(),
+            "value": encrypter.full_mask_token(),
             "value_type": "secret",
             "description": "API key",
         }
@@ -813,26 +829,38 @@ def test_draft_workflow_get_serializes_response_model(monkeypatch: pytest.Monkey
     ]
 
 
-def test_published_workflow_get_uses_session_aware_response_source(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    sqlite_session.add(_account())
-    sqlite_session.commit()
+def test_published_workflow_get_uses_session_aware_response_source(sqlite_session: Session) -> None:
     workflow = _make_workflow()
-    monkeypatch.setattr(workflow_module.db, "session", lambda: sqlite_session)
-    monkeypatch.setattr(
-        workflow_module, "WorkflowService", lambda: SimpleNamespace(get_published_workflow=lambda **_kwargs: workflow)
-    )
+    app_model = _app()
+    app_model.workflow_id = workflow.id
+    sqlite_session.add_all([_account(), app_model, workflow])
+    sqlite_session.commit()
 
     api = workflow_module.PublishedWorkflowApi()
     handler = inspect.unwrap(api.get)
 
-    response = handler(api, app_model=SimpleNamespace(id="app"))
+    response = handler(api, sqlite_session, app_model=app_model)
 
     assert response["id"] == "workflow-1"
     assert response["created_by"] == {"id": "user-1", "name": "Alice", "email": "alice@example.com"}
     assert response["updated_by"] is None
     assert response["tool_published"] is False
+
+
+@pytest.mark.parametrize("workflow_id", [None, "missing-workflow"])
+def test_published_workflow_get_returns_none_when_absent(
+    sqlite_session: Session,
+    workflow_id: str | None,
+) -> None:
+    app_model = _app()
+    app_model.workflow_id = workflow_id
+    sqlite_session.add(app_model)
+    sqlite_session.commit()
+
+    api = workflow_module.PublishedWorkflowApi()
+    handler = inspect.unwrap(api.get)
+
+    assert handler(api, sqlite_session, app_model=app_model) is None
 
 
 def test_pipeline_variable_response_accepts_legacy_file_field_names() -> None:
@@ -905,7 +933,7 @@ def test_workflow_response_masks_secret_environment_variables(sqlite_session: Se
         {
             "id": "env-secret",
             "name": "API_KEY",
-            "value": workflow_module.encrypter.full_mask_token(),
+            "value": encrypter.full_mask_token(),
             "value_type": "secret",
             "description": "",
         },
@@ -1032,15 +1060,18 @@ def test_draft_workflow_get_projects_agent_node_job_to_graph(
 
 
 def test_advanced_chat_run_conversation_not_exists(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, unbound_session: Session
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    unbound_session: Session,
+    app_generation: _AppGenerationBoundary,
 ) -> None:
-    monkeypatch.setattr(
-        workflow_module.AppGenerateService,
-        "generate",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(
-            workflow_module.services.errors.conversation.ConversationNotExistsError()
-        ),
-    )
+    generate_call: dict[str, object] = {}
+
+    def generate(**kwargs: object) -> None:
+        generate_call.update(kwargs)
+        raise workflow_module.services.errors.conversation.ConversationNotExistsError()
+
+    monkeypatch.setattr(app_generation, "generate", generate)
 
     api = workflow_module.AdvancedChatDraftWorkflowRunApi()
     handler = inspect.unwrap(api.post)
@@ -1053,6 +1084,8 @@ def test_advanced_chat_run_conversation_not_exists(
         payload = workflow_module.AdvancedChatWorkflowRunPayload.model_validate({"inputs": {}})
         with pytest.raises(NotFound):
             handler(api, payload, unbound_session, _account(), app_model=_app())
+
+    assert "external_retrieval" not in generate_call
 
 
 @pytest.mark.parametrize(
@@ -1102,18 +1135,25 @@ def test_trigger_run_loads_draft_with_request_session(
 
 
 def test_workflow_online_users_filters_inaccessible_workflow(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, unbound_session: Session
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    unbound_session: Session,
+    account_application_services: ApplicationServices,
 ) -> None:
     app_id_1 = "11111111-1111-1111-1111-111111111111"
     app_id_2 = "22222222-2222-2222-2222-222222222222"
-    signed_avatar_url = "https://files.example.com/signed/avatar-1"
-    signed_ids: list[str] = []
+    current_avatar_urls = {
+        "u-1": "https://console.example.com/accounts/u-1/avatar-1",
+        "u-2": "https://console.example.com/accounts/u-2/avatar-2",
+    }
+    resolve_current_avatars = mocker.patch.object(
+        account_application_services.accounts.avatar,
+        "resolve_current_for_accounts",
+        return_value=current_avatar_urls,
+    )
     queries: list[tuple[list[str], str, Session]] = []
     actors: list[tuple[str, str]] = []
-
-    def sign_avatar(file_id: str) -> str:
-        signed_ids.append(file_id)
-        return signed_avatar_url
 
     class WorkflowQueries:
         def get_tenant_app_maintainers(self, app_ids: list[str], tenant_id: str, *, session: Session) -> dict[str, str]:
@@ -1122,12 +1162,12 @@ def test_workflow_online_users_filters_inaccessible_workflow(
 
     def resolve_access(tenant_id: str, account_id: str) -> AppAccessFilter:
         actors.append((tenant_id, account_id))
-        return AppAccessFilter(accessible_app_ids={app_id_1}, can_manage_own_apps=False)
+        return AppAccessFilter(accessible_app_ids={app_id_1})
 
     monkeypatch.setattr(workflow_module, "WorkflowService", WorkflowQueries)
     monkeypatch.setattr(workflow_module, "resolve_app_access_filter", resolve_access)
     apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
-    monkeypatch.setattr(workflow_module.file_helpers, "get_signed_file_url", sign_avatar)
+    monkeypatch.setattr(workflow_module, "application_services", lambda: account_application_services)
     monkeypatch.setattr(workflow_module.session_factory, "create_session", lambda: nullcontext(unbound_session))
 
     redis_result = [
@@ -1203,12 +1243,12 @@ def test_workflow_online_users_filters_inaccessible_workflow(
                     {
                         "user_id": "u-1",
                         "username": "Alice",
-                        "avatar": signed_avatar_url,
+                        "avatar": current_avatar_urls["u-1"],
                     },
                     {
                         "user_id": "u-2",
                         "username": "Bob",
-                        "avatar": None,
+                        "avatar": current_avatar_urls["u-2"],
                     },
                 ],
             }
@@ -1217,7 +1257,7 @@ def test_workflow_online_users_filters_inaccessible_workflow(
     assert pipeline_transactions == [False]
     assert redis_keys == [f"{workflow_module.WORKFLOW_ONLINE_USERS_PREFIX}{app_id_1}"]
     assert executions == [True]
-    assert signed_ids == ["avatar-file-id"]
+    resolve_current_avatars.assert_called_once_with(account_ids=("u-1", "u-2"))
     assert queries == [([app_id_1, app_id_2], "tenant-1", unbound_session)]
     assert actors == [("tenant-1", "account-1")]
 
@@ -1282,3 +1322,146 @@ def test_workflow_online_users_rejects_excessive_workflow_ids(app: Flask, monkey
     assert exc.value.description is not None
     assert "Maximum" in exc.value.description
     get_tenant_app_maintainers.assert_not_called()
+
+
+@pytest.mark.parametrize("resource_class", [EvaluationPublishedWorkflowApi, WorkflowKindConvertApi])
+def test_evaluation_workflow_mutations_reject_community(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    resource_class: type[EvaluationPublishedWorkflowApi] | type[WorkflowKindConvertApi],
+) -> None:
+    monkeypatch.setattr("controllers.console.wraps.FeatureService.is_evaluation_supported", lambda: False)
+
+    with app.test_request_context(), pytest.raises(HTTPException) as exc_info:
+        resource_class().post()
+
+    assert exc_info.value.code == 404
+
+
+def test_publish_workflow_reports_the_trigger_node_limit(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    app_model = _app(app_id="app-1", tenant_id="tenant-1")
+    sqlite_session.add(app_model)
+    sqlite_session.commit()
+
+    class OverLimitWorkflowService:
+        def publish_workflow(self, **_kwargs: object) -> NoReturn:
+            raise TriggerNodeLimitExceededServiceError(count=3, limit=2)
+
+    monkeypatch.setattr(workflow_module, "WorkflowService", OverLimitWorkflowService)
+    current_user = Account(name="Test", email="test@example.com")
+    current_user.id = "account-1"
+    with app.test_request_context("/apps/app-1/workflows/publish", method="POST", json={}):
+        with pytest.raises(TriggerNodeLimitExceededError) as exc_info:
+            inspect.unwrap(workflow_module.PublishedWorkflowApi.post)(
+                workflow_module.PublishedWorkflowApi(),
+                workflow_module.PublishWorkflowPayload.model_validate({}),
+                current_user,
+                app_model,
+            )
+
+    assert exc_info.value.code == 403
+    assert exc_info.value.data == {
+        "code": "trigger_node_limit_exceeded",
+        "message": TriggerNodeLimitExceededError.description,
+        "status": 403,
+        "details": {"count": 3, "limit": 2},
+    }
+
+
+@pytest.mark.parametrize(
+    ("draft_hash", "service_error", "http_error"),
+    [
+        ("stale", workflow_module.WorkflowHashNotEqualError(), DraftWorkflowNotSync),
+        (None, workflow_module.WorkflowDraftInitializationBusyError(), ServiceUnavailable),
+    ],
+    ids=["stale-hash", "initialization-busy"],
+)
+def test_sync_draft_workflow_reports_save_conflicts(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    draft_hash: str | None,
+    service_error: Exception,
+    http_error: type[HTTPException],
+) -> None:
+    def _raise(*_args: object, **_kwargs: object) -> NoReturn:
+        raise service_error
+
+    service = workflow_module.WorkflowService(session_maker=sqlite_session_factory)
+    monkeypatch.setattr(service, "sync_draft_workflow", _raise)
+    monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
+
+    api = workflow_module.DraftWorkflowApi()
+    handler = inspect.unwrap(api.post)
+
+    with app.test_request_context(
+        "/apps/app/workflows/draft",
+        method="POST",
+        json={"graph": {}, "features": {}, "hash": draft_hash},
+    ):
+        with pytest.raises(http_error):
+            handler(api, _account(), app_model=_app())
+
+
+def test_workflow_online_users_keeps_all_users_after_avatar_resolution_failure(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    unbound_session: Session,
+    account_application_services: ApplicationServices,
+) -> None:
+    app_id = "11111111-1111-1111-1111-111111111111"
+    resolve_current_avatars = mocker.patch.object(
+        account_application_services.accounts.avatar,
+        "resolve_current_for_accounts",
+        side_effect=RuntimeError("avatar lookup failed"),
+    )
+    monkeypatch.setattr(workflow_module, "application_services", lambda: account_application_services)
+
+    class WorkflowQueries:
+        def get_tenant_app_maintainers(
+            self, app_ids: list[str], tenant_id: str, *, session: Session
+        ) -> dict[str, str | None]:
+            assert tenant_id == "tenant-1"
+            assert session is unbound_session
+            return dict.fromkeys(app_ids)
+
+    monkeypatch.setattr(workflow_module, "WorkflowService", WorkflowQueries)
+    apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
+    monkeypatch.setattr(workflow_module.session_factory, "create_session", lambda: nullcontext(unbound_session))
+
+    pipeline_factory = mocker.patch.object(workflow_module.redis_client, "pipeline")
+    pipeline_factory.return_value.execute.return_value = [
+        {
+            b"sid-1": json.dumps({"user_id": "user-1", "username": "Alice", "avatar": "avatar-file-id-1"}),
+            b"sid-2": json.dumps({"user_id": "user-2", "username": "Bob", "avatar": "avatar-file-id-2"}),
+        }
+    ]
+
+    api = workflow_module.WorkflowOnlineUsersApi()
+    handler = inspect.unwrap(api.post)
+    with app.test_request_context(
+        "/apps/workflows/online-users",
+        method="POST",
+        json={"app_ids": [app_id]},
+    ):
+        args = workflow_module.WorkflowOnlineUsersPayload.model_validate({"app_ids": [app_id]})
+        actor = _account()
+        actor.id = "account-1"
+        response = handler(api, args, "tenant-1", actor)
+
+    assert response == {
+        "data": [
+            {
+                "app_id": app_id,
+                "users": [
+                    {"user_id": "user-1", "username": "Alice", "avatar": None},
+                    {"user_id": "user-2", "username": "Bob", "avatar": None},
+                ],
+            }
+        ]
+    }
+    resolve_current_avatars.assert_called_once_with(account_ids=("user-1", "user-2"))
+    pipeline_factory.assert_called_once_with(transaction=False)
