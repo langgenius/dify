@@ -1,6 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { memo } from 'react'
 import { THEME_MAP } from '../../constants'
 import { NoteTheme } from '../../types'
 
@@ -89,4 +88,4 @@ const ColorPicker = ({ theme, onThemeChange }: ColorPickerProps) => {
   )
 }
 
-export default memo(ColorPicker)
+export default ColorPicker

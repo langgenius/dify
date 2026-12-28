@@ -1,12 +1,11 @@
+import type { CheckboxProps } from '@langgenius/dify-ui/checkbox'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type AddAnotherProps = {
+type AddAnotherProps = Required<Pick<CheckboxProps, 'checked' | 'onCheckedChange'>> & {
   className?: string
-  checked: boolean
-  onCheckedChange: (checked: boolean) => void
 }
 
 const AddAnother = ({ className, checked, onCheckedChange }: AddAnotherProps) => {

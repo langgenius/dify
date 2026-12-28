@@ -1,5 +1,4 @@
 import type { MouseEventHandler } from 'react'
-import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useRef, useState } from 'react'
@@ -13,8 +12,8 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
 import { consoleQuery } from '@/service/console'
-import { fetchPipelineWorkflowDraft } from '@/service/workflow'
 import { getErrorMessage } from '@/utils/error-message'
+import { prepareImportedPipelineDraft } from '../utils/imported-draft'
 
 type VersionInfo = {
   importedVersion: string
@@ -47,16 +46,24 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
   const readerRef = useRef<FileReader | null>(null)
   const canImport = !!currentFile && !!fileContent && !!pipelineId
   // Modal state
-  const [show, setShow] = useState(true)
   const [showErrorModal, setShowErrorModal] = useState(false)
   // Import state
   const [loading, setLoading] = useState(false)
   const [versions, setVersions] = useState<VersionInfo>()
   const [importId, setImportId] = useState<string>()
   const isCreatingRef = useRef(false)
-  const errorModalTimeout = useTimeout()
+  const reset = useCallback(() => {
+    readerRef.current?.abort?.()
+    setDSLFile(undefined)
+    setFileContent(undefined)
+    setShowErrorModal(false)
+    setLoading(false)
+    setVersions(undefined)
+    setImportId(undefined)
+    isCreatingRef.current = false
+  }, [])
   const handleFile = (file?: File) => {
-    readerRef.current?.abort()
+    readerRef.current?.abort?.()
     setDSLFile(file)
     setFileContent(undefined)
     if (!file) return
@@ -77,7 +84,7 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
   )
   const updateWorkflow = useCallback(
     async (pipelineId: string) => {
-      const { graph, hash, rag_pipeline_variables } = await fetchPipelineWorkflowDraft(pipelineId)
+      const { graph, hash, rag_pipeline_variables } = await prepareImportedPipelineDraft(pipelineId)
       const { nodes, edges, viewport } = graph
       eventEmitter?.emit({
         type: WORKFLOW_DATA_UPDATE,
@@ -101,8 +108,11 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
         notifyError()
         return
       }
-      // The import is saved; a failed canvas reload leaves the old graph on screen.
-      void updateWorkflow(pipelineId).catch(reportRequestError)
+      // The import is already saved. Check plugins while the canvas reloads.
+      const dependencyCheck = handleCheckPluginDependencies(pipelineId, true).catch(
+        reportRequestError,
+      )
+      await updateWorkflow(pipelineId).catch(reportRequestError)
       onImport?.()
       const isWarning = status === DSLImportStatus.COMPLETED_WITH_WARNINGS
       toast(
@@ -114,7 +124,7 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
           description: isWarning && t(($) => $['common.importWarningDetails'], { ns: 'workflow' }),
         },
       )
-      await handleCheckPluginDependencies(pipelineId, true)
+      await dependencyCheck
       setLoading(false)
       onCancel()
     },
@@ -122,20 +132,21 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
   )
   const showVersionMismatch = useCallback(
     (id: string, importedVersion?: string, systemVersion?: string) => {
-      setShow(false)
-      errorModalTimeout.start(300, () => setShowErrorModal(true))
+      setLoading(false)
+      setShowErrorModal(true)
       setVersions({
         importedVersion: importedVersion ?? '',
         systemVersion: systemVersion ?? '',
       })
       setImportId(id)
     },
-    [errorModalTimeout],
+    [],
   )
   const handleImport: MouseEventHandler = useCallback(async () => {
     if (!canImport || isCreatingRef.current) return
     isCreatingRef.current = true
     try {
+      if (!pipelineId || !fileContent) return
       setLoading(true)
       const response = await importDSL({
         body: {
@@ -151,8 +162,9 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
       else notifyError(response.error)
     } catch (error) {
       notifyError(getErrorMessage(error)?.trim() || undefined)
+    } finally {
+      isCreatingRef.current = false
     }
-    isCreatingRef.current = false
   }, [
     canImport,
     fileContent,
@@ -168,8 +180,8 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
       const { status, pipeline_id, error } = await importDSLConfirm({
         params: { import_id: importId },
       })
-      if (status === DSLImportStatus.COMPLETED) {
-        await completeImport(pipeline_id)
+      if (isCompletedStatus(status)) {
+        await completeImport(pipeline_id, status)
         return
       }
       if (status === DSLImportStatus.FAILED) notifyError(error)
@@ -181,12 +193,12 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
     currentFile,
     canImport,
     handleFile,
-    show,
     showErrorModal,
     setShowErrorModal,
     loading,
     versions,
     handleImport,
     onUpdateDSLConfirm,
+    reset,
   }
 }

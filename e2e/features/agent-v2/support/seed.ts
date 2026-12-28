@@ -84,7 +84,7 @@ const parseModelType = (value: string | undefined, fallback: ModelType): ModelTy
 }
 
 const stableModelConfig = (): StableModel => ({
-  name: process.env.E2E_STABLE_MODEL_NAME?.trim() || 'gpt-5-nano',
+  name: process.env.E2E_STABLE_MODEL_NAME?.trim() || 'gpt-6-luna',
   provider: process.env.E2E_STABLE_MODEL_PROVIDER?.trim() || 'openai',
   type: parseModelType(process.env.E2E_STABLE_MODEL_TYPE, 'llm'),
 })
@@ -130,13 +130,17 @@ const findModel = async (client: SeedContext['consoleClient'], config: StableMod
       item.label?.zh_Hans === config.name,
   )
 
-  if (!provider || !model) return undefined
-
   return {
-    name: model.model,
-    provider: provider.provider,
-    status: model.status,
-    type: config.type,
+    availableModels: provider?.models.map((item) => item.model) ?? [],
+    model:
+      provider && model
+        ? {
+            name: model.model,
+            provider: provider.provider,
+            status: model.status,
+            type: config.type,
+          }
+        : undefined,
   }
 }
 
@@ -210,7 +214,7 @@ const seedModel = async (
     title: string
   },
 ) => {
-  const existing = await findModel(context.consoleClient, config)
+  const { model: existing } = await findModel(context.consoleClient, config)
   const resource = {
     id: `${existing?.provider ?? config.provider}/${existing?.name ?? config.name}`,
     kind: 'model',
@@ -279,11 +283,13 @@ const seedModel = async (
     }
   }
 
-  const seeded = await findModel(context.consoleClient, config)
+  const { availableModels, model: seeded } = await findModel(context.consoleClient, config)
   if (seeded?.status !== activeModelStatus) {
+    const available = availableModels.length > 0 ? availableModels.join(', ') : 'none'
+    const detail = seeded ? '' : ` Available ${config.type} models for ${provider}: ${available}.`
     return blocked(
       title,
-      `${config.provider}/${config.name} is ${seeded?.status ?? 'missing'} after credential setup.`,
+      `${config.provider}/${config.name} is ${seeded?.status ?? 'missing'} after credential setup.${detail}`,
     )
   }
 
@@ -350,7 +356,7 @@ const seedWorkspaceDefaultModels = (includeSpeechToText: boolean): SeedTask => (
 
     let needsUpdate = false
     for (const config of configs) {
-      const model = await findModel(context.consoleClient, config)
+      const { model } = await findModel(context.consoleClient, config)
       if (!model || model.status !== activeModelStatus) {
         const reason = `${config.provider}/${config.name} is not active after model setup.`
         return context.dryRun ? skipped(title, reason) : blocked(title, reason)

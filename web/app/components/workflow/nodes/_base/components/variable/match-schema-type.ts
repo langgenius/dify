@@ -1,3 +1,5 @@
+import type { SchemaDefinitionItemResponse } from '@dify/contracts/api/console/spec/types.gen'
+
 export type AnyObj = object | null
 
 const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object'
@@ -38,6 +40,15 @@ function matchTheSchemaType(scheme: AnyObj, target: AnyObj): boolean {
   }
 
   return isMatch(scheme, target)
+}
+
+export const getMatchedSchemaType = (
+  obj: AnyObj,
+  schemaTypeDefinitions?: SchemaDefinitionItemResponse[],
+): string => {
+  if (!schemaTypeDefinitions || obj === undefined || obj === null) return ''
+  const matched = schemaTypeDefinitions.find((def) => matchTheSchemaType(obj, def.schema))
+  return matched ? matched.name : ''
 }
 
 export default matchTheSchemaType

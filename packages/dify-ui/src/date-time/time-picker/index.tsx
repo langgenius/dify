@@ -232,7 +232,7 @@ function Session() {
         !readOnly && (
           <React.Fragment>
             <Button
-              size="small"
+              size="sm"
               variant="ghost-accent"
               onClick={() => {
                 setDraft(currentTime(timeZone, minuteStep))
@@ -244,7 +244,7 @@ function Session() {
             <Button
               variant="primary"
               className="min-w-16"
-              size="small"
+              size="sm"
               disabled={unavailable}
               aria-describedby={unavailable ? errorId : undefined}
               onClick={(event) => {

@@ -15,6 +15,7 @@ afterEach(() => {
 })
 
 describe('Sources: source-access', () => {
+  // spec: knowledge-sources/empty-state-without-permission
   it('keeps empty-state shortcuts inert without add-source permission', async () => {
     permissionState.workspacePermissionKeys = ['dataset.acl.readonly']
     permissionState.knowledgeSpacePermissionKeys = []
@@ -44,6 +45,7 @@ describe('Sources: source-access', () => {
     await expect.element(openSource).toHaveAttribute('rel', 'noopener noreferrer')
   })
 
+  // spec: knowledge-sources/read-only-member-views-sources
   it('opens an Amazon S3 source in the AWS console for read-only users', async () => {
     permissionState.workspacePermissionKeys = ['dataset.acl.readonly']
     permissionState.knowledgeSpacePermissionKeys = []
@@ -101,6 +103,7 @@ describe('Sources: source-access', () => {
       .toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/read-only-member-views-sources
   it('keeps read-only source viewing while hiding mutation and add-source actions', async () => {
     permissionState.workspacePermissionKeys = ['dataset.acl.readonly']
     permissionState.knowledgeSpacePermissionKeys = []
@@ -133,6 +136,7 @@ describe('Sources: source-access', () => {
       .not.toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/models-are-not-configured-when-syncing
   it('prompts for model setup before syncing a source', async () => {
     settingsState.configurationState = 'setup-required'
     sourceResponses.data = { pages: [{ items: [source({})] }] }
