@@ -420,14 +420,16 @@ class TestWrapsCases:
 
         api = ExternalApi(app)
         api.add_resource(ProtectedApi, "/protected")
-        apply_config_overrides(monkeypatch, ENABLE_OTEL=True)
+        apply_config_overrides(monkeypatch, ENABLE_OTEL=True, REQUEST_ID_TRUSTED_PROXY_CIDRS="192.0.2.1/32")
         ext_request_logging.init_app(app)
         tracer = TracerProvider().get_tracer(__name__)
         with (
             mock.patch.object(wraps, "decode_jwt_token", return_value=(app_model, end_user)),
             tracer.start_as_current_span("web", kind=SpanKind.SERVER) as span,
         ):
-            response = app.test_client().get("/protected", headers={"X-Request-ID": "web-id"})
+            response = app.test_client().get(
+                "/protected", headers={"X-Request-ID": "web-id"}, environ_overrides={"REMOTE_ADDR": "192.0.2.1"}
+            )
 
         assert isinstance(span, ReadableSpan)
         assert span.attributes is not None

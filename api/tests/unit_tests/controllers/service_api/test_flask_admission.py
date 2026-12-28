@@ -163,7 +163,7 @@ def admission_app(
 def test_service_admission_correlates_only_resolved_identities(
     admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session], config_overrides: Callable[..., None]
 ) -> None:
-    config_overrides(ENABLE_OTEL=True)
+    config_overrides(ENABLE_OTEL=True, REQUEST_ID_TRUSTED_PROXY_CIDRS="192.0.2.1/32")
     _publish(admission_app, sqlite_session_factory, credential_source="workspace")
     tracer = TracerProvider().get_tracer(__name__)
     snapshots: list[LoggingContext] = []
@@ -182,7 +182,12 @@ def test_service_admission_correlates_only_resolved_identities(
         ):
             headers = {"Authorization": f"Bearer {admission_app.token}", "X-Request-ID": route}
             with tracer.start_as_current_span(route, kind=SpanKind.SERVER) as span:
-                response = client.post(f"/{route}", headers=headers, json={"user": "external-user"})
+                response = client.post(
+                    f"/{route}",
+                    headers=headers,
+                    json={"user": "external-user"},
+                    environ_overrides={"REMOTE_ADDR": "192.0.2.1"},
+                )
             assert response.status_code == 200
             assert get_logging_context() == LoggingContext()
             context = snapshots.pop()
