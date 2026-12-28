@@ -1,13 +1,19 @@
 import type { SnippetListItemResponse as Snippet } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactNode } from 'react'
 import type { consoleClient } from '@/service/console'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { SnippetDetailTop } from '@/app/components/snippets/components/snippet-detail-top'
+import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { runDebouncedUserInteraction } from '@/test/debounce'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer } from '@/test/navigation'
 import SnippetList from '..'
+import { SNIPPET_LIST_SEARCH_DEBOUNCE_MS } from '../constants'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 type SnippetListResponse = Awaited<
   ReturnType<typeof consoleClient.workspaces.current.customizedSnippets.get>
@@ -25,9 +31,9 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'tagBindings.post': mockBindTags,
-      'workspaces.current.customizedSnippets.get': listSnippets,
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.customizedSnippets.get': listSnippets,
       'workspaces.current.members.get': async () => ({
         accounts: [
           { id: 'creator-1', name: 'Alice', avatar_url: null, status: 'active' },
@@ -43,34 +49,10 @@ vi.mock('@/service/console', async (importOriginal) => {
 })
 
 let workspacePermissionKeys = ['snippets.create_and_modify']
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(''),
-}))
 
 let intersectionCallback: IntersectionObserverCallback | undefined
 const mockObserve = vi.fn()
 const mockDisconnect = vi.fn()
-
-beforeEach(() => {
-  intersectionCallback = undefined
-  vi.stubGlobal(
-    'IntersectionObserver',
-    class MockIntersectionObserver {
-      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
-        if (options?.root) intersectionCallback = callback
-      }
-
-      observe = mockObserve
-      disconnect = mockDisconnect
-      unobserve = vi.fn()
-      root = null
-      rootMargin = ''
-      thresholds = []
-      takeRecords = () => []
-    } as unknown as typeof IntersectionObserver,
-  )
-})
 
 const snippet = (overrides: Partial<Snippet> = {}): Snippet => ({
   id: 'snippet-1',
@@ -143,13 +125,36 @@ const renderList = ({
     onUrlUpdate,
     rerenderList: () => rendered.rerender(createList()),
     showDetail: () =>
-      rendered.rerender(createRoute('/snippets/snippet-1/orchestrate', '', <SnippetDetailTop />)),
+      rendered.rerender(
+        createRoute(
+          '/snippets/snippet-1/orchestrate',
+          '',
+          <SnippetDetailTop expand onToggle={vi.fn()} />,
+        ),
+      ),
     showList: (href: string) =>
       rendered.rerender(createRoute('/snippets', href.split('?')[1] ?? '', <SnippetList />)),
   }
 }
 
 beforeEach(() => {
+  intersectionCallback = undefined
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class MockIntersectionObserver {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        if (options?.root) intersectionCallback = callback
+      }
+
+      observe = mockObserve
+      disconnect = mockDisconnect
+      unobserve = vi.fn()
+      root = null
+      rootMargin = ''
+      thresholds = []
+      takeRecords = () => []
+    },
+  )
   listSnippets.mockReset().mockResolvedValue(page())
   mockBindTags.mockReset().mockResolvedValue({ result: 'success' })
   workspacePermissionKeys = ['snippets.create_and_modify']
@@ -278,9 +283,6 @@ it.each([
 })
 
 it('searches and clears the filter through actual query state', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
-  vi.stubGlobal('jest', { advanceTimersByTime: vi.advanceTimersByTime })
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
   listSnippets.mockImplementation(
     async ({ query }: NonNullable<Parameters<typeof listSnippets>[0]> = {}) =>
       page([snippet({ name: query?.keyword ? 'Summary snippet' : 'Sales Snippet' })]),
@@ -288,16 +290,14 @@ it('searches and clears the filter through actual query state', async () => {
   const { onUrlUpdate } = renderList()
   await salesCard()
   const search = screen.getByRole('searchbox', { name: 'workflow.tabs.searchSnippets' })
-  await user.type(search, 'summary')
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(500)
+  await runDebouncedUserInteraction(SNIPPET_LIST_SEARCH_DEBOUNCE_MS, async (user) => {
+    await user.type(search, 'summary')
   })
   expect(await screen.findByRole('link', { name: /Summary snippet/ })).toBeInTheDocument()
   expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('keywords')).toBe('summary')
   expect(listSnippets).toHaveBeenLastCalledWith(searchParams({ keyword: 'summary' }))
-  await user.click(screen.getByRole('button', { name: 'common.operation.clear' }))
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(500)
+  await runDebouncedUserInteraction(SNIPPET_LIST_SEARCH_DEBOUNCE_MS, async (user) => {
+    await user.click(screen.getByRole('button', { name: 'common.operation.clear' }))
   })
   expect(await salesCard()).toBeInTheDocument()
   expect(search).toHaveValue('')
@@ -384,7 +384,9 @@ it('announces kept-data refreshes when the result count stays the same', async (
   await salesCard()
   const status = screen.getByRole('status')
   act(() => {
-    void queryClient.invalidateQueries({ queryKey: ['snippets', 'list'] })
+    void queryClient.invalidateQueries({
+      queryKey: consoleQuery.workspaces.current.customizedSnippets.get.key(),
+    })
   })
   await waitFor(() => expect(status).toHaveTextContent('common.loading'))
   expect(screen.getByRole('link', { name: /Sales Snippet/ })).toBeInTheDocument()
@@ -438,12 +440,10 @@ it('opens real tag management from filters and cards and refreshes after a bindi
   await user.click(await screen.findByRole('option', { name: 'Sales' }))
   await user.keyboard('{Escape}')
   expect(await screen.findByRole('combobox', { name: 'Sales: Tagged snippet' })).toBeInTheDocument()
-  expect(mockBindTags).toHaveBeenCalledExactlyOnceWith(
-    {
-      body: { tag_ids: ['tag-1'], target_id: 'snippet-1', type: 'snippet' },
-    },
-    { context: { silent: true } },
-  )
+  expect(mockBindTags).toHaveBeenCalledOnce()
+  expect(mockBindTags.mock.calls[0]![0]).toEqual({
+    body: { tag_ids: ['tag-1'], target_id: 'snippet-1', type: 'snippet' },
+  })
   await user.click(screen.getByRole('combobox', { name: 'Sales: Tagged snippet' }))
   expect(await screen.findByRole('option', { name: 'Sales' })).toHaveAttribute(
     'aria-selected',

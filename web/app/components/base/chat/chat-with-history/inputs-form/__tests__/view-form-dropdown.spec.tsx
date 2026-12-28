@@ -10,7 +10,7 @@ function Conversation() {
   const [inputs, setInputs] = useState({ topic: 'Original topic' })
   const inputsRef = useRef(inputs)
   return (
-    <ChatWithHistoryContext.Provider
+    <ChatWithHistoryContext
       value={{
         ...defaults,
         currentConversationId: 'conversation-1',
@@ -25,7 +25,7 @@ function Conversation() {
       }}
     >
       <ViewFormDropdown />
-    </ChatWithHistoryContext.Provider>
+    </ChatWithHistoryContext>
   )
 }
 

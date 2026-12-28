@@ -28,6 +28,7 @@ def test_shell_layer_config_defaults_and_forbids_unknown_fields() -> None:
         "env": [],
         "secret_refs": [],
         "redact_patterns": [],
+        "difyctl_token": None,
     }
     with pytest.raises(ValidationError):
         _ = DifyShellLayerConfig.model_validate({"entrypoint": "http://shellctl"})

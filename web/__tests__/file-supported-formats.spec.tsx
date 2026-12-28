@@ -7,7 +7,8 @@ import useConfig from '@/app/components/workflow/nodes/document-extractor/use-co
 import { BlockEnum } from '@/app/components/workflow/types'
 import { LanguagesSupported } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 
 let mockLocale = 'en-US'
@@ -47,7 +48,6 @@ const panelProps: PanelProps = {
   getInputVars: vi.fn(() => []),
   toVarInputs: vi.fn(() => []),
   runInputData: {},
-  runInputDataRef: { current: {} },
   setRunInputData: vi.fn(),
   runResult: null,
 }

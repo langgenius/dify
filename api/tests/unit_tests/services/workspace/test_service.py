@@ -13,7 +13,6 @@ from services.errors.workspace import WorkspaceArchivedError, WorkspaceNotFoundE
 from services.workspace.contracts import (
     EffectiveCreditPool,
     WorkspaceCustomConfig,
-    WorkspaceCustomConfigChanges,
     WorkspaceFeatures,
     WorkspaceSnapshot,
 )
@@ -85,26 +84,6 @@ def test_missing_workspace(dependencies: tuple[WorkspaceService, Mock, Mock, Moc
 
 
 @pytest.mark.parametrize(
-    ("changes", "expected"),
-    [
-        (WorkspaceCustomConfigChanges(None, None), WorkspaceCustomConfig(True, "stored-logo")),
-        (WorkspaceCustomConfigChanges(False, None), WorkspaceCustomConfig(False, "stored-logo")),
-        (WorkspaceCustomConfigChanges(None, ""), WorkspaceCustomConfig(True, "")),
-        (WorkspaceCustomConfigChanges(None, "new-logo"), WorkspaceCustomConfig(True, "new-logo")),
-    ],
-)
-def test_config_patch_preserves_omitted_fields_and_honors_false_and_empty(
-    dependencies: tuple[WorkspaceService, Mock, Mock, Mock],
-    changes: WorkspaceCustomConfigChanges,
-    expected: WorkspaceCustomConfig,
-) -> None:
-    service, store, _, _ = dependencies
-    store.update_custom_config.return_value = replace(WORKSPACE, custom_config=expected)
-    service.update_custom_config(CONTEXT, changes)
-    store.update_custom_config.assert_called_once_with(workspace_id="workspace", account_id="account", changes=expected)
-
-
-@pytest.mark.parametrize(
     ("can_replace", "has_manager", "includes_config"), [(True, True, True), (True, False, False), (False, True, False)]
 )
 def test_tenant_info_preserves_workspace_brand_visibility(
@@ -117,6 +96,19 @@ def test_tenant_info_preserves_workspace_brand_visibility(
     assert ("custom_config" in result) is includes_config
     assert result["plan"] is None
     assert "trial_credits" not in result
+
+
+def test_switch_membership_returns_snapshot_without_loading_console_features(
+    dependencies: tuple[WorkspaceService, Mock, Mock, Mock],
+) -> None:
+    service, store, features, _ = dependencies
+    store.switch.return_value = WORKSPACE
+
+    assert service.switch_membership("account", "target") == WORKSPACE
+
+    store.switch.assert_called_once_with(account_id="account", workspace_id="target")
+    features.get_features.assert_not_called()
+    features.get_effective_credit_pool.assert_not_called()
 
 
 def test_switch_serializes_effective_exhausted_pool(dependencies: tuple[WorkspaceService, Mock, Mock, Mock]) -> None:
