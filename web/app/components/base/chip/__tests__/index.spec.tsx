@@ -28,6 +28,14 @@ describe('Chip', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
   })
 
+  it('keeps a persistent label visible when a different item is the empty value', () => {
+    render(<Chip label="Status" emptyValue="all" value="active" items={items} onSelect={vi.fn()} />)
+
+    const trigger = screen.getByRole('combobox', { name: 'Status Active' })
+    expect(within(trigger).getByText('Status')).toBeVisible()
+    expect(within(trigger).getByText('Active')).toBeVisible()
+  })
+
   it('clears the selected value without opening the listbox', async () => {
     const user = userEvent.setup()
     const onClear = vi.fn()
@@ -52,4 +60,20 @@ describe('Chip', () => {
       screen.getByRole('button', { name: /common\.operation\.clear Zero/ }),
     ).toBeInTheDocument()
   })
+})
+
+it('disables selection and clearing together without hiding the current value', async () => {
+  const user = userEvent.setup()
+  const onSelect = vi.fn()
+  const onClear = vi.fn()
+  render(<Chip disabled value="active" items={items} onSelect={onSelect} onClear={onClear} />)
+  const trigger = screen.getByRole('combobox', { name: 'Active' })
+  const clear = screen.getByRole('button', { name: /common\.operation\.clear Active/ })
+  expect(trigger).toBeDisabled()
+  expect(clear).toBeDisabled()
+  await user.click(trigger)
+  await user.click(clear)
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+  expect(onSelect).not.toHaveBeenCalled()
+  expect(onClear).not.toHaveBeenCalled()
 })

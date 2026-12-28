@@ -2,7 +2,7 @@
 CLI command modules extracted from `commands.py`.
 """
 
-from .account import create_tenant, reset_email, reset_password
+from .account import backfill_account_normalized_email, create_tenant, reset_email, reset_password
 from .data_migration import (
     data_migrate,
     export_migration_data,
@@ -11,6 +11,7 @@ from .data_migration import (
     legacy_model_types,
     migration_data_wizard,
 )
+from .knowledge_fs import knowledge_fs_control_space
 from .plugin import (
     backfill_plugin_auto_upgrade,
     extract_plugins,
@@ -29,6 +30,7 @@ from .rbac import (
     migrate_member_roles_to_rbac,
     migrate_only_me_resource_whitelist_scopes_to_automatic_include,
     migrate_resource_whitelist_scopes_to_automatic_include,
+    retry_resource_access,
 )
 from .retention import (
     archive_workflow_runs,
@@ -39,12 +41,13 @@ from .retention import (
     cleanup_orphaned_draft_variables,
     clear_free_plan_tenant_expired_logs,
     delete_archived_workflow_runs,
-    export_app_messages,
+    export_app_logs,
     restore_workflow_runs,
 )
 from .storage import clear_orphaned_file_records, file_usage, migrate_oss, remove_orphaned_files_on_storage
 from .system import (
     convert_to_agent_apps,
+    finalize_builder_origin_backfill,
     fix_app_site_missing,
     reset_encrypt_key_pair,
     upgrade_db,
@@ -61,6 +64,7 @@ __all__ = [
     "add_qdrant_index",
     "archive_workflow_runs",
     "archive_workflow_runs_plan",
+    "backfill_account_normalized_email",
     "backfill_plugin_auto_upgrade",
     "backfill_workflow_run_archive_bundles",
     "clean_expired_messages",
@@ -72,16 +76,18 @@ __all__ = [
     "create_tenant",
     "data_migrate",
     "delete_archived_workflow_runs",
-    "export_app_messages",
+    "export_app_logs",
     "export_migration_data",
     "export_migration_data_template",
     "extract_plugins",
     "extract_unique_plugins",
     "file_usage",
+    "finalize_builder_origin_backfill",
     "fix_app_site_missing",
     "import_migration_data",
     "install_plugins",
     "install_rag_pipeline_plugins",
+    "knowledge_fs_control_space",
     "legacy_model_types",
     "migrate_agent_permissions_to_rbac",
     "migrate_annotation_vector_database",
@@ -99,6 +105,7 @@ __all__ = [
     "reset_encrypt_key_pair",
     "reset_password",
     "restore_workflow_runs",
+    "retry_resource_access",
     "setup_datasource_oauth_client",
     "setup_system_tool_oauth_client",
     "setup_system_trigger_oauth_client",

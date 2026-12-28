@@ -1,20 +1,27 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { AuthCategory } from '../../types'
 import Authorize from '../index'
 
 const requests = vi.hoisted(() => ({ authorize: vi.fn(), popup: vi.fn() }))
 vi.mock('@/service/base', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/base')>()),
-  get: (url: string, options: unknown) => {
-    if (url.endsWith('/oauth/client-schema'))
-      return Promise.resolve({
+  request: async (url: string) => {
+    const target = new URL(url)
+    const path = target.pathname.replace('/console/api', '')
+    if (path.endsWith('/oauth/client-schema'))
+      return Response.json({
         schema: [],
         is_system_oauth_params_exists: true,
         is_oauth_custom_client_enabled: false,
+        redirect_uri: '',
       })
-    return requests.authorize(url, options)
+    return Response.json(
+      await requests.authorize(path, {
+        params: { visibility: target.searchParams.get('visibility') ?? undefined },
+      }),
+    )
   },
 }))
 vi.mock('@/hooks/use-oauth', () => ({ openOAuthPopup: requests.popup }))
@@ -25,29 +32,42 @@ beforeEach(() =>
   requests.authorize.mockResolvedValue({ authorization_url: 'https://auth.example.test' }),
 )
 
-it.each([
-  [false, false, null, null],
-  [true, false, 'plugin.auth.useOAuthAuth', null],
-  [false, true, null, 'plugin.auth.useApiAuth'],
-  [true, true, 'plugin.auth.addOAuth', 'plugin.auth.addApi'],
-] as const)(
-  'exposes the supported authorization methods (OAuth=%s, API key=%s)',
-  async (canOAuth, canApiKey, oauthLabel, apiLabel) => {
-    render(<Authorize pluginPayload={pluginPayload} canOAuth={canOAuth} canApiKey={canApiKey} />, {
-      workspacePermissionKeys: permissions,
-    })
-    if (oauthLabel) expect(await screen.findByRole('button', { name: oauthLabel })).toBeEnabled()
-    else
-      expect(
-        screen.queryByRole('button', { name: /plugin.auth.(useOAuthAuth|addOAuth|setupOAuth)/ }),
-      ).not.toBeInTheDocument()
-    if (apiLabel) expect(screen.getByRole('button', { name: apiLabel })).toBeEnabled()
-    else
-      expect(
-        screen.queryByRole('button', { name: /plugin.auth.(useApiAuth|addApi)/ }),
-      ).not.toBeInTheDocument()
-  },
-)
+const renderAuthorizeMethods = (canOAuth: boolean, canApiKey: boolean) =>
+  render(<Authorize pluginPayload={pluginPayload} canOAuth={canOAuth} canApiKey={canApiKey} />, {
+    workspacePermissionKeys: permissions,
+  })
+
+it('hides authorization actions when neither OAuth nor API key is supported', () => {
+  renderAuthorizeMethods(false, false)
+  expect(
+    screen.queryByRole('button', { name: /plugin.auth.(useOAuthAuth|addOAuth|setupOAuth)/ }),
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: /plugin.auth.(useApiAuth|addApi)/ }),
+  ).not.toBeInTheDocument()
+})
+
+it('exposes only the OAuth authorization action when only OAuth is supported', async () => {
+  renderAuthorizeMethods(true, false)
+  expect(await screen.findByRole('button', { name: 'plugin.auth.useOAuthAuth' })).toBeEnabled()
+  expect(
+    screen.queryByRole('button', { name: /plugin.auth.(useApiAuth|addApi)/ }),
+  ).not.toBeInTheDocument()
+})
+
+it('exposes only the API key authorization action when only API key is supported', () => {
+  renderAuthorizeMethods(false, true)
+  expect(
+    screen.queryByRole('button', { name: /plugin.auth.(useOAuthAuth|addOAuth|setupOAuth)/ }),
+  ).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'plugin.auth.useApiAuth' })).toBeEnabled()
+})
+
+it('exposes both OAuth and API key add actions when both methods are supported', async () => {
+  renderAuthorizeMethods(true, true)
+  expect(await screen.findByRole('button', { name: 'plugin.auth.addOAuth' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'plugin.auth.common.addApiKey' })).toBeEnabled()
+})
 
 it.each([
   [false, false],
@@ -71,7 +91,7 @@ it.each([
       },
     )
     const oauth = await screen.findByRole('button', { name: 'plugin.auth.addOAuth' })
-    const api = screen.getByRole('button', { name: 'plugin.auth.addApi' })
+    const api = screen.getByRole('button', { name: 'plugin.auth.common.addApiKey' })
     expect(oauth).toBeDisabled()
     expect(api).toBeDisabled()
     expect(screen.getByRole('button', { name: 'plugin.auth.oauthClientSettings' })).toBeDisabled()

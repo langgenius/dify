@@ -1,17 +1,11 @@
-'use client'
-
 import type { ChatProps } from './index'
-import { createContext, useContext } from 'use-context-selector'
+import { createContext, use } from 'react'
 
-export type ChatContextValue = Pick<
+export type ChatConfigContextValue = Pick<
   ChatProps,
   | 'config'
-  | 'isResponding'
-  | 'chatList'
   | 'onOpenLog'
   | 'canOpenLog'
-  | 'questionIcon'
-  | 'answerIcon'
   | 'onSend'
   | 'onRegenerate'
   | 'showRegenerate'
@@ -25,9 +19,21 @@ export type ChatContextValue = Pick<
   readonly?: boolean
 }
 
+export type ChatContextValue = ChatConfigContextValue & {
+  isResponding?: boolean
+}
+
+const UNSET = Symbol('unset')
+
 export const ChatContext = createContext<ChatContextValue>({
-  chatList: [],
   readonly: false,
 })
 
-export const useChatContext = () => useContext(ChatContext)
+export const ChatRespondingContext = createContext<boolean | undefined | typeof UNSET>(UNSET)
+
+export const useChatConfigContext = (): ChatConfigContextValue => use(ChatContext)
+
+export const useChatIsResponding = (): boolean | undefined => {
+  const responding = use(ChatRespondingContext)
+  return responding === UNSET ? use(ChatContext).isResponding : responding
+}

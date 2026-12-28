@@ -44,6 +44,9 @@ export type DifyMock = {
   lastRequest: LastRequest | null
   /** Number of requests received, including GET _catalog */
   requestCount: number
+  lastDeviceCodeBody: Record<string, unknown> | null
+  /** Runs before each device-token poll is answered: lets a test act while a resume waits. */
+  onDeviceTokenPoll: (hook: () => void) => void
 }
 
 const TOKEN_RE = /^Bearer\s+dfo[ae]_[\w-]+$/
@@ -53,6 +56,7 @@ const EMPTY_ERROR_PATH = '/empty-error'
 const BAD_VERIFICATION_URI = 'ftp://elsewhere.example/device'
 const HANG_MS = 30_000
 const OAUTH_PREFIX = '/openapi/v1/oauth/'
+export const FORBIDDEN_HINT = 'ask a workspace owner for the editor role'
 
 const ServerErrorCode = {
   Unauthorized: 'unauthorized',
@@ -71,6 +75,7 @@ const OpId = {
   ChatRun: 'run.console_app.chat',
   AdvancedChatRun: 'run.console_app.advanced_chat',
   FormSubmit: 'submit.run.form',
+  RunEvents: 'get.run.event',
 } as const
 
 const CATALOG_STALE_MESSAGE =
@@ -195,7 +200,13 @@ function streamingRunResponse(
 
 function hitlPauseResponse(appId: string): string {
   return sseChunks([
-    { event: 'workflow_started', data: { id: 'wf-run-hitl-1', workflow_id: 'wf-1' } },
+    {
+      event: 'workflow_started',
+      data: {
+        workflow_run_id: 'wf-run-hitl-1',
+        data: { id: 'wf-run-hitl-1', workflow_id: 'wf-1' },
+      },
+    },
     { event: 'node_started', data: { id: 'n1', title: 'First Node' } },
     {
       event: 'human_input_required',
@@ -255,6 +266,8 @@ export type MockState = {
   lastImportBody: Record<string, unknown> | null
   lastRequest: LastRequest | null
   requestCount: number
+  lastDeviceCodeBody: Record<string, unknown> | null
+  beforeDeviceToken?: () => void
 }
 
 async function readMultipartRunBody(
@@ -277,7 +290,7 @@ async function readMultipartRunBody(
   return { json, parts }
 }
 
-const SLOW_STREAM_GAP_MS = 200
+export const SLOW_STREAM_GAP_MS = 1000
 
 function sseResponse(body: string | ReadableStream<Uint8Array>): Response {
   return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
@@ -349,7 +362,7 @@ async function handleRun(
     body = json
     if (state !== undefined) state.lastRunParts = parts
   } else {
-    body = (await c.req.json()) as Record<string, unknown>
+    body = await c.req.json<Record<string, unknown>>()
     if (state !== undefined) state.lastRunParts = null
   }
   if (state !== undefined) state.lastRunBody = body
@@ -435,6 +448,8 @@ export function buildApp(getScenario: () => Scenario, state?: MockState): Hono {
       return c.json({ code: 'forbidden', message: 'resource_not_authorized', status: 403 }, 403)
     const scenario = getScenario()
     if (scenario === 'auth-expired') return unauthorized()
+    if (scenario === 'forbidden')
+      return errorResponse(ServerErrorCode.Forbidden, 'you may not do this', 403, FORBIDDEN_HINT)
     await next()
   })
 
@@ -548,7 +563,6 @@ export function buildApp(getScenario: () => Scenario, state?: MockState): Hono {
             name: w.name,
             role: getScenario() === 'resource-token' ? '' : w.role,
             status: w.status,
-            current: w.is_current,
           }))
     const total = rows.length
     const hasMore = page * limit < total
@@ -562,6 +576,12 @@ export function buildApp(getScenario: () => Scenario, state?: MockState): Hono {
     })
   })
 
+  app.get('/openapi/v1/workspaces/:wsId', (c) => {
+    const ws = WORKSPACES.find((w) => w.id === c.req.param('wsId'))
+    if (ws === undefined) return errorResponse(ServerErrorCode.NotFound, 'workspace not found', 404)
+    return c.json({ id: ws.id, name: ws.name, role: ws.role, status: ws.status, created_at: null })
+  })
+
   // Reachable only under the `catalog-changed` scenario: the op that catalog v2 adds.
   app.get('/openapi/v1/workspaces/:wsId/ping', (c) => c.json({ ok: true }))
 
@@ -572,7 +592,9 @@ export function buildApp(getScenario: () => Scenario, state?: MockState): Hono {
     const tag = c.req.query('tag')
     const name = c.req.query('name')
     const workspaceId = c.req.query('workspace_id') ?? ACCOUNT.current_workspace_id
-    let filtered = APPS.filter((a) => a.workspace_id === workspaceId)
+    // An outside SSO login belongs to no workspace, so every app is listed.
+    const outsideSso = (c.req.header('Authorization') ?? '').includes(' dfoe_')
+    let filtered = outsideSso ? APPS : APPS.filter((a) => a.workspace_id === workspaceId)
     if (getScenario() === 'resource-token') filtered = filtered.filter((a) => a.id === APPS[0]!.id)
     if (mode !== undefined && mode !== '') filtered = filtered.filter((a) => a.mode === mode)
     if (tag !== undefined && tag !== '')
@@ -627,39 +649,6 @@ export function buildApp(getScenario: () => Scenario, state?: MockState): Hono {
     })
   })
 
-  app.get('/openapi/v1/permitted-external-apps/:id', (c) => {
-    const id = c.req.param('id')
-    const fieldsRaw = c.req.query('fields') ?? ''
-    const fields =
-      fieldsRaw === ''
-        ? []
-        : fieldsRaw
-            .split(',')
-            .map((s) => s.trim())
-            .filter((s) => s !== '')
-    // External subjects have no workspace scope; the app is reachable across workspaces.
-    const app = APPS.find((a) => a.id === id)
-    if (app === undefined) return errorResponse(ServerErrorCode.NotFound, 'app not found', 404)
-    const wantInfo = fields.length === 0 || fields.includes('info')
-    const wantParams = fields.length === 0 || fields.includes('parameters')
-    const wantInputSchema = fields.length === 0 || fields.includes('input_schema')
-    return c.json({
-      info: wantInfo
-        ? {
-            id: app.id,
-            name: app.name,
-            description: app.description,
-            mode: app.mode,
-            updated_at: app.updated_at,
-            service_api_enabled: app.service_api_enabled ?? false,
-            is_agent: app.is_agent ?? false,
-          }
-        : null,
-      parameters: wantParams ? (app.parameters ?? null) : null,
-      input_schema: wantInputSchema ? (app.input_schema ?? null) : null,
-    })
-  })
-
   app.get('/openapi/v1/apps/:id/dsl', (c) => {
     const id = c.req.param('id')
     const found = APPS.find((a) => a.id === id)
@@ -675,7 +664,7 @@ export function buildApp(getScenario: () => Scenario, state?: MockState): Hono {
   })
 
   app.post('/openapi/v1/workspaces/:wsId/apps/imports', async (c) => {
-    const body = (await c.req.json()) as Record<string, unknown>
+    const body = await c.req.json<Record<string, unknown>>()
     if (state !== undefined) state.lastImportBody = body
     const scenario = getScenario()
     if (scenario === 'import-failed')
@@ -743,17 +732,28 @@ export function buildApp(getScenario: () => Scenario, state?: MockState): Hono {
     )
   })
 
-  app.post('/openapi/v1/apps/:id/tasks/:taskId:stop', (c) => {
+  app.post('/openapi/v1/apps/:id/runs/:runId:stop', (c) => {
     return c.json({ result: 'success' })
   })
 
-  app.post('/openapi/v1/apps/:id/human-input-forms/:formToken:submit', (c) => {
-    return c.json({})
-  })
+  // Like the server: the submit names the run to follow, stopping at the next pause.
+  app.post('/openapi/v1/apps/:id/human-input-forms/:formToken:submit', (c) =>
+    c.json({
+      hints: [
+        {
+          summary: 'Follow the run',
+          op: OpId.RunEvents,
+          input: { app_id: c.req.param('id'), run_id: 'wf-run-hitl-1', continue_on_pause: false },
+        },
+      ],
+    }),
+  )
 
-  app.get('/openapi/v1/apps/:id/tasks/:task_id/events', (_c) => sseResponse(hitlResumedResponse()))
+  app.get('/openapi/v1/apps/:id/runs/:run_id/events', (_c) => sseResponse(hitlResumedResponse()))
 
-  app.post('/openapi/v1/oauth/device/code', (c) => {
+  app.post('/openapi/v1/oauth/device/code', async (c) => {
+    if (state !== undefined)
+      state.lastDeviceCodeBody = (await c.req.json()) as Record<string, unknown>
     const scenario = getScenario()
     if (scenario === 'no-device-flow')
       return errorResponse(ServerErrorCode.NotFound, 'not found', 404)
@@ -777,9 +777,11 @@ export function buildApp(getScenario: () => Scenario, state?: MockState): Hono {
   })
 
   app.post('/openapi/v1/oauth/device/token', async (c) => {
+    state?.beforeDeviceToken?.()
     const scenario = getScenario()
     if (scenario === 'denied')
       return c.json({ error: 'access_denied', error_description: 'user rejected' }, { status: 400 })
+    if (scenario === 'superseded') return c.json({ error: 'approval_superseded' }, { status: 400 })
     if (scenario === 'expired')
       return c.json(
         { error: 'expired_token', error_description: 'device_code expired' },
@@ -831,6 +833,7 @@ export function startMock(opts: DifyMockOptions = {}): Promise<DifyMock> {
     lastImportBody: null,
     lastRequest: null,
     requestCount: 0,
+    lastDeviceCodeBody: null,
   }
   const app = buildApp(() => scenario, state)
   return new Promise((resolve, reject) => {
@@ -871,6 +874,12 @@ export function startMock(opts: DifyMockOptions = {}): Promise<DifyMock> {
         },
         get requestCount() {
           return state.requestCount
+        },
+        get lastDeviceCodeBody() {
+          return state.lastDeviceCodeBody
+        },
+        onDeviceTokenPoll(hook) {
+          state.beforeDeviceToken = hook
         },
       })
     })

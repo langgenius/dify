@@ -54,11 +54,6 @@ class SavedMessageListApi(WebApiResource):
     @web_ns.doc("Save Message")
     @web_ns.doc(description="Save a specific message for later reference.")
     @web_ns.doc(
-        params={
-            "message_id": {"description": "Message UUID to save", "type": "string", "required": True},
-        }
-    )
-    @web_ns.doc(
         responses={
             200: "Message saved successfully",
             400: "Bad Request - Not a completion app",
@@ -80,8 +75,8 @@ class SavedMessageListApi(WebApiResource):
                 actor=SavedMessageActor.end_user(end_user.id),
                 message_id=payload.message_id,
             )
-        except MessageNotExistsError:
-            raise NotFound("Message Not Exists.")
+        except MessageNotExistsError as caught_error:
+            raise NotFound("Message Not Exists.") from caught_error
 
         return ResultResponse(result="success").model_dump(mode="json")
 

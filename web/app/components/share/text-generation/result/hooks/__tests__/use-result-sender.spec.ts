@@ -1,18 +1,18 @@
 import type { TextGenerationTranslate } from '../../../types'
 import type { ResultInputValue } from '../../result-request'
 import type { PromptConfig } from '@/models/debug'
-// oxlint-disable-next-line no-restricted-imports -- This fixture uses the existing SSE transport callback contract without issuing HTTP requests.
-import type { IOtherOptions } from '@/service/base'
+import type { StreamCallbacks } from '@/service/event-stream'
 import type { VisionSettings } from '@/types/app'
 import { act, renderHook, waitFor } from '@testing-library/react'
+import { captureAppAccessScope, handleAppAccessError } from '@/features/app-access-error/state'
 import { AppSourceType } from '@/service/share'
 import { withSelectorKey } from '@/test/i18n-mock'
 import { Resolution, TransferMethod } from '@/types/app'
-import { useResultRunState } from '../use-result-run-state'
+import { useResultRun } from '../use-result-run-state'
 import { useResultSender } from '../use-result-sender'
 
 type CompletionHandlers = {
-  onData: NonNullable<IOtherOptions['onData']>
+  onData: NonNullable<StreamCallbacks['onData']>
   onCompleted: () => void
   onError: () => void
   onMessageReplace: (message: { answer: string }) => void
@@ -67,7 +67,7 @@ function renderSender(
   const isWorkflow = options.isWorkflow ?? false
   const hook = renderHook(
     ({ controlSend, controlRetry }) => {
-      const state = useResultRunState({ appId: 'app-1', appSourceType, isWorkflow, notify })
+      const state = useResultRun({ appId: 'app-1', appSourceType, isWorkflow, notify })
       const sender = useResultSender({
         appId: 'app-1',
         appSourceType,
@@ -80,7 +80,7 @@ function renderSender(
         controlRetry,
         taskId: 7,
         isCallBatchAPI: false,
-        isPC: false,
+        isBelowMd: true,
         completionFiles: [],
         inputs: options.inputs ?? { name: 'Alice' },
         promptConfig,
@@ -96,6 +96,8 @@ function renderSender(
 }
 
 beforeEach(() => {
+  window.history.replaceState({}, '', '/')
+  captureAppAccessScope()
   mocks.completion.mockResolvedValue(undefined)
   mocks.workflow.mockResolvedValue(undefined)
   mocks.sleep.mockImplementation(() => new Promise<void>(() => {}))
@@ -136,16 +138,16 @@ describe('result sending', () => {
 
     const callbacks = mocks.completion.mock.calls[0]![1] as CompletionHandlers
     act(() => {
-      callbacks.onData!('Hello', false, { messageId: 'message-1', taskId: 'task-1' })
-      callbacks.onData!(' world', false, { messageId: 'message-1', taskId: 'task-1' })
+      callbacks.onData('Hello', false, { messageId: 'message-1', taskId: 'task-1' })
+      callbacks.onData(' world', false, { messageId: 'message-1', taskId: 'task-1' })
     })
     expect(result.current.state.completionRes).toBe('Hello world')
     expect(result.current.state.currentTaskId).toBe('task-1')
     act(() => {
-      callbacks.onMessageReplace!({ answer: 'Replaced' })
+      callbacks.onMessageReplace({ answer: 'Replaced' })
     })
     act(() => {
-      callbacks.onCompleted!()
+      callbacks.onCompleted()
     })
     expect(result.current.state.completionRes).toBe('Replaced')
     expect(result.current.state.messageId).toBe('message-1')
@@ -201,7 +203,7 @@ describe('result sending', () => {
       expect(onCompleted).toHaveBeenCalledExactlyOnceWith('', 7, false)
       const callbacks = mocks.completion.mock.calls[0]![1] as CompletionHandlers
       act(() => {
-        callbacks[callback]!()
+        callbacks[callback]()
       })
       expect(notify).toHaveBeenCalledWith({
         type: 'warning',
@@ -227,11 +229,11 @@ describe('result sending', () => {
       })
       const callbacks = mocks.completion.mock.calls[0]![1] as CompletionHandlers
       act(() => {
-        callbacks.onData!('Partial answer', false, { messageId: 'message-1', taskId: '   ' })
+        callbacks.onData('Partial answer', false, { messageId: 'message-1', taskId: '   ' })
       })
       expect(result.current.state.currentTaskId).toBeNull()
       act(() => {
-        callbacks[callback]!()
+        callbacks[callback]()
       })
       await act(async () => {
         timeout()
@@ -244,4 +246,49 @@ describe('result sending', () => {
       expect(result.current.state.isResponding).toBe(false)
     },
   )
+
+  it.each(['denied', 'navigation'] as const)(
+    'settles late completion and error callbacks silently after %s',
+    async (transition) => {
+      window.history.replaceState({}, '', '/completion/restricted-app')
+      const { result, notify, onCompleted } = renderSender()
+      await act(async () => {
+        await result.current.handleSend()
+      })
+      const callbacks = mocks.completion.mock.calls[0]![1] as CompletionHandlers
+      act(() => {
+        if (transition === 'denied')
+          handleAppAccessError(403, { code: 'ip_access_denied' }, captureAppAccessScope())
+        else {
+          window.history.replaceState({}, '', '/completion/another-app')
+          captureAppAccessScope()
+        }
+        callbacks.onCompleted()
+        callbacks.onError()
+      })
+      expect(notify).not.toHaveBeenCalled()
+      expect(result.current.state.isResponding).toBe(false)
+      expect(result.current.state.messageId).toBeNull()
+      expect(onCompleted).toHaveBeenCalledExactlyOnceWith('', 7, false)
+    },
+  )
+
+  it('silently settles a rejected workflow request after its page was denied', async () => {
+    window.history.replaceState({}, '', '/workflow/restricted-app')
+    let rejectRequest!: (error: Error) => void
+    mocks.workflow.mockReturnValue(
+      new Promise<void>((_resolve, reject) => {
+        rejectRequest = reject
+      }),
+    )
+    const { result, notify, onCompleted } = renderSender({ isWorkflow: true })
+    await act(async () => {
+      await result.current.handleSend()
+      handleAppAccessError(403, { code: 'ip_access_denied' }, captureAppAccessScope())
+      rejectRequest(new Error('Late workflow failure'))
+    })
+    expect(notify).not.toHaveBeenCalled()
+    expect(result.current.state.isResponding).toBe(false)
+    expect(onCompleted).toHaveBeenCalledExactlyOnceWith('', 7, false)
+  })
 })

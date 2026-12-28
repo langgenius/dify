@@ -12,7 +12,7 @@ from extensions.ext_storage import Storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from models.account import TenantAccountJoin, TenantAccountRole
 from models.tools import ToolFile
-from repositories.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
+from repositories.file.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
 from services.errors.file import FileTooLargeError
 from services.plugin_file_upload_gateway import ToolFilePluginUploadGateway
 from services.plugin_file_upload_service import (
@@ -21,7 +21,7 @@ from services.plugin_file_upload_service import (
     PluginFileUploadService,
     PluginUploadUserFrom,
 )
-from tests.unit_tests.model_factories import make_account, make_end_user, make_tenant
+from tests.helpers.unit.model_factories import make_account, make_end_user, make_tenant
 
 
 @pytest.fixture

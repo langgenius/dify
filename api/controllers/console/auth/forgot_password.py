@@ -68,11 +68,10 @@ class ForgotPasswordSendEmailApi(Resource):
     @model_validate(ForgotPasswordSendPayload)
     def post(self, req_data: ForgotPasswordSendPayload):
         ip_address = extract_remote_ip(request)
-        language = "zh-Hans" if req_data.language == "zh-Hans" else "en-US"
         try:
             token = application_services().accounts.forgot_password.send_code(
                 email=req_data.email,
-                language=language,
+                language=req_data.language if req_data.language is not None else "en-US",
                 ip_address=ip_address,
             )
         except account_errors.ForgotPasswordSendIPLimitedError:
