@@ -4,13 +4,23 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import event, inspect
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.dialects import mysql, postgresql
+from sqlalchemy.engine import Dialect
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
+from sqlalchemy.sql import Select
 
 from models.model import App, AppMode, AppModelConfig, IconType, InstalledApp
 from models.workflow import Workflow, WorkflowKind, WorkflowType
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
+from services.entities.app_list_entities import AppListSortBy
 from services.installed_app_access_service import InstalledAppNotFoundError, InstalledAppRef
-from services.installed_app_service import InstalledAppInfo, InstalledAppRecord
+from services.installed_app_service import (
+    InstalledAppCursor,
+    InstalledAppInfo,
+    InstalledAppListMode,
+    InstalledAppRecord,
+    InstalledAppSortCursor,
+)
 
 _USED_AT = datetime(2026, 9, 6, 12, 30, 45)
 _VIEWER_TENANT_ID = "11111111-1111-4111-8111-111111111111"
@@ -28,15 +38,17 @@ def _installation(*, app_id: str) -> InstalledApp:
     )
 
 
-def test_resolve_returns_pure_reference_to_cross_workspace_app(
+@pytest.mark.parametrize("app_mode", list(AppMode))
+def test_resolve_returns_actual_owner_despite_stale_cross_workspace_installation(
     sqlite_session_factory: sessionmaker[Session],
+    app_mode: AppMode,
 ) -> None:
     with sqlite_session_factory.begin() as session:
         # Admission must not add public, published, or app-mode constraints.
         app = App(
             tenant_id=_OWNER_TENANT_ID,
             name="Installed app",
-            mode=AppMode.AGENT,
+            mode=app_mode,
             is_public=False,
             enable_site=True,
             enable_api=True,
@@ -44,15 +56,32 @@ def test_resolve_returns_pure_reference_to_cross_workspace_app(
         session.add(app)
         session.flush()
         installed_app = _installation(app_id=app.id)
+        installed_app.app_owner_tenant_id = _VIEWER_TENANT_ID
         session.add(installed_app)
         session.flush()
         installed_app_id = installed_app.id
         app_id = app.id
 
     repository = SQLAlchemyInstalledAppRepository(session_factory=sqlite_session_factory)
+    select_count = 0
+
+    @event.listens_for(sqlite_session_factory, "do_orm_execute")
+    def count_selects(state: ORMExecuteState) -> None:
+        nonlocal select_count
+        if state.is_select:
+            select_count += 1
+
     result = repository.resolve(installed_app_id=installed_app_id, tenant_id=_VIEWER_TENANT_ID)
 
-    assert result == InstalledAppRef(id=installed_app_id, app_id=app_id, tenant_id=_VIEWER_TENANT_ID)
+    assert result == InstalledAppRef(
+        id=installed_app_id,
+        app_id=app_id,
+        tenant_id=_VIEWER_TENANT_ID,
+        app_owner_tenant_id=_OWNER_TENANT_ID,
+        app_mode=app_mode.value,
+    )
+    # Ownership and mode come from App, not the installation snapshot.
+    assert select_count == 2
     assert inspect(result, raiseerr=False) is None
     with sqlite_session_factory() as session:
         assert session.get(InstalledApp, installed_app_id) is not None
@@ -126,7 +155,13 @@ def installed_app(sqlite_session_factory: sessionmaker[Session]) -> InstalledApp
 
 
 def _reference(installation: InstalledApp) -> InstalledAppRef:
-    return InstalledAppRef(id=installation.id, app_id=installation.app_id, tenant_id=installation.tenant_id)
+    return InstalledAppRef(
+        id=installation.id,
+        app_id=installation.app_id,
+        tenant_id=installation.tenant_id,
+        app_owner_tenant_id=installation.app_owner_tenant_id,
+        app_mode="completion",
+    )
 
 
 def test_record_commits_usage_for_cross_workspace_app_without_changing_installation_settings(
@@ -235,11 +270,11 @@ def _app_with_publication(
             kind=WorkflowKind.STANDARD,
             version="draft",
             graph='{"nodes":[],"edges":[]}',
-            features="{}",
+            _features="{}",
             created_by=str(uuid4()),
-            environment_variables=[],
-            conversation_variables=[],
-            rag_pipeline_variables=[],
+            _environment_variables=[],
+            _conversation_variables=[],
+            _rag_pipeline_variables=[],
         )
         session.add(workflow)
         app.workflow_id = workflow.id
@@ -269,7 +304,9 @@ def test_candidate_and_detail_publication_filters_preserve_mode_and_reference_ru
         reference = _reference(installation)
     repository = SQLAlchemyInstalledAppRepository(session_factory=sqlite_session_factory)
 
-    candidates = repository.get_candidates(tenant_id=_VIEWER_TENANT_ID, cursor=None, limit=10, app_id=None, name=None)
+    candidates = repository.get_candidates(
+        tenant_id=_VIEWER_TENANT_ID, cursor=None, limit=10, app_id=None, name=None, mode=InstalledAppListMode.ALL
+    )
     detail = repository.get_published(installed_app=reference)
 
     if publication == "present" and mode != AppMode.AGENT:
@@ -293,9 +330,12 @@ def test_candidates_return_detached_nested_data_and_stored_installation_owner(
         session.add(installation)
         session.flush()
         installation_id, app_id = installation.id, app.id
+        app_created_at, app_updated_at = app.created_at, app.updated_at
     repository = SQLAlchemyInstalledAppRepository(session_factory=sqlite_session_factory)
 
-    result = repository.get_candidates(tenant_id=_VIEWER_TENANT_ID, cursor=None, limit=10, app_id=None, name=None)
+    result = repository.get_candidates(
+        tenant_id=_VIEWER_TENANT_ID, cursor=None, limit=10, app_id=None, name=None, mode=InstalledAppListMode.ALL
+    )
 
     assert result == (
         InstalledAppRecord(
@@ -313,6 +353,8 @@ def test_candidates_return_detached_nested_data_and_stored_installation_owner(
             app_owner_tenant_id=stored_owner_id,
             is_pinned=False,
             last_used_at=_USED_AT,
+            app_created_at=app_created_at,
+            app_updated_at=app_updated_at,
         ),
     )
     assert inspect(result[0], raiseerr=False) is None
@@ -346,19 +388,119 @@ def test_candidates_order_and_cursor_cover_pin_groups_ties_and_null_dates(
             ordered.append(installation.id)
     repository = SQLAlchemyInstalledAppRepository(session_factory=sqlite_session_factory)
 
-    all_rows = repository.get_candidates(tenant_id=_VIEWER_TENANT_ID, cursor=None, limit=20, app_id=None, name=None)
+    all_rows = repository.get_candidates(
+        tenant_id=_VIEWER_TENANT_ID, cursor=None, limit=20, app_id=None, name=None, mode=InstalledAppListMode.ALL
+    )
 
     assert [row.id for row in all_rows] == ordered
     for index, row in enumerate(all_rows):
         after = repository.get_candidates(
-            tenant_id=_VIEWER_TENANT_ID, cursor=row.cursor(), limit=20, app_id=None, name=None
+            tenant_id=_VIEWER_TENANT_ID,
+            cursor=row.cursor(),
+            limit=20,
+            app_id=None,
+            name=None,
+            mode=InstalledAppListMode.ALL,
         )
         assert [candidate.id for candidate in after] == ordered[index + 1 :]
-    assert repository.get_candidates(tenant_id=_VIEWER_TENANT_ID, cursor=None, limit=0, app_id=None, name=None) == ()
     assert (
-        repository.get_candidates(tenant_id=_VIEWER_TENANT_ID, cursor=None, limit=2, app_id=None, name=None)
+        repository.get_candidates(
+            tenant_id=_VIEWER_TENANT_ID, cursor=None, limit=0, app_id=None, name=None, mode=InstalledAppListMode.ALL
+        )
+        == ()
+    )
+    assert (
+        repository.get_candidates(
+            tenant_id=_VIEWER_TENANT_ID, cursor=None, limit=2, app_id=None, name=None, mode=InstalledAppListMode.ALL
+        )
         == all_rows[:2]
     )
+
+
+@pytest.mark.parametrize(
+    ("sort_by", "expected_numbers"),
+    [
+        ("last_modified", [5, 2, 3, 4, 1]),
+        ("recently_created", [1, 3, 4, 2, 5]),
+        ("earliest_created", [2, 5, 3, 4, 1]),
+    ],
+)
+def test_candidates_sort_by_app_timestamps_and_page_through_equal_timestamps(
+    sqlite_session_factory: sessionmaker[Session], sort_by: AppListSortBy, expected_numbers: list[int]
+) -> None:
+    installation_ids: dict[int, str] = {}
+    with sqlite_session_factory.begin() as session:
+        for number, created_day, updated_day in [(1, 3, 1), (2, 1, 3), (3, 2, 2), (4, 2, 2), (5, 1, 4)]:
+            app = _app_with_publication(session)
+            app.created_at = _USED_AT + timedelta(days=created_day)
+            app.updated_at = _USED_AT + timedelta(days=updated_day)
+            installation = _installation(app_id=app.id)
+            installation.id = f"00000000-0000-4000-8000-{number:012d}"
+            installation.is_pinned = number == 1
+            installation.last_used_at = _USED_AT if number == 1 else None
+            session.add(installation)
+            installation_ids[number] = installation.id
+    repository = SQLAlchemyInstalledAppRepository(session_factory=sqlite_session_factory)
+    expected = [installation_ids[number] for number in expected_numbers]
+
+    rows = repository.get_candidates(
+        tenant_id=_VIEWER_TENANT_ID,
+        cursor=None,
+        limit=20,
+        app_id=None,
+        name=None,
+        mode=InstalledAppListMode.ALL,
+        sort_by=sort_by,
+    )
+
+    assert [row.id for row in rows] == expected
+    for index, row in enumerate(rows):
+        cursor = row.cursor(sort_by=sort_by)
+        assert isinstance(cursor, InstalledAppSortCursor)
+        assert cursor.sort_by == sort_by
+        remaining = repository.get_candidates(
+            tenant_id=_VIEWER_TENANT_ID,
+            cursor=cursor,
+            limit=20,
+            app_id=None,
+            name=None,
+            mode=InstalledAppListMode.ALL,
+            sort_by=sort_by,
+        )
+        assert [candidate.id for candidate in remaining] == expected[index + 1 :]
+
+
+@pytest.mark.parametrize("sort_by", [None, "last_modified", "recently_created", "earliest_created"])
+@pytest.mark.parametrize("dialect", [mysql.dialect(), postgresql.dialect()], ids=["mysql", "postgresql"])
+def test_candidates_order_compiles_without_nulls_last_for_every_dialect(
+    sqlite_session_factory: sessionmaker[Session], dialect: Dialect, sort_by: AppListSortBy | None
+) -> None:
+    statements: list[Select[tuple[InstalledApp, App]]] = []
+
+    @event.listens_for(sqlite_session_factory, "do_orm_execute")
+    def capture(state: ORMExecuteState) -> None:
+        if isinstance(state.statement, Select):
+            statements.append(state.statement)
+
+    repository = SQLAlchemyInstalledAppRepository(session_factory=sqlite_session_factory)
+    cursor = (
+        InstalledAppCursor(is_pinned=False, last_used_at=None, installed_app_id=str(uuid4()))
+        if sort_by is None
+        else InstalledAppSortCursor(sort_by=sort_by, timestamp=_USED_AT, installed_app_id=str(uuid4()))
+    )
+    repository.get_candidates(
+        tenant_id=_VIEWER_TENANT_ID,
+        cursor=cursor,
+        limit=20,
+        app_id=None,
+        name=None,
+        mode=InstalledAppListMode.ALL,
+        sort_by=sort_by,
+    )
+
+    assert len(statements) == 1
+    # MySQL rejects NULLS LAST, so null dates must sort last through a portable key.
+    assert "NULLS" not in str(statements[0].compile(dialect=dialect)).upper()
 
 
 @pytest.mark.parametrize("search", ["  50%_\\  ", "50%_\\", "literal"])
@@ -376,20 +518,82 @@ def test_candidates_filter_literal_case_insensitive_name_and_app_with_workspace_
     repository = SQLAlchemyInstalledAppRepository(session_factory=sqlite_session_factory)
 
     candidates = repository.get_candidates(
-        tenant_id=_VIEWER_TENANT_ID, cursor=None, limit=10, app_id=matching.id, name=search
+        tenant_id=_VIEWER_TENANT_ID,
+        cursor=None,
+        limit=10,
+        app_id=matching.id,
+        name=search,
+        mode=InstalledAppListMode.COMPLETION,
     )
 
     assert [row.app.id for row in candidates] == [matching.id]
     if search != "literal":
         by_name = repository.get_candidates(
-            tenant_id=_VIEWER_TENANT_ID, cursor=None, limit=10, app_id=None, name=search
+            tenant_id=_VIEWER_TENANT_ID,
+            cursor=None,
+            limit=10,
+            app_id=None,
+            name=search,
+            mode=InstalledAppListMode.COMPLETION,
         )
         assert [row.app.id for row in by_name] == [matching.id]
-    assert len(repository.get_candidates(tenant_id=_VIEWER_TENANT_ID, cursor=None, limit=10, app_id="", name="  ")) == 2
     assert (
-        repository.get_candidates(tenant_id=_VIEWER_TENANT_ID, cursor=None, limit=10, app_id=foreign.id, name=None)
+        len(
+            repository.get_candidates(
+                tenant_id=_VIEWER_TENANT_ID, cursor=None, limit=10, app_id="", name="  ", mode=InstalledAppListMode.ALL
+            )
+        )
+        == 2
+    )
+    assert (
+        repository.get_candidates(
+            tenant_id=_VIEWER_TENANT_ID,
+            cursor=None,
+            limit=10,
+            app_id=foreign.id,
+            name=None,
+            mode=InstalledAppListMode.COMPLETION,
+        )
         == ()
     )
+    assert (
+        repository.get_candidates(
+            tenant_id=_VIEWER_TENANT_ID,
+            cursor=None,
+            limit=10,
+            app_id=matching.id,
+            name=search,
+            mode=InstalledAppListMode.WORKFLOW,
+        )
+        == ()
+    )
+
+
+@pytest.mark.parametrize("mode", list(InstalledAppListMode))
+def test_candidates_filter_exact_mode_without_relaxing_publication_or_workspace_scope(
+    sqlite_session_factory: sessionmaker[Session], mode: InstalledAppListMode
+) -> None:
+    expected: set[str] = set()
+    with sqlite_session_factory.begin() as session:
+        for app_mode in AppMode:
+            app = _app_with_publication(session, mode=app_mode)
+            installation = _installation(app_id=app.id)
+            session.add(installation)
+            session.flush()
+            if app_mode != AppMode.AGENT and mode in ("all", app_mode):
+                expected.add(installation.id)
+            unpublished = _app_with_publication(session, mode=app_mode, published=False)
+            session.add(_installation(app_id=unpublished.id))
+            foreign = _installation(app_id=app.id)
+            foreign.tenant_id = _OWNER_TENANT_ID
+            session.add(foreign)
+    repository = SQLAlchemyInstalledAppRepository(session_factory=sqlite_session_factory)
+
+    candidates = repository.get_candidates(
+        tenant_id=_VIEWER_TENANT_ID, cursor=None, limit=20, app_id=None, name=None, mode=mode
+    )
+
+    assert {row.id for row in candidates} == expected
 
 
 @pytest.mark.parametrize("field", ["id", "tenant_id", "app_id"])

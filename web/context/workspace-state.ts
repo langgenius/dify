@@ -1,14 +1,10 @@
-'use client'
-
 import { atom } from 'jotai'
 import { atomWithQuery } from 'jotai-tanstack-query'
 import { consoleQuery } from '@/service/console'
 import { initialWorkspaceSummary } from './app-context-defaults'
 import { getWorkspaceRoleFlags, normalizeCurrentWorkspaceSummary } from './app-context-normalizers'
-import { authSessionRevisionAtom } from './auth-session-state'
 
-const currentWorkspaceQueryAtom = atomWithQuery((get) => {
-  get(authSessionRevisionAtom)
+const currentWorkspaceQueryAtom = atomWithQuery(() => {
   return consoleQuery.workspaces.current.summary.get.queryOptions({
     select: normalizeCurrentWorkspaceSummary,
   })
@@ -40,4 +36,9 @@ export const isCurrentWorkspaceDatasetOperatorAtom = atom((get) => {
 
 export const currentWorkspaceLoadingAtom = atom((get) => {
   return get(currentWorkspaceQueryAtom).isPending
+})
+
+export const currentWorkspaceLoadErrorAtom = atom((get) => {
+  const query = get(currentWorkspaceQueryAtom)
+  return query.data === undefined ? query.error : null
 })

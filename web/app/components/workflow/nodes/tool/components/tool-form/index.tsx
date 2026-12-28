@@ -1,12 +1,13 @@
-'use client'
-import type { FC } from 'react'
 import type { Tool } from '@/app/components/tools/types'
 import type { FormInputSchema } from '@/app/components/workflow/nodes/_base/components/form-input-item.helpers'
 import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/types'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
-import ToolFormItem from './item'
+import { useEffect, useRef } from 'react'
+import { isToolSettingShowOnSatisfied } from '@/app/components/plugins/plugin-detail-panel/tool-selector/utils/show-on'
+import { resetToolSettingFieldValue } from '@/app/components/tools/utils/to-form-schema'
+import { ToolFormItem } from './item'
 
-type Props = Readonly<{
+type Props = {
   staticSchema?: boolean
   readOnly: boolean
   nodeId: string
@@ -14,40 +15,58 @@ type Props = Readonly<{
   value: ResourceVarInputs
   onChange: (value: ResourceVarInputs) => void
   onOpen?: (index: number) => void
-  inPanel?: boolean
   currentTool?: Tool
   currentProvider?: ToolWithProvider
   showManageInputField?: boolean
   onManageInputField?: () => void
   extraParams?: Record<string, any>
-}>
+}
 
-const ToolForm: FC<Props> = ({
+const ToolForm = ({
   readOnly,
   staticSchema = false,
   nodeId,
   schema,
   value,
   onChange,
-  inPanel,
   currentTool,
   currentProvider,
   showManageInputField,
   onManageInputField,
   extraParams,
-}) => {
+}: Props) => {
+  const visibleSchemas = schema.filter((s) => isToolSettingShowOnSatisfied(s.show_on, value))
+
+  const schemaVarsKey = schema.map((s) => s.variable).join('\0')
+  const previousVisibilityRef = useRef<{ schemaKey: string; visible: Set<string> } | null>(null)
+
+  useEffect(() => {
+    const currentVisible = new Set(visibleSchemas.map((s) => s.variable))
+    const previous = previousVisibilityRef.current
+    previousVisibilityRef.current = { schemaKey: schemaVarsKey, visible: currentVisible }
+    if (!previous || previous.schemaKey !== schemaVarsKey) return
+    const patch: ResourceVarInputs = {}
+    for (const s of schema) {
+      const variable = s.variable
+      const wasVisible = previous.visible.has(variable)
+      const nowVisible = currentVisible.has(variable)
+      if (wasVisible && !nowVisible)
+        patch[variable] = resetToolSettingFieldValue(s as { type: string; default?: string })
+    }
+    if (Object.keys(patch).length > 0) onChange({ ...value, ...patch })
+  }, [visibleSchemas, schema, schemaVarsKey, value, onChange])
+
   return (
     <div className="space-y-1">
-      {schema.map((schema, index) => (
+      {visibleSchemas.map((formSchema) => (
         <ToolFormItem
-          key={index}
+          key={formSchema.variable}
           readOnly={readOnly}
           staticSchema={staticSchema}
           nodeId={nodeId}
-          schema={schema}
+          schema={formSchema}
           value={value}
           onChange={onChange}
-          inPanel={inPanel}
           currentTool={currentTool}
           currentProvider={currentProvider}
           showManageInputField={showManageInputField}

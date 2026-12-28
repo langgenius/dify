@@ -1,0 +1,16 @@
+{% extends "_base_email.html" %}
+{% block content %}
+      <h1 class="title">{{ copy.title }}</h1>
+      <p class="text">{{ copy.request }}</p>
+      <p class="text">{{ copy.instructions }}</p>
+      <p class="text">{{ copy.expiration }}</p>
+      <div class="code-box">
+        <span class="code" dir="ltr">{{ code }}</span>
+      </div>
+      <p class="section-title">{{ copy.warning }}</p>
+      <ul class="list">
+        <li>{{ copy.immediate }}</li>
+        <li>{{ copy.permissions }}</li>
+      </ul>
+      <p class="tips">{{ copy.unexpected_request }}</p>
+{% endblock %}
