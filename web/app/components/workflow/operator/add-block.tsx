@@ -1,8 +1,9 @@
+import type { PopoverChangeEventDetails } from '@langgenius/dify-ui/popover'
 import type { BlockSelectorProps } from '@/app/components/workflow/block-selector'
 import type { Node, OnSelectBlock } from '@/app/components/workflow/types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStoreApi } from 'reactflow'
 import BlockSelector from '@/app/components/workflow/block-selector'
@@ -15,19 +16,19 @@ import { useAvailableBlocks } from '../hooks/use-available-blocks'
 import { useNodesMetaData } from '../hooks/use-nodes-meta-data'
 import { usePanelInteractions } from '../hooks/use-panel-interactions'
 import { useNodesReadOnly } from '../hooks/use-workflow'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
 import {
   generateNewNode,
   getNodeCustomTypeByNodeDataType,
   getNodesWithSameDefaultDataType,
-} from '../utils'
+} from '../utils/node'
 
 type AddBlockProps = Pick<
   BlockSelectorProps,
-  'triggerClassName' | 'sideOffset' | 'alignOffset' | 'isolateKeyboardEvents'
+  'triggerClassName' | 'sideOffset' | 'alignOffset' | 'isolateKeyboardEvents' | 'modal'
 > & {
   renderTrigger?: BlockSelectorProps['trigger']
-  onClose?: () => void
+  onClose?: (details?: PopoverChangeEventDetails) => void
 }
 const AddBlock = ({
   renderTrigger,
@@ -36,6 +37,7 @@ const AddBlock = ({
   alignOffset,
   onClose,
   isolateKeyboardEvents,
+  modal,
 }: AddBlockProps) => {
   const { t } = useTranslation(['workflow'] as const)
   const store = useStoreApi()
@@ -49,42 +51,36 @@ const AddBlock = ({
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const showStartTab = resourceKind !== 'knowledge-pipeline' && !isChatflow
 
-  const handleOpenChange = useCallback(
-    (open: boolean) => {
-      setOpen(open)
-      if (!open) (onClose ?? handlePaneContextmenuCancel)()
-    },
-    [handlePaneContextmenuCancel, onClose],
-  )
+  const handleOpenChange = (open: boolean, details?: PopoverChangeEventDetails) => {
+    setOpen(open)
+    if (!open) (onClose ?? handlePaneContextmenuCancel)(details)
+  }
 
-  const handleSelect = useCallback<OnSelectBlock>(
-    (type, pluginDefaultValue) => {
-      const { getNodes } = store.getState()
-      const { defaultValue } = nodesMetaDataMap![type]
-      const nodes = getNodes()
-      const nodesWithSameType = getNodesWithSameDefaultDataType(nodes, type, defaultValue)
-      const { newNode } = generateNewNode({
-        type: getNodeCustomTypeByNodeDataType(type),
-        data: {
-          ...(defaultValue as Node['data']),
-          title:
-            nodesWithSameType.length > 0
-              ? `${defaultValue.title} ${nodesWithSameType.length + 1}`
-              : defaultValue.title,
-          ...pluginDefaultValue,
-          _isCandidate: true,
-        },
-        position: {
-          x: 0,
-          y: 0,
-        },
-      })
-      workflowStore.setState({
-        candidateNode: newNode,
-      })
-    },
-    [store, workflowStore, nodesMetaDataMap],
-  )
+  const handleSelect: OnSelectBlock = (type, pluginDefaultValue) => {
+    const { getNodes } = store.getState()
+    const { defaultValue } = nodesMetaDataMap![type]
+    const nodes = getNodes()
+    const nodesWithSameType = getNodesWithSameDefaultDataType(nodes, type, defaultValue)
+    const { newNode } = generateNewNode({
+      type: getNodeCustomTypeByNodeDataType(type),
+      data: {
+        ...(defaultValue as Node['data']),
+        title:
+          nodesWithSameType.length > 0
+            ? `${defaultValue.title} ${nodesWithSameType.length + 1}`
+            : defaultValue.title,
+        ...pluginDefaultValue,
+        _isCandidate: true,
+      },
+      position: {
+        x: 0,
+        y: 0,
+      },
+    })
+    workflowStore.setState({
+      candidateNode: newNode,
+    })
+  }
 
   const renderTriggerElement = (
     <IconButton
@@ -102,6 +98,7 @@ const AddBlock = ({
   return (
     <BlockSelector
       open={open}
+      modal={modal}
       onOpenChange={handleOpenChange}
       disabled={nodesReadOnly}
       onSelect={handleSelect}
@@ -123,4 +120,4 @@ const AddBlock = ({
   )
 }
 
-export default memo(AddBlock)
+export default AddBlock

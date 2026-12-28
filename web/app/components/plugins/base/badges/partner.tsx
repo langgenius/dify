@@ -1,7 +1,3 @@
-'use client'
-
-import type { FC } from 'react'
-import { useResolvedTheme } from '@/features/theme/hooks'
 import IconWithTooltip from './icon-with-tooltip'
 
 type PartnerProps = {
@@ -9,13 +5,10 @@ type PartnerProps = {
   text: string
 }
 
-const Partner: FC<PartnerProps> = ({ className, text }) => {
-  const theme = useResolvedTheme()
-
+const Partner = ({ className, text }: PartnerProps) => {
   return (
     <IconWithTooltip
       className={className}
-      theme={theme}
       lightIconClassName={'i-custom-public-plugins-partner-light'}
       darkIconClassName={'i-custom-public-plugins-partner-dark'}
       popupContent={text}

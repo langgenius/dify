@@ -1,9 +1,13 @@
-from collections.abc import Callable
+import json
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
 from pytest_mock import MockerFixture
 
+from configs import dify_config
 from core.helper.marketplace import (
     batch_fetch_plugin_by_ids,
     batch_fetch_plugin_manifests,
@@ -12,23 +16,78 @@ from core.helper.marketplace import (
     get_plugin_pkg_url,
     record_install_plugin_event,
 )
-from core.plugin.entities.marketplace import MarketplacePluginSnapshot
+from core.plugin.entities.marketplace import MarketplacePluginDeclaration, MarketplacePluginSnapshot
+from core.plugin.entities.plugin import PluginResourceRequirements
+from core.tools.entities.common_entities import I18nObject
 
 
 def _response(payload: dict[str, object]) -> httpx.Response:
     return httpx.Response(200, json=payload, request=httpx.Request("POST", "https://marketplace.test"))
 
 
-def test_get_plugin_pkg_url_contains_unique_identifier() -> None:
+type _MarketplaceStub = Callable[[Callable[[httpx.Request], httpx.Response]], None]
+
+
+@pytest.fixture
+def marketplace_post(mocker: MockerFixture) -> Iterator[_MarketplaceStub]:
+    """Answer the module's POST requests from a handler instead of the network."""
+    with ExitStack() as stack:
+
+        def install(answer: Callable[[httpx.Request], httpx.Response]) -> None:
+            client = stack.enter_context(httpx.Client(transport=httpx.MockTransport(answer)))
+            mocker.patch("core.helper.marketplace.httpx.post", client.post)
+
+        yield install
+
+
+def _answer_once(
+    path: str, body: dict[str, str] | dict[str, list[str]], response: httpx.Response
+) -> Callable[[httpx.Request], httpx.Response]:
+    """Return the response for the first request, which must be exactly the expected one."""
+    responses = [response]
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert request.url.path == path
+        assert json.loads(request.content) == body
+        assert request.extensions["timeout"] == {"connect": 30, "read": 30, "write": 30, "pool": 30}
+        if path == "/api/v1/plugins/batch":
+            assert request.headers["X-Dify-Version"] == dify_config.project.version
+        return responses.pop()
+
+    return answer
+
+
+def _declaration(name: str, memory: int) -> MarketplacePluginDeclaration:
+    return MarketplacePluginDeclaration(
+        name=name,
+        org="test",
+        plugin_id=f"test/{name}",
+        icon=f"{name}.png",
+        label=I18nObject(en_US=f"Plugin {name}"),
+        brief=I18nObject(en_US=f"Brief {name}"),
+        resource=PluginResourceRequirements(memory=memory),
+        latest_version="1.0.0",
+        latest_package_identifier=f"test/{name}:1.0.0@checksum",
+        status="active",
+        deprecated_reason="",
+        alternative_plugin_id="",
+    )
+
+
+def test_get_plugin_pkg_url_uses_download_url_endpoint() -> None:
+    """Given a checksum-bearing identifier, require the exact endpoint and lossless query encoding."""
     url = get_plugin_pkg_url("langgenius/openai:0.4.2@checksum")
 
-    assert "api/v1/plugins/download" in url
-    assert "unique_identifier=langgenius%2Fopenai%3A0.4.2%40checksum" in url
+    parsed = urlparse(url)
+    assert parsed.path == "/api/v1/plugins/download-url"
+    assert parse_qs(parsed.query) == {"unique_identifier": ["langgenius/openai:0.4.2@checksum"]}
 
 
 def test_download_plugin_pkg_delegates_with_configured_size(
     mocker: MockerFixture, config_overrides: Callable[..., None]
 ) -> None:
+    """Given a package size limit, pass the exact endpoint and identifier to the downloader."""
     mocked_download = mocker.patch("core.helper.marketplace.download_with_size_limit", return_value=b"pkg")
     config_overrides(PLUGIN_MAX_PACKAGE_SIZE=1234)
 
@@ -37,7 +96,9 @@ def test_download_plugin_pkg_delegates_with_configured_size(
     assert result == b"pkg"
     mocked_download.assert_called_once()
     called_url, called_limit = mocked_download.call_args.args
-    assert "unique_identifier=langgenius%2Fopenai%3A0.4.2%40checksum" in called_url
+    parsed = urlparse(called_url)
+    assert parsed.path == "/api/v1/plugins/download-url"
+    assert parse_qs(parsed.query) == {"unique_identifier": ["langgenius/openai:0.4.2@checksum"]}
     assert called_limit == 1234
 
 
@@ -48,16 +109,11 @@ def test_batch_fetch_plugin_by_ids_returns_empty_for_empty_input(mocker: MockerF
     post_mock.assert_not_called()
 
 
-def test_batch_fetch_plugin_by_ids_returns_plugins_from_response(mocker: MockerFixture) -> None:
-    response = _response({"data": {"plugins": [{"id": "p1"}]}})
-    check_status = mocker.spy(response, "raise_for_status")
-    post_mock = mocker.patch("core.helper.marketplace.httpx.post", return_value=response)
+def test_batch_fetch_plugin_by_ids_returns_plugins_from_response(marketplace_post: _MarketplaceStub) -> None:
+    response = httpx.Response(200, json={"data": {"plugins": [{"id": "p1"}]}})
+    marketplace_post(_answer_once("/api/v1/plugins/batch", {"plugin_ids": ["p1"]}, response))
 
-    plugins = batch_fetch_plugin_by_ids(["p1"])
-
-    assert plugins == [{"id": "p1"}]
-    post_mock.assert_called_once()
-    check_status.assert_called_once()
+    assert batch_fetch_plugin_by_ids(["p1"]) == [{"id": "p1"}]
 
 
 def test_batch_fetch_plugin_by_ids_rejects_invalid_plugins_response(mocker: MockerFixture) -> None:
@@ -75,32 +131,43 @@ def test_batch_fetch_plugin_manifests_returns_empty_for_empty_input(mocker: Mock
     post_mock.assert_not_called()
 
 
-def test_batch_fetch_plugin_manifests_validates_and_returns_plugins(mocker: MockerFixture) -> None:
-    response = _response({"data": {"plugins": [{"id": "p1"}, {"id": "p2"}]}})
-    check_status = mocker.spy(response, "raise_for_status")
-    post_mock = mocker.patch("core.helper.marketplace.httpx.post", return_value=response)
-    validate_mock = mocker.patch(
-        "core.helper.marketplace.MarketplacePluginDeclaration.model_validate",
-        side_effect=["manifest-1", "manifest-2"],
+def test_batch_fetch_plugin_manifests_validates_and_returns_plugins(marketplace_post: _MarketplaceStub) -> None:
+    plugins = [_declaration("a", memory=256), _declaration("b", memory=512)]
+    response = httpx.Response(200, json={"data": {"plugins": [plugin.model_dump(mode="json") for plugin in plugins]}})
+    marketplace_post(_answer_once("/api/v1/plugins/batch", {"plugin_ids": ["test/a", "test/b"]}, response))
+
+    assert batch_fetch_plugin_manifests(["test/a", "test/b"]) == plugins
+
+
+def test_record_install_plugin_event_posts_identifier(marketplace_post: _MarketplaceStub) -> None:
+    response = httpx.Response(200, json={"data": "ok"})
+    marketplace_post(
+        _answer_once("/api/v1/stats/plugins/install_count", {"unique_identifier": "plugin.a"}, response),
     )
-
-    result = batch_fetch_plugin_manifests(["p1", "p2"])
-
-    assert result == ["manifest-1", "manifest-2"]
-    post_mock.assert_called_once()
-    assert validate_mock.call_count == 2
-    check_status.assert_called_once()
-
-
-def test_record_install_plugin_event_posts_and_checks_status(mocker: MockerFixture) -> None:
-    response = _response({})
-    check_status = mocker.spy(response, "raise_for_status")
-    post_mock = mocker.patch("core.helper.marketplace.httpx.post", return_value=response)
 
     record_install_plugin_event("plugin.a")
 
-    post_mock.assert_called_once()
-    check_status.assert_called_once()
+    # Only the stub's single answer gives the response a request, so the event was really sent.
+    assert response.request.method == "POST"
+
+
+@pytest.mark.parametrize("status_code", [302, 404, 500])
+@pytest.mark.parametrize(
+    "send",
+    [
+        lambda: batch_fetch_plugin_by_ids(["p1"]),
+        lambda: batch_fetch_plugin_manifests(["p1"]),
+        lambda: record_install_plugin_event("plugin.a"),
+    ],
+    ids=["by-ids", "manifests", "install-event"],
+)
+def test_marketplace_error_status_is_raised(
+    marketplace_post: _MarketplaceStub, send: Callable[[], object], status_code: int
+) -> None:
+    marketplace_post(lambda _request: httpx.Response(status_code, json={"data": {"plugins": [{"id": "p1"}]}}))
+
+    with pytest.raises(httpx.HTTPStatusError):
+        send()
 
 
 def test_fetch_global_plugin_manifest_caches_each_plugin(mocker: MockerFixture) -> None:

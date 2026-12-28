@@ -1,19 +1,15 @@
-'use client'
-import type { FC } from 'react'
-import { cn } from '@langgenius/dify-ui/cn'
+import type { MenuProps } from '@langgenius/dify-ui/menu'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
-  inCard?: boolean
-  onOpenChange?: (open: boolean) => void
+type Props = Pick<MenuProps, 'onOpenChange'> & {
   onEdit: () => void
   onRemove: () => void
-}>
+}
 
-const OperationMenu: FC<Props> = ({ inCard, onOpenChange, onEdit, onRemove }) => {
+const OperationMenu = ({ onOpenChange, onEdit, onRemove }: Props) => {
   const { t } = useTranslation(['common', 'tools'])
 
   return (
@@ -21,11 +17,11 @@ const OperationMenu: FC<Props> = ({ inCard, onOpenChange, onEdit, onRemove }) =>
       <MenuTrigger
         render={
           <IconButton
-            size={inCard ? 'lg' : 'md'}
+            size="lg"
             aria-label={t(($) => $['operation.more'], { ns: 'common' })}
             className="data-popup-open:bg-state-base-hover"
           >
-            <span aria-hidden className={cn('i-ri-more-fill size-4', inCard && 'size-5')} />
+            <span aria-hidden className="i-ri-more-fill size-4" />
           </IconButton>
         }
       />
@@ -49,4 +45,4 @@ const OperationMenu: FC<Props> = ({ inCard, onOpenChange, onEdit, onRemove }) =>
     </Menu>
   )
 }
-export default React.memo(OperationMenu)
+export default memo(OperationMenu)

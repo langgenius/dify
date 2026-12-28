@@ -12,7 +12,7 @@ import { useAccessPointActions } from '../shared/use-access-point-actions'
 
 const mocks = vi.hoisted(() => ({
   fetchAppDetail: vi.fn(),
-  toast: vi.fn(),
+  toast: { error: vi.fn(), success: vi.fn() },
   updateAppSiteConfig: vi.fn(),
 }))
 
@@ -87,34 +87,18 @@ describe('useAccessPointActions', () => {
     } satisfies AppSiteResponse)
   })
 
-  it('refreshes access metadata through the app detail query', async () => {
-    const { result, queryClient } = renderActions()
-
-    await act(async () => result.current.refreshAppDetail())
-
-    await waitFor(() => {
-      expect(mocks.fetchAppDetail).toHaveBeenCalledWith({ params: { app_id: 'app-1' } })
-      expect(
-        queryClient.getQueryData(
-          consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: 'app-1' } } }),
-        ),
-      ).toEqual(createAppDetailFixture())
-    })
-  })
-
-  it('reports a failed save without invalidating app details', async () => {
+  it('leaves a failed save to the mutation cache and does not refresh app details', async () => {
     mocks.updateAppSiteConfig.mockRejectedValueOnce(new Error('request failed'))
     const { result } = renderActions()
     await act(async () => {
       expect(await result.current.saveSiteConfig(siteConfig)).toBe(false)
     })
     expect(mocks.fetchAppDetail).not.toHaveBeenCalled()
-    expect(mocks.toast).toHaveBeenCalledWith('common.actionMsg.modifiedUnsuccessfully', {
-      type: 'error',
-    })
+    expect(mocks.toast.error).not.toHaveBeenCalled()
+    expect(mocks.toast.success).not.toHaveBeenCalled()
   })
 
-  it('invalidates app detail and lists after saving site configuration', async () => {
+  it('waits for the app detail after saving site configuration', async () => {
     const { queryClient, result } = renderActions()
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
 
@@ -129,11 +113,8 @@ describe('useAccessPointActions', () => {
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: 'app-1' } } }),
     })
-    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: consoleQuery.apps.get.key() })
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.apps.starred.get.key(),
-    })
-    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: consoleQuery.apps.recent.get.key() })
+    // App lists refresh through the global mutation fallback, not the site policy.
+    expect(invalidateQueries).not.toHaveBeenCalledWith({ queryKey: consoleQuery.apps.get.key() })
     await waitFor(() =>
       expect(
         queryClient.getQueryData(
@@ -152,9 +133,9 @@ describe('useAccessPointActions', () => {
     })
 
     await waitFor(() => expect(mocks.fetchAppDetail).toHaveBeenCalledOnce())
-    expect(mocks.toast).toHaveBeenCalledExactlyOnceWith('common.actionMsg.modifiedSuccessfully', {
-      type: 'success',
-    })
+    expect(mocks.toast.success).toHaveBeenCalledExactlyOnceWith(
+      'common.actionMsg.modifiedSuccessfully',
+    )
   })
 
   it('keeps site configuration behind Access Point management permission', async () => {
