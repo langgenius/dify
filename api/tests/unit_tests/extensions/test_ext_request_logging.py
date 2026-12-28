@@ -8,13 +8,23 @@ from uuid import UUID
 
 import pytest
 from flask import Flask, Response, stream_with_context
+from opentelemetry import propagate
 from opentelemetry.instrumentation.flask import FlaskInstrumentor
+from opentelemetry.propagators.b3 import B3MultiFormat
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import NonRecordingSpan, SpanContext, SpanKind, use_span
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+from werkzeug.middleware.proxy_fix import ProxyFix
 
-from core.logging.context import LoggingContext, get_logging_context, set_identity_context
+from core.logging.context import (
+    LoggingContext,
+    get_logging_context,
+    get_request_id,
+    get_trace_context,
+    set_identity_context,
+)
 from extensions import ext_request_logging
 from extensions.ext_request_logging import _is_content_type_json, _log_request_finished, init_app
 from extensions.otel.instrumentation import bind_authenticated_context
@@ -293,7 +303,7 @@ def instrumented_api() -> Iterator[tuple[Flask, InMemorySpanExporter]]:
 
 @pytest.mark.parametrize("incoming", ["gateway_Ab.01-Z", "x", "x" * 128, None, "", "x" * 129, "a b", "a/b", "é"])
 @pytest.mark.usefixtures("enable_request_logging")
-@config_overrides_context(ENABLE_OTEL=True)
+@config_overrides_context(ENABLE_OTEL=True, REQUEST_ID_TRUSTED_PROXY_CIDRS="127.0.0.1/32")
 def test_access_correlation_and_header_validation(
     instrumented_api: tuple[Flask, InMemorySpanExporter], incoming: str | None, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -337,7 +347,7 @@ def test_access_correlation_and_header_validation(
 
 
 @pytest.mark.usefixtures("enable_request_logging")
-@config_overrides_context(ENABLE_OTEL=True)
+@config_overrides_context(ENABLE_OTEL=True, REQUEST_ID_TRUSTED_PROXY_CIDRS="127.0.0.1/32")
 def test_denied_request_has_only_request_correlation(
     instrumented_api: tuple[Flask, InMemorySpanExporter], caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -356,7 +366,7 @@ def test_denied_request_has_only_request_correlation(
 
 
 def test_parallel_requests_and_cancelled_stream_clear_all_context(monkeypatch: pytest.MonkeyPatch) -> None:
-    apply_config_overrides(monkeypatch, ENABLE_REQUEST_LOGGING=False)
+    apply_config_overrides(monkeypatch, ENABLE_REQUEST_LOGGING=False, REQUEST_ID_TRUSTED_PROXY_CIDRS="127.0.0.1/32")
     app = Flask(__name__)
     init_app(app)
     barrier = Barrier(2, timeout=10)
@@ -384,6 +394,73 @@ def test_parallel_requests_and_cancelled_stream_clear_all_context(monkeypatch: p
     assert next(iter(response.response)) == b"first"
     response.close()
     assert get_logging_context() == LoggingContext()
+
+
+@pytest.mark.parametrize(
+    ("proxy_cidrs", "peer", "forwarded", "trusted"),
+    [
+        ("", "192.0.2.1", "192.0.2.1", False),
+        ("192.0.2.1/32", "198.51.100.1", "192.0.2.1", False),
+        ("192.0.2.1/32", "192.0.2.1", "198.51.100.1", True),
+        ("192.0.2.1/32,invalid", "192.0.2.1", "198.51.100.1", False),
+    ],
+)
+def test_request_id_uses_transport_peer(proxy_cidrs: str, peer: str, forwarded: str, trusted: bool) -> None:
+    app = Flask(__name__)
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
+    app.add_url_rule("/", view_func=get_request_id)
+    init_app(app)
+    with config_overrides_context(REQUEST_ID_TRUSTED_PROXY_CIDRS=proxy_cidrs):
+        response = app.test_client().get(
+            "/",
+            headers={"X-Request-ID": "gateway-id", "X-Forwarded-For": forwarded},
+            environ_overrides={"REMOTE_ADDR": peer},
+        )
+    request_id = response.get_data(as_text=True)
+    if trusted:
+        assert request_id == "gateway-id"
+    else:
+        assert UUID(request_id).version == 4
+
+
+@pytest.mark.parametrize("format", ["w3c", "b3"])
+@pytest.mark.usefixtures("enable_request_logging")
+@config_overrides_context(ENABLE_OTEL=True, REQUEST_ID_TRUSTED_PROXY_CIDRS="127.0.0.1/32")
+def test_inherited_trace_propagates_without_becoming_log_correlation(
+    instrumented_api: tuple[Flask, InMemorySpanExporter], caplog: pytest.LogCaptureFixture, format: str
+) -> None:
+    app, exporter = instrumented_api
+    exporter.clear()
+    trace_id = "0123456789abcdef0123456789abcdef"
+    span_id = "0123456789abcdef"
+    original = propagate.get_global_textmap()
+    if format == "w3c":
+        propagator = TraceContextTextMapPropagator()
+        headers = {"traceparent": f"00-{trace_id}-{span_id}-01"}
+    else:
+        propagator = B3MultiFormat()
+        headers = {"X-B3-TraceID": trace_id, "X-B3-SpanID": span_id, "X-B3-Sampled": "1"}
+    propagate.set_global_textmap(propagator)
+    try:
+        with caplog.at_level(logging.INFO, logger=ext_request_logging.__name__):
+            app.test_client().post("/items/test", headers={**headers, "X-Request-ID": "gateway-id"})
+        (span,) = exporter.get_finished_spans()
+        assert span.context is not None
+        assert span.context.trace_id == int(trace_id, 16)
+        (record,) = _captured_records(caplog, logging.INFO)
+        assert trace_id not in record.getMessage()
+        assert vars(record)["attributes"]["request_id"] == "gateway-id"
+        assert get_trace_context() == ("", "")
+
+        caplog.clear()
+        with caplog.at_level(logging.INFO, logger=ext_request_logging.__name__):
+            app.test_client().post("/items/test")
+        (_, new_span) = exporter.get_finished_spans()
+        assert new_span.context is not None
+        (record,) = _captured_records(caplog, logging.INFO)
+        assert f"{new_span.context.trace_id:032x}" in record.getMessage()
+    finally:
+        propagate.set_global_textmap(original)
 
 
 @pytest.mark.usefixtures("enable_request_logging")

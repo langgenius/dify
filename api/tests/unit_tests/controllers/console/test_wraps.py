@@ -232,6 +232,28 @@ class TestCurrentContextInjection:
         login_required.assert_called_once()
         account_initialization_required.assert_called_once()
 
+    @pytest.mark.parametrize(("otel_trace_id", "expected"), [("", None), ("local-trace", "local-trace")])
+    def test_personal_account_admission_ignores_external_trace_header(self, otel_trace_id, expected):
+        account = make_account()
+        account.status = AccountStatus.ACTIVE
+        with (
+            patch("controllers.console.flask_admission.setup_required", side_effect=lambda view: view),
+            patch("controllers.console.flask_admission.login_required", side_effect=lambda view: view),
+            patch("controllers.console.flask_admission._refuse_unless_browser_session"),
+            patch(
+                "controllers.console.flask_admission.current_account_with_tenant_optional", return_value=(account, None)
+            ),
+            patch("controllers.console.flask_admission.get_trace_id", return_value=otel_trace_id),
+        ):
+
+            class Handler:
+                @flask_admission.console_personal_account_admission
+                def get(self, request_context):
+                    return request_context
+
+            with Flask(__name__).test_request_context(headers={"X-Trace-Id": "untrusted-audit-value"}):
+                assert Handler().get().trace_id == expected
+
     @pytest.mark.parametrize(
         ("status", "admitted"),
         [(AccountStatus.ACTIVE, True), (AccountStatus.UNINITIALIZED, False)],

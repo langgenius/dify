@@ -58,6 +58,29 @@ def _trusted_networks(config: str) -> tuple[IPNetwork, ...]:
     return tuple(networks)
 
 
+def _immediate_peer(environ: Mapping[str, object]) -> IPAddress:
+    original = environ.get("werkzeug.proxy_fix.orig")
+    if original is not None:
+        if not isinstance(original, Mapping):
+            raise NetworkAccessClientIPUnavailableError("current client IP is unavailable")
+        peer_value = original.get("REMOTE_ADDR")
+    else:
+        peer_value = environ.get("REMOTE_ADDR")
+    return _address(peer_value)
+
+
+def is_trusted_proxy_peer(environ: Mapping[str, object], trusted_proxy_cidrs: str) -> bool:
+    """Check the actual transport peer against an explicit allowlist, ignoring forwarded addresses."""
+    try:
+        networks = _trusted_networks(trusted_proxy_cidrs)
+        if not networks:
+            return False
+        peer = _immediate_peer(environ)
+        return any(peer in network for network in networks)
+    except NetworkAccessClientIPUnavailableError:
+        return False
+
+
 def resolve_network_access_client_ip(environ: Mapping[str, object], trusted_proxy_cidrs: str) -> str:
     """Return the first non-trusted hop, never a browser-supplied IP argument.
 
@@ -67,14 +90,7 @@ def resolve_network_access_client_ip(environ: Mapping[str, object], trusted_prox
     are unavailable rather than silently returning a proxy's address. Preserve
     the original peer when Werkzeug ProxyFix has rewritten REMOTE_ADDR.
     """
-    original = environ.get("werkzeug.proxy_fix.orig")
-    if original is not None:
-        if not isinstance(original, Mapping):
-            raise NetworkAccessClientIPUnavailableError("current client IP is unavailable")
-        peer_value = original.get("REMOTE_ADDR")
-    else:
-        peer_value = environ.get("REMOTE_ADDR")
-    peer = _address(peer_value)
+    peer = _immediate_peer(environ)
     networks = _trusted_networks(trusted_proxy_cidrs)
 
     def trusted(address: IPAddress) -> bool:

@@ -1,15 +1,24 @@
 import logging
 import ssl
+from contextlib import ExitStack
 from datetime import timedelta
-from typing import Any, Final, NotRequired
+from typing import Any, Final, NotRequired, override
 from zoneinfo import ZoneInfo
 
 from celery import Celery, Task
 from celery.schedules import crontab
-from celery.signals import beat_init, before_task_publish
+from celery.signals import beat_init, before_task_publish, task_postrun, task_prerun
+from opentelemetry import trace
+from pydantic import BaseModel, Field, field_validator
 from typing_extensions import TypedDict
 
 from configs import dify_config
+from core.logging.context import (
+    get_request_id,
+    is_trace_correlation_suppressed,
+    task_logging_context,
+    validate_request_id,
+)
 from dify_app import DifyApp
 from enums import DeploymentEdition
 from extensions.redis_names import normalize_redis_key_prefix
@@ -97,14 +106,76 @@ def _enqueue_initial_community_telemetry_heartbeat(sender: Any, **_: Any) -> Non
 beat_init.connect(_enqueue_initial_community_telemetry_heartbeat, weak=False)
 
 
+class _CeleryCorrelation(BaseModel):
+    """Validated fields owned by Dify in an otherwise open Celery message header map."""
+
+    request_id: str = Field(default="", alias="X-Request-ID")
+    legacy_request_id: str = Field(default="", alias="request_id")
+    suppress_trace: bool = Field(default=False, alias="dify_suppress_trace_correlation")
+
+    @field_validator("request_id", "legacy_request_id", mode="before")
+    @classmethod
+    def _validate_id(cls, value: object) -> str:
+        return validate_request_id(value)
+
+    @field_validator("suppress_trace", mode="before")
+    @classmethod
+    def _validate_suppression(cls, value: object) -> bool:
+        return value is True
+
+
+_TASK_LOGGING_SCOPE = "_dify_task_logging_scope"
+
+
+class _DifyTask(Task):
+    @override
+    def apply(self, *args: Any, **kwargs: Any) -> Any:
+        """Let eager tasks inherit trace ancestry without mutating their caller's span."""
+        parent = trace.NonRecordingSpan(trace.get_current_span().get_span_context())
+        with trace.use_span(parent):
+            return super().apply(*args, **kwargs)
+
+
+@task_prerun.connect(weak=False)
+def _start_task_logging(sender: object, **_: object) -> None:
+    """Bind one delivery's context before the task and its terminal log records."""
+    if isinstance(sender, _DifyTask):
+        request = sender.request
+        correlation = _CeleryCorrelation.model_validate(request.headers or {})
+        scope = ExitStack()
+        scope.enter_context(
+            task_logging_context(
+                correlation.request_id or correlation.legacy_request_id,
+                suppress_trace_correlation=correlation.suppress_trace
+                or (request.is_eager and is_trace_correlation_suppressed()),
+            )
+        )
+        vars(request)[_TASK_LOGGING_SCOPE] = scope
+
+
+@task_postrun.connect(weak=False)
+def _finish_task_logging(sender: object, **_: object) -> None:
+    """Restore the caller after Celery has recorded success, retry or failure."""
+    if isinstance(sender, _DifyTask):
+        scope = vars(sender.request).pop(_TASK_LOGGING_SCOPE, None)
+        if isinstance(scope, ExitStack):
+            scope.close()
+
+
 @before_task_publish.connect(weak=False)
 def _propagate_request_id(headers: dict[str, object] | None = None, **_: object) -> None:
-    """Forward only the validated correlation ID to downstream tasks, including retries."""
-    from core.logging.context import get_request_id
-
-    request_id = get_request_id()
-    if headers is not None and request_id:
-        headers["X-Request-ID"] = request_id
+    """Preserve explicit delivery correlation and propagate only Dify's validated fields."""
+    if headers is not None:
+        correlation = _CeleryCorrelation.model_validate(headers)
+        outgoing = correlation.model_copy(
+            update={
+                "request_id": correlation.request_id or correlation.legacy_request_id or get_request_id(),
+                "suppress_trace": correlation.suppress_trace or is_trace_correlation_suppressed(),
+            }
+        )
+        for key in ("X-Request-ID", "request_id", "dify_suppress_trace_correlation"):
+            headers.pop(key, None)
+        headers.update(outgoing.model_dump(by_alias=True, exclude_defaults=True))
 
 
 def get_celery_ssl_options() -> CelerySSLOptionsDict | None:
@@ -204,14 +275,19 @@ def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
     """
     global _celery_application_created
 
-    class FlaskTask(Task):
+    class FlaskTask(_DifyTask):
         def __call__(self, *args: object, **kwargs: object) -> object:
-            """Run each task with fresh logging state and unwind it even if Flask teardown fails."""
-            from core.logging.context import task_logging_context
+            """Run in the delivery scope or isolate a direct call from its caller."""
             from extensions.otel.instrumentation import set_correlation_span_attributes
 
-            headers = self.request.headers or {}
-            with task_logging_context(headers.get("X-Request-ID") or headers.get("request_id")), app.app_context():
+            with ExitStack() as stack:
+                if _TASK_LOGGING_SCOPE not in vars(self.request):
+                    stack.enter_context(
+                        task_logging_context("", suppress_trace_correlation=is_trace_correlation_suppressed())
+                    )
+                    parent = trace.NonRecordingSpan(trace.get_current_span().get_span_context())
+                    stack.enter_context(trace.use_span(parent))
+                stack.enter_context(app.app_context())
                 set_correlation_span_attributes()
                 return self.run(*args, **kwargs)
 

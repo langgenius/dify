@@ -1,20 +1,36 @@
 import json
 import logging
 import time
+from typing import NotRequired, TypedDict
 
 import flask
 import werkzeug.http
 from flask import Flask, g
 from flask.signals import request_finished, request_started
+from opentelemetry import propagate, trace
 
 from configs import dify_config
 from core.logging.context import clear_request_context, get_logging_context, get_trace_id, start_http_request
+from core.network_access.client_ip import is_trusted_proxy_peer
 from extensions.otel.instrumentation import set_correlation_span_attributes
 
 logger = logging.getLogger(__name__)
 
 # Avoid reading a signed lookup before authentication or persisting its sealed credential.
 _BINDING_PATH = "/inner/api/knowledge-fs/tidb-binding"
+
+AccessLogAttributes = TypedDict(
+    "AccessLogAttributes",
+    {
+        "request_id": NotRequired[str],
+        "app_id": NotRequired[str],
+        "workflow_run_id": NotRequired[str],
+        "http.response.status_code": int,
+        "http.request.method": NotRequired[str],
+        "http.route": NotRequired[str],
+        "duration_ms": NotRequired[float],
+    },
+)
 
 
 def _is_content_type_json(content_type: str) -> bool:
@@ -26,7 +42,13 @@ def _is_content_type_json(content_type: str) -> bool:
 
 def _start_request(_sender: Flask, **_extra: object) -> None:
     """Resolve the gateway ID before Flask invokes any admission or logging hook."""
-    start_http_request(flask.request.headers.get("X-Request-ID"))
+    request = flask.request
+    trusted_proxy = is_trusted_proxy_peer(request.environ, dify_config.REQUEST_ID_TRUSTED_PROXY_CIDRS)
+    parent = trace.get_current_span(propagate.extract(request.headers)).get_span_context()
+    # A trusted Gateway can still forward a caller's W3C/B3 trace ID.
+    start_http_request(
+        request.headers.get("X-Request-ID") if trusted_proxy else None, has_incoming_trace=bool(parent.trace_id)
+    )
     if dify_config.ENABLE_REQUEST_LOGGING:
         _log_request_started(_sender)
 
@@ -73,8 +95,10 @@ def _log_request_finished(_sender, response: flask.Response | None, **_extra):
         return
 
     # request_finished reports the HTTP response, before any streaming body is consumed.
-    attributes: dict[str, str | int | float] = {**get_logging_context().attributes()}
-    attributes["http.response.status_code"] = response.status_code
+    attributes: AccessLogAttributes = {
+        **get_logging_context().attributes(),
+        "http.response.status_code": response.status_code,
+    }
     duration_ms = None
     req_method = "-"
     route = "-"
