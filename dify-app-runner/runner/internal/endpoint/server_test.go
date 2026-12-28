@@ -21,7 +21,10 @@ func testClient(t *testing.T, key string) app.ApplicationServiceClient {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := New(&worker.Pool{}, 1, key)
+	server, err := New(&worker.Pool{}, 1, key)
+	if err != nil {
+		t.Fatal(err)
+	}
 	go server.Serve(listener)
 	t.Cleanup(server.Stop)
 	conn, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -33,10 +36,8 @@ func testClient(t *testing.T, key string) app.ApplicationServiceClient {
 }
 
 func TestEmptyKeyDenied(t *testing.T) {
-	client := testClient(t, "")
-	ctx := metadata.AppendToOutgoingContext(t.Context(), "x-inner-api-key", "")
-	if _, err := client.HealthCheck(ctx, &app.HealthCheckRequest{}); status.Code(err) != codes.Unauthenticated {
-		t.Errorf("empty key: %v", err)
+	if _, err := New(&worker.Pool{}, 1, ""); err == nil {
+		t.Fatal("empty key accepted")
 	}
 }
 
@@ -58,8 +59,8 @@ func TestRPCAdmission(t *testing.T) {
 		}
 	}
 	auth := metadata.AppendToOutgoingContext(ctx, "x-inner-api-key", "secret")
-	if _, err := client.Stop(auth, &app.StopRequest{}); status.Code(err) != codes.Unimplemented {
-		t.Errorf("stop: %v", err)
+	if _, err := client.Warmup(auth, &app.WarmupRequest{}); status.Code(err) != codes.Unimplemented {
+		t.Errorf("warmup: %v", err)
 	}
 	req := &app.InvokeRequest{AppId: "demo", RunId: "run", RevisionId: "rev", InlineDsl: []byte("graph")}
 	if _, err := client.Invoke(auth, req); status.Code(err) != codes.InvalidArgument {
@@ -73,5 +74,52 @@ func TestRPCAdmission(t *testing.T) {
 	req.InlineDsl = make([]byte, 4<<20)
 	if _, err := client.Invoke(auth, req); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("oversized request: %v", err)
+	}
+}
+
+func TestStopChecksEpochAndIsIdempotent(t *testing.T) {
+	ctx := t.Context()
+	r := newSession("app", "run")
+	s := &service{runnerEpoch: 42, sessions: map[string]*RunSession{"run": r}}
+	stop := &app.StopRequest{AppId: "app", RunId: "run", ExpectedRunnerEpoch: 43}
+	if _, err := s.Stop(ctx, stop); status.Code(err) != codes.FailedPrecondition {
+		t.Fatal(err)
+	}
+	query := &app.GetRunStatusRequest{AppId: "app", RunId: "run"}
+	if state, err := s.GetRunStatus(ctx, query); err != nil || state.Status != "RUNNING" {
+		t.Fatal(state, err)
+	}
+	stop.ExpectedRunnerEpoch = s.runnerEpoch
+	for range 2 {
+		if response, err := s.Stop(ctx, stop); err != nil || !response.Accepted {
+			t.Fatal(response, err)
+		}
+	}
+	if state, err := s.GetRunStatus(ctx, query); err != nil || state.Status != "STOPPING" {
+		t.Fatal(state, err)
+	}
+	finished := &app.WorkflowFinished{}
+	r.finish(&app.InvokeResponse{State: app.RunState_RUN_STATE_SUCCEEDED, Status: "SUCCEEDED"},
+		&app.ApplicationEvent{Event: &app.ApplicationEvent_WorkflowFinished{WorkflowFinished: finished}})
+	if finished.GetStatus() != "stopped" || finished.GetError() == "" || finished.GetError() != r.result.Error {
+		t.Fatal(finished, r.result)
+	}
+	if response, err := s.Stop(ctx, stop); err != nil || !response.Accepted {
+		t.Fatal(response, err)
+	}
+}
+
+func TestDrainRejectsStart(t *testing.T) {
+	server, err := New(nil, 1, "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.Drain(t.Context())
+	if health, err := server.service.HealthCheck(t.Context(), &app.HealthCheckRequest{}); err != nil || health.Serving {
+		t.Fatal(health, err)
+	}
+	req := &app.InvokeRequest{AppId: "app", RunId: "run", InlineDsl: []byte("graph")}
+	if _, err := server.service.Start(t.Context(), req); status.Code(err) != codes.Unavailable {
+		t.Fatal(err)
 	}
 }

@@ -1,13 +1,16 @@
 package worker
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"io"
 	"net"
+	"os"
 	"time"
 
 	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
+	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -16,14 +19,16 @@ const (
 	frameInvoke   = 0x01
 	frameEvent    = 0x11
 	frameResult   = 0x13
+	frameStop     = 0x21
+	frameTimeout  = 0x22
 	maxFrameBytes = 4 << 20
-	// Allow five seconds beyond the Python worker's 60-second alarm for IPC.
-	invokeTimeout = 65 * time.Second
+	workerWait    = 2 * time.Second
+	stopGrace     = 2 * time.Second
 )
 
 var ErrRequestTooLarge = errors.New("invoke request exceeds 4 MiB")
 
-func marshalRequest(req *app.InvokeRequest) ([]byte, error) {
+func MarshalRequest(req *app.InvokeRequest) ([]byte, error) {
 	// An inline request is a single frame, so the frame limit also bounds the entire request.
 	size := proto.Size(req)
 	if size > maxFrameBytes {
@@ -50,22 +55,95 @@ func readFrame(r io.Reader) (byte, []byte, error) {
 	return kind, data, err
 }
 
-func (p *Pool) Invoke(req *app.InvokeRequest, emit func(*app.ApplicationEvent)) (*app.InvokeResponse, error) {
-	frame, err := marshalRequest(req)
+// Pin the peer before sending any work. A numeric PID could be recycled during cancellation.
+func peerPIDFD(conn *net.UnixConn, forkserver int) (int, error) {
+	raw, err := conn.SyscallConn()
 	if err != nil {
-		return nil, err
+		return -1, err
 	}
-	conn, err := net.DialTimeout("unix", p.socket, time.Second)
-	if err != nil {
-		return nil, err
+	var cred *unix.Ucred
+	var socketErr error
+	if err := raw.Control(func(fd uintptr) {
+		cred, socketErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
+	}); err != nil {
+		return -1, err
+	}
+	if socketErr != nil {
+		return -1, socketErr
+	}
+	pid := int(cred.Pid)
+	group, err := unix.Getpgid(pid)
+	if err != nil || pid == forkserver || group != forkserver {
+		return -1, errors.New("unexpected worker peer")
+	}
+	return unix.PidfdOpen(pid, 0)
+}
+
+func (p *Pool) Invoke(ctx context.Context, runID string, frame []byte, emit func(*app.ApplicationEvent)) (*app.InvokeResponse, error) {
+	var conn *net.UnixConn
+	select {
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	case conn = <-p.workers:
+		if conn == nil {
+			return nil, net.ErrClosed
+		}
+	case <-time.After(workerWait):
+		return nil, errors.New("no worker connected")
 	}
 	defer conn.Close()
-	if err := conn.SetDeadline(time.Now().Add(invokeTimeout)); err != nil {
+	pidfd, err := peerPIDFD(conn, p.process.Pid)
+	if err != nil {
 		return nil, err
 	}
-	if _, err := conn.Write(frame); err != nil {
+	defer unix.Close(pidfd)
+	written := make(chan error, 1)
+	stopped := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(stopped)
+		deadline := time.Now().Add(stopGrace)
+		conn.SetDeadline(deadline)
+		// A stale idle socket can outlive its original PID. Only signal a peer
+		// that was still connected after pidfd_open, or stalled during the write.
+		if err := <-written; err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
+			return
+		}
+		kind := byte(frameStop)
+		if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
+			kind = frameTimeout
+		}
+		conn.Write([]byte{ipcVersion, kind, 0, 0, 0, 0})
+		waitForExit(conn, pidfd, deadline)
+	})
+	defer func() {
+		if !stop() {
+			<-stopped
+		}
+	}()
+	_, err = conn.Write(frame)
+	written <- err
+	if err != nil {
 		return nil, err
 	}
+	return readResponse(conn, runID, emit)
+}
+
+func waitForExit(conn *net.UnixConn, pidfd int, deadline time.Time) {
+	for {
+		remaining := max(0, time.Until(deadline).Milliseconds())
+		n, err := unix.Poll([]unix.PollFd{{Fd: int32(pidfd), Events: unix.POLLIN}}, int(remaining))
+		if err == unix.EINTR {
+			continue
+		}
+		if n == 0 {
+			conn.Close()
+			unix.PidfdSendSignal(pidfd, unix.SIGKILL, nil, 0)
+		}
+		return
+	}
+}
+
+func readResponse(conn io.Reader, runID string, emit func(*app.ApplicationEvent)) (*app.InvokeResponse, error) {
 	for {
 		kind, data, err := readFrame(conn)
 		if err != nil {
@@ -76,16 +154,21 @@ func (p *Pool) Invoke(req *app.InvokeRequest, emit func(*app.ApplicationEvent)) 
 			if err := proto.Unmarshal(data, &response); err != nil {
 				return nil, err
 			}
-			if response.RunId != req.RunId || (response.State != app.RunState_RUN_STATE_SUCCEEDED && response.State != app.RunState_RUN_STATE_FAILED) {
+			if response.RunId != runID {
 				return nil, errors.New("invalid worker result")
 			}
-			return &response, nil
+			switch response.State {
+			case app.RunState_RUN_STATE_SUCCEEDED, app.RunState_RUN_STATE_FAILED, app.RunState_RUN_STATE_STOPPED:
+				return &response, nil
+			default:
+				return nil, errors.New("invalid terminal state")
+			}
 		}
 		var msg app.ApplicationEvent
 		if err := proto.Unmarshal(data, &msg); err != nil {
 			return nil, err
 		}
-		if msg.RunId != req.RunId || msg.Event == nil {
+		if msg.RunId != runID || msg.Event == nil {
 			return nil, errors.New("invalid worker event")
 		}
 		emit(&msg)

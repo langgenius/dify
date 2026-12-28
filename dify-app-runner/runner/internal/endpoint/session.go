@@ -1,0 +1,176 @@
+package endpoint
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"time"
+
+	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	maxReplayEvents = 512
+	maxReplayBytes  = 4 << 20
+)
+
+// RunSession owns one execution. Observers never hold its lock while sending.
+type RunSession struct {
+	appID  string
+	runID  string
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	done   chan struct{}
+
+	mu          sync.Mutex
+	state       app.RunState
+	stopReason  string
+	result      *app.InvokeResponse
+	finishedAt  time.Time
+	lastSeq     uint64
+	events      []*app.ApplicationEvent
+	replayBytes int
+	changed     chan struct{}
+}
+
+func newSession(appID, runID string) *RunSession {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	return &RunSession{
+		appID:   appID,
+		runID:   runID,
+		ctx:     ctx,
+		cancel:  cancel,
+		state:   app.RunState_RUN_STATE_RUNNING,
+		done:    make(chan struct{}),
+		changed: make(chan struct{}),
+	}
+}
+
+func (r *RunSession) stop(cause error, reason string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch r.state {
+	case app.RunState_RUN_STATE_RUNNING:
+		r.state = app.RunState_RUN_STATE_STOPPING
+		r.stopReason = reason
+		r.cancel(cause)
+		return true
+	case app.RunState_RUN_STATE_STOPPING, app.RunState_RUN_STATE_STOPPED:
+		return true
+	default:
+		return false
+	}
+}
+
+func (r *RunSession) status() *app.RunStatusResponse {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return &app.RunStatusResponse{
+		RunId:       r.runID,
+		WorkflowId:  r.appID,
+		LastSeq:     r.lastSeq,
+		State:       r.state,
+		Status:      strings.TrimPrefix(r.state.String(), "RUN_STATE_"),
+		OutputsJson: r.result.GetOutputsJson(),
+		Error:       r.result.GetError(),
+	}
+}
+
+func (r *RunSession) publish(event *app.ApplicationEvent) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.appendLocked(event)
+}
+
+func (r *RunSession) appendLocked(event *app.ApplicationEvent) {
+	r.lastSeq++
+	event.Seq = r.lastSeq
+	r.events = append(r.events, event)
+	r.replayBytes += proto.Size(event)
+	// Assigning Seq can put a full worker frame just over the byte budget.
+	for len(r.events) > maxReplayEvents || (len(r.events) > 1 && r.replayBytes > maxReplayBytes) {
+		r.replayBytes -= proto.Size(r.events[0])
+		r.events[0] = nil
+		r.events = r.events[1:]
+	}
+	close(r.changed)
+	r.changed = make(chan struct{})
+}
+
+// Publish the terminal event and result atomically. A stop accepted before this
+// point wins a race with success; a lost worker is still an execution failure.
+func (r *RunSession) finish(result *app.InvokeResponse, terminal *app.ApplicationEvent) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if result == nil || (terminal == nil && result.State != app.RunState_RUN_STATE_STOPPED) {
+		result = &app.InvokeResponse{
+			RunId:      r.runID,
+			WorkflowId: r.appID,
+			State:      app.RunState_RUN_STATE_FAILED,
+			Status:     "FAILED",
+			Error:      "Worker invocation failed",
+		}
+		terminal = nil
+	} else if r.state == app.RunState_RUN_STATE_STOPPING {
+		result.State, result.Status = app.RunState_RUN_STATE_STOPPED, "STOPPED"
+		result.OutputsJson = nil
+		if r.stopReason != "" {
+			result.Error = r.stopReason
+		} else if result.Error == "" {
+			result.Error = "Stopped"
+		}
+	}
+	if terminal == nil {
+		finished := &app.WorkflowFinished{Id: proto.String(r.runID), WorkflowId: proto.String(r.appID)}
+		terminal = &app.ApplicationEvent{
+			RunId:       r.runID,
+			EventType:   "workflow_finished",
+			TimestampMs: time.Now().UnixMilli(),
+			Event:       &app.ApplicationEvent_WorkflowFinished{WorkflowFinished: finished},
+		}
+	}
+	finished := terminal.GetWorkflowFinished()
+	finished.Status = proto.String(strings.ToLower(result.Status))
+	finished.OutputsJson = result.OutputsJson
+	if result.Error != "" {
+		finished.Error = proto.String(result.Error)
+	}
+	r.state, r.result = result.State, result
+	r.finishedAt = time.Now()
+	r.appendLocked(terminal)
+	close(r.done)
+	r.cancel(nil)
+}
+
+func (r *RunSession) stream(ctx context.Context, after uint64, send func(*app.ApplicationEvent) error) error {
+	for {
+		r.mu.Lock()
+		base := r.lastSeq - uint64(len(r.events))
+		if after < base || after > r.lastSeq {
+			r.mu.Unlock()
+			return status.Error(codes.OutOfRange, "cursor outside replay window")
+		}
+		if after < r.lastSeq {
+			event := r.events[after-base]
+			r.mu.Unlock()
+			if err := send(event); err != nil {
+				return err
+			}
+			after = event.Seq
+			continue
+		}
+		finished, changed := r.result != nil, r.changed
+		r.mu.Unlock()
+		if finished {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-changed:
+		}
+	}
+}

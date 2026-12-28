@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,7 +15,8 @@ import (
 )
 
 type Pool struct {
-	socket    string
+	listener  *net.UnixListener
+	workers   chan *net.UnixConn
 	process   *os.Process
 	done      chan struct{}
 	closeOnce sync.Once
@@ -25,12 +27,20 @@ func Start(python string, size int) (*Pool, error) {
 	if err != nil {
 		return nil, err
 	}
-	pool := &Pool{socket: filepath.Join(dir, "worker.sock"), done: make(chan struct{})}
-	cmd := exec.Command(python, "-m", "dify_app_runner", pool.socket, "--workers", strconv.Itoa(size))
+	// Each child connects after fork so SO_PEERCRED identifies it, not the parent.
+	addr := &net.UnixAddr{Name: filepath.Join(dir, "worker.sock"), Net: "unix"}
+	listener, err := net.ListenUnix("unix", addr)
+	if err != nil {
+		os.RemoveAll(dir)
+		return nil, err
+	}
+	pool := &Pool{listener: listener, workers: make(chan *net.UnixConn), done: make(chan struct{})}
+	cmd := exec.Command(python, "-m", "dify_app_runner", addr.Name, "--workers", strconv.Itoa(size))
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stderr = os.Stderr
 	stdout, writer, err := os.Pipe()
 	if err != nil {
+		listener.Close()
 		os.RemoveAll(dir)
 		return nil, err
 	}
@@ -39,6 +49,7 @@ func Start(python string, size int) (*Pool, error) {
 	writer.Close()
 	if err != nil {
 		stdout.Close()
+		listener.Close()
 		os.RemoveAll(dir)
 		return nil, err
 	}
@@ -61,6 +72,7 @@ func Start(python string, size int) (*Pool, error) {
 	select {
 	case ok := <-ready:
 		if ok {
+			go pool.accept()
 			return pool, nil
 		}
 	case <-pool.done:
@@ -68,6 +80,22 @@ func Start(python string, size int) (*Pool, error) {
 	}
 	pool.Close()
 	return nil, errors.New("forkserver failed to start")
+}
+
+func (p *Pool) accept() {
+	defer close(p.workers)
+	for {
+		conn, err := p.listener.AcceptUnix()
+		if err != nil {
+			return
+		}
+		select {
+		case p.workers <- conn:
+		case <-p.done:
+			conn.Close()
+			return
+		}
+	}
 }
 
 func (p *Pool) Done() <-chan struct{} { return p.done }
@@ -81,6 +109,7 @@ func (p *Pool) Close() {
 			syscall.Kill(-p.process.Pid, syscall.SIGKILL)
 			<-p.done
 		}
-		os.RemoveAll(filepath.Dir(p.socket))
+		p.listener.Close()
+		os.RemoveAll(filepath.Dir(p.listener.Addr().String()))
 	})
 }

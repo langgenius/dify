@@ -4,6 +4,8 @@ import signal
 import socket
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import grpc
@@ -12,6 +14,7 @@ from dify_app_proto.application.v1 import application_pb2 as app
 from dify_app_proto.application.v1.application_pb2_grpc import ApplicationServiceStub
 
 RUNNER = Path(__file__).resolve().parents[1] / "dist" / "dify-app-runner"
+AUTH = (("x-inner-api-key", "test-key"),)
 GRAPH = {
     "nodes": [
         {"id": "input", "data": {"type": "start", "title": "Input", "variables": []}},
@@ -28,12 +31,11 @@ GRAPH = {
 }
 
 
-@pytest.mark.parametrize("stop_signal", [signal.SIGTERM, signal.SIGINT])
-def test_inline_workflow(tmp_path: Path, stop_signal: signal.Signals) -> None:
+@pytest.fixture
+def runner_service(tmp_path: Path) -> Iterator[tuple[subprocess.Popen[bytes], ApplicationServiceStub]]:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         address = f"127.0.0.1:{sock.getsockname()[1]}"
-    auth = (("x-inner-api-key", "test-key"),)
     runner = subprocess.Popen(
         [RUNNER, "-listen", address, "-python", sys.executable, "-workers", "1"],
         env={**os.environ, "INNER_API_KEY": "test-key", "TMPDIR": str(tmp_path)},
@@ -41,46 +43,125 @@ def test_inline_workflow(tmp_path: Path, stop_signal: signal.Signals) -> None:
     try:
         with grpc.insecure_channel(address) as channel:
             stub = ApplicationServiceStub(channel)
-            health = stub.HealthCheck(app.HealthCheckRequest(), metadata=auth, timeout=35, wait_for_ready=True)
+            health = stub.HealthCheck(app.HealthCheckRequest(), metadata=AUTH, timeout=35, wait_for_ready=True)
             assert health.serving and health.runner_id and health.runner_epoch > 0
             (directory,) = tmp_path.glob("dify-app-runner-*")
             assert directory.stat().st_mode & 0o777 == 0o700
             assert (directory / "worker.sock").is_socket()
-            request = app.InvokeRequest(
-                app_id="demo",
-                run_id="unary",
-                inputs_json=b'{"name":"Ada"}',
-                inline_dsl=json.dumps({"kind": "graph", "graph": GRAPH}).encode(),
-            )
-            response = stub.Invoke(request, metadata=auth, timeout=10)
-            assert response.run_id == "unary"
-            assert response.state == app.RUN_STATE_SUCCEEDED and response.status == "SUCCEEDED"
-            assert json.loads(response.outputs_json) == {"answer": "Ada"}
-
-            request.run_id = "stream"
-            request.inputs_json = json.dumps({"name": "你好"}).encode()
-            stream = stub.InvokeStream(request, metadata=auth, timeout=10)
-            first = next(stream)
-            runner.send_signal(stop_signal)
-            events = [first, *stream]
-            assert [event.WhichOneof("event") for event in events] == [
-                "workflow_started",
-                "node_started",
-                "node_finished",
-                "node_started",
-                "node_finished",
-                "workflow_finished",
-            ]
-            assert [event.seq for event in events] == list(range(1, 7))
-            assert all(event.run_id == "stream" and event.timestamp_ms > 0 for event in events)
-            assert events[1].node_started.node_id == "input"
-            assert events[1].node_started.id == events[2].node_finished.id
-            assert events[3].node_started.node_id == "output"
-            assert events[-1].workflow_finished.status == "succeeded"
-            assert json.loads(events[-1].workflow_finished.outputs_json) == {"answer": "你好"}
-        assert runner.wait(timeout=8) == 0
-        assert not directory.exists()
+            yield runner, stub
     finally:
         if runner.poll() is None:
             runner.terminate()
-            runner.wait(timeout=15)
+        assert runner.wait(timeout=15) == 0
+        assert not list(tmp_path.glob("dify-app-runner-*"))
+
+
+def workflow(run_id: str, name: str = "Ada") -> app.InvokeRequest:
+    return app.InvokeRequest(
+        app_id="demo",
+        run_id=run_id,
+        inputs_json=json.dumps({"name": name}).encode(),
+        inline_dsl=json.dumps({"kind": "graph", "graph": GRAPH}).encode(),
+    )
+
+
+def test_inline_workflow(runner_service: tuple[subprocess.Popen[bytes], ApplicationServiceStub]) -> None:
+    runner, stub = runner_service
+    response = stub.Invoke(workflow("unary"), metadata=AUTH, timeout=10)
+    assert response.run_id == "unary"
+    assert response.state == app.RUN_STATE_SUCCEEDED and response.status == "SUCCEEDED"
+    assert json.loads(response.outputs_json) == {"answer": "Ada"}
+
+    stream = stub.InvokeStream(workflow("stream", "你好"), metadata=AUTH, timeout=10)
+    first = next(stream)
+    runner.send_signal(signal.SIGINT)
+    events = [first, *stream]
+    assert [event.WhichOneof("event") for event in events] == [
+        "workflow_started",
+        "node_started",
+        "node_finished",
+        "node_started",
+        "node_finished",
+        "workflow_finished",
+    ]
+    assert [event.seq for event in events] == list(range(1, 7))
+    assert all(event.run_id == "stream" and event.timestamp_ms > 0 for event in events)
+    assert events[1].node_started.node_id == "input"
+    assert events[1].node_started.id == events[2].node_finished.id
+    assert events[3].node_started.node_id == "output"
+    assert events[-1].workflow_finished.status == "succeeded"
+    assert json.loads(events[-1].workflow_finished.outputs_json) == {"answer": "你好"}
+    assert runner.wait(timeout=8) == 0
+
+
+def test_reconnect(runner_service: tuple[subprocess.Popen[bytes], ApplicationServiceStub]) -> None:
+    _, stub = runner_service
+    start = stub.Start(workflow("replay"), metadata=AUTH, timeout=5)
+    assert start.accepted and start.run_id == "replay" and start.runner_epoch > 0
+    request = app.AttachStreamRequest(app_id="demo", run_id=start.run_id)
+    stream = stub.AttachEventStream(request, metadata=AUTH, timeout=10)
+    first = next(stream)
+    assert first.seq == 1 and first.HasField("workflow_started")
+    stream.cancel()
+    request.after_seq = first.seq
+    events = list(stub.AttachEventStream(request, metadata=AUTH, timeout=10))
+    assert [e.seq for e in events] == [2, 3, 4, 5, 6]
+    state = stub.GetRunStatus(app.GetRunStatusRequest(app_id="demo", run_id=start.run_id), metadata=AUTH, timeout=5)
+    assert state.state == app.RUN_STATE_SUCCEEDED and state.last_seq == 6
+    assert state.outputs_json == events[-1].workflow_finished.outputs_json
+    assert json.loads(state.outputs_json) == {"answer": "Ada"}
+
+
+@contextmanager
+def suspended_worker(runner: subprocess.Popen[bytes]) -> Iterator[None]:
+    def only_child(pid: int) -> int:
+        children = [
+            child for path in Path(f"/proc/{pid}/task").glob("*/children") for child in path.read_text().split()
+        ]
+        (child,) = children
+        return int(child)
+
+    worker = os.pidfd_open(only_child(only_child(runner.pid)))
+    try:
+        signal.pidfd_send_signal(worker, signal.SIGSTOP)
+        yield
+    finally:
+        try:
+            signal.pidfd_send_signal(worker, signal.SIGCONT)
+        finally:
+            os.close(worker)
+
+
+def test_stop(runner_service: tuple[subprocess.Popen[bytes], ApplicationServiceStub]) -> None:
+    runner, stub = runner_service
+    with suspended_worker(runner):
+        start = stub.Start(workflow("cancel"), metadata=AUTH, timeout=5)
+        stop = app.StopRequest(app_id="demo", run_id=start.run_id, expected_runner_epoch=start.runner_epoch + 1)
+        with pytest.raises(grpc.RpcError) as exc:
+            stub.Stop(stop, metadata=AUTH, timeout=5)
+        assert exc.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+        stop.expected_runner_epoch = start.runner_epoch
+        assert stub.Stop(stop, metadata=AUTH, timeout=5).accepted
+    events = list(
+        stub.AttachEventStream(app.AttachStreamRequest(app_id="demo", run_id=start.run_id), metadata=AUTH, timeout=10)
+    )
+    assert events[0].HasField("workflow_started")
+    assert events[-1].workflow_finished.status == "stopped"
+    state = stub.GetRunStatus(app.GetRunStatusRequest(app_id="demo", run_id=start.run_id), metadata=AUTH, timeout=5)
+    assert state.state == app.RUN_STATE_STOPPED and state.status == "STOPPED"
+    assert "Stop requested" in state.error and not state.outputs_json
+    assert stub.Stop(stop, metadata=AUTH, timeout=5).accepted
+    assert stub.Invoke(workflow("next"), metadata=AUTH, timeout=5).state == app.RUN_STATE_SUCCEEDED
+
+
+def test_drain(runner_service: tuple[subprocess.Popen[bytes], ApplicationServiceStub]) -> None:
+    runner, stub = runner_service
+
+    # Hold the worker past the pool's three-second forced shutdown window.
+    # With no observer RPC left, only the background session keeps Go alive.
+    with suspended_worker(runner):
+        assert stub.Start(workflow("drain"), metadata=AUTH, timeout=2).accepted
+        runner.terminate()
+        with pytest.raises(subprocess.TimeoutExpired):
+            runner.wait(timeout=3.5)
+    assert runner.wait(timeout=4) == 0

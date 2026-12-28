@@ -44,7 +44,10 @@ func run() error {
 		return err
 	}
 	defer pool.Close()
-	server := endpoint.New(pool, *size, key)
+	server, err := endpoint.New(pool, *size, key)
+	if err != nil {
+		return err
+	}
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
 	slog.Info("runner ready", "address", listener.Addr())
@@ -55,16 +58,9 @@ func run() error {
 		server.Stop()
 		return errors.New("forkserver exited")
 	case <-ctx.Done():
-		drained := make(chan struct{})
-		go func() {
-			server.GracefulStop()
-			close(drained)
-		}()
-		select {
-		case <-drained:
-		case <-time.After(10 * time.Second):
-			server.Stop()
-		}
+		drain, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		server.Drain(drain)
 		return nil
 	}
 }

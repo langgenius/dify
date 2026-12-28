@@ -18,6 +18,17 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+const (
+	runTimeout      = 60 * time.Second
+	maxRetainedRuns = 32
+	retention       = 5 * time.Minute
+)
+
+type Server struct {
+	*grpc.Server
+	service *service
+}
+
 type service struct {
 	app.UnimplementedApplicationServiceServer
 	pool        *worker.Pool
@@ -25,14 +36,21 @@ type service struct {
 	runnerEpoch int64
 	capacity    int
 	mu          sync.Mutex
-	active      map[string]struct{}
+	active      int
+	sessions    map[string]*RunSession
+	completed   []string
+	draining    bool
+	inflight    sync.WaitGroup
 }
 
-func New(pool *worker.Pool, capacity int, key string) *grpc.Server {
+func New(pool *worker.Pool, capacity int, key string) (*Server, error) {
+	if key == "" {
+		return nil, errors.New("INNER_API_KEY is required")
+	}
 	expected := sha256.Sum256([]byte(key))
 	authenticate := func(ctx context.Context) error {
 		values := metadata.ValueFromIncomingContext(ctx, "x-inner-api-key")
-		if key != "" && len(values) == 1 {
+		if len(values) == 1 {
 			actual := sha256.Sum256([]byte(values[0]))
 			if subtle.ConstantTimeCompare(actual[:], expected[:]) == 1 {
 				return nil
@@ -60,75 +78,178 @@ func New(pool *worker.Pool, capacity int, key string) *grpc.Server {
 	if runnerID == "" {
 		runnerID = "runner"
 	}
-	app.RegisterApplicationServiceServer(server, &service{
+	s := &service{
 		pool:        pool,
 		capacity:    capacity,
 		runnerID:    runnerID,
 		runnerEpoch: time.Now().UnixNano(),
-		active:      make(map[string]struct{}),
-	})
-	return server
+		sessions:    make(map[string]*RunSession),
+	}
+	app.RegisterApplicationServiceServer(server, s)
+	return &Server{Server: server, service: s}, nil
+}
+
+func (s *Server) Drain(ctx context.Context) {
+	s.service.mu.Lock()
+	s.service.draining = true
+	s.service.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		s.GracefulStop()
+		s.service.inflight.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		s.Stop()
+	}
 }
 
 func (s *service) HealthCheck(context.Context, *app.HealthCheckRequest) (*app.HealthCheckResponse, error) {
-	return &app.HealthCheckResponse{Serving: true, RunnerId: s.runnerID, RunnerEpoch: s.runnerEpoch}, nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return &app.HealthCheckResponse{Serving: !s.draining, RunnerId: s.runnerID, RunnerEpoch: s.runnerEpoch}, nil
 }
 
-func (s *service) Invoke(_ context.Context, req *app.InvokeRequest) (*app.InvokeResponse, error) {
-	return s.run(req, nil)
+func (s *service) Start(_ context.Context, req *app.InvokeRequest) (*app.StartResponse, error) {
+	r, err := s.start(req)
+	if err != nil {
+		return nil, err
+	}
+	return &app.StartResponse{RunId: r.runID, Accepted: true, RunnerEpoch: s.runnerEpoch}, nil
+}
+
+func (s *service) Invoke(ctx context.Context, req *app.InvokeRequest) (*app.InvokeResponse, error) {
+	r, err := s.start(req)
+	if err != nil {
+		return nil, err
+	}
+	select {
+	case <-r.done:
+		return r.result, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func (s *service) InvokeStream(req *app.InvokeRequest, stream grpc.ServerStreamingServer[app.ApplicationEvent]) error {
-	_, err := s.run(req, stream.Send)
-	return err
+	r, err := s.start(req)
+	if err != nil {
+		return err
+	}
+	return r.stream(stream.Context(), 0, stream.Send)
 }
 
-func (s *service) admit(req *app.InvokeRequest) error {
+func (s *service) start(req *app.InvokeRequest) (*RunSession, error) {
 	hasRevision := req.RevisionId != ""
 	hasInline := len(req.InlineDsl) > 0
 	if req.AppId == "" || req.RunId == "" || hasRevision == hasInline {
-		return status.Error(codes.InvalidArgument, "expected app_id, run_id and exactly one workflow source")
+		return nil, status.Error(codes.InvalidArgument, "expected app_id, run_id and exactly one workflow source")
 	}
 	if hasRevision || req.PauseBeforeStart || req.RuntimeEndpoint != "" || len(req.Files) > 0 || req.TargetNodeId != "" {
-		return status.Error(codes.Unimplemented, "only local inline workflows are supported")
+		return nil, status.Error(codes.Unimplemented, "only local inline workflows are supported")
+	}
+	frame, err := worker.MarshalRequest(req)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, exists := s.active[req.RunId]; exists {
-		return status.Error(codes.AlreadyExists, "run already active")
+	if s.draining {
+		return nil, status.Error(codes.Unavailable, "runner draining")
 	}
-	if len(s.active) >= s.capacity {
-		return status.Error(codes.ResourceExhausted, "workers busy")
+	s.evict(time.Now())
+	if s.sessions[req.RunId] != nil {
+		return nil, status.Error(codes.AlreadyExists, "run already exists")
 	}
-	s.active[req.RunId] = struct{}{}
-	return nil
+	if s.active >= s.capacity {
+		return nil, status.Error(codes.ResourceExhausted, "workers busy")
+	}
+	r := newSession(req.AppId, req.RunId)
+	s.sessions[r.runID] = r
+	s.active++
+	s.inflight.Add(1)
+	go s.execute(r, frame)
+	return r, nil
 }
 
-func (s *service) run(req *app.InvokeRequest, send func(*app.ApplicationEvent) error) (*app.InvokeResponse, error) {
-	if err := s.admit(req); err != nil {
+func (s *service) execute(r *RunSession, frame []byte) {
+	defer s.inflight.Done()
+	timer := time.AfterFunc(runTimeout, func() { r.stop(context.DeadlineExceeded, "Execution timed out") })
+	defer timer.Stop()
+	var terminal *app.ApplicationEvent
+	result, err := s.pool.Invoke(r.ctx, r.runID, frame, func(event *app.ApplicationEvent) {
+		if event.GetWorkflowFinished() != nil {
+			terminal = event
+			return
+		}
+		r.publish(event)
+	})
+	if err == context.Canceled || err == context.DeadlineExceeded {
+		// Cancellation before dispatch has no worker to report a terminal event.
+		result = &app.InvokeResponse{RunId: r.runID, WorkflowId: r.appID, State: app.RunState_RUN_STATE_STOPPED, Status: "STOPPED"}
+	} else if err != nil {
+		slog.Error("worker invocation failed", "error", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r.finish(result, terminal)
+	s.active--
+	s.completed = append(s.completed, r.runID)
+	s.evict(time.Now())
+}
+
+// Completed runs are ordered by finish time. Evict on admission, lookup and completion.
+func (s *service) evict(now time.Time) {
+	for len(s.completed) > 0 {
+		id := s.completed[0]
+		if len(s.completed) <= maxRetainedRuns && now.Sub(s.sessions[id].finishedAt) < retention {
+			break
+		}
+		delete(s.sessions, id)
+		s.completed[0] = ""
+		s.completed = s.completed[1:]
+	}
+}
+
+func (s *service) lookup(appID, runID string) (*RunSession, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.evict(time.Now())
+	r := s.sessions[runID]
+	if r == nil || r.appID != appID {
+		return nil, status.Error(codes.NotFound, "run not found")
+	}
+	return r, nil
+}
+
+func (s *service) GetRunStatus(_ context.Context, req *app.GetRunStatusRequest) (*app.RunStatusResponse, error) {
+	r, err := s.lookup(req.AppId, req.RunId)
+	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		s.mu.Lock()
-		delete(s.active, req.RunId)
-		s.mu.Unlock()
-	}()
-	var seq uint64
-	var sendErr error
-	response, err := s.pool.Invoke(req, func(event *app.ApplicationEvent) {
-		seq++
-		event.Seq = seq
-		// A disconnected observer must not cancel the run or release its slot early.
-		if send != nil && sendErr == nil {
-			sendErr = send(event)
-		}
-	})
-	if errors.Is(err, worker.ErrRequestTooLarge) {
-		return nil, status.Error(codes.InvalidArgument, err.Error())
+	return r.status(), nil
+}
+
+func (s *service) AttachEventStream(req *app.AttachStreamRequest, stream grpc.ServerStreamingServer[app.ApplicationEvent]) error {
+	if req.IncludeStateSnapshot || req.ContinueOnPause {
+		return status.Error(codes.Unimplemented, "snapshots and pause continuation are unsupported")
 	}
+	r, err := s.lookup(req.AppId, req.RunId)
 	if err != nil {
-		slog.Error("worker invocation failed", "error", err)
-		return nil, status.Error(codes.Unavailable, "worker invocation failed")
+		return err
 	}
-	return response, sendErr
+	return r.stream(stream.Context(), req.AfterSeq, stream.Send)
+}
+
+func (s *service) Stop(_ context.Context, req *app.StopRequest) (*app.StopResponse, error) {
+	if req.ExpectedRunnerEpoch != 0 && req.ExpectedRunnerEpoch != s.runnerEpoch {
+		return nil, status.Error(codes.FailedPrecondition, "runner epoch mismatch")
+	}
+	r, err := s.lookup(req.AppId, req.RunId)
+	if err != nil {
+		return nil, err
+	}
+	return &app.StopResponse{Accepted: r.stop(context.Canceled, req.Reason)}, nil
 }
