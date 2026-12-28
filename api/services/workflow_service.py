@@ -1,5 +1,6 @@
 import json
 import logging
+import sqlite3
 import time
 import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
@@ -11,6 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 from pydantic import ValidationError
 from sqlalchemy import and_, exists, inspect, or_, select
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import SingletonThreadPool, StaticPool
 
 from configs import dify_config
 from constants.trigger import is_trigger_node_type
@@ -1782,7 +1784,7 @@ class WorkflowService:
             account: Current account.
             node_id: Human input node ID.
             inputs: Values used to fill missing upstream variables referenced in form_content.
-            session: Bound draft session. Prefilling missing defaults commits separately.
+            session: Bound draft session. The caller retains transaction ownership.
         """
         draft_workflow = self.get_draft_workflow(app_model=app_model, session=session)
         if not draft_workflow:
@@ -1844,7 +1846,7 @@ class WorkflowService:
             form_inputs: Values the user provides for the form's own fields.
             inputs: Values used to fill missing upstream variables referenced in form_content.
             action: Selected action ID.
-            session: Bound draft session. Prefilling missing defaults commits separately.
+            session: Bound draft session. The caller retains transaction ownership.
         """
         draft_workflow = self.get_draft_workflow(app_model=app_model, session=session)
         if not draft_workflow:
@@ -1926,7 +1928,7 @@ class WorkflowService:
         inputs: Mapping[str, Any] | None = None,
         session: Session,
     ) -> None:
-        """Test the selected delivery method for a bound draft. Prefill commits separately before delivery."""
+        """Test the selected delivery method using the caller's bound draft session for the variable pool."""
         draft_workflow = self.get_draft_workflow(app_model=app_model, session=session)
         if not draft_workflow:
             raise ValueError("Workflow not initialized")
@@ -2082,11 +2084,24 @@ class WorkflowService:
     ) -> VariablePool:
         """Build the pool on the database that supplied the draft.
 
-        The draft session must be bound. Prefill commits before the loader opens
-        its own sessions, or rolls back on failure, leaving the caller's transaction alone.
+        Prefill normally commits independently so a read-only request can close
+        without losing defaults. When a separate transaction is unsafe, isolate
+        prefill errors with a savepoint and let the caller decide the final outcome.
         """
-        engine = draft_session.get_bind().engine
-        with Session(bind=engine, expire_on_commit=False) as session, session.begin():
+        connection = draft_session.connection()
+        engine = connection.engine
+        # A single-connection pool can hand the caller's transaction to another
+        # session. Even with separate connections SQLite permits only one writer.
+        driver = connection.connection.driver_connection
+        reuse_session = isinstance(engine.pool, (SingletonThreadPool, StaticPool)) or (
+            isinstance(driver, sqlite3.Connection) and driver.in_transaction
+        )
+        # Prefill issues SQL directly. A Session savepoint would first flush
+        # unrelated caller changes, even when autoflush is disabled.
+        with (
+            nullcontext(draft_session) if reuse_session else Session(engine, expire_on_commit=False) as session,
+            connection.begin_nested() if reuse_session else session.begin(),
+        ):
             draft_var_srv = WorkflowDraftVariableService(session)
             draft_var_srv.prefill_conversation_variable_default_values(workflow, user_id=user_id)
 
@@ -2104,6 +2119,7 @@ class WorkflowService:
             app_id=app_model.id,
             tenant_id=app_model.tenant_id,
             user_id=user_id,
+            session=draft_session if reuse_session else None,
         )
         human_input_node_data = HumanInputNodeData.model_validate(
             adapt_human_input_node_data_for_graph(node_config["data"])

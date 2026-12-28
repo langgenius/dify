@@ -13,10 +13,12 @@ import pytest
 from flask import Flask
 from pytest_mock import MockerFixture
 from sqlalchemy import Engine as _workflow_agent_preview_identity_Engine
-from sqlalchemy import event, func, select, update
+from sqlalchemy import create_engine, event, func, select, update
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Engine as _workflow_service_Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 from sqlalchemy.sql.elements import ClauseElement
 from typing_extensions import TypedDict
 
@@ -3631,12 +3633,10 @@ class TestWorkflowServiceCases:
             assert result["form_content"] == "Hello Alice"
             assert result["resolved_default_values"] == {"comment": "Approved"}
 
-        def test_form_preview_prefills_conversation_defaults_without_committing_the_caller(
-            self, service: WorkflowService, sqlite_session: Session
-        ) -> None:
-            app = TestWorkflowAssociatedDataFactory.create_app(mode=AppMode.ADVANCED_CHAT)
-            account = TestWorkflowAssociatedDataFactory.create_account()
-            workflow = TestWorkflowAssociatedDataFactory.create_workflow(
+        @staticmethod
+        def _conversation_workflow() -> Workflow:
+            return TestWorkflowAssociatedDataFactory.create_workflow(
+                marked_name="original",
                 workflow_type=WorkflowType.CHAT,
                 conversation_variables=[StringVariable(name="note", value="Review", selector=["conversation", "note"])],
                 graph={
@@ -3660,20 +3660,96 @@ class TestWorkflowServiceCases:
                     "edges": [],
                 },
             )
+
+        def test_form_preview_persists_missing_defaults_and_preserves_edits(
+            self, service: WorkflowService, sqlite_session: Session
+        ) -> None:
+            app = TestWorkflowAssociatedDataFactory.create_app(mode=AppMode.ADVANCED_CHAT)
+            account = TestWorkflowAssociatedDataFactory.create_account()
+            sqlite_session.add(self._conversation_workflow())
+            sqlite_session.commit()
+
+            for expected in ("Review", "Edited"):
+                caller = sqlite_session.begin()
+                result = service.get_human_input_form_preview(
+                    app_model=app, account=account, node_id="human", session=sqlite_session
+                )
+                assert result["form_content"] == expected
+                assert result["resolved_default_values"] == {"comment": expected}
+                assert sqlite_session.get_transaction() is caller
+                caller.rollback()
+
+                with sqlite_session.begin():
+                    variable = sqlite_session.scalars(select(WorkflowDraftVariable)).one()
+                    assert (variable.app_id, variable.user_id, variable.name) == (app.id, account.id, "note")
+                    assert variable.get_value(session=sqlite_session).value == expected
+                    if expected == "Review":
+                        variable.set_value(
+                            StringVariable(name="note", value="Edited", selector=["conversation", "note"])
+                        )
+
+        def test_form_preview_preserves_caller_write_on_shared_connection(
+            self, service: WorkflowService, sqlite_engine: _workflow_service_Engine
+        ) -> None:
+            # Use the fixture's schema with the same single-connection behavior as in-memory SQLite.
+            engine = create_engine(sqlite_engine.url, poolclass=StaticPool)
+            try:
+                with Session(engine, autoflush=False) as session:
+                    workflow = self._conversation_workflow()
+                    session.add(workflow)
+                    session.commit()
+
+                    caller = session.begin()
+                    workflow.marked_name = "pending"
+                    session.flush()
+                    workflow.marked_comment = "not flushed"
+                    result = service.get_human_input_form_preview(
+                        app_model=TestWorkflowAssociatedDataFactory.create_app(mode=AppMode.ADVANCED_CHAT),
+                        account=TestWorkflowAssociatedDataFactory.create_account(),
+                        node_id="human",
+                        session=session,
+                    )
+
+                    assert result["form_content"] == "Review"
+                    assert result["resolved_default_values"] == {"comment": "Review"}
+                    assert session.get_transaction() is caller
+                    assert session.scalar(select(Workflow.marked_name)) == "pending"
+                    assert session.scalar(select(Workflow.marked_comment)) == ""
+                    caller.rollback()
+            finally:
+                engine.dispose()
+
+            with Session(sqlite_engine) as reader:
+                assert reader.scalar(select(Workflow.marked_name)) == "original"
+                assert reader.scalar(select(WorkflowDraftVariable)) is None
+
+        def test_form_preview_rolls_back_only_failed_prefill(
+            self, service: WorkflowService, sqlite_session: Session, sqlite_engine: _workflow_service_Engine
+        ) -> None:
+            # FAIL leaves the inserted row in the transaction until prefill rolls it back.
+            with sqlite_engine.begin() as connection:
+                connection.exec_driver_sql(
+                    "CREATE TRIGGER reject_default AFTER INSERT ON workflow_draft_variables "
+                    "BEGIN SELECT RAISE(FAIL, 'rejected default'); END"
+                )
+            workflow = self._conversation_workflow()
             sqlite_session.add(workflow)
             sqlite_session.commit()
 
-            caller = sqlite_session.begin()
-            result = service.get_human_input_form_preview(
-                app_model=app, account=account, node_id="human", session=sqlite_session
-            )
+            with sqlite_session.begin():
+                workflow.marked_name = "caller edit"
+                sqlite_session.flush()
+                with pytest.raises(IntegrityError, match="rejected default"):
+                    service.get_human_input_form_preview(
+                        app_model=TestWorkflowAssociatedDataFactory.create_app(mode=AppMode.ADVANCED_CHAT),
+                        account=TestWorkflowAssociatedDataFactory.create_account(),
+                        node_id="human",
+                        session=sqlite_session,
+                    )
 
-            assert result["form_content"] == "Review"
-            assert result["resolved_default_values"] == {"comment": "Review"}
-            assert sqlite_session.get_transaction() is caller
-            caller.rollback()
-            variable = sqlite_session.scalars(select(WorkflowDraftVariable)).one()
-            assert (variable.app_id, variable.user_id, variable.name) == (app.id, account.id, "note")
+            with Session(sqlite_engine) as reader:
+                assert reader.scalar(select(Workflow.marked_name)) == "caller edit"
+                assert reader.scalar(select(WorkflowDraftVariable)) is None
 
     # ===========================================================================
     # TestWorkflowServiceFreeNodeExecution
