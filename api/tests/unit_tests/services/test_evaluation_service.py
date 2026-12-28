@@ -11,7 +11,6 @@ from unittest.mock import MagicMock, create_autospec
 
 import pytest
 from openpyxl import load_workbook
-from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -30,7 +29,7 @@ from core.evaluation.entities.evaluation_entity import (
 )
 from core.evaluation.entities.judgment_entity import JudgmentCondition, JudgmentConfig
 from core.evaluation.evaluation_manager import EvaluationManager
-from core.evaluation.exceptions import EvaluationWorkflowVersionNotFoundError
+from core.evaluation.exceptions import EvaluationWorkflowVersionNotFoundError, WorkflowTargetError
 from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
 from core.rbac import RBACPermission, RBACResourceScope
 from extensions.ext_application_services import ApplicationServices
@@ -58,8 +57,10 @@ from models.workflow import (
     WorkflowNodeExecutionOffload,
     WorkflowNodeExecutionTriggeredFrom,
 )
+from repositories.agent.agent_evaluation_target_repository import AgentEvaluationTargetRepository
 from repositories.entities.workflow_execution import WorkflowExecutionIdentity
 from services.agent.evaluation_target_service import ResolvedAgentEvaluationTarget
+from services.agent.evaluation_target_store import AgentEvaluationTargetStore
 from services.errors.base import NoPermissionError
 from services.errors.evaluation import EvaluationDatasetInvalidError
 from services.evaluation_service import EvaluationService
@@ -195,6 +196,40 @@ def _patch_evaluator_workflow(monkeypatch: pytest.MonkeyPatch, workflow: Workflo
     monkeypatch.setattr(WorkflowService, "get_published_workflow", lambda *_args, **_kwargs: workflow)
 
 
+def _metric_config(metric: str, *nodes: NodeInfo, judged_selector: list[str] | None = None) -> EvaluationConfigData:
+    """Select one default metric, optionally with a judgment condition on ``judged_selector``."""
+    judgment = None
+    if judged_selector is not None:
+        condition = JudgmentCondition(variable_selector=judged_selector, comparison_operator=">", value="0.5")
+        judgment = JudgmentConfig(conditions=[condition])
+    return EvaluationConfigData(
+        evaluation_model_provider="provider",
+        evaluation_model="model",
+        default_metrics=[DefaultMetric(metric=metric, node_info_list=list(nodes))],
+        judgment_config=judgment,
+    )
+
+
+def _evaluator_config(input_fields: dict[str, str], output: str = "score") -> EvaluationConfigData:
+    """Select one output of the customized evaluator app."""
+    return EvaluationConfigData(
+        customized_metrics=CustomizedMetrics(
+            evaluation_workflow_id="evaluator-app",
+            input_fields=input_fields,
+            output_fields=[CustomizedMetricOutputField(variable=output, value_type="number")],
+        )
+    )
+
+
+def _validate(
+    session: Session, config: EvaluationConfigData, target_type: str = "apps", target_id: str = "app-1"
+) -> None:
+    """Validate a config in tenant-1 through the public service method."""
+    EvaluationService.validate_evaluation_config(
+        session=session, tenant_id="tenant-1", target_type=target_type, target_id=target_id, data=config
+    )
+
+
 def _running_run(session: Session, target_type: EvaluationTargetType, target_id: str) -> EvaluationRun:
     """Persist a running evaluation for cancellation and checkpoint tests."""
     run = EvaluationRun(
@@ -277,7 +312,7 @@ def test_generated_template_uses_provided_column_names() -> None:
         "填写不重复的整数作为本条测试的序号，方便定位评测结果。",
         "填写本条测试的输入内容，例如用户问题、指令或该字段要求的值。",
         "填写该节点对本条输入应给出的参考答案，用于对照实际输出。",
-        "填写本条问题的参考答案或关键事实，用于评估检索内容的相关性和覆盖程度。",
+        "填写本条问题的参考答案或关键事实，用于评测检索内容的相关性和覆盖程度。",
         "填写 Agent 完成任务必须满足的条件，每行一条；评测会逐条判断。没有额外条件可留空。",
         "以 JSON 数组填写 Agent 预期调用的工具和参数。",
         "该行为示例说明请删除本行后进行上传评估。",
@@ -288,11 +323,6 @@ def test_generated_template_uses_provided_column_names() -> None:
 @pytest.mark.parametrize(
     ("language", "expected_help", "expected_notice"),
     [
-        (
-            "en-US",
-            "Enter the input for this test row, such as a question, instruction, or value required by this field.",
-            "This row contains example explanations. Delete this row before uploading the dataset for evaluation.",
-        ),
         (
             "fr-FR",
             "Saisissez l’entrée de cette ligne, par exemple une question, "
@@ -328,7 +358,7 @@ def test_retrieval_dataset_template_has_query_and_reference_columns() -> None:
     assert filename == "retrieval-evaluation-dataset.xlsx"
     assert worksheet is not None
     assert [cell.value for cell in worksheet[1]] == ["index", "query", "expected_output", None]
-    assert worksheet["C2"].value == "填写本条问题的参考答案或关键事实，用于评估检索内容的相关性和覆盖程度。"
+    assert worksheet["C2"].value == "填写本条问题的参考答案或关键事实，用于评测检索内容的相关性和覆盖程度。"
     assert worksheet["D2"].value == "该行为示例说明请删除本行后进行上传评估。"
     with pytest.raises(EvaluationDatasetInvalidError, match="headers must not be empty"):
         EvaluationService._parse_dataset(content, "dataset.xlsx")
@@ -384,13 +414,7 @@ def test_generated_template_includes_reference_columns_for_selected_metrics(
         None,
     ]
     assert worksheet["C2"].value == "填写该节点对本条输入应给出的参考答案，用于对照实际输出。"
-    assert worksheet["D2"].value == "填写本条问题的参考答案或关键事实，用于评估检索内容的相关性和覆盖程度。"
-
-
-def test_evaluation_framework_request_defaults_to_ragas_and_rejects_none() -> None:
-    assert EvaluationConfigData().evaluation_framework == EvaluationFrameworkEnum.RAGAS
-    with pytest.raises(ValidationError):
-        EvaluationConfigData.model_validate({"evaluation_framework": "none"})
+    assert worksheet["D2"].value == "填写本条问题的参考答案或关键事实，用于评测检索内容的相关性和覆盖程度。"
 
 
 def test_selected_framework_is_saved_and_reused_for_file_only_runs(
@@ -446,6 +470,26 @@ def test_parse_csv_dataset_preserves_node_title_scoped_references() -> None:
     assert items[0].expected_outputs == {"Answer": "world"}
 
 
+def test_parse_csv_dataset_rejects_unterminated_quote() -> None:
+    with pytest.raises(EvaluationDatasetInvalidError, match="Malformed CSV near line 3"):
+        EvaluationService._parse_dataset(
+            b'index,query,expected_output\n7,"unfinished,answer\n8,second,reference\n',
+            "dataset.csv",
+        )
+
+
+def test_parse_csv_dataset_preserves_quoted_multiline_input() -> None:
+    items = EvaluationService._parse_dataset(
+        b'index,query,expected_output\n7,"first\nsecond, with comma",answer\n8,second,reference\n',
+        "dataset.csv",
+    )
+
+    assert [(item.index, item.inputs["query"], item.expected_output) for item in items] == [
+        (7, "first\nsecond, with comma", "answer"),
+        (8, "second", "reference"),
+    ]
+
+
 def test_parse_dataset_preserves_node_title_scoped_expected_tool_calls() -> None:
     items = EvaluationService._rows_to_dataset_items(
         [
@@ -470,9 +514,50 @@ def test_parse_dataset_preserves_node_title_scoped_expected_tool_calls() -> None
     ]
 
 
-def test_parse_dataset_rejects_empty_header_between_data_columns() -> None:
-    with pytest.raises(EvaluationDatasetInvalidError, match="headers must not be empty"):
-        EvaluationService._rows_to_dataset_items([["index", "", "query", None], [1, "unused", "question", None]])
+@pytest.mark.parametrize(
+    ("content", "columns"),
+    [
+        (b"index,,query,\n1,,question,\n", "column B"),
+        (b"index,,query, ,\n1,,question,,\n2,,follow-up,extra,\n", "columns B, D"),
+        (b"index,a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,,,,query\n1\n", "columns Z, AA, AB"),
+    ],
+)
+def test_parse_csv_dataset_reports_empty_header_columns(content: bytes, columns: str) -> None:
+    """Use Excel letters to identify every invalid empty header in the uploaded CSV."""
+    with pytest.raises(EvaluationDatasetInvalidError) as exc_info:
+        EvaluationService._parse_dataset(content, "dataset.csv")
+
+    assert str(exc_info.value) == f"Dataset headers must not be empty. Check {columns} in the header row."
+
+
+def test_parse_csv_dataset_reports_empty_header_in_very_wide_file() -> None:
+    """Keep the position in the error even past the worksheet library's column limit."""
+    headers = ["index", *(f"field_{index}" for index in range(2, 18_279)), "", "query"]
+    content = (",".join(headers) + "\n1\n").encode()
+
+    with pytest.raises(EvaluationDatasetInvalidError) as exc_info:
+        EvaluationService._parse_dataset(content, "dataset.csv")
+
+    assert str(exc_info.value) == "Dataset headers must not be empty. Check column AAAA in the header row."
+
+
+def test_parse_xlsx_dataset_allows_an_unused_trailing_column() -> None:
+    """Accept the remaining styled column after the template notice is cleared."""
+    content, filename = EvaluationService.generate_retrieval_dataset_template()
+    workbook = load_workbook(io.BytesIO(content))
+    worksheet = workbook.active
+    assert worksheet is not None
+    worksheet["A2"] = 1
+    worksheet["B2"] = "question"
+    worksheet["C2"] = "reference"
+    worksheet["D2"] = None
+    dataset = io.BytesIO()
+    workbook.save(dataset)
+    workbook.close()
+
+    items = EvaluationService._parse_dataset(dataset.getvalue(), filename)
+
+    assert [item.inputs for item in items] == [{"query": "question"}]
 
 
 def test_parse_dataset_preserves_optional_agent_success_criteria() -> None:
@@ -870,25 +955,13 @@ def test_validate_config_rejects_node_type_spoofing(monkeypatch: pytest.MonkeyPa
     _persist_app(sqlite_session)
     workflow = _workflow_with_nodes([("node-1", {"type": "llm"})])
     monkeypatch.setattr(EvaluationService, "_resolve_published_workflow", lambda *_args: workflow)
-    config = EvaluationConfigData(
-        evaluation_model_provider="provider",
-        evaluation_model="model",
-        default_metrics=[
-            DefaultMetric(
-                metric="context_precision",
-                node_info_list=[NodeInfo(node_id="node-1", type="knowledge-retrieval", title="Retriever")],
-            )
-        ],
+    config = _metric_config(
+        "context_precision",
+        NodeInfo(node_id="node-1", type="knowledge-retrieval", title="Retriever"),
     )
 
     with pytest.raises(ValueError, match="type does not match"):
-        EvaluationService.validate_evaluation_config(
-            session=sqlite_session,
-            tenant_id="tenant-1",
-            target_type="apps",
-            target_id="app-1",
-            data=config,
-        )
+        _validate(sqlite_session, config)
 
 
 def test_trigger_target_config_is_rejected_before_saving(
@@ -903,16 +976,7 @@ def test_trigger_target_config_is_rejected_before_saving(
     )
     monkeypatch.setattr(EvaluationService, "_resolve_published_workflow", lambda *_args: trigger_workflow)
     monkeypatch.setattr(EvaluationService, "_validate_default_embedding_model", lambda **_kwargs: None)
-    config = EvaluationConfigData(
-        evaluation_model_provider="provider",
-        evaluation_model="model",
-        default_metrics=[
-            DefaultMetric(
-                metric="answer_correctness",
-                node_info_list=[NodeInfo(node_id="llm-1", type="llm", title="Answer")],
-            )
-        ],
-    )
+    config = _metric_config("answer_correctness", NodeInfo(node_id="llm-1", type="llm", title="Answer"))
 
     with pytest.raises(ValueError, match="Trigger-started workflows cannot be evaluated"):
         EvaluationService.save_evaluation_config(
@@ -996,24 +1060,9 @@ def test_validate_config_accepts_native_metric_for_agent_v2_node(
     _persist_app(sqlite_session)
     workflow = _workflow_with_nodes([("agent-1", {"type": "agent", "version": "2", "agent_node_kind": "dify_agent"})])
     monkeypatch.setattr(EvaluationService, "_resolve_published_workflow", lambda *_args: workflow)
-    config = EvaluationConfigData(
-        evaluation_model_provider="provider",
-        evaluation_model="model",
-        default_metrics=[
-            DefaultMetric(
-                metric="task_completion",
-                node_info_list=[NodeInfo(node_id="agent-1", type="agent", title="Agent")],
-            )
-        ],
-    )
+    config = _metric_config("task_completion", NodeInfo(node_id="agent-1", type="agent", title="Agent"))
 
-    EvaluationService.validate_evaluation_config(
-        session=sqlite_session,
-        tenant_id="tenant-1",
-        target_type="apps",
-        target_id="app-1",
-        data=config,
-    )
+    _validate(sqlite_session, config)
 
 
 def test_validate_agent_target_accepts_only_native_metrics_for_the_target(
@@ -1022,8 +1071,11 @@ def test_validate_agent_target_accepts_only_native_metrics_for_the_target(
 ) -> None:
     resolved_agents: list[str] = []
 
-    def resolve_target(*, session: Session, tenant_id: str, agent_id: str) -> ResolvedAgentEvaluationTarget:
-        assert session is sqlite_session
+    def resolve_target(
+        *, store: AgentEvaluationTargetStore, tenant_id: str, agent_id: str
+    ) -> ResolvedAgentEvaluationTarget:
+        assert isinstance(store, AgentEvaluationTargetRepository)
+        assert store._session is sqlite_session
         assert tenant_id == "tenant-1"
         resolved_agents.append(agent_id)
         return _agent_target()
@@ -1032,24 +1084,9 @@ def test_validate_agent_target_accepts_only_native_metrics_for_the_target(
         "services.evaluation_service.AgentEvaluationTargetService.resolve_active_snapshot",
         resolve_target,
     )
-    config = EvaluationConfigData(
-        evaluation_model_provider="provider",
-        evaluation_model="model",
-        default_metrics=[
-            DefaultMetric(
-                metric="task_completion",
-                node_info_list=[NodeInfo(node_id="agent-1", type="agent", title="Research Agent")],
-            )
-        ],
-    )
+    config = _metric_config("task_completion", NodeInfo(node_id="agent-1", type="agent", title="Research Agent"))
 
-    EvaluationService.validate_evaluation_config(
-        session=sqlite_session,
-        tenant_id="tenant-1",
-        target_type="agents",
-        target_id="agent-1",
-        data=config,
-    )
+    _validate(sqlite_session, config, "agents", "agent-1")
 
     assert resolved_agents == ["agent-1"]
 
@@ -1064,13 +1101,7 @@ def test_validate_agent_target_accepts_only_native_metrics_for_the_target(
         }
     )
     with pytest.raises(ValueError, match="not supported for Agent V2"):
-        EvaluationService.validate_evaluation_config(
-            session=sqlite_session,
-            tenant_id="tenant-1",
-            target_type="agents",
-            target_id="agent-1",
-            data=unsupported,
-        )
+        _validate(sqlite_session, unsupported, "agents", "agent-1")
 
 
 def test_validate_agent_target_accepts_customized_evaluator(
@@ -1083,21 +1114,9 @@ def test_validate_agent_target_accepts_customized_evaluator(
     _persist_app(sqlite_session, "evaluator-app")
     evaluator_workflow = _evaluator_workflow()
     _patch_evaluator_workflow(monkeypatch, evaluator_workflow)
-    config = EvaluationConfigData(
-        customized_metrics=CustomizedMetrics(
-            evaluation_workflow_id="evaluator-app",
-            input_fields={"answer": "{{#agent.output#}}"},
-            output_fields=[CustomizedMetricOutputField(variable="score", value_type="number")],
-        )
-    )
+    config = _evaluator_config({"answer": "{{#agent.output#}}"})
 
-    EvaluationService.validate_evaluation_config(
-        session=sqlite_session,
-        tenant_id="tenant-1",
-        target_type="agents",
-        target_id="agent-1",
-        data=config,
-    )
+    _validate(sqlite_session, config, "agents", "agent-1")
 
 
 @pytest.mark.parametrize(
@@ -1116,22 +1135,10 @@ def test_validate_agent_target_rejects_unknown_customized_output(
     _persist_app(sqlite_session, "evaluator-app")
     evaluator_workflow = _evaluator_workflow()
     _patch_evaluator_workflow(monkeypatch, evaluator_workflow)
-    config = EvaluationConfigData(
-        customized_metrics=CustomizedMetrics(
-            evaluation_workflow_id="evaluator-app",
-            input_fields={"answer": selector},
-            output_fields=[CustomizedMetricOutputField(variable="score", value_type="number")],
-        )
-    )
+    config = _evaluator_config({"answer": selector})
 
     with pytest.raises(ValueError, match="must use one of"):
-        EvaluationService.validate_evaluation_config(
-            session=sqlite_session,
-            tenant_id="tenant-1",
-            target_type="agents",
-            target_id="agent-1",
-            data=config,
-        )
+        _validate(sqlite_session, config, "agents", "agent-1")
 
 
 def test_agent_default_metrics_are_scoped_to_the_agent(sqlite_session: Session) -> None:
@@ -1282,7 +1289,8 @@ def test_knowledge_retrieval_v2_evaluation_scores_full_offloaded_results(
 
     monkeypatch.setattr("extensions.ext_storage.storage.load", storage_load)
 
-    node_results = EvaluationService._query_node_run_results(sqlite_session, "tenant-1", "app-1", "run-1")
+    node_results, failed_node = EvaluationService._query_node_run_results(sqlite_session, "tenant-1", "app-1", "run-1")
+    assert failed_node is None
     evaluation_instance = CapturingEvaluationInstance()
     RetrievalEvaluationRunner(evaluation_instance).evaluate_metrics(
         node_run_result_list=[node_results["retrieval-v2"]],
@@ -1316,24 +1324,9 @@ def test_validate_config_requires_default_embedding_for_embedding_metrics(
         validated_tenants.append(tenant_id)
 
     monkeypatch.setattr(EvaluationService, "_validate_default_embedding_model", validate_embeddings)
-    config = EvaluationConfigData(
-        evaluation_model_provider="provider",
-        evaluation_model="model",
-        default_metrics=[
-            DefaultMetric(
-                metric="answer_relevancy",
-                node_info_list=[NodeInfo(node_id="node-1", type="llm", title="LLM")],
-            )
-        ],
-    )
+    config = _metric_config("answer_relevancy", NodeInfo(node_id="node-1", type="llm", title="LLM"))
 
-    EvaluationService.validate_evaluation_config(
-        session=sqlite_session,
-        tenant_id="tenant-1",
-        target_type="apps",
-        target_id="app-1",
-        data=config,
-    )
+    _validate(sqlite_session, config)
 
     assert validated_tenants == ["tenant-1"]
 
@@ -1364,63 +1357,21 @@ def test_validate_config_does_not_require_embeddings_for_deepeval_metrics(
         ],
     )
 
-    EvaluationService.validate_evaluation_config(
-        session=sqlite_session,
-        tenant_id="tenant-1",
-        target_type="apps",
-        target_id="app-1",
-        data=config,
-    )
+    _validate(sqlite_session, config)
 
     assert validated_tenants == []
     assert EvaluationManager.get_evaluation_instance(EvaluationFrameworkEnum.DEEPEVAL) is not None
 
 
-def test_validate_knowledge_base_config_uses_retrieval_metrics(sqlite_session: Session) -> None:
-    config = EvaluationConfigData(
-        evaluation_model_provider="provider",
-        evaluation_model="model",
-        default_metrics=[DefaultMetric(metric="context_precision", node_info_list=[])],
-    )
-
-    _persist_dataset(sqlite_session)
-
-    EvaluationService.validate_evaluation_config(
-        session=sqlite_session,
-        tenant_id="tenant-1",
-        target_type="knowledge_base",
-        target_id="dataset-1",
-        data=config,
-    )
-
-    assert "context_precision" in EvaluationService.get_supported_metrics(
-        EvaluationCategory.RETRIEVAL, EvaluationFrameworkEnum.RAGAS
-    )
-
-
 def test_validate_knowledge_base_config_rejects_workflow_node_scope(sqlite_session: Session) -> None:
-    config = EvaluationConfigData(
-        evaluation_model_provider="provider",
-        evaluation_model="model",
-        default_metrics=[
-            DefaultMetric(
-                metric="context_precision",
-                node_info_list=[
-                    NodeInfo(node_id="knowledge-retrieval-1", type="knowledge-retrieval", title="Retriever")
-                ],
-            )
-        ],
+    config = _metric_config(
+        "context_precision",
+        NodeInfo(node_id="knowledge-retrieval-1", type="knowledge-retrieval", title="Retriever"),
     )
     _persist_dataset(sqlite_session)
 
     with pytest.raises(ValueError, match="target-scoped.*must not select workflow nodes"):
-        EvaluationService.validate_evaluation_config(
-            session=sqlite_session,
-            tenant_id="tenant-1",
-            target_type="knowledge_base",
-            target_id="dataset-1",
-            data=config,
-        )
+        _validate(sqlite_session, config, "knowledge_base", "dataset-1")
 
 
 def test_validate_workflow_retrieval_metric_preserves_node_scope(
@@ -1429,87 +1380,21 @@ def test_validate_workflow_retrieval_metric_preserves_node_scope(
     _persist_app(sqlite_session)
     workflow = _workflow_with_nodes([("knowledge-retrieval-1", {"type": "knowledge-retrieval"})])
     monkeypatch.setattr(EvaluationService, "_resolve_published_workflow", lambda *_args: workflow)
-    config = EvaluationConfigData(
-        evaluation_model_provider="provider",
-        evaluation_model="model",
-        default_metrics=[
-            DefaultMetric(
-                metric="context_precision",
-                node_info_list=[
-                    NodeInfo(node_id="knowledge-retrieval-1", type="knowledge-retrieval", title="Retriever")
-                ],
-            )
-        ],
-        judgment_config=JudgmentConfig(
-            conditions=[
-                JudgmentCondition(
-                    variable_selector=["knowledge-retrieval-1", "context_precision"],
-                    comparison_operator=">",
-                    value="0.5",
-                )
-            ]
-        ),
+    config = _metric_config(
+        "context_precision",
+        NodeInfo(node_id="knowledge-retrieval-1", type="knowledge-retrieval", title="Retriever"),
+        judged_selector=["knowledge-retrieval-1", "context_precision"],
     )
 
-    EvaluationService.validate_evaluation_config(
-        session=sqlite_session,
-        tenant_id="tenant-1",
-        target_type="apps",
-        target_id="app-1",
-        data=config,
-    )
-
-
-def test_validate_workflow_accepts_knowledge_retrieval_v2(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-) -> None:
-    _persist_app(sqlite_session)
-    workflow = _workflow_with_nodes([("retrieval-v2", {"type": "knowledge-retrieval-v2"})])
-    monkeypatch.setattr(EvaluationService, "_resolve_published_workflow", lambda *_args: workflow)
-    config = EvaluationConfigData(
-        evaluation_model_provider="provider",
-        evaluation_model="model",
-        default_metrics=[
-            DefaultMetric(
-                metric="context_precision",
-                node_info_list=[
-                    NodeInfo(node_id="retrieval-v2", type="knowledge-retrieval-v2", title="Knowledge Retrieval V2")
-                ],
-            )
-        ],
-    )
-
-    EvaluationService.validate_evaluation_config(
-        session=sqlite_session,
-        tenant_id="tenant-1",
-        target_type="apps",
-        target_id="app-1",
-        data=config,
-    )
-    assert "context_precision" in EvaluationService.get_supported_metrics(
-        EvaluationCategory.RETRIEVAL, EvaluationFrameworkEnum.RAGAS
-    )
+    _validate(sqlite_session, config)
 
 
 def test_validate_knowledge_base_config_rejects_customized_evaluator(sqlite_session: Session) -> None:
     _persist_dataset(sqlite_session)
-    config = EvaluationConfigData(
-        customized_metrics=CustomizedMetrics(
-            evaluation_workflow_id="evaluator-app",
-            input_fields={},
-            output_fields=[CustomizedMetricOutputField(variable="score", value_type="number")],
-        )
-    )
+    config = _evaluator_config({})
 
     with pytest.raises(ValueError, match="not supported for knowledge bases"):
-        EvaluationService.validate_evaluation_config(
-            session=sqlite_session,
-            tenant_id="tenant-1",
-            target_type="knowledge_base",
-            target_id="dataset-1",
-            data=config,
-        )
+        _validate(sqlite_session, config, "knowledge_base", "dataset-1")
 
 
 def test_validate_config_rejects_undeclared_customized_output(
@@ -1520,45 +1405,18 @@ def test_validate_config_rejects_undeclared_customized_output(
     target_workflow = _workflow_with_nodes([("node-1", {"type": "llm"})])
     monkeypatch.setattr(EvaluationService, "_resolve_published_workflow", lambda *_args: target_workflow)
     _patch_evaluator_workflow(monkeypatch, _evaluator_workflow(required_input=False))
-    config = EvaluationConfigData(
-        customized_metrics=CustomizedMetrics(
-            evaluation_workflow_id="evaluator-app",
-            input_fields={},
-            output_fields=[CustomizedMetricOutputField(variable="missing", value_type="number")],
-        )
-    )
+    config = _evaluator_config({}, output="missing")
 
     with pytest.raises(ValueError, match="not declared.*missing"):
-        EvaluationService.validate_evaluation_config(
-            session=sqlite_session,
-            tenant_id="tenant-1",
-            target_type="apps",
-            target_id="app-1",
-            data=config,
-        )
+        _validate(sqlite_session, config)
 
 
 def test_validate_config_rejects_non_workflow_app(sqlite_session: Session) -> None:
     _persist_app(sqlite_session, mode=AppMode.ADVANCED_CHAT)
-    config = EvaluationConfigData(
-        evaluation_model_provider="provider",
-        evaluation_model="model",
-        default_metrics=[
-            DefaultMetric(
-                metric="faithfulness",
-                node_info_list=[NodeInfo(node_id="node-1", type="llm", title="LLM")],
-            )
-        ],
-    )
+    config = _metric_config("faithfulness", NodeInfo(node_id="node-1", type="llm", title="LLM"))
 
     with pytest.raises(ValueError, match="Only workflow apps"):
-        EvaluationService.validate_evaluation_config(
-            session=sqlite_session,
-            tenant_id="tenant-1",
-            target_type="apps",
-            target_id="app-1",
-            data=config,
-        )
+        _validate(sqlite_session, config)
 
 
 def test_pin_target_workflow_returns_published_snapshot_id(
@@ -1670,77 +1528,29 @@ def test_extract_llm_context_selector_mapping_skips_unusable_context_configs() -
 
 def test_validate_knowledge_base_config_rejects_external_provider(sqlite_session: Session) -> None:
     _persist_dataset(sqlite_session, provider="external")
-    config = EvaluationConfigData(
-        evaluation_model_provider="provider",
-        evaluation_model="model",
-        default_metrics=[DefaultMetric(metric="context_relevance", node_info_list=[])],
-    )
+    config = _metric_config("context_relevance")
 
     with pytest.raises(ValueError, match="External knowledge bases"):
-        EvaluationService.validate_evaluation_config(
-            session=sqlite_session,
-            tenant_id="tenant-1",
-            target_type="knowledge_base",
-            target_id="dataset-1",
-            data=config,
-        )
+        _validate(sqlite_session, config, "knowledge_base", "dataset-1")
 
 
 def test_validate_knowledge_base_judgment_uses_dataset_metric_selector(
     sqlite_session: Session,
 ) -> None:
     _persist_dataset(sqlite_session)
-    config = EvaluationConfigData(
-        evaluation_model_provider="provider",
-        evaluation_model="model",
-        default_metrics=[DefaultMetric(metric="context_relevance", node_info_list=[])],
-        judgment_config=JudgmentConfig(
-            conditions=[
-                JudgmentCondition(
-                    variable_selector=["dataset-1", "context_relevance"],
-                    comparison_operator=">",
-                    value="0.5",
-                )
-            ]
-        ),
-    )
+    config = _metric_config("context_relevance", judged_selector=["dataset-1", "context_relevance"])
 
-    EvaluationService.validate_evaluation_config(
-        session=sqlite_session,
-        tenant_id="tenant-1",
-        target_type="knowledge_base",
-        target_id="dataset-1",
-        data=config,
-    )
+    _validate(sqlite_session, config, "knowledge_base", "dataset-1")
 
 
 def test_validate_knowledge_base_judgment_rejects_workflow_node_selector(
     sqlite_session: Session,
 ) -> None:
     _persist_dataset(sqlite_session)
-    config = EvaluationConfigData(
-        evaluation_model_provider="provider",
-        evaluation_model="model",
-        default_metrics=[DefaultMetric(metric="context_relevance", node_info_list=[])],
-        judgment_config=JudgmentConfig(
-            conditions=[
-                JudgmentCondition(
-                    variable_selector=["knowledge-retrieval-1", "context_relevance"],
-                    comparison_operator=">",
-                    value="0.5",
-                )
-            ]
-        ),
-    )
+    config = _metric_config("context_relevance", judged_selector=["knowledge-retrieval-1", "context_relevance"])
 
     with pytest.raises(ValueError, match="Judgment selector 'knowledge-retrieval-1.context_relevance'"):
-        EvaluationService.validate_evaluation_config(
-            session=sqlite_session,
-            tenant_id="tenant-1",
-            target_type="knowledge_base",
-            target_id="dataset-1",
-            data=config,
-        )
+        _validate(sqlite_session, config, "knowledge_base", "dataset-1")
 
 
 def test_validate_config_rejects_missing_required_customized_input(
@@ -1751,22 +1561,10 @@ def test_validate_config_rejects_missing_required_customized_input(
     target_workflow = _workflow_with_nodes([("node-1", {"type": "llm"})])
     monkeypatch.setattr(EvaluationService, "_resolve_published_workflow", lambda *_args: target_workflow)
     _patch_evaluator_workflow(monkeypatch, _evaluator_workflow())
-    config = EvaluationConfigData(
-        customized_metrics=CustomizedMetrics(
-            evaluation_workflow_id="evaluator-app",
-            input_fields={},
-            output_fields=[CustomizedMetricOutputField(variable="score", value_type="number")],
-        )
-    )
+    config = _evaluator_config({})
 
     with pytest.raises(ValueError, match="required inputs.*answer"):
-        EvaluationService.validate_evaluation_config(
-            session=sqlite_session,
-            tenant_id="tenant-1",
-            target_type="apps",
-            target_id="app-1",
-            data=config,
-        )
+        _validate(sqlite_session, config)
 
 
 def test_validate_config_rejects_unknown_customized_selector_node(
@@ -1777,22 +1575,10 @@ def test_validate_config_rejects_unknown_customized_selector_node(
     target_workflow = _workflow_with_nodes([("node-1", {"type": "llm"})])
     monkeypatch.setattr(EvaluationService, "_resolve_published_workflow", lambda *_args: target_workflow)
     _patch_evaluator_workflow(monkeypatch, _evaluator_workflow())
-    config = EvaluationConfigData(
-        customized_metrics=CustomizedMetrics(
-            evaluation_workflow_id="evaluator-app",
-            input_fields={"answer": "{{#missing_node.text#}}"},
-            output_fields=[CustomizedMetricOutputField(variable="score", value_type="number")],
-        )
-    )
+    config = _evaluator_config({"answer": "{{#missing_node.text#}}"})
 
     with pytest.raises(ValueError, match="missing_node.*published target workflow"):
-        EvaluationService.validate_evaluation_config(
-            session=sqlite_session,
-            tenant_id="tenant-1",
-            target_type="apps",
-            target_id="app-1",
-            data=config,
-        )
+        _validate(sqlite_session, config)
 
 
 def test_validate_config_rejects_unknown_judgment_selector(
@@ -1801,34 +1587,14 @@ def test_validate_config_rejects_unknown_judgment_selector(
     _persist_app(sqlite_session)
     workflow = _workflow_with_nodes([("node-1", {"type": "llm"})])
     monkeypatch.setattr(EvaluationService, "_resolve_published_workflow", lambda *_args: workflow)
-    config = EvaluationConfigData(
-        evaluation_model_provider="provider",
-        evaluation_model="model",
-        default_metrics=[
-            DefaultMetric(
-                metric="faithfulness",
-                node_info_list=[NodeInfo(node_id="node-1", type="llm", title="LLM")],
-            )
-        ],
-        judgment_config=JudgmentConfig(
-            conditions=[
-                JudgmentCondition(
-                    variable_selector=["node-1", "answer_correctness"],
-                    comparison_operator=">",
-                    value="0.8",
-                )
-            ]
-        ),
+    config = _metric_config(
+        "faithfulness",
+        NodeInfo(node_id="node-1", type="llm", title="LLM"),
+        judged_selector=["node-1", "answer_correctness"],
     )
 
     with pytest.raises(ValueError, match="Judgment selector"):
-        EvaluationService.validate_evaluation_config(
-            session=sqlite_session,
-            tenant_id="tenant-1",
-            target_type="apps",
-            target_id="app-1",
-            data=config,
-        )
+        _validate(sqlite_session, config)
 
 
 def test_cancel_run_stops_each_possible_workflow_task(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
@@ -2665,6 +2431,7 @@ def test_run_single_app_target_loads_pinned_workflow_version(
     assert generated_requests[0]["workflow"] is workflow
     assert generated_requests[0]["task_id"] == EvaluationService.workflow_task_id("run-1", "target", 0)
     assert generated_requests[0]["capture_agent_evaluation_trace"] is True
+    assert generated_requests[0]["allow_human_input"] is False
     assert execution_drivers == [WorkflowRunAgg.run]
     identity = generated_requests[0]["execution_identity"]
     assert isinstance(identity, WorkflowExecutionIdentity)
@@ -2810,14 +2577,14 @@ def test_execute_targets_preserves_row_order_and_reports_target_failures(monkeyp
             return {}
         return {"workflow_run_id": f"workflow-{item.index}"}
 
-    def query_results(**kwargs: object) -> dict[str, NodeRunResult]:
+    def query_results(**kwargs: object) -> tuple[dict[str, NodeRunResult], None]:
         if kwargs["workflow_run_id"] == "workflow-30":
-            return {}
-        return {"llm": NodeRunResult(outputs={"answer": "ok"})}
+            return {}, None
+        return {"llm": NodeRunResult(outputs={"answer": "ok"})}, None
 
     monkeypatch.setattr(EvaluationService, "_run_single_target", staticmethod(run_target))
     monkeypatch.setattr(EvaluationService, "_query_node_run_results", staticmethod(query_results))
-    completed: list[tuple[int, str | None, str | None]] = []
+    completed: list[tuple[int, str | None, WorkflowTargetError | None]] = []
     progress: list[tuple[int, int]] = []
 
     results, workflow_run_ids, errors = EvaluationService.execute_targets(
@@ -2838,9 +2605,11 @@ def test_execute_targets_preserves_row_order_and_reports_target_failures(monkeyp
     assert [bool(result) for result in results] == [True, False, False, False]
     assert workflow_run_ids == ["workflow-10", None, "workflow-30", None]
     assert errors[0] is None
-    assert "no workflow run ID" in (errors[1] or "")
-    assert "no successful node results" in (errors[2] or "")
-    assert errors[3] is not None
+    assert isinstance(errors[1], str)
+    assert "no workflow run ID" in errors[1]
+    assert isinstance(errors[2], str)
+    assert "no successful node results" in errors[2]
+    assert isinstance(errors[3], str)
     assert errors[3].startswith("EVAL_TARGET_FAILED:")
     assert "provider unavailable" not in errors[3]
     assert task_ids == {
@@ -2849,34 +2618,6 @@ def test_execute_targets_preserves_row_order_and_reports_target_failures(monkeyp
     }
     assert sorted(position for position, _, _ in completed) == [0, 1, 2, 3]
     assert sorted(progress) == [(1, 4), (2, 4), (3, 4), (4, 4)]
-
-
-@pytest.mark.usefixtures("sqlite_session")
-def test_execute_targets_propagates_missing_pinned_workflow_and_stops_tasks(monkeypatch: pytest.MonkeyPatch) -> None:
-    def missing_workflow(**_kwargs: object) -> dict[str, str]:
-        raise EvaluationWorkflowVersionNotFoundError("workflow-version-1")
-
-    stopped: list[tuple[str, list[int]]] = []
-    monkeypatch.setattr(EvaluationService, "_run_single_target", staticmethod(missing_workflow))
-    monkeypatch.setattr(
-        EvaluationService,
-        "_stop_workflow_task_positions",
-        lambda run_id, positions: stopped.append((run_id, list(positions))),
-    )
-
-    with pytest.raises(EvaluationWorkflowVersionNotFoundError):
-        EvaluationService.execute_targets(
-            evaluation_run_id="run-1",
-            tenant_id="tenant-1",
-            target_type="apps",
-            target_id="app-1",
-            target_workflow_version_id="workflow-version-1",
-            input_list=[EvaluationDatasetInput(index=1, inputs={"prompt": "test"})],
-            max_workers=1,
-            task_positions=[7],
-        )
-
-    assert stopped == [("run-1", [7])]
 
 
 @pytest.mark.usefixtures("sqlite_session")

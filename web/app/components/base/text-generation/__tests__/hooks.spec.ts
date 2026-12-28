@@ -133,7 +133,7 @@ describe('useTextGeneration', () => {
 
       const streamOptions = getLatestStreamOptions()
       act(() => {
-        streamOptions.onCompleted?.()
+        void streamOptions.onCompleted?.()
       })
 
       expect(result.current.isResponding).toBe(false)

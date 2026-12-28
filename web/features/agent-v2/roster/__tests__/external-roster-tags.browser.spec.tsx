@@ -11,7 +11,7 @@ import {
 } from '@/test/console/external-agents'
 import { createDeferred } from '@/test/deferred'
 import { setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createRosterFixture, resetRoster, server, vendorId } from './external-roster-fixture'
 
 vi.unmock('react-i18next')
@@ -162,6 +162,47 @@ it('lets an Editor classify a disabled External Agent using its resource permiss
   expect(api().info).not.toHaveBeenCalled()
   expect(api().enabled).not.toHaveBeenCalled()
   expect(api().remove).not.toHaveBeenCalled()
+})
+
+it('collapses tags that do not fit and keeps all five selected in the picker', async () => {
+  const names = [
+    'Vendor Compliance Review 供应商合规审查与风险评估',
+    'Frontend',
+    'Operations',
+    'Design',
+    'Support',
+  ]
+  catalog = names.map((name, index) => ({
+    ...research,
+    id: `00000000-0000-4000-8000-00000000002${index}`,
+    name,
+  }))
+  server.assets = server.assets.map((asset) =>
+    asset.id === vendorId ? { ...asset, tags: catalog } : asset,
+  )
+  await setup({ role: 'editor' })
+
+  const selector = card('Vendor Screening Agent').getByRole('combobox', {
+    name: `${names.join(', ')}: Vendor Screening Agent`,
+    exact: true,
+  })
+  await page.viewport(1001, 873)
+  await expect.element(selector.getByText('+3', { exact: true })).toBeVisible()
+  await expect.element(selector.getByText('Frontend', { exact: true })).toBeVisible()
+  await expect.element(selector.getByText('Operations', { exact: true })).not.toBeVisible()
+
+  await page.viewport(550, 873)
+  await expect.element(selector.getByText('Support', { exact: true })).toBeVisible()
+  await expect.element(selector.getByText(/^\+[1-9]\d*$/)).not.toBeInTheDocument()
+
+  await page.viewport(1001, 873)
+  await expect.element(selector.getByText('+3', { exact: true })).toBeVisible()
+  await selector.click()
+  for (const name of names) {
+    await expect
+      .element(page.getByRole('option', { name, exact: true }))
+      .toHaveAttribute('aria-selected', 'true')
+  }
 })
 
 it('keeps tags read-only when the asset has no edit grant even for a workspace manager', async () => {

@@ -34,6 +34,15 @@ class AccountRepository(Protocol):
 
     def activate_pending(self, account_id: str, *, initialized_at: datetime) -> None: ...
 
+    def activate_uninitialized(self, account_id: str, *, initialized_at: datetime) -> None:
+        """Transition an uninitialized account to active under a row lock.
+
+        Preconditions: ``initialized_at`` is a naive UTC timestamp.
+        Postconditions: an ``uninitialized`` account becomes ``active`` with
+        ``initialized_at`` set; missing accounts and all other statuses stay unchanged.
+        """
+        ...
+
     def get_credentials(self, account_id: str) -> AccountCredentials | None: ...
 
     def find_for_authentication(self, email: str) -> AccountAuthenticationSnapshot | None: ...
@@ -51,7 +60,7 @@ class AccountRepository(Protocol):
         workspace_id: str | None,
     ) -> AccountInitializationResult: ...
 
-    def email_exists(self, email: str) -> bool: ...
+    def email_in_use(self, email: str, *, account_id: str) -> bool: ...
 
     def has_active_email(self, email: str) -> bool: ...
 
@@ -125,7 +134,9 @@ class AccountDeletionVerificationGateway(Protocol):
 
 
 class AccountDeletionVerificationNotifier(Protocol):
-    def send(self, *, email: str, code: str) -> None: ...
+    def send(self, *, email: str, code: str, language: str) -> None:
+        """Enqueue the verification code with the recipient's selected locale."""
+        ...
 
 
 class AccountDeletionSyncGateway(Protocol):

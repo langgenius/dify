@@ -181,24 +181,98 @@ class FakeHttpxModule:
 
 
 @pytest.mark.parametrize(
-    "path",
+    ("method", "path"),
     [
-        "/runs",
-        "/execution-bindings",
-        "/home-snapshots/from-binding",
-        "/execution-bindings/files/list",
+        ("POST", "/runs"),
+        ("GET", "/runs/run-1"),
+        ("POST", "/runs/run-1/cancel"),
+        ("GET", "/runs/run-1/events"),
+        ("GET", "/runs/run-1/events/sse"),
+        ("POST", "/execution-bindings"),
+        ("POST", "/execution-bindings/destroy"),
+        ("POST", "/home-snapshots/from-binding"),
+        ("POST", "/home-snapshots/delete"),
+        ("POST", "/execution-bindings/files/list"),
+        ("POST", "/execution-bindings/files/read"),
+        ("POST", "/execution-bindings/files/download"),
     ],
 )
 def test_create_app_authenticates_control_plane_routes(
     monkeypatch: pytest.MonkeyPatch,
+    method: str,
     path: str,
 ) -> None:
     _patch_app_lifecycle(monkeypatch)
     settings = ServerSettings(redis_url="redis://example.invalid/0", api_token="secret-token")
 
     with TestClient(create_app(settings)) as client:
-        assert client.post(path, json={}).status_code == 401
-        assert client.post(path, headers={"Authorization": "Bearer secret-token"}, json={}).status_code != 401
+        request_kwargs = {"json": {}} if method == "POST" else {}
+        assert client.request(method, path, **request_kwargs).status_code == 401
+        assert (
+            client.request(
+                method,
+                path,
+                headers={"Authorization": "Bearer wrong-token"},
+                **request_kwargs,
+            ).status_code
+            == 401
+        )
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/runs"),
+        ("GET", "/runs/run-1"),
+        ("POST", "/runs/run-1/cancel"),
+        ("GET", "/runs/run-1/events"),
+        ("GET", "/runs/run-1/events/sse"),
+        ("POST", "/execution-bindings"),
+        ("POST", "/execution-bindings/destroy"),
+        ("POST", "/home-snapshots/from-binding"),
+        ("POST", "/home-snapshots/delete"),
+        ("POST", "/execution-bindings/files/list"),
+        ("POST", "/execution-bindings/files/read"),
+        ("POST", "/execution-bindings/files/download"),
+        ("POST", "/internal/e2b/usage/collect"),
+    ],
+)
+@pytest.mark.parametrize("api_token", [None, "", "   "])
+def test_create_app_fails_closed_on_control_plane_routes_when_api_token_unconfigured(
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    path: str,
+    api_token: str | None,
+) -> None:
+    _patch_app_lifecycle(monkeypatch)
+    settings = ServerSettings(redis_url="redis://example.invalid/0", api_token=api_token)
+
+    with TestClient(create_app(settings)) as client:
+        request_kwargs = {"json": {}} if method == "POST" else {}
+        assert client.request(method, path, **request_kwargs).status_code == 503
+        assert (
+            client.request(
+                method,
+                path,
+                headers={"Authorization": "Bearer any-token"},
+                **request_kwargs,
+            ).status_code
+            == 503
+        )
+
+
+def test_create_app_allows_authenticated_control_plane_post_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_app_lifecycle(monkeypatch)
+    settings = ServerSettings(redis_url="redis://example.invalid/0", api_token="secret-token")
+
+    with TestClient(create_app(settings)) as client:
+        for path in (
+            "/runs",
+            "/execution-bindings",
+            "/home-snapshots/from-binding",
+            "/execution-bindings/files/list",
+        ):
+            assert client.post(path, headers={"Authorization": "Bearer secret-token"}, json={}).status_code != 401
 
 
 def test_create_app_wires_authenticated_agent_stub_connection_route(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -323,7 +397,88 @@ def test_create_app_external_and_embedded_agent_stub_routing_matrix(monkeypatch:
     )
     with TestClient(app_direct) as client:
         assert client.post("/agent-stub/connections", json={"protocol_version": 1, "argv": []}).status_code == 401
+        assert client.get("/difyctl/openapi/v1/_catalog").status_code == 404
     assert FakeRunScheduler.created[-1].services.embedded_agent_stub_app is None
+
+
+@pytest.mark.anyio
+async def test_create_app_mounts_difyctl_only_on_embedded_app_with_lifespan_http_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpx
+    from fastapi import FastAPI
+    from starlette.routing import Route
+    from dify_agent.agent_stub.server.routes.agent_stub import AGENT_STUB_TRUSTED_PRINCIPAL_SCOPE_KEY
+    from dify_agent.agent_stub.server.tokens.agent_stub import AGENT_STUB_TOKEN_SCOPE_CONNECT, AgentStubPrincipal
+
+    captured: list[httpx.Request] = []
+
+    class _JsonStream(httpx.AsyncByteStream):
+        def __init__(self, payload: bytes) -> None:
+            self._payload = payload
+
+        async def __aiter__(self):
+            yield self._payload
+
+        async def aclose(self) -> None:
+            return None
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "application/json"},
+            stream=_JsonStream(b'{"catalog":"ok"}'),
+        )
+
+    upstream_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    _patch_app_lifecycle(monkeypatch)
+    monkeypatch.setattr(app_module, "create_dify_api_inner_http_client", lambda _settings: upstream_client)
+
+    secret = _base64url_secret(b"8" * 32)
+    app = create_app(
+        ServerSettings(
+            _env_file=None,
+            redis_url="redis://example.invalid/0",
+            inner_api_url="http://dify-api.internal:5001",
+            agent_stub_channel_mode="auto",
+            agent_stub_api_base_url="https://stub.example/agent-stub",
+            server_secret_key=secret,
+        )
+    )
+    with TestClient(app) as external_client:
+        # External app must NEVER expose /difyctl/*
+        assert external_client.get("/difyctl/openapi/v1/_catalog").status_code == 404
+
+        embedded = FakeRunScheduler.created[-1].services.embedded_agent_stub_app
+        assert isinstance(embedded, FastAPI)
+        embedded_paths = {route.path for route in embedded.routes if isinstance(route, Route)}
+        assert "/difyctl/openapi/v1/{path:path}" in embedded_paths
+
+        principal = AgentStubPrincipal(
+            execution_context=_execution_context(),
+            session_id=None,
+            scope=[AGENT_STUB_TOKEN_SCOPE_CONNECT],
+            token_id="tunnel:tun-lifespan",
+            difyctl_token="pat_lifespan_test",
+        )
+
+        async def _inject_principal(scope: dict[str, object], receive: object, send: object) -> None:
+            scope[AGENT_STUB_TRUSTED_PRINCIPAL_SCOPE_KEY] = principal
+            await embedded(scope, receive, send)
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=_inject_principal),  # type: ignore[arg-type]
+            base_url="http://agent-stub.local",
+        ) as embedded_client:
+            resp = await embedded_client.get("/difyctl/openapi/v1/workspaces")
+
+        assert resp.status_code == 200
+        assert resp.json() == {"catalog": "ok"}
+        assert len(captured) == 1
+        assert str(captured[0].url) == "http://dify-api.internal:5001/openapi/v1/workspaces"
+        assert captured[0].headers["authorization"] == "Bearer pat_lifespan_test"
+    assert upstream_client.is_closed is True
 
 
 def test_create_plugin_daemon_http_client_uses_generic_outbound_httpx_construction_args(
@@ -506,3 +661,9 @@ def test_optional_metering_never_starts_a_collector_or_blocks_runtime_startup(
         )
         assert response.status_code == 503
     assert FakeRunScheduler.created[-1].shutdown_called
+
+
+def test_default_outbound_http_keepalive_limits_avoid_api_pool_exhaustion() -> None:
+    settings = ServerSettings(_env_file=None)
+    assert settings.outbound_http_max_keepalive_connections == 4
+    assert settings.outbound_http_keepalive_expiry == 5.0

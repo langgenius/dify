@@ -1,24 +1,19 @@
-'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import GridMask from '@/app/components/base/grid-mask'
 import { consoleQuery } from '@/service/console'
 import UpgradeBtn from '../upgrade-btn'
-import VectorSpaceInfo from '../usage-info/vector-space-info'
+import { VectorSpaceInfo } from '../usage-info/vector-space-info'
 import s from './style.module.css'
 
-const VectorSpaceFull: FC = () => {
+const VectorSpaceFull = () => {
   const { t } = useTranslation(['billing'])
   const { data: plan } = useQuery(
     consoleQuery.features.get.queryOptions({
       select: (features) => features.billing.subscription.plan,
     }),
-  )
-  const { data: vectorSpace, isPending: isVectorSpacePending } = useQuery(
-    consoleQuery.features.vectorSpace.get.queryOptions({ meta: { errorToast: false } }),
   )
 
   return (
@@ -35,15 +30,9 @@ const VectorSpaceFull: FC = () => {
           </div>
           <UpgradeBtn loc="knowledge-add-file" />
         </div>
-        {plan && !isVectorSpacePending && (
-          <VectorSpaceInfo
-            className="pt-4"
-            isSandboxPlan={plan === 'sandbox'}
-            vectorSpace={vectorSpace}
-          />
-        )}
+        {plan && <VectorSpaceInfo className="pt-4" isSandboxPlan={plan === 'sandbox'} />}
       </div>
     </GridMask>
   )
 }
-export default React.memo(VectorSpaceFull)
+export default memo(VectorSpaceFull)

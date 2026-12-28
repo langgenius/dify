@@ -8,6 +8,7 @@ from dify_agent.protocol.tool_call_limits import AgentToolActivity
 from pydantic import JsonValue
 
 from graphon.file import File
+from services.agent_calls.logs import CallLogExchange
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,6 +107,7 @@ class MessageRecord:
     error: str | None
     metadata: JsonValue
     extra_contents: list[dict[str, JsonValue]] = field(default_factory=list)
+    agent_calls: tuple[CallLogExchange, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,5 +1,5 @@
 import type { Shape } from './store'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from 'reactflow'
 import { createHooksStore, HooksStoreContext } from './store'
 
@@ -17,33 +17,34 @@ export const HooksStoreContextProvider = ({
     availableNodesMetaData,
     fileSettings,
     accessControl,
-    exportCheck,
-    handleExportDSL,
-    isExporting = false,
+    doSyncWorkflowDraft,
+    syncWorkflowDraftWhenPageClose,
   } = restProps
 
+  const syncStoreProps = useEffectEvent(() => {
+    store.getState().refreshAll(restProps)
+  })
+
   useEffect(() => {
-    if (d3Selection && d3Zoom) store.getState().refreshAll(restProps)
-  }, [d3Selection, d3Zoom, store])
+    if (d3Selection && d3Zoom) syncStoreProps()
+  }, [d3Selection, d3Zoom])
 
   useEffect(() => {
     store.getState().refreshAll({
       ...(availableNodesMetaData && { availableNodesMetaData }),
       ...(accessControl && { accessControl }),
-      ...(exportCheck && { exportCheck }),
-      ...(handleExportDSL && { handleExportDSL }),
-      isExporting,
+      ...(doSyncWorkflowDraft && { doSyncWorkflowDraft }),
+      ...(syncWorkflowDraftWhenPageClose && { syncWorkflowDraftWhenPageClose }),
       fileSettings,
     })
   }, [
     availableNodesMetaData,
     fileSettings,
     accessControl,
-    exportCheck,
-    handleExportDSL,
-    isExporting,
+    doSyncWorkflowDraft,
+    syncWorkflowDraftWhenPageClose,
     store,
   ])
 
-  return <HooksStoreContext.Provider value={store}>{children}</HooksStoreContext.Provider>
+  return <HooksStoreContext value={store}>{children}</HooksStoreContext>
 }

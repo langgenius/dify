@@ -4,7 +4,7 @@ import type { AppConversationData, ConversationItem } from '@/models/share'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
 import { ACCESS_TOKEN_LOCAL_STORAGE_NAME } from '@/config'
-import { httpErrorFromResponse } from '@/service/http-error'
+import { httpErrorFromResponse } from './http-error'
 import {
   AppSourceType,
   fetchChatList,
@@ -18,11 +18,11 @@ import {
   shareConversationNameQueryOptions,
   shareConversationsQueryOptions,
   shareQueryKeys,
-  useGetWebAppAccountStatus,
-  useGetWebAppParams,
   webAppAccessModeQueryOptions,
+  webAppAccountStatusQueryOptions,
   webAppInfoQueryOptions,
   webAppMetaQueryOptions,
+  webAppParamsQueryOptions,
 } from './share-queries'
 import { webAppQuery } from './webapp'
 import {
@@ -186,7 +186,7 @@ describe('webAppQuery-backed share query options and hooks', () => {
     )
   })
 
-  it('scopes useGetWebAppParams and useGetWebAppAccountStatus via withWebAppQueryScope without manual keys', async () => {
+  it('scopes webAppParamsQueryOptions and webAppAccountStatusQueryOptions via withWebAppQueryScope without manual keys', async () => {
     const address = { kind: 'default', code: 'scoped-app' } as const
     window.history.replaceState({}, '', '/chat/scoped-app')
     setWebAppAccessToken('token-1', 'end_user')
@@ -196,8 +196,8 @@ describe('webAppQuery-backed share query options and hooks', () => {
       .mockResolvedValueOnce(Response.json({ logged_in: true, app_logged_in: true }))
 
     const { queryClient } = renderShareHook(() => ({
-      params: useGetWebAppParams(address),
-      status: useGetWebAppAccountStatus(address),
+      params: useQuery(webAppParamsQueryOptions(address, authSession)),
+      status: useQuery(webAppAccountStatusQueryOptions(address, authSession)),
     }))
 
     const paramsKey = webAppQuery.parameters.get.queryOptions({

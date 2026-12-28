@@ -1,4 +1,5 @@
 import { page, userEvent } from 'vite-plus/test/browser'
+import { createDeferred } from '@/test/deferred'
 import { apiError, pendingResponse, setupFakeApi } from '@/test/fake-api'
 import {
   datasetsPage,
@@ -7,6 +8,7 @@ import {
   search,
   setup,
   space,
+  spaceDetail,
   spacesPage,
 } from './new-knowledge-list-test-env'
 
@@ -15,7 +17,10 @@ const fake = setupFakeApi(() => ({
     knowledgeFs: {
       spaces: {
         get: async () => spacesPage(),
-        byControlSpaceId: { delete: async () => {} },
+        byControlSpaceId: {
+          get: async ({ params }) => spaceDetail(params.control_space_id),
+          delete: async () => {},
+        },
       },
     },
     workspaces: { current: { members: { get: async () => ({ accounts: members }) } } },
@@ -58,6 +63,7 @@ describe('NewKnowledgeList collection', () => {
       await expect.element(page.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
     })
 
+    // spec: knowledge-spaces/card-contents
     it('links each knowledge space card to its detail shell with summary details', async () => {
       fake.console.knowledgeFs.spaces.get.mockResolvedValue(
         spacesPage([
@@ -135,6 +141,8 @@ describe('NewKnowledgeList collection', () => {
         .not.toBeInTheDocument()
     })
 
+    // spec: knowledge-spaces/a-following-page-fails-to-load
+    // spec: knowledge-spaces/more-knowledge-bases-than-one-page
     it('retries a failed next page from one inline action', async () => {
       const user = userEvent
       fake.console.knowledgeFs.spaces.get
@@ -171,6 +179,7 @@ describe('NewKnowledgeList collection', () => {
       },
     )
 
+    // spec: knowledge-spaces/the-list-cannot-be-loaded
     it('retries other collection failures', async () => {
       const user = userEvent
       fake.console.knowledgeFs.spaces.get
@@ -186,6 +195,35 @@ describe('NewKnowledgeList collection', () => {
       await expect
         .element(page.getByRole('link', { name: 'Support knowledge' }))
         .toBeInTheDocument()
+    })
+
+    it('keeps loaded knowledge spaces visible with aria-busy while search results load', async () => {
+      const searchDeferred = createDeferred<ReturnType<typeof spacesPage>>()
+      fake.console.knowledgeFs.spaces.get.mockImplementation(async (input) => {
+        if (input?.query?.query === 'Docs') return searchDeferred.promise
+        return spacesPage([space('space-1', 'Support knowledge')])
+      })
+      await setup()
+
+      await expect
+        .element(page.getByRole('link', { name: 'Support knowledge' }))
+        .toBeInTheDocument()
+
+      await userEvent.fill(search(), 'Docs')
+      await vi.waitFor(() => expect(lastSpacesQuery()?.query).toBe('Docs'))
+
+      await expect
+        .element(page.getByRole('link', { name: 'Support knowledge' }))
+        .toBeInTheDocument()
+      await expect
+        .element(page.getByRole('status', { name: 'common.loading' }))
+        .not.toBeInTheDocument()
+      await expect.element(knowledgeList()).toHaveAttribute('aria-busy', 'true')
+
+      searchDeferred.resolve(spacesPage([space('space-2', 'Public Docs')]))
+
+      await expect.element(page.getByRole('link', { name: 'Public Docs' })).toBeInTheDocument()
+      await expect.element(knowledgeList()).not.toHaveAttribute('aria-busy')
     })
   })
 })

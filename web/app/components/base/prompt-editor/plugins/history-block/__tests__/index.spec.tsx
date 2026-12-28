@@ -12,8 +12,9 @@ import {
   waitForEditorReady,
 } from '../../__tests__/test-helpers'
 import { CustomTextNode } from '../../custom-text/node'
-import { DELETE_HISTORY_BLOCK_COMMAND } from '../commands'
-import { HistoryBlock, HistoryBlockNode, INSERT_HISTORY_BLOCK_COMMAND } from '../index'
+import { DELETE_HISTORY_BLOCK_COMMAND, INSERT_HISTORY_BLOCK_COMMAND } from '../commands'
+import { HistoryBlock } from '../index'
+import { HistoryBlockNode } from '../node'
 
 const createRoleName = (overrides?: Partial<RoleName>): RoleName => ({
   user: 'user-role',

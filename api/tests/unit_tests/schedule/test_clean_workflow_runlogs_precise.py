@@ -79,6 +79,8 @@ TABLES = [
     )
 ]
 
+CONVERSATION_VARIABLE_DATA = '{"value": "remembered across turns"}'
+
 
 class _CeleryStub:
     def task(self, *_args: object, **_kwargs: object) -> Callable[[Callable[..., object]], Callable[..., object]]:
@@ -292,6 +294,58 @@ def _seed_batch(session: Session) -> WorkflowRun:
     return run
 
 
+def _seed_conversation(session: Session, turns: int) -> tuple[str, list[WorkflowRun]]:
+    tenant_id, app_id, workflow_id, user_id, conversation_id = (str(uuid4()) for _ in range(5))
+    runs = [
+        WorkflowRun(
+            id=str(uuid4()),
+            tenant_id=tenant_id,
+            app_id=app_id,
+            workflow_id=workflow_id,
+            type=WorkflowType.CHAT,
+            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+            version="1",
+            status=WorkflowExecutionStatus.SUCCEEDED,
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by=user_id,
+        )
+        for _ in range(turns)
+    ]
+    conversation = Conversation(
+        id=conversation_id,
+        app_id=app_id,
+        mode=AppMode.ADVANCED_CHAT,
+        name="cleanup test",
+        _inputs={},
+        from_source=ConversationFromSource.CONSOLE,
+    )
+    session.add_all([*runs, conversation])
+    session.flush()
+    messages = [
+        Message(
+            id=str(uuid4()),
+            app_id=app_id,
+            conversation_id=conversation_id,
+            workflow_run_id=run.id,
+            _inputs={},
+            query="question",
+            message={},
+            answer="answer",
+            message_unit_price=Decimal(0),
+            answer_unit_price=Decimal(0),
+            currency="USD",
+            from_source=ConversationFromSource.CONSOLE,
+        )
+        for run in runs
+    ]
+    variable = ConversationVariable(
+        id=str(uuid4()), conversation_id=conversation_id, app_id=app_id, data=CONVERSATION_VARIABLE_DATA
+    )
+    session.add_all([*messages, variable])
+    session.flush()
+    return conversation_id, runs
+
+
 def _seed_active_conversation(session: Session) -> dict[str, str]:
     """Seed one conversation with two messages on two runs plus one variable.
 
@@ -403,6 +457,27 @@ def test_delete_batch_keeps_cascade_in_caller_transaction(
         assert _row_ids(session) == (retained_rows if outcome == "commit" else original_rows)
 
 
+def test_delete_batch_only_deletes_conversations_without_remaining_messages(
+    cleanup_module: ModuleType,
+    session_maker: sessionmaker[Session],
+) -> None:
+    with session_maker.begin() as session:
+        active_conversation_id, (expired_run, live_run) = _seed_conversation(session, turns=2)
+        _, inactive_runs = _seed_conversation(session, turns=2)
+
+    repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
+    with session_maker.begin() as session:
+        assert cleanup_module._delete_batch(session, repository, [expired_run, *inactive_runs], attempt_count=0)
+
+    with session_maker() as session:
+        assert set(session.scalars(select(Conversation.id))) == {active_conversation_id}
+        assert set(session.scalars(select(Message.workflow_run_id))) == {live_run.id}
+        assert set(session.scalars(select(WorkflowRun.id))) == {live_run.id}
+        assert session.execute(
+            select(ConversationVariable.conversation_id, ConversationVariable.data)
+        ).tuples().all() == [(active_conversation_id, CONVERSATION_VARIABLE_DATA)]
+
+
 def test_delete_batch_keeps_conversation_with_live_message(
     cleanup_module: ModuleType,
     session_maker: sessionmaker[Session],
@@ -420,6 +495,7 @@ def test_delete_batch_keeps_conversation_with_live_message(
     repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
     with session_maker() as session:
         expired_run = session.get(WorkflowRun, ids["expired_run_id"])
+        assert expired_run is not None
         assert cleanup_module._delete_batch(session, repository, [expired_run], attempt_count=0) is True
         session.commit()
 
@@ -449,8 +525,10 @@ def test_delete_batch_removes_conversation_once_last_message_expires(
     repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
     with session_maker() as session:
         expired_run = session.get(WorkflowRun, ids["expired_run_id"])
+        assert expired_run is not None
         assert cleanup_module._delete_batch(session, repository, [expired_run], attempt_count=0) is True
         live_run = session.get(WorkflowRun, ids["live_run_id"])
+        assert live_run is not None
         assert cleanup_module._delete_batch(session, repository, [live_run], attempt_count=0) is True
         session.commit()
 

@@ -76,22 +76,16 @@ export const normalizeI18nObject = (value: unknown, fallback = ''): LocalizedTex
     'de-DE': en,
     'ja-JP': ja,
     'ko-KR': en,
-    'lo-LA': en,
     'ru-RU': en,
     'it-IT': en,
     'th-TH': en,
-    'uk-UA': en,
     'vi-VN': en,
     'ro-RO': en,
     'pl-PL': en,
-    'hi-IN': en,
     'tr-TR': en,
-    'fa-IR': en,
-    'sl-SI': en,
     'id-ID': en,
     'nl-NL': en,
     'ar-TN': en,
-    'az-AZ': en,
     en_US: en,
     zh_Hans: zhHans,
     ja_JP: ja,
@@ -102,8 +96,9 @@ export const normalizeI18nObject = (value: unknown, fallback = ''): LocalizedTex
 const normalizeParameterDefault = (value: unknown) => {
   if (Array.isArray(value)) return value.filter((item) => typeof item === 'string')
   if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
   if (value === undefined || value === null) return undefined
-  return String(value)
+  return typeof value === 'object' ? JSON.stringify(value) : undefined
 }
 
 const normalizeFormType = (type: unknown): FormTypeEnum => {

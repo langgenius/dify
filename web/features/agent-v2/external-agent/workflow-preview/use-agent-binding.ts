@@ -5,7 +5,7 @@ import { useRef, useState } from 'react'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
 import { isExternalAgentWorkflowPreviewData } from './types'
 
@@ -23,7 +23,10 @@ export function useExternalAgentBinding(nodeId: string) {
     ),
   )
 
-  const changeAgent = async (agent: ExternalAgentAssetResponse, previousName?: string) => {
+  const changeAgent = async (
+    agent: ExternalAgentAssetResponse,
+    { includeMatching, previousName }: { includeMatching: boolean; previousName?: string },
+  ) => {
     if (resource.kind !== 'app' || changingRef.current) return false
     changingRef.current = true
     setIsChanging(true)
@@ -35,7 +38,11 @@ export function useExternalAgentBinding(nodeId: string) {
       if (!saved?.hash) throw new Error('Draft save did not complete')
       const rebound = await rebind.mutateAsync({
         params: { app_id: resource.appId, node_id: nodeId },
-        body: { target_agent_id: agent.id, expected_hash: saved.hash, include_matching: true },
+        body: {
+          target_agent_id: agent.id,
+          expected_hash: saved.hash,
+          include_matching: includeMatching,
+        },
       })
       const current = collaborativeWorkflow.getState()
       const changedIds = new Set(rebound.node_ids)

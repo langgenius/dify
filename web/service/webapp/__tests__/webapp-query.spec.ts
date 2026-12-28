@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type {
   ConsumerAppsResponse,
   ConsumerConnectionProvidersResponse,
@@ -198,8 +200,8 @@ describe('webAppQuery mutation policy composition', () => {
     '$name runs default invalidation alongside call-site onSuccess and keeps meta',
     async ({ run, affectedKeys, unaffectedKeys }) => {
       const client = createQueryClient()
-      for (const key of [...affectedKeys(), ...unaffectedKeys()])
-        client.setQueryData(key as QueryKey, {})
+      const keys: QueryKey[] = [...affectedKeys(), ...unaffectedKeys()]
+      for (const key of keys) client.setQueryData(key, {})
       const callerOnSuccess = vi.fn()
 
       await run(client, callerOnSuccess)

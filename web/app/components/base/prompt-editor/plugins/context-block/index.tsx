@@ -2,16 +2,17 @@ import type { ContextBlockType } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
 import { noop } from 'es-toolkit/function'
-import { $insertNodes, COMMAND_PRIORITY_EDITOR, createCommand } from 'lexical'
+import { COMMAND_PRIORITY_EDITOR } from 'lexical'
 import { memo, useEffect } from 'react'
-import { DELETE_CONTEXT_BLOCK_COMMAND } from './commands'
+import { $insertInlineBlockNode } from '../inline-trigger-menu/match'
+import { DELETE_CONTEXT_BLOCK_COMMAND, INSERT_CONTEXT_BLOCK_COMMAND } from './commands'
 import { $createContextBlockNode, ContextBlockNode } from './node'
 
-export const INSERT_CONTEXT_BLOCK_COMMAND = createCommand<void>('INSERT_CONTEXT_BLOCK_COMMAND')
+const EMPTY_DATASETS: NonNullable<ContextBlockType['datasets']> = []
 
 const ContextBlock = memo(
   ({
-    datasets = [],
+    datasets = EMPTY_DATASETS,
     onAddContext = noop,
     onInsert,
     onDelete,
@@ -33,7 +34,7 @@ const ContextBlock = memo(
               canNotAddContext,
             )
 
-            $insertNodes([contextBlockNode])
+            $insertInlineBlockNode(contextBlockNode)
 
             if (onInsert) onInsert()
 
@@ -59,5 +60,3 @@ const ContextBlock = memo(
 ContextBlock.displayName = 'ContextBlock'
 
 export { ContextBlock }
-export { default as ContextBlockReplacementBlock } from './context-block-replacement-block'
-export { ContextBlockNode } from './node'

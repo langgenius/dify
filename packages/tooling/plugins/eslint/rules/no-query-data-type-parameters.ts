@@ -111,6 +111,7 @@ const rule: TSESLint.RuleModule<'noHookTypeArguments' | 'noCacheMethodTypeArgume
         'Disallow explicit type arguments on TanStack Query hooks and DataTag-typed cache methods.',
     },
     schema: [],
+    defaultOptions: [],
     messages: {
       noHookTypeArguments:
         'Do not pass explicit type arguments to `{{name}}`. Let `queryOptions`/`mutationOptions` or `queryFn`/`mutationFn` infer the types instead.',
@@ -118,7 +119,6 @@ const rule: TSESLint.RuleModule<'noHookTypeArguments' | 'noCacheMethodTypeArgume
         'Do not pass explicit type arguments to `{{name}}`. Pass a tagged key from `consoleQuery`, `webAppQuery`, or `queryOptions()` so the data type is inferred from its `DataTag`.',
     },
   },
-  defaultOptions: [],
   create(context) {
     const hasHookImport = context.sourceCode.ast.body.some(
       (statement) =>

@@ -1,11 +1,9 @@
 import { useMutation } from '@tanstack/react-query'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { toast } from '@/app/notifications'
 import { DocumentActionType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
-import { useDocumentDownloadZip } from '@/service/knowledge/use-document'
 import { asyncRunSafe } from '@/utils'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
@@ -52,9 +50,11 @@ export const useDocumentActions = ({
       meta: { errorToast: false },
     }),
   )
-  const { mutateAsync: requestDocumentsZip, isPending: isDownloadingZip } = useDocumentDownloadZip({
-    meta: { errorToast: false },
-  })
+  const { mutateAsync: requestDocumentsZip, isPending: isDownloadingZip } = useMutation(
+    documents.downloadZip.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
 
   type SupportedActionType =
     | typeof DocumentActionType.archive
@@ -63,49 +63,43 @@ export const useDocumentActions = ({
     | typeof DocumentActionType.disable
     | typeof DocumentActionType.delete
 
-  const runAction = useCallback(
-    (actionName: SupportedActionType): Promise<unknown> => {
-      switch (actionName) {
-        case DocumentActionType.summary:
-          return generateSummary({
-            params: { dataset_id: datasetId },
-            body: { document_list: selectedIds },
-          })
-        case DocumentActionType.delete:
-          return deleteDocuments({
-            params: { dataset_id: datasetId },
-            query: { document_id: selectedIds },
-          })
-        default:
-          return changeDocumentStatus({
-            params: { dataset_id: datasetId, action: actionName },
-            query: { document_id: selectedIds },
-          })
+  const runAction = (actionName: SupportedActionType): Promise<unknown> => {
+    switch (actionName) {
+      case DocumentActionType.summary:
+        return generateSummary({
+          params: { dataset_id: datasetId },
+          body: { document_list: selectedIds },
+        })
+      case DocumentActionType.delete:
+        return deleteDocuments({
+          params: { dataset_id: datasetId },
+          query: { document_id: selectedIds },
+        })
+      default:
+        return changeDocumentStatus({
+          params: { dataset_id: datasetId, action: actionName },
+          query: { document_id: selectedIds },
+        })
+    }
+  }
+
+  const handleAction = (actionName: SupportedActionType) => {
+    return async () => {
+      const [e] = await asyncRunSafe(runAction(actionName))
+
+      if (!e) {
+        if (actionName === DocumentActionType.delete) onClearSelection()
+        toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
+        onUpdate()
+      } else {
+        toast.error(
+          getErrorMessage(e) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+        )
       }
-    },
-    [changeDocumentStatus, datasetId, deleteDocuments, generateSummary, selectedIds],
-  )
+    }
+  }
 
-  const handleAction = useCallback(
-    (actionName: SupportedActionType) => {
-      return async () => {
-        const [e] = await asyncRunSafe(runAction(actionName))
-
-        if (!e) {
-          if (actionName === DocumentActionType.delete) onClearSelection()
-          toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
-          onUpdate()
-        } else {
-          toast.error(
-            getErrorMessage(e) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
-          )
-        }
-      }
-    },
-    [runAction, onClearSelection, onUpdate, t],
-  )
-
-  const handleBatchReIndex = useCallback(async () => {
+  const handleBatchReIndex = async () => {
     const [e] = await asyncRunSafe(
       retryIndexDocuments({
         params: { dataset_id: datasetId },
@@ -121,13 +115,20 @@ export const useDocumentActions = ({
         getErrorMessage(e) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
       )
     }
-  }, [retryIndexDocuments, datasetId, selectedIds, onClearSelection, onUpdate, t])
+  }
 
-  const handleBatchDownload = useCallback(async () => {
+  const handleBatchDownload = async () => {
     if (isDownloadingZip) return
+    if (!datasetId || !downloadableSelectedIds.length) {
+      toast.error(t(($) => $['actionMsg.downloadUnsuccessfully'], { ns: 'common' }))
+      return
+    }
 
     const [e, blob] = await asyncRunSafe(
-      requestDocumentsZip({ datasetId, documentIds: downloadableSelectedIds }),
+      requestDocumentsZip({
+        params: { dataset_id: datasetId },
+        body: { document_ids: downloadableSelectedIds },
+      }),
     )
     if (e || !blob) {
       toast.error(
@@ -137,7 +138,7 @@ export const useDocumentActions = ({
     }
 
     downloadBlob({ data: blob, fileName: generateDocsZipFileName() })
-  }, [datasetId, downloadableSelectedIds, isDownloadingZip, requestDocumentsZip, t])
+  }
 
   return {
     handleAction,

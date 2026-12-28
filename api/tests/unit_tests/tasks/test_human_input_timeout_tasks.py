@@ -1,27 +1,63 @@
 from __future__ import annotations
 
+from collections.abc import Generator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from types import SimpleNamespace
 from typing import override
 from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
+from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import ConnectionPoolEntry, PoolProxiedConnection
 
-import core.db.session_factory as session_factory_module
 from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
 from core.workflow.nodes.human_input.entities import FormDefinition
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from enums.creator import CreatorUserRole
 from graphon.entities.pause_reason import PauseReasonType
 from graphon.enums import WorkflowExecutionStatus
+from libs.datetime_utils import naive_utc_now
 from models.enums import WorkflowRunTriggeredFrom
 from models.human_input import HumanInputForm
 from models.workflow import WorkflowPause, WorkflowPauseReason, WorkflowRun, WorkflowType
 from tasks import human_input_timeout_tasks as task_module
 from tests.helpers.unit.config_override import apply_config_overrides
+
+
+@dataclass
+class _PoolEventCounts:
+    checkouts: int = 0
+    checkins: int = 0
+
+
+@contextmanager
+def _track_pool_events(engine: Engine) -> Generator[_PoolEventCounts]:
+    counts = _PoolEventCounts()
+
+    def on_checkout(
+        _dbapi_connection: DBAPIConnection,
+        _connection_record: ConnectionPoolEntry,
+        _connection_proxy: PoolProxiedConnection,
+    ) -> None:
+        counts.checkouts += 1
+
+    def on_checkin(
+        _dbapi_connection: DBAPIConnection | None,
+        _connection_record: ConnectionPoolEntry,
+    ) -> None:
+        counts.checkins += 1
+
+    event.listen(engine.pool, "checkout", on_checkout)
+    event.listen(engine.pool, "checkin", on_checkin)
+    try:
+        yield counts
+    finally:
+        event.remove(engine.pool, "checkout", on_checkout)
+        event.remove(engine.pool, "checkin", on_checkin)
 
 
 class _FakeService:
@@ -133,17 +169,6 @@ def _build_paused_run_with_terminal_form(
     return run, pause, reason, form
 
 
-@pytest.fixture
-def sqlite_task_database(
-    sqlite_engine: Engine,
-    sqlite_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    repository_session_maker = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
-    monkeypatch.setattr(session_factory_module, "_session_maker", repository_session_maker)
-    monkeypatch.setattr(task_module, "db", SimpleNamespace(engine=sqlite_engine))
-
-
 def test_is_global_timeout_uses_created_at() -> None:
     now = datetime(2025, 1, 1, 12, 0, 0)
     form = _build_form(
@@ -170,8 +195,8 @@ def test_is_global_timeout_uses_created_at() -> None:
 @pytest.mark.parametrize("sqlite_session", [(HumanInputForm,)], indirect=True)
 def test_check_and_handle_human_input_timeouts_marks_and_routes(
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_task_database: None,
     sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
     sqlite_session: Session,
 ) -> None:
     now = datetime(2025, 1, 1, 12, 0, 0)
@@ -238,7 +263,7 @@ def test_check_and_handle_human_input_timeouts_marks_and_routes(
     assert global_timeout_call["pause_id"] == "pause-form-global"
     assert global_timeout_call["node_id"] == "node-global"
     task_session_maker = global_timeout_call["session_factory"]
-    assert isinstance(task_session_maker, sessionmaker)
+    assert task_session_maker is sqlite_session_factory
     assert task_session_maker.kw["bind"] is sqlite_engine
     service_factory.assert_called_once_with(task_session_maker, form_repository=repo)
 
@@ -250,7 +275,6 @@ def test_check_and_handle_human_input_timeouts_marks_and_routes(
 
 def test_check_and_handle_human_input_timeouts_pages_through_submitted_pauses(
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_task_database: None,
     sqlite_session: Session,
 ) -> None:
     now = datetime(2025, 1, 1, 12, 0, 0)
@@ -286,7 +310,6 @@ def test_check_and_handle_human_input_timeouts_pages_through_submitted_pauses(
 @pytest.mark.parametrize("status", [HumanInputFormStatus.SUBMITTED, HumanInputFormStatus.TIMEOUT])
 def test_resumable_pause_is_retried_on_the_next_scan_after_dispatch_failure(
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_task_database: None,
     sqlite_session: Session,
     status: HumanInputFormStatus,
 ) -> None:
@@ -306,7 +329,6 @@ def test_resumable_pause_is_retried_on_the_next_scan_after_dispatch_failure(
 
 def test_expired_pause_stop_is_retried_and_then_becomes_idempotent(
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_task_database: None,
     sqlite_session: Session,
 ) -> None:
     now = datetime(2025, 1, 1, 12, 0, 0)
@@ -350,8 +372,7 @@ def test_expired_pause_stop_is_retried_and_then_becomes_idempotent(
 
 def test_global_timeout_cannot_stop_a_replacement_pause(
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_task_database: None,
-    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
     sqlite_session: Session,
 ) -> None:
     now = datetime(2025, 1, 1, 12, 0, 0)
@@ -399,7 +420,7 @@ def test_global_timeout_cannot_stop_a_replacement_pause(
         workflow_run_id=run.id,
         pause_id=old_pause_id,
         node_id=old_node_id,
-        session_factory=sessionmaker(bind=sqlite_engine, expire_on_commit=False),
+        session_factory=sqlite_session_factory,
     )
 
     assert stopped is False
@@ -412,7 +433,6 @@ def test_global_timeout_cannot_stop_a_replacement_pause(
 @pytest.mark.parametrize("sqlite_session", [(HumanInputForm,)], indirect=True)
 def test_check_and_handle_human_input_timeouts_orders_by_id_before_limit(
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_task_database: None,
     sqlite_session: Session,
 ) -> None:
     now = datetime(2025, 1, 1, 12, 0, 0)
@@ -454,7 +474,6 @@ def test_check_and_handle_human_input_timeouts_orders_by_id_before_limit(
 @pytest.mark.parametrize("sqlite_session", [(HumanInputForm,)], indirect=True)
 def test_check_and_handle_human_input_timeouts_omits_global_filter_when_disabled(
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_task_database: None,
     sqlite_session: Session,
 ) -> None:
     now = datetime(2025, 1, 1, 12, 0, 0)
@@ -486,3 +505,31 @@ def test_check_and_handle_human_input_timeouts_omits_global_filter_when_disabled
     global_timeout_handler.assert_not_called()
     sqlite_session.refresh(old_unexpired_form)
     assert old_unexpired_form.status == HumanInputFormStatus.WAITING
+
+
+def test_handle_legacy_human_input_timeouts_uses_injected_session_maker_and_returns_connections(
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    now = naive_utc_now()
+    expired_delivery_form = _build_form(
+        form_id="form-delivery-pool",
+        form_kind=HumanInputFormKind.DELIVERY_TEST,
+        created_at=now - timedelta(minutes=5),
+        expiration_time=now - timedelta(minutes=1),
+        workflow_run_id=None,
+        node_id="node-delivery-pool",
+    )
+    with sqlite_session_factory.begin() as session:
+        session.add(expired_delivery_form)
+
+    with _track_pool_events(sqlite_engine) as pool_counts:
+        task_module._handle_legacy_human_input_timeouts(
+            limit=10,
+            session_maker=sqlite_session_factory,
+        )
+
+    assert pool_counts.checkouts >= 1
+    assert pool_counts.checkouts == pool_counts.checkins
+    with sqlite_session_factory() as session:
+        assert session.get_one(HumanInputForm, "form-delivery-pool").status == HumanInputFormStatus.TIMEOUT

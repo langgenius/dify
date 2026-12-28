@@ -4,7 +4,7 @@ import time
 from collections.abc import Sequence
 
 import click
-from sqlalchemy import delete, select
+from sqlalchemy import delete, exists, select
 from sqlalchemy.orm import Session, sessionmaker
 
 import app
@@ -112,11 +112,8 @@ def _delete_batch(
 ) -> bool:
     """Delete a single batch of workflow runs and all related data within a nested transaction.
 
-    Preconditions: ``workflow_runs`` is a non-empty batch of expired runs; ``session`` is open.
-    Postconditions: the runs and their messages (plus message-attached rows) are deleted.
-    A conversation is deleted, together with its variables, only when it has no messages
-    left afterwards, so a conversation that still holds messages attached to live runs is
-    preserved. On failure the nested transaction rolls back and ``False`` is returned.
+    A conversation and its variables are deleted only once none of its messages remain.
+    Returns False and rolls back the nested transaction when any deletion fails.
     """
     try:
         with session.begin_nested():
@@ -145,30 +142,18 @@ def _delete_batch(
                 session.execute(delete(Message).where(Message.workflow_run_id.in_(workflow_run_ids)))
 
             if conversation_id_list:
-                # Only delete conversations that have no messages left after
-                # this batch's expired messages were removed. A conversation
-                # can still hold messages attached to live workflow runs
-                # (e.g. a later message in the same Chatflow conversation);
-                # deleting it would orphan those messages and lose its
-                # conversation variables. The conversation is removed by a
-                # later batch once its last message expires.
-                remaining_conversation_ids = set(
-                    session.scalars(
-                        select(Message.conversation_id).where(Message.conversation_id.in_(conversation_id_list))
-                    ).all()
-                )
-                empty_conversation_ids = [
-                    conversation_id
-                    for conversation_id in conversation_id_list
-                    if conversation_id not in remaining_conversation_ids
-                ]
+                empty_conversation_ids = session.scalars(
+                    select(Conversation.id).where(
+                        Conversation.id.in_(conversation_id_list),
+                        ~exists().where(Message.conversation_id == Conversation.id),
+                    )
+                ).all()
                 if empty_conversation_ids:
                     session.execute(
                         delete(ConversationVariable).where(
                             ConversationVariable.conversation_id.in_(empty_conversation_ids)
                         )
                     )
-
                     session.execute(delete(Conversation).where(Conversation.id.in_(empty_conversation_ids)))
 
             def _delete_node_executions(active_session: Session, runs: Sequence[WorkflowRun]) -> tuple[int, int]:

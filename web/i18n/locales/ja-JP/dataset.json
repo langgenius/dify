@@ -1,7 +1,7 @@
 {
   "allExternalTip": "外部ナレッジベースのみを使用する場合、Rerank モデルを有効にするかを選択できます。有効にしない場合、検索結果はスコアに基づいてソートされます。異なるナレッジベースで検索戦略が一貫していないと、結果が不正確になる可能性があります。",
   "allKnowledge": "ナレッジベース全体",
-  "allKnowledgeDescription": "このワークスペースにナレッジベース全体を表示する場合に選択します。ワークスペースのオーナーのみがすべてのナレッジベースを管理できます。",
+  "allKnowledgeDescription": "選択すると、このワークスペースのすべてのナレッジベースが表示されます。管理できる範囲は、各ナレッジベースに対する権限によって異なります。",
   "appCount": " リンクされたアプリ",
   "batchAction.archive": "アーカイブ",
   "batchAction.cancel": "キャンセル",
@@ -76,7 +76,7 @@
   "firstEmpty.connectDescription": "既にナレッジベースをお持ちですか？データを移行せずに API 経由で接続できます。",
   "firstEmpty.createDescription": "ドキュメントをアップロードするだけで、あとは Dify にお任せ。最も手軽な始め方です。",
   "firstEmpty.createTitle": "すぐに使えるナレッジベースを作成",
-  "firstEmpty.noCreatePermission": "アクセス可能なナレッジベースがありません。\nアクセスを申請するには、リソースのメンテナーまたはワークスペースのオーナーにお問い合わせください。",
+  "firstEmpty.noCreatePermission": "アクセスできるナレッジベースがありません。\n利用したいナレッジベースのアクセス権限を管理する担当者に、アクセスを申請してください。",
   "firstEmpty.or": "または",
   "firstEmpty.pipelineDescription": "柔軟なノードとステップで、カスタムのデータ処理ワークフローを構築できます。",
   "firstEmpty.pipelineTitle": "カスタムナレッジベースを構築",

@@ -6,11 +6,11 @@ import { Provider as JotaiProvider, useAtomValue } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
 import { useHydrateAtoms } from 'jotai/react/utils'
 import { Suspense } from 'react'
-import { ExternalServiceSync } from '@/app/(commonLayout)/external-service-sync'
-import { setUserId, setUserProperties } from '@/app/components/base/amplitude'
 import { flushRegistrationSuccess } from '@/app/components/base/amplitude/registration-tracking'
+import { setUserId, setUserProperties } from '@/app/components/base/amplitude/utils'
 import { setAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
 import { zendeskRuntime } from '@/app/components/base/zendesk/runtime'
+import { ExternalServiceSync } from '@/app/routes/console/external-service-sync'
 import { ZENDESK_FIELD_IDS } from '@/config'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
@@ -108,7 +108,7 @@ vi.mock('@/config', async (importOriginal) => {
 
 vi.mock('@/service/base', () => ({ request: mockRequest }))
 
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   setUserId: vi.fn(),
   setUserProperties: vi.fn(),
 }))
@@ -120,7 +120,6 @@ vi.mock('@/app/components/base/amplitude/use-amplitude-initialized', () => ({
 vi.mock('@/app/components/base/amplitude/registration-tracking', () => ({
   flushRegistrationSuccess: vi.fn(),
   subscribeRegistrationSuccess: () => () => {},
-  getRegistrationSuccessSnapshot: () => 0,
 }))
 
 vi.mock('@/app/components/base/zendesk/runtime', () => ({
