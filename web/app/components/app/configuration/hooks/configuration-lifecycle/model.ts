@@ -1,13 +1,18 @@
-import type { SelectorTranslate } from '../../utils'
+import type { TFunction } from 'i18next'
+import type { ConfigurationAppMode } from './types'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { ModelConfig } from '@/models/debug'
 import type { VisionSettings } from '@/types/app'
 import { produce } from 'immer'
 import { useMemo } from 'react'
-import { toast } from '@/app/components/app/configuration/toast'
-import { AppModeEnum, ModelModeType } from '@/types/app'
-import { fetchAndMergeValidCompletionParams } from '@/utils/completion-params'
-import { getStringSelectorTranslate } from '../../utils'
+import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
+import { ModelModeType } from '@/types/app'
+import {
+  fetchAndMergeValidCompletionParams,
+  formatRemovedCompletionParams,
+} from '@/utils/completion-params'
+import { getErrorMessage } from '@/utils/error-message'
 
 type ModelChangeHandlerOptions = {
   chatPromptLength: number
@@ -24,12 +29,12 @@ type ModelChangeHandlerOptions = {
   handleSetVisionConfig: (config: VisionSettings, notNoticeFormattingChanged?: boolean) => void
   isAdvancedMode: boolean
   migrateToDefaultPrompt: (force?: boolean, modelModeType?: ModelModeType) => Promise<void>
-  mode: AppModeEnum
+  mode: ConfigurationAppMode
   modelConfig: ModelConfig
   resolvedModelModeType: ModelModeType
   setCompletionParams: (value: FormValue) => void
   setModelConfig: (config: ModelConfig) => void
-  t: SelectorTranslate<'appDebug' | 'common'>
+  t: TFunction<['appDebug', 'common', 'modelProvider']>
   visionConfig: VisionSettings
 }
 
@@ -46,7 +51,7 @@ export const createModelChangeHandler =
     resolvedModelModeType,
     setCompletionParams,
     setModelConfig,
-    t: rawTranslate,
+    t,
     visionConfig,
   }: ModelChangeHandlerOptions) =>
   async ({
@@ -60,23 +65,27 @@ export const createModelChangeHandler =
     mode?: string
     features?: string[]
   }) => {
-    const t = getStringSelectorTranslate(rawTranslate)
     if (isAdvancedMode) {
-      if (nextModelMode === ModelModeType.completion) {
-        if (mode !== AppModeEnum.COMPLETION) {
-          if (
-            !completionPromptConfig.prompt?.text ||
-            !completionPromptConfig.conversation_histories_role.assistant_prefix ||
-            !completionPromptConfig.conversation_histories_role.user_prefix
-          )
+      try {
+        if (nextModelMode === ModelModeType.completion) {
+          if (mode !== 'completion') {
+            if (
+              !completionPromptConfig.prompt?.text ||
+              !completionPromptConfig.conversation_histories_role.assistant_prefix ||
+              !completionPromptConfig.conversation_histories_role.user_prefix
+            )
+              await migrateToDefaultPrompt(true, ModelModeType.completion)
+          } else if (!completionPromptConfig.prompt?.text) {
             await migrateToDefaultPrompt(true, ModelModeType.completion)
-        } else if (!completionPromptConfig.prompt?.text) {
-          await migrateToDefaultPrompt(true, ModelModeType.completion)
+          }
         }
-      }
 
-      if (nextModelMode === ModelModeType.chat && chatPromptLength === 0)
-        await migrateToDefaultPrompt(true, ModelModeType.chat)
+        if (nextModelMode === ModelModeType.chat && chatPromptLength === 0)
+          await migrateToDefaultPrompt(true, ModelModeType.chat)
+      } catch (error) {
+        reportRequestError(error)
+        return
+      }
     }
 
     setModelConfig(
@@ -102,18 +111,18 @@ export const createModelChangeHandler =
         isAdvancedMode,
       )
 
-      if (Object.keys(removedDetails).length)
+      const removed = Object.entries(removedDetails)
+      if (removed.length)
         toast.warning(
-          `${t(($) => $['modelProvider.parametersInvalidRemoved'], { ns: 'common' })}: ${Object.entries(
-            removedDetails,
-          )
-            .map(([key, reason]) => `${key} (${reason})`)
-            .join(', ')}`,
+          t(($) => $['modelProvider.parametersInvalidRemoved'], {
+            ns: 'modelProvider',
+            parameters: formatRemovedCompletionParams(removed),
+          }),
         )
 
       setCompletionParams(filtered)
-    } catch {
-      toast.error(t(($) => $.error, { ns: 'common' }))
+    } catch (error) {
+      toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
       setCompletionParams({})
     }
   }

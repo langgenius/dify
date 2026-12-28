@@ -1,9 +1,8 @@
-'use client'
-
 import type { Role } from '@/models/access-control'
 import { Field, FieldError } from '@langgenius/dify-ui/field'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -15,11 +14,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useLocale } from '@/context/i18n'
-import { getAccessControlTemplateLanguage } from '@/i18n-config/language'
-import { useWorkspaceRoleList } from '@/service/access-control/use-workspace-roles'
+import { useLocale } from '#i18n'
+import { getAccessControlTemplateLanguage } from '@/i18n/language'
+import { workspaceRoleListInfiniteOptions } from '../../workspace-role-list-query'
 
 type RoleSelectorProps = {
   hasServerError?: boolean
@@ -50,12 +50,11 @@ function getLegacyRoleDescriptionKey(role: Role) {
 }
 
 export function RoleSelector({ hasServerError = false, disabled = false }: RoleSelectorProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'permission', 'workspaceMembers'])
   const locale = useLocale()
   const [open, setOpen] = useState(false)
-  const listRef = useRef<HTMLDivElement>(null)
-  const anchorRef = useRef<HTMLDivElement>(null)
-  const [observerReadyKey, setObserverReadyKey] = useState(0)
+  const [listElement, setListElement] = useState<HTMLDivElement | null>(null)
+  const [anchorElement, setAnchorElement] = useState<HTMLDivElement | null>(null)
   const language = getAccessControlTemplateLanguage(locale)
 
   const {
@@ -65,11 +64,13 @@ export function RoleSelector({ hasServerError = false, disabled = false }: RoleS
     hasNextPage,
     isFetchingNextPage,
     fetchNextPage,
-  } = useWorkspaceRoleList({
-    page: 1,
-    limit: PAGE_SIZE,
-    language,
-  })
+  } = useInfiniteQuery(
+    workspaceRoleListInfiniteOptions({
+      page: 1,
+      limit: PAGE_SIZE,
+      language,
+    }),
+  )
 
   useEffect(() => {
     const hasMore = hasNextPage ?? true
@@ -77,8 +78,8 @@ export function RoleSelector({ hasServerError = false, disabled = false }: RoleS
 
     if (rolesError || !open) return
 
-    if (anchorRef.current && listRef.current) {
-      const listHeight = listRef.current.clientHeight
+    if (anchorElement && listElement) {
+      const listHeight = listElement.clientHeight
       const dynamicMargin = Math.max(100, Math.min(listHeight * 0.2, 200))
 
       observer = new IntersectionObserver(
@@ -93,11 +94,11 @@ export function RoleSelector({ hasServerError = false, disabled = false }: RoleS
             fetchNextPage()
         },
         {
-          root: listRef.current,
+          root: listElement,
           rootMargin: `${dynamicMargin}px`,
         },
       )
-      observer.observe(anchorRef.current)
+      observer.observe(anchorElement)
     }
 
     return () => observer?.disconnect()
@@ -108,36 +109,27 @@ export function RoleSelector({ hasServerError = false, disabled = false }: RoleS
     rolesError,
     hasNextPage,
     open,
-    observerReadyKey,
+    listElement,
+    anchorElement,
   ])
 
   const roles = rolesData?.pages.flatMap((page) => page.data) ?? []
-
-  const setListElement = useCallback((node: HTMLDivElement | null) => {
-    listRef.current = node
-    setObserverReadyKey((key) => key + 1)
-  }, [])
-
-  const setAnchorElement = useCallback((node: HTMLDivElement | null) => {
-    anchorRef.current = node
-    setObserverReadyKey((key) => key + 1)
-  }, [])
 
   const getRoleDescription = (role: Role) => {
     if (role.description) return role.description
 
     switch (getLegacyRoleDescriptionKey(role)) {
       case 'admin':
-        return t(($) => $['members.adminTip'], { ns: 'common' })
+        return t(($) => $['members.adminTip'], { ns: 'workspaceMembers' })
       case 'editor':
-        return t(($) => $['members.editorTip'], { ns: 'common' })
+        return t(($) => $['members.editorTip'], { ns: 'workspaceMembers' })
       case 'normal':
-        return t(($) => $['members.normalTip'], { ns: 'common' })
+        return t(($) => $['members.normalTip'], { ns: 'workspaceMembers' })
       case 'dataset_operator':
-        return t(($) => $['members.datasetOperatorTip'], { ns: 'common' })
+        return t(($) => $['members.datasetOperatorTip'], { ns: 'workspaceMembers' })
+      default:
+        return t(($) => $['role.noDescription'], { ns: 'permission' })
     }
-
-    return t(($) => $['role.noDescription'], { ns: 'permission' })
   }
 
   return (
@@ -152,9 +144,12 @@ export function RoleSelector({ hasServerError = false, disabled = false }: RoleS
         itemToStringValue={(role) => role.id}
         isItemEqualToValue={(role, selectedRole) => role.id === selectedRole.id}
       >
-        <SelectLabel>{t(($) => $['members.role'], { ns: 'common' })}</SelectLabel>
+        <SelectLabel>{t(($) => $['members.role'], { ns: 'workspaceMembers' })}</SelectLabel>
         <SelectTrigger>
-          <SelectValue placeholder={t(($) => $['members.selectRole'], { ns: 'common' })} />
+          <SelectValue
+            placeholder={t(($) => $['members.selectRole'], { ns: 'workspaceMembers' })}
+          />
+          <SelectIcon />
         </SelectTrigger>
         <SelectPortal>
           <SelectPositioner>
@@ -199,7 +194,7 @@ export function RoleSelector({ hasServerError = false, disabled = false }: RoleS
         <FieldError />
       ) : (
         <FieldError match="valueMissing">
-          {t(($) => $['members.selectRole'], { ns: 'common' })}
+          {t(($) => $['members.selectRole'], { ns: 'workspaceMembers' })}
         </FieldError>
       )}
     </Field>

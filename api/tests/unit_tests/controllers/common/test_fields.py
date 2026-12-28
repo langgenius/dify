@@ -1,18 +1,43 @@
-import builtins
 from unittest.mock import patch
 
-from flask.views import MethodView as FlaskMethodView
+import pytest
 
-_NEEDS_METHOD_VIEW_CLEANUP = False
-if not hasattr(builtins, "MethodView"):
-    builtins.MethodView = FlaskMethodView
-    _NEEDS_METHOD_VIEW_CLEANUP = True
-from controllers.common.fields import Parameters, Site
+from controllers.common.fields import BlockingMetadataResponse, Parameters, Site
 from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
 from models.model import IconType
+from services.knowledge.entities.citation import RetrievalSourceMetadata
 
 
-def test_parameters_model_round_trip():
+def test_blocking_metadata_preserves_citations_and_drops_unknown_resource_fields() -> None:
+    source = RetrievalSourceMetadata(
+        position=1,
+        retriever_from="api",
+        page=2,
+        title="Manual",
+        doc_metadata={"section": {"tags": ["setup", None]}},
+        files=[
+            {
+                "id": "file-1",
+                "name": "diagram.png",
+                "extension": "png",
+                "mime_type": None,
+                "source_url": "https://example.com/diagram.png",
+                "size": 256,
+            }
+        ],
+        document_asset_id="asset-1",
+        document_revision=3,
+        document_version=4,
+    )
+    resource = source.model_dump(mode="json") | {"id": "resource-1", "message_id": "message-1", "created_at": 123}
+    metadata = BlockingMetadataResponse.model_validate(
+        {"retriever_resources": [resource | {"internal_only": "private"}]}
+    )
+
+    assert metadata.model_dump(mode="json")["retriever_resources"] == [resource]
+
+
+def test_parameters_model_round_trip() -> None:
     parameters = get_parameters_from_feature_dict(features_dict={}, user_input_form=[])
 
     model = Parameters.model_validate(parameters)
@@ -20,7 +45,23 @@ def test_parameters_model_round_trip():
     assert model.model_dump(mode="json") == parameters
 
 
-def test_site_icon_url_uses_signed_url_for_image_icon():
+@pytest.mark.parametrize("enabled", [False, True])
+def test_parameters_serializes_show_thoughts(enabled: bool) -> None:
+    parameters = get_parameters_from_feature_dict(
+        features_dict={"show_thoughts": {"enabled": enabled}}, user_input_form=[]
+    )
+
+    assert Parameters.model_validate(parameters).model_dump(mode="json")["show_thoughts"] == {"enabled": enabled}
+
+
+def test_parameters_defaults_show_thoughts_for_legacy_payload() -> None:
+    parameters = dict(get_parameters_from_feature_dict(features_dict={}, user_input_form=[]))
+    parameters.pop("show_thoughts")
+
+    assert Parameters.model_validate(parameters).model_dump(mode="json")["show_thoughts"] == {"enabled": False}
+
+
+def test_site_icon_url_uses_signed_url_for_image_icon() -> None:
     site = Site(
         title="Example",
         chat_color_theme=None,
@@ -44,7 +85,7 @@ def test_site_icon_url_uses_signed_url_for_image_icon():
         mock_helper.assert_called_once_with("file-id")
 
 
-def test_site_icon_url_is_none_for_non_image_icon():
+def test_site_icon_url_is_none_for_non_image_icon() -> None:
     site = Site(
         title="Example",
         chat_color_theme=None,

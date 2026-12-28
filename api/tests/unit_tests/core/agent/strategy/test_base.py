@@ -1,9 +1,10 @@
-from collections.abc import Generator
-from unittest.mock import MagicMock
+from collections.abc import Generator, Sequence
 
 import pytest
 
+from core.agent.entities import AgentInvokeMessage
 from core.agent.strategy.base import BaseAgentStrategy
+from core.plugin.entities.request import InvokeCredentials
 
 
 class DummyStrategy(BaseAgentStrategy):
@@ -11,20 +12,22 @@ class DummyStrategy(BaseAgentStrategy):
     Concrete implementation for testing BaseAgentStrategy
     """
 
-    def __init__(self, return_values=None, raise_exception=None):
+    def __init__(
+        self, return_values: Sequence[AgentInvokeMessage] | None = None, raise_exception: Exception | None = None
+    ) -> None:
         self.return_values = return_values or []
         self.raise_exception = raise_exception
-        self.received_args = None
+        self.received_args: tuple[object, ...] | None = None
 
     def _invoke(
         self,
-        params,
-        user_id,
-        conversation_id=None,
-        app_id=None,
-        message_id=None,
-        credentials=None,
-    ) -> Generator:
+        params: dict[str, object],
+        user_id: str,
+        conversation_id: str | None = None,
+        app_id: str | None = None,
+        message_id: str | None = None,
+        credentials: InvokeCredentials | None = None,
+    ) -> Generator[AgentInvokeMessage]:
         self.received_args = (
             params,
             user_id,
@@ -43,18 +46,16 @@ class DummyStrategy(BaseAgentStrategy):
 class TestBaseAgentStrategyInstantiation:
     def test_cannot_instantiate_abstract_class(self) -> None:
         with pytest.raises(TypeError):
-            BaseAgentStrategy()
+            BaseAgentStrategy()  # pyrefly: ignore[bad-instantiation]
+
+
+def _message(text: str) -> AgentInvokeMessage:
+    return AgentInvokeMessage(
+        type=AgentInvokeMessage.MessageType.TEXT, message=AgentInvokeMessage.TextMessage(text=text)
+    )
 
 
 class TestBaseAgentStrategyInvoke:
-    @pytest.fixture
-    def mock_message(self):
-        return MagicMock(name="AgentInvokeMessage")
-
-    @pytest.fixture
-    def mock_credentials(self):
-        return MagicMock(name="InvokeCredentials")
-
     @pytest.mark.parametrize(
         ("params", "user_id", "conversation_id", "app_id", "message_id"),
         [
@@ -66,18 +67,16 @@ class TestBaseAgentStrategyInvoke:
     )
     def test_invoke_success(
         self,
-        mock_message,
-        mock_credentials,
-        params,
-        user_id,
-        conversation_id,
-        app_id,
-        message_id,
+        params: dict[str, object],
+        user_id: str,
+        conversation_id: str | None,
+        app_id: str | None,
+        message_id: str | None,
     ) -> None:
-        # Arrange
-        strategy = DummyStrategy(return_values=[mock_message])
+        message = _message("only")
+        credentials = InvokeCredentials(tool_credentials={"provider": "credential"})
+        strategy = DummyStrategy(return_values=[message])
 
-        # Act
         result = list(
             strategy.invoke(
                 params=params,
@@ -85,90 +84,33 @@ class TestBaseAgentStrategyInvoke:
                 conversation_id=conversation_id,
                 app_id=app_id,
                 message_id=message_id,
-                credentials=mock_credentials,
+                credentials=credentials,
             )
         )
 
-        # Assert
-        assert result == [mock_message]
-        assert strategy.received_args == (
-            params,
-            user_id,
-            conversation_id,
-            app_id,
-            message_id,
-            mock_credentials,
-        )
+        assert result == [message]
+        assert strategy.received_args == (params, user_id, conversation_id, app_id, message_id, credentials)
 
-    def test_invoke_multiple_yields(self, mock_message) -> None:
-        # Arrange
-        messages = [mock_message, MagicMock(), MagicMock()]
+    @pytest.mark.parametrize("texts", [[], ["first", "second", "third"]])
+    def test_invoke_yields_every_message_and_defaults_optional_arguments(self, texts: list[str]) -> None:
+        messages = [_message(text) for text in texts]
         strategy = DummyStrategy(return_values=messages)
 
-        # Act
-        result = list(strategy.invoke(params={}, user_id="user"))
-
-        # Assert
-        assert result == messages
-
-    def test_invoke_empty_generator(self) -> None:
-        # Arrange
-        strategy = DummyStrategy(return_values=[])
-
-        # Act
-        result = list(strategy.invoke(params={}, user_id="user"))
-
-        # Assert
-        assert result == []
+        assert list(strategy.invoke(params={}, user_id="user")) == messages
+        assert strategy.received_args == ({}, "user", None, None, None, None)
 
     def test_invoke_propagates_exception(self) -> None:
-        # Arrange
         strategy = DummyStrategy(raise_exception=ValueError("failure"))
 
-        # Act & Assert
         with pytest.raises(ValueError, match="failure"):
             list(strategy.invoke(params={}, user_id="user"))
 
-    @pytest.mark.parametrize(
-        "invalid_params",
-        [
-            None,
-            "",
-            123,
-            [],
-        ],
-    )
-    def test_invoke_invalid_params_type_pass_through(self, invalid_params) -> None:
-        """
-        Base class does not validate types — ensure pass-through behavior
-        """
-        strategy = DummyStrategy(return_values=[])
 
-        result = list(strategy.invoke(params=invalid_params, user_id="user"))
+def test_get_parameters_returns_new_empty_list_each_time() -> None:
+    strategy = DummyStrategy()
 
-        assert result == []
+    first = strategy.get_parameters()
+    second = strategy.get_parameters()
 
-    def test_invoke_none_user_id(self) -> None:
-        strategy = DummyStrategy(return_values=[])
-
-        result = list(strategy.invoke(params={}, user_id=None))
-
-        assert result == []
-
-
-class TestBaseAgentStrategyGetParameters:
-    def test_get_parameters_default_empty_list(self) -> None:
-        strategy = DummyStrategy()
-        result = strategy.get_parameters()
-
-        assert isinstance(result, list)
-        assert result == []
-
-    def test_get_parameters_returns_new_list_each_time(self) -> None:
-        strategy = DummyStrategy()
-
-        first = strategy.get_parameters()
-        second = strategy.get_parameters()
-
-        assert first == second == []
-        assert first is not second
+    assert first == second == []
+    assert first is not second
