@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useLocale } from '#i18n'
-import { COUNT_DOWN_TIME_MS, useSetCountdownLeftTime } from '@/app/components/signin/storage'
+import { COUNT_DOWN_TIME_MS, countdownLeftTimeStorage } from '@/app/components/signin/storage'
 import { toast } from '@/app/notifications'
 import { emailRegex } from '@/config'
 import useDocumentTitle from '@/hooks/use-document-title'
@@ -21,7 +21,6 @@ export function Component() {
     consoleQuery.forgotPassword.post.mutationOptions(),
   )
   const locale = useLocale()
-  const setCountdownLeftTime = useSetCountdownLeftTime()
   const pageTitle = t(($) => $.resetPassword, { ns: 'login' })
   useDocumentTitle(pageTitle)
 
@@ -38,7 +37,7 @@ export function Component() {
       }
       const res = await sendResetCode({ body: { email, language: locale } })
       if (res.result === 'success') {
-        setCountdownLeftTime(`${COUNT_DOWN_TIME_MS}`)
+        countdownLeftTimeStorage.set(COUNT_DOWN_TIME_MS)
         const params = new URLSearchParams(searchParams)
         params.set('token', encodeURIComponent(res.data ?? ''))
         params.set('email', encodeURIComponent(email))

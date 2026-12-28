@@ -4,7 +4,8 @@ import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { fetchWorkflowInstructionSuggestions } from '@/service/workflow-generator'
-import { useWorkflowGeneratorSuggestions } from './storage'
+import { useStorageValue } from '@/utils/storage'
+import { workflowGeneratorSuggestionsStorage } from './storage'
 
 type Props = {
   mode: WorkflowGeneratorMode
@@ -46,7 +47,7 @@ const ExamplePromptsContent = ({ mode, onSelect }: Props) => {
 
   // Cached AI suggestions keyed per mode so Workflow / Chatflow don't clobber each
   // other and reopening with the same mode skips the refetch.
-  const [cached, setCached] = useWorkflowGeneratorSuggestions(mode)
+  const cached = useStorageValue(workflowGeneratorSuggestionsStorage(mode))
   const [isLoading, setIsLoading] = useState(() => cached.length === 0)
   const abortRef = useRef<AbortController | null>(null)
   const requestIdRef = useRef(0)
@@ -66,7 +67,8 @@ const ExamplePromptsContent = ({ mode, onSelect }: Props) => {
       )
       const next = (res?.suggestions ?? []).map((s) => s.trim()).filter(Boolean)
       // Keep the previous set on an empty refresh so the row never flashes empty.
-      if (requestId === requestIdRef.current && next.length) setCached(next)
+      if (requestId === requestIdRef.current && next.length)
+        workflowGeneratorSuggestionsStorage(mode).set(next)
     } catch {
       // Silent: the static fallback keeps the row populated.
     } finally {
@@ -75,7 +77,7 @@ const ExamplePromptsContent = ({ mode, onSelect }: Props) => {
         abortRef.current = null
       }
     }
-  }, [mode, i18n.language, setCached])
+  }, [mode, i18n.language])
 
   const fetchSuggestions = useCallback(() => {
     setIsLoading(true)

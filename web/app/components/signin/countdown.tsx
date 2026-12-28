@@ -1,17 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCountdown } from '@/hooks/use-countdown'
-import { COUNT_DOWN_TIME_MS, useCountdownLeftTimeValue, useSetCountdownLeftTime } from './storage'
+import { COUNT_DOWN_TIME_MS, countdownLeftTimeStorage } from './storage'
 
 type CountdownProps = {
   onResend?: () => void
   resendDisabled?: boolean
   restartOnResend?: boolean
-}
-
-const getInitialDuration = (storedLeftTime: string | null | undefined): number | null => {
-  const parsed = Number(storedLeftTime || COUNT_DOWN_TIME_MS)
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null
 }
 
 type CountdownTimerProps = {
@@ -20,12 +15,11 @@ type CountdownTimerProps = {
 }
 
 function CountdownTimer({ durationMs, onEnd }: CountdownTimerProps) {
-  const setStoredLeftTime = useSetCountdownLeftTime()
   const time = useCountdown(durationMs, onEnd)
 
   useEffect(() => {
-    if (time > 0) setStoredLeftTime(`${time}`)
-  }, [setStoredLeftTime, time])
+    if (time > 0) countdownLeftTimeStorage.set(time)
+  }, [time])
 
   return <span>{Math.round(time / 1000)}s</span>
 }
@@ -36,21 +30,20 @@ export default function Countdown({
   restartOnResend = true,
 }: CountdownProps) {
   const { t } = useTranslation(['login'])
-  const storedLeftTime = useCountdownLeftTimeValue()
-  const setStoredLeftTime = useSetCountdownLeftTime()
-  const [durationMs, setDurationMs] = useState<number | null>(() =>
-    getInitialDuration(storedLeftTime),
-  )
+  const [durationMs, setDurationMs] = useState<number | null>(() => {
+    const leftTime = countdownLeftTimeStorage.get()
+    return leftTime > 0 ? leftTime : null
+  })
 
   const handleEnd = () => {
     setDurationMs(null)
-    setStoredLeftTime('0')
+    countdownLeftTimeStorage.set(0)
   }
 
   const resend = () => {
     if (restartOnResend) {
       setDurationMs(COUNT_DOWN_TIME_MS)
-      setStoredLeftTime(`${COUNT_DOWN_TIME_MS}`)
+      countdownLeftTimeStorage.set(COUNT_DOWN_TIME_MS)
     }
     onResend?.()
   }

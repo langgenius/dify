@@ -223,6 +223,29 @@ it('rejects imports of retired service modules without blocking similarly named 
   }
 })
 
+it('directs foxact storage imports to the Web storage module without blocking other foxact hooks', () => {
+  const test = fixture()
+  try {
+    for (const file of ['web/app/components/feature.ts', 'web/service/feature.ts']) {
+      const result = test.lint(
+        [
+          "import { createLocalStorageState } from 'foxact/create-local-storage-state'",
+          "import { createSessionStorageState } from 'foxact/create-session-storage-state'",
+          "import { useLocalStorage } from 'foxact/use-local-storage'",
+          "import { useSessionStorage } from 'foxact/use-session-storage'",
+          "import { useDebouncedValue } from 'foxact/use-debounced-value'",
+        ].join('\n'),
+        file,
+      )
+      expect(result.diagnostics.map((d) => d.labels[0]!.span.line).sort((a, b) => a - b)).toEqual([
+        1, 2, 3, 4,
+      ])
+    }
+  } finally {
+    test.close()
+  }
+})
+
 it('disallows next-themes in web/features/theme while scoping rawHttpImports away from theme tests', () => {
   const test = fixture()
   try {
