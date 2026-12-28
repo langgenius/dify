@@ -1,10 +1,9 @@
-import type { LexicalNode, NodeKey, SerializedLexicalNode } from 'lexical'
-import type { GetVarType, WorkflowVariableBlockType } from '../../types'
+import type { NodeKey, SerializedLexicalNode } from 'lexical'
+import type { GetVarType, WorkflowNodesMap } from '../../types'
 import type { NodeOutPutVar } from '@/app/components/workflow/types'
 import { DecoratorNode } from 'lexical'
+import { WORKFLOW_VARIABLE_BLOCK_NODE_TYPE } from './commands'
 import WorkflowVariableBlockComponent from './component'
-
-export type WorkflowNodesMap = NonNullable<WorkflowVariableBlockType['workflowNodesMap']>
 
 type SerializedNode = SerializedLexicalNode & {
   variables: string[]
@@ -19,11 +18,11 @@ export class WorkflowVariableBlockNode extends DecoratorNode<React.JSX.Element> 
   __getVarType?: GetVarType
   __availableVariables?: NodeOutPutVar[]
 
-  static getType(): string {
-    return 'workflow-variable-block'
+  static override getType(): string {
+    return WORKFLOW_VARIABLE_BLOCK_NODE_TYPE
   }
 
-  static clone(node: WorkflowVariableBlockNode): WorkflowVariableBlockNode {
+  static override clone(node: WorkflowVariableBlockNode): WorkflowVariableBlockNode {
     return new WorkflowVariableBlockNode(
       node.__variables,
       node.__workflowNodesMap,
@@ -33,14 +32,14 @@ export class WorkflowVariableBlockNode extends DecoratorNode<React.JSX.Element> 
     )
   }
 
-  isInline(): boolean {
+  override isInline(): boolean {
     return true
   }
 
   constructor(
     variables: string[],
     workflowNodesMap: WorkflowNodesMap,
-    getVarType: any,
+    getVarType: GetVarType | undefined,
     key?: NodeKey,
     availableVariables?: NodeOutPutVar[],
   ) {
@@ -52,29 +51,29 @@ export class WorkflowVariableBlockNode extends DecoratorNode<React.JSX.Element> 
     this.__availableVariables = availableVariables
   }
 
-  createDOM(): HTMLElement {
-    const div = document.createElement('div')
-    div.classList.add('inline-flex', 'items-center', 'align-middle')
-    return div
+  override createDOM(): HTMLElement {
+    const span = document.createElement('span')
+    span.classList.add('inline-flex', 'items-center', 'align-middle')
+    return span
   }
 
-  updateDOM(): false {
+  override updateDOM(): false {
     return false
   }
 
-  decorate(): React.JSX.Element {
+  override decorate(): React.JSX.Element {
     return (
       <WorkflowVariableBlockComponent
         nodeKey={this.getKey()}
         variables={this.__variables}
         workflowNodesMap={this.__workflowNodesMap}
-        getVarType={this.__getVarType!}
+        getVarType={this.__getVarType}
         availableVariables={this.__availableVariables}
       />
     )
   }
 
-  static importJSON(serializedNode: SerializedNode): WorkflowVariableBlockNode {
+  static override importJSON(serializedNode: SerializedNode): WorkflowVariableBlockNode {
     const node = $createWorkflowVariableBlockNode(
       serializedNode.variables,
       serializedNode.workflowNodesMap,
@@ -85,16 +84,15 @@ export class WorkflowVariableBlockNode extends DecoratorNode<React.JSX.Element> 
     return node
   }
 
-  exportJSON(): SerializedNode {
+  override exportJSON(): SerializedNode {
     const json: SerializedNode = {
+      ...super.exportJSON(),
       type: 'workflow-variable-block',
-      version: 1,
       variables: this.getVariables(),
       workflowNodesMap: this.getWorkflowNodesMap(),
       getVarType: this.getVarType(),
     }
-    if (this.getAvailableVariables())
-      json.availableVariables = this.getAvailableVariables()
+    if (this.getAvailableVariables()) json.availableVariables = this.getAvailableVariables()
 
     return json
   }
@@ -109,7 +107,7 @@ export class WorkflowVariableBlockNode extends DecoratorNode<React.JSX.Element> 
     return self.__workflowNodesMap
   }
 
-  getVarType(): any {
+  getVarType(): GetVarType | undefined {
     const self = this.getLatest()
     return self.__getVarType
   }
@@ -119,7 +117,7 @@ export class WorkflowVariableBlockNode extends DecoratorNode<React.JSX.Element> 
     return self.__availableVariables
   }
 
-  getTextContent(): string {
+  override getTextContent(): string {
     return `{{#${this.getVariables().join('.')}#}}`
   }
 }
@@ -136,10 +134,4 @@ export function $createWorkflowVariableBlockNode(
     undefined,
     availableVariables,
   )
-}
-
-export function $isWorkflowVariableBlockNode(
-  node: WorkflowVariableBlockNode | LexicalNode | null | undefined,
-): node is WorkflowVariableBlockNode {
-  return node instanceof WorkflowVariableBlockNode
 }

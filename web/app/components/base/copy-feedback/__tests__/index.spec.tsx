@@ -1,98 +1,87 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import CopyFeedback, { CopyFeedbackNew } from '..'
+import { Button } from '@langgenius/dify-ui/button'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createRef } from 'react'
+import { CopyFeedback } from '..'
 
-const mockCopy = vi.fn()
-const mockReset = vi.fn()
-let mockCopied = false
+it('copies content and keeps the success feedback available after clicking', async () => {
+  const user = userEvent.setup()
+  render(<CopyFeedback content="test content" />)
+  const button = screen.getByRole('button', { name: 'common.operation.copy' })
+  expect(button).not.toHaveAttribute('data-copied')
+  await user.hover(button)
+  expect(await screen.findByText('common.operation.copy')).toBeInTheDocument()
+  await user.click(button)
 
-vi.mock('@/hooks/use-clipboard', () => ({
-  useClipboard: () => ({
-    copy: mockCopy,
-    reset: mockReset,
-    copied: mockCopied,
-  }),
-}))
-
-describe('CopyFeedback', () => {
-  beforeEach(() => {
-    mockCopied = false
-    vi.clearAllMocks()
-  })
-
-  describe('Rendering', () => {
-    it('renders the action button with copy icon', () => {
-      render(<CopyFeedback content="test content" />)
-      expect(screen.getByRole('button')).toBeInTheDocument()
-    })
-
-    it('renders the copied icon when copied is true', () => {
-      mockCopied = true
-      render(<CopyFeedback content="test content" />)
-      expect(screen.getByRole('button')).toBeInTheDocument()
-    })
-  })
-
-  describe('User Interactions', () => {
-    it('calls copy with content when clicked', () => {
-      render(<CopyFeedback content="test content" />)
-      const button = screen.getByRole('button')
-      fireEvent.click(button.firstChild as Element)
-      expect(mockCopy).toHaveBeenCalledWith('test content')
-    })
-
-    it('calls reset on mouse leave', () => {
-      render(<CopyFeedback content="test content" />)
-      const button = screen.getByRole('button')
-      fireEvent.mouseLeave(button.firstChild as Element)
-      expect(mockReset).toHaveBeenCalledTimes(1)
-    })
-  })
+  expect(await navigator.clipboard.readText()).toBe('test content')
+  expect(await screen.findByRole('button', { name: 'common.operation.copied' })).toHaveAttribute(
+    'data-copied',
+    '',
+  )
+  expect(await screen.findByText('common.operation.copied')).toBeInTheDocument()
 })
 
-describe('CopyFeedbackNew', () => {
-  beforeEach(() => {
-    mockCopied = false
-    vi.clearAllMocks()
-  })
+it('composes with function render, forwards ref, shows tooltip, and merges caller onClick', async () => {
+  const user = userEvent.setup()
+  const buttonRef = createRef<HTMLButtonElement>()
+  const handleClick = vi.fn()
 
-  describe('Rendering', () => {
-    it('renders the component', () => {
-      const { container } = render(<CopyFeedbackNew content="test content" />)
-      expect(container.querySelector('.cursor-pointer')).toBeInTheDocument()
-    })
+  render(
+    <InputGroup>
+      <InputGroupInput aria-label="Webhook URL" readOnly value="https://example.com/hook" />
+      <InputGroupAddon align="inline-end">
+        <CopyFeedback
+          ref={buttonRef}
+          content="https://example.com/hook"
+          onClick={handleClick}
+          render={(props) => <InputGroupButton {...props} />}
+        />
+      </InputGroupAddon>
+    </InputGroup>,
+  )
 
-    it('renders with custom className', () => {
-      const { container } = render(<CopyFeedbackNew content="test content" className="test-class" />)
-      expect(container.querySelector('.test-class')).toBeInTheDocument()
-    })
+  const button = screen.getByRole('button', { name: 'common.operation.copy' })
+  expect(buttonRef.current).toBe(button)
+  await user.hover(button)
+  expect(await screen.findByText('common.operation.copy')).toBeInTheDocument()
+  await user.click(button)
 
-    it('applies copied CSS class when copied is true', () => {
-      mockCopied = true
-      const { container } = render(<CopyFeedbackNew content="test content" />)
-      const feedbackIcon = container.firstChild?.firstChild as Element
-      expect(feedbackIcon).toHaveClass(/_copied_.*/)
-    })
+  expect(handleClick).toHaveBeenCalledTimes(1)
+  expect(await navigator.clipboard.readText()).toBe('https://example.com/hook')
+  expect(await screen.findByRole('button', { name: 'common.operation.copied' })).toHaveAttribute(
+    'data-copied',
+    '',
+  )
+  expect(await screen.findByText('common.operation.copied')).toBeInTheDocument()
+})
 
-    it('does not apply copied CSS class when not copied', () => {
-      const { container } = render(<CopyFeedbackNew content="test content" />)
-      const feedbackIcon = container.firstChild?.firstChild as Element
-      expect(feedbackIcon).not.toHaveClass(/_copied_.*/)
-    })
-  })
+it('composes with element render and merges props onto the rendered button', async () => {
+  const user = userEvent.setup()
+  const handleElementClick = vi.fn()
+  const handleCopyClick = vi.fn()
 
-  describe('User Interactions', () => {
-    it('calls copy with content when clicked', () => {
-      const { container } = render(<CopyFeedbackNew content="test content" />)
-      const clickableArea = container.querySelector('.cursor-pointer')!.firstChild as HTMLElement
-      fireEvent.click(clickableArea)
-      expect(mockCopy).toHaveBeenCalledWith('test content')
-    })
+  render(
+    <CopyFeedback
+      content="element-copy"
+      onClick={handleCopyClick}
+      render={<Button variant="tertiary" size="sm" onClick={handleElementClick} />}
+    />,
+  )
 
-    it('calls reset on mouse leave', () => {
-      const { container } = render(<CopyFeedbackNew content="test content" />)
-      const clickableArea = container.querySelector('.cursor-pointer')!.firstChild as HTMLElement
-      fireEvent.mouseLeave(clickableArea)
-      expect(mockReset).toHaveBeenCalledTimes(1)
-    })
-  })
+  const button = screen.getByRole('button', { name: 'common.operation.copy' })
+  await user.click(button)
+
+  expect(handleElementClick).toHaveBeenCalledTimes(1)
+  expect(handleCopyClick).toHaveBeenCalledTimes(1)
+  expect(await navigator.clipboard.readText()).toBe('element-copy')
+  expect(await screen.findByRole('button', { name: 'common.operation.copied' })).toHaveAttribute(
+    'data-copied',
+    '',
+  )
 })

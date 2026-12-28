@@ -1,168 +1,121 @@
-import type {
-  ConfigurationMethodEnum,
-  CustomConfigurationModelFixedFields,
-  ModelProvider,
-} from '@/app/components/header/account-setting/model-provider-page/declarations'
-import {
-  RiAddCircleFill,
-  RiAddLine,
-} from '@remixicon/react'
-import {
-  memo,
-  useCallback,
-  useState,
-} from 'react'
+import type { ModelProvider } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  Button,
-} from '@/app/components/base/button'
-import {
-  PortalToFollowElem,
-  PortalToFollowElemContent,
-  PortalToFollowElemTrigger,
-} from '@/app/components/base/portal-to-follow-elem'
-import Tooltip from '@/app/components/base/tooltip'
-import { ModelModalModeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { cn } from '@/utils/classnames'
+import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
+import { useLazyModelProviderDetail } from '../hooks'
 import ModelIcon from '../model-icon'
-import { useAuth } from './hooks/use-auth'
-import { useCanAddedModels } from './hooks/use-custom-models'
+import { modelCredentialDialog, preloadModelCredentialDialog } from '../model-modal/handle'
+import { getCanAddedModels } from './hooks/get-custom-models'
 
-type AddCustomModelProps = {
-  provider: ModelProvider
-  configurationMethod: ConfigurationMethodEnum
-  currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
-}
-const AddCustomModel = ({
-  provider,
-  configurationMethod,
-  currentCustomConfigurationModelFixedFields,
-}: AddCustomModelProps) => {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
-  const canAddedModels = useCanAddedModels(provider)
-  const noModels = !canAddedModels.length
-  const {
-    handleOpenModal: handleOpenModalForAddNewCustomModel,
-  } = useAuth(
-    provider,
-    configurationMethod,
-    currentCustomConfigurationModelFixedFields,
-    {
-      isModelCredential: true,
-      mode: ModelModalModeEnum.configCustomModel,
-    },
-  )
-  const {
-    handleOpenModal: handleOpenModalForAddCustomModelToModelList,
-  } = useAuth(
-    provider,
-    configurationMethod,
-    currentCustomConfigurationModelFixedFields,
-    {
-      isModelCredential: true,
-      mode: ModelModalModeEnum.addCustomModelToModelList,
-    },
-  )
-  const notAllowCustomCredential = provider.allow_custom_token === false
+const openNewModelForm = (provider: ModelProvider) =>
+  modelCredentialDialog.openWithPayload({ type: 'new-model', provider })
 
-  const renderTrigger = useCallback((open?: boolean) => {
-    const Item = (
-      <Button
-        variant="ghost"
-        size="small"
-        className={cn(
-          'text-text-tertiary',
-          open && 'bg-components-button-ghost-bg-hover',
-          notAllowCustomCredential && !!noModels && 'cursor-not-allowed opacity-50',
-        )}
-      >
-        <RiAddCircleFill className="mr-1 h-3.5 w-3.5" />
-        {t('modelProvider.addModel', { ns: 'common' })}
-      </Button>
-    )
-    if (notAllowCustomCredential && !!noModels) {
-      return (
-        <Tooltip asChild popupContent={t('auth.credentialUnavailable', { ns: 'plugin' })}>
-          {Item}
-        </Tooltip>
-      )
+/** Loads the provider when pressed, then lists the models it can add or opens an empty form. */
+export default function AddCustomModel({ providerName }: { providerName: string }) {
+  const { t } = useTranslation(['modelProvider', 'plugin'])
+  const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const {
+    providerDetail: provider,
+    loadProviderDetail,
+    isLoadingProviderDetail,
+  } = useLazyModelProviderDetail(providerName)
+  const { canUseCredential, canCreateCredential } = useCredentialPermissions()
+  const models = provider ? getCanAddedModels(provider) : []
+  const canCreate = canCreateCredential && provider?.allow_custom_token !== false
+  const isBlocked =
+    provider && !models.length ? !canCreate : !canUseCredential && !canCreateCredential
+  const handleOpenChange = async (open: boolean) => {
+    if (!open) {
+      setIsMenuOpen(false)
+      return
     }
-    return Item
-  }, [t, notAllowCustomCredential, noModels])
+    const detail = provider ?? (await loadProviderDetail())
+    if (!detail) return
+    if (getCanAddedModels(detail).length) setIsMenuOpen(true)
+    else if (canCreateCredential && detail.allow_custom_token !== false) openNewModelForm(detail)
+  }
 
   return (
-    <PortalToFollowElem
-      open={open}
-      onOpenChange={setOpen}
-      placement="bottom-end"
-      offset={{
-        mainAxis: 4,
-        crossAxis: 0,
-      }}
-    >
-      <PortalToFollowElemTrigger onClick={() => {
-        if (noModels) {
-          if (notAllowCustomCredential)
-            return
-          handleOpenModalForAddNewCustomModel()
-          return
-        }
-
-        setOpen(prev => !prev)
-      }}
-      >
-        {renderTrigger(open)}
-      </PortalToFollowElemTrigger>
-      <PortalToFollowElemContent className="z-1002">
-        <div className="w-[320px] rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg">
-          <div className="max-h-[304px] overflow-y-auto p-1">
-            {
-              canAddedModels.map(model => (
-                <div
-                  key={model.model}
-                  className="flex h-8 cursor-pointer items-center rounded-lg px-2 hover:bg-state-base-hover"
-                  onClick={() => {
-                    handleOpenModalForAddCustomModelToModelList(undefined, model)
-                    setOpen(false)
-                  }}
-                >
-                  <ModelIcon
-                    className="mr-1 h-5 w-5 shrink-0"
-                    iconClassName="h-5 w-5"
-                    provider={provider}
-                    modelName={model.model}
-                  />
-                  <div
-                    className="grow truncate text-text-primary system-md-regular"
-                    title={model.model}
-                  >
-                    {model.model}
-                  </div>
-                </div>
-              ))
-            }
-          </div>
-          {
-            !notAllowCustomCredential && (
-              <div
-                className="flex cursor-pointer items-center border-t border-t-divider-subtle p-3 text-text-accent-light-mode-only system-xs-medium"
+    <Popover open={isMenuOpen} onOpenChange={(open) => void handleOpenChange(open)}>
+      <Tooltip disabled={!isBlocked}>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              onPointerEnter={preloadModelCredentialDialog}
+              onFocus={preloadModelCredentialDialog}
+              render={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  loading={!provider && isLoadingProviderDetail}
+                  disabled={isBlocked}
+                  focusableWhenDisabled
+                  className="text-text-tertiary data-popup-open:bg-components-button-ghost-bg-hover"
+                />
+              }
+            />
+          }
+        >
+          <span aria-hidden="true" className="i-ri-add-circle-fill size-3.5" />
+          {t(($) => $['modelProvider.addModel'], { ns: 'modelProvider' })}
+        </TooltipTrigger>
+        <TooltipContent>
+          {t(($) => $['auth.credentialUnavailable'], { ns: 'plugin' })}
+        </TooltipContent>
+      </Tooltip>
+      {provider && (
+        <PopoverContent align="end" sideOffset={4} className="w-80 bg-components-panel-bg-blur">
+          <PopoverTitle className="sr-only">
+            {t(($) => $['modelProvider.addModel'], { ns: 'modelProvider' })}
+          </PopoverTitle>
+          <div className="max-h-76 overflow-y-auto p-1">
+            {models.map((model) => (
+              <button
+                type="button"
+                key={`${model.model_type}/${model.model}`}
+                className={cn(
+                  'flex h-8 w-full items-center rounded-lg px-2 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+                  canUseCredential ? 'hover:bg-state-base-hover' : 'cursor-not-allowed opacity-50',
+                )}
+                disabled={!canUseCredential}
                 onClick={() => {
-                  handleOpenModalForAddNewCustomModel()
-                  setOpen(false)
+                  setIsMenuOpen(false)
+                  modelCredentialDialog.openWithPayload({ type: 'known-model', provider, model })
                 }}
               >
-                <RiAddLine className="mr-1 h-4 w-4" />
-                {t('modelProvider.auth.addNewModel', { ns: 'common' })}
-              </div>
-            )
-          }
-        </div>
-      </PortalToFollowElemContent>
-    </PortalToFollowElem>
+                <ModelIcon
+                  className="me-1 size-5 shrink-0"
+                  provider={provider}
+                  modelName={model.model}
+                />
+                <span
+                  className="grow truncate system-md-regular text-text-primary"
+                  title={model.model}
+                >
+                  {model.model}
+                </span>
+              </button>
+            ))}
+          </div>
+          {canCreate && (
+            <button
+              type="button"
+              className="flex w-full items-center rounded-b-xl border-t border-t-divider-subtle p-3 system-xs-medium text-text-accent-light-mode-only focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+              onClick={() => {
+                setIsMenuOpen(false)
+                openNewModelForm(provider)
+              }}
+            >
+              <span aria-hidden="true" className="me-1 i-ri-add-line size-4" />
+              {t(($) => $['modelProvider.auth.addNewModel'], { ns: 'modelProvider' })}
+            </button>
+          )}
+        </PopoverContent>
+      )}
+    </Popover>
   )
 }
-
-export default memo(AddCustomModel)

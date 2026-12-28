@@ -1,194 +1,277 @@
-from enum import StrEnum
-
-from pydantic import BaseModel, ConfigDict, Field
+import logging
+from dataclasses import dataclass
+from functools import cached_property
 
 from configs import dify_config
-from enums.cloud_plan import CloudPlan
-from enums.hosted_provider import HostedTrialProvider
+from enums import CloudPlan, DeploymentEdition, HostedTrialProvider
+from enums.provider import ProviderQuotaType
+from services.account_education_service import EDUCATION_EDITIONS
+from services.billing_client import billing
 from services.billing_service import BillingService
+from services.credit_pool_service import CreditPoolBalance, CreditPoolService
 from services.enterprise.enterprise_service import EnterpriseService
+from services.entities import feature_entities
+from services.errors.billing import BillingUpstreamInvalidResponseError, BillingUpstreamUnavailableError
+from services.knowledge_fs.feature_service import get_knowledge_fs_features
+
+logger = logging.getLogger(__name__)
 
 
-class SubscriptionModel(BaseModel):
-    plan: str = CloudPlan.SANDBOX
-    interval: str = ""
+def _feature_quota(info: billing.QuotaFeatureInfo) -> feature_entities.Quota:
+    """Copy a validated Billing quota without reinterpreting usage, limits, or reset dates."""
+    return feature_entities.Quota(usage=info.usage, limit=info.limit, reset_date=info.reset_date)
 
 
-class BillingModel(BaseModel):
-    enabled: bool = False
-    subscription: SubscriptionModel = SubscriptionModel()
+@dataclass(frozen=True)
+class ProviderCatalogBilling:
+    """Lazy Billing reads for one workspace catalog. An outage disables only billing-backed routes.
 
-
-class EducationModel(BaseModel):
-    enabled: bool = False
-    activated: bool = False
-
-
-class LimitationModel(BaseModel):
-    size: int = 0
-    limit: int = 0
-
-
-class LicenseLimitationModel(BaseModel):
-    """
-    - enabled: whether this limit is enforced
-    - size: current usage count
-    - limit: maximum allowed count; 0 means unlimited
+    Cache even an unavailable result for this assembly, not across requests. Invalid responses
+    propagate. This is a read model, not authorization to skip a credit reservation.
     """
 
-    enabled: bool = Field(False, description="Whether this limit is currently active")
-    size: int = Field(0, description="Number of resources already consumed")
-    limit: int = Field(0, description="Maximum number of resources allowed; 0 means no limit")
+    tenant_id: str
 
-    def is_available(self, required: int = 1) -> bool:
-        """
-        Determine whether the requested amount can be allocated.
+    @cached_property
+    def subscription(self) -> billing.GetSubscriptionInfoReply | None:
+        """Return the Cloud subscription if available; other editions never call Billing."""
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return None
+        try:
+            return BillingService.get_info(self.tenant_id, exclude_vector_space=True)
+        except BillingUpstreamUnavailableError as exc:
+            logger.warning("Billing subscription unavailable for workspace %s: %s", self.tenant_id, exc)
+            return None
 
-        Returns True if:
-         - this limit is not active, or
-         - the limit is zero (unlimited), or
-         - there is enough remaining quota.
-        """
-        if not self.enabled or self.limit == 0:
-            return True
+    @cached_property
+    def pool_type(self) -> ProviderQuotaType | None:
+        info = self.subscription
+        if info is None:
+            return None
+        return FeatureService.get_credit_pool_type(self.tenant_id, plan=CloudPlan(info.subscription.plan))
 
-        return (self.limit - self.size) >= required
+    @property
+    def load_balancing_enabled(self) -> bool | None:
+        """None means unverified, not a negative entitlement that can be persisted in Redis."""
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return dify_config.MODEL_LB_ENABLED
+        return self.subscription.model_load_balancing_enabled if self.subscription is not None else None
 
-
-class Quota(BaseModel):
-    usage: int = 0
-    limit: int = 0
-    reset_date: int = -1
-
-
-class LicenseStatus(StrEnum):
-    NONE = "none"
-    INACTIVE = "inactive"
-    ACTIVE = "active"
-    EXPIRING = "expiring"
-    EXPIRED = "expired"
-    LOST = "lost"
-
-
-class LicenseModel(BaseModel):
-    status: LicenseStatus = LicenseStatus.NONE
-    expired_at: str = ""
-    workspaces: LicenseLimitationModel = LicenseLimitationModel(enabled=False, size=0, limit=0)
+    @cached_property
+    def balance(self) -> CreditPoolBalance | None:
+        if self.pool_type is None:
+            return None
+        return CreditPoolService.get_pool_if_available(tenant_id=self.tenant_id, pool_type=self.pool_type)
 
 
-class BrandingModel(BaseModel):
-    enabled: bool = False
-    application_title: str = ""
-    login_page_logo: str = ""
-    workspace_logo: str = ""
-    favicon: str = ""
+@dataclass(frozen=True)
+class WorkflowPublishEntitlement:
+    """Cloud subscription limits needed to publish one workflow without duplicate Billing reads."""
 
-
-class WebAppAuthSSOModel(BaseModel):
-    protocol: str = ""
-
-
-class WebAppAuthModel(BaseModel):
-    enabled: bool = False
-    allow_sso: bool = False
-    sso_config: WebAppAuthSSOModel = WebAppAuthSSOModel()
-    allow_email_code_login: bool = False
-    allow_email_password_login: bool = False
-
-
-class KnowledgePipeline(BaseModel):
-    publish_enabled: bool = False
-
-
-class PluginInstallationScope(StrEnum):
-    NONE = "none"
-    OFFICIAL_ONLY = "official_only"
-    OFFICIAL_AND_SPECIFIC_PARTNERS = "official_and_specific_partners"
-    ALL = "all"
-
-
-class PluginInstallationPermissionModel(BaseModel):
-    # Plugin installation scope – possible values:
-    #   none: prohibit all plugin installations
-    #   official_only: allow only Dify official plugins
-    #   official_and_specific_partners: allow official and specific partner plugins
-    #   all: allow installation of all plugins
-    plugin_installation_scope: PluginInstallationScope = PluginInstallationScope.ALL
-
-    # If True, restrict plugin installation to the marketplace only
-    # Equivalent to ForceEnablePluginVerification
-    restrict_to_marketplace_only: bool = False
-
-
-class FeatureModel(BaseModel):
-    billing: BillingModel = BillingModel()
-    education: EducationModel = EducationModel()
-    members: LimitationModel = LimitationModel(size=0, limit=1)
-    apps: LimitationModel = LimitationModel(size=0, limit=10)
-    vector_space: LimitationModel = LimitationModel(size=0, limit=5)
-    knowledge_rate_limit: int = 10
-    annotation_quota_limit: LimitationModel = LimitationModel(size=0, limit=10)
-    documents_upload_quota: LimitationModel = LimitationModel(size=0, limit=50)
-    docs_processing: str = "standard"
-    can_replace_logo: bool = False
-    model_load_balancing_enabled: bool = False
-    dataset_operator_enabled: bool = False
-    webapp_copyright_enabled: bool = False
-    workspace_members: LicenseLimitationModel = LicenseLimitationModel(enabled=False, size=0, limit=0)
-    is_allow_transfer_workspace: bool = True
-    trigger_event: Quota = Quota(usage=0, limit=3000, reset_date=0)
-    api_rate_limit: Quota = Quota(usage=0, limit=5000, reset_date=0)
-    # Controls whether email delivery is allowed for HumanInput nodes.
-    human_input_email_delivery_enabled: bool = False
-    # pydantic configs
-    model_config = ConfigDict(protected_namespaces=())
-    knowledge_pipeline: KnowledgePipeline = KnowledgePipeline()
-    next_credit_reset_date: int = 0
-
-
-class KnowledgeRateLimitModel(BaseModel):
-    enabled: bool = False
-    limit: int = 10
-    subscription_plan: str = ""
-
-
-class PluginManagerModel(BaseModel):
-    enabled: bool = False
-
-
-class SystemFeatureModel(BaseModel):
-    sso_enforced_for_signin: bool = False
-    sso_enforced_for_signin_protocol: str = ""
-    enable_marketplace: bool = False
-    max_plugin_package_size: int = dify_config.PLUGIN_MAX_PACKAGE_SIZE
-    enable_email_code_login: bool = False
-    enable_email_password_login: bool = True
-    enable_social_oauth_login: bool = False
-    is_allow_register: bool = False
-    is_allow_create_workspace: bool = False
-    is_email_setup: bool = False
-    license: LicenseModel = LicenseModel()
-    branding: BrandingModel = BrandingModel()
-    webapp_auth: WebAppAuthModel = WebAppAuthModel()
-    plugin_installation_permission: PluginInstallationPermissionModel = PluginInstallationPermissionModel()
-    enable_change_email: bool = True
-    plugin_manager: PluginManagerModel = PluginManagerModel()
-    trial_models: list[str] = []
-    enable_trial_app: bool = False
-    enable_explore_banner: bool = False
+    plan: CloudPlan
+    workflow_max_tree_depth: int
 
 
 class FeatureService:
+    @staticmethod
+    def _validate_workflow_max_tree_depth(limit: int) -> int:
+        if limit < 1:
+            raise BillingUpstreamInvalidResponseError("Expected a positive workflow depth limit")
+        return limit
+
     @classmethod
-    def get_features(cls, tenant_id: str) -> FeatureModel:
-        features = FeatureModel()
+    def get_workflow_publish_entitlement(cls, tenant_id: str) -> WorkflowPublishEntitlement | None:
+        """For an admitted workspace, return its Cloud publish limits or ``None`` outside Cloud.
+
+        On Cloud this makes one subscription read and requires a positive branch depth limit;
+        other editions never consult Billing. Billing failures propagate so callers fail closed.
+        """
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return None
+        billing_info = BillingService.get_info(tenant_id, exclude_vector_space=True)
+        return WorkflowPublishEntitlement(
+            plan=CloudPlan(billing_info.subscription.plan),
+            workflow_max_tree_depth=cls._validate_workflow_max_tree_depth(billing_info.workflow_max_tree_depth),
+        )
+
+    @staticmethod
+    def is_mcp_identity_forwarding_enabled() -> bool:
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
+
+    @staticmethod
+    def is_im_centrally_managed() -> bool:
+        """Enterprise centrally manages IM channels and default bindings."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
+
+    @staticmethod
+    def use_tenant_scoped_email_config() -> bool:
+        """Cloud uses tenant Email Channels instead of the global mail client."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
+
+    @staticmethod
+    def is_agent_preview_enabled() -> bool:
+        """Agent App preview runs are available on Cloud and Enterprise deployments only."""
+        return dify_config.DEPLOYMENT_EDITION in {DeploymentEdition.CLOUD, DeploymentEdition.ENTERPRISE}
+
+    @staticmethod
+    def requires_paid_plan_for_log_export() -> bool:
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
+
+    @classmethod
+    def can_import_premium_site_settings(cls, tenant_id: str) -> bool:
+        """Keep Cloud-only Web app customization out of free workspace imports."""
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return True
+        return cls._is_paid_cloud_workspace(tenant_id)
+
+    @classmethod
+    def get_workspace_plan(cls, tenant_id: str) -> CloudPlan | None:
+        """Return the workspace's Cloud subscription plan, or ``None`` outside Cloud.
+
+        This is the single entry for reading one workspace's plan. Only Cloud has
+        subscription plans, so other editions return ``None`` without calling
+        billing; ``None`` is never a stand-in for Sandbox. On Cloud it makes one
+        billing subscription request. Batch jobs use
+        ``BillingService.get_plan_bulk_with_cache`` instead.
+
+        Billing failures propagate unchanged, and each caller chooses what they
+        mean: permission checks reject the request (directly or as their own
+        unavailable error), while queue routing and other scheduling decisions
+        catch the failure and fall back to their degraded plan.
+        """
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return None
+
+        billing_info = BillingService.get_info(tenant_id, exclude_vector_space=True)
+        return CloudPlan(billing_info.subscription.plan)
+
+    @staticmethod
+    def get_agent_call_concurrent_limit(tenant_id: str) -> int:
+        """Choose the configured self-hosted cap or the Cloud backend's workspace-plan cap.
+
+        Resolve the cached subscription before taking Call database locks. A
+        missing plan or missing configured tier selects the lowest safe limit.
+        """
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return dify_config.AGENT_CALL_CONCURRENT_LIMIT
+        limits = dify_config.AGENT_CALL_SAAS_CONCURRENT_LIMITS
+        floor = min(limits.values(), default=1)
+        resolved = BillingService.get_plan_bulk_with_cache((tenant_id,)).get(tenant_id)
+        return limits.get(resolved.plan, floor) if resolved is not None else floor
+
+    @classmethod
+    def get_credit_pool_type(cls, tenant_id: str, *, plan: CloudPlan | None = None) -> ProviderQuotaType | None:
+        """Return the hosted credit pool a workspace spends from, or ``None`` outside Cloud.
+
+        Only Cloud bills hosted model calls against a credit pool, and the plan selects the
+        bucket: Sandbox spends trial credits while every paid plan spends paid credits. A
+        caller that already loaded the subscription passes ``plan`` to skip a second lookup;
+        billing failures propagate so the caller decides whether to fail closed.
+        """
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return None
+
+        workspace_plan = plan if plan is not None else cls.get_workspace_plan(tenant_id)
+        return ProviderQuotaType.TRIAL if workspace_plan == CloudPlan.SANDBOX else ProviderQuotaType.PAID
+
+    @classmethod
+    def _is_paid_cloud_workspace(cls, tenant_id: str, plan: CloudPlan | None = None) -> bool:
+        """Return whether a Cloud workspace has a paid plan, using ``plan`` when the caller already loaded it."""
+        workspace_plan = plan if plan is not None else cls.get_workspace_plan(tenant_id)
+        return workspace_plan is not None and workspace_plan.is_paid
+
+    @classmethod
+    def can_use_workflow_collaboration(cls, tenant_id: str, *, plan: CloudPlan | None = None) -> bool:
+        """Return the workspace entitlement using its loaded plan, or propagate billing failures."""
+        if not dify_config.ENABLE_COLLABORATION_MODE:
+            return False
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return True
+        if not tenant_id:
+            return False
+        return cls._is_paid_cloud_workspace(tenant_id, plan)
+
+    @staticmethod
+    def is_workflow_point_and_talk_enabled() -> bool:
+        """Report whether Point and Talk canvas editing is enabled on this deployment."""
+        return dify_config.WORKFLOW_POINT_AND_TALK_ENABLED
+
+    @staticmethod
+    def is_evaluation_supported() -> bool:
+        """Report Evaluation's deployment availability before checking Cloud workspace plans."""
+        return dify_config.ENABLE_EVALUATION and dify_config.DEPLOYMENT_EDITION in {
+            DeploymentEdition.ENTERPRISE,
+            DeploymentEdition.CLOUD,
+        }
+
+    @classmethod
+    def can_use_evaluation(cls, tenant_id: str, *, plan: CloudPlan | None = None) -> bool:
+        """Return the workspace entitlement using its loaded plan, or propagate billing failures."""
+        if not cls.is_evaluation_supported():
+            return False
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return True
+        if not tenant_id:
+            return False
+        return cls._is_paid_cloud_workspace(tenant_id, plan)
+
+    @classmethod
+    def _can_use_paid_cloud_workspace_feature(cls, tenant_id: str, *, plan: CloudPlan | None = None) -> bool:
+        """Allow a workspace feature outside Cloud, and require a paid plan on Cloud."""
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return True
+        if not tenant_id:
+            return False
+        return cls._is_paid_cloud_workspace(tenant_id, plan)
+
+    @classmethod
+    def can_install_local_plugin_package(cls, tenant_id: str) -> bool:
+        """Return whether the workspace may upload, install, or upgrade non-marketplace plugin packages.
+
+        Covers local ``.difypkg`` / ``.difybndl`` uploads and installations as well as GitHub
+        release package uploads, installations, and upgrades.
+
+        Preconditions: ``tenant_id`` identifies the active workspace when running on Cloud.
+        Postconditions: outside Cloud returns ``True`` without consulting Billing; on Cloud returns
+        ``True`` only for paid plans (``professional`` or ``team``) and ``False`` for ``sandbox``
+        or an empty ``tenant_id``. Propagates ``BillingError`` failures so callers fail closed
+        without mutating state.
+        """
+        return cls._can_use_paid_cloud_workspace_feature(tenant_id)
+
+    @classmethod
+    def can_debug_plugin(cls, tenant_id: str) -> bool:
+        """Return whether the workspace may obtain a plugin remote-debugging key.
+
+        Preconditions: ``tenant_id`` identifies the active workspace when running on Cloud.
+        Postconditions: outside Cloud returns ``True`` without consulting Billing; on Cloud returns
+        ``True`` only for paid plans (``professional`` or ``team``) and ``False`` for ``sandbox``
+        or an empty ``tenant_id``. Propagates ``BillingError`` failures so callers fail closed
+        without mutating state.
+        """
+        return cls._can_use_paid_cloud_workspace_feature(tenant_id)
+
+    @classmethod
+    def get_features(cls, tenant_id: str, exclude_vector_space: bool = False) -> feature_entities.FeatureModel:
+        features = feature_entities.FeatureModel()
+        features.im_centrally_managed = cls.is_im_centrally_managed()
+        features.agent_preview_enabled = cls.is_agent_preview_enabled()
+        if exclude_vector_space:
+            features.vector_space = None
 
         cls._fulfill_params_from_env(features)
 
-        if dify_config.BILLING_ENABLED and tenant_id:
-            cls._fulfill_params_from_billing_api(features, tenant_id)
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            cls._lift_plan_quotas(features)
 
-        if dify_config.ENTERPRISE_ENABLED:
+        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and tenant_id:
+            cls._fulfill_params_from_billing_api(
+                features,
+                tenant_id,
+                exclude_vector_space=exclude_vector_space,
+            )
+
+        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE:
             features.webapp_copyright_enabled = True
             features.knowledge_pipeline.publish_enabled = True
             cls._fulfill_params_from_workspace_info(features, tenant_id)
@@ -197,80 +280,128 @@ class FeatureService:
             features=features,
             tenant_id=tenant_id,
         )
+        plan = features.billing.subscription.plan
+        features.workflow_collaboration_enabled = cls.can_use_workflow_collaboration(tenant_id, plan=plan)
+        features.workflow_collaboration_upgrade_available = (
+            dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
+            and plan == CloudPlan.SANDBOX
+            and cls.can_use_workflow_collaboration(tenant_id, plan=CloudPlan.PROFESSIONAL)
+        )
+        features.evaluation_enabled = cls.can_use_evaluation(tenant_id, plan=plan)
+        features.evaluation_upgrade_available = (
+            dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
+            and plan == CloudPlan.SANDBOX
+            and cls.can_use_evaluation(tenant_id, plan=CloudPlan.PROFESSIONAL)
+        )
+        paid_plugin_feature_allowed = cls._can_use_paid_cloud_workspace_feature(tenant_id, plan=plan)
+        features.plugin_local_package_install_enabled = paid_plugin_feature_allowed
+        features.plugin_github_install_enabled = paid_plugin_feature_allowed
+        features.plugin_debug_enabled = paid_plugin_feature_allowed
 
         return features
 
     @classmethod
-    def get_knowledge_rate_limit(cls, tenant_id: str):
-        knowledge_rate_limit = KnowledgeRateLimitModel()
-        if dify_config.BILLING_ENABLED and tenant_id:
+    def get_vector_space(cls, tenant_id: str) -> feature_entities.VectorSpaceLimitationModel:
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return feature_entities.VectorSpaceLimitationModel(size=0, limit=-1)
+
+        vector_space = feature_entities.VectorSpaceLimitationModel(size=0, limit=5)
+        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and tenant_id:
+            billing_vector_space = BillingService.get_vector_space(tenant_id)
+            # NOTE: billing API returns vector_space.size as float (e.g. 0.0),
+            # but feature API keeps LimitationModel.size as int for compatibility.
+            vector_space.size = int(billing_vector_space.size)
+            vector_space.limit = billing_vector_space.limit
+            vector_space.usage_unknown = billing_vector_space.usage_unknown or False
+
+        return vector_space
+
+    @staticmethod
+    def has_knowledge_subscription_limits(*, deployment_edition: DeploymentEdition | None = None) -> bool:
+        """Whether knowledge writes are subject to workspace subscription limits."""
+        return (deployment_edition or dify_config.DEPLOYMENT_EDITION) == DeploymentEdition.CLOUD
+
+    @classmethod
+    def get_knowledge_rate_limit(cls, tenant_id: str) -> feature_entities.KnowledgeRateLimitModel:
+        knowledge_rate_limit = feature_entities.KnowledgeRateLimitModel()
+        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and tenant_id:
             knowledge_rate_limit.enabled = True
             limit_info = BillingService.get_knowledge_rate_limit(tenant_id)
-            knowledge_rate_limit.limit = limit_info.get("limit", 10)
-            knowledge_rate_limit.subscription_plan = limit_info.get("subscription_plan", CloudPlan.SANDBOX)
+            knowledge_rate_limit.limit = limit_info.limit
+            knowledge_rate_limit.subscription_plan = limit_info.subscription_plan
         return knowledge_rate_limit
 
     @classmethod
-    def _resolve_human_input_email_delivery_enabled(cls, *, features: FeatureModel, tenant_id: str | None) -> bool:
-        if dify_config.ENTERPRISE_ENABLED or not dify_config.BILLING_ENABLED:
+    def get_knowledge_file_size_limit(cls, tenant_id: str | None) -> int:
+        default_limit = dify_config.UPLOAD_FILE_SIZE_LIMIT
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD or not tenant_id:
+            return default_limit
+
+        if cls._is_paid_cloud_workspace(tenant_id):
+            return max(default_limit, dify_config.KNOWLEDGE_UPLOAD_FILE_SIZE_LIMIT_FOR_PAID_PLAN)
+
+        return default_limit
+
+    @classmethod
+    def _resolve_human_input_email_delivery_enabled(
+        cls, *, features: feature_entities.FeatureModel, tenant_id: str | None
+    ) -> bool:
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
             return True
         if not tenant_id:
             return False
-        return features.billing.enabled and features.billing.subscription.plan in (
-            CloudPlan.PROFESSIONAL,
-            CloudPlan.TEAM,
-        )
+        return features.billing.subscription.plan.is_paid
 
     @classmethod
-    def get_system_features(cls, is_authenticated: bool = False) -> SystemFeatureModel:
-        system_features = SystemFeatureModel()
-
-        cls._fulfill_system_params_from_env(system_features)
-
-        if dify_config.ENTERPRISE_ENABLED:
-            system_features.branding.enabled = True
-            system_features.webapp_auth.enabled = True
-            system_features.enable_change_email = False
-            system_features.plugin_manager.enabled = True
-            cls._fulfill_params_from_enterprise(system_features, is_authenticated)
-
-        if dify_config.MARKETPLACE_ENABLED:
-            system_features.enable_marketplace = True
-
-        return system_features
-
-    @classmethod
-    def _fulfill_system_params_from_env(cls, system_features: SystemFeatureModel):
-        system_features.enable_email_code_login = dify_config.ENABLE_EMAIL_CODE_LOGIN
-        system_features.enable_email_password_login = dify_config.ENABLE_EMAIL_PASSWORD_LOGIN
-        system_features.enable_social_oauth_login = dify_config.ENABLE_SOCIAL_OAUTH_LOGIN
-        system_features.is_allow_register = dify_config.ALLOW_REGISTER
-        system_features.is_allow_create_workspace = dify_config.ALLOW_CREATE_WORKSPACE
-        system_features.is_email_setup = dify_config.MAIL_TYPE is not None and dify_config.MAIL_TYPE != ""
-        system_features.trial_models = cls._fulfill_trial_models_from_env()
-        system_features.enable_trial_app = dify_config.ENABLE_TRIAL_APP
-        system_features.enable_explore_banner = dify_config.ENABLE_EXPLORE_BANNER
-
-    @classmethod
-    def _fulfill_trial_models_from_env(cls) -> list[str]:
+    def _fulfill_trial_models_from_env(cls, quota_types: tuple[str, ...] | None = None) -> list[str]:
+        allowed_quota_types = quota_types or ("PAID", "TRIAL")
         return [
             provider.value
             for provider in HostedTrialProvider
-            if (
-                getattr(dify_config, f"HOSTED_{provider.config_key}_PAID_ENABLED", False)
-                and getattr(dify_config, f"HOSTED_{provider.config_key}_TRIAL_ENABLED", False)
+            if any(
+                getattr(dify_config, f"HOSTED_{provider.config_key}_{quota_type}_ENABLED", False)
+                for quota_type in allowed_quota_types
             )
         ]
 
     @classmethod
-    def _fulfill_params_from_env(cls, features: FeatureModel):
-        features.can_replace_logo = dify_config.CAN_REPLACE_LOGO
-        features.model_load_balancing_enabled = dify_config.MODEL_LB_ENABLED
-        features.dataset_operator_enabled = dify_config.DATASET_OPERATOR_ENABLED
-        features.education.enabled = dify_config.EDUCATION_ENABLED
+    def get_trial_models(cls, tenant_id: str) -> list[str]:
+        """List eligible credit providers, or none when the Cloud subscription is unavailable.
+
+        Outside Cloud this remains the deployment's provider list, not an entitlement to hosted credits.
+        """
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return cls._fulfill_trial_models_from_env()
+        pool_type = ProviderCatalogBilling(tenant_id).pool_type
+        return cls._fulfill_trial_models_from_env((pool_type.name,)) if pool_type is not None else []
 
     @classmethod
-    def _fulfill_params_from_workspace_info(cls, features: FeatureModel, tenant_id: str):
+    def _fulfill_params_from_env(cls, features: feature_entities.FeatureModel) -> None:
+        features.can_replace_logo = dify_config.CAN_REPLACE_LOGO
+        features.model_load_balancing_enabled = dify_config.MODEL_LB_ENABLED
+        features.education.enabled = (
+            dify_config.EDUCATION_ENABLED and dify_config.DEPLOYMENT_EDITION in EDUCATION_EDITIONS
+        )
+        features.enable_skill = dify_config.ENABLE_SKILL
+        features.workflow_point_and_talk_enabled = cls.is_workflow_point_and_talk_enabled()
+        features.enable_knowledge_fs = get_knowledge_fs_features().enabled
+        features.enable_file_scan = dify_config.FILE_SCAN_ENABLED
+
+    @classmethod
+    def _lift_plan_quotas(cls, features: feature_entities.FeatureModel) -> None:
+        """Set plan quotas on a non-Cloud workspace to unlimited without reading Billing."""
+        features.members = feature_entities.LimitationModel(size=0, limit=0)
+        features.apps = feature_entities.LimitationModel(size=0, limit=0)
+        features.annotation_quota_limit = feature_entities.LimitationModel(size=0, limit=0)
+        features.documents_upload_quota = feature_entities.LimitationModel(size=0, limit=0)
+        if features.vector_space is not None:
+            features.vector_space = feature_entities.LimitationModel(size=0, limit=-1)
+        features.trigger_event = feature_entities.Quota(usage=0, limit=-1, reset_date=-1)
+        features.api_rate_limit = feature_entities.Quota(usage=0, limit=-1, reset_date=-1)
+        features.app_runs = feature_entities.Quota(usage=0, limit=-1, reset_date=-1)
+
+    @classmethod
+    def _fulfill_params_from_workspace_info(cls, features: feature_entities.FeatureModel, tenant_id: str) -> None:
         workspace_info = EnterpriseService.get_workspace_info(tenant_id)
         if "WorkspaceMembers" in workspace_info:
             features.workspace_members.size = workspace_info["WorkspaceMembers"]["used"]
@@ -278,133 +409,66 @@ class FeatureService:
             features.workspace_members.enabled = workspace_info["WorkspaceMembers"]["enabled"]
 
     @classmethod
-    def _fulfill_params_from_billing_api(cls, features: FeatureModel, tenant_id: str):
-        billing_info = BillingService.get_info(tenant_id)
+    def _fulfill_params_from_billing_api(
+        cls,
+        features: feature_entities.FeatureModel,
+        tenant_id: str,
+        exclude_vector_space: bool = False,
+    ) -> None:
+        """Populate a Cloud workspace's features from its subscription and quota snapshots.
 
-        features_usage_info = BillingService.get_tenant_feature_plan_usage_info(tenant_id)
+        App Runs is read-only here: Billing owns the quota and Gateway charges invocations.
+        A successful reply without App Runs leaves that quota unknown; Billing failures propagate.
+        """
+        if exclude_vector_space:
+            billing_info = BillingService.get_info(tenant_id, exclude_vector_space=True)
+        else:
+            billing_info = BillingService.get_info(tenant_id)
 
-        features.billing.enabled = billing_info["enabled"]
-        features.billing.subscription.plan = billing_info["subscription"]["plan"]
-        features.billing.subscription.interval = billing_info["subscription"]["interval"]
-        features.education.activated = billing_info["subscription"].get("education", False)
+        features.billing.subscription.plan = CloudPlan(billing_info.subscription.plan)
+        features.billing.subscription.interval = billing_info.subscription.interval
+        features.education.activated = billing_info.subscription.education
+        quota_info = BillingService.get_quota_info(tenant_id)
 
         if features.billing.subscription.plan != CloudPlan.SANDBOX:
             features.webapp_copyright_enabled = True
         else:
             features.is_allow_transfer_workspace = False
 
-        if "trigger_event" in features_usage_info:
-            features.trigger_event.usage = features_usage_info["trigger_event"]["usage"]
-            features.trigger_event.limit = features_usage_info["trigger_event"]["limit"]
-            features.trigger_event.reset_date = features_usage_info["trigger_event"].get("reset_date", -1)
+        features.trigger_event = _feature_quota(quota_info.trigger_event)
+        features.api_rate_limit = _feature_quota(quota_info.api_rate_limit)
+        features.app_runs = _feature_quota(quota_info.app_runs) if quota_info.app_runs is not None else None
 
-        if "api_rate_limit" in features_usage_info:
-            features.api_rate_limit.usage = features_usage_info["api_rate_limit"]["usage"]
-            features.api_rate_limit.limit = features_usage_info["api_rate_limit"]["limit"]
-            features.api_rate_limit.reset_date = features_usage_info["api_rate_limit"].get("reset_date", -1)
+        features.members.size = billing_info.members.size
+        features.members.limit = billing_info.members.limit
 
-        if "members" in billing_info:
-            features.members.size = billing_info["members"]["size"]
-            features.members.limit = billing_info["members"]["limit"]
+        features.apps.size = billing_info.apps.size
+        features.apps.limit = billing_info.apps.limit
 
-        if "apps" in billing_info:
-            features.apps.size = billing_info["apps"]["size"]
-            features.apps.limit = billing_info["apps"]["limit"]
+        if not exclude_vector_space:
+            assert features.vector_space is not None
+            cls._fulfill_vector_space_from_billing_info(features.vector_space, billing_info)
 
-        if "vector_space" in billing_info:
-            # NOTE (hj24): billing API returns vector_space.size as float (e.g. 0.0)
-            # but LimitationModel.size is int; truncate here for compatibility
-            features.vector_space.size = int(billing_info["vector_space"]["size"])
-            # NOTE END
-            features.vector_space.limit = billing_info["vector_space"]["limit"]
+        features.documents_upload_quota.size = billing_info.documents_upload_quota.size
+        features.documents_upload_quota.limit = billing_info.documents_upload_quota.limit
 
-        if "documents_upload_quota" in billing_info:
-            features.documents_upload_quota.size = billing_info["documents_upload_quota"]["size"]
-            features.documents_upload_quota.limit = billing_info["documents_upload_quota"]["limit"]
+        features.annotation_quota_limit.size = billing_info.annotation_quota_limit.size
+        features.annotation_quota_limit.limit = billing_info.annotation_quota_limit.limit
 
-        if "annotation_quota_limit" in billing_info:
-            features.annotation_quota_limit.size = billing_info["annotation_quota_limit"]["size"]
-            features.annotation_quota_limit.limit = billing_info["annotation_quota_limit"]["limit"]
-
-        if "docs_processing" in billing_info:
-            features.docs_processing = billing_info["docs_processing"]
-
-        if "can_replace_logo" in billing_info:
-            features.can_replace_logo = billing_info["can_replace_logo"]
-
-        if "model_load_balancing_enabled" in billing_info:
-            features.model_load_balancing_enabled = billing_info["model_load_balancing_enabled"]
-
-        if "knowledge_rate_limit" in billing_info:
-            # NOTE (hj24):
-            # 1. knowledge_rate_limit size is nullable, currently it's defined but never used, only limit is used.
-            # 2. So be careful if later we decide to use [size], we cannot assume it is always present.
-            features.knowledge_rate_limit = billing_info["knowledge_rate_limit"]["limit"]
-            # NOTE END
-
-        if "knowledge_pipeline_publish_enabled" in billing_info:
-            features.knowledge_pipeline.publish_enabled = billing_info["knowledge_pipeline_publish_enabled"]
-
-        if "next_credit_reset_date" in billing_info:
-            features.next_credit_reset_date = billing_info["next_credit_reset_date"]
+        features.can_replace_logo = billing_info.can_replace_logo
+        features.model_load_balancing_enabled = billing_info.model_load_balancing_enabled
+        features.knowledge_pipeline.publish_enabled = billing_info.knowledge_pipeline_publish_enabled
+        features.next_credit_reset_date = billing_info.next_credit_reset_date
+        features.workflow_max_tree_depth = cls._validate_workflow_max_tree_depth(billing_info.workflow_max_tree_depth)
 
     @classmethod
-    def _fulfill_params_from_enterprise(cls, features: SystemFeatureModel, is_authenticated: bool = False):
-        enterprise_info = EnterpriseService.get_info()
+    def _fulfill_vector_space_from_billing_info(
+        cls, vector_space: feature_entities.LimitationModel, billing_info: billing.GetSubscriptionInfoReply
+    ) -> None:
+        if billing_info.vector_space is None:
+            return
 
-        if "SSOEnforcedForSignin" in enterprise_info:
-            features.sso_enforced_for_signin = enterprise_info["SSOEnforcedForSignin"]
-
-        if "SSOEnforcedForSigninProtocol" in enterprise_info:
-            features.sso_enforced_for_signin_protocol = enterprise_info["SSOEnforcedForSigninProtocol"]
-
-        if "EnableEmailCodeLogin" in enterprise_info:
-            features.enable_email_code_login = enterprise_info["EnableEmailCodeLogin"]
-
-        if "EnableEmailPasswordLogin" in enterprise_info:
-            features.enable_email_password_login = enterprise_info["EnableEmailPasswordLogin"]
-
-        if "IsAllowRegister" in enterprise_info:
-            features.is_allow_register = enterprise_info["IsAllowRegister"]
-
-        if "IsAllowCreateWorkspace" in enterprise_info:
-            features.is_allow_create_workspace = enterprise_info["IsAllowCreateWorkspace"]
-
-        if "Branding" in enterprise_info:
-            features.branding.application_title = enterprise_info["Branding"].get("applicationTitle", "")
-            features.branding.login_page_logo = enterprise_info["Branding"].get("loginPageLogo", "")
-            features.branding.workspace_logo = enterprise_info["Branding"].get("workspaceLogo", "")
-            features.branding.favicon = enterprise_info["Branding"].get("favicon", "")
-
-        if "WebAppAuth" in enterprise_info:
-            features.webapp_auth.allow_sso = enterprise_info["WebAppAuth"].get("allowSso", False)
-            features.webapp_auth.allow_email_code_login = enterprise_info["WebAppAuth"].get(
-                "allowEmailCodeLogin", False
-            )
-            features.webapp_auth.allow_email_password_login = enterprise_info["WebAppAuth"].get(
-                "allowEmailPasswordLogin", False
-            )
-            features.webapp_auth.sso_config.protocol = enterprise_info.get("SSOEnforcedForWebProtocol", "")
-
-        # SECURITY NOTE: Only license *status* is exposed to unauthenticated callers
-        # so the login page can detect an expired/inactive license after force-logout.
-        # All other license details (expiry date, workspace usage) remain auth-gated.
-        # This behavior reflects prior internal review of information-leakage risks.
-        if license_info := enterprise_info.get("License"):
-            features.license.status = LicenseStatus(license_info.get("status", LicenseStatus.INACTIVE))
-
-            if is_authenticated:
-                features.license.expired_at = license_info.get("expiredAt", "")
-                if workspaces_info := license_info.get("workspaces"):
-                    features.license.workspaces.enabled = workspaces_info.get("enabled", False)
-                    features.license.workspaces.limit = workspaces_info.get("limit", 0)
-                    features.license.workspaces.size = workspaces_info.get("used", 0)
-
-        if "PluginInstallationPermission" in enterprise_info:
-            plugin_installation_info = enterprise_info["PluginInstallationPermission"]
-            features.plugin_installation_permission.plugin_installation_scope = plugin_installation_info[
-                "pluginInstallationScope"
-            ]
-            features.plugin_installation_permission.restrict_to_marketplace_only = plugin_installation_info[
-                "restrictToMarketplaceOnly"
-            ]
+        # NOTE: billing API returns vector_space.size as float (e.g. 0.0),
+        # but feature API keeps LimitationModel.size as int for compatibility.
+        vector_space.size = int(billing_info.vector_space.size)
+        vector_space.limit = billing_info.vector_space.limit

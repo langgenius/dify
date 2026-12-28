@@ -1,63 +1,96 @@
-'use client'
-import type { FC } from 'react'
-import type { CredentialFormSchema, CredentialFormSchemaNumberInput, CredentialFormSchemaSelect } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import type { SelectProps } from '@langgenius/dify-ui/select'
+import type { ChangeEvent } from 'react'
+import type {
+  CredentialFormSchema,
+  CredentialFormSchemaNumberInput,
+  CredentialFormSchemaSelect,
+} from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Var } from '@/app/components/workflow/types'
-import * as React from 'react'
-import { useCallback } from 'react'
-import { SimpleSelect } from '@/app/components/base/select'
+import {
+  Select,
+  SelectContent,
+  SelectIcon,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
+import { memo, useMemo } from 'react'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
-import { VarType as VarKindType } from '@/app/components/workflow/nodes/tool/types'
+import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 
-type Props = {
+type Props = Pick<SelectProps<string>, 'onOpenChange'> & {
   schema: Partial<CredentialFormSchema>
   readonly: boolean
   value: string
   onChange: (value: string | number, varKindType: VarKindType, varInfo?: Var) => void
-  onOpenChange?: (open: boolean) => void
   isLoading?: boolean
 }
 
 const DEFAULT_SCHEMA = {} as CredentialFormSchema
 
-const ConstantField: FC<Props> = ({
+const ConstantField = ({
   schema = DEFAULT_SCHEMA,
   readonly,
   value,
   onChange,
   onOpenChange,
   isLoading,
-}) => {
+}: Props) => {
   const language = useLanguage()
   const placeholder = (schema as CredentialFormSchemaSelect).placeholder
-  const handleStaticChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+  const selectOptions = useMemo(() => {
+    if (schema.type !== FormTypeEnum.select && schema.type !== FormTypeEnum.dynamicSelect) return []
+
+    return (schema as CredentialFormSchemaSelect).options.map((option) => ({
+      value: String(option.value),
+      name: option.label[language] || option.label.en_US,
+    }))
+  }, [language, schema])
+  const selectedOption = selectOptions.find((option) => option.value === String(value)) ?? null
+  const handleStaticChange = (e: ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value === '' ? '' : Number.parseFloat(e.target.value)
     onChange(value, VarKindType.constant)
-  }, [onChange])
-  const handleSelectChange = useCallback((value: string | number) => {
+  }
+  const handleSelectChange = (value: string | number) => {
     value = value === null ? '' : value
-    onChange(value as string, VarKindType.constant)
-  }, [onChange])
+    onChange(value, VarKindType.constant)
+  }
 
   return (
     <>
       {(schema.type === FormTypeEnum.select || schema.type === FormTypeEnum.dynamicSelect) && (
-        <SimpleSelect
-          wrapperClassName="w-full h-8!"
-          className="flex items-center"
-          disabled={readonly}
-          defaultValue={value}
-          items={(schema as CredentialFormSchemaSelect).options.map(option => ({ value: option.value, name: option.label[language] || option.label.en_US }))}
-          onSelect={item => handleSelectChange(item.value)}
-          placeholder={placeholder?.[language] || placeholder?.en_US}
+        <Select
+          value={selectedOption?.value ?? null}
+          disabled={readonly || isLoading}
+          onValueChange={(nextValue) => nextValue && handleSelectChange(nextValue)}
           onOpenChange={onOpenChange}
-          isLoading={isLoading}
-        />
+        >
+          <SelectTrigger
+            aria-label={selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US}
+            disabled={readonly || isLoading}
+          >
+            <SelectValue>
+              {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US ?? ''}
+            </SelectValue>
+            <SelectIcon />
+          </SelectTrigger>
+          <SelectContent>
+            {selectOptions.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                <SelectItemText>{option.name}</SelectItemText>
+                <SelectItemIndicator />
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       )}
       {schema.type === FormTypeEnum.textNumber && (
         <input
           type="number"
-          className="h-8 w-full overflow-hidden rounded-lg bg-workflow-block-parma-bg p-2 text-[13px] font-normal leading-8 text-text-secondary placeholder:text-gray-400 focus:outline-hidden"
+          className="h-8 w-full overflow-hidden rounded-lg bg-workflow-block-parma-bg p-2 text-[13px] leading-8 font-normal text-text-secondary placeholder:text-components-input-text-placeholder focus:outline-hidden"
           value={value}
           onChange={handleStaticChange}
           readOnly={readonly}
@@ -69,4 +102,4 @@ const ConstantField: FC<Props> = ({
     </>
   )
 }
-export default React.memo(ConstantField)
+export default memo(ConstantField)

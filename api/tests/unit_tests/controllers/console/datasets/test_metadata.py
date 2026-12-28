@@ -1,362 +1,277 @@
-import uuid
-from unittest.mock import MagicMock, PropertyMock, patch
+"""Console metadata routes use admission, explicit context, and response models."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from unittest.mock import Mock, create_autospec
+from uuid import uuid4
 
 import pytest
 from flask import Flask
-from werkzeug.exceptions import NotFound
+from flask.testing import FlaskClient
+from flask_restx import Api
 
+from controllers.common.rbac import DatasetId, RBACPermission
+from controllers.console import api as console_api
 from controllers.console import console_ns
 from controllers.console.datasets.metadata import (
     DatasetMetadataApi,
     DatasetMetadataBuiltInFieldActionApi,
-    DatasetMetadataBuiltInFieldApi,
     DatasetMetadataCreateApi,
     DocumentMetadataEditApi,
 )
-from services.dataset_service import DatasetService
-from services.entities.knowledge_entities.knowledge_entities import (
-    MetadataArgs,
-    MetadataOperationData,
-)
-from services.metadata_service import MetadataService
+from enums import DeploymentEdition
+from libs.login import AccountWithTenant
+from machinery.context import RequestContext
+from models.account import Account, TenantAccountRole
+from services.enterprise.rbac_service import RBACService
+from services.errors.base import NoPermissionError
+from services.errors.metadata import MetadataInvalidActionError, MetadataResourceNotFoundError
+from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
+from services.knowledge.metadata.application import MetadataService
+from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 
 
-def unwrap(func):
-    """Recursively unwrap decorated functions."""
-    while hasattr(func, "__wrapped__"):
-        func = func.__wrapped__
-    return func
+@dataclass(frozen=True)
+class KnowledgeServicesStub:
+    metadata: MetadataService
+
+
+@dataclass(frozen=True)
+class ApplicationServicesStub:
+    knowledge: KnowledgeServicesStub
 
 
 @pytest.fixture
-def app():
-    app = Flask("test_dataset_metadata")
-    app.config["TESTING"] = True
+def metadata_account() -> Account:
+    account = Account(name="Owner", email="metadata@example.com")
+    account.id = "account-1"
+    account.role = TenantAccountRole.OWNER
+    return account
+
+
+@pytest.fixture(scope="module")
+def _metadata_app() -> Flask:
+    app = Flask(__name__)
+    app.config.update(TESTING=False, PROPAGATE_EXCEPTIONS=False)
+    api = Api(app)
+    api.error_handlers = console_api.error_handlers.copy()
+    api.add_namespace(console_ns, path="/console/api")
     return app
 
 
 @pytest.fixture
-def current_user():
-    user = MagicMock()
-    user.id = "user-1"
-    return user
-
-
-@pytest.fixture
-def dataset():
-    ds = MagicMock()
-    ds.id = "dataset-1"
-    return ds
-
-
-@pytest.fixture
-def dataset_id():
-    return uuid.uuid4()
-
-
-@pytest.fixture
-def metadata_id():
-    return uuid.uuid4()
-
-
-@pytest.fixture(autouse=True)
-def bypass_decorators(mocker):
-    """Bypass setup/login/license decorators."""
-    mocker.patch(
-        "controllers.console.datasets.metadata.setup_required",
-        lambda f: f,
+def routes(
+    _metadata_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    metadata_account: Account,
+) -> tuple[FlaskClient, Mock]:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, LOGIN_DISABLED=True, RBAC_ENABLED=False)
+    identity = AccountWithTenant(account=metadata_account, tenant_id="tenant-1")
+    monkeypatch.setattr("controllers.console.flask_admission.current_account_with_tenant", lambda: identity)
+    monkeypatch.setattr("controllers.console.wraps.current_account_with_tenant", lambda: identity)
+    service = create_autospec(MetadataService, instance=True, spec_set=True)
+    monkeypatch.setitem(
+        _metadata_app.extensions,
+        "application_services",
+        ApplicationServicesStub(knowledge=KnowledgeServicesStub(metadata=service)),
     )
-    mocker.patch(
-        "controllers.console.datasets.metadata.login_required",
-        lambda f: f,
+    return _metadata_app.test_client(), service
+
+
+@pytest.mark.parametrize(
+    "role",
+    [
+        TenantAccountRole.OWNER,
+        TenantAccountRole.ADMIN,
+        TenantAccountRole.EDITOR,
+        TenantAccountRole.DATASET_OPERATOR,
+    ],
+)
+def test_metadata_create_allows_dataset_edit_roles(
+    routes: tuple[FlaskClient, Mock], metadata_account: Account, role: TenantAccountRole
+) -> None:
+    client, service = routes
+    metadata_account.role = role
+    service.create_dataset_metadata.return_value = {"id": str(uuid4()), "name": "author", "type": "string"}
+
+    response = client.post(f"/console/api/datasets/{uuid4()}/metadata", json={"type": "string", "name": "author"})
+
+    assert response.status_code == 201
+    service.create_dataset_metadata.assert_called_once()
+
+
+@pytest.mark.parametrize("rbac_enabled", [False, True], ids=["legacy-roles", "rbac"])
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        ("POST", "/datasets/{dataset_id}/metadata", {"type": "string", "name": "author"}),
+        ("PATCH", "/datasets/{dataset_id}/metadata/{metadata_id}", {"name": "writer"}),
+        ("DELETE", "/datasets/{dataset_id}/metadata/{metadata_id}", None),
+        ("POST", "/datasets/{dataset_id}/metadata/built-in/enable", None),
+        ("POST", "/datasets/{dataset_id}/documents/metadata", {"operation_data": []}),
+    ],
+)
+def test_metadata_mutations_reject_normal_members_before_writes(
+    routes: tuple[FlaskClient, Mock],
+    metadata_account: Account,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    rbac_enabled: bool,
+    method: str,
+    path: str,
+    payload: dict[str, object] | None,
+) -> None:
+    client, service = routes
+    metadata_account.role = TenantAccountRole.NORMAL
+    config_overrides(RBAC_ENABLED=rbac_enabled)
+    check_access = None
+    if rbac_enabled:
+        check_access = create_autospec(RBACService.CheckAccess.check, return_value=False)
+        monkeypatch.setattr(RBACService.CheckAccess, "check", check_access)
+        monkeypatch.setattr(DatasetId, "owner_id", lambda _self, _tenant_id, _identity: None)
+
+    response = client.open(
+        f"/console/api{path.format(dataset_id=uuid4(), metadata_id=uuid4())}",
+        method=method,
+        json=payload,
     )
-    mocker.patch(
-        "controllers.console.datasets.metadata.account_initialization_required",
-        lambda f: f,
+
+    assert response.status_code == 403
+    assert service.mock_calls == []
+    if check_access is not None:
+        check_access.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "code", "message"),
+    [
+        (DatasetAccessDeniedError(), 403, "forbidden", "You do not have permission to access this dataset"),
+        (NoPermissionError("Access denied"), 400, "invalid_param", "Access denied"),
+        (RuntimeError("backend detail"), 500, "unknown", "Internal Server Error"),
+    ],
+)
+def test_metadata_permission_error_http_contract(
+    routes: tuple[FlaskClient, Mock], error: Exception, status: int, code: str, message: str
+) -> None:
+    client, service = routes
+    service.create_dataset_metadata.side_effect = error
+    response = client.post(f"/console/api/datasets/{uuid4()}/metadata", json={"type": "string", "name": "author"})
+    assert response.status_code == status
+    assert response.json == {"code": code, "message": message, "status": status}
+
+
+@pytest.mark.parametrize("name", ["author", pytest.param("a" * 255, id="255-characters")])
+def test_create_serializes_result_and_passes_actor(routes: tuple[FlaskClient, Mock], name: str) -> None:
+    client, service = routes
+    dataset_id = str(uuid4())
+    service.create_dataset_metadata.return_value = {"id": str(uuid4()), "name": name, "type": "string"}
+    response = client.post(f"/console/api/datasets/{dataset_id}/metadata", json={"type": "string", "name": name})
+    assert response.status_code == 201
+    assert response.get_json()["name"] == name
+    service.create_dataset_metadata.assert_called_once()
+    context, actual_id, args = service.create_dataset_metadata.call_args.args
+    assert (context.active_workspace_id, context.account_id, actual_id) == ("tenant-1", "account-1", dataset_id)
+    assert (args.name, args.type) == (name, "string")
+
+
+@pytest.mark.parametrize("payload", [{"name": None, "type": "string"}, {"name": "author", "type": None}])
+def test_create_rejects_invalid_payload_before_application(
+    routes: tuple[FlaskClient, Mock], payload: dict[str, object]
+) -> None:
+    client, service = routes
+    response = client.post(f"/console/api/datasets/{uuid4()}/metadata", json=payload)
+    assert response.status_code == 422
+    service.create_dataset_metadata.assert_not_called()
+
+
+@pytest.mark.parametrize(("error", "status"), [(DatasetNotFoundError(), 404), (DatasetAccessDeniedError(), 403)])
+def test_get_maps_access_errors(routes: tuple[FlaskClient, Mock], error: Exception, status: int) -> None:
+    client, service = routes
+    service.list_dataset_metadata.side_effect = error
+    assert client.get(f"/console/api/datasets/{uuid4()}/metadata").status_code == status
+
+
+def test_get_serializes_field_counts(routes: tuple[FlaskClient, Mock]) -> None:
+    client, service = routes
+    metadata_list: dict[str, object] = {"doc_metadata": [], "built_in_field_enabled": False}
+    service.list_dataset_metadata.return_value = metadata_list
+    response = client.get(f"/console/api/datasets/{uuid4()}/metadata")
+    assert response.status_code == 200
+    assert response.get_json() == {"doc_metadata": [], "built_in_field_enabled": False}
+
+
+def test_rename_and_delete_use_explicit_metadata_id(routes: tuple[FlaskClient, Mock]) -> None:
+    client, service = routes
+    dataset_id, metadata_id = str(uuid4()), str(uuid4())
+    path = f"/console/api/datasets/{dataset_id}/metadata/{metadata_id}"
+    name = "a" * 255
+    service.rename_dataset_metadata.return_value = {"id": metadata_id, "name": name, "type": "string"}
+    response = client.patch(path, json={"name": name})
+    assert response.status_code == 200
+    assert response.get_json()["name"] == name
+    context, actual_id, actual_metadata = service.rename_dataset_metadata.call_args.args
+    assert isinstance(context, RequestContext)
+    assert (actual_id, actual_metadata) == (dataset_id, metadata_id)
+    assert service.rename_dataset_metadata.call_args.kwargs == {"name": name}
+    response = client.delete(path)
+    assert response.status_code == 204
+    assert response.data == b""
+    assert service.delete_dataset_metadata.call_args.args[1:] == (dataset_id, metadata_id)
+
+
+@pytest.mark.parametrize("action", ["enable", "disable"])
+def test_builtin_toggle_is_dispatched(routes: tuple[FlaskClient, Mock], action: str) -> None:
+    client, service = routes
+    dataset_id = str(uuid4())
+    response = client.post(f"/console/api/datasets/{dataset_id}/metadata/built-in/{action}")
+    assert response.status_code == 204
+    assert service.apply_dataset_built_in_field_action.call_args.args[1:] == (dataset_id,)
+    assert service.apply_dataset_built_in_field_action.call_args.kwargs == {"action": action}
+
+
+def test_invalid_builtin_action_preserves_console_error(routes: tuple[FlaskClient, Mock]) -> None:
+    client, service = routes
+    service.apply_dataset_built_in_field_action.side_effect = MetadataInvalidActionError(
+        "Unsupported metadata action: other"
     )
-    mocker.patch(
-        "controllers.console.datasets.metadata.enterprise_license_required",
-        lambda f: f,
-    )
+    response = client.post(f"/console/api/datasets/{uuid4()}/metadata/built-in/other")
+    assert response.status_code == 400
+    assert response.get_json() == {"code": "invalid_param", "message": "Invalid action.", "status": 400}
 
 
-class TestDatasetMetadataCreateApi:
-    def test_create_metadata_success(self, app, current_user, dataset, dataset_id):
-        api = DatasetMetadataCreateApi()
-        method = unwrap(api.post)
-
-        payload = {"name": "author"}
-
-        with (
-            app.test_request_context("/"),
-            patch.object(
-                type(console_ns),
-                "payload",
-                new_callable=PropertyMock,
-                return_value=payload,
-            ),
-            patch(
-                "controllers.console.datasets.metadata.current_account_with_tenant",
-                return_value=(current_user, "tenant-1"),
-            ),
-            patch.object(
-                MetadataArgs,
-                "model_validate",
-                return_value=MagicMock(),
-            ),
-            patch.object(
-                DatasetService,
-                "get_dataset",
-                return_value=dataset,
-            ),
-            patch.object(
-                DatasetService,
-                "check_dataset_permission",
-            ),
-            patch.object(
-                MetadataService,
-                "create_metadata",
-                return_value={"id": "m1", "name": "author"},
-            ),
-        ):
-            result, status = method(api, dataset_id)
-
-        assert status == 201
-        assert result["name"] == "author"
-
-    def test_create_metadata_dataset_not_found(self, app, current_user, dataset_id):
-        api = DatasetMetadataCreateApi()
-        method = unwrap(api.post)
-
-        valid_payload = {
-            "type": "string",
-            "name": "author",
-        }
-
-        with (
-            app.test_request_context("/"),
-            patch.object(
-                type(console_ns),
-                "payload",
-                new_callable=PropertyMock,
-                return_value=valid_payload,
-            ),
-            patch(
-                "controllers.console.datasets.metadata.current_account_with_tenant",
-                return_value=(current_user, "tenant-1"),
-            ),
-            patch.object(
-                MetadataArgs,
-                "model_validate",
-                return_value=MagicMock(),
-            ),
-            patch.object(
-                DatasetService,
-                "get_dataset",
-                return_value=None,
-            ),
-        ):
-            with pytest.raises(NotFound, match="Dataset not found"):
-                method(api, dataset_id)
+def test_builtin_listing_uses_response_model(routes: tuple[FlaskClient, Mock]) -> None:
+    client, service = routes
+    service.get_built_in_fields.return_value = [{"name": "uploader", "type": "string"}]
+    response = client.get("/console/api/datasets/metadata/built-in")
+    assert response.status_code == 200
+    assert response.get_json() == {"fields": [{"name": "uploader", "type": "string"}]}
 
 
-class TestDatasetMetadataGetApi:
-    def test_get_metadata_success(self, app, dataset, dataset_id):
-        api = DatasetMetadataCreateApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch.object(
-                DatasetService,
-                "get_dataset",
-                return_value=dataset,
-            ),
-            patch.object(
-                MetadataService,
-                "get_dataset_metadatas",
-                return_value=[{"id": "m1"}],
-            ),
-        ):
-            result, status = method(api, dataset_id)
-
-        assert status == 200
-        assert isinstance(result, list)
-
-    def test_get_metadata_dataset_not_found(self, app, dataset_id):
-        api = DatasetMetadataCreateApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch.object(
-                DatasetService,
-                "get_dataset",
-                return_value=None,
-            ),
-        ):
-            with pytest.raises(NotFound):
-                method(api, dataset_id)
+def test_document_metadata_missing_resource_is_not_found(routes: tuple[FlaskClient, Mock]) -> None:
+    client, service = routes
+    service.update_dataset_documents_metadata.side_effect = MetadataResourceNotFoundError("Document not found.")
+    response = client.post(f"/console/api/datasets/{uuid4()}/documents/metadata", json={"operation_data": []})
+    assert response.status_code == 404
 
 
-class TestDatasetMetadataApi:
-    def test_update_metadata_success(self, app, current_user, dataset, dataset_id, metadata_id):
-        api = DatasetMetadataApi()
-        method = unwrap(api.patch)
-
-        payload = {"name": "updated-name"}
-
-        with (
-            app.test_request_context("/"),
-            patch.object(
-                type(console_ns),
-                "payload",
-                new_callable=PropertyMock,
-                return_value=payload,
-            ),
-            patch(
-                "controllers.console.datasets.metadata.current_account_with_tenant",
-                return_value=(current_user, "tenant-1"),
-            ),
-            patch.object(
-                DatasetService,
-                "get_dataset",
-                return_value=dataset,
-            ),
-            patch.object(
-                DatasetService,
-                "check_dataset_permission",
-            ),
-            patch.object(
-                MetadataService,
-                "update_metadata_name",
-                return_value={"id": "m1", "name": "updated-name"},
-            ),
-        ):
-            result, status = method(api, dataset_id, metadata_id)
-
-        assert status == 200
-        assert result["name"] == "updated-name"
-
-    def test_delete_metadata_success(self, app, current_user, dataset, dataset_id, metadata_id):
-        api = DatasetMetadataApi()
-        method = unwrap(api.delete)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.datasets.metadata.current_account_with_tenant",
-                return_value=(current_user, "tenant-1"),
-            ),
-            patch.object(
-                DatasetService,
-                "get_dataset",
-                return_value=dataset,
-            ),
-            patch.object(
-                DatasetService,
-                "check_dataset_permission",
-            ),
-            patch.object(
-                MetadataService,
-                "delete_metadata",
-            ),
-        ):
-            result, status = method(api, dataset_id, metadata_id)
-
-        assert status == 204
-        assert result["result"] == "success"
+def test_get_requires_dataset_readonly_permission() -> None:
+    [check] = rbac_checks(DatasetMetadataCreateApi.get)
+    assert check.scene is RBACPermission.DATASET_READONLY
+    assert isinstance(check.locator, DatasetId)
 
 
-class TestDatasetMetadataBuiltInFieldApi:
-    def test_get_built_in_fields(self, app):
-        api = DatasetMetadataBuiltInFieldApi()
-        method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/"),
-            patch.object(
-                MetadataService,
-                "get_built_in_fields",
-                return_value=["title", "source"],
-            ),
-        ):
-            result, status = method(api)
-
-        assert status == 200
-        assert result["fields"] == ["title", "source"]
-
-
-class TestDatasetMetadataBuiltInFieldActionApi:
-    def test_enable_built_in_field(self, app, current_user, dataset, dataset_id):
-        api = DatasetMetadataBuiltInFieldActionApi()
-        method = unwrap(api.post)
-
-        with (
-            app.test_request_context("/"),
-            patch(
-                "controllers.console.datasets.metadata.current_account_with_tenant",
-                return_value=(current_user, "tenant-1"),
-            ),
-            patch.object(
-                DatasetService,
-                "get_dataset",
-                return_value=dataset,
-            ),
-            patch.object(
-                DatasetService,
-                "check_dataset_permission",
-            ),
-            patch.object(
-                MetadataService,
-                "enable_built_in_field",
-            ),
-        ):
-            result, status = method(api, dataset_id, "enable")
-
-        assert status == 200
-        assert result["result"] == "success"
-
-
-class TestDocumentMetadataEditApi:
-    def test_update_document_metadata_success(self, app, current_user, dataset, dataset_id):
-        api = DocumentMetadataEditApi()
-        method = unwrap(api.post)
-
-        payload = {"operation": "add", "metadata": {}}
-
-        with (
-            app.test_request_context("/"),
-            patch.object(
-                type(console_ns),
-                "payload",
-                new_callable=PropertyMock,
-                return_value=payload,
-            ),
-            patch(
-                "controllers.console.datasets.metadata.current_account_with_tenant",
-                return_value=(current_user, "tenant-1"),
-            ),
-            patch.object(
-                DatasetService,
-                "get_dataset",
-                return_value=dataset,
-            ),
-            patch.object(
-                DatasetService,
-                "check_dataset_permission",
-            ),
-            patch.object(
-                MetadataOperationData,
-                "model_validate",
-                return_value=MagicMock(),
-            ),
-            patch.object(
-                MetadataService,
-                "update_documents_metadata",
-            ),
-        ):
-            result, status = method(api, dataset_id)
-
-        assert status == 200
-        assert result["result"] == "success"
+@pytest.mark.parametrize(
+    "method",
+    [
+        DatasetMetadataCreateApi.post,
+        DatasetMetadataApi.patch,
+        DatasetMetadataApi.delete,
+        DatasetMetadataBuiltInFieldActionApi.post,
+        DocumentMetadataEditApi.post,
+    ],
+)
+def test_metadata_writes_require_dataset_edit_permission(method: Callable[..., object]) -> None:
+    [check] = rbac_checks(method)
+    assert check.scene is RBACPermission.DATASET_EDIT
+    assert isinstance(check.locator, DatasetId)

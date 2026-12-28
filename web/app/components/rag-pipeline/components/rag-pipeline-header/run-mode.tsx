@@ -1,111 +1,138 @@
-import { RiCloseLine, RiDatabase2Line, RiLoader2Line, RiPlayLargeLine } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
+import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
+import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useTranslation } from 'react-i18next'
-import { StopCircle } from '@/app/components/base/icons/src/vender/line/mediaAndDevices'
-import { useWorkflowRun, useWorkflowStartRun } from '@/app/components/workflow/hooks'
-import ShortcutsName from '@/app/components/workflow/shortcuts-name'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
+import { useWorkflowRun } from '@/app/components/workflow/hooks/use-workflow-run'
+import { useWorkflowStartRun } from '@/app/components/workflow/hooks/use-workflow-start-run'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
-import { cn } from '@/utils/classnames'
+import { useEventEmitterSubscription } from '@/context/event-emitter'
+import { RAG_PIPELINE_RUN_HOTKEY } from './hotkeys'
 
 type RunModeProps = {
   text?: string
 }
 
-const RunMode = ({
-  text,
-}: RunModeProps) => {
-  const { t } = useTranslation()
+export function RunMode({ text }: RunModeProps) {
+  const formatForDisplay = useFormatForDisplay()
+  const { t } = useTranslation(['common', 'pipeline', 'workflowDebug'])
   const { handleWorkflowStartRunInWorkflow } = useWorkflowStartRun()
   const { handleStopRun } = useWorkflowRun()
   const workflowStore = useWorkflowStore()
-  const workflowRunningData = useStore(s => s.workflowRunningData)
-  const isPreparingDataSource = useStore(s => s.isPreparingDataSource)
+  const workflowRunningData = useStore((s) => s.workflowRunningData)
+  const isPreparingDataSource = useStore((s) => s.isPreparingDataSource)
+  const canRun = useHooksStore((s) => s.accessControl.canRun)
 
   const isRunning = workflowRunningData?.result.status === WorkflowRunningStatus.Running
-  const isDisabled = isPreparingDataSource || isRunning
+  const isDisabled = isPreparingDataSource || isRunning || !canRun
 
-  const handleStop = useCallback(() => {
+  const handleStop = () => {
     handleStopRun(workflowRunningData?.task_id || '')
-  }, [handleStopRun, workflowRunningData?.task_id])
+  }
 
-  const handleCancelPreparingDataSource = useCallback(() => {
+  const handleCancelPreparingDataSource = () => {
     const { setIsPreparingDataSource, setShowDebugAndPreviewPanel } = workflowStore.getState()
     setIsPreparingDataSource?.(false)
     setShowDebugAndPreviewPanel(false)
-  }, [workflowStore])
+  }
 
-  const { eventEmitter } = useEventEmitterContextContext()
-  eventEmitter?.useSubscription((v: any) => {
-    if (v.type === EVENT_WORKFLOW_STOP)
-      handleStop()
+  useEventEmitterSubscription((event) => {
+    if (typeof event !== 'string' && event.type === EVENT_WORKFLOW_STOP) handleStop()
   })
 
+  function handleRun() {
+    if (isDisabled) return
+    handleWorkflowStartRunInWorkflow()
+  }
+
+  useHotkey(
+    RAG_PIPELINE_RUN_HOTKEY,
+    (event) => {
+      if (event.defaultPrevented) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.repeat) return
+      handleRun()
+    },
+    {
+      stopPropagation: false,
+      enabled: !isDisabled,
+      ignoreInputs: true,
+      preventDefault: false,
+    },
+  )
+
+  if (!canRun) return null
+
   return (
-    <div className="flex items-center gap-x-px">
+    <div className="nokey flex items-center gap-x-px">
       <button
         type="button"
         className={cn(
-          'system-xs-medium flex h-7 items-center gap-x-1 px-1.5 text-text-accent hover:bg-state-accent-hover',
+          'flex h-7 items-center gap-x-1 px-1.5 system-xs-medium text-text-accent hover:bg-state-accent-hover',
           isDisabled && 'cursor-not-allowed bg-state-accent-hover',
-          isDisabled ? 'rounded-l-md' : 'rounded-md',
+          isDisabled ? 'rounded-s-md' : 'rounded-md',
         )}
-        onClick={() => {
-          handleWorkflowStartRunInWorkflow()
-        }}
+        onClick={handleRun}
         disabled={isDisabled}
       >
         {!isDisabled && (
           <>
-            <RiPlayLargeLine className="mr-1 size-4" />
-            {workflowRunningData ? t('common.reRun', { ns: 'pipeline' }) : (text ?? t('common.testRun', { ns: 'pipeline' }))}
+            <span aria-hidden="true" className="me-1 i-ri-play-large-line size-4" />
+            {workflowRunningData
+              ? t(($) => $['common.reRun'], { ns: 'pipeline' })
+              : (text ?? t(($) => $['common.testRun'], { ns: 'pipeline' }))}
           </>
         )}
         {isRunning && (
           <>
-            <RiLoader2Line className="mr-1 size-4 animate-spin" />
-            {t('common.processing', { ns: 'pipeline' })}
+            <span aria-hidden="true" className="me-1 i-ri-loader-2-line size-4 animate-spin" />
+            {t(($) => $['common.processing'], { ns: 'pipeline' })}
           </>
         )}
         {isPreparingDataSource && (
           <>
-            <RiDatabase2Line className="mr-1 size-4" />
-            {t('common.preparingDataSource', { ns: 'pipeline' })}
+            <span aria-hidden="true" className="me-1 i-ri-database-2-line size-4" />
+            {t(($) => $['common.preparingDataSource'], { ns: 'pipeline' })}
           </>
         )}
-        {
-          !isDisabled && (
-            <ShortcutsName keys={['alt', 'R']} textColor="secondary" />
-          )
-        }
+        {!isDisabled && (
+          <KbdGroup>
+            {formatForDisplay(RAG_PIPELINE_RUN_HOTKEY, { parts: true }).map((key) => (
+              <Kbd key={key}>{key}</Kbd>
+            ))}
+          </KbdGroup>
+        )}
       </button>
       {isRunning && (
         <button
           type="button"
           className={cn(
-            'flex size-7 items-center justify-center rounded-r-md bg-state-accent-active',
+            'flex size-7 items-center justify-center rounded-e-md bg-state-accent-active focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           )}
+          aria-label={t(($) => $['debug.variableInspect.trigger.stop'], { ns: 'workflowDebug' })}
           onClick={handleStop}
         >
-          <StopCircle className="size-4 text-text-accent" />
+          <span
+            aria-hidden="true"
+            className="i-custom-vender-line-mediaAndDevices-stop-circle size-4 text-text-accent"
+          />
         </button>
       )}
       {isPreparingDataSource && (
         <button
           type="button"
           className={cn(
-            'flex size-7 items-center justify-center rounded-r-md bg-state-accent-active',
+            'flex size-7 items-center justify-center rounded-e-md bg-state-accent-active focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           )}
+          aria-label={t(($) => $['operation.cancel'], { ns: 'common' })}
           onClick={handleCancelPreparingDataSource}
         >
-          <RiCloseLine className="size-4 text-text-accent" />
+          <span aria-hidden="true" className="i-ri-close-line size-4 text-text-accent" />
         </button>
       )}
     </div>
   )
 }
-
-export default React.memo(RunMode)

@@ -1,10 +1,10 @@
-import type { LexicalNode, NodeKey, SerializedLexicalNode } from 'lexical'
-import type { GetVarType } from '../../types'
-import type { WorkflowNodesMap } from '../workflow-variable-block/node'
+import type { NodeKey, SerializedLexicalNode } from 'lexical'
+import type { GetVarType, WorkflowNodesMap } from '../../types'
 import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
 import type { Var } from '@/app/components/workflow/types'
 import { DecoratorNode } from 'lexical'
-import HILTInputBlockComponent from './component'
+import { HITL_INPUT_NODE_TYPE } from './commands'
+import LazyHITLInputBlockComponent from './lazy-component'
 
 export type HITLNodeProps = {
   variableName: string
@@ -37,7 +37,7 @@ export class HITLInputNode extends DecoratorNode<React.JSX.Element> {
   __ragVariables?: Var[]
   __readonly?: boolean
 
-  isIsolated(): boolean {
+  override isIsolated(): boolean {
     return true // This is necessary for drag-and-drop to work correctly
   }
 
@@ -45,8 +45,8 @@ export class HITLInputNode extends DecoratorNode<React.JSX.Element> {
     return true // This is necessary for drag-and-drop to work correctly
   }
 
-  static getType(): string {
-    return 'hitl-input-block'
+  static override getType(): string {
+    return HITL_INPUT_NODE_TYPE
   }
 
   getVariableName(): string {
@@ -109,7 +109,12 @@ export class HITLInputNode extends DecoratorNode<React.JSX.Element> {
     return self.__readonly || false
   }
 
-  static clone(node: HITLInputNode): HITLInputNode {
+  setReadonly(readonly?: boolean): void {
+    const self = this.getWritable()
+    self.__readonly = readonly
+  }
+
+  static override clone(node: HITLInputNode): HITLInputNode {
     return new HITLInputNode(
       node.__variableName,
       node.__nodeId,
@@ -127,7 +132,7 @@ export class HITLInputNode extends DecoratorNode<React.JSX.Element> {
     )
   }
 
-  isInline(): boolean {
+  override isInline(): boolean {
     return true
   }
 
@@ -162,19 +167,25 @@ export class HITLInputNode extends DecoratorNode<React.JSX.Element> {
     this.__readonly = readonly
   }
 
-  createDOM(): HTMLElement {
+  override createDOM(): HTMLElement {
     const div = document.createElement('div')
-    div.classList.add('inline-flex', 'w-[calc(100%-1px)]', 'items-center', 'align-middle', 'support-drag')
+    div.classList.add(
+      'inline-flex',
+      'w-[calc(100%-1px)]',
+      'items-center',
+      'align-middle',
+      'support-drag',
+    )
     return div
   }
 
-  updateDOM(): false {
+  override updateDOM(): false {
     return false
   }
 
-  decorate(): React.JSX.Element {
+  override decorate(): React.JSX.Element {
     return (
-      <HILTInputBlockComponent
+      <LazyHITLInputBlockComponent
         nodeKey={this.getKey()}
         varName={this.getVariableName()}
         nodeId={this.getNodeId()}
@@ -192,7 +203,7 @@ export class HITLInputNode extends DecoratorNode<React.JSX.Element> {
     )
   }
 
-  static importJSON(serializedNode: SerializedNode): HITLInputNode {
+  static override importJSON(serializedNode: SerializedNode): HITLInputNode {
     const node = $createHITLInputNode(
       serializedNode.variableName,
       serializedNode.nodeId,
@@ -211,10 +222,10 @@ export class HITLInputNode extends DecoratorNode<React.JSX.Element> {
     return node
   }
 
-  exportJSON(): SerializedNode {
+  override exportJSON(): SerializedNode {
     return {
+      ...super.exportJSON(),
       type: 'hitl-input-block',
-      version: 1,
       variableName: this.getVariableName(),
       nodeId: this.getNodeId(),
       formInputs: this.getFormInputs(),
@@ -230,7 +241,7 @@ export class HITLInputNode extends DecoratorNode<React.JSX.Element> {
     }
   }
 
-  getTextContent(): string {
+  override getTextContent(): string {
     return `{{#$output.${this.getVariableName()}#}}`
   }
 }
@@ -263,10 +274,4 @@ export function $createHITLInputNode(
     ragVariables,
     readonly,
   )
-}
-
-export function $isHITLInputNode(
-  node: HITLInputNode | LexicalNode | null | undefined,
-): node is HITLInputNode {
-  return node instanceof HITLInputNode
 }

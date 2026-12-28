@@ -3,17 +3,29 @@
 import logging
 import traceback
 from datetime import UTC, datetime
-from typing import Any, TypedDict
-
-import orjson
+from typing import Any, NotRequired, TypedDict, override
 
 from configs import dify_config
+from libs import json_codec
 
 
 class IdentityDict(TypedDict, total=False):
     tenant_id: str
     user_id: str
     user_type: str
+
+
+class LogDict(TypedDict):
+    ts: str
+    severity: str
+    service: str
+    caller: str
+    message: str
+    trace_id: NotRequired[str]
+    span_id: NotRequired[str]
+    identity: NotRequired[IdentityDict]
+    attributes: NotRequired[dict[str, Any]]
+    stack_trace: NotRequired[str]
 
 
 class StructuredJSONFormatter(logging.Formatter):
@@ -45,19 +57,14 @@ class StructuredJSONFormatter(logging.Formatter):
         super().__init__()
         self._service_name = service_name or dify_config.APPLICATION_NAME
 
+    @override
     def format(self, record: logging.LogRecord) -> str:
         log_dict = self._build_log_dict(record)
-        try:
-            return orjson.dumps(log_dict).decode("utf-8")
-        except TypeError:
-            # Fallback: convert non-serializable objects to string
-            import json
+        return json_codec.dumps(log_dict, default=str).decode()
 
-            return json.dumps(log_dict, default=str, ensure_ascii=False)
-
-    def _build_log_dict(self, record: logging.LogRecord) -> dict[str, Any]:
+    def _build_log_dict(self, record: logging.LogRecord) -> LogDict:
         # Core fields
-        log_dict: dict[str, Any] = {
+        log_dict: LogDict = {
             "ts": datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
             "severity": self.SEVERITY_MAP.get(record.levelno, "INFO"),
             "service": self._service_name,
@@ -84,9 +91,11 @@ class StructuredJSONFormatter(logging.Formatter):
         if attributes:
             log_dict["attributes"] = attributes
 
-        # Stack trace for errors with exceptions
-        if record.exc_info and record.levelno >= logging.ERROR:
-            log_dict["stack_trace"] = self._format_exception(record.exc_info)
+        if record.levelno >= logging.ERROR:
+            if record.exc_info:
+                log_dict["stack_trace"] = self._format_exception(record.exc_info)
+            elif record.stack_info:
+                log_dict["stack_trace"] = record.stack_info
 
         return log_dict
 

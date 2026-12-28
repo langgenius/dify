@@ -1,78 +1,105 @@
-'use client'
-import type { FC } from 'react'
-import type { Item } from '@/app/components/base/select'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
+import {
+  Select,
+  SelectItem,
+  SelectItemText,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Variable02 } from '@/app/components/base/icons/src/vender/solid/development'
-import { SimpleSelect as Select } from '@/app/components/base/select'
-import { cn } from '@/utils/classnames'
 import { SUB_VARIABLES } from '../../constants'
 
 type Props = {
   value: string
   onChange: (value: string) => void
+  disabled?: boolean
   className?: string
 }
 
-const SubVariablePicker: FC<Props> = ({
-  value,
-  onChange,
-  className,
-}) => {
-  const { t } = useTranslation()
-  const subVarOptions = SUB_VARIABLES.map(item => ({
+type SubVariableOption = {
+  value: string
+  name: string
+}
+
+const SubVariablePicker = ({ value, onChange, className, disabled }: Props) => {
+  const { t } = useTranslation(['common', 'workflow'])
+  const subVarOptions: SubVariableOption[] = SUB_VARIABLES.map((item) => ({
     value: item,
     name: item,
   }))
-
-  const renderOption = ({ item }: { item: Record<string, any> }) => {
-    return (
-      <div className="flex h-6 items-center justify-between">
-        <div className="flex h-full items-center">
-          <Variable02 className="mr-[5px] h-3.5 w-3.5 text-text-accent" />
-          <span className="system-sm-medium text-text-secondary">{item.name}</span>
-        </div>
-        <span className="system-xs-regular text-text-tertiary">{item.type}</span>
-      </div>
-    )
-  }
-
-  const handleChange = useCallback(({ value }: Item) => {
-    onChange(value as string)
-  }, [onChange])
+  const selectedOption = useMemo(() => {
+    return subVarOptions.find((option) => option.value === value) ?? null
+  }, [subVarOptions, value])
 
   return (
     <div className={cn(className)}>
       <Select
-        items={subVarOptions}
-        defaultValue={value}
-        onSelect={handleChange}
-        className="text-[13px]!"
-        placeholder={t('nodes.listFilter.selectVariableKeyPlaceholder', { ns: 'workflow' })!}
-        optionClassName="pl-1 pr-5 py-0"
-        renderOption={renderOption}
-        renderTrigger={item => (
-          <div className="group/sub-variable-picker flex h-8 items-center rounded-lg bg-components-input-bg-normal pl-1 hover:bg-state-base-hover-alt">
-            {item
-              ? (
-                  <div className="flex cursor-pointer justify-start">
-                    <div className="inline-flex h-6 max-w-full items-center rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark px-1.5 text-text-accent shadow-xs">
-                      <Variable02 className="h-3.5 w-3.5 shrink-0 text-text-accent" />
-                      <div className="system-xs-medium ml-0.5 truncate">{item?.name}</div>
+        disabled={disabled}
+        value={selectedOption?.value ?? null}
+        onValueChange={(nextValue) => nextValue && onChange(nextValue)}
+      >
+        <SelectTrigger
+          aria-label={t(($) => $['nodes.listFilter.filterConditionKey'], { ns: 'workflow' })}
+          className="py-0 ps-1 pe-0"
+        >
+          <SelectValue className="flex items-center overflow-visible text-clip">
+            {selectedOption ? (
+              <span className="flex min-w-0 justify-start">
+                <span className="inline-flex h-6 max-w-full items-center rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark px-1.5 text-text-accent shadow-xs">
+                  <span
+                    aria-hidden
+                    className="i-custom-vender-solid-development-variable-02 size-3.5 shrink-0 text-text-accent"
+                  />
+                  <span className="ms-0.5 truncate system-xs-medium">{selectedOption.name}</span>
+                </span>
+              </span>
+            ) : (
+              <span className="flex min-w-0 items-center ps-1 system-sm-regular text-components-input-text-placeholder group-hover/select-trigger:text-text-tertiary">
+                <span
+                  aria-hidden
+                  className="me-1 i-custom-vender-solid-development-variable-02 size-4 shrink-0"
+                />
+                <span className="truncate">
+                  {t(($) => $['placeholder.select'], { ns: 'common' })}
+                </span>
+              </span>
+            )}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectPortal>
+          <SelectPositioner>
+            <SelectPopup className="w-41.25">
+              <SelectList className="max-h-none p-1">
+                {subVarOptions.map((option) => (
+                  <SelectItem
+                    key={option.value}
+                    value={option.value}
+                    className="h-8 py-0 ps-1 pe-5"
+                  >
+                    <div className="flex h-6 items-center justify-between">
+                      <div className="flex h-full items-center">
+                        <span
+                          aria-hidden
+                          className="me-1.25 i-custom-vender-solid-development-variable-02 h-3.5 w-3.5 text-text-accent"
+                        />
+                        <SelectItemText className="me-0 system-sm-medium text-text-secondary">
+                          {option.name}
+                        </SelectItemText>
+                      </div>
                     </div>
-                  </div>
-                )
-              : (
-                  <div className="system-sm-regular flex pl-1 text-components-input-text-placeholder  group-hover/sub-variable-picker:text-text-tertiary">
-                    <Variable02 className="mr-1 h-4 w-4 shrink-0" />
-                    <span>{t('placeholder.select', { ns: 'common' })}</span>
-                  </div>
-                )}
-          </div>
-        )}
-      />
+                  </SelectItem>
+                ))}
+              </SelectList>
+            </SelectPopup>
+          </SelectPositioner>
+        </SelectPortal>
+      </Select>
     </div>
   )
 }
-export default React.memo(SubVariablePicker)
+export default memo(SubVariablePicker)

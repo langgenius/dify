@@ -1,0 +1,178 @@
+import type { AgentDetailSectionKey } from './section'
+import { cn } from '@langgenius/dify-ui/cn'
+import { Separator } from '@langgenius/dify-ui/separator'
+import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
+import NavLink from '@/app/components/app-sidebar/nav-link'
+import { NavLinkSkeleton } from '@/app/components/app-sidebar/nav-link/skeleton'
+import AppIcon from '@/app/components/base/app-icon'
+import { DetailSidebarTop } from '@/app/components/detail-sidebar/top'
+import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
+import { getAgentSectionAccess } from '@/features/agent-v2/acl'
+import { useAgentPermissions } from '@/features/agent-v2/permissions'
+import { consoleQuery } from '@/service/console'
+import { getAgentDetailPath, getAgentIdFromPathname } from './routes'
+import { AgentDetailSidebarActions } from './sidebar-actions'
+
+type AgentDetailTopProps = {
+  expand: boolean
+  onToggle: () => void
+}
+
+type AgentDetailSectionProps = {
+  expand?: boolean
+}
+
+type AgentDetailNavItem = {
+  labelKey: `agentDetail.sections.${AgentDetailSectionKey}`
+  href: string
+  icon: string
+  activeIcon: string
+}
+const getAgentDetailNavigation = (agentId: string): AgentDetailNavItem[] => [
+  {
+    labelKey: 'agentDetail.sections.configure',
+    href: getAgentDetailPath(agentId, 'configure'),
+    icon: 'i-custom-vender-agent-v2-configure',
+    activeIcon: 'i-custom-vender-agent-v2-configure-active',
+  },
+  {
+    labelKey: 'agentDetail.sections.evaluation',
+    href: getAgentDetailPath(agentId, 'evaluation'),
+    icon: 'i-ri-flask-line',
+    activeIcon: 'i-ri-flask-fill',
+  },
+  {
+    labelKey: 'agentDetail.sections.access',
+    href: getAgentDetailPath(agentId, 'access'),
+    icon: 'i-custom-vender-agent-v2-access-point',
+    activeIcon: 'i-custom-vender-agent-v2-access-point',
+  },
+  {
+    labelKey: 'agentDetail.sections.logs',
+    href: getAgentDetailPath(agentId, 'logs'),
+    icon: 'i-ri-file-list-3-line',
+    activeIcon: 'i-ri-file-list-3-fill',
+  },
+  {
+    labelKey: 'agentDetail.sections.monitoring',
+    href: getAgentDetailPath(agentId, 'monitoring'),
+    icon: 'i-ri-dashboard-2-line',
+    activeIcon: 'i-ri-dashboard-2-fill',
+  },
+  {
+    labelKey: 'agentDetail.sections.access-config',
+    href: getAgentDetailPath(agentId, 'access-config'),
+    icon: 'i-ri-shield-user-line',
+    activeIcon: 'i-ri-shield-user-line',
+  },
+]
+
+export function AgentDetailTop({ expand, onToggle }: AgentDetailTopProps) {
+  const { t } = useTranslation(['agentRoster'])
+
+  return (
+    <DetailSidebarTop
+      expand={expand}
+      onToggle={onToggle}
+      returnHref="/agents"
+      returnLabel={t(($) => $['roster.title'])}
+    />
+  )
+}
+
+export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
+  const { t } = useTranslation(['agentV2'])
+  const { pathname } = useLocation()
+  const agentId = getAgentIdFromPathname(pathname)
+  const { agentQuery, ...capabilities } = useAgentPermissions(agentId)
+  const { data: isEvaluationVisible = false } = useQuery(
+    consoleQuery.features.get.queryOptions({ select: selectEvaluationEntryVisible }),
+  )
+
+  if (!agentId) return null
+
+  const agent = agentQuery.data
+  const sectionAccess = getAgentSectionAccess(capabilities)
+  const navigation = getAgentDetailNavigation(agentId).filter(
+    (item) =>
+      (item.labelKey !== 'agentDetail.sections.evaluation' || isEvaluationVisible) &&
+      sectionAccess[item.labelKey.slice('agentDetail.sections.'.length) as AgentDetailSectionKey],
+  )
+
+  return (
+    <div className={cn('flex min-h-0 flex-1 flex-col', expand ? 'px-2 pb-2' : 'pb-2')}>
+      {!expand && (
+        <div className="flex w-full shrink-0 justify-center px-3.5 pt-0.5 pb-0.75">
+          <Separator
+            decorative
+            orientation="horizontal"
+            variant="solid"
+            className="my-0 w-6.75 bg-divider-subtle"
+          />
+        </div>
+      )}
+      <div className={cn('py-2', expand && '-mx-1')}>
+        <div
+          className={cn(
+            'flex h-13 items-center rounded-xl py-1.5 ps-1.5 pe-2',
+            !expand && 'justify-center',
+          )}
+        >
+          <div className={cn('shrink-0', expand && 'me-2')}>
+            <span aria-hidden>
+              <AppIcon size="large" shape="circle" icon={agent} />
+            </span>
+          </div>
+          <div
+            className={cn(
+              'relative flex h-10 min-w-0 flex-1 flex-col justify-center gap-0.5 pe-7',
+              !expand && 'hidden',
+            )}
+          >
+            <div
+              className="truncate system-md-semibold text-text-secondary"
+              title={agent?.name ?? t(($) => $['agentDetail.title'])}
+            >
+              {agent?.name ?? t(($) => $['agentDetail.title'])}
+            </div>
+            {agent?.role?.trim() && (
+              <div className="truncate system-xs-regular text-text-tertiary">{agent.role}</div>
+            )}
+            {agent && expand && (
+              <div className="absolute inset-e-0 -top-px">
+                <AgentDetailSidebarActions agent={agent} />
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className={cn(expand ? 'px-3 py-0.5' : 'px-1 py-0.5')}>
+        <Separator
+          decorative
+          orientation="horizontal"
+          variant={expand ? 'gradient' : 'solid'}
+          className={cn('my-0', expand ? 'from-divider-subtle' : 'bg-divider-subtle')}
+        />
+      </div>
+      <nav
+        className={cn('flex flex-col gap-y-0.5 py-2', expand ? 'px-1' : 'px-3')}
+        aria-label={t(($) => $['agentDetail.navigationLabel'])}
+        aria-busy={agentQuery.isPending || undefined}
+      >
+        {agentQuery.isPending && <NavLinkSkeleton expand={expand} />}
+        {navigation.map((item) => (
+          <NavLink
+            key={item.href}
+            mode={expand ? 'expand' : 'collapse'}
+            iconMap={{ selected: item.activeIcon, normal: item.icon }}
+            name={t(($) => $[item.labelKey])}
+            href={item.href}
+            pathname={pathname}
+          />
+        ))}
+      </nav>
+    </div>
+  )
+}

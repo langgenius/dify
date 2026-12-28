@@ -1,8 +1,24 @@
-import type { EChartsOption } from 'echarts'
+import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
+import type { EChartsOption, LineSeriesOption } from 'echarts'
 import dayjs from 'dayjs'
 import Decimal from 'decimal.js'
-import { get } from 'es-toolkit/compat'
+import get from 'es-toolkit/compat/get'
 import { formatNumber } from '@/utils/format'
+
+export const OVERVIEW_QUERY_DATE_FORMAT = 'YYYY-MM-DD HH:mm'
+
+export function getInitialOverviewPeriodQuery(deploymentEdition?: DeploymentEdition) {
+  const today = dayjs()
+  return deploymentEdition === 'CLOUD'
+    ? {
+        start: today.startOf('day').format(OVERVIEW_QUERY_DATE_FORMAT),
+        end: today.endOf('day').format(OVERVIEW_QUERY_DATE_FORMAT),
+      }
+    : {
+        start: today.subtract(7, 'day').startOf('day').format(OVERVIEW_QUERY_DATE_FORMAT),
+        end: today.endOf('day').format(OVERVIEW_QUERY_DATE_FORMAT),
+      }
+}
 
 type ColorType = 'green' | 'orange' | 'blue'
 
@@ -10,8 +26,8 @@ type ChartType = 'messages' | 'conversations' | 'endUsers' | 'costs' | 'workflow
 
 export type ChartRow = {
   date: string
-  total_price?: number | string
-} & Record<string, number | string | undefined>
+  total_price?: number | string | null
+} & Record<string, number | string | null | undefined>
 
 type ChartConfig = {
   colorType: ColorType
@@ -25,7 +41,7 @@ type TooltipParams = {
 
 const valueFormatter = (value: string | number) => value
 
-const COLOR_TYPE_MAP: Record<ColorType, { lineColor: string, bgColor: [string, string] }> = {
+const COLOR_TYPE_MAP: Record<ColorType, { lineColor: string; bgColor: [string, string] }> = {
   green: {
     lineColor: 'rgba(6, 148, 162, 1)',
     bgColor: ['rgba(6, 148, 162, 0.2)', 'rgba(67, 174, 185, 0.08)'],
@@ -48,9 +64,12 @@ const COMMON_COLOR_MAP = {
 
 const commonDateFormat = 'MMM D, YYYY'
 
-export const defaultPeriod = {
-  start: dayjs().subtract(7, 'day').format(commonDateFormat),
-  end: dayjs().format(commonDateFormat),
+export const getDefaultPeriod = () => {
+  const today = dayjs()
+  return {
+    start: today.subtract(7, 'day').format(commonDateFormat),
+    end: today.format(commonDateFormat),
+  }
 }
 
 export const CHART_TYPE_CONFIG: Record<ChartType, ChartConfig> = {
@@ -69,6 +88,7 @@ export const CHART_TYPE_CONFIG: Record<ChartType, ChartConfig> = {
   },
   workflowCosts: {
     colorType: 'blue',
+    showTokens: true,
   },
 }
 
@@ -76,7 +96,8 @@ const sumValues = (values: Decimal.Value[]): number => Decimal.sum(...values).to
 
 const getRowValue = (row: ChartRow, field: string): Decimal.Value => row[field] ?? 0
 
-const getChartColors = (chartType: ChartType) => COLOR_TYPE_MAP[CHART_TYPE_CONFIG[chartType].colorType]
+const getChartColors = (chartType: ChartType) =>
+  COLOR_TYPE_MAP[CHART_TYPE_CONFIG[chartType].colorType]
 
 const getMarkLineSeedData = (statisticsLength: number) => {
   const markLineLength = statisticsLength >= 2 ? statisticsLength - 2 : statisticsLength
@@ -86,7 +107,7 @@ const getMarkLineSeedData = (statisticsLength: number) => {
 const getTooltipContent = (chartType: ChartType, yField: string, params: TooltipParams) => {
   const row = params.data ?? { date: params.name }
   const value = valueFormatter(row[yField] ?? 0)
-  if (!CHART_TYPE_CONFIG[chartType].showTokens)
+  if (!CHART_TYPE_CONFIG[chartType].showTokens || row.total_price === undefined)
     return `<div style='color:#6B7280;font-size:12px'>${params.name}</div><div style='font-size:14px;color:#1F2A37'>${value}</div>`
 
   return `<div style='color:#6B7280;font-size:12px'>${params.name}</div>
@@ -100,10 +121,16 @@ const getTooltipContent = (chartType: ChartType, yField: string, params: Tooltip
 }
 
 export const getChartValueField = (statistics: ChartRow[], valueKey?: string) => {
-  if (valueKey)
-    return valueKey
+  if (valueKey) return valueKey
 
-  return Object.keys(statistics[0] ?? {}).find(name => name.includes('count')) ?? 'count'
+  return Object.keys(statistics[0] ?? {}).find((name) => name.includes('count')) ?? 'count'
+}
+
+export const hasNonZeroChartData = (statistics: ChartRow[], yField: string) => {
+  return statistics.some((row) => {
+    const value = Number.parseFloat(String(row[yField] ?? 0))
+    return Number.isFinite(value) && value !== 0
+  })
 }
 
 export const getSummaryValue = ({
@@ -119,14 +146,12 @@ export const getSummaryValue = ({
   isAvg?: boolean
   unit?: string
 }) => {
-  const values = statistics.map(item => getRowValue(item, yField))
+  const values = statistics.map((item) => getRowValue(item, yField))
   const divisor = values.length || 1
-  const sumData = isAvg ? (sumValues(values) / divisor) : sumValues(values)
+  const sumData = isAvg ? sumValues(values) / divisor : sumValues(values)
 
-  if (chartType === 'costs') {
-    const formattedCost = sumData < 1000
-      ? sumData
-      : `${formatNumber(Math.round(sumData / 1000))}k`
+  if (chartType === 'costs' || chartType === 'workflowCosts') {
+    const formattedCost = sumData < 1000 ? sumData : `${formatNumber(Math.round(sumData / 1000))}k`
 
     return `${formattedCost}`
   }
@@ -135,7 +160,9 @@ export const getSummaryValue = ({
 }
 
 export const getTokenSummary = (statistics: ChartRow[]) => {
-  const totalPrice = sumValues(statistics.map(item => Number.parseFloat(String(get(item, 'total_price', '0')))))
+  const totalPrice = sumValues(
+    statistics.map((item) => Number.parseFloat(String(get(item, 'total_price', '0')))),
+  )
   return totalPrice.toLocaleString('en-US', {
     style: 'currency',
     currency: 'USD',
@@ -163,53 +190,56 @@ export const buildChartOptions = ({
       dimensions: ['date', yField],
       source: statistics,
     },
-    grid: { top: 8, right: 36, bottom: 10, left: 25, containLabel: true },
+    grid: { top: 16, right: 0, bottom: 10, left: 0, containLabel: true },
     tooltip: {
       trigger: 'item',
       position: 'top',
       borderWidth: 0,
     },
-    xAxis: [{
-      type: 'category',
-      boundaryGap: false,
-      axisLabel: {
-        color: COMMON_COLOR_MAP.label,
-        hideOverlap: true,
-        overflow: 'break',
-        formatter(value) {
-          return dayjs(value).format(commonDateFormat)
+    xAxis: [
+      {
+        type: 'category',
+        boundaryGap: false,
+        axisLabel: {
+          color: COMMON_COLOR_MAP.label,
+          hideOverlap: true,
+          overflow: 'break',
+          formatter(value) {
+            return dayjs(value).format(commonDateFormat)
+          },
+        },
+        axisLine: { show: false },
+        axisTick: { show: false },
+        splitLine: {
+          show: true,
+          lineStyle: {
+            color: COMMON_COLOR_MAP.splitLineLight,
+            width: 1,
+            type: [10, 10],
+          },
+          interval(index) {
+            return index === 0 || index === xData.length - 1
+          },
         },
       },
-      axisLine: { show: false },
-      axisTick: { show: false },
-      splitLine: {
-        show: true,
-        lineStyle: {
-          color: COMMON_COLOR_MAP.splitLineLight,
-          width: 1,
-          type: [10, 10],
-        },
-        interval(index) {
-          return index === 0 || index === xData.length - 1
-        },
-      },
-    }, {
-      position: 'bottom',
-      boundaryGap: false,
-      data: markLineSeedData,
-      axisLabel: { show: false },
-      axisLine: { show: false },
-      axisTick: { show: false },
-      splitLine: {
-        show: true,
-        lineStyle: {
-          color: COMMON_COLOR_MAP.splitLineDark,
-        },
-        interval(_index, value) {
-          return !!value
+      {
+        position: 'bottom',
+        boundaryGap: false,
+        data: markLineSeedData,
+        axisLabel: { show: false },
+        axisLine: { show: false },
+        axisTick: { show: false },
+        splitLine: {
+          show: true,
+          lineStyle: {
+            color: COMMON_COLOR_MAP.splitLineDark,
+          },
+          interval(_index, value) {
+            return !!value
+          },
         },
       },
-    }],
+    ],
     yAxis: {
       max: yMax ?? 'dataMax',
       type: 'value',
@@ -239,13 +269,16 @@ export const buildChartOptions = ({
             y: 0,
             x2: 0,
             y2: 1,
-            colorStops: [{
-              offset: 0,
-              color: chartColors.bgColor[0],
-            }, {
-              offset: 1,
-              color: chartColors.bgColor[1],
-            }],
+            colorStops: [
+              {
+                offset: 0,
+                color: chartColors.bgColor[0],
+              },
+              {
+                offset: 1,
+                color: chartColors.bgColor[1],
+              },
+            ],
             global: false,
           },
         },
@@ -255,15 +288,25 @@ export const buildChartOptions = ({
             return getTooltipContent(chartType, yField, params as unknown as TooltipParams)
           },
         },
-      },
+      } satisfies LineSeriesOption,
     ],
   }
 }
 
-export const getDefaultChartData = ({ start, end, key = 'count' }: { start: string, end: string, key?: string }) => {
+export const getDefaultChartData = ({
+  start,
+  end,
+  key = 'count',
+}: {
+  start: string
+  end: string
+  key?: string
+}) => {
   const diffDays = dayjs(end).diff(dayjs(start), 'day')
-  return Array.from({ length: diffDays || 1 }, () => ({ date: '', [key]: 0 })).map((item, index) => {
-    item.date = dayjs(start).add(index, 'day').format(commonDateFormat)
-    return item
-  })
+  return Array.from({ length: diffDays || 1 }, () => ({ date: '', [key]: 0 })).map(
+    (item, index) => {
+      item.date = dayjs(start).add(index, 'day').format(commonDateFormat)
+      return item
+    },
+  )
 }

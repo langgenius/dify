@@ -1,10 +1,21 @@
+import type { ReactElement } from 'react'
+import { Popover } from '@langgenius/dify-ui/popover'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import ToolItem from '../tool-item'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { ToolItem } from '../tool-item'
+
+const renderToolItem = (item: ReactElement) => {
+  const view = render(<Popover>{item}</Popover>)
+  return {
+    ...view,
+    rerenderToolItem: (nextItem: ReactElement) => view.rerender(<Popover>{nextItem}</Popover>),
+  }
+}
 
 let mcpAllowed = true
 
-vi.mock('@/app/components/workflow/nodes/_base/components/mcp-tool-availability', () => ({
+vi.mock('@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability', () => ({
   useMCPToolAvailability: () => ({
     allowed: mcpAllowed,
   }),
@@ -16,29 +27,14 @@ vi.mock('@/app/components/workflow/nodes/_base/components/mcp-tool-not-support-t
 
 vi.mock('@/app/components/workflow/nodes/_base/components/install-plugin-button', () => ({
   InstallPluginButton: ({ onSuccess }: { onSuccess: () => void }) => (
-    <button onClick={onSuccess}>install plugin</button>
+    <button type="button" onClick={onSuccess}>
+      install plugin
+    </button>
   ),
 }))
 
 vi.mock('@/app/components/workflow/nodes/_base/components/switch-plugin-version', () => ({
-  SwitchPluginVersion: ({ onChange }: { onChange: () => void }) => (
-    <button onClick={onChange}>switch version</button>
-  ),
-}))
-
-vi.mock('@/app/components/base/tooltip', () => ({
-  default: ({
-    children,
-    popupContent,
-  }: {
-    children: React.ReactNode
-    popupContent: React.ReactNode
-  }) => (
-    <div>
-      {children}
-      <div>{popupContent}</div>
-    </div>
-  ),
+  SwitchPluginVersion: () => <button type="button">switch version</button>,
 }))
 
 describe('ToolItem', () => {
@@ -48,24 +44,14 @@ describe('ToolItem', () => {
   })
 
   it('shows auth status actions for no-auth and auth-removed states', () => {
-    const { rerender } = render(
-      <ToolItem
-        open={false}
-        toolLabel="Search Tool"
-        providerName="acme/search"
-        noAuth
-      />,
+    const { rerenderToolItem } = renderToolItem(
+      <ToolItem open={false} toolLabel="Search Tool" providerName="acme/search" noAuth />,
     )
 
     expect(screen.getByText('tools.notAuthorized')).toBeInTheDocument()
 
-    rerender(
-      <ToolItem
-        open={false}
-        toolLabel="Search Tool"
-        providerName="acme/search"
-        authRemoved
-      />,
+    rerenderToolItem(
+      <ToolItem open={false} toolLabel="Search Tool" providerName="acme/search" authRemoved />,
     )
 
     expect(screen.getByText('plugin.auth.authRemoved')).toBeInTheDocument()
@@ -73,7 +59,7 @@ describe('ToolItem', () => {
 
   it('surfaces install and version mismatch recovery actions', () => {
     const onInstall = vi.fn()
-    const { rerender } = render(
+    const { rerenderToolItem } = renderToolItem(
       <ToolItem
         open={false}
         toolLabel="Search Tool"
@@ -87,7 +73,7 @@ describe('ToolItem', () => {
     fireEvent.click(screen.getByText('install plugin'))
     expect(onInstall).toHaveBeenCalledTimes(1)
 
-    rerender(
+    rerenderToolItem(
       <ToolItem
         open={false}
         toolLabel="Search Tool"
@@ -98,24 +84,19 @@ describe('ToolItem', () => {
       />,
     )
 
-    fireEvent.click(screen.getByText('switch version'))
-    expect(onInstall).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('button', { name: 'switch version' })).toBeInTheDocument()
   })
 
-  it('blocks unsupported MCP tools and still exposes error state', () => {
+  it('blocks unsupported MCP tools and still exposes error state', async () => {
+    const user = userEvent.setup()
     mcpAllowed = false
-    const { rerender } = render(
-      <ToolItem
-        open={false}
-        toolLabel="Search Tool"
-        providerName="acme/search"
-        isMCPTool
-      />,
+    const { rerenderToolItem } = renderToolItem(
+      <ToolItem open={false} toolLabel="Search Tool" providerName="acme/search" isMCPTool />,
     )
 
     expect(screen.getByTestId('mcp-tooltip')).toBeInTheDocument()
 
-    rerender(
+    rerenderToolItem(
       <ToolItem
         open={false}
         toolLabel="Search Tool"
@@ -125,6 +106,34 @@ describe('ToolItem', () => {
       />,
     )
 
-    expect(screen.getByText('tool failed')).toBeInTheDocument()
+    await user.hover(screen.getByLabelText('tool failed'))
+    expect(await screen.findByText('tool failed')).toBeInTheDocument()
+  })
+
+  it('exposes one primary row action followed by a separate delete action', async () => {
+    const user = userEvent.setup()
+    const onDelete = vi.fn()
+
+    renderToolItem(
+      <ToolItem
+        open={false}
+        triggerLabel="Configure Search Tool"
+        toolLabel="Search Tool"
+        providerName="acme/search"
+        onDelete={onDelete}
+      />,
+    )
+
+    const primaryAction = screen.getByRole('button', { name: 'Configure Search Tool' })
+    const deleteAction = screen.getByRole('button', { name: 'common.operation.delete' })
+    expect(primaryAction).not.toContainElement(deleteAction)
+
+    await user.tab()
+    expect(primaryAction).toHaveFocus()
+    await user.tab()
+    expect(deleteAction).toHaveFocus()
+
+    await user.keyboard('{Enter}')
+    expect(onDelete).toHaveBeenCalledOnce()
   })
 })

@@ -1,15 +1,11 @@
 import type { VarType } from '@/app/components/workflow/types'
-import { useCallback, useState } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
+import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Variable02 } from '@/app/components/base/icons/src/vender/solid/development'
-import {
-  PortalToFollowElem,
-  PortalToFollowElemContent,
-  PortalToFollowElemTrigger,
-} from '@/app/components/base/portal-to-follow-elem'
 
 type ConditionCommonVariableSelectorProps = {
-  variables?: { name: string, type: string, value: string }[]
+  variables?: { name: string; type: string; value: string }[]
   value?: string | number
   varType?: VarType
   onChange: (v: string) => void
@@ -21,74 +17,72 @@ const ConditionCommonVariableSelector = ({
   onChange,
   varType,
 }: ConditionCommonVariableSelectorProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflowModels'])
   const [open, setOpen] = useState(false)
 
-  const selected = variables.find(v => v.value === value)
-  const handleChange = useCallback((v: string) => {
+  const selected = variables.find((v) => v.value === value)
+  const handleChange = (v: string) => {
     onChange(v)
     setOpen(false)
-  }, [onChange])
+  }
 
   return (
-    <PortalToFollowElem
-      open={open}
-      onOpenChange={setOpen}
-      placement="bottom-start"
-      offset={{
-        mainAxis: 4,
-        crossAxis: 0,
-      }}
-    >
-      <PortalToFollowElemTrigger
-        asChild
-        onClick={() => {
-          if (!variables.length)
-            return
-          setOpen(!open)
-        }}
-      >
-        <div className="flex h-6 grow cursor-pointer items-center">
-          {
-            selected && (
-              <div className="system-xs-medium inline-flex h-6 items-center rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark pl-[5px] pr-1.5 text-text-secondary shadow-xs">
-                <Variable02 className="mr-1 h-3.5 w-3.5 text-text-accent" />
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <div className="flex h-6 grow cursor-pointer items-center">
+            {selected && (
+              <div className="inline-flex h-6 items-center rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark ps-1.25 pe-1.5 system-xs-medium text-text-secondary shadow-xs">
+                <span
+                  aria-hidden
+                  className="me-1 i-custom-vender-solid-development-variable-02 size-3.5 text-text-accent"
+                />
                 {selected.value}
               </div>
-            )
-          }
-          {
-            !selected && (
+            )}
+            {!selected && (
               <>
-                <div className="system-sm-regular flex grow items-center text-components-input-text-placeholder">
-                  <Variable02 className="mr-1 h-4 w-4" />
-                  {t('nodes.knowledgeRetrieval.metadata.panel.select', { ns: 'workflow' })}
+                <div className="flex grow items-center system-sm-regular text-components-input-text-placeholder">
+                  <span
+                    aria-hidden
+                    className="me-1 i-custom-vender-solid-development-variable-02 size-4"
+                  />
+                  {t(($) => $['nodes.knowledgeRetrieval.metadata.panel.select'], {
+                    ns: 'workflowModels',
+                  })}
                 </div>
-                <div className="system-2xs-medium flex h-5 shrink-0 items-center rounded-[5px] border border-divider-deep px-[5px] text-text-tertiary">
-                  {varType}
-                </div>
+                <Badge>{varType}</Badge>
               </>
-            )
-          }
+            )}
+          </div>
+        }
+        onClick={(e) => {
+          if (!variables.length) e.preventDefault()
+        }}
+      />
+      <PopoverContent
+        align="start"
+        sideOffset={4}
+        className="border-none bg-transparent p-0 shadow-none backdrop-blur-none"
+      >
+        <div className="w-50 rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-1 shadow-lg">
+          {variables.map((v) => (
+            <button
+              type="button"
+              key={v.value}
+              className="flex h-6 w-full items-center rounded-md px-2 text-start system-xs-medium text-text-secondary hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+              onClick={() => handleChange(v.value)}
+            >
+              <span
+                aria-hidden
+                className="me-1 i-custom-vender-solid-development-variable-02 size-4 text-text-accent"
+              />
+              {v.value}
+            </button>
+          ))}
         </div>
-      </PortalToFollowElemTrigger>
-      <PortalToFollowElemContent className="z-1000">
-        <div className="w-[200px] rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-1 shadow-lg">
-          {
-            variables.map(v => (
-              <div
-                key={v.value}
-                className="system-xs-medium flex h-6 cursor-pointer items-center rounded-md px-2 text-text-secondary hover:bg-state-base-hover"
-                onClick={() => handleChange(v.value)}
-              >
-                <Variable02 className="mr-1 h-4 w-4 text-text-accent" />
-                {v.value}
-              </div>
-            ))
-          }
-        </div>
-      </PortalToFollowElemContent>
-    </PortalToFollowElem>
+      </PopoverContent>
+    </Popover>
   )
 }
 

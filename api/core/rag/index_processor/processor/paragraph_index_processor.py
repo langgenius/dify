@@ -1,12 +1,37 @@
 """Paragraph index processor."""
 
+import contextlib
 import logging
 import re
 import uuid
-from typing import Any, TypedDict, cast
+from collections.abc import Callable, Mapping
+from typing import Any, TypedDict, cast, override
 
-logger = logging.getLogger(__name__)
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
+from core.app.apps.exc import ModerationInvocationError
+from core.app.file_access import DatabaseFileAccessController
+from core.credit_usage import CreditUsageCreatedBy
+from core.db.session_factory import session_factory
+from core.entities.knowledge_entities import PreviewDetail
+from core.llm_generator.prompts import DEFAULT_GENERATOR_SUMMARY_PROMPT
+from core.model_context import with_credit_usage_created_by
+from core.model_manager import ModelInstance, ModelManager
+from core.rag.cleaner.clean_processor import CleanProcessor
+from core.rag.datasource.keyword.keyword_factory import Keyword
+from core.rag.datasource.vdb.vector_factory import Vector
+from core.rag.docstore.dataset_docstore import DatasetDocumentStore
+from core.rag.embedding.token_counter import calculate_segment_token_counts
+from core.rag.entities import Rule
+from core.rag.index_processor.constant.doc_type import DocType
+from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
+from core.rag.index_processor.index_processor_base import BaseIndexProcessor, SummaryIndexSettingDict
+from core.rag.models.document import AttachmentDocument, Document, MultimodalGeneralStructureChunk
+from core.tools.utils.text_processing_utils import remove_leading_symbols
+from core.workflow.file_reference import build_file_reference
+from extensions.ext_login import load_account
+from factories.file_factory import build_from_mapping
 from graphon.file import File, FileTransferMethod, FileType, file_manager
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import (
@@ -17,39 +42,16 @@ from graphon.model_runtime.entities.message_entities import (
     UserPromptMessage,
 )
 from graphon.model_runtime.entities.model_entities import ModelFeature, ModelType
-from sqlalchemy import select
-
-from core.app.file_access import DatabaseFileAccessController
-from core.app.llm import deduct_llm_quota
-from core.entities.knowledge_entities import PreviewDetail
-from core.llm_generator.prompts import DEFAULT_GENERATOR_SUMMARY_PROMPT
-from core.model_manager import ModelInstance
-from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
-from core.rag.cleaner.clean_processor import CleanProcessor
-from core.rag.data_post_processor.data_post_processor import RerankingModelDict
-from core.rag.datasource.keyword.keyword_factory import Keyword
-from core.rag.datasource.retrieval_service import RetrievalService
-from core.rag.datasource.vdb.vector_factory import Vector
-from core.rag.docstore.dataset_docstore import DatasetDocumentStore
-from core.rag.entities import Rule
-from core.rag.extractor.entity.extract_setting import ExtractSetting
-from core.rag.extractor.extract_processor import ExtractProcessor
-from core.rag.index_processor.constant.doc_type import DocType
-from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.rag.index_processor.index_processor_base import BaseIndexProcessor, SummaryIndexSettingDict
-from core.rag.models.document import AttachmentDocument, Document, MultimodalGeneralStructureChunk
-from core.rag.retrieval.retrieval_methods import RetrievalMethod
-from core.tools.utils.text_processing_utils import remove_leading_symbols
-from core.workflow.file_reference import build_file_reference
-from extensions.ext_database import db
-from factories.file_factory import build_from_mapping
+from graphon.nodes.llm.reasoning import split_reasoning
 from libs import helper
 from models import UploadFile
 from models.account import Account
 from models.dataset import Dataset, DatasetProcessRule, DocumentSegment, SegmentAttachmentBinding
 from models.dataset import Document as DatasetDocument
-from services.account_service import AccountService
-from services.summary_index_service import SummaryIndexService
+from services.knowledge.summaries.adapters import SummaryIndexAdapter
+
+logger = logging.getLogger(__name__)
+
 
 _file_access_controller = DatabaseFileAccessController()
 
@@ -61,21 +63,26 @@ class ParagraphFormatPreviewDict(TypedDict):
 
 
 class ParagraphIndexProcessor(BaseIndexProcessor):
-    def extract(self, extract_setting: ExtractSetting, **kwargs) -> list[Document]:
-        text_docs = ExtractProcessor.extract(
-            extract_setting=extract_setting,
-            is_automatic=(
-                kwargs.get("process_rule_mode") == "automatic" or kwargs.get("process_rule_mode") == "hierarchical"
-            ),
-        )
-
-        return text_docs
-
-    def transform(self, documents: list[Document], current_user: Account | None = None, **kwargs) -> list[Document]:
-        process_rule = kwargs.get("process_rule")
+    @override
+    def transform(
+        self,
+        documents: list[Document],
+        current_user: Account | None = None,
+        *,
+        process_rule: Mapping[str, object],
+        tenant_id: str,
+        on_upload_file_created: Callable[[str], None],
+        session: Session,
+        embedding_model_instance: ModelInstance | None = None,
+        doc_language: str = "English",
+        preview: bool = False,
+    ) -> list[Document]:
         if not process_rule:
             raise ValueError("No process rule found.")
-        if process_rule.get("mode") == "automatic":
+        mode = process_rule.get("mode")
+        if not isinstance(mode, str):
+            raise ValueError("Invalid process rule mode.")
+        if mode == "automatic":
             automatic_rule = DatasetProcessRule.AUTOMATIC_RULES
             rules = Rule.model_validate(automatic_rule)
         else:
@@ -86,16 +93,16 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
         if not rules.segmentation:
             raise ValueError("No segmentation found in rules.")
         splitter = self._get_splitter(
-            processing_rule_mode=process_rule.get("mode"),
+            processing_rule_mode=mode,
             max_tokens=rules.segmentation.max_tokens,
             chunk_overlap=rules.segmentation.chunk_overlap,
             separator=rules.segmentation.separator,
-            embedding_model_instance=kwargs.get("embedding_model_instance"),
+            embedding_model_instance=embedding_model_instance,
         )
         all_documents = []
         for document in documents:
             # document clean
-            document_text = CleanProcessor.clean(document.page_content, kwargs.get("process_rule", {}))
+            document_text = CleanProcessor.clean(document.page_content, dict(process_rule))
             document.page_content = document_text
             # parse document to nodes
             document_nodes = splitter.split_documents([document])
@@ -108,7 +115,15 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
                         document_node.metadata["doc_id"] = doc_id
                         document_node.metadata["doc_hash"] = hash
                     multimodal_documents = (
-                        self._get_content_files(document_node, current_user) if document_node.metadata else None
+                        self._get_content_files(
+                            document_node,
+                            current_user,
+                            tenant_id=tenant_id,
+                            session=session,
+                            on_upload_file_created=on_upload_file_created,
+                        )
+                        if document_node.metadata
+                        else None
                     )
                     if multimodal_documents:
                         document_node.attachments = multimodal_documents
@@ -120,38 +135,50 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
             all_documents.extend(split_documents)
         return all_documents
 
+    @override
     def load(
         self,
         dataset: Dataset,
         documents: list[Document],
         multimodal_documents: list[AttachmentDocument] | None = None,
         with_keywords: bool = True,
-        **kwargs,
+        *,
+        session: Session,
     ) -> None:
         if dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
-            vector = Vector(dataset)
+            vector = (
+                self._load_vector_factory(dataset, session)
+                if self._load_vector_factory is not None
+                else Vector(dataset, session=session)
+            )
             vector.create(documents)
             if multimodal_documents and dataset.is_multimodal:
                 vector.create_multimodal(multimodal_documents)
             with_keywords = False
         if with_keywords:
-            keywords_list = kwargs.get("keywords_list")
             keyword = Keyword(dataset)
-            if keywords_list and len(keywords_list) > 0:
-                keyword.add_texts(documents, keywords_list=keywords_list)
-            else:
-                keyword.add_texts(documents)
+            keyword.add_texts(documents, session)
 
-    def clean(self, dataset: Dataset, node_ids: list[str] | None, with_keywords: bool = True, **kwargs) -> None:
+    @override
+    def clean(
+        self,
+        dataset: Dataset,
+        node_ids: list[str] | None,
+        with_keywords: bool = True,
+        *,
+        session: Session,
+        delete_summaries: bool = False,
+        delete_child_chunks: bool = False,
+        precomputed_child_node_ids: list[str] | None = None,
+    ) -> None:
         # Note: Summary indexes are now disabled (not deleted) when segments are disabled.
         # This method is called for actual deletion scenarios (e.g., when segment is deleted).
         # For disable operations, disable_summaries_for_segments is called directly in the task.
         # Only delete summaries if explicitly requested (e.g., when segment is actually deleted)
-        delete_summaries = kwargs.get("delete_summaries", False)
         if delete_summaries:
             if node_ids:
                 # Find segments by index_node_id
-                segments = db.session.scalars(
+                segments = session.scalars(
                     select(DocumentSegment).where(
                         DocumentSegment.dataset_id == dataset.id,
                         DocumentSegment.index_node_id.in_(node_ids),
@@ -159,13 +186,13 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
                 ).all()
                 segment_ids = [segment.id for segment in segments]
                 if segment_ids:
-                    SummaryIndexService.delete_summaries_for_segments(dataset, segment_ids)
+                    SummaryIndexAdapter.delete_summaries_for_segments(dataset, segment_ids, session=session)
             else:
                 # Delete all summaries for the dataset
-                SummaryIndexService.delete_summaries_for_segments(dataset, None)
+                SummaryIndexAdapter.delete_summaries_for_segments(dataset, None, session=session)
 
         if dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
-            vector = Vector(dataset)
+            vector = Vector(dataset, session=session)
             if node_ids:
                 vector.delete_by_ids(node_ids)
             else:
@@ -174,39 +201,12 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
         if with_keywords:
             keyword = Keyword(dataset)
             if node_ids:
-                keyword.delete_by_ids(node_ids)
+                keyword.delete_by_ids(node_ids, session)
             else:
-                keyword.delete()
+                keyword.delete(session=session)
 
-    def retrieve(
-        self,
-        retrieval_method: RetrievalMethod,
-        query: str,
-        dataset: Dataset,
-        top_k: int,
-        score_threshold: float,
-        reranking_model: RerankingModelDict,
-    ) -> list[Document]:
-        # Set search parameters.
-        results = RetrievalService.retrieve(
-            retrieval_method=retrieval_method,
-            dataset_id=dataset.id,
-            query=query,
-            top_k=top_k,
-            score_threshold=score_threshold,
-            reranking_model=reranking_model,
-        )
-        # Organize results.
-        docs = []
-        for result in results:
-            metadata = result.metadata
-            metadata["score"] = result.score
-            if result.score >= score_threshold:
-                doc = Document(page_content=result.page_content, metadata=metadata)
-                docs.append(doc)
-        return docs
-
-    def index(self, dataset: Dataset, document: DatasetDocument, chunks: Any) -> None:
+    @override
+    def index(self, dataset: Dataset, document: DatasetDocument, chunks: Any, session: Session) -> None:
         documents: list[Any] = []
         all_multimodal_documents: list[Any] = []
         if isinstance(chunks, list):
@@ -218,7 +218,7 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
                     "doc_hash": helper.generate_text_hash(content),
                 }
                 doc = Document(page_content=content, metadata=metadata)
-                attachments = self._get_content_files(doc)
+                attachments = self._get_content_files(doc, tenant_id=dataset.tenant_id, session=session)
                 if attachments:
                     doc.attachments = attachments
                     all_multimodal_documents.extend(attachments)
@@ -250,27 +250,40 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
                         all_multimodal_documents.append(file_document)
                     doc.attachments = attachments
                 else:
-                    account = AccountService.load_user(document.created_by)
+                    account = load_account(document.created_by)
                     if not account:
                         raise ValueError("Invalid account")
-                    doc.attachments = self._get_content_files(doc, current_user=account)
+                    doc.attachments = self._get_content_files(
+                        doc,
+                        current_user=account,
+                        tenant_id=dataset.tenant_id,
+                        session=session,
+                    )
                     if doc.attachments:
                         all_multimodal_documents.extend(doc.attachments)
                 documents.append(doc)
         if documents:
+            token_counts = calculate_segment_token_counts(dataset=dataset, documents=documents)
             # save node to document segment
             doc_store = DatasetDocumentStore(dataset=dataset, user_id=document.created_by, document_id=document.id)
             # add document segments
-            doc_store.add_documents(docs=documents, save_child=False)
+            doc_store.add_documents(
+                session=session,
+                docs=documents,
+                token_counts=token_counts,
+                save_child=False,
+            )
+            session.commit()
             if dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
-                vector = Vector(dataset)
+                vector = Vector(dataset, session=session)
                 vector.create(documents)
                 if all_multimodal_documents and dataset.is_multimodal:
                     vector.create_multimodal(all_multimodal_documents)
             elif dataset.indexing_technique == IndexTechniqueType.ECONOMY:
                 keyword = Keyword(dataset)
-                keyword.add_texts(documents)
+                keyword.add_texts(documents, session)
 
+    @override
     def format_preview(self, chunks: Any) -> ParagraphFormatPreviewDict:
         if isinstance(chunks, list):
             preview = []
@@ -285,17 +298,21 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
         else:
             raise ValueError("Chunks is not a list")
 
+    @override
     def generate_summary_preview(
         self,
         tenant_id: str,
         preview_texts: list[PreviewDetail],
         summary_index_setting: SummaryIndexSettingDict,
         doc_language: str | None = None,
+        *,
+        session: Session,
     ) -> list[PreviewDetail]:
         """
         For each segment, concurrently call generate_summary to generate a summary
         and write it to the summary attribute of PreviewDetail.
-        In preview mode (indexing-estimate), if any summary generation fails, the method will raise an exception.
+        In preview mode, failures raise rather than returning partial previews.
+        Moderation failures retain their original type for the HTTP error mapping.
         """
         import concurrent.futures
 
@@ -313,15 +330,25 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
             if flask_app:
                 # Ensure Flask app context in worker thread
                 with flask_app.app_context():
-                    summary, _ = self.generate_summary(
-                        tenant_id, preview.content, summary_index_setting, document_language=doc_language
-                    )
+                    with session_factory.create_session() as worker_session:
+                        summary, _ = self.generate_summary(
+                            tenant_id,
+                            preview.content,
+                            summary_index_setting,
+                            document_language=doc_language,
+                            session=worker_session,
+                        )
                     preview.summary = summary
             else:
                 # Fallback: try without app context (may fail)
-                summary, _ = self.generate_summary(
-                    tenant_id, preview.content, summary_index_setting, document_language=doc_language
-                )
+                with session_factory.create_session() as worker_session:
+                    summary, _ = self.generate_summary(
+                        tenant_id,
+                        preview.content,
+                        summary_index_setting,
+                        document_language=doc_language,
+                        session=worker_session,
+                    )
                 preview.summary = summary
 
         # Generate summaries concurrently using ThreadPoolExecutor
@@ -357,6 +384,9 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
 
         # In preview mode (indexing-estimate), if there are any errors, fail the request
         if errors:
+            for error in errors:
+                if isinstance(error, ModerationInvocationError):
+                    raise error
             error_messages = [str(e) for e in errors]
             error_summary = (
                 f"Failed to generate summaries for {len(errors)} chunk(s). "
@@ -376,9 +406,11 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
         summary_index_setting: SummaryIndexSettingDict | None = None,
         segment_id: str | None = None,
         document_language: str | None = None,
+        *,
+        session: Session,
     ) -> tuple[str, LLMUsage]:
         """
-        Generate summary for the given text using ModelInstance.invoke_llm and the default or custom summary prompt,
+        Generate summary for the given text using the configured LLM and the default or custom summary prompt,
         and supports vision models by including images from the segment attachments or text content.
 
         Args:
@@ -388,9 +420,41 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
             segment_id: Optional segment ID to fetch attachments from SegmentAttachmentBinding table
             document_language: Optional document language (e.g., "Chinese", "English")
                 to ensure summary is generated in the correct language
+            session: SQLAlchemy session used for summary image lookups
 
         Returns:
             Tuple of (summary_content, llm_usage) where llm_usage is LLMUsage object
+        """
+
+        def load_images() -> list[File]:
+            images = (
+                ParagraphIndexProcessor._extract_images_from_segment_attachments(tenant_id, segment_id, session)
+                if segment_id
+                else []
+            )
+            return images or ParagraphIndexProcessor._extract_images_from_text(tenant_id, text, session)
+
+        return ParagraphIndexProcessor.generate_summary_from_inputs(
+            tenant_id, text, summary_index_setting, document_language=document_language, image_loader=load_images
+        )
+
+    @staticmethod
+    @with_credit_usage_created_by(CreditUsageCreatedBy.KNOWLEDGE_INDEXING)
+    def generate_summary_from_inputs(
+        tenant_id: str,
+        text: str,
+        summary_index_setting: SummaryIndexSettingDict | None,
+        *,
+        document_language: str | None,
+        image_loader: Callable[[], list[File]],
+    ) -> tuple[str, LLMUsage]:
+        """Generate summary text with model reasoning removed.
+
+        Requires enabled settings naming a provider and model. The image loader
+        materializes images only for vision-capable models. Returns cleaned text
+        and the original LLMUsage object; output containing only reasoning returns
+        empty text for the caller to handle. Invalid settings or a response other
+        than LLMResult raise ValueError.
         """
         if not summary_index_setting or not summary_index_setting.get("enable"):
             raise ValueError("summary_index_setting is required and must be enabled to generate summary.")
@@ -414,17 +478,17 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
         # This is especially important for image-only chunks where text is empty or minimal
         if is_default_prompt:
             language_for_prompt = document_language or "the same language as the input content"
-            try:
+            # If default prompt doesn't have {language} placeholder, use it as-is
+            with contextlib.suppress(KeyError):
                 summary_prompt = summary_prompt.format(language=language_for_prompt)
-            except KeyError:
-                # If default prompt doesn't have {language} placeholder, use it as-is
-                pass
 
-        provider_manager = create_plugin_provider_manager(tenant_id=tenant_id)
-        provider_model_bundle = provider_manager.get_provider_model_bundle(
-            tenant_id, model_provider_name, ModelType.LLM
+        model_manager = ModelManager.for_tenant(tenant_id=tenant_id)
+        model_instance = model_manager.get_model_instance(
+            tenant_id=tenant_id,
+            provider=model_provider_name,
+            model_type=ModelType.LLM,
+            model=model_name,
         )
-        model_instance = ModelInstance(provider_model_bundle, model_name)
 
         # Get model schema to check if vision is supported
         model_schema = model_instance.model_type_instance.get_model_schema(model_name, model_instance.credentials)
@@ -433,13 +497,7 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
         # Extract images if model supports vision
         image_files = []
         if supports_vision:
-            # First, try to get images from SegmentAttachmentBinding (preferred method)
-            if segment_id:
-                image_files = ParagraphIndexProcessor._extract_images_from_segment_attachments(tenant_id, segment_id)
-
-            # If no images from attachments, fall back to extracting from text
-            if not image_files:
-                image_files = ParagraphIndexProcessor._extract_images_from_text(tenant_id, text)
+            image_files = image_loader()
 
         # Build prompt messages
         prompt_messages = []
@@ -455,8 +513,8 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
                         file, image_detail_config=ImagePromptMessageContent.DETAIL.LOW
                     )
                     prompt_message_contents.append(file_content)
-                except Exception as e:
-                    logger.warning("Failed to convert image file to prompt message content: %s", str(e))
+                except Exception:
+                    logger.warning("Failed to convert image file to prompt message content", exc_info=True)
                     continue
 
             # Add text content
@@ -480,20 +538,13 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
         if not isinstance(result, LLMResult):
             raise ValueError("Expected LLMResult when stream=False")
 
-        summary_content = result.message.get_text_content()
+        summary_content, _ = split_reasoning(result.message.get_text_content(), "separated")
         usage = result.usage
-
-        # Deduct quota for summary generation (same as workflow nodes)
-        try:
-            deduct_llm_quota(tenant_id=tenant_id, model_instance=model_instance, usage=usage)
-        except Exception as e:
-            # Log but don't fail summary generation if quota deduction fails
-            logger.warning("Failed to deduct quota for summary generation: %s", str(e))
 
         return summary_content, usage
 
     @staticmethod
-    def _extract_images_from_text(tenant_id: str, text: str) -> list[File]:
+    def _extract_images_from_text(tenant_id: str, text: str, session: Session) -> list[File]:
         """
         Extract images from markdown text and convert them to File objects.
 
@@ -542,7 +593,7 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
 
         # Get unique IDs for database query
         unique_upload_file_ids = list(set(upload_file_id_list))
-        upload_files = db.session.scalars(
+        upload_files = session.scalars(
             select(UploadFile).where(UploadFile.id.in_(unique_upload_file_ids), UploadFile.tenant_id == tenant_id)
         ).all()
 
@@ -566,14 +617,14 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
                     access_controller=_file_access_controller,
                 )
                 file_objects.append(file_obj)
-            except Exception as e:
-                logger.warning("Failed to create File object from UploadFile %s: %s", upload_file.id, str(e))
+            except Exception:
+                logger.warning("Failed to create File object from UploadFile %s", upload_file.id, exc_info=True)
                 continue
 
         return file_objects
 
     @staticmethod
-    def _extract_images_from_segment_attachments(tenant_id: str, segment_id: str) -> list[File]:
+    def _extract_images_from_segment_attachments(tenant_id: str, segment_id: str, session: Session) -> list[File]:
         """
         Extract images from SegmentAttachmentBinding table (preferred method).
         This matches how DatasetRetrieval gets segment attachments.
@@ -588,12 +639,13 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
         from sqlalchemy import select
 
         # Query attachments from SegmentAttachmentBinding table
-        attachments_with_bindings = db.session.execute(
+        attachments_with_bindings = session.execute(
             select(SegmentAttachmentBinding, UploadFile)
             .join(UploadFile, UploadFile.id == SegmentAttachmentBinding.attachment_id)
             .where(
                 SegmentAttachmentBinding.segment_id == segment_id,
                 SegmentAttachmentBinding.tenant_id == tenant_id,
+                UploadFile.tenant_id == tenant_id,
             )
         ).all()
 
@@ -609,11 +661,11 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
             try:
                 # Create File object directly (similar to DatasetRetrieval)
                 file_obj = File(
-                    id=upload_file.id,
+                    file_id=upload_file.id,
                     filename=upload_file.name,
                     extension="." + upload_file.extension,
                     mime_type=upload_file.mime_type,
-                    type=FileType.IMAGE,
+                    file_type=FileType.IMAGE,
                     transfer_method=FileTransferMethod.LOCAL_FILE,
                     remote_url=upload_file.source_url,
                     reference=build_file_reference(
@@ -623,8 +675,8 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
                     storage_key=upload_file.key,
                 )
                 file_objects.append(file_obj)
-            except Exception as e:
-                logger.warning("Failed to create File object from UploadFile %s: %s", upload_file.id, str(e))
+            except Exception:
+                logger.warning("Failed to create File object from UploadFile %s", upload_file.id, exc_info=True)
                 continue
 
         return file_objects

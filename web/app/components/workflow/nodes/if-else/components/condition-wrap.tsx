@@ -1,20 +1,24 @@
-'use client'
-import type { FC } from 'react'
 import type { Node, NodeOutPutVar, Var } from '../../../types'
-import type { CaseItem, HandleAddCondition, HandleAddSubVariableCondition, HandleRemoveCondition, handleRemoveSubVariableCondition, HandleToggleConditionLogicalOperator, HandleToggleSubVariableConditionLogicalOperator, HandleUpdateCondition, HandleUpdateSubVariableCondition } from '../types'
-import {
-  RiAddLine,
-  RiDeleteBinLine,
-  RiDraggable,
-} from '@remixicon/react'
+import type {
+  CaseItem,
+  HandleAddCondition,
+  HandleAddSubVariableCondition,
+  HandleRemoveCondition,
+  handleRemoveSubVariableCondition,
+  HandleToggleConditionLogicalOperator,
+  HandleToggleSubVariableConditionLogicalOperator,
+  HandleUpdateCondition,
+  HandleUpdateSubVariableCondition,
+} from '../types'
+import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
-import Button from '@/app/components/base/button'
-import { PortalSelect as Select } from '@/app/components/base/select'
-import { cn } from '@/utils/classnames'
+import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
 import { VarType } from '../../../types'
 import { SUB_VARIABLES } from '../../constants'
 import { useGetAvailableVars } from '../../variable-assigner/hooks'
@@ -44,7 +48,9 @@ type Props = {
   filterVar: (varPayload: Var) => boolean
 }
 
-const ConditionWrap: FC<Props> = ({
+export type ConditionWrapProps = Props
+
+const ConditionWrap = ({
   isSubVariable,
   caseId,
   conditionId,
@@ -65,169 +71,188 @@ const ConditionWrap: FC<Props> = ({
   availableNodes = [],
   varsIsVarFileAttribute = {},
   filterVar = () => true,
-}) => {
-  const { t } = useTranslation()
+}: Props) => {
+  const { t } = useTranslation(['common', 'workflowLogic'])
 
   const getAvailableVars = useGetAvailableVars()
 
   const [willDeleteCaseId, setWillDeleteCaseId] = useState('')
+  const keyboardSort = useKeyboardSortable({
+    items: cases,
+    onChange: (items) => handleSortCase(items.map((item) => ({ ...item, id: item.case_id }))),
+    disabled: readOnly || isSubVariable,
+  })
+  const sortableCases = keyboardSort.items.map((item) => ({ ...item, id: item.case_id }))
   const casesLength = cases.length
 
-  const filterNumberVar = useCallback((varPayload: Var) => {
+  const filterNumberVar = (varPayload: Var) => {
     return varPayload.type === VarType.number
-  }, [])
+  }
 
-  const subVarOptions = SUB_VARIABLES.map(item => ({
+  const subVarOptions = SUB_VARIABLES.map((item) => ({
     name: item,
     value: item,
   }))
 
   return (
     <>
+      {keyboardSort.announcement}
       <ReactSortable
-        list={cases.map(caseItem => ({ ...caseItem, id: caseItem.case_id }))}
-        setList={handleSortCase}
+        list={sortableCases}
+        setList={(items) => {
+          if (
+            !keyboardSort.isSorting &&
+            items.some((item, index) => item.id !== sortableCases[index]?.id)
+          )
+            handleSortCase(items)
+        }}
         handle=".handle"
         ghostClass="bg-components-panel-bg"
         animation={150}
-        disabled={readOnly || isSubVariable}
+        disabled={readOnly || isSubVariable || keyboardSort.isSorting}
       >
-        {
-          cases.map((item, index) => (
-            <div key={item.case_id}>
-              <div
-                className={cn(
-                  'group relative radius-lg bg-components-panel-bg',
-                  willDeleteCaseId === item.case_id && 'bg-state-destructive-hover',
-                  !isSubVariable && 'min-h-[40px] px-3 py-1 ',
-                  isSubVariable && 'px-1 py-2',
-                )}
-              >
-                {!isSubVariable && (
-                  <>
-                    <RiDraggable className={cn(
-                      'handle absolute left-1 top-2 hidden h-3 w-3 cursor-pointer text-text-quaternary',
-                      casesLength > 1 && 'group-hover:block',
-                    )}
-                    />
-                    <div className={cn(
-                      'absolute left-4 text-[13px] font-semibold leading-4 text-text-secondary',
+        {keyboardSort.items.map((item, index) => (
+          <div key={item.case_id}>
+            <div
+              className={cn(
+                'group relative rounded-[10px] bg-components-panel-bg',
+                willDeleteCaseId === item.case_id && 'bg-state-destructive-hover',
+                !isSubVariable && 'min-h-10 px-3 py-1',
+                isSubVariable && 'px-1 py-2',
+              )}
+            >
+              {!isSubVariable && (
+                <>
+                  {!readOnly && casesLength > 1 && (
+                    <IconButton
+                      {...keyboardSort.getHandleProps(index)}
+                      className="handle pointer-events-none absolute -inset-s-2 top-1 z-10 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus:pointer-events-auto focus:opacity-100 aria-pressed:pointer-events-auto aria-pressed:opacity-100"
+                    >
+                      <span aria-hidden="true" className="i-ri-draggable size-3" />
+                    </IconButton>
+                  )}
+                  <div
+                    className={cn(
+                      'absolute inset-s-4 text-[13px] leading-4 font-semibold text-text-secondary',
                       casesLength === 1 ? 'top-2.5' : 'top-1',
                     )}
-                    >
-                      {
-                        index === 0 ? 'IF' : 'ELIF'
-                      }
-                      {
-                        casesLength > 1 && (
-                          <div className="text-[10px] font-medium text-text-tertiary">
-                            CASE
-                            {index + 1}
-                          </div>
-                        )
-                      }
-                    </div>
-                  </>
-                )}
+                  >
+                    {index === 0 ? 'IF' : 'ELIF'}
+                    {casesLength > 1 && (
+                      <div className="text-2xs font-medium text-text-tertiary">
+                        CASE
+                        {index + 1}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
 
-                {
-                  !!item.conditions.length && (
-                    <div className="mb-2">
-                      <ConditionList
-                        disabled={readOnly}
-                        caseItem={item}
-                        caseId={isSubVariable ? caseId! : item.case_id}
-                        conditionId={conditionId}
-                        onUpdateCondition={handleUpdateCondition}
-                        onRemoveCondition={handleRemoveCondition}
-                        onToggleConditionLogicalOperator={handleToggleConditionLogicalOperator}
-                        nodeId={id}
-                        nodesOutputVars={nodesOutputVars}
-                        availableNodes={availableNodes}
-                        filterVar={filterVar}
-                        numberVariables={getAvailableVars(id, '', filterNumberVar)}
-                        varsIsVarFileAttribute={varsIsVarFileAttribute}
-                        onAddSubVariableCondition={handleAddSubVariableCondition}
-                        onRemoveSubVariableCondition={handleRemoveSubVariableCondition}
-                        onUpdateSubVariableCondition={handleUpdateSubVariableCondition}
-                        onToggleSubVariableConditionLogicalOperator={handleToggleSubVariableConditionLogicalOperator}
-                        isSubVariable={isSubVariable}
-                      />
-                    </div>
-                  )
-                }
+              {!!item.conditions.length && (
+                <div className="mb-2">
+                  <ConditionList
+                    disabled={readOnly}
+                    caseItem={item}
+                    caseId={isSubVariable ? caseId! : item.case_id}
+                    conditionId={conditionId}
+                    onUpdateCondition={handleUpdateCondition}
+                    onRemoveCondition={handleRemoveCondition}
+                    onToggleConditionLogicalOperator={handleToggleConditionLogicalOperator}
+                    nodeId={id}
+                    nodesOutputVars={nodesOutputVars}
+                    availableNodes={availableNodes}
+                    filterVar={filterVar}
+                    numberVariables={getAvailableVars(id, '', filterNumberVar)}
+                    varsIsVarFileAttribute={varsIsVarFileAttribute}
+                    onAddSubVariableCondition={handleAddSubVariableCondition}
+                    onRemoveSubVariableCondition={handleRemoveSubVariableCondition}
+                    onUpdateSubVariableCondition={handleUpdateSubVariableCondition}
+                    onToggleSubVariableConditionLogicalOperator={
+                      handleToggleSubVariableConditionLogicalOperator
+                    }
+                    isSubVariable={isSubVariable}
+                    renderConditionWrap={renderConditionWrap}
+                  />
+                </div>
+              )}
 
-                <div className={cn(
-                  'flex items-center justify-between pr-[30px]',
+              <div
+                className={cn(
+                  'flex items-center justify-between pe-7.5',
                   !item.conditions.length && !isSubVariable && 'mt-1',
                   !item.conditions.length && isSubVariable && 'mt-2',
-                  !isSubVariable && ' pl-[60px]',
+                  !isSubVariable && 'ps-15',
                 )}
-                >
-                  {isSubVariable
-                    ? (
-                        <Select
-                          popupInnerClassName="w-[165px] max-h-none"
-                          onSelect={value => handleAddSubVariableCondition?.(caseId!, conditionId!, value.value as string)}
-                          items={subVarOptions}
-                          value=""
-                          renderTrigger={() => (
-                            <Button
-                              size="small"
-                              disabled={readOnly}
-                            >
-                              <RiAddLine className="mr-1 h-3.5 w-3.5" />
-                              {t('nodes.ifElse.addSubVariable', { ns: 'workflow' })}
-                            </Button>
-                          )}
-                          hideChecked
-                        />
-                      )
-                    : (
-                        <ConditionAdd
-                          disabled={readOnly}
-                          caseId={item.case_id}
-                          variables={getAvailableVars(id, '', filterVar)}
-                          onSelectVariable={handleAddCondition!}
-                        />
-                      )}
+              >
+                {isSubVariable ? (
+                  <Menu disabled={readOnly}>
+                    <MenuTrigger
+                      render={
+                        <Button size="sm" disabled={readOnly}>
+                          <span aria-hidden="true" className="i-ri-add-line size-3.5" />
+                          {t(($) => $['nodes.ifElse.addSubVariable'], { ns: 'workflowLogic' })}
+                        </Button>
+                      }
+                    />
+                    <MenuContent align="start" className="w-41.25">
+                      {subVarOptions.map((option) => (
+                        <MenuItem
+                          key={option.value}
+                          onClick={() =>
+                            handleAddSubVariableCondition?.(caseId!, conditionId!, option.value)
+                          }
+                        >
+                          {option.name}
+                        </MenuItem>
+                      ))}
+                    </MenuContent>
+                  </Menu>
+                ) : (
+                  <ConditionAdd
+                    disabled={readOnly}
+                    caseId={item.case_id}
+                    variables={getAvailableVars(id, '', filterVar)}
+                    onSelectVariable={handleAddCondition!}
+                  />
+                )}
 
-                  {
-                    ((index === 0 && casesLength > 1) || (index > 0)) && (
-                      <Button
-                        className="hover:bg-components-button-destructive-ghost-bg-hover hover:text-components-button-destructive-ghost-text"
-                        size="small"
-                        variant="ghost"
-                        disabled={readOnly}
-                        onClick={() => handleRemoveCase?.(item.case_id)}
-                        onMouseEnter={() => setWillDeleteCaseId(item.case_id)}
-                        onMouseLeave={() => setWillDeleteCaseId('')}
-                      >
-                        <RiDeleteBinLine className="mr-1 h-3.5 w-3.5" />
-                        {t('operation.remove', { ns: 'common' })}
-                      </Button>
-                    )
-                  }
-                </div>
+                {((index === 0 && casesLength > 1) || index > 0) && (
+                  <Button
+                    className="hover:bg-components-button-destructive-ghost-bg-hover hover:text-components-button-destructive-ghost-text"
+                    size="sm"
+                    variant="ghost"
+                    disabled={readOnly}
+                    onClick={() => handleRemoveCase?.(item.case_id)}
+                    onMouseEnter={() => setWillDeleteCaseId(item.case_id)}
+                    onMouseLeave={() => setWillDeleteCaseId('')}
+                  >
+                    <span aria-hidden="true" className="i-ri-delete-bin-line size-3.5" />
+                    {t(($) => $['operation.remove'], { ns: 'common' })}
+                  </Button>
+                )}
               </div>
-              {!isSubVariable && (
-                <div className="mx-3 my-2 h-px bg-divider-subtle"></div>
-              )}
             </div>
-          ))
-        }
+            {!isSubVariable && <div className="mx-3 my-2 h-px bg-divider-subtle"></div>}
+          </div>
+        ))}
       </ReactSortable>
-      {(cases.length === 0) && (
+      {isSubVariable && casesLength === 0 && (
         <Button
-          size="small"
+          size="sm"
           disabled={readOnly}
           onClick={() => handleAddSubVariableCondition?.(caseId!, conditionId!)}
         >
-          <RiAddLine className="mr-1 h-3.5 w-3.5" />
-          {t('nodes.ifElse.addSubVariable', { ns: 'workflow' })}
+          <span aria-hidden="true" className="i-ri-add-line size-3.5" />
+          {t(($) => $['nodes.ifElse.addSubVariable'], { ns: 'workflowLogic' })}
         </Button>
       )}
     </>
   )
 }
-export default React.memo(ConditionWrap)
+const MemoConditionWrap = memo(ConditionWrap)
+
+function renderConditionWrap(props: ConditionWrapProps) {
+  return <MemoConditionWrap {...props} />
+}
+
+export default MemoConditionWrap

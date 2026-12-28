@@ -1,42 +1,40 @@
-'use client'
 import type { FormRefObject } from '@/app/components/base/form/types'
-import type { TriggerOAuthClientParams, TriggerOAuthConfig, TriggerSubscriptionBuilder } from '@/app/components/workflow/block-selector/types'
-import type { ConfigureTriggerOAuthPayload } from '@/service/use-triggers'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type {
+  TriggerOAuthClientParams,
+  TriggerOAuthConfig,
+  TriggerSubscriptionBuilder,
+} from '@/app/components/workflow/block-selector/types'
+import type { ConfigureTriggerOAuthPayload } from '@/service/trigger-queries'
+import { useMutation } from '@tanstack/react-query'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from '@/app/components/base/ui/toast'
+import { toast } from '@/app/notifications'
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import {
-  useConfigureTriggerOAuth,
-  useDeleteTriggerOAuth,
-  useInitiateTriggerOAuth,
-  useVerifyAndUpdateTriggerSubscriptionBuilder,
-} from '@/service/use-triggers'
+  configureTriggerOAuthMutationOptions,
+  deleteTriggerOAuthMutationOptions,
+  initiateTriggerOAuthMutationOptions,
+  verifyAndUpdateTriggerSubscriptionBuilderMutationOptions,
+} from '@/service/trigger-queries'
+import { getErrorMessage } from '@/utils/error-message'
 
-export enum AuthorizationStatusEnum {
-  Pending = 'pending',
-  Success = 'success',
-  Failed = 'failed',
-}
+const AuthorizationStatusEnum = {
+  Pending: 'pending',
+  Success: 'success',
+  Failed: 'failed',
+} as const
 
-export enum ClientTypeEnum {
-  Default = 'default',
-  Custom = 'custom',
-}
+type AuthorizationStatusEnum =
+  (typeof AuthorizationStatusEnum)[keyof typeof AuthorizationStatusEnum]
+
+export const ClientTypeEnum = {
+  Default: 'default',
+  Custom: 'custom',
+} as const
+
+export type ClientTypeEnum = (typeof ClientTypeEnum)[keyof typeof ClientTypeEnum]
 
 const POLL_INTERVAL_MS = 3000
-
-// Extract error message from various error formats
-export const getErrorMessage = (error: unknown, fallback: string): string => {
-  if (error instanceof Error && error.message)
-    return error.message
-  if (typeof error === 'object' && error && 'message' in error) {
-    const message = (error as { message?: string }).message
-    if (typeof message === 'string' && message)
-      return message
-  }
-  return fallback
-}
 
 type UseOAuthClientStateParams = {
   oauthConfig?: TriggerOAuthConfig
@@ -70,10 +68,12 @@ export const useOAuthClientState = ({
   onClose,
   showOAuthCreateModal,
 }: UseOAuthClientStateParams): UseOAuthClientStateReturn => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['plugin', 'pluginTrigger'])
 
   // State management
-  const [subscriptionBuilder, setSubscriptionBuilder] = useState<TriggerSubscriptionBuilder | undefined>()
+  const [subscriptionBuilder, setSubscriptionBuilder] = useState<
+    TriggerSubscriptionBuilder | undefined
+  >()
   const [authorizationStatus, setAuthorizationStatus] = useState<AuthorizationStatusEnum>()
   const [clientType, setClientType] = useState<ClientTypeEnum>(
     oauthConfig?.system_configured ? ClientTypeEnum.Default : ClientTypeEnum.Custom,
@@ -82,19 +82,22 @@ export const useOAuthClientState = ({
   const clientFormRef = useRef<FormRefObject>(null)
 
   // Mutations
-  const { mutate: initiateOAuth } = useInitiateTriggerOAuth()
-  const { mutate: verifyBuilder } = useVerifyAndUpdateTriggerSubscriptionBuilder()
-  const { mutate: configureOAuth } = useConfigureTriggerOAuth()
-  const { mutate: deleteOAuth } = useDeleteTriggerOAuth()
+  const { mutate: initiateOAuth } = useMutation(initiateTriggerOAuthMutationOptions())
+  const { mutate: verifyBuilder } = useMutation(
+    verifyAndUpdateTriggerSubscriptionBuilderMutationOptions(),
+  )
+  const { mutate: configureOAuth } = useMutation(configureTriggerOAuthMutationOptions())
+  const { mutate: deleteOAuth } = useMutation(
+    deleteTriggerOAuthMutationOptions({ meta: { errorToast: false } }),
+  )
 
   // Compute OAuth client schema with default values
   const oauthClientSchema = useMemo(() => {
     const { oauth_client_schema, params } = oauthConfig || {}
-    if (!oauth_client_schema?.length || !params)
-      return []
+    if (!oauth_client_schema?.length || !params) return []
 
     const paramKeys = Object.keys(params)
-    return oauth_client_schema.map(schema => ({
+    return oauth_client_schema.map((schema) => ({
       ...schema,
       default: paramKeys.includes(schema.name) ? params[schema.name] : schema.default,
     }))
@@ -103,48 +106,55 @@ export const useOAuthClientState = ({
   // Compute confirm button text based on authorization status
   const confirmButtonText = useMemo(() => {
     if (authorizationStatus === AuthorizationStatusEnum.Pending)
-      return t('modal.common.authorizing', { ns: 'pluginTrigger' })
+      return t(($) => $['modal.common.authorizing'], { ns: 'pluginTrigger' })
     if (authorizationStatus === AuthorizationStatusEnum.Success)
-      return t('modal.oauth.authorization.waitingJump', { ns: 'pluginTrigger' })
-    return t('auth.saveAndAuth', { ns: 'plugin' })
+      return t(($) => $['modal.oauth.authorization.waitingJump'], { ns: 'pluginTrigger' })
+    return t(($) => $['auth.saveAndAuth'], { ns: 'plugin' })
   }, [authorizationStatus, t])
 
   // Authorization handler
-  const handleAuthorization = useCallback(() => {
+  const handleAuthorization = () => {
     setAuthorizationStatus(AuthorizationStatusEnum.Pending)
     initiateOAuth(providerName, {
       onSuccess: (response) => {
         setSubscriptionBuilder(response.subscription_builder)
         openOAuthPopup(response.authorization_url, (callbackData) => {
-          if (!callbackData)
-            return
-          toast.success(t('modal.oauth.authorization.authSuccess', { ns: 'pluginTrigger' }))
+          if (!callbackData) return
+          toast.success(
+            t(($) => $['modal.oauth.authorization.authSuccess'], { ns: 'pluginTrigger' }),
+          )
           onClose()
           showOAuthCreateModal(response.subscription_builder)
         })
       },
-      onError: () => {
+      onError: (error) => {
         setAuthorizationStatus(AuthorizationStatusEnum.Failed)
-        toast.error(t('modal.oauth.authorization.authFailed', { ns: 'pluginTrigger' }))
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['modal.oauth.authorization.authFailed'], { ns: 'pluginTrigger' }),
+        )
       },
     })
-  }, [providerName, initiateOAuth, onClose, showOAuthCreateModal, t])
+  }
 
   // Remove handler
-  const handleRemove = useCallback(() => {
+  const handleRemove = () => {
     deleteOAuth(providerName, {
       onSuccess: () => {
         onClose()
-        toast.success(t('modal.oauth.remove.success', { ns: 'pluginTrigger' }))
+        toast.success(t(($) => $['modal.oauth.remove.success'], { ns: 'pluginTrigger' }))
       },
       onError: (error: unknown) => {
-        toast.error(getErrorMessage(error, t('modal.oauth.remove.failed', { ns: 'pluginTrigger' })))
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['modal.oauth.remove.failed'], { ns: 'pluginTrigger' }),
+        )
       },
     })
-  }, [providerName, deleteOAuth, onClose, t])
+  }
 
   // Save handler
-  const handleSave = useCallback((needAuth: boolean) => {
+  const handleSave = (needAuth: boolean) => {
     const isCustom = clientType === ClientTypeEnum.Custom
     const params: ConfigureTriggerOAuthPayload = {
       provider: providerName,
@@ -152,20 +162,15 @@ export const useOAuthClientState = ({
     }
 
     if (isCustom && oauthClientSchema?.length) {
-      const clientFormValues = clientFormRef.current?.getFormValues({}) as {
-        values: TriggerOAuthClientParams
-        isCheckValidated: boolean
-      } | undefined
+      const clientFormValues = clientFormRef.current?.getFormValues({}) as
+        | {
+            values: TriggerOAuthClientParams
+            isCheckValidated: boolean
+          }
+        | undefined
       // Handle missing ref or form values
-      if (!clientFormValues || !clientFormValues.isCheckValidated)
-        return
-      const clientParams = { ...clientFormValues.values }
-      // Preserve hidden values if unchanged
-      if (clientParams.client_id === oauthConfig?.params.client_id)
-        clientParams.client_id = '[__HIDDEN__]'
-      if (clientParams.client_secret === oauthConfig?.params.client_secret)
-        clientParams.client_secret = '[__HIDDEN__]'
-      params.client_params = clientParams
+      if (!clientFormValues || !clientFormValues.isCheckValidated) return
+      params.client_params = clientFormValues.values
     }
 
     configureOAuth(params, {
@@ -175,19 +180,17 @@ export const useOAuthClientState = ({
           return
         }
         onClose()
-        toast.success(t('modal.oauth.save.success', { ns: 'pluginTrigger' }))
+        toast.success(t(($) => $['modal.oauth.save.success'], { ns: 'pluginTrigger' }))
       },
     })
-  }, [clientType, providerName, oauthClientSchema, oauthConfig?.params, configureOAuth, handleAuthorization, onClose, t])
+  }
 
   // Polling effect for authorization verification
   useEffect(() => {
-    const shouldPoll = providerName
-      && subscriptionBuilder
-      && authorizationStatus === AuthorizationStatusEnum.Pending
+    const shouldPoll =
+      providerName && subscriptionBuilder && authorizationStatus === AuthorizationStatusEnum.Pending
 
-    if (!shouldPoll)
-      return
+    if (!shouldPoll) return
 
     const pollInterval = setInterval(() => {
       verifyBuilder(

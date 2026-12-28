@@ -1,34 +1,9 @@
 /**
  * Workflow test environment — composable providers + render helpers.
  *
- * ## Quick start (hook)
- *
- * ```ts
- * import { resetReactFlowMockState, rfState } from '../../__tests__/reactflow-mock-state'
- * import { renderWorkflowHook } from '../../__tests__/workflow-test-env'
- *
- * // Mock ReactFlow (one line, only needed when the hook imports reactflow)
- * vi.mock('reactflow', async () =>
- *   (await import('../../__tests__/reactflow-mock-state')).createReactFlowModuleMock(),
- * )
- *
- * it('example', () => {
- *   resetReactFlowMockState()
- *   rfState.nodes = [{ id: 'n1', position: { x: 0, y: 0 }, data: {} }]
- *
- *   const { result, store } = renderWorkflowHook(
- *     () => useMyHook(),
- *     {
- *       initialStoreState: { workflowRunningData: {...} },
- *       hooksStoreProps: { doSyncWorkflowDraft: vi.fn() },
- *     },
- *   )
- *
- *   result.current.doSomething()
- *   expect(store.getState().someValue).toBe(expected)
- *   expect(rfState.setNodes).toHaveBeenCalled()
- * })
- * ```
+ * Use renderWorkflowCanvasHook for graph-reading hooks and seed nodes/edges in options.
+ * Use renderWorkflowFlowComponent when the contract needs a mounted ReactFlow canvas.
+ * Assert resulting graph, workflow store or DOM state; keep owner hooks real.
  *
  * ## Quick start (component)
  *
@@ -60,29 +35,32 @@
  * })
  * ```
  */
-import type { RenderHookOptions, RenderHookResult, RenderOptions, RenderResult } from '@testing-library/react'
-import type { Shape as HooksStoreShape } from '../hooks-store/store'
-import type { Shape } from '../store/workflow'
+import type {
+  RenderHookOptions,
+  RenderHookResult,
+  RenderOptions,
+  RenderResult,
+} from '@testing-library/react'
+import type { ComponentProps, ComponentType, CSSProperties, ReactElement, ReactNode } from 'react'
 import type { Edge, Node, WorkflowRunningData } from '../types'
-import type { WorkflowHistoryStoreApi } from '../workflow-history-store'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, renderHook } from '@testing-library/react'
-import isDeepEqual from 'fast-deep-equal'
-import * as React from 'react'
-import ReactFlow, { ReactFlowProvider } from 'reactflow'
-import { temporal } from 'zundo'
-import { create } from 'zustand'
-import { WorkflowContext } from '../context'
-import { HooksStoreContext } from '../hooks-store/provider'
-import { createHooksStore } from '../hooks-store/store'
-import { createWorkflowStore } from '../store/workflow'
+import type { StoreInstances, WorkflowProviderOptions } from './workflow-test-providers'
+import { createElement, useState } from 'react'
+import ReactFlow, { ReactFlowProvider, useStoreApi } from 'reactflow'
+import { render, renderHook } from '@/test/console/render'
 import { WorkflowRunningStatus } from '../types'
-import { WorkflowHistoryStoreContext } from '../workflow-history-store'
+import {
+  createTestWorkflowStore as createProviderWorkflowStore,
+  createStoresFromOptions,
+  createWorkflowWrapper,
+} from './workflow-test-providers'
+
+export function createTestWorkflowStore(...args: Parameters<typeof createProviderWorkflowStore>) {
+  return createProviderWorkflowStore(...args)
+}
 
 // Re-exports are in a separate non-JSX file to avoid react-refresh warnings.
 // Import directly from the individual modules:
 //   reactflow-mock-state.ts  → rfState, resetReactFlowMockState, createReactFlowModuleMock
-//   service-mock-factory.ts  → createToolServiceMock, createTriggerServiceMock, ...
 //   fixtures.ts              → createNode, createEdge, createLinearGraph, ...
 
 // ---------------------------------------------------------------------------
@@ -101,101 +79,6 @@ export function baseRunningData(overrides: Record<string, unknown> = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// Store creation helpers
-// ---------------------------------------------------------------------------
-
-type WorkflowStore = ReturnType<typeof createWorkflowStore>
-type HooksStore = ReturnType<typeof createHooksStore>
-
-export function createTestWorkflowStore(initialState?: Partial<Shape>): WorkflowStore {
-  const store = createWorkflowStore({})
-  if (initialState)
-    store.setState(initialState)
-  return store
-}
-
-function createTestHooksStore(props?: Partial<HooksStoreShape>): HooksStore {
-  const store = createHooksStore(props ?? {})
-  if (props)
-    store.setState(props)
-  return store
-}
-
-// ---------------------------------------------------------------------------
-// Shared provider options & wrapper factory
-// ---------------------------------------------------------------------------
-
-type HistoryStoreConfig = {
-  nodes?: Node[]
-  edges?: Edge[]
-}
-
-type WorkflowProviderOptions = {
-  initialStoreState?: Partial<Shape>
-  hooksStoreProps?: Partial<HooksStoreShape>
-  historyStore?: HistoryStoreConfig
-}
-
-type StoreInstances = {
-  store: WorkflowStore
-  hooksStore?: HooksStore
-}
-
-function createStoresFromOptions(options: WorkflowProviderOptions): StoreInstances {
-  const store = createTestWorkflowStore(options.initialStoreState)
-  const hooksStore = options.hooksStoreProps !== undefined
-    ? createTestHooksStore(options.hooksStoreProps)
-    : undefined
-  return { store, hooksStore }
-}
-
-function createWorkflowWrapper(
-  stores: StoreInstances,
-  historyConfig?: HistoryStoreConfig,
-) {
-  const historyCtxValue = historyConfig
-    ? createTestHistoryStoreContext(historyConfig)
-    : undefined
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
-      },
-    },
-  })
-
-  return ({ children }: { children: React.ReactNode }) => {
-    let inner: React.ReactNode = children
-
-    if (historyCtxValue) {
-      inner = React.createElement(
-        WorkflowHistoryStoreContext.Provider,
-        { value: historyCtxValue },
-        inner,
-      )
-    }
-
-    if (stores.hooksStore) {
-      inner = React.createElement(
-        HooksStoreContext.Provider,
-        { value: stores.hooksStore },
-        inner,
-      )
-    }
-
-    return React.createElement(
-      QueryClientProvider,
-      { client: queryClient },
-      React.createElement(
-        WorkflowContext.Provider,
-        { value: stores.store },
-        inner,
-      ),
-    )
-  }
-}
-
-// ---------------------------------------------------------------------------
 // renderWorkflowHook — composable hook renderer
 // ---------------------------------------------------------------------------
 
@@ -209,16 +92,28 @@ type WorkflowHookTestResult<R, P> = RenderHookResult<R, P> & StoreInstances
  * Contexts provided based on options:
  * - **Always**: `WorkflowContext` (real zustand store)
  * - **hooksStoreProps**: `HooksStoreContext` (real zustand store)
- * - **historyStore**: `WorkflowHistoryStoreContext` (real zundo temporal store)
+ * - **historyStore**: workflow history zundo store on `WorkflowContext`
  */
 export function renderWorkflowHook<R, P = undefined>(
   hook: (props: P) => R,
   options?: WorkflowHookTestOptions<P>,
 ): WorkflowHookTestResult<R, P> {
-  const { initialStoreState, hooksStoreProps, historyStore: historyConfig, ...rest } = options ?? {}
+  const {
+    initialStoreState,
+    injectWorkflowStoreSliceFn,
+    hooksStoreProps,
+    historyStore: historyConfig,
+    queryClient,
+    resource,
+    ...rest
+  } = options ?? {}
 
-  const stores = createStoresFromOptions({ initialStoreState, hooksStoreProps })
-  const wrapper = createWorkflowWrapper(stores, historyConfig)
+  const stores = createStoresFromOptions({
+    initialStoreState,
+    hooksStoreProps,
+    injectWorkflowStoreSliceFn,
+  })
+  const wrapper = createWorkflowWrapper(stores, historyConfig, queryClient, resource)
 
   const renderResult = renderHook(hook, { wrapper, ...rest })
   return { ...renderResult, ...stores }
@@ -238,16 +133,28 @@ type WorkflowComponentTestResult = RenderResult & StoreInstances
  * Provides the same context layers as `renderWorkflowHook`:
  * - **Always**: `WorkflowContext` (real zustand store)
  * - **hooksStoreProps**: `HooksStoreContext` (real zustand store)
- * - **historyStore**: `WorkflowHistoryStoreContext` (real zundo temporal store)
+ * - **historyStore**: workflow history zundo store on `WorkflowContext`
  */
 export function renderWorkflowComponent(
-  ui: React.ReactElement,
+  ui: ReactElement,
   options?: WorkflowComponentTestOptions,
 ): WorkflowComponentTestResult {
-  const { initialStoreState, hooksStoreProps, historyStore: historyConfig, ...renderOptions } = options ?? {}
+  const {
+    initialStoreState,
+    injectWorkflowStoreSliceFn,
+    hooksStoreProps,
+    historyStore: historyConfig,
+    queryClient,
+    resource,
+    ...renderOptions
+  } = options ?? {}
 
-  const stores = createStoresFromOptions({ initialStoreState, hooksStoreProps })
-  const wrapper = createWorkflowWrapper(stores, historyConfig)
+  const stores = createStoresFromOptions({
+    initialStoreState,
+    hooksStoreProps,
+    injectWorkflowStoreSliceFn,
+  })
+  const wrapper = createWorkflowWrapper(stores, historyConfig, queryClient, resource)
 
   const renderResult = render(ui, { wrapper, ...renderOptions })
   return { ...renderResult, ...stores }
@@ -260,8 +167,8 @@ export function renderWorkflowComponent(
 type WorkflowFlowOptions = WorkflowProviderOptions & {
   nodes?: Node[]
   edges?: Edge[]
-  reactFlowProps?: Omit<React.ComponentProps<typeof ReactFlow>, 'children' | 'nodes' | 'edges'>
-  canvasStyle?: React.CSSProperties
+  reactFlowProps?: Omit<ComponentProps<typeof ReactFlow>, 'children' | 'nodes' | 'edges'>
+  canvasStyle?: CSSProperties
 }
 
 type WorkflowFlowComponentTestOptions = Omit<RenderOptions, 'wrapper'> & WorkflowFlowOptions
@@ -275,48 +182,60 @@ function createWorkflowFlowWrapper(
     edges = [],
     reactFlowProps,
     canvasStyle,
+    resource,
+    queryClient,
   }: WorkflowFlowOptions,
 ) {
-  const workflowWrapper = createWorkflowWrapper(stores, historyConfig)
+  const workflowWrapper = createWorkflowWrapper(stores, historyConfig, queryClient, resource)
 
-  return ({ children }: { children: React.ReactNode }) => React.createElement(
-    workflowWrapper,
-    null,
-    React.createElement(
-      'div',
-      { style: { width: 800, height: 600, ...canvasStyle } },
-      React.createElement(
-        ReactFlowProvider,
-        null,
-        React.createElement(ReactFlow, { fitView: true, ...reactFlowProps, nodes, edges }),
-        children,
+  return ({ children }: { children: ReactNode }) =>
+    createElement(
+      workflowWrapper,
+      null,
+      createElement(
+        'div',
+        { style: { width: 800, height: 600, ...canvasStyle } },
+        createElement(
+          ReactFlowProvider,
+          null,
+          createElement(ReactFlow, { fitView: true, ...reactFlowProps, nodes, edges }),
+          children,
+        ),
       ),
-    ),
-  )
+    )
 }
 
 export function renderWorkflowFlowComponent(
-  ui: React.ReactElement,
+  ui: ReactElement,
   options?: WorkflowFlowComponentTestOptions,
 ): WorkflowComponentTestResult {
   const {
     initialStoreState,
+    injectWorkflowStoreSliceFn,
     hooksStoreProps,
     historyStore,
     nodes,
     edges,
     reactFlowProps,
     canvasStyle,
+    resource,
+    queryClient,
     ...renderOptions
   } = options ?? {}
 
-  const stores = createStoresFromOptions({ initialStoreState, hooksStoreProps })
+  const stores = createStoresFromOptions({
+    initialStoreState,
+    hooksStoreProps,
+    injectWorkflowStoreSliceFn,
+  })
   const wrapper = createWorkflowFlowWrapper(stores, {
     historyStore,
     nodes,
     edges,
     reactFlowProps,
     canvasStyle,
+    resource,
+    queryClient,
   })
 
   const renderResult = render(ui, { wrapper, ...renderOptions })
@@ -329,26 +248,125 @@ export function renderWorkflowFlowHook<R, P = undefined>(
 ): WorkflowHookTestResult<R, P> {
   const {
     initialStoreState,
+    injectWorkflowStoreSliceFn,
     hooksStoreProps,
     historyStore,
     nodes,
     edges,
     reactFlowProps,
     canvasStyle,
+    resource,
+    queryClient,
     ...rest
   } = options ?? {}
 
-  const stores = createStoresFromOptions({ initialStoreState, hooksStoreProps })
+  const stores = createStoresFromOptions({
+    initialStoreState,
+    hooksStoreProps,
+    injectWorkflowStoreSliceFn,
+  })
   const wrapper = createWorkflowFlowWrapper(stores, {
     historyStore,
     nodes,
     edges,
     reactFlowProps,
     canvasStyle,
+    resource,
+    queryClient,
   })
 
   const renderResult = renderHook(hook, { wrapper, ...rest })
   return { ...renderResult, ...stores }
+}
+
+// ---------------------------------------------------------------------------
+// renderWorkflowCanvasHook — real ReactFlow store without a mounted canvas
+// ---------------------------------------------------------------------------
+
+type WorkflowCanvasState = {
+  nodes?: Node[]
+  edges?: Edge[]
+  transform?: [number, number, number]
+}
+
+type WorkflowCanvasHookTestOptions<P> = Omit<RenderHookOptions<P>, 'wrapper'> &
+  WorkflowProviderOptions &
+  WorkflowCanvasState & {
+    /** Extra providers rendered inside the workflow and ReactFlow providers. */
+    wrapper?: ComponentType<{ children: ReactNode }>
+  }
+
+type WorkflowCanvasHookTestResult<R, P> = WorkflowHookTestResult<R, P> & {
+  /** Replace the graph or viewport the hook reads from the ReactFlow store. */
+  setCanvas: (canvas: WorkflowCanvasState) => void
+}
+
+/**
+ * Renders a hook against real workflow, hooks, and ReactFlow stores without mounting
+ * `<ReactFlow>`, so the graph and viewport stay exactly as seeded. Use it for hooks that
+ * read the canvas through `useStoreApi()`, such as draft persistence.
+ */
+export function renderWorkflowCanvasHook<R, P = undefined>(
+  hook: (props: P) => R,
+  options?: WorkflowCanvasHookTestOptions<P>,
+): WorkflowCanvasHookTestResult<R, P> {
+  const {
+    initialStoreState,
+    injectWorkflowStoreSliceFn,
+    hooksStoreProps,
+    historyStore: historyConfig,
+    queryClient,
+    resource,
+    nodes = [],
+    edges = [],
+    transform = [0, 0, 1],
+    wrapper: ExtraWrapper,
+    ...rest
+  } = options ?? {}
+
+  const stores = createStoresFromOptions({
+    initialStoreState,
+    hooksStoreProps,
+    injectWorkflowStoreSliceFn,
+  })
+  const workflowWrapper = createWorkflowWrapper(stores, historyConfig, queryClient, resource)
+  let flowStore: ReturnType<typeof useStoreApi> | undefined
+
+  const setCanvas = (canvas: WorkflowCanvasState) => {
+    if (!flowStore) throw new Error('The ReactFlow store is not mounted.')
+    const state = flowStore.getState()
+    if (canvas.nodes) state.setNodes(canvas.nodes)
+    if (canvas.edges) state.setEdges(canvas.edges)
+    if (canvas.transform) flowStore.setState({ transform: canvas.transform })
+  }
+
+  function CanvasSeed({ children }: { children: ReactNode }) {
+    const store = useStoreApi()
+    const [seeded] = useState(() => {
+      flowStore = store
+      setCanvas({ nodes, edges, transform })
+      return true
+    })
+    return seeded ? children : null
+  }
+
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(
+      workflowWrapper,
+      null,
+      createElement(
+        ReactFlowProvider,
+        null,
+        createElement(
+          CanvasSeed,
+          null,
+          ExtraWrapper ? createElement(ExtraWrapper, null, children) : children,
+        ),
+      ),
+    )
+
+  const renderResult = renderHook(hook, { wrapper, ...rest })
+  return { ...renderResult, ...stores, setCanvas }
 }
 
 // ---------------------------------------------------------------------------
@@ -373,51 +391,10 @@ type NodeTestOptions = WorkflowComponentTestOptions & {
  * ReactFlow would normally inject into custom node components.
  */
 export function renderNodeComponent<T extends Record<string, unknown>>(
-  Component: React.ComponentType<NodeComponentProps<T>>,
+  Component: ComponentType<NodeComponentProps<T>>,
   data: T,
   options?: NodeTestOptions,
 ): WorkflowComponentTestResult {
   const { nodeId = 'test-node-1', selected = false, ...rest } = options ?? {}
-  return renderWorkflowComponent(
-    React.createElement(Component, { id: nodeId, data, selected }),
-    rest,
-  )
-}
-
-// ---------------------------------------------------------------------------
-// WorkflowHistoryStore test helper
-// ---------------------------------------------------------------------------
-
-function createTestHistoryStoreContext(config: HistoryStoreConfig) {
-  const nodes = config.nodes ?? []
-  const edges = config.edges ?? []
-
-  type HistState = {
-    workflowHistoryEvent: string | undefined
-    workflowHistoryEventMeta: unknown
-    nodes: Node[]
-    edges: Edge[]
-    getNodes: () => Node[]
-    setNodes: (n: Node[]) => void
-    setEdges: (e: Edge[]) => void
-  }
-
-  const store = create(temporal<HistState>(
-    (set, get) => ({
-      workflowHistoryEvent: undefined,
-      workflowHistoryEventMeta: undefined,
-      nodes,
-      edges,
-      getNodes: () => get().nodes,
-      setNodes: (n: Node[]) => set({ nodes: n }),
-      setEdges: (e: Edge[]) => set({ edges: e }),
-    }),
-    { equality: (a, b) => isDeepEqual(a, b) },
-  )) as unknown as WorkflowHistoryStoreApi
-
-  return {
-    store,
-    shortcutsEnabled: true,
-    setShortcutsEnabled: () => {},
-  }
+  return renderWorkflowComponent(createElement(Component, { id: nodeId, data, selected }), rest)
 }

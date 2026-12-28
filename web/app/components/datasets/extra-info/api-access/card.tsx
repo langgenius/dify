@@ -1,53 +1,48 @@
-import { RiArrowRightUpLine, RiBookOpenLine } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
+import { StatusDot } from '@langgenius/dify-ui/status-dot'
+import { Switch } from '@langgenius/dify-ui/switch'
+import { useMutation } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
-import Switch from '@/app/components/base/switch'
-import Indicator from '@/app/components/header/indicator'
-import { useSelector as useAppContextSelector } from '@/context/app-context'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { Link } from 'react-router'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
+import { permissionContextAtom } from '@/context/permission-state'
 import { useDatasetApiAccessUrl } from '@/hooks/use-api-access-url'
-import Link from '@/next/link'
-import { useDisableDatasetServiceApi, useEnableDatasetServiceApi } from '@/service/knowledge/use-dataset'
-import { cn } from '@/utils/classnames'
+import { consoleQuery } from '@/service/console'
+import { getDatasetACLCapabilities } from '@/utils/permission'
 
 type CardProps = {
   apiEnabled: boolean
 }
 
-const Card = ({
-  apiEnabled,
-}: CardProps) => {
-  const { t } = useTranslation()
-  const datasetId = useDatasetDetailContextWithSelector(state => state.dataset?.id)
-  const mutateDatasetRes = useDatasetDetailContextWithSelector(state => state.mutateDatasetRes)
-  const { mutateAsync: enableDatasetServiceApi } = useEnableDatasetServiceApi()
-  const { mutateAsync: disableDatasetServiceApi } = useDisableDatasetServiceApi()
+const Card = ({ apiEnabled }: CardProps) => {
+  const { t } = useTranslation(['appOverview', 'common', 'dataset'])
+  const { dataset, mutateDatasetRes } = useDatasetDetailContext()
+  const datasetId = dataset?.id
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const { mutateAsync: updateDatasetServiceApiStatus } = useMutation(
+    consoleQuery.datasets.byDatasetId.apiKeys.byStatus.post.mutationOptions(),
+  )
 
-  const isCurrentWorkspaceManager = useAppContextSelector(state => state.isCurrentWorkspaceManager)
+  const datasetACLCapabilities = getDatasetACLCapabilities(dataset, permissionContext)
+  const canManageApiAccess = datasetACLCapabilities.canEdit
 
   const apiReferenceUrl = useDatasetApiAccessUrl()
 
-  const onToggle = useCallback(async (state: boolean) => {
-    let result: 'success' | 'fail'
-    if (state)
-      result = (await enableDatasetServiceApi(datasetId ?? '')).result
-    else
-      result = (await disableDatasetServiceApi(datasetId ?? '')).result
-    if (result === 'success')
-      mutateDatasetRes?.()
-  }, [datasetId, enableDatasetServiceApi, mutateDatasetRes, disableDatasetServiceApi])
+  const onToggle = async (state: boolean) => {
+    const { result } = await updateDatasetServiceApiStatus({
+      params: { dataset_id: datasetId ?? '', status: state ? 'enable' : 'disable' },
+    })
+    if (result === 'success') mutateDatasetRes?.()
+  }
 
   return (
-    <div className="w-[208px] rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg">
+    <div className="w-52 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg">
       <div className="p-1">
         <div className="p-2">
           <div className="mb-1.5 flex justify-between">
             <div className="flex items-center gap-1">
-              <Indicator
-                className="shrink-0"
-                color={apiEnabled ? 'green' : 'yellow'}
-              />
+              <StatusDot className="shrink-0" status={apiEnabled ? 'success' : 'warning'} />
               <div
                 className={cn(
                   'system-xs-semibold-uppercase',
@@ -55,38 +50,38 @@ const Card = ({
                 )}
               >
                 {apiEnabled
-                  ? t('serviceApi.enabled', { ns: 'dataset' })
-                  : t('serviceApi.disabled', { ns: 'dataset' })}
+                  ? t(($) => $['serviceApi.enabled'], { ns: 'dataset' })
+                  : t(($) => $['serviceApi.disabled'], { ns: 'dataset' })}
               </div>
             </div>
             <Switch
-              value={apiEnabled}
-              onChange={onToggle}
-              disabled={!isCurrentWorkspaceManager}
+              checked={apiEnabled}
+              onCheckedChange={onToggle}
+              disabled={!canManageApiAccess}
             />
           </div>
           <div className="system-xs-regular text-text-tertiary">
-            {t('appMenus.apiAccessTip', { ns: 'common' })}
+            {t(($) => $['appMenus.apiAccessTip'], { ns: 'common' })}
           </div>
         </div>
       </div>
       <div className="h-px bg-divider-subtle"></div>
       <div className="p-1">
         <Link
-          href={apiReferenceUrl}
+          to={apiReferenceUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex h-8 items-center space-x-[7px] rounded-lg px-2 text-text-tertiary hover:bg-state-base-hover"
+          className="flex h-8 items-center space-x-1.75 rounded-lg px-2 text-text-tertiary hover:bg-state-base-hover"
         >
-          <RiBookOpenLine className="size-3.5 shrink-0" />
-          <div className="system-sm-regular grow truncate">
-            {t('overview.apiInfo.doc', { ns: 'appOverview' })}
+          <span className="i-ri-book-open-line size-3.5 shrink-0" />
+          <div className="grow truncate system-sm-regular">
+            {t(($) => $['overview.apiInfo.doc'], { ns: 'appOverview' })}
           </div>
-          <RiArrowRightUpLine className="size-3.5 shrink-0" />
+          <span className="i-ri-arrow-right-up-line size-3.5 shrink-0" />
         </Link>
       </div>
     </div>
   )
 }
 
-export default React.memo(Card)
+export default Card

@@ -1,22 +1,12 @@
 from typing import Literal
 
+from pydantic import BaseModel, Field
+
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.enums import BuiltinNodeTypes, NodeType
 from graphon.nodes.llm.entities import ModelConfig, VisionConfig
-from pydantic import BaseModel, Field
-
-from core.rag.entities import Condition, MetadataFilteringCondition, WeightedScoreConfig
-
-__all__ = ["Condition"]
-
-
-class RerankingModelConfig(BaseModel):
-    """
-    Reranking Model Config.
-    """
-
-    provider: str
-    model: str
+from services.knowledge.entities.metadata import MetadataFilteringCondition
+from services.knowledge.entities.retrieval_settings import RerankingModelConfig, WeightedScoreConfig
 
 
 class MultipleRetrievalConfig(BaseModel):

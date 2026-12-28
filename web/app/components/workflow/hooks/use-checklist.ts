@@ -1,87 +1,175 @@
+import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { AgentNodeType } from '../nodes/agent/types'
 import type { DataSourceNodeType } from '../nodes/data-source/types'
 import type { KnowledgeBaseNodeType } from '../nodes/knowledge-base/types'
 import type { KnowledgeRetrievalNodeType } from '../nodes/knowledge-retrieval/types'
+import type { LLMNodeType } from '../nodes/llm/types'
 import type { ToolNodeType } from '../nodes/tool/types'
 import type { PluginTriggerNodeType } from '../nodes/trigger-plugin/types'
-import type {
-  CommonEdgeType,
-  CommonNodeType,
-  Edge,
-  ModelConfig,
-  Node,
-  ValueSelector,
-} from '../types'
+import type { CommonNodeType, Edge, EnvironmentVariable, Node, ValueSelector } from '../types'
+import type { ToolIconSources } from '../utils/tool-icon-sources'
 import type { ModelItem } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import type { Emoji } from '@/app/components/tools/types'
-import type { DataSet } from '@/models/datasets'
-import type { I18nKeysWithPrefix } from '@/types/i18n'
-import { useQueries, useQueryClient } from '@tanstack/react-query'
+import type { AppUserAuthDraft } from '@/app/components/plugins/plugin-auth/app-user-auth/draft'
+import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
+import type { AgentToolPublishIssue } from '@/features/agent-v2/agent-editor/tool-provider-catalog'
+import { safe } from '@orpc/client'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import isDeepEqual from 'fast-deep-equal'
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-} from 'react'
+import { useAtomValue } from 'jotai'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useEdges, useStoreApi } from 'reactflow'
-import { useStore as useAppStore } from '@/app/components/app/store'
-import { toast } from '@/app/components/base/ui/toast'
+import { useStore as useReactFlowStore, useStoreApi } from 'reactflow'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { useModelList } from '@/app/components/header/account-setting/model-provider-page/hooks'
+import { normalizeModelProviderModelsResponse } from '@/app/components/header/account-setting/model-provider-page/utils'
+import { useToolIssueMessage } from '@/app/components/tools/utils/agent-settings'
+import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
+import {
+  editorResourceAtom,
+  editorResourceKindAtom,
+} from '@/app/components/workflow/editor-resource/state'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
-import { MAX_TREE_DEPTH } from '@/config'
-import { useGetLanguage } from '@/context/i18n'
-import { useProviderContextSelector } from '@/context/provider-context'
-import { consoleQuery } from '@/service/client'
-import { fetchDatasets } from '@/service/datasets'
-import { useStrategyProviders } from '@/service/use-strategy'
+import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
+import { ENABLE_HITL_IM, MAX_TREE_DEPTH } from '@/config'
+import { useGetLanguage } from '@/context/language'
+import { currentWorkspaceIdAtom } from '@/context/workspace-state'
+import { agentSoulConfigToFormState } from '@/features/agent-v2/agent-composer/conversions'
 import {
-  useAllBuiltInTools,
-  useAllCustomTools,
-  useAllMCPTools,
-  useAllWorkflowTools,
-} from '@/service/use-tools'
-import { useAllTriggerPlugins } from '@/service/use-triggers'
-import { AppModeEnum } from '@/types/app'
-import {
-  CUSTOM_NODE,
-} from '../constants'
+  createAgentToolProviderCatalog,
+  getAgentToolPublishIssues,
+  useAgentToolPresentation,
+} from '@/features/agent-v2/agent-editor/tool-provider-catalog'
+import { toExternalAgentOverview } from '@/features/agent-v2/external-agent/model'
+import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
+import { getExternalAgentNodeIssues } from '@/features/agent-v2/external-agent/workflow-preview/validation'
+import { deploymentEditionAtom } from '@/features/system-features/state'
+import { IndexingType as IndexMethodEnum } from '@/models/datasets'
+import { consoleClient, consoleQuery } from '@/service/console'
+import { isNotFoundError } from '@/service/http-error'
+import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
+import { matchesProviderReference } from '@/utils/provider-reference'
+import { CUSTOM_NODE } from '../constants'
 import { useDatasetsDetailStore } from '../datasets-detail-store/store'
+import { getNodeUsedVars } from '../nodes/_base/components/variable/node-used-vars'
+import { isSpecialVar } from '../nodes/_base/components/variable/var-prefix'
+import { hasValidInlineAgentBinding, isAgentV2NodeData } from '../nodes/agent-v2/types'
+import AgentDefault from '../nodes/agent/default'
+import { getContactRecipientQueryOptions } from '../nodes/human-input-v2/contact-queries'
+import { isHumanInputV2NodeData } from '../nodes/human-input-v2/types'
 import {
-  useGetToolIcon,
-  useNodesMetaData,
-} from '../hooks'
-import { getNodeUsedVars, isSpecialVar } from '../nodes/_base/components/variable/utils'
-import { IndexMethodEnum } from '../nodes/knowledge-base/types'
-import { getLLMModelIssue, isLLMModelProviderInstalled, LLMModelIssueCode } from '../nodes/llm/utils'
-import {
-  useStore,
-  useWorkflowStore,
-} from '../store'
-import { BlockEnum } from '../types'
-import {
-  getDataSourceCheckParams,
-  getToolCheckParams,
-  getValidTreeNodes,
-} from '../utils'
+  getLLMModelIssue,
+  isLLMModelProviderInstalled,
+  LLMModelIssueCode,
+  resolveLLMNodeModel,
+} from '../nodes/llm/utils'
+import { resolveToolAuthorization } from '../nodes/tool/authorization'
+import { getToolAuthorizationTab } from '../nodes/tool/authorization-config'
+import { useStore, useWorkflowStore } from '../store/workflow'
+import { BlockEnum, isTriggerNode } from '../types'
+import { getDataSourceCheckParams } from '../utils/data-source'
+import { getNodeCatalogType } from '../utils/node'
 import { extractPluginId } from '../utils/plugin'
 import { isNodePluginMissing } from '../utils/plugin-install-check'
+import { getToolCheckParams } from '../utils/tool'
 import { getTriggerCheckParams } from '../utils/trigger'
-import useNodesAvailableVarList, { useGetNodesAvailableVarList } from './use-nodes-available-var-list'
+import { normalizeWorkflowOutputName } from '../utils/variable'
+import { getValidTreeNodes, getWorkflowPathDepthIssue } from '../utils/workflow'
+import { useCollaborativeWorkflow } from './use-collaborative-workflow'
+import useNodesAvailableVarList, {
+  useGetNodesAvailableVarList,
+} from './use-nodes-available-var-list'
+import { useNodesMetaData } from './use-nodes-meta-data'
+import { useGetToolIconSources } from './use-tool-icon'
 
-export type ChecklistItem = {
+const EMPTY_MODEL_PROVIDERS: ModelProviderSummaryResponse[] = []
+
+export type ChecklistItem = ToolIconSources & {
   id: string
-  type: BlockEnum | string
+  type: string
   title: string
-  toolIcon?: string | Emoji
   unConnected?: boolean
   errorMessages: string[]
   canNavigate: boolean
   disableGoTo?: boolean
   isPluginMissing?: boolean
   pluginUniqueIdentifier?: string
+  openInlineAgentPanel?: boolean
+  editAgentId?: string
+  missingTestConnection?: boolean
+}
+
+export const hasWorkflowError = (item: ChecklistItem) =>
+  item.errorMessages.length > 0 || !!item.unConnected
+
+type CheckValidExtraData = Record<string, unknown> | undefined
+type NodeValidator = NonNullable<
+  ReturnType<typeof useNodesMetaData>['nodesMap']
+>[BlockEnum]['checkValid']
+
+const EMPTY_ENVIRONMENT_VARIABLES: EnvironmentVariable[] = []
+
+const getHumanInputContactIds = (nodes: Node[]) => {
+  if (!ENABLE_HITL_IM) return []
+
+  return [
+    ...new Set(
+      nodes.flatMap((node) =>
+        node.type === CUSTOM_NODE && isHumanInputV2NodeData(node.data)
+          ? node.data.recipients_spec.flatMap((recipient) =>
+              recipient.type === 'contact' && recipient.contact_id.trim()
+                ? [recipient.contact_id]
+                : [],
+            )
+          : [],
+      ),
+    ),
+  ].sort()
+}
+
+const withResourceKind = (
+  moreDataForCheckValid: CheckValidExtraData,
+  resourceKind: EditorResource['kind'],
+) => {
+  return {
+    ...moreDataForCheckValid,
+    resourceKind,
+  }
+}
+
+const resolveNodeValidator = (
+  data: CommonNodeType,
+  nodesExtraData: ReturnType<typeof useNodesMetaData>['nodesMap'],
+): NodeValidator | undefined => {
+  if (isExternalAgentWorkflowPreviewData(data)) return undefined
+  const validator = nodesExtraData?.[getNodeCatalogType(data)]?.checkValid
+  if (validator) return validator
+
+  if (data.type === BlockEnum.Agent && !isAgentV2NodeData(data)) return AgentDefault.checkValid
+}
+
+const getExternalAgentValidationMessages = (
+  { issues, variableIssues }: ReturnType<typeof getExternalAgentNodeIssues>,
+  t: ReturnType<typeof useTranslation>['t'],
+) => {
+  const taskLabel = t(($) => $['nodes.agent.task.label'], { ns: 'workflowAgent' })
+  const describeUnsupportedType = (variable: string, type: string) =>
+    t(($) => $['external.workflow.task.unsupportedType'], { ns: 'agentRoster', variable, type })
+  return [
+    ...issues.map((issue) => {
+      switch (issue) {
+        case 'invalidVariable':
+          return t(($) => $['errorMsg.invalidVariable'], { ns: 'workflow' })
+        case 'taskRequired':
+          return t(($) => $['errorMsg.fieldRequired'], { ns: 'workflow', field: taskLabel })
+        case 'taskInputUnsupported':
+          return describeUnsupportedType(taskLabel, 'text/plain')
+        default:
+          return t(($) => $[`external.workflow.${issue}`], { ns: 'agentRoster' })
+      }
+    }),
+    ...variableIssues.map(({ variable, type }) => describeUnsupportedType(variable, type)),
+  ]
 }
 
 const START_NODE_TYPES: BlockEnum[] = [
@@ -91,190 +179,583 @@ const START_NODE_TYPES: BlockEnum[] = [
   BlockEnum.TriggerPlugin,
 ]
 
-export const useChecklist = (nodes: Node[], edges: Edge[]) => {
-  const { t } = useTranslation()
-  const language = useGetLanguage()
-  const { nodesMap: nodesExtraData } = useNodesMetaData()
-  const { data: buildInTools } = useAllBuiltInTools()
-  const { data: customTools } = useAllCustomTools()
-  const { data: workflowTools } = useAllWorkflowTools()
-  const { data: mcpTools } = useAllMCPTools()
-  const dataSourceList = useStore(s => s.dataSourceList)
-  const { data: strategyProviders } = useStrategyProviders()
-  const { data: triggerPlugins } = useAllTriggerPlugins()
-  const datasetsDetail = useDatasetsDetailStore(s => s.datasetsDetail)
-  const getToolIcon = useGetToolIcon()
-  const appMode = useAppStore.getState().appDetail?.mode
-  const shouldCheckStartNode = appMode === AppModeEnum.WORKFLOW || appMode === AppModeEnum.ADVANCED_CHAT
-  const modelProviders = useProviderContextSelector(s => s.modelProviders)
-  const workflowStore = useWorkflowStore()
+const getEndUserAuthTriggerConflictNodeIds = (nodes: Node[]) => {
+  const executionNodes = nodes.filter((node) => node.type === CUSTOM_NODE)
+  if (!executionNodes.some((node) => isTriggerNode(node.data.type))) return new Set<string>()
 
-  const map = useNodesAvailableVarList(nodes)
-  const { data: embeddingModelList } = useModelList(ModelTypeEnum.textEmbedding)
-  const { data: rerankModelList } = useModelList(ModelTypeEnum.rerank)
+  return new Set(
+    executionNodes
+      .filter(
+        (node) =>
+          node.data.type === BlockEnum.Tool &&
+          getToolAuthorizationTab(node.data as ToolNodeType) === 'app-user-auth',
+      )
+      .map((node) => node.id),
+  )
+}
+
+const getDuplicateEndOutputMessages = (
+  nodes: Node[],
+  t: ReturnType<typeof useTranslation>['t'],
+) => {
+  const variableOccurrences = new Map<string, string[]>()
+
+  nodes.forEach((node) => {
+    if (node.type !== CUSTOM_NODE || node.data.type !== BlockEnum.End) return
+
+    const outputs = (node.data as { outputs?: Array<{ variable?: string }> }).outputs || []
+    outputs.forEach((output) => {
+      const variable = normalizeWorkflowOutputName(output.variable)
+      if (!variable) return
+
+      const occurrences = variableOccurrences.get(variable) || []
+      occurrences.push(node.id)
+      variableOccurrences.set(variable, occurrences)
+    })
+  })
+
+  const nodeMessages = new Map<string, string[]>()
+  variableOccurrences.forEach((nodeIds, variable) => {
+    if (nodeIds.length <= 1) return
+
+    Array.from(new Set(nodeIds)).forEach((nodeId) => {
+      const messages = nodeMessages.get(nodeId) || []
+      messages.push(t(($) => $['errorMsg.duplicateOutputVariable'], { ns: 'workflow', variable }))
+      nodeMessages.set(nodeId, messages)
+    })
+  })
+
+  return nodeMessages
+}
+
+// Hover and selection update edge objects without changing which nodes are connected.
+export const useWorkflowConnections = () =>
+  useReactFlowStore(
+    (state): readonly Pick<Edge, 'source' | 'target'>[] => state.edges,
+    (previous, current) =>
+      previous === current ||
+      (previous.length === current.length &&
+        previous.every(
+          (edge, index) =>
+            edge.source === current[index]!.source && edge.target === current[index]!.target,
+        )),
+  )
+
+export const useChecklist = (
+  nodes: Node[],
+  connections: ReturnType<typeof useWorkflowConnections>,
+) => {
+  const getToolMessage = useToolIssueMessage()
+  const filteredNodes = nodes.filter((node) => node.type === CUSTOM_NODE)
+  const { validNodeIds, maxDepth } = useMemo(() => {
+    const { validNodes, maxDepth } = getValidTreeNodes(filteredNodes, connections)
+    return { validNodeIds: new Set(validNodes.map((node) => node.id)), maxDepth }
+  }, [filteredNodes, connections])
+  const { t } = useTranslation([
+    'agentV2',
+    'common',
+    'workflow',
+    'modelProvider',
+    'agentRoster',
+    'workflowAgent',
+    'plugin',
+  ])
+  const language = useGetLanguage()
+  const workspaceId = useAtomValue(currentWorkspaceIdAtom)
+  const contactIds = useMemo(() => getHumanInputContactIds(nodes), [nodes])
+  const contactQuery = useQuery(getContactRecipientQueryOptions(workspaceId, contactIds))
+  const contactLookup = useMemo(
+    () => ({
+      resolvedContactIds: contactQuery.isSuccess
+        ? new Set(contactQuery.data.data.map((contact) => contact.id))
+        : undefined,
+      contactLookupFailed: contactQuery.isError,
+    }),
+    [contactQuery.data, contactQuery.isError, contactQuery.isSuccess],
+  )
+  const { nodesMap: nodesExtraData } = useNodesMetaData()
+  const { data: buildInTools, isError: buildInToolsError } = useQuery(
+    consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
+      select: selectToolsWithProvider,
+    }),
+  )
+  const { data: customTools, isError: customToolsError } = useQuery(
+    consoleQuery.workspaces.current.tools.api.get.queryOptions({ select: selectToolsWithProvider }),
+  )
+  const { data: workflowTools, isError: workflowToolsError } = useQuery(
+    consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+      select: selectToolsWithProvider,
+    }),
+  )
+  const { data: mcpTools, isError: mcpToolsError } = useQuery(
+    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({ select: selectToolsWithProvider }),
+  )
+  const inlineAgentToolProviderCatalog = createAgentToolProviderCatalog({
+    buildInTools,
+    customTools,
+    mcpTools,
+    workflowTools,
+    buildInToolsError,
+    customToolsError,
+    mcpToolsError,
+    workflowToolsError,
+  })
+  const dataSourceList = useStore((s) => s.dataSourceList)
+  const environmentVariables =
+    useStore((s) => s.environmentVariables) ?? EMPTY_ENVIRONMENT_VARIABLES
+  const { data: strategyProviders } = useQuery(
+    consoleQuery.workspaces.current.agentProviders.get.queryOptions(),
+  )
+  const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions())
+  const datasetsDetail = useDatasetsDetailStore((s) => s.datasetsDetail)
+  const getToolIconSources = useGetToolIconSources()
+  const resourceKind = useAtomValue(editorResourceKindAtom)
+  const shouldCheckStartNode = resourceKind === 'app'
+  const { data: modelProviders = EMPTY_MODEL_PROVIDERS } = useQuery(
+    consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions({
+      select: (response) => response.data,
+    }),
+  )
+  const workflowStore = useWorkflowStore()
+  const resource = useAtomValue(editorResourceAtom)
+
+  const map = useNodesAvailableVarList(nodes, connections)
+  const externalAgentIds = useMemo(
+    () => [
+      ...new Set(
+        nodes.flatMap((node) =>
+          isExternalAgentWorkflowPreviewData(node.data) && node.data.agent_binding?.agent_id
+            ? [node.data.agent_binding.agent_id]
+            : [],
+        ),
+      ),
+    ],
+    [nodes],
+  )
+  const externalAgentQueries = externalAgentIds.map((agent_id) =>
+    consoleQuery.externalAgents.byAgentId.get.queryOptions({
+      input: { params: { agent_id } },
+      select: toExternalAgentOverview,
+    }),
+  )
+  const combineExternalAgents = (
+    queries: { data?: ReturnType<typeof toExternalAgentOverview>; error: unknown }[],
+  ) =>
+    Object.fromEntries(
+      queries.map((query, index) => [
+        externalAgentIds[index]!,
+        { overview: query.data, error: query.error },
+      ]),
+    )
+  const externalAgents = useQueries({
+    queries: externalAgentQueries,
+    combine: combineExternalAgents,
+  })
+  const externalCapabilities = useQuery(
+    consoleQuery.externalAgents.capabilities.get.queryOptions({
+      enabled: nodes.some((node) => isExternalAgentWorkflowPreviewData(node.data)),
+    }),
+  )
+  const inlineAgentNodes = useMemo(
+    () =>
+      nodes.filter(
+        (node) =>
+          node.type === CUSTOM_NODE &&
+          isAgentV2NodeData(node.data) &&
+          hasValidInlineAgentBinding(node.data),
+      ),
+    [nodes],
+  )
+  const inlineAgentConfigurationIssues = useQueries({
+    queries:
+      resource.kind !== 'app' && resource.kind !== 'snippet'
+        ? []
+        : inlineAgentNodes.map((node) =>
+            resource.kind === 'snippet'
+              ? consoleQuery.snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.get.queryOptions(
+                  {
+                    input: {
+                      params: {
+                        snippet_id: resource.snippetId,
+                        node_id: node.id,
+                      },
+                    },
+                  },
+                )
+              : consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.get.queryOptions(
+                  {
+                    input: {
+                      params: {
+                        app_id: resource.appId,
+                        node_id: node.id,
+                      },
+                    },
+                  },
+                ),
+          ),
+    combine: (results) => {
+      const issuesByNodeId: Record<
+        string,
+        {
+          hasMissingModel: boolean
+          hasMissingFiles: boolean
+          hasMissingSkills: boolean
+          toolIssues: AgentToolPublishIssue[]
+        }
+      > = {}
+
+      results.forEach((result, index) => {
+        const nodeId = inlineAgentNodes[index]?.id
+        const agentSoul = result.data?.agent_soul
+        if (!nodeId || !agentSoul) return
+
+        const agentSoulFormState = agentSoulConfigToFormState(agentSoul)
+        const hasMissingModel = !agentSoulFormState.model
+        const hasMissingFiles = agentSoul.config_files?.some((file) => file.is_missing === true)
+        const hasMissingSkills = agentSoul.config_skills?.some((skill) => skill.is_missing === true)
+        const toolIssues = getAgentToolPublishIssues(
+          agentSoulFormState.tools,
+          inlineAgentToolProviderCatalog,
+          agentSoulFormState,
+        ).filter((issue) => !issue.warning)
+        if (!hasMissingModel && !hasMissingFiles && !hasMissingSkills && toolIssues.length === 0)
+          return
+
+        issuesByNodeId[nodeId] = {
+          hasMissingModel,
+          hasMissingFiles: !!hasMissingFiles,
+          hasMissingSkills: !!hasMissingSkills,
+          toolIssues,
+        }
+      })
+
+      return issuesByNodeId
+    },
+  })
+  const inlineAgentIssueTools = Object.values(inlineAgentConfigurationIssues).flatMap((issues) =>
+    issues.toolIssues.map((issue) => issue.tool),
+  )
+  const inlineAgentToolPresentation = useAgentToolPresentation(
+    inlineAgentIssueTools,
+    inlineAgentToolProviderCatalog,
+  )
+  const { data: embeddingModelList = [] } = useQuery(
+    consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
+      input: { params: { model_type: ModelTypeEnum.textEmbedding } },
+      select: (response) => response.data,
+    }),
+  )
+  const { data: rerankModelList = [] } = useQuery(
+    consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
+      input: { params: { model_type: ModelTypeEnum.rerank } },
+      select: (response) => response.data,
+    }),
+  )
   const knowledgeBaseEmbeddingProviders = useMemo(() => {
     const providers = new Set<string>()
 
     nodes.forEach((node) => {
-      if (node.type !== CUSTOM_NODE || node.data.type !== BlockEnum.KnowledgeBase)
-        return
+      if (node.type !== CUSTOM_NODE || node.data.type !== BlockEnum.KnowledgeBase) return
 
       const knowledgeBaseData = node.data as CommonNodeType<KnowledgeBaseNodeType>
-      if (knowledgeBaseData.indexing_technique !== IndexMethodEnum.QUALIFIED)
-        return
+      if (knowledgeBaseData.indexing_technique !== IndexMethodEnum.QUALIFIED) return
 
       const provider = knowledgeBaseData.embedding_model_provider
-      if (provider)
-        providers.add(provider)
+      if (provider) providers.add(provider)
     })
 
     return [...providers]
   }, [nodes])
   const knowledgeBaseProviderModelMap = useQueries({
-    queries: knowledgeBaseEmbeddingProviders.map(provider =>
-      consoleQuery.modelProviders.models.queryOptions({
+    queries: knowledgeBaseEmbeddingProviders.map((provider) =>
+      consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryOptions({
         input: { params: { provider } },
         enabled: !!provider,
         refetchOnWindowFocus: false,
-        select: response => response.data,
+        select: normalizeModelProviderModelsResponse,
       }),
     ),
     combine: (results) => {
       const modelMap: Partial<Record<string, ModelItem[]>> = {}
       knowledgeBaseEmbeddingProviders.forEach((provider, index) => {
         const models = results[index]?.data
-        if (models)
-          modelMap[provider] = models
+        if (models) modelMap[provider] = models
       })
       return modelMap
     },
   })
 
-  const getCheckData = useCallback((data: CommonNodeType<{}>) => {
-    let checkData = data
-    if (data.type === BlockEnum.KnowledgeRetrieval) {
-      const datasetIds = (data as CommonNodeType<KnowledgeRetrievalNodeType>).dataset_ids
-      const _datasets = datasetIds.reduce<DataSet[]>((acc, id) => {
-        if (datasetsDetail[id])
-          acc.push(datasetsDetail[id])
-        return acc
-      }, [])
-      checkData = {
-        ...data,
-        _datasets,
-      } as CommonNodeType<KnowledgeRetrievalNodeType>
-    }
-    else if (data.type === BlockEnum.KnowledgeBase) {
-      const modelProviderName = (data as CommonNodeType<KnowledgeBaseNodeType>).embedding_model_provider
-      checkData = {
-        ...data,
-        _embeddingModelList: embeddingModelList,
-        _embeddingProviderModelList: modelProviderName ? knowledgeBaseProviderModelMap[modelProviderName] : undefined,
-        _rerankModelList: rerankModelList,
-      } as CommonNodeType<KnowledgeBaseNodeType>
-    }
-    return checkData
-  }, [datasetsDetail, embeddingModelList, knowledgeBaseProviderModelMap, rerankModelList])
+  const getCheckData = useCallback(
+    (data: CommonNodeType) => {
+      let checkData = data
+      if (data.type === BlockEnum.KnowledgeRetrieval) {
+        const datasetIds = (data as CommonNodeType<KnowledgeRetrievalNodeType>).dataset_ids
+        const _datasets = datasetIds.reduce<DatasetDetailWithPartialMembersResponse[]>(
+          (acc, id) => {
+            if (datasetsDetail[id]) acc.push(datasetsDetail[id])
+            return acc
+          },
+          [],
+        )
+        checkData = {
+          ...data,
+          _datasets,
+        } as CommonNodeType<KnowledgeRetrievalNodeType>
+      } else if (data.type === BlockEnum.KnowledgeBase) {
+        const modelProviderName = (data as CommonNodeType<KnowledgeBaseNodeType>)
+          .embedding_model_provider
+        checkData = {
+          ...data,
+          _embeddingModelList: embeddingModelList,
+          _embeddingProviderModelList: modelProviderName
+            ? knowledgeBaseProviderModelMap[modelProviderName]
+            : undefined,
+          _rerankModelList: rerankModelList,
+        } as CommonNodeType<KnowledgeBaseNodeType>
+      }
+      return checkData
+    },
+    [datasetsDetail, embeddingModelList, knowledgeBaseProviderModelMap, rerankModelList],
+  )
 
-  const needWarningNodes = useMemo<ChecklistItem[]>(() => {
+  const { displayItems, testConnections } = useMemo(() => {
     const list: ChecklistItem[] = []
-    const filteredNodes = nodes.filter(node => node.type === CUSTOM_NODE)
-    const { validNodes } = getValidTreeNodes(filteredNodes, edges)
-    const installedPluginIds = new Set(modelProviders.map(p => extractPluginId(p.provider)))
+    const testConnections = new Map<string, { provider?: string; draft: AppUserAuthDraft }>()
+    const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, t)
+    const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
+    const installedPluginIds = new Set(modelProviders.map((p) => extractPluginId(p.provider)))
 
     for (let i = 0; i < filteredNodes.length; i++) {
       const node = filteredNodes[i]
-      let moreDataForCheckValid
+      if (node && isExternalAgentWorkflowPreviewData(node.data)) {
+        const agent = externalAgents[node.data.agent_binding?.agent_id ?? '']
+        const { issues, variableIssues } = getExternalAgentNodeIssues(
+          node.data,
+          agent?.overview,
+          externalCapabilities.data?.enabled ?? (externalCapabilities.isError ? false : undefined),
+          map[node.id]!.availableVars,
+          externalCapabilities.data?.input_file_modes,
+          agent?.error,
+        )
+        const errorMessages = getExternalAgentValidationMessages({ issues, variableIssues }, t)
+        const unConnected = shouldCheckStartNode && !validNodeIds.has(node.id)
+        if (errorMessages.length || unConnected)
+          list.push({
+            id: node.id,
+            type: BlockEnum.AgentV2,
+            title: node.data.title,
+            errorMessages,
+            unConnected,
+            canNavigate: true,
+          })
+        continue
+      }
+      const authorization = resolveToolAuthorization({ node: node!, nodes })
+      const appUserAuthDraft =
+        authorization?.status === 'resolved' &&
+        authorization.sourceNodeId === node!.id &&
+        authorization.authorizationTab === 'app-user-auth'
+          ? authorization.appUserDraft
+          : undefined
+      let moreDataForCheckValid: CheckValidExtraData
       let usedVars: ValueSelector[] = []
 
-      if (node.data.type === BlockEnum.Tool)
-        moreDataForCheckValid = getToolCheckParams(node.data as ToolNodeType, buildInTools || [], customTools || [], workflowTools || [], language)
+      if (node!.data.type === BlockEnum.Tool) {
+        moreDataForCheckValid = getToolCheckParams(
+          node!.data as ToolNodeType,
+          buildInTools || [],
+          customTools || [],
+          workflowTools || [],
+          language,
+        )
+        if (getToolAuthorizationTab(node!.data as ToolNodeType) !== 'workspace-auth')
+          moreDataForCheckValid = { ...moreDataForCheckValid, notAuthed: false }
+      }
 
-      if (node.data.type === BlockEnum.DataSource)
-        moreDataForCheckValid = getDataSourceCheckParams(node.data as DataSourceNodeType, dataSourceList || [], language)
+      if (node!.data.type === BlockEnum.DataSource)
+        moreDataForCheckValid = getDataSourceCheckParams(
+          node!.data as DataSourceNodeType,
+          dataSourceList || [],
+          language,
+        )
 
-      if (node.data.type === BlockEnum.TriggerPlugin)
-        moreDataForCheckValid = getTriggerCheckParams(node.data as PluginTriggerNodeType, triggerPlugins, language)
+      if (node!.data.type === BlockEnum.TriggerPlugin)
+        moreDataForCheckValid = getTriggerCheckParams(
+          node!.data as PluginTriggerNodeType,
+          triggerPlugins,
+          language,
+        )
 
-      const toolIcon = getToolIcon(node.data)
-      if (node.data.type === BlockEnum.Agent) {
-        const data = node.data as AgentNodeType
+      const toolIcons = getToolIconSources(node!.data)
+      if (
+        node!.data.type === BlockEnum.Agent &&
+        !isAgentV2NodeData(node!.data) &&
+        !isExternalAgentWorkflowPreviewData(node!.data)
+      ) {
+        const data = node!.data as AgentNodeType
         const isReadyForCheckValid = !!strategyProviders
-        const provider = strategyProviders?.find(provider => provider.declaration.identity.name === data.agent_strategy_provider_name)
-        const strategy = provider?.declaration.strategies?.find(s => s.identity.name === data.agent_strategy_name)
+        const provider = strategyProviders?.find(
+          (provider) => provider.declaration.identity.name === data.agent_strategy_provider_name,
+        )
+        const strategy = provider?.declaration.strategies?.find(
+          (s) => s.identity.name === data.agent_strategy_name,
+        )
         moreDataForCheckValid = {
           provider,
           strategy,
           language,
           isReadyForCheckValid,
         }
-      }
-      else {
-        usedVars = getNodeUsedVars(node).filter(v => v.length > 0)
+      } else {
+        usedVars = getNodeUsedVars(node!, { forExecution: true }).filter((v) => v.length > 0)
       }
 
-      if (node.type === CUSTOM_NODE) {
-        const checkData = getCheckData(node.data)
-        const validator = nodesExtraData?.[node.data.type as BlockEnum]?.checkValid
-        const isPluginMissing = isNodePluginMissing(node.data, { builtInTools: buildInTools, customTools, workflowTools, mcpTools, triggerPlugins, dataSourceList })
+      if (node!.data.type === BlockEnum.LLM) {
+        moreDataForCheckValid = {
+          ...moreDataForCheckValid,
+          environmentVariables,
+        }
+      }
+
+      if (isHumanInputV2NodeData(node!.data)) moreDataForCheckValid = contactLookup
+
+      if (node!.type === CUSTOM_NODE) {
+        const checkData = getCheckData(node!.data)
+        const validator = resolveNodeValidator(node!.data, nodesExtraData)
+        const isPluginMissing = isNodePluginMissing(node!.data, {
+          builtInTools: buildInTools,
+          customTools,
+          workflowTools,
+          mcpTools,
+          triggerPlugins,
+          dataSourceList,
+        })
 
         const errorMessages: string[] = []
+        if (endUserAuthTriggerConflictNodeIds.has(node!.id))
+          errorMessages.push(t(($) => $['errorMsg.endUserAuthWithTrigger'], { ns: 'workflow' }))
+        if (authorization?.status === 'invalid')
+          errorMessages.push(t(($) => $['panel.selectReuseNode'], { ns: 'workflow' }))
+        const inlineAgentIssues = inlineAgentConfigurationIssues[node!.id]
+        if (appUserAuthDraft) {
+          if (appUserAuthDraft.errors?.methods)
+            errorMessages.push(t(($) => $['auth.appUser.selectMethod'], { ns: 'plugin' }))
+          if (appUserAuthDraft.errors?.oauthClient)
+            errorMessages.push(t(($) => $['auth.appUser.clientRequired'], { ns: 'plugin' }))
+          if (appUserAuthDraft.errors?.description)
+            errorMessages.push(t(($) => $['auth.appUser.descriptionRequired'], { ns: 'plugin' }))
+        }
 
         if (isPluginMissing) {
-          errorMessages.push(t('nodes.common.pluginNotInstalled', { ns: 'workflow' }))
-        }
-        else {
-          if (node.data.type === BlockEnum.LLM) {
-            const modelProvider = (node.data as CommonNodeType<{ model?: ModelConfig }>).model?.provider
+          errorMessages.push(t(($) => $['nodes.common.pluginNotInstalled'], { ns: 'workflow' }))
+        } else {
+          if (node!.data.type === BlockEnum.LLM) {
+            const llmNodeData = node!.data as LLMNodeType
+            const modelProvider = resolveLLMNodeModel(
+              llmNodeData.model,
+              llmNodeData.model_selector,
+              environmentVariables,
+            )?.provider
             const modelIssue = getLLMModelIssue({
               modelProvider,
-              isModelProviderInstalled: isLLMModelProviderInstalled(modelProvider, installedPluginIds),
+              isModelProviderInstalled: isLLMModelProviderInstalled(
+                modelProvider,
+                installedPluginIds,
+              ),
             })
             if (modelIssue === LLMModelIssueCode.providerPluginUnavailable)
-              errorMessages.push(t('errorMsg.configureModel', { ns: 'workflow' }))
+              errorMessages.push(t(($) => $['errorMsg.configureModel'], { ns: 'workflow' }))
           }
 
           if (validator) {
-            const validationError = validator(checkData, t, moreDataForCheckValid).errorMessage
-            if (validationError)
-              errorMessages.push(validationError)
+            const validationError = validator(
+              checkData,
+              t,
+              withResourceKind(moreDataForCheckValid, resourceKind),
+            ).errorMessage
+            if (validationError) errorMessages.push(validationError)
           }
 
-          const availableVars = map[node.id].availableVars
+          if (inlineAgentIssues?.hasMissingModel)
+            errorMessages.push(t(($) => $['nodes.agent.modelNotSelected'], { ns: 'workflow' }))
+          if (inlineAgentIssues?.hasMissingFiles)
+            errorMessages.push(
+              t(($) => $['agentDetail.configure.files.missing'], { ns: 'agentV2' }),
+            )
+          if (inlineAgentIssues?.hasMissingSkills)
+            errorMessages.push(
+              t(($) => $['agentDetail.configure.skills.missing'], { ns: 'agentV2' }),
+            )
+          for (const toolIssue of inlineAgentIssues?.toolIssues ?? []) {
+            const toolName =
+              inlineAgentToolPresentation.toolDisplayNameById.get(toolIssue.tool.id) ??
+              toolIssue.tool.name
+            if (toolIssue.type !== 'uninstalled' && toolIssue.type !== 'unauthorized') {
+              errorMessages.push(
+                [toolName, toolIssue.actionName, getToolMessage(toolIssue)]
+                  .filter(Boolean)
+                  .join(' · '),
+              )
+              continue
+            }
+            errorMessages.push(
+              toolIssue.type === 'uninstalled'
+                ? t(($) => $['nodes.agent.toolNotInstallTooltip'], {
+                    ns: 'workflow',
+                    tool: toolName,
+                  })
+                : t(($) => $['nodes.agent.toolNotAuthorizedTooltip'], {
+                    ns: 'workflow',
+                    tool: toolName,
+                  }),
+            )
+          }
+
+          const availableVars = map[node!.id]!.availableVars
           let hasInvalidVar = false
           for (const variable of usedVars) {
-            if (hasInvalidVar)
-              break
-            if (isSpecialVar(variable[0]))
-              continue
-            const usedNode = availableVars.find(v => v.nodeId === variable?.[0])
-            if (!usedNode || !usedNode.vars.some(v => v.variable === variable?.[1]))
+            if (hasInvalidVar) break
+            if (isSpecialVar(variable[0]!)) continue
+            const usedNode = availableVars.find((v) => v.nodeId === variable?.[0])
+            if (!usedNode || !usedNode.vars.some((v) => v.variable === variable?.[1]))
               hasInvalidVar = true
           }
           if (hasInvalidVar)
-            errorMessages.push(t('errorMsg.invalidVariable', { ns: 'workflow' }))
+            errorMessages.push(t(($) => $['errorMsg.invalidVariable'], { ns: 'workflow' }))
+
+          errorMessages.push(...(duplicateEndOutputMessages.get(node!.id) || []))
         }
 
-        const isStartNodeMeta = nodesExtraData?.[node.data.type as BlockEnum]?.metaData.isStart ?? false
-        const canSkipConnectionCheck = shouldCheckStartNode ? isStartNodeMeta : true
+        const isStartNodeMeta = nodesExtraData?.[node!.data.type]?.metaData.isStart ?? false
+        const isStartPlaceholderNode = node!.data.type === BlockEnum.StartPlaceholder
+        const canSkipConnectionCheck = shouldCheckStartNode
+          ? isStartNodeMeta || isStartPlaceholderNode
+          : true
 
-        const isUnconnected = !validNodes.some(n => n.id === node.id)
-        const shouldShowError = errorMessages.length > 0 || (isUnconnected && !canSkipConnectionCheck)
+        const isUnconnected = !validNodeIds.has(node!.id)
+        const shouldShowError =
+          errorMessages.length > 0 || (isUnconnected && !canSkipConnectionCheck)
 
-        if (shouldShowError) {
+        if (!isPluginMissing && appUserAuthDraft) {
+          const { provider_id } = node!.data as ToolNodeType
+          const provider = buildInTools?.find((tool) => matchesProviderReference(tool, provider_id))
+          testConnections.set(node!.id, { provider: provider?.name, draft: appUserAuthDraft.draft })
+        }
+        if (shouldShowError || testConnections.has(node!.id)) {
           list.push({
-            id: node.id,
-            type: node.data.type,
-            title: node.data.title,
-            toolIcon,
+            id: node!.id,
+            type: node!.data.type,
+            title: node!.data.title,
+            ...toolIcons,
             unConnected: isUnconnected && !canSkipConnectionCheck,
             errorMessages,
             canNavigate: !isPluginMissing,
             disableGoTo: isPluginMissing,
             isPluginMissing,
             pluginUniqueIdentifier: isPluginMissing
-              ? (node.data as { plugin_unique_identifier?: string }).plugin_unique_identifier
+              ? (node!.data as { plugin_unique_identifier?: string }).plugin_unique_identifier
               : undefined,
+            ...(inlineAgentIssues ? { openInlineAgentPanel: true } : {}),
           })
         }
       }
@@ -282,275 +763,566 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
 
     // Check for start nodes (including triggers)
     if (shouldCheckStartNode) {
-      const startNodesFiltered = nodes.filter(node => START_NODE_TYPES.includes(node.data.type as BlockEnum))
-      if (startNodesFiltered.length === 0) {
+      const startNodesFiltered = nodes.filter((node) => START_NODE_TYPES.includes(node.data.type))
+      const hasStartPlaceholderNode = nodes.some(
+        (node) => node.data.type === BlockEnum.StartPlaceholder,
+      )
+      if (startNodesFiltered.length === 0 && !hasStartPlaceholderNode) {
         list.push({
           id: 'start-node-required',
           type: BlockEnum.Start,
-          title: t('panel.startNode', { ns: 'workflow' }),
-          errorMessages: [t('common.needStartNode', { ns: 'workflow' })],
+          title: t(($) => $['panel.startNode'], { ns: 'workflow' }),
+          errorMessages: [t(($) => $['common.needStartNode'], { ns: 'workflow' })],
           canNavigate: false,
         })
       }
     }
 
-    const isRequiredNodesType = Object.keys(nodesExtraData!).filter((key: any) => (nodesExtraData as any)[key].metaData.isRequired)
+    const isRequiredNodesType = Object.entries(nodesExtraData!)
+      .filter(([, node]) => node.metaData.isRequired)
+      .map(([type]) => type as BlockEnum)
 
-    isRequiredNodesType.forEach((type: string) => {
-      if (!filteredNodes.some(node => node.data.type === type)) {
+    isRequiredNodesType.forEach((type) => {
+      if (!filteredNodes.some((node) => node.data.type === type)) {
         list.push({
           id: `${type}-need-added`,
           type,
-          title: t(`blocks.${type}` as I18nKeysWithPrefix<'workflow', 'blocks.'>, { ns: 'workflow' }),
-          errorMessages: [t('common.needAdd', { ns: 'workflow', node: t(`blocks.${type}` as I18nKeysWithPrefix<'workflow', 'blocks.'>, { ns: 'workflow' }) })],
+          title: t(($) => $[`blocks.${type}`], {
+            ns: 'workflow',
+          }),
+          errorMessages: [
+            t(($) => $['common.needAdd'], {
+              ns: 'workflow',
+              node: t(($) => $[`blocks.${type}`], {
+                ns: 'workflow',
+              }),
+            }),
+          ],
           canNavigate: false,
         })
       }
     })
 
-    return list
-  }, [nodes, edges, shouldCheckStartNode, nodesExtraData, buildInTools, customTools, workflowTools, mcpTools, language, dataSourceList, triggerPlugins, getToolIcon, strategyProviders, getCheckData, t, map, modelProviders])
+    return { displayItems: list, testConnections }
+  }, [
+    nodes,
+    filteredNodes,
+    validNodeIds,
+    shouldCheckStartNode,
+    nodesExtraData,
+    buildInTools,
+    customTools,
+    workflowTools,
+    mcpTools,
+    language,
+    dataSourceList,
+    environmentVariables,
+    triggerPlugins,
+    getToolIconSources,
+    strategyProviders,
+    getCheckData,
+    t,
+    map,
+    modelProviders,
+    inlineAgentConfigurationIssues,
+    externalAgents,
+    externalCapabilities.data,
+    externalCapabilities.isError,
+    inlineAgentToolPresentation.toolDisplayNameById,
+    getToolMessage,
+    resourceKind,
+    contactLookup,
+  ])
+
+  // Test connections belong to Studio. Only workflow errors should block publishing or preview.
+  const needWarningNodes = displayItems.filter(hasWorkflowError)
 
   useEffect(() => {
     const currentChecklistItems = workflowStore.getState().checklistItems
-    if (isDeepEqual(currentChecklistItems, needWarningNodes))
-      return
+    if (isDeepEqual(currentChecklistItems, needWarningNodes)) return
 
     workflowStore.setState({ checklistItems: needWarningNodes })
   }, [needWarningNodes, workflowStore])
 
-  return needWarningNodes
+  return { needWarningNodes, displayItems, testConnections, maxDepth }
 }
 
-export const useChecklistBeforePublish = () => {
-  const { t } = useTranslation()
+type PublishChecklistOptions = {
+  hasUnresolvedItems?: boolean
+  onCloudDepthLimitExceeded?: () => void
+}
+
+export const useChecklistBeforePublish = ({
+  hasUnresolvedItems,
+  onCloudDepthLimitExceeded,
+}: PublishChecklistOptions = {}) => {
+  const { t } = useTranslation([
+    'common',
+    'workflow',
+    'modelProvider',
+    'agentRoster',
+    'workflowAgent',
+  ])
   const language = useGetLanguage()
   const queryClient = useQueryClient()
+  const workspaceId = useAtomValue(currentWorkspaceIdAtom)
+  const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const store = useStoreApi()
+  const { setNodes } = useCollaborativeWorkflow()
   const { nodesMap: nodesExtraData } = useNodesMetaData()
-  const { data: strategyProviders } = useStrategyProviders()
-  const modelProviders = useProviderContextSelector(s => s.modelProviders)
-  const updateDatasetsDetail = useDatasetsDetailStore(s => s.updateDatasetsDetail)
+  const { data: strategyProviders } = useQuery(
+    consoleQuery.workspaces.current.agentProviders.get.queryOptions(),
+  )
+  const { data: modelProviders = EMPTY_MODEL_PROVIDERS } = useQuery(
+    consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions({
+      select: (response) => response.data,
+    }),
+  )
+  const updateDatasetsDetail = useDatasetsDetailStore((s) => s.updateDatasetsDetail)
   const updateTimeRef = useRef(0)
   const workflowStore = useWorkflowStore()
   const { getNodesAvailableVarList } = useGetNodesAvailableVarList()
-  const { data: embeddingModelList } = useModelList(ModelTypeEnum.textEmbedding)
-  const { data: rerankModelList } = useModelList(ModelTypeEnum.rerank)
-  const { data: buildInTools } = useAllBuiltInTools()
-  const { data: customTools } = useAllCustomTools()
-  const { data: workflowTools } = useAllWorkflowTools()
-  const appMode = useAppStore.getState().appDetail?.mode
-  const shouldCheckStartNode = appMode === AppModeEnum.WORKFLOW || appMode === AppModeEnum.ADVANCED_CHAT
+  const { data: embeddingModelList = [] } = useQuery(
+    consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
+      input: { params: { model_type: ModelTypeEnum.textEmbedding } },
+      select: (response) => response.data,
+    }),
+  )
+  const { data: rerankModelList = [] } = useQuery(
+    consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
+      input: { params: { model_type: ModelTypeEnum.rerank } },
+      select: (response) => response.data,
+    }),
+  )
+  const { data: buildInTools } = useQuery(
+    consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
+      select: selectToolsWithProvider,
+    }),
+  )
+  const { data: customTools } = useQuery(
+    consoleQuery.workspaces.current.tools.api.get.queryOptions({ select: selectToolsWithProvider }),
+  )
+  const { data: workflowTools } = useQuery(
+    consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+      select: selectToolsWithProvider,
+    }),
+  )
+  const resourceKind = useAtomValue(editorResourceKindAtom)
+  const shouldCheckStartNode = resourceKind === 'app'
 
-  const getCheckData = useCallback((
-    data: CommonNodeType<object>,
-    datasets: DataSet[],
-    embeddingProviderModelMap?: Partial<Record<string, ModelItem[]>>,
-  ) => {
-    let checkData = data
-    if (data.type === BlockEnum.KnowledgeRetrieval) {
-      const datasetIds = (data as CommonNodeType<KnowledgeRetrievalNodeType>).dataset_ids
-      const datasetsDetail = datasets.reduce<Record<string, DataSet>>((acc, dataset) => {
-        acc[dataset.id] = dataset
-        return acc
-      }, {})
-      const _datasets = datasetIds.reduce<DataSet[]>((acc, id) => {
-        if (datasetsDetail[id])
-          acc.push(datasetsDetail[id])
-        return acc
-      }, [])
-      checkData = {
-        ...data,
-        _datasets,
-      } as CommonNodeType<KnowledgeRetrievalNodeType>
-    }
-    else if (data.type === BlockEnum.KnowledgeBase) {
-      const modelProviderName = (data as CommonNodeType<KnowledgeBaseNodeType>).embedding_model_provider
-      checkData = {
-        ...data,
-        _embeddingModelList: embeddingModelList,
-        _embeddingProviderModelList: modelProviderName ? embeddingProviderModelMap?.[modelProviderName] : undefined,
-        _rerankModelList: rerankModelList,
-      } as CommonNodeType<KnowledgeBaseNodeType>
-    }
-    return checkData
-  }, [embeddingModelList, rerankModelList])
+  const getCheckData = useCallback(
+    (
+      data: CommonNodeType<object>,
+      datasets: DatasetDetailWithPartialMembersResponse[],
+      embeddingProviderModelMap?: Partial<Record<string, ModelItem[]>>,
+    ) => {
+      let checkData = data
+      if (data.type === BlockEnum.KnowledgeRetrieval) {
+        const datasetIds = (data as CommonNodeType<KnowledgeRetrievalNodeType>).dataset_ids
+        const datasetsDetail = datasets.reduce<
+          Record<string, DatasetDetailWithPartialMembersResponse>
+        >((acc, dataset) => {
+          acc[dataset.id] = dataset
+          return acc
+        }, {})
+        const _datasets = datasetIds.reduce<DatasetDetailWithPartialMembersResponse[]>(
+          (acc, id) => {
+            if (datasetsDetail[id]) acc.push(datasetsDetail[id])
+            return acc
+          },
+          [],
+        )
+        checkData = {
+          ...data,
+          _datasets,
+        } as CommonNodeType<KnowledgeRetrievalNodeType>
+      } else if (data.type === BlockEnum.KnowledgeBase) {
+        const modelProviderName = (data as CommonNodeType<KnowledgeBaseNodeType>)
+          .embedding_model_provider
+        checkData = {
+          ...data,
+          _embeddingModelList: embeddingModelList,
+          _embeddingProviderModelList: modelProviderName
+            ? embeddingProviderModelMap?.[modelProviderName]
+            : undefined,
+          _rerankModelList: rerankModelList,
+        } as CommonNodeType<KnowledgeBaseNodeType>
+      }
+      return checkData
+    },
+    [embeddingModelList, rerankModelList],
+  )
 
   const handleCheckBeforePublish = useCallback(async () => {
-    const {
-      getNodes,
-      edges,
-    } = store.getState()
-    const {
-      dataSourceList,
-    } = workflowStore.getState()
+    let depthLimit = MAX_TREE_DEPTH
+    const usesCloudDepthLimit = resourceKind === 'app' && deploymentEdition === 'CLOUD'
+    if (usesCloudDepthLimit) {
+      try {
+        const features = await queryClient.query(
+          consoleQuery.features.get.queryOptions({ staleTime: 0 }),
+        )
+        if (features.workflow_max_tree_depth == null)
+          throw new Error('Missing Cloud workflow depth limit')
+        depthLimit = features.workflow_max_tree_depth
+      } catch (error) {
+        reportRequestError(error)
+        return false
+      }
+    }
+    const { getNodes, edges } = store.getState()
     const nodes = getNodes()
-    const filteredNodes = nodes.filter(node => node.type === CUSTOM_NODE)
+    const filteredNodes = nodes.filter((node) => node.type === CUSTOM_NODE)
     const { validNodes, maxDepth } = getValidTreeNodes(filteredNodes, edges)
-
-    if (maxDepth > MAX_TREE_DEPTH) {
-      toast.error(t('common.maxTreeDepth', { ns: 'workflow', depth: MAX_TREE_DEPTH }))
+    const depthIssue = getWorkflowPathDepthIssue(maxDepth, depthLimit)
+    if (usesCloudDepthLimit && depthIssue && onCloudDepthLimitExceeded) {
+      onCloudDepthLimitExceeded()
+      return false
+    }
+    if (hasUnresolvedItems) {
+      toast.error(t(($) => $['panel.checklistTip'], { ns: 'workflow' }))
+      return false
+    }
+    if (depthIssue) {
+      toast.error(t(($) => $['common.maxTreeDepth'], { ns: 'workflow', depth: depthLimit }))
       return false
     }
 
-    const knowledgeBaseEmbeddingProviders = [...new Set(
-      filteredNodes
-        .filter(node => node.data.type === BlockEnum.KnowledgeBase)
-        .map(node => node.data as CommonNodeType<KnowledgeBaseNodeType>)
-        .filter(node => node.indexing_technique === IndexMethodEnum.QUALIFIED)
-        .map(node => node.embedding_model_provider)
-        .filter((provider): provider is string => !!provider),
-    )]
+    const { dataSourceList, environmentVariables = [] } = workflowStore.getState()
+    const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, t)
+    const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
+    const knowledgeBaseEmbeddingProviders = [
+      ...new Set(
+        filteredNodes
+          .filter((node) => node.data.type === BlockEnum.KnowledgeBase)
+          .map((node) => node.data as CommonNodeType<KnowledgeBaseNodeType>)
+          .filter((node) => node.indexing_technique === IndexMethodEnum.QUALIFIED)
+          .map((node) => node.embedding_model_provider)
+          .filter((provider): provider is string => !!provider),
+      ),
+    ]
 
     const fetchKnowledgeBaseProviderModelMap = async () => {
       const modelMap: Partial<Record<string, ModelItem[]>> = {}
-      await Promise.all(knowledgeBaseEmbeddingProviders.map(async (provider) => {
-        try {
-          const modelList = await queryClient.fetchQuery(
-            consoleQuery.modelProviders.models.queryOptions({
-              input: { params: { provider } },
-            }),
-          )
+      await Promise.all(
+        knowledgeBaseEmbeddingProviders.map(async (provider) => {
+          try {
+            const modelList = await queryClient.query(
+              consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryOptions({
+                input: { params: { provider } },
+              }),
+            )
 
-          if (modelList.data)
-            modelMap[provider] = modelList.data
-        }
-        catch {
-        }
-      }))
+            if (modelList.data) modelMap[provider] = normalizeModelProviderModelsResponse(modelList)
+          } catch {}
+        }),
+      )
       return modelMap
     }
 
-    const fetchLatestDatasets = async (): Promise<DataSet[] | null> => {
+    const fetchLatestDatasets = async (): Promise<
+      DatasetDetailWithPartialMembersResponse[] | null
+    > => {
       const allDatasetIds = new Set<string>()
       filteredNodes.forEach((node) => {
-        if (node.data.type !== BlockEnum.KnowledgeRetrieval)
-          return
+        if (node.data.type !== BlockEnum.KnowledgeRetrieval) return
 
         const datasetIds = (node.data as CommonNodeType<KnowledgeRetrievalNodeType>).dataset_ids
-        datasetIds.forEach(id => allDatasetIds.add(id))
+        datasetIds.forEach((id) => allDatasetIds.add(id))
       })
 
-      if (allDatasetIds.size === 0)
-        return []
+      if (allDatasetIds.size === 0) return []
 
       updateTimeRef.current = updateTimeRef.current + 1
       const currUpdateTime = updateTimeRef.current
-      const { data: datasetsDetail } = await fetchDatasets({ url: '/datasets', params: { page: 1, ids: [...allDatasetIds] } })
-      if (currUpdateTime < updateTimeRef.current)
+      let datasetsDetail: DatasetDetailWithPartialMembersResponse[] | undefined
+      try {
+        ;({ data: datasetsDetail } = await consoleClient.datasets.get({
+          query: { page: 1, ids: [...allDatasetIds] },
+        }))
+      } catch (error) {
+        // A failed lookup blocks the publish; the callers treat `null` as not publishable.
+        reportRequestError(error)
         return null
-      if (datasetsDetail?.length)
-        updateDatasetsDetail(datasetsDetail)
+      }
+      if (currUpdateTime < updateTimeRef.current) return null
+      if (datasetsDetail?.length) updateDatasetsDetail(datasetsDetail)
       return datasetsDetail || []
     }
 
-    const [embeddingProviderModelMap, datasets] = await Promise.all([
+    const fetchLatestContactLookup = async () => {
+      const contactIds = getHumanInputContactIds(filteredNodes)
+      if (!contactIds.length) return { resolvedContactIds: new Set<string>() }
+      if (!workspaceId) return { contactLookupFailed: true }
+
+      try {
+        const response = await queryClient.query(
+          getContactRecipientQueryOptions(workspaceId, contactIds),
+        )
+        return { resolvedContactIds: new Set(response.data.map((contact) => contact.id)) }
+      } catch {
+        return { contactLookupFailed: true }
+      }
+    }
+
+    const [embeddingProviderModelMap, datasets, contactLookup] = await Promise.all([
       fetchKnowledgeBaseProviderModelMap(),
       fetchLatestDatasets(),
+      fetchLatestContactLookup(),
     ])
 
-    if (datasets === null)
-      return false
+    if (datasets === null) return false
 
-    const installedPluginIds = new Set(modelProviders.map(p => extractPluginId(p.provider)))
+    const installedPluginIds = new Set(modelProviders.map((p) => extractPluginId(p.provider)))
     const map = getNodesAvailableVarList(nodes)
     for (let i = 0; i < filteredNodes.length; i++) {
       const node = filteredNodes[i]
-      let moreDataForCheckValid
+      if (node && isExternalAgentWorkflowPreviewData(node.data)) {
+        let errorMessage: string | undefined
+        try {
+          const capabilities = await queryClient.query(
+            consoleQuery.externalAgents.capabilities.get.queryOptions(),
+          )
+          const agentId = node.data.agent_binding?.agent_id
+          const agent = agentId
+            ? await safe(
+                queryClient.query(
+                  consoleQuery.externalAgents.byAgentId.get.queryOptions({
+                    input: { params: { agent_id: agentId } },
+                    select: toExternalAgentOverview,
+                  }),
+                ),
+              )
+            : undefined
+          if (agent?.error && !isNotFoundError(agent.error)) throw agent.error
+          const validation = getExternalAgentNodeIssues(
+            node.data,
+            agent?.data,
+            capabilities.enabled,
+            map[node.id]!.availableVars,
+            capabilities.input_file_modes,
+            agent?.error,
+          )
+          errorMessage = getExternalAgentValidationMessages(validation, t)[0]
+        } catch {
+          errorMessage = t(($) => $['external.workflow.detailUnavailable'], { ns: 'agentRoster' })
+        }
+        if (errorMessage) {
+          toast.error(`[${node.data.title}] ${errorMessage}`)
+          setNodes(
+            store
+              .getState()
+              .getNodes()
+              .map((item) => ({
+                ...item,
+                selected: item.id === node.id,
+                data: { ...item.data, selected: item.id === node.id },
+              })),
+            false,
+          )
+          return false
+        }
+        if (shouldCheckStartNode && !validNodes.some((item) => item.id === node.id)) {
+          toast.error(
+            `[${node.data.title}] ${t(($) => $['common.needConnectTip'], { ns: 'workflow' })}`,
+          )
+          return false
+        }
+        continue
+      }
+      let moreDataForCheckValid: CheckValidExtraData
       let usedVars: ValueSelector[] = []
-      if (node.data.type === BlockEnum.Tool)
-        moreDataForCheckValid = getToolCheckParams(node.data as ToolNodeType, buildInTools || [], customTools || [], workflowTools || [], language)
+      if (node!.data.type === BlockEnum.Tool) {
+        if (endUserAuthTriggerConflictNodeIds.has(node!.id)) {
+          toast.error(
+            `[${node!.data.title}] ${t(($) => $['errorMsg.endUserAuthWithTrigger'], { ns: 'workflow' })}`,
+          )
+          return false
+        }
+        moreDataForCheckValid = getToolCheckParams(
+          node!.data as ToolNodeType,
+          buildInTools || [],
+          customTools || [],
+          workflowTools || [],
+          language,
+        )
+        const authorization = resolveToolAuthorization({ node: node!, nodes })
+        if (authorization?.status === 'invalid') {
+          toast.error(
+            `[${node!.data.title}] ${t(($) => $['panel.selectReuseNode'], { ns: 'workflow' })}`,
+          )
+          return false
+        }
+        if (getToolAuthorizationTab(node!.data as ToolNodeType) !== 'workspace-auth')
+          moreDataForCheckValid = { ...moreDataForCheckValid, notAuthed: false }
+      }
 
-      if (node.data.type === BlockEnum.DataSource)
-        moreDataForCheckValid = getDataSourceCheckParams(node.data as DataSourceNodeType, dataSourceList || [], language)
+      if (node!.data.type === BlockEnum.DataSource)
+        moreDataForCheckValid = getDataSourceCheckParams(
+          node!.data as DataSourceNodeType,
+          dataSourceList || [],
+          language,
+        )
 
-      if (node.data.type === BlockEnum.Agent) {
-        const data = node.data as AgentNodeType
+      if (
+        node!.data.type === BlockEnum.Agent &&
+        !isAgentV2NodeData(node!.data) &&
+        !isExternalAgentWorkflowPreviewData(node!.data)
+      ) {
+        const data = node!.data as AgentNodeType
         const isReadyForCheckValid = !!strategyProviders
-        const provider = strategyProviders?.find(provider => provider.declaration.identity.name === data.agent_strategy_provider_name)
-        const strategy = provider?.declaration.strategies?.find(s => s.identity.name === data.agent_strategy_name)
+        const provider = strategyProviders?.find(
+          (provider) => provider.declaration.identity.name === data.agent_strategy_provider_name,
+        )
+        const strategy = provider?.declaration.strategies?.find(
+          (s) => s.identity.name === data.agent_strategy_name,
+        )
         moreDataForCheckValid = {
           provider,
           strategy,
           language,
           isReadyForCheckValid,
         }
-      }
-      else {
-        usedVars = getNodeUsedVars(node).filter(v => v.length > 0)
+      } else {
+        usedVars = getNodeUsedVars(node!, { forExecution: true }).filter((v) => v.length > 0)
       }
 
-      if (node.data.type === BlockEnum.LLM) {
-        const modelProvider = (node.data as CommonNodeType<{ model?: ModelConfig }>).model?.provider
+      if (node!.data.type === BlockEnum.LLM) {
+        moreDataForCheckValid = {
+          ...moreDataForCheckValid,
+          environmentVariables,
+        }
+      }
+
+      if (node!.data.type === BlockEnum.LLM) {
+        const llmNodeData = node!.data as LLMNodeType
+        const modelProvider = resolveLLMNodeModel(
+          llmNodeData.model,
+          llmNodeData.model_selector,
+          environmentVariables,
+        )?.provider
         const modelIssue = getLLMModelIssue({
           modelProvider,
           isModelProviderInstalled: isLLMModelProviderInstalled(modelProvider, installedPluginIds),
         })
         if (modelIssue === LLMModelIssueCode.providerPluginUnavailable) {
-          toast.error(`[${node.data.title}] ${t('errorMsg.configureModel', { ns: 'workflow' })}`)
+          toast.error(
+            `[${node!.data.title}] ${t(($) => $['errorMsg.configureModel'], { ns: 'workflow' })}`,
+          )
           return false
         }
       }
 
-      const checkData = getCheckData(node.data, datasets, embeddingProviderModelMap)
-      const { errorMessage } = nodesExtraData![node.data.type as BlockEnum].checkValid(checkData, t, moreDataForCheckValid)
+      if (isHumanInputV2NodeData(node!.data)) moreDataForCheckValid = contactLookup
 
-      if (errorMessage) {
-        toast.error(`[${node.data.title}] ${errorMessage}`)
+      const checkData = getCheckData(node!.data, datasets, embeddingProviderModelMap)
+      const validator = resolveNodeValidator(node!.data, nodesExtraData)
+      if (validator) {
+        const { errorMessage } = validator(
+          checkData,
+          t,
+          withResourceKind(moreDataForCheckValid, resourceKind),
+        )
+
+        if (errorMessage) {
+          toast.error(`[${node!.data.title}] ${errorMessage}`)
+          return false
+        }
+      }
+
+      const duplicateOutputMessages = duplicateEndOutputMessages.get(node!.id) || []
+      if (duplicateOutputMessages.length > 0) {
+        toast.error(`[${node!.data.title}] ${duplicateOutputMessages[0]}`)
         return false
       }
 
-      const availableVars = map[node.id].availableVars
+      const availableVars = map[node!.id]!.availableVars
 
       for (const variable of usedVars) {
-        const isSpecialVars = isSpecialVar(variable[0])
+        const isSpecialVars = isSpecialVar(variable[0]!)
         if (!isSpecialVars) {
-          const usedNode = availableVars.find(v => v.nodeId === variable?.[0])
+          const usedNode = availableVars.find((v) => v.nodeId === variable?.[0])
           if (usedNode) {
-            const usedVar = usedNode.vars.find(v => v.variable === variable?.[1])
+            const usedVar = usedNode.vars.find((v) => v.variable === variable?.[1])
             if (!usedVar) {
-              toast.error(`[${node.data.title}] ${t('errorMsg.invalidVariable', { ns: 'workflow' })}`)
+              toast.error(
+                `[${node!.data.title}] ${t(($) => $['errorMsg.invalidVariable'], { ns: 'workflow' })}`,
+              )
               return false
             }
-          }
-          else {
-            toast.error(`[${node.data.title}] ${t('errorMsg.invalidVariable', { ns: 'workflow' })}`)
+          } else {
+            toast.error(
+              `[${node!.data.title}] ${t(($) => $['errorMsg.invalidVariable'], { ns: 'workflow' })}`,
+            )
             return false
           }
         }
       }
 
-      const isStartNodeMeta = nodesExtraData?.[node.data.type as BlockEnum]?.metaData.isStart ?? false
+      const isStartNodeMeta =
+        nodesExtraData?.[node!.data.type as BlockEnum]?.metaData.isStart ?? false
       const canSkipConnectionCheck = shouldCheckStartNode ? isStartNodeMeta : true
-      const isUnconnected = !validNodes.some(n => n.id === node.id)
+      const isUnconnected = !validNodes.some((n) => n.id === node!.id)
 
       if (isUnconnected && !canSkipConnectionCheck) {
-        toast.error(`[${node.data.title}] ${t('common.needConnectTip', { ns: 'workflow' })}`)
+        toast.error(
+          `[${node!.data.title}] ${t(($) => $['common.needConnectTip'], { ns: 'workflow' })}`,
+        )
         return false
       }
     }
 
     if (shouldCheckStartNode) {
-      const startNodesFiltered = nodes.filter(node => START_NODE_TYPES.includes(node.data.type as BlockEnum))
+      const startNodesFiltered = nodes.filter((node) =>
+        START_NODE_TYPES.includes(node.data.type as BlockEnum),
+      )
       if (startNodesFiltered.length === 0) {
-        toast.error(t('common.needStartNode', { ns: 'workflow' }))
+        toast.error(t(($) => $['common.needStartNode'], { ns: 'workflow' }))
         return false
       }
     }
 
-    const isRequiredNodesType = Object.keys(nodesExtraData!).filter((key: any) => (nodesExtraData as any)[key].metaData.isRequired)
+    const isRequiredNodesType = Object.entries(nodesExtraData!)
+      .filter(([, node]) => node.metaData.isRequired)
+      .map(([type]) => type as BlockEnum)
 
-    for (let i = 0; i < isRequiredNodesType.length; i++) {
-      const type = isRequiredNodesType[i]
-
-      if (!filteredNodes.some(node => node.data.type === type)) {
-        toast.error(t('common.needAdd', { ns: 'workflow', node: t(`blocks.${type}` as I18nKeysWithPrefix<'workflow', 'blocks.'>, { ns: 'workflow' }) }))
+    for (const type of isRequiredNodesType) {
+      if (!filteredNodes.some((node) => node.data.type === type)) {
+        toast.error(
+          t(($) => $['common.needAdd'], {
+            ns: 'workflow',
+            node: t(($) => $[`blocks.${type}`], {
+              ns: 'workflow',
+            }),
+          }),
+        )
         return false
       }
     }
 
     return true
-  }, [store, workflowStore, getNodesAvailableVarList, shouldCheckStartNode, nodesExtraData, t, updateDatasetsDetail, buildInTools, customTools, workflowTools, language, getCheckData, queryClient, strategyProviders, modelProviders])
+  }, [
+    store,
+    setNodes,
+    workflowStore,
+    getNodesAvailableVarList,
+    shouldCheckStartNode,
+    nodesExtraData,
+    t,
+    updateDatasetsDetail,
+    buildInTools,
+    customTools,
+    workflowTools,
+    language,
+    getCheckData,
+    queryClient,
+    strategyProviders,
+    modelProviders,
+    resourceKind,
+    workspaceId,
+    deploymentEdition,
+    hasUnresolvedItems,
+    onCloudDepthLimitExceeded,
+  ])
 
   return {
     handleCheckBeforePublish,
@@ -558,18 +1330,18 @@ export const useChecklistBeforePublish = () => {
 }
 
 export const useWorkflowRunValidation = () => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'] as const)
   const nodes = useNodes()
-  const edges = useEdges<CommonEdgeType>()
-  const needWarningNodes = useChecklist(nodes, edges)
+  const connections = useWorkflowConnections()
+  const { needWarningNodes } = useChecklist(nodes, connections)
 
-  const validateBeforeRun = useCallback(() => {
+  const validateBeforeRun = () => {
     if (needWarningNodes.length > 0) {
-      toast.error(t('panel.checklistTip', { ns: 'workflow' }))
+      toast.error(t(($) => $['panel.checklistTip'], { ns: 'workflow' }))
       return false
     }
     return true
-  }, [needWarningNodes, t])
+  }
 
   return {
     validateBeforeRun,

@@ -1,74 +1,60 @@
-import type { Emitter, EventType, Handler, WildcardHandler } from 'mitt'
+import type { Emitter, EventType, Handler } from 'mitt'
 import create from 'mitt'
-import { useEffect, useRef } from 'react'
-
-const merge = <T extends Record<string, any>>(
-  ...args: Array<T | undefined>
-): T => {
-  return Object.assign({}, ...args)
-}
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 
 type _Events = Record<EventType, unknown>
 
-type UseSubscribeOption = {
-  /**
-   * Whether the subscription is enabled.
-   * @default true
-   */
-  enabled: boolean
-}
-
-type ExtendedOn<Events extends _Events> = {
-  <Key extends keyof Events>(
-    type: Key,
-    handler: Handler<Events[Key]>,
-    options?: UseSubscribeOption,
-  ): void
-  (
-    type: '*',
-    handler: WildcardHandler<Events>,
-    option?: UseSubscribeOption,
-  ): void
-}
+type Subscribe<Events extends _Events> = <Key extends keyof Events>(
+  type: Key,
+  handler: Handler<Events[Key]>,
+) => () => void
 
 type UseMittReturn<Events extends _Events> = {
-  useSubscribe: ExtendedOn<Events>
+  subscribe: Subscribe<Events>
   emit: Emitter<Events>['emit']
 }
 
-const defaultSubscribeOption: UseSubscribeOption = {
-  enabled: true,
-}
+function useMitt<Events extends _Events>(mitt?: Emitter<Events>): UseMittReturn<Events> {
+  const [internalEmitter] = useState(() => create<Events>())
+  const emitterRef = useRef(mitt ?? internalEmitter)
 
-function useMitt<Events extends _Events>(
-  mitt?: Emitter<Events>,
-): UseMittReturn<Events> {
-  const emitterRef = useRef<Emitter<Events> | undefined>(undefined)
-  if (!emitterRef.current)
-    emitterRef.current = mitt ?? create<Events>()
+  useEffect(() => {
+    if (!mitt || emitterRef.current === mitt) return
 
-  if (mitt && emitterRef.current !== mitt) {
     emitterRef.current.off('*')
     emitterRef.current = mitt
-  }
-  const emitter = emitterRef.current
-  const useSubscribe: ExtendedOn<Events> = (
-    type: string,
-    handler: any,
-    option?: UseSubscribeOption,
-  ) => {
-    const { enabled } = merge(defaultSubscribeOption, option)
-    useEffect(() => {
-      if (enabled) {
-        emitter.on(type, handler)
-        return () => emitter.off(type, handler)
-      }
-    })
-  }
+  }, [mitt])
+
+  const emit = useCallback<Emitter<Events>['emit']>(
+    <Key extends keyof Events>(type: Key, event?: Events[Key]) => {
+      emitterRef.current.emit(type, event as Events[Key])
+    },
+    [],
+  )
+
+  const subscribe = useCallback<Subscribe<Events>>(
+    (type, handler) => {
+      const emitter = mitt ?? emitterRef.current
+      emitter.on(type, handler)
+      return () => emitter.off(type, handler)
+    },
+    [mitt],
+  )
+
   return {
-    emit: emitter.emit,
-    useSubscribe,
+    emit,
+    subscribe,
   }
 }
 
-export { useMitt }
+function useMittSubscription<Events extends _Events, Key extends keyof Events>(
+  { subscribe }: Pick<UseMittReturn<Events>, 'subscribe'>,
+  type: Key,
+  handler: Handler<Events[Key]>,
+) {
+  const onEvent = useEffectEvent(handler)
+
+  useEffect(() => subscribe(type, (event) => onEvent(event)), [subscribe, type])
+}
+
+export { useMitt, useMittSubscription }

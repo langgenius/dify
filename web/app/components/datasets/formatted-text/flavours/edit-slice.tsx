@@ -1,67 +1,98 @@
-import type { OffsetOptions } from '@floating-ui/react'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { SliceProps } from './type'
-import { autoUpdate, flip, FloatingFocusManager, offset, shift, useDismiss, useFloating, useHover, useInteractions, useRole } from '@floating-ui/react'
-import { RiDeleteBinLine } from '@remixicon/react'
-import { useState } from 'react'
-import ActionButton, { ActionButtonState } from '@/app/components/base/action-button'
-import { cn } from '@/utils/classnames'
+import { cn } from '@langgenius/dify-ui/cn'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { useMergedRefs } from '@langgenius/dify-ui/use-merged-refs'
+import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { SliceContainer, SliceContent, SliceDivider, SliceLabel } from './shared'
 
 type EditSliceProps = SliceProps<{
   label: ReactNode
   onDelete: () => void
+  deleteDisabled?: boolean
   labelClassName?: string
   labelInnerClassName?: string
   contentClassName?: string
   showDivider?: boolean
-  offsetOptions?: OffsetOptions
+  actionPlacement?: 'inside' | 'overhang'
 }>
 
-export const EditSlice: FC<EditSliceProps> = (props) => {
+export const EditSlice = (props: EditSliceProps) => {
+  const { t } = useTranslation(['common'])
   const {
+    ref,
     label,
     className,
     text,
     onDelete,
+    deleteDisabled = false,
     labelClassName,
     labelInnerClassName,
     contentClassName,
     showDivider = true,
-    offsetOptions,
+    actionPlacement = 'inside',
+    onFocus,
+    onBlur,
+    onKeyDown,
     ...rest
   } = props
   const [delBtnShow, setDelBtnShow] = useState(false)
-  const [isDelBtnHover, setDelBtnHover] = useState(false)
+  const [isDelBtnHover, setIsDelBtnHover] = useState(false)
+  const containerRef = useRef<HTMLSpanElement | null>(null)
+  const mergedRef = useMergedRefs(containerRef, ref)
 
-  const { refs, floatingStyles, context } = useFloating({
-    open: delBtnShow,
-    onOpenChange: setDelBtnShow,
-    placement: 'right-start',
-    whileElementsMounted: autoUpdate,
-    middleware: [
-      flip(),
-      shift(),
-      offset(offsetOptions),
-    ],
-  })
-  const hover = useHover(context, {})
-  const dismiss = useDismiss(context)
-  const role = useRole(context)
-  const { getReferenceProps, getFloatingProps } = useInteractions([hover, dismiss, role])
+  useEffect(() => {
+    const node = containerRef.current
+    if (!node) return
 
-  const isDestructive = delBtnShow && isDelBtnHover
+    const handleMouseEnter = () => setDelBtnShow(true)
+    const handleMouseLeave = () => {
+      setDelBtnShow(false)
+      setIsDelBtnHover(false)
+    }
+
+    node.addEventListener('mouseenter', handleMouseEnter)
+    node.addEventListener('mouseleave', handleMouseLeave)
+    return () => {
+      node.removeEventListener('mouseenter', handleMouseEnter)
+      node.removeEventListener('mouseleave', handleMouseLeave)
+    }
+  }, [])
+
+  const isDestructive = !deleteDisabled && delBtnShow && isDelBtnHover
 
   return (
-    <>
-      <SliceContainer
-        {...rest}
-        className={cn('mr-0 line-clamp-4 block', className)}
-        ref={refs.setReference}
-        {...getReferenceProps()}
-      >
+    <SliceContainer
+      {...rest}
+      ref={mergedRef}
+      className={cn('relative me-0 block', className)}
+      onFocus={(e) => {
+        setDelBtnShow(true)
+        onFocus?.(e)
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) {
+          setDelBtnShow(false)
+          setIsDelBtnHover(false)
+        }
+        onBlur?.(e)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && delBtnShow) {
+          e.stopPropagation()
+          setDelBtnShow(false)
+          setIsDelBtnHover(false)
+        }
+        onKeyDown?.(e)
+      }}
+    >
+      <span className="line-clamp-4">
         <SliceLabel
-          className={cn(isDestructive && 'bg-state-destructive-solid! text-text-primary-on-surface!', labelClassName)}
+          className={cn(
+            isDestructive && 'bg-state-destructive-solid! text-text-primary-on-surface!',
+            labelClassName,
+          )}
           labelInnerClassName={labelInnerClassName}
         >
           {label}
@@ -72,36 +103,38 @@ export const EditSlice: FC<EditSliceProps> = (props) => {
           {text}
         </SliceContent>
         {showDivider && (
-          <SliceDivider
-            className={cn(isDestructive && 'bg-state-destructive-hover-alt!')}
-          />
+          <SliceDivider className={cn(isDestructive && 'bg-state-destructive-hover-alt!')} />
         )}
-        {delBtnShow && (
-          <FloatingFocusManager
-            context={context}
+      </span>
+      {delBtnShow && (
+        <span
+          className={cn(
+            'absolute top-2.5 z-10 inline-flex -translate-y-1/2 items-center justify-center rounded-lg bg-components-actionbar-bg p-1 shadow',
+            actionPlacement === 'overhang' ? '-inset-e-3' : 'inset-e-0',
+          )}
+          onMouseEnter={() => setIsDelBtnHover(true)}
+          onMouseLeave={() => setIsDelBtnHover(false)}
+        >
+          <IconButton
+            aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
+            variant="ghost"
+            tone="destructive"
+            disabled={deleteDisabled}
+            className={cn(
+              'rounded-lg',
+              !deleteDisabled && 'bg-state-destructive-hover hover:bg-state-destructive-hover',
+            )}
+            onClick={(e) => {
+              e.stopPropagation()
+              onDelete()
+              setDelBtnShow(false)
+              setIsDelBtnHover(false)
+            }}
           >
-            <span
-              ref={refs.setFloating}
-              style={floatingStyles}
-              {...getFloatingProps()}
-              className="inline-flex items-center justify-center rounded-lg bg-components-actionbar-bg p-1 shadow"
-              onMouseEnter={() => setDelBtnHover(true)}
-              onMouseLeave={() => setDelBtnHover(false)}
-            >
-              <ActionButton
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onDelete()
-                  setDelBtnShow(false)
-                }}
-                state={ActionButtonState.Destructive}
-              >
-                <RiDeleteBinLine className="h-4 w-4" />
-              </ActionButton>
-            </span>
-          </FloatingFocusManager>
-        )}
-      </SliceContainer>
-    </>
+            <span aria-hidden className="i-ri-delete-bin-line size-4" />
+          </IconButton>
+        </span>
+      )}
+    </SliceContainer>
   )
 }

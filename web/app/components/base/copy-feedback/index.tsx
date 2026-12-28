@@ -1,83 +1,87 @@
-'use client'
-import {
-  RiClipboardFill,
-  RiClipboardLine,
-} from '@remixicon/react'
-import { useCallback } from 'react'
+import type { ReactElement } from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { mergeProps } from '@langgenius/dify-ui/merge-props'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useRender } from '@langgenius/dify-ui/use-render'
+import { useClipboard } from 'foxact/use-clipboard'
 import { useTranslation } from 'react-i18next'
-import ActionButton from '@/app/components/base/action-button'
-import Tooltip from '@/app/components/base/tooltip'
-import { useClipboard } from '@/hooks/use-clipboard'
-import copyStyle from './style.module.css'
 
-type Props = {
+type CopyFeedbackState = {
+  copied: boolean
+}
+
+type CopyFeedbackButtonProps = Omit<
+  useRender.ElementProps<'button'>,
+  'aria-label' | 'aria-labelledby' | 'children'
+> & {
+  'aria-label': string
+  'aria-labelledby'?: never
+  children: ReactElement
+}
+
+type CopyFeedbackProps = Omit<
+  useRender.ComponentProps<'button', CopyFeedbackState, CopyFeedbackButtonProps>,
+  'aria-label' | 'aria-labelledby' | 'children'
+> & {
   content: string
-  className?: string
+  copiedLabel?: string
+  copyLabel?: string
+  onCopyError?: () => void
 }
 
-const prefixEmbedded = 'overview.appInfo.embedded'
+const defaultRender = (props: CopyFeedbackButtonProps) => <IconButton {...props} />
 
-const CopyFeedback = ({ content }: Props) => {
-  const { t } = useTranslation()
-  const { copied, copy, reset } = useClipboard()
+export function CopyFeedback({
+  ref,
+  render = defaultRender,
+  content,
+  copiedLabel,
+  copyLabel,
+  onCopyError,
+  ...otherProps
+}: CopyFeedbackProps) {
+  const { t } = useTranslation(['common'])
+  // Rely on useClipboard's own timer to flip `copied` back to false so the
+  // "Copied" tooltip stays visible long enough to be read, matching the
+  // KeyValueItem pattern. Do NOT reset on mouse leave.
+  const { copied, copy } = useClipboard({ timeout: 2000, onCopyError })
 
   const tooltipText = copied
-    ? t(`${prefixEmbedded}.copied`, { ns: 'appOverview' })
-    : t(`${prefixEmbedded}.copy`, { ns: 'appOverview' })
+    ? (copiedLabel ?? t(($) => $['operation.copied'], { ns: 'common' }))
+    : (copyLabel ?? t(($) => $['operation.copy'], { ns: 'common' }))
   /* v8 ignore next -- i18n test mock always returns a non-empty string; runtime fallback is defensive. -- @preserve */
   const safeText = tooltipText || ''
 
-  const handleCopy = useCallback(() => {
-    copy(content)
-  }, [copy, content])
+  const button = useRender({
+    defaultTagName: 'button',
+    // `useRender.ComponentProps` supports a narrowed `RenderFunctionProps` generic, but `useRender`
+    // types its `render` parameter against `HTMLAttributes<any>`. `props` below always supplies the
+    // required `aria-label` and icon `children`.
+    render: render as useRender.RenderProp<CopyFeedbackState>,
+    ref,
+    state: { copied },
+    props: mergeProps<'button'>(
+      {
+        'aria-label': safeText,
+        onClick: () => {
+          void copy(content)
+        },
+        children: (
+          <span
+            aria-hidden="true"
+            className={cn('size-4', copied ? 'i-ri-clipboard-fill' : 'i-ri-clipboard-line')}
+          />
+        ),
+      },
+      otherProps,
+    ),
+  })
 
   return (
-    <Tooltip
-      popupContent={safeText}
-    >
-      <ActionButton>
-        <div
-          onClick={handleCopy}
-          onMouseLeave={reset}
-        >
-          {copied && <RiClipboardFill className="h-4 w-4" />}
-          {!copied && <RiClipboardLine className="h-4 w-4" />}
-        </div>
-      </ActionButton>
-    </Tooltip>
-  )
-}
-
-export default CopyFeedback
-
-export const CopyFeedbackNew = ({ content, className }: Pick<Props, 'className' | 'content'>) => {
-  const { t } = useTranslation()
-  const { copied, copy, reset } = useClipboard()
-
-  const tooltipText = copied
-    ? t(`${prefixEmbedded}.copied`, { ns: 'appOverview' })
-    : t(`${prefixEmbedded}.copy`, { ns: 'appOverview' })
-  /* v8 ignore next -- i18n test mock always returns a non-empty string; runtime fallback is defensive. -- @preserve */
-  const safeText = tooltipText || ''
-
-  const handleCopy = useCallback(() => {
-    copy(content)
-  }, [copy, content])
-
-  return (
-    <Tooltip
-      popupContent={safeText}
-    >
-      <div
-        className={`h-8 w-8 cursor-pointer rounded-lg hover:bg-components-button-ghost-bg-hover ${className ?? ''}`}
-      >
-        <div
-          onClick={handleCopy}
-          onMouseLeave={reset}
-          className={`h-full w-full ${copyStyle.copyIcon} ${copied ? copyStyle.copied : ''}`}
-        >
-        </div>
-      </div>
+    <Tooltip>
+      <TooltipTrigger closeOnClick={false} render={button} />
+      <TooltipContent>{safeText}</TooltipContent>
     </Tooltip>
   )
 }

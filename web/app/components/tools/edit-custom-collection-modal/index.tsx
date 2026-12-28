@@ -1,83 +1,78 @@
-'use client'
-import type { FC } from 'react'
 import type { Credential, CustomCollectionBackend, CustomParamSchema, Emoji } from '../types'
-import { RiSettings2Line } from '@remixicon/react'
-import { useDebounce, useGetState } from 'ahooks'
+import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { Input } from '@langgenius/dify-ui/input'
+import {
+  createSheetHandle,
+  Sheet,
+  SheetBody,
+  SheetClose,
+  SheetContent,
+  SheetFooter,
+  SheetTrigger,
+} from '@langgenius/dify-ui/sheet'
+import { Textarea } from '@langgenius/dify-ui/textarea'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import AppIcon from '@/app/components/base/app-icon'
-import Button from '@/app/components/base/button'
-import Drawer from '@/app/components/base/drawer-plus'
-import EmojiPicker from '@/app/components/base/emoji-picker'
-import Input from '@/app/components/base/input'
-import Textarea from '@/app/components/base/textarea'
-import { toast } from '@/app/components/base/ui/toast'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
+import { TextLink } from '@/app/components/base/text-link'
 import LabelSelector from '@/app/components/tools/labels/selector'
-import { parseParamsSchema } from '@/service/tools'
-import { cn } from '@/utils/classnames'
-import { LinkExternal02 } from '../../base/icons/src/vender/line/general'
+import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
+import { consoleClient } from '@/service/console'
 import { AuthHeaderPrefix, AuthType } from '../types'
-import ConfigCredentials from './config-credentials'
+import { selectApiSchemaParameters } from '../utils/query-select'
+import { ConfigCredentialsDialogContent } from './config-credentials'
+import { DeleteCustomToolDialog } from './delete-custom-tool-dialog'
 import GetSchema from './get-schema'
-import TestApi from './test-api'
+import { TestApiContent } from './test-api'
 
-type Props = {
-  positionLeft?: boolean
-  dialogClassName?: string
-  payload: any
-  onHide: () => void
-  onAdd?: (payload: CustomCollectionBackend) => void
-  onRemove?: () => void
-  onEdit?: (payload: CustomCollectionBackend) => void
+type CustomCollectionFormProps = {
+  /** The stored provider to edit. Without it the form creates one. */
+  payload?: CustomCollectionBackend
+  isSaving?: boolean
+  onSave: (payload: CustomCollectionBackend) => void
+  onDeleted?: () => void
 }
-// Add and Edit
-const EditCustomCollectionModal: FC<Props> = ({
-  positionLeft,
-  dialogClassName = '',
-  payload,
-  onHide,
-  onAdd,
-  onEdit,
-  onRemove,
-}) => {
-  const { t } = useTranslation()
-  const isAdd = !payload
-  const isEdit = !!payload
 
-  const [editFirst, setEditFirst] = useState(!isAdd)
+/** The body and footer of a sheet that creates or edits a custom tool. */
+export function CustomCollectionForm({
+  payload,
+  isSaving,
+  onSave,
+  onDeleted,
+}: CustomCollectionFormProps) {
+  const providerNameInputId = useId()
+  const privacyPolicyInputId = useId()
+  const customDisclaimerInputId = useId()
+  const { t } = useTranslation(['common', 'tools'])
+
+  const lastParsedSchemaRef = useRef(payload?.schema)
   const [paramsSchemas, setParamsSchemas] = useState<CustomParamSchema[]>(payload?.tools || [])
   const [labels, setLabels] = useState<string[]>(payload?.labels || [])
-  const [customCollection, setCustomCollection, getCustomCollection] = useGetState<CustomCollectionBackend>(isAdd
-    ? {
-        provider: '',
-        credentials: {
-          auth_type: AuthType.none,
-          api_key_header: 'Authorization',
-          api_key_header_prefix: AuthHeaderPrefix.basic,
-        },
-        icon: {
-          content: '🕵️',
-          background: '#FEF7C3',
-        },
-        schema_type: '',
-        schema: '',
-      }
-    : payload)
+  const [customCollection, setCustomCollection] = useState<CustomCollectionBackend>(
+    payload ?? {
+      provider: '',
+      credentials: {
+        auth_type: AuthType.none,
+        api_key_header: 'Authorization',
+        api_key_header_prefix: AuthHeaderPrefix.basic,
+      },
+      icon: {
+        content: '🕵️',
+        background: '#FEF7C3',
+      },
+      schema_type: '',
+      schema: '',
+      privacy_policy: '',
+      custom_disclaimer: '',
+      labels: [],
+    },
+  )
 
-  const originalProvider = isEdit ? payload.provider : ''
-
-  // Sync customCollection state when payload changes
-  useEffect(() => {
-    if (isEdit) {
-      setCustomCollection(payload)
-      setParamsSchemas(payload.tools || [])
-      setLabels(payload.labels || [])
-    }
-  }, [isEdit, payload])
-
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const emoji = customCollection.icon
   const setEmoji = (emoji: Emoji) => {
     const newCollection = produce(customCollection, (draft) => {
@@ -86,7 +81,7 @@ const EditCustomCollectionModal: FC<Props> = ({
     setCustomCollection(newCollection)
   }
   const schema = customCollection.schema
-  const debouncedSchema = useDebounce(schema, { wait: 500 })
+  const debouncedSchema = useDebouncedValue(schema, 500)
   const setSchema = (schema: any) => {
     const newCollection = produce(customCollection, (draft) => {
       draft.schema = schema
@@ -95,34 +90,35 @@ const EditCustomCollectionModal: FC<Props> = ({
   }
 
   useEffect(() => {
-    if (!debouncedSchema)
-      return
-    if (isEdit && editFirst) {
-      setEditFirst(false)
-      return
-    }
-    (async () => {
+    if (!debouncedSchema) return
+    if (lastParsedSchemaRef.current === debouncedSchema) return
+    lastParsedSchemaRef.current = debouncedSchema
+    ;(async () => {
       try {
-        const { parameters_schema, schema_type } = await parseParamsSchema(debouncedSchema)
-        const customCollection = getCustomCollection()
-        const newCollection = produce(customCollection, (draft) => {
-          draft.schema_type = schema_type
-        })
-        setCustomCollection(newCollection)
+        const { parameters_schema, schema_type } = selectApiSchemaParameters(
+          await consoleClient.workspaces.current.toolProvider.api.schema.post({
+            body: { schema: debouncedSchema },
+          }),
+        )
+        setCustomCollection((prev) =>
+          produce(prev, (draft) => {
+            draft.schema_type = schema_type
+          }),
+        )
         setParamsSchemas(parameters_schema)
-      }
-      catch {
-        const customCollection = getCustomCollection()
-        const newCollection = produce(customCollection, (draft) => {
-          draft.schema_type = ''
-        })
-        setCustomCollection(newCollection)
+      } catch (error) {
+        reportRequestError(error)
+        setCustomCollection((prev) =>
+          produce(prev, (draft) => {
+            draft.schema_type = ''
+          }),
+        )
         setParamsSchemas([])
       }
     })()
   }, [debouncedSchema])
 
-  const [credentialsModalShow, setCredentialsModalShow] = useState(false)
+  const [credentialsDialog] = useState(() => createDialogHandle())
   const credential = customCollection.credentials
   const setCredential = (credential: Credential) => {
     const newCollection = produce(customCollection, (draft) => {
@@ -131,8 +127,7 @@ const EditCustomCollectionModal: FC<Props> = ({
     setCustomCollection(newCollection)
   }
 
-  const [currTool, setCurrTool] = useState<CustomParamSchema | null>(null)
-  const [isShowTestApi, setIsShowTestApi] = useState(false)
+  const [testApiSheet] = useState(() => createSheetHandle<CustomParamSchema>())
 
   const handleLabelSelect = (value: string[]) => {
     setLabels(value)
@@ -154,238 +149,284 @@ const EditCustomCollectionModal: FC<Props> = ({
 
     let errorMessage = ''
     if (!postData.provider)
-      errorMessage = t('errorMsg.fieldRequired', { ns: 'common', field: t('createTool.name', { ns: 'tools' }) })
+      errorMessage = t(($) => $['errorMsg.fieldRequired'], {
+        ns: 'common',
+        field: t(($) => $['createTool.name'], { ns: 'tools' }),
+      })
 
     if (!postData.schema)
-      errorMessage = t('errorMsg.fieldRequired', { ns: 'common', field: t('createTool.schema', { ns: 'tools' }) })
+      errorMessage = t(($) => $['errorMsg.fieldRequired'], {
+        ns: 'common',
+        field: t(($) => $['createTool.schema'], { ns: 'tools' }),
+      })
 
     if (errorMessage) {
       toast.error(errorMessage)
       return
     }
 
-    if (isAdd) {
-      onAdd?.(postData)
-      return
-    }
-
-    onEdit?.({
-      ...postData,
-      original_provider: originalProvider,
-    })
+    onSave(payload ? { ...postData, original_provider: payload.provider } : postData)
   }
 
   const getPath = (url: string) => {
-    if (!url)
-      return ''
+    if (!url) return ''
 
     try {
       const path = decodeURI(new URL(url).pathname)
       return path || ''
-    }
-    catch {
+    } catch {
       return url
     }
   }
 
   return (
     <>
-      <Drawer
-        isShow
-        positionCenter={isAdd && !positionLeft}
-        onHide={onHide}
-        title={t(`createTool.${isAdd ? 'title' : 'editTitle'}`, { ns: 'tools' })!}
-        dialogClassName={dialogClassName}
-        panelClassName="mt-2 w-[640px]!"
-        maxWidthClassName="max-w-[640px]!"
-        height="calc(100vh - 16px)"
-        headerClassName="border-b-divider-regular!"
-        body={(
-          <div className="flex h-full flex-col">
-            <div className="h-0 grow space-y-4 overflow-y-auto px-6 py-3">
-              <div>
-                <div className="system-sm-medium py-2 text-text-primary">
-                  {t('createTool.name', { ns: 'tools' })}
-                  {' '}
-                  <span className="ml-1 text-red-500">*</span>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <AppIcon size="large" onClick={() => { setShowEmojiPicker(true) }} className="cursor-pointer" icon={emoji.content} background={emoji.background} />
-                  <Input
-                    className="h-10 grow"
-                    placeholder={t('createTool.toolNamePlaceHolder', { ns: 'tools' })!}
-                    value={customCollection.provider}
-                    onChange={(e) => {
-                      const newCollection = produce(customCollection, (draft) => {
-                        draft.provider = e.target.value
-                      })
-                      setCustomCollection(newCollection)
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* Schema */}
-              <div className="select-none">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center">
-                    <div className="system-sm-medium py-2 text-text-primary">
-                      {t('createTool.schema', { ns: 'tools' })}
-                      <span className="ml-1 text-red-500">*</span>
-                    </div>
-                    <div className="mx-2 h-3 w-px bg-divider-regular"></div>
-                    <a
-                      href="https://swagger.io/specification/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex h-[18px] items-center space-x-1  text-text-accent"
-                    >
-                      <div className="text-xs font-normal">{t('createTool.viewSchemaSpec', { ns: 'tools' })}</div>
-                      <LinkExternal02 className="h-3 w-3" />
-                    </a>
-                  </div>
-                  <GetSchema onChange={setSchema} />
-
-                </div>
-                <Textarea
-                  className="h-[240px] resize-none"
-                  value={schema}
-                  onChange={e => setSchema(e.target.value)}
-                  placeholder={t('createTool.schemaPlaceHolder', { ns: 'tools' })!}
-                />
-              </div>
-
-              {/* Available Tools  */}
-              <div>
-                <div className="system-sm-medium py-2 text-text-primary">{t('createTool.availableTools.title', { ns: 'tools' })}</div>
-                <div className="w-full overflow-x-auto rounded-lg border border-divider-regular">
-                  <table className="system-xs-regular w-full text-text-secondary">
-                    <thead className="uppercase text-text-tertiary">
-                      <tr className={cn(paramsSchemas.length > 0 && 'border-b', 'border-divider-regular')}>
-                        <th className="p-2 pl-3 font-medium">{t('createTool.availableTools.name', { ns: 'tools' })}</th>
-                        <th className="w-[236px] p-2 pl-3 font-medium">{t('createTool.availableTools.description', { ns: 'tools' })}</th>
-                        <th className="p-2 pl-3 font-medium">{t('createTool.availableTools.method', { ns: 'tools' })}</th>
-                        <th className="p-2 pl-3 font-medium">{t('createTool.availableTools.path', { ns: 'tools' })}</th>
-                        <th className="w-[54px] p-2 pl-3 font-medium">{t('createTool.availableTools.action', { ns: 'tools' })}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {paramsSchemas.map((item, index) => (
-                        <tr key={index} className="border-b border-divider-regular last:border-0">
-                          <td className="p-2 pl-3">{item.operation_id}</td>
-                          <td className="w-[236px] p-2 pl-3">{item.summary}</td>
-                          <td className="p-2 pl-3">{item.method}</td>
-                          <td className="p-2 pl-3">{getPath(item.server_url)}</td>
-                          <td className="w-[62px] p-2 pl-3">
-                            <Button
-                              size="small"
-                              onClick={() => {
-                                setCurrTool(item)
-                                setIsShowTestApi(true)
-                              }}
-                            >
-                              {t('createTool.availableTools.test', { ns: 'tools' })}
-                            </Button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* Authorization method */}
-              <div>
-                <div className="system-sm-medium py-2 text-text-primary">{t('createTool.authMethod.title', { ns: 'tools' })}</div>
-                <div className="flex h-9 cursor-pointer items-center justify-between rounded-lg bg-components-input-bg-normal px-2.5" onClick={() => setCredentialsModalShow(true)}>
-                  <div className="system-xs-regular text-text-primary">{t(`createTool.authMethod.types.${credential.auth_type}`, { ns: 'tools' })}</div>
-                  <RiSettings2Line className="h-4 w-4 text-text-secondary" />
-                </div>
-              </div>
-
-              {/* Labels */}
-              <div>
-                <div className="system-sm-medium py-2 text-text-primary">{t('createTool.toolInput.label', { ns: 'tools' })}</div>
-                <LabelSelector value={labels} onChange={handleLabelSelect} />
-              </div>
-
-              {/* Privacy Policy */}
-              <div>
-                <div className="system-sm-medium py-2 text-text-primary">{t('createTool.privacyPolicy', { ns: 'tools' })}</div>
-                <Input
-                  value={customCollection.privacy_policy}
-                  onChange={(e) => {
-                    const newCollection = produce(customCollection, (draft) => {
-                      draft.privacy_policy = e.target.value
-                    })
-                    setCustomCollection(newCollection)
-                  }}
-                  className="h-10 grow"
-                  placeholder={t('createTool.privacyPolicyPlaceholder', { ns: 'tools' }) || ''}
-                />
-              </div>
-
-              <div>
-                <div className="system-sm-medium py-2 text-text-primary">{t('createTool.customDisclaimer', { ns: 'tools' })}</div>
-                <Input
-                  value={customCollection.custom_disclaimer}
-                  onChange={(e) => {
-                    const newCollection = produce(customCollection, (draft) => {
-                      draft.custom_disclaimer = e.target.value
-                    })
-                    setCustomCollection(newCollection)
-                  }}
-                  className="h-10 grow"
-                  placeholder={t('createTool.customDisclaimerPlaceholder', { ns: 'tools' }) || ''}
-                />
-              </div>
-
-            </div>
-            <div className={cn(isEdit ? 'justify-between' : 'justify-end', 'mt-2 flex shrink-0 rounded-b-[10px] border-t border-divider-regular bg-background-section-burn px-6 py-4')}>
-              {
-                isEdit && (
-                  <Button variant="warning" onClick={onRemove}>{t('operation.delete', { ns: 'common' })}</Button>
-                )
-              }
-              <div className="flex space-x-2 ">
-                <Button onClick={onHide}>{t('operation.cancel', { ns: 'common' })}</Button>
-                <Button variant="primary" onClick={handleSave}>{t('operation.save', { ns: 'common' })}</Button>
-              </div>
-            </div>
-            {showEmojiPicker && (
-              <EmojiPicker
-                onSelect={(icon, icon_background) => {
+      <form
+        className="flex min-h-0 flex-1 flex-col"
+        onSubmit={(event) => {
+          if (event.target !== event.currentTarget) return
+          event.preventDefault()
+          handleSave()
+        }}
+      >
+        <SheetBody className="space-y-4">
+          <div>
+            <label
+              htmlFor={providerNameInputId}
+              className="block py-2 system-sm-medium text-text-primary"
+            >
+              {t(($) => $['createTool.name'], { ns: 'tools' })}{' '}
+              <span className="ms-1 text-red-500">*</span>
+            </label>
+            <div className="flex items-center justify-between gap-3">
+              <IconPicker
+                value={{
+                  type: 'emoji',
+                  icon: emoji.content,
+                  background: emoji.background,
+                }}
+                onValueChange={(value) => {
+                  if (value.type !== 'emoji') return
+                  const { icon, background: icon_background } = value
                   setEmoji({ content: icon, background: icon_background })
-                  setShowEmojiPicker(false)
                 }}
-                onClose={() => {
-                  setShowEmojiPicker(false)
+              >
+                <IconPickerTrigger
+                  size="xl"
+                  aria-label={t(($) => $['createTool.changeIcon'], { ns: 'tools' })}
+                />
+                <IconPickerContent enableImageUpload={false} />
+              </IconPicker>
+              <Input
+                size="lg"
+                id={providerNameInputId}
+                className="grow"
+                placeholder={t(($) => $['createTool.toolNamePlaceHolder'], {
+                  ns: 'tools',
+                })}
+                value={customCollection.provider}
+                onChange={(e) => {
+                  const newCollection = produce(customCollection, (draft) => {
+                    draft.provider = e.target.value
+                  })
+                  setCustomCollection(newCollection)
                 }}
               />
-            )}
-            {credentialsModalShow && (
-              <ConfigCredentials
-                positionCenter={isAdd}
-                credential={credential}
-                onChange={setCredential}
-                onHide={() => setCredentialsModalShow(false)}
-              />
-            )}
-            {isShowTestApi && (
-              <TestApi
-                positionCenter={isAdd}
-                tool={currTool as CustomParamSchema}
-                customCollection={customCollection}
-                onHide={() => setIsShowTestApi(false)}
-              />
-            )}
+            </div>
           </div>
-        )}
-        isShowMask={true}
-        clickOutsideNotOpen={true}
-      />
-    </>
 
+          {/* Schema */}
+          <div className="select-none">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center">
+                <div className="py-2 system-sm-medium text-text-primary">
+                  {t(($) => $['createTool.schema'], { ns: 'tools' })}
+                  <span className="ms-1 text-red-500">*</span>
+                </div>
+                <div className="mx-2 h-3 w-px bg-divider-regular"></div>
+                <TextLink
+                  href="https://swagger.io/specification/"
+                  target="_blank"
+                  className="h-4.5 text-xs font-normal"
+                >
+                  {t(($) => $['createTool.viewSchemaSpec'], { ns: 'tools' })}
+                </TextLink>
+              </div>
+              <GetSchema onChange={setSchema} />
+            </div>
+            <Textarea
+              aria-label={t(($) => $['createTool.schema'], { ns: 'tools' })}
+              dir="ltr"
+              className="h-60 resize-none"
+              value={schema}
+              onValueChange={(value) => setSchema(value)}
+              placeholder={t(($) => $['createTool.schemaPlaceHolder'], {
+                ns: 'tools',
+              })}
+            />
+          </div>
+
+          {/* Available Tools  */}
+          <div>
+            <div className="py-2 system-sm-medium text-text-primary">
+              {t(($) => $['createTool.availableTools.title'], { ns: 'tools' })}
+            </div>
+            <div className="w-full overflow-x-auto rounded-lg border border-divider-regular">
+              <table className="w-full system-xs-regular text-text-secondary">
+                <thead className="text-text-tertiary uppercase">
+                  <tr
+                    className={cn(paramsSchemas.length > 0 && 'border-b', 'border-divider-regular')}
+                  >
+                    <th className="p-2 ps-3 font-medium">
+                      {t(($) => $['createTool.availableTools.name'], { ns: 'tools' })}
+                    </th>
+                    <th className="w-59 p-2 ps-3 font-medium">
+                      {t(($) => $['createTool.availableTools.description'], {
+                        ns: 'tools',
+                      })}
+                    </th>
+                    <th className="p-2 ps-3 font-medium">
+                      {t(($) => $['createTool.availableTools.method'], { ns: 'tools' })}
+                    </th>
+                    <th className="p-2 ps-3 font-medium">
+                      {t(($) => $['createTool.availableTools.path'], { ns: 'tools' })}
+                    </th>
+                    <th className="w-13.5 p-2 ps-3 font-medium">
+                      {t(($) => $['createTool.availableTools.action'], { ns: 'tools' })}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paramsSchemas.map((item, index) => (
+                    <tr key={index} className="border-b border-divider-regular last:border-0">
+                      <td className="p-2 ps-3">{item.operation_id}</td>
+                      <td className="w-59 p-2 ps-3">{item.summary}</td>
+                      <td className="p-2 ps-3">{item.method}</td>
+                      <td className="p-2 ps-3">
+                        <bdi dir="ltr">{getPath(item.server_url)}</bdi>
+                      </td>
+                      <td className="w-15.5 p-2 ps-3">
+                        <SheetTrigger<CustomParamSchema>
+                          handle={testApiSheet}
+                          payload={item}
+                          render={<Button size="sm" />}
+                        >
+                          {t(($) => $['createTool.availableTools.test'], {
+                            ns: 'tools',
+                          })}
+                        </SheetTrigger>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Authorization method */}
+          <div>
+            <div className="py-2 system-sm-medium text-text-primary">
+              {t(($) => $['createTool.authMethod.title'], { ns: 'tools' })}
+            </div>
+            <DialogTrigger
+              handle={credentialsDialog}
+              className="flex h-9 w-full items-center justify-between rounded-lg border-0 bg-components-input-bg-normal px-2.5 text-start"
+            >
+              <div className="system-xs-regular text-text-primary">
+                {t(($) => $[`createTool.authMethod.types.${credential.auth_type}`], {
+                  ns: 'tools',
+                })}
+              </div>
+              <span aria-hidden className="i-ri-settings-2-line size-4 text-text-secondary" />
+            </DialogTrigger>
+          </div>
+
+          {/* Labels */}
+          <div>
+            <LabelSelector
+              label={t(($) => $['createTool.toolInput.label'], { ns: 'tools' })}
+              value={labels}
+              onChange={handleLabelSelect}
+            />
+          </div>
+
+          {/* Privacy Policy */}
+          <div>
+            <label
+              htmlFor={privacyPolicyInputId}
+              className="block py-2 system-sm-medium text-text-primary"
+            >
+              {t(($) => $['createTool.privacyPolicy'], { ns: 'tools' })}
+            </label>
+            <Input
+              size="lg"
+              id={privacyPolicyInputId}
+              value={customCollection.privacy_policy}
+              onChange={(e) => {
+                const newCollection = produce(customCollection, (draft) => {
+                  draft.privacy_policy = e.target.value
+                })
+                setCustomCollection(newCollection)
+              }}
+              className="grow"
+              placeholder={t(($) => $['createTool.privacyPolicyPlaceholder'], {
+                ns: 'tools',
+              })}
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor={customDisclaimerInputId}
+              className="block py-2 system-sm-medium text-text-primary"
+            >
+              {t(($) => $['createTool.customDisclaimer'], { ns: 'tools' })}
+            </label>
+            <Input
+              size="lg"
+              id={customDisclaimerInputId}
+              value={customCollection.custom_disclaimer}
+              onChange={(e) => {
+                const newCollection = produce(customCollection, (draft) => {
+                  draft.custom_disclaimer = e.target.value
+                })
+                setCustomCollection(newCollection)
+              }}
+              className="grow"
+              placeholder={t(($) => $['createTool.customDisclaimerPlaceholder'], {
+                ns: 'tools',
+              })}
+            />
+          </div>
+        </SheetBody>
+        <SheetFooter>
+          {payload && onDeleted && (
+            <DeleteCustomToolDialog provider={payload.provider} onDeleted={onDeleted} />
+          )}
+          <SheetClose render={<Button />}>
+            {t(($) => $['operation.cancel'], { ns: 'common' })}
+          </SheetClose>
+          <Button variant="primary" type="submit" loading={isSaving}>
+            {t(($) => $['operation.save'], { ns: 'common' })}
+          </Button>
+        </SheetFooter>
+      </form>
+      <Dialog handle={credentialsDialog} disablePointerDismissal>
+        <ConfigCredentialsDialogContent
+          credential={credential}
+          onSave={(credential) => {
+            setCredential(credential)
+            credentialsDialog.close()
+          }}
+        />
+      </Dialog>
+      <Sheet handle={testApiSheet} disablePointerDismissal>
+        {({ payload: testTool }) => (
+          <SheetContent className="w-150">
+            {testTool && <TestApiContent customCollection={customCollection} tool={testTool} />}
+          </SheetContent>
+        )}
+      </Sheet>
+    </>
   )
 }
-export default React.memo(EditCustomCollectionModal)

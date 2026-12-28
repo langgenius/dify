@@ -1,67 +1,111 @@
-import type { App, AppSSO } from '@/types/app'
-import { RiEqualizer2Line } from '@remixicon/react'
-import * as React from 'react'
+import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
+import type { AppInfoDialogHandles } from './app-info-dialog-handles'
+import type { Operation } from './app-operations'
+import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
-import { cn } from '@/utils/classnames'
-import AppIcon from '../../base/app-icon'
+import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
+import { permissionContextAtom } from '@/context/permission-state'
+import { getAppACLCapabilities, hasPermission } from '@/utils/permission'
+import { AppInfoHeader } from './app-info-header'
 import { getAppModeLabel } from './app-mode-labels'
 
 type AppInfoTriggerProps = {
-  appDetail: App & Partial<AppSSO>
+  appDetail: AppDetailWithSite
   expand: boolean
-  onClick: () => void
+  handles: AppInfoDialogHandles
 }
 
-const AppInfoTrigger = ({ appDetail, expand, onClick }: AppInfoTriggerProps) => {
-  const { t } = useTranslation()
-  const modeLabel = getAppModeLabel(appDetail.mode, t)
+export function AppInfoTrigger({ appDetail, expand, handles }: AppInfoTriggerProps) {
+  const { t } = useTranslation(['app', 'common', 'workflow'])
+  const { exportAppDsl, isExporting } = useExportAppDsl()
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const modeLabel = getAppModeLabel(appDetail.mode, t, appDetail.workflow_kind)
+  const appACLCapabilities = getAppACLCapabilities(appDetail, permissionContext)
+  const canCreateApp = hasPermission(
+    permissionContext.workspacePermissionKeys,
+    'app.create_and_management',
+  )
+
+  const mainOperations: Operation[] = [
+    ...(appACLCapabilities.canEdit
+      ? [
+          {
+            id: 'edit',
+            title: t(($) => $.editApp, { ns: 'app' }),
+            icon: 'i-ri-edit-line',
+            onClick: () => handles.edit.open(null),
+          },
+        ]
+      : []),
+    ...(canCreateApp
+      ? [
+          {
+            id: 'duplicate',
+            title: t(($) => $.duplicate, { ns: 'app' }),
+            icon: 'i-ri-file-copy-2-line',
+            onClick: () => handles.duplicate.open(null),
+          },
+        ]
+      : []),
+    ...(appACLCapabilities.canImportExportDSL
+      ? [
+          {
+            id: 'export',
+            title: t(($) => $.exportApp, { ns: 'app' }),
+            icon: 'i-ri-file-download-line',
+            onClick: () => {
+              if (appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat')
+                handles.export.openWithPayload(null)
+              else void exportAppDsl({ appId: appDetail.id, appName: appDetail.name })
+            },
+            loading: isExporting,
+          },
+        ]
+      : []),
+    ...(appACLCapabilities.canImportExportDSL &&
+    (appDetail.mode === 'advanced-chat' || appDetail.mode === 'workflow')
+      ? [
+          {
+            id: 'import',
+            title: t(($) => $.importApp, { ns: 'app' }),
+            icon: 'i-ri-file-upload-line',
+            onClick: () => handles.importDSL.open(null),
+          },
+        ]
+      : []),
+  ]
+
+  const destructiveOperations: Operation[] = appACLCapabilities.canDelete
+    ? [
+        {
+          id: 'delete',
+          title: t(($) => $['operation.delete'], { ns: 'common' }),
+          icon: 'i-ri-delete-bin-line',
+          onClick: () => handles.delete.open(null),
+          variant: 'destructive',
+        },
+      ]
+    : []
+
+  const workflowConversionOperations: Operation[] =
+    appACLCapabilities.canEdit && (appDetail.mode === 'completion' || appDetail.mode === 'chat')
+      ? [
+          {
+            id: 'switch',
+            title: t(($) => $.switch, { ns: 'app' }),
+            icon: 'i-ri-exchange-2-line',
+            onClick: () => handles.switchApp.open(null),
+          },
+        ]
+      : []
 
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="block w-full"
-      aria-label={!expand ? `${appDetail.name} - ${modeLabel}` : undefined}
-    >
-      <div className="flex flex-col gap-2 rounded-lg p-1 hover:bg-state-base-hover">
-        <div className="flex items-center gap-1">
-          <div className={cn(!expand && 'ml-1')}>
-            <AppIcon
-              size={expand ? 'large' : 'small'}
-              iconType={appDetail.icon_type}
-              icon={appDetail.icon}
-              background={appDetail.icon_background}
-              imageUrl={appDetail.icon_url}
-            />
-          </div>
-          {expand && (
-            <div className="ml-auto flex items-center justify-center rounded-md p-0.5">
-              <div className="flex h-5 w-5 items-center justify-center">
-                <RiEqualizer2Line className="h-4 w-4 text-text-tertiary" />
-              </div>
-            </div>
-          )}
-        </div>
-        {!expand && (
-          <div className="flex items-center justify-center">
-            <div className="flex h-5 w-5 items-center justify-center rounded-md p-0.5">
-              <RiEqualizer2Line className="h-4 w-4 text-text-tertiary" />
-            </div>
-          </div>
-        )}
-        {expand && (
-          <div className="flex flex-col items-start gap-1">
-            <div className="flex w-full">
-              <div className="truncate whitespace-nowrap text-text-secondary system-md-semibold">{appDetail.name}</div>
-            </div>
-            <div className="whitespace-nowrap text-text-tertiary system-2xs-medium-uppercase">
-              {getAppModeLabel(appDetail.mode, t)}
-            </div>
-          </div>
-        )}
-      </div>
-    </button>
+    <AppInfoHeader
+      expand={expand}
+      appName={appDetail.name}
+      modeLabel={modeLabel}
+      operationGroups={[mainOperations, destructiveOperations, workflowConversionOperations]}
+      icon={appDetail}
+    />
   )
 }
-
-export default React.memo(AppInfoTrigger)

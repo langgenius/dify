@@ -1,11 +1,12 @@
 {
   "name": "@dify/iconify-collections",
-  "private": true,
   "version": "0.0.0-private",
+  "private": true,
+  "type": "module",
   "exports": {
+    "./assets/public/*.svg": "./assets/public/*.svg",
     "./custom-public": {
       "types": "./custom-public/index.d.ts",
-      "require": "./custom-public/index.js",
       "import": "./custom-public/index.mjs"
     },
     "./custom-public/icons.json": "./custom-public/icons.json",
@@ -14,7 +15,6 @@
     "./custom-public/chars.json": "./custom-public/chars.json",
     "./custom-vender": {
       "types": "./custom-vender/index.d.ts",
-      "require": "./custom-vender/index.js",
       "import": "./custom-vender/index.mjs"
     },
     "./custom-vender/icons.json": "./custom-vender/icons.json",
@@ -23,9 +23,13 @@
     "./custom-vender/chars.json": "./custom-vender/chars.json"
   },
   "scripts": {
-    "generate": "node ./scripts/generate-collections.mjs"
+    "check:dimensions": "node ./scripts/check-icon-dimensions.ts",
+    "generate": "node ./scripts/generate-collections.ts",
+    "type-check": "tsrs --noEmit"
   },
   "devDependencies": {
+    "@dify/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
     "iconify-import-svg": "catalog:"
   }
 }

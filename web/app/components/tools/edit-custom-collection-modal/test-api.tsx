@@ -1,45 +1,49 @@
-'use client'
-import type { FC } from 'react'
-import type { Credential, CustomCollectionBackend, CustomParamSchema } from '@/app/components/tools/types'
-import { RiSettings2Line } from '@remixicon/react'
-import * as React from 'react'
-import { useState } from 'react'
+import type { ApiProviderSchemaType } from '@dify/contracts/api/console/workspaces/types.gen'
+import type {
+  Credential,
+  CustomCollectionBackend,
+  CustomParamSchema,
+} from '@/app/components/tools/types'
+import { Button } from '@langgenius/dify-ui/button'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { Input } from '@langgenius/dify-ui/input'
+import {
+  SheetBody,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
+import { useMutation } from '@tanstack/react-query'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Button from '@/app/components/base/button'
-import Drawer from '@/app/components/base/drawer-plus'
-import Input from '@/app/components/base/input'
+import { useLocale } from '#i18n'
 import { AuthType } from '@/app/components/tools/types'
-import { useLocale } from '@/context/i18n'
-import { getLanguage } from '@/i18n-config/language'
-import { testAPIAvailable } from '@/service/tools'
-import ConfigCredentials from './config-credentials'
+import { getPluginLanguage } from '@/i18n/metadata'
+import { consoleQuery } from '@/service/console'
+import { ConfigCredentialsDialogContent } from './config-credentials'
 
-type Props = {
-  positionCenter?: boolean
+type TestApiContentProps = {
   customCollection: CustomCollectionBackend
   tool: CustomParamSchema
-  onHide: () => void
 }
 
-const TestApi: FC<Props> = ({
-  positionCenter,
-  customCollection,
-  tool,
-  onHide,
-}) => {
-  const { t } = useTranslation()
+export function TestApiContent({ customCollection, tool }: TestApiContentProps) {
+  const { t } = useTranslation(['common', 'tools'])
+  const parameterId = useId()
   const locale = useLocale()
-  const language = getLanguage(locale)
-  const [credentialsModalShow, setCredentialsModalShow] = useState(false)
-  const [tempCredential, setTempCredential] = React.useState<Credential>(customCollection.credentials)
-  const [testing, setTesting] = useState(false)
+  const language = getPluginLanguage(locale)
+  const [credentialsDialog] = useState(() => createDialogHandle())
+  const [tempCredential, setTempCredential] = useState<Credential>(customCollection.credentials)
   const [result, setResult] = useState<string>('')
   const { operation_id: toolName, parameters } = tool
   const [parametersValue, setParametersValue] = useState<Record<string, string>>({})
-  const handleTest = async () => {
-    if (testing)
-      return
-    setTesting(true)
+  const { mutate: testApi, isPending: testing } = useMutation(
+    consoleQuery.workspaces.current.toolProvider.api.test.pre.post.mutationOptions({
+      onSuccess: (response) => setResult(response.error || response.result || ''),
+    }),
+  )
+  const handleTest = () => {
+    if (testing) return
     // clone test schema
     const credentials = JSON.parse(JSON.stringify(tempCredential)) as Credential
     if (credentials.auth_type === AuthType.none) {
@@ -51,91 +55,127 @@ const TestApi: FC<Props> = ({
       provider_name: customCollection.provider,
       tool_name: toolName,
       credentials,
-      schema_type: customCollection.schema_type,
+      schema_type: customCollection.schema_type as ApiProviderSchemaType,
       schema: customCollection.schema,
       parameters: parametersValue,
     }
-    const res = await testAPIAvailable(data) as any
-    setResult(res.error || res.result)
-    setTesting(false)
+    testApi({ body: data })
   }
 
   return (
     <>
-      <Drawer
-        isShow
-        positionCenter={positionCenter}
-        onHide={onHide}
-        title={`${t('test.title', { ns: 'tools' })}  ${toolName}`}
-        panelClassName="mt-2 w-[600px]!"
-        maxWidthClassName="max-w-[600px]!"
-        height="calc(100vh - 16px)"
-        headerClassName="border-b-divider-regular!"
-        body={(
-          <div className="overflow-y-auto px-6 pt-2">
-            <div className="space-y-4">
-              <div>
-                <div className="system-sm-medium py-2 text-text-primary">{t('createTool.authMethod.title', { ns: 'tools' })}</div>
-                <div className="flex h-9 cursor-pointer items-center justify-between rounded-lg bg-components-input-bg-normal px-2.5" onClick={() => setCredentialsModalShow(true)}>
-                  <div className="system-xs-regular text-text-primary">{t(`createTool.authMethod.types.${tempCredential.auth_type}`, { ns: 'tools' })}</div>
-                  <RiSettings2Line className="h-4 w-4 text-text-secondary" />
-                </div>
+      <SheetHeader>
+        <SheetTitle>{`${t(($) => $['test.title'], { ns: 'tools' })}  ${tool.operation_id}`}</SheetTitle>
+        <SheetHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </SheetHeader>
+      <form
+        className="flex min-h-0 flex-1 flex-col"
+        onSubmit={(event) => {
+          event.preventDefault()
+          handleTest()
+        }}
+      >
+        <SheetBody>
+          <div className="space-y-4">
+            <div>
+              <div className="py-2 system-sm-medium text-text-primary">
+                {t(($) => $['createTool.authMethod.title'], { ns: 'tools' })}
               </div>
-
-              <div>
-                <div className="system-sm-medium py-2 text-text-primary">{t('test.parametersValue', { ns: 'tools' })}</div>
-                <div className="rounded-lg border border-divider-regular">
-                  <table className="system-xs-regular w-full font-normal text-text-secondary">
-                    <thead className="uppercase text-text-tertiary">
-                      <tr className="border-b border-divider-regular">
-                        <th className="p-2 pl-3 font-medium">{t('test.parameters', { ns: 'tools' })}</th>
-                        <th className="p-2 pl-3 font-medium">{t('test.value', { ns: 'tools' })}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {parameters.map((item, index) => (
-                        <tr key={index} className="border-b border-divider-regular last:border-0">
-                          <td className="py-2 pl-3 pr-2.5">
-                            {item.label[language]}
-                          </td>
-                          <td className="">
-                            <Input
-                              value={parametersValue[item.name] || ''}
-                              onChange={e => setParametersValue({ ...parametersValue, [item.name]: e.target.value })}
-                              type="text"
-                              className="!hover:border-transparent !hover:bg-transparent !focus:border-transparent !focus:bg-transparent border-transparent! bg-transparent!"
-                            />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
+              <DialogTrigger
+                handle={credentialsDialog}
+                className="flex h-9 w-full items-center justify-between rounded-lg bg-components-input-bg-normal px-2.5"
+              >
+                <span className="system-xs-regular text-text-primary">
+                  {t(($) => $[`createTool.authMethod.types.${tempCredential.auth_type}`], {
+                    ns: 'tools',
+                  })}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="i-ri-settings-2-line size-4 text-text-secondary"
+                />
+              </DialogTrigger>
             </div>
-            <Button variant="primary" className=" mt-4 h-10 w-full" loading={testing} disabled={testing} onClick={handleTest}>{t('test.title', { ns: 'tools' })}</Button>
-            <div className="mt-6">
-              <div className="flex items-center space-x-3">
-                <div className="system-xs-semibold text-text-tertiary">{t('test.testResult', { ns: 'tools' })}</div>
-                <div className="bg-[rgb(243, 244, 246)] h-px w-0 grow"></div>
+
+            <div>
+              <div className="py-2 system-sm-medium text-text-primary">
+                {t(($) => $['test.parametersValue'], { ns: 'tools' })}
               </div>
-              <div className="system-xs-regular mt-2 h-[200px] overflow-y-auto overflow-x-hidden rounded-lg bg-components-input-bg-normal px-3 py-2 text-text-secondary">
-                {result || <span className="text-text-quaternary">{t('test.testResultPlaceholder', { ns: 'tools' })}</span>}
+              <div className="rounded-lg border border-divider-regular">
+                <table className="w-full body-xs-regular text-text-secondary">
+                  <thead className="text-text-tertiary uppercase">
+                    <tr className="border-b border-divider-regular">
+                      <th className="p-2 ps-3 font-medium">
+                        {t(($) => $['test.parameters'], { ns: 'tools' })}
+                      </th>
+                      <th className="p-2 ps-3 font-medium">
+                        {t(($) => $['test.value'], { ns: 'tools' })}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {parameters.map((item, index) => (
+                      <tr key={index} className="border-b border-divider-regular last:border-0">
+                        <td className="py-2 ps-3 pe-2.5">
+                          <label htmlFor={`${parameterId}-${item.name}`}>
+                            {item.label[language]}
+                          </label>
+                        </td>
+                        <td className="">
+                          <Input
+                            id={`${parameterId}-${item.name}`}
+                            name={item.name}
+                            value={parametersValue[item.name] || ''}
+                            onValueChange={(value) =>
+                              setParametersValue({
+                                ...parametersValue,
+                                [item.name]: value,
+                              })
+                            }
+                            type="text"
+                            className="bg-transparent"
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>
-        )}
-      />
-      {credentialsModalShow && (
-        <ConfigCredentials
-          positionCenter={positionCenter}
+          <Button variant="primary" className="mt-4 h-10 w-full" loading={testing} type="submit">
+            {t(($) => $['test.title'], { ns: 'tools' })}
+          </Button>
+          <div className="mt-6">
+            <div className="flex items-center space-x-3">
+              <div className="system-xs-semibold text-text-tertiary">
+                {t(($) => $['test.testResult'], { ns: 'tools' })}
+              </div>
+              <div className="h-px w-0 grow"></div>
+            </div>
+            <div
+              role="status"
+              className="mt-2 h-50 overflow-x-hidden overflow-y-auto rounded-lg bg-components-input-bg-normal px-3 py-2 system-xs-regular text-text-secondary"
+            >
+              {result || (
+                <span className="text-text-quaternary">
+                  {t(($) => $['test.testResultPlaceholder'], { ns: 'tools' })}
+                </span>
+              )}
+            </div>
+          </div>
+        </SheetBody>
+      </form>
+      {/* Outside the form: a submit inside the dialog would bubble to it and run the test. */}
+      <Dialog handle={credentialsDialog} disablePointerDismissal>
+        <ConfigCredentialsDialogContent
           credential={tempCredential}
-          onChange={setTempCredential}
-          onHide={() => setCredentialsModalShow(false)}
+          onSave={(credential) => {
+            setTempCredential(credential)
+            credentialsDialog.close()
+          }}
         />
-      )}
+      </Dialog>
     </>
   )
 }
-export default React.memo(TestApi)

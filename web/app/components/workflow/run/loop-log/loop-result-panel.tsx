@@ -1,21 +1,14 @@
-'use client'
-import type { FC } from 'react'
+import type { ReactNode } from 'react'
+import type { ExternalTraceRun } from '../external-trace-row'
+import type { TracingPanelProps } from '../tracing-panel'
 import type { LoopDurationMap, LoopVariableMap, NodeTracing } from '@/types/workflow'
-import {
-  RiArrowLeftLine,
-  RiArrowRightSLine,
-  RiErrorWarningLine,
-  RiLoader2Line,
-} from '@remixicon/react'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Loop } from '@/app/components/base/icons/src/vender/workflow'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
-import TracingPanel from '@/app/components/workflow/run/tracing-panel'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
-import { cn } from '@/utils/classnames'
+import TracingList from '../tracing-list'
 
 const i18nPrefix = 'singleRun'
 
@@ -25,51 +18,69 @@ const getLoopRunKey = (loop: NodeTracing[], fallbackIndex: number) => {
   if (executionMetadata?.parallel_mode_run_id !== undefined)
     return executionMetadata.parallel_mode_run_id
 
-  if (executionMetadata?.loop_index !== undefined)
-    return String(executionMetadata.loop_index)
+  if (executionMetadata?.loop_index !== undefined) return String(executionMetadata.loop_index)
 
   return String(fallbackIndex)
 }
 
 type Props = {
-  list: NodeTracing[][]
-  onBack: () => void
-  loopDurationMap?: LoopDurationMap
-  loopVariableMap?: LoopVariableMap
+  readonly list: NodeTracing[][]
+  readonly onBack: () => void
+  readonly loopDurationMap?: LoopDurationMap
+  readonly loopVariableMap?: LoopVariableMap
+  readonly externalTraceRun?: ExternalTraceRun
+  readonly renderTracingPanel?: (props: TracingPanelProps) => ReactNode
 }
 
-const LoopResultPanel: FC<Props> = ({
+const LoopResultPanel = ({
   list,
   onBack,
   loopDurationMap,
   loopVariableMap,
-}) => {
-  const { t } = useTranslation()
+  externalTraceRun,
+  renderTracingPanel,
+}: Props) => {
+  const { t } = useTranslation(['workflow', 'workflowLogic'])
   const [expandedLoops, setExpandedLoops] = useState<Record<number, boolean>>({})
 
-  const toggleLoop = useCallback((index: number) => {
-    setExpandedLoops(prev => ({
+  const toggleLoop = (index: number) => {
+    setExpandedLoops((prev) => ({
       ...prev,
       [index]: !prev[index],
     }))
-  }, [])
-
-  const countLoopDuration = (loop: NodeTracing[], index: number, loopDurationMap: LoopDurationMap): string => {
-    const loopItem = loopDurationMap[getLoopRunKey(loop, index)]
-    const duration = loopItem
-    return `${(duration && duration > 0.01) ? duration.toFixed(2) : 0.01}s`
   }
 
-  const loopStatusShow = (index: number, loop: NodeTracing[], loopDurationMap?: LoopDurationMap) => {
-    const hasFailed = loop.some(item => item.status === NodeRunningStatus.Failed)
-    const isRunning = loop.some(item => item.status === NodeRunningStatus.Running)
+  const countLoopDuration = (
+    loop: NodeTracing[],
+    index: number,
+    loopDurationMap: LoopDurationMap,
+  ): string => {
+    const loopItem = loopDurationMap[getLoopRunKey(loop, index)]
+    const duration = loopItem
+    return `${duration && duration > 0.01 ? duration.toFixed(2) : 0.01}s`
+  }
+
+  const loopStatusShow = (
+    index: number,
+    loop: NodeTracing[],
+    loopDurationMap?: LoopDurationMap,
+  ) => {
+    const hasFailed = loop.some((item) => item.status === NodeRunningStatus.Failed)
+    const isRunning = loop.some((item) => item.status === NodeRunningStatus.Running)
     const hasDurationMap = loopDurationMap && Object.keys(loopDurationMap).length !== 0
 
     if (hasFailed)
-      return <RiErrorWarningLine className="h-4 w-4 text-text-destructive" />
+      return (
+        <span aria-hidden="true" className="i-ri-error-warning-line size-4 text-text-destructive" />
+      )
 
     if (isRunning)
-      return <RiLoader2Line className="text-primary-600 h-3.5 w-3.5 animate-spin" />
+      return (
+        <span
+          aria-hidden="true"
+          className="i-ri-loader-2-line size-3.5 animate-spin text-primary-600"
+        />
+      )
 
     return (
       <>
@@ -78,9 +89,10 @@ const LoopResultPanel: FC<Props> = ({
             {countLoopDuration(loop, index, loopDurationMap)}
           </div>
         )}
-        <RiArrowRightSLine
+        <span
+          aria-hidden="true"
           className={cn(
-            'h-4 w-4 shrink-0 text-text-tertiary transition-transform duration-200',
+            'i-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary transition-transform duration-200',
             expandedLoops[index] && 'rotate-90',
           )}
         />
@@ -90,72 +102,88 @@ const LoopResultPanel: FC<Props> = ({
 
   return (
     <div className="bg-components-panel-bg">
-      <div
-        className="flex h-8 cursor-pointer items-center border-b-[0.5px] border-b-divider-regular px-4 text-text-accent-secondary"
+      <button
+        type="button"
+        className="flex h-8 w-full items-center border-b-[0.5px] border-b-divider-regular px-4 text-text-accent-secondary"
         onClick={(e) => {
           e.stopPropagation()
           e.nativeEvent.stopImmediatePropagation()
           onBack()
         }}
       >
-        <RiArrowLeftLine className="mr-1 h-4 w-4" />
-        <div className="system-sm-medium">{t(`${i18nPrefix}.back`, { ns: 'workflow' })}</div>
-      </div>
+        <span aria-hidden="true" className="me-1 i-ri-arrow-left-line size-4" />
+        <div className="system-sm-medium">
+          {t(($) => $[`${i18nPrefix}.back`], { ns: 'workflow' })}
+        </div>
+      </button>
       {/* List */}
       <div className="bg-components-panel-bg p-2">
         {list.map((loop, index) => (
-          <div key={index} className={cn('mb-1 overflow-hidden rounded-xl border-none bg-background-section-burn')}>
-            <div
+          <div
+            key={index}
+            className={cn('mb-1 overflow-hidden rounded-xl border-none bg-background-section-burn')}
+          >
+            <button
+              type="button"
+              aria-expanded={!!expandedLoops[index]}
               className={cn(
-                'flex w-full cursor-pointer items-center justify-between px-3',
+                'flex w-full items-center justify-between px-3',
                 expandedLoops[index] ? 'pt-3 pb-2' : 'py-3',
-                'rounded-xl text-left',
+                'rounded-xl text-start',
               )}
               onClick={() => toggleLoop(index)}
             >
               <div className={cn('flex grow items-center gap-2')}>
                 <div className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border-divider-subtle bg-util-colors-cyan-cyan-500">
-                  <Loop className="h-3 w-3 text-text-primary-on-surface" />
+                  <span
+                    aria-hidden
+                    className="i-custom-vender-workflow-loop size-3 text-text-primary-on-surface"
+                  />
                 </div>
                 <span className="grow system-sm-semibold-uppercase text-text-primary">
-                  {t(`${i18nPrefix}.loop`, { ns: 'workflow' })}
-                  {' '}
-                  {index + 1}
+                  {t(($) => $[`${i18nPrefix}.loop`], { ns: 'workflow' })} {index + 1}
                 </span>
                 {loopStatusShow(index, loop, loopDurationMap)}
               </div>
-            </div>
-            {expandedLoops[index] && (
-              <div
-                className="h-px grow bg-divider-subtle"
-              >
-              </div>
-            )}
-            <div className={cn(
-              'transition-all duration-200',
-              expandedLoops[index]
-                ? 'opacity-100'
-                : 'max-h-0 overflow-hidden opacity-0',
-            )}
+            </button>
+            {expandedLoops[index] && <div className="h-px grow bg-divider-subtle"></div>}
+            <div
+              inert={!expandedLoops[index]}
+              aria-hidden={!expandedLoops[index]}
+              className={cn(
+                'transition-all duration-200',
+                expandedLoops[index] ? 'opacity-100' : 'max-h-0 overflow-hidden opacity-0',
+              )}
             >
-              {
-                loopVariableMap?.[getLoopRunKey(loop, index)] && (
-                  <div className="p-2 pb-0">
-                    <CodeEditor
-                      readOnly
-                      title={<div>{t('nodes.loop.loopVariables', { ns: 'workflow' }).toLocaleUpperCase()}</div>}
-                      language={CodeLanguage.json}
-                      height={112}
-                      value={loopVariableMap[getLoopRunKey(loop, index)]}
-                      isJSONStringifyBeauty
-                    />
-                  </div>
-                )
-              }
-              <TracingPanel
-                list={loop}
-                className="bg-background-section-burn"
-              />
+              {loopVariableMap?.[getLoopRunKey(loop, index)] && (
+                <div className="p-2 pb-0">
+                  <CodeEditor
+                    readOnly
+                    title={
+                      <div>
+                        {t(($) => $['nodes.loop.loopVariables'], {
+                          ns: 'workflowLogic',
+                        }).toLocaleUpperCase()}
+                      </div>
+                    }
+                    language={CodeLanguage.json}
+                    height={112}
+                    value={loopVariableMap[getLoopRunKey(loop, index)]}
+                    isJSONStringifyBeauty
+                  />
+                </div>
+              )}
+              {renderTracingPanel ? (
+                renderTracingPanel({
+                  list: loop,
+                  className: 'bg-background-section-burn',
+                  externalTraceRun,
+                })
+              ) : (
+                <div className="bg-background-section-burn py-2">
+                  <TracingList list={loop} externalTraceRun={externalTraceRun} />
+                </div>
+              )}
             </div>
           </div>
         ))}
@@ -163,4 +191,4 @@ const LoopResultPanel: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(LoopResultPanel)
+export default LoopResultPanel

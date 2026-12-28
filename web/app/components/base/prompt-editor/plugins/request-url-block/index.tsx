@@ -1,27 +1,13 @@
 import type { RequestURLBlockType } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
-import {
-  $insertNodes,
-  COMMAND_PRIORITY_EDITOR,
-  createCommand,
-} from 'lexical'
-import {
-  memo,
-  useEffect,
-} from 'react'
-import {
-  $createRequestURLBlockNode,
-  RequestURLBlockNode,
-} from './node'
+import { COMMAND_PRIORITY_EDITOR } from 'lexical'
+import { memo, useEffect } from 'react'
+import { $insertInlineBlockNode } from '../inline-trigger-menu/match'
+import { DELETE_REQUEST_URL_BLOCK_COMMAND, INSERT_REQUEST_URL_BLOCK_COMMAND } from './commands'
+import { $createRequestURLBlockNode, RequestURLBlockNode } from './node'
 
-export const INSERT_REQUEST_URL_BLOCK_COMMAND = createCommand('INSERT_REQUEST_URL_BLOCK_COMMAND')
-export const DELETE_REQUEST_URL_BLOCK_COMMAND = createCommand('DELETE_REQUEST_URL_BLOCK_COMMAND')
-
-const RequestURLBlock = memo(({
-  onInsert,
-  onDelete,
-}: RequestURLBlockType) => {
+const RequestURLBlock = memo(({ onInsert, onDelete }: RequestURLBlockType) => {
   const [editor] = useLexicalComposerContext()
 
   useEffect(() => {
@@ -34,9 +20,8 @@ const RequestURLBlock = memo(({
         () => {
           const contextBlockNode = $createRequestURLBlockNode()
 
-          $insertNodes([contextBlockNode])
-          if (onInsert)
-            onInsert()
+          $insertInlineBlockNode(contextBlockNode)
+          if (onInsert) onInsert()
 
           return true
         },
@@ -45,8 +30,7 @@ const RequestURLBlock = memo(({
       editor.registerCommand(
         DELETE_REQUEST_URL_BLOCK_COMMAND,
         () => {
-          if (onDelete)
-            onDelete()
+          if (onDelete) onDelete()
 
           return true
         },
@@ -60,5 +44,3 @@ const RequestURLBlock = memo(({
 RequestURLBlock.displayName = 'RequestURLBlock'
 
 export { RequestURLBlock }
-export { RequestURLBlockNode } from './node'
-export { default as RequestURLBlockReplacementBlock } from './request-url-block-replacement-block'
