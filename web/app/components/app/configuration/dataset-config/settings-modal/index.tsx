@@ -18,7 +18,6 @@ import { isEqual } from 'es-toolkit/predicate'
 import { useQueryState } from 'nuqs'
 import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from '@/app/components/app/configuration/toast'
 import {
   isReRankModelSelected,
   normalizeRetrievalConfigForSave,
@@ -33,6 +32,7 @@ import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
+import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
 import {
   datasetPermissionFieldVisible,

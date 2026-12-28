@@ -1,6 +1,8 @@
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Barrier
+from typing import override
 from uuid import uuid4
 
 import pytest
@@ -38,6 +40,7 @@ from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_storage import storage
 from extensions.storage.opendal_storage import OpenDALStorage
+from graphon.engine.layer import Layer
 from graphon.engine_events import (
     GraphRunAbortedEvent,
     GraphRunFailedEvent,
@@ -46,8 +49,10 @@ from graphon.engine_events import (
     GraphRunStartedEvent,
     GraphRunSucceededEvent,
 )
+from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import WorkflowExecutionStatus
+from graphon.nodes.base.node import Node
 from graphon.nodes.start.entities import StartNodeData
 from graphon.nodes.tool.entities import ToolNodeData
 from graphon.runtime import RuntimeState
@@ -1975,6 +1980,14 @@ def test_workflow_tool_v2_iteration_and_multi_round_loop(
         "execute_workflow_code_template",
         staticmethod(lambda **_kwargs: {"items": ["first", "second"]}),
     )
+    approvals_started = Barrier(2, timeout=30)
+
+    class ParallelApprovalLayer(Layer):
+        @override
+        def on_node_run_start(self, node: Node[BaseNodeData]) -> None:
+            """Let both initial approvals start before either can request a pause."""
+            if node.id == "child-approval":
+                approvals_started.wait()
 
     for scenario in ("tool-in-iteration", "iteration-in-tool", "multi-round-loop"):
         runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
@@ -2017,6 +2030,7 @@ def test_workflow_tool_v2_iteration_and_multi_round_loop(
             _, tool_data = _add_workflow_tool(session, entity, json.dumps(child_graph), name="batch_child")
 
         if scenario == "tool-in-iteration":
+            monkeypatch.setattr(runner, "_graph_engine_layers", (ParallelApprovalLayer(),))
             entity.inputs = {"items": ["first", "second"]}
             runner._workflow.graph = json.dumps(
                 _workflow_tool_v2_iteration_graph(
@@ -2053,7 +2067,8 @@ def test_workflow_tool_v2_iteration_and_multi_round_loop(
             assert human_reasons
             assert all(r.node_id == "outer-tool" for r in human_reasons)
             if scenario == "tool-in-iteration" and step == 0:
-                # Parallel iteration pauses both items simultaneously; submit one at a time.
+                # A pause lets running nodes finish but defers queued ones, so both approvals must have started.
+                assert not approvals_started.broken
                 assert len(human_reasons) == 2
             target_reason = human_reasons[0]
             prepared = terminal.human_input_v2_forms[target_reason.form_id]

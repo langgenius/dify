@@ -41,7 +41,7 @@ import { EmojiIconEditor } from './emoji-icon-editor'
 import { defaultEmojiBackground, getRandomEmoji, getRandomEmojiBackground } from './emoji-styles'
 import getCroppedImg from './image-crop'
 import { ImageIconInput } from './image-input'
-import { addRecentEmoji, useRecentEmojis } from './recent-emojis'
+import { addRecentEmoji } from './recent-emojis'
 
 export type EmojiIcon = {
   type: 'emoji'
@@ -378,7 +378,6 @@ function IconPickerSession({
     defaultValue?.type === 'image' ? defaultValue : null,
   )
   const [preparing, setPreparing] = useState(false)
-  const [, setRecentEmojis] = useRecentEmojis()
   const [preparationError, setPreparationError] = useState('')
   const isOpenRef = useRef(open)
   useLayoutEffect(() => {
@@ -417,7 +416,7 @@ function IconPickerSession({
       onClose()
     } else if (activeTab === 'emoji') {
       if (!emoji) return
-      setRecentEmojis((recent) => addRecentEmoji(recent, emoji.icon))
+      addRecentEmoji(emoji.icon)
       onConfirm(emoji)
       onClose()
     } else if (imageDraft) {

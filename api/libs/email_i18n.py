@@ -66,6 +66,8 @@ class EmailType(StrEnum):
     HUMAN_INPUT_APPROVAL_CODE = auto()
 
 
+_EMAIL_CATALOG_ADAPTER: TypeAdapter[dict[EmailType, dict[str, str]]] = TypeAdapter(dict[EmailType, dict[str, str]])
+
 _FIXED_BRANDING_EMAILS = frozenset(
     {
         EmailType.ACCOUNT_DELETION_SUCCESS,
@@ -297,8 +299,9 @@ class EmailI18nService:
 def create_default_email_config(locales_dir: Path | None = None) -> EmailI18nConfig:
     """Load bundled email copy. Every built-in email must have an English subject and template."""
     catalog_dir = locales_dir if locales_dir is not None else Path(__file__).resolve().parents[1] / "locales" / "email"
-    catalog_adapter: TypeAdapter[dict[EmailType, dict[str, str]]] = TypeAdapter(dict[EmailType, dict[str, str]])
-    catalogs = {path.stem: catalog_adapter.validate_json(path.read_bytes()) for path in catalog_dir.glob("*.json")}
+    catalogs = {
+        path.stem: _EMAIL_CATALOG_ADAPTER.validate_json(path.read_bytes()) for path in catalog_dir.glob("*.json")
+    }
     english = catalogs.get(_DEFAULT_LOCALE, {})
     missing = [
         email_type.value for email_type in EmailType if not english.get(email_type, {}).get("subject", "").strip()
