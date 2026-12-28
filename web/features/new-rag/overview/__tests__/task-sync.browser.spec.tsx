@@ -2,7 +2,6 @@ import type { KnowledgeFsOverviewAttentionResponse } from '@dify/contracts/api/c
 import { zGetFeaturesVectorSpaceResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { QueryObserver } from '@tanstack/react-query'
 import { page } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { consoleQuery } from '@/service/console'
 import {
   createConsoleQueryClient,
@@ -12,6 +11,7 @@ import {
 import { installFakeApi, route } from '@/test/fake-api'
 import { createOverviewData, createOverviewTask as task } from '@/test/new-rag-overview'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
+import { render } from '@/test/render-with-router'
 import { OverviewActivity } from '../overview-activity'
 import { AttentionPanel } from '../overview-attention'
 import { OverviewTaskSync } from '../overview-task-sync'

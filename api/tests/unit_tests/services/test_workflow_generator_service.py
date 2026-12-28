@@ -238,14 +238,20 @@ def test_catalogue_build_failure_falls_back_to_empty_text(
     _assert_model_resolution(generation, CreditUsageAppType.WORKFLOW)
 
 
-def test_defaults_ideal_output_to_empty_string(generation: GenerationObservations) -> None:
+def test_explicit_mode_with_omitted_options_uses_their_defaults(generation: GenerationObservations) -> None:
     result = WorkflowGeneratorService.generate_workflow_graph(
         tenant_id=TENANT_ID, mode="advanced-chat", instruction="A chat bot", model_config=_model_config()
     )
     assert result["error"] == ""
-    assert generation.generator_calls[0]["ideal_output"] == ""
-    assert generation.generator_calls[0]["mode"] == "advanced-chat"
+    assert result["mode"] == "advanced-chat"
+    assert result["graph"]["nodes"][-1]["data"]["type"] == "answer"
+    call = generation.generator_calls[0]
+    assert call["mode"] == "advanced-chat"
+    assert call["ideal_output"] == ""
+    assert call["current_graph"] is None
+    assert call["installed_tools"] == set()
     assert "# Ideal output" not in _planner_prompt(generation)
+    assert "# Existing graph to refine" not in _planner_prompt(generation)
     _assert_model_resolution(generation, CreditUsageAppType.CHATFLOW)
 
 
@@ -264,16 +270,6 @@ def test_forwards_current_graph_for_refine(generation: GenerationObservations) -
     assert "id='node1' type='start' title='Original'" in _planner_prompt(generation)
 
 
-def test_defaults_current_graph_to_none_for_create(generation: GenerationObservations) -> None:
-    result = WorkflowGeneratorService.generate_workflow_graph(
-        tenant_id=TENANT_ID, mode="workflow", instruction="Summarize a URL", model_config=_model_config()
-    )
-    assert result["error"] == ""
-    assert generation.generator_calls[0]["current_graph"] is None
-    assert generation.generator_calls[0]["installed_tools"] == set()
-    assert "# Existing graph to refine" not in _planner_prompt(generation)
-
-
 def test_auto_mode_forwards_sentinel_to_runner(generation: GenerationObservations) -> None:
     result = WorkflowGeneratorService.generate_workflow_graph(
         tenant_id=TENANT_ID, mode="auto", instruction="Summarize a URL", model_config=_model_config()
@@ -282,16 +278,6 @@ def test_auto_mode_forwards_sentinel_to_runner(generation: GenerationObservation
     assert result["mode"] == "workflow"
     assert generation.generator_calls[0]["mode"] == "auto"
     _assert_model_resolution(generation, CreditUsageAppType.UNKNOWN)
-
-
-def test_explicit_mode_passes_through_unchanged(generation: GenerationObservations) -> None:
-    result = WorkflowGeneratorService.generate_workflow_graph(
-        tenant_id=TENANT_ID, mode="advanced-chat", instruction="A chat bot", model_config=_model_config()
-    )
-    assert result["error"] == ""
-    assert result["mode"] == "advanced-chat"
-    assert generation.generator_calls[0]["mode"] == "advanced-chat"
-    assert result["graph"]["nodes"][-1]["data"]["type"] == "answer"
 
 
 def test_stream_delegates_to_runner_stream(generation: GenerationObservations) -> None:

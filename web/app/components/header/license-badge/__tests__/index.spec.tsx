@@ -1,11 +1,8 @@
 import { zLicenseStatus } from '@dify/contracts/api/console/system-features/zod.gen'
 import { screen } from '@testing-library/react'
 import dayjs from 'dayjs'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery,
-  seedSystemFeaturesLicense,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedSystemFeaturesLicense } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import LicenseBadge from '../index'
 
 const renderLicenseBadge = (license: Parameters<typeof seedSystemFeaturesLicense>[1]) => {

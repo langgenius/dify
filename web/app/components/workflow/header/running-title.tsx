@@ -1,6 +1,5 @@
 import { Badge } from '@langgenius/dify-ui/badge'
 import { useAtomValue } from 'jotai'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { useStore } from '../store/workflow'
@@ -30,4 +29,4 @@ const RunningTitle = () => {
   )
 }
 
-export default memo(RunningTitle)
+export default RunningTitle

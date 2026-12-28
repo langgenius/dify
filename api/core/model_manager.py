@@ -31,13 +31,13 @@ from core.entities.embedding_type import EmbeddingInputType
 from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle, bind_model_route
 from core.entities.provider_entities import (
     ModelLoadBalancingConfiguration,
-    ProviderQuotaType,
     current_quota_configuration,
 )
 from core.errors.error import InsufficientHostedCreditsError, ModelCurrentlyNotSupportError, ProviderTokenNotInitError
 from core.model_context import get_credit_usage_metadata
 from core.plugin.impl.model_runtime_factory import bind_model_moderation_policy, create_plugin_provider_manager
 from core.provider_manager import ProviderManager
+from enums.provider import ProviderQuotaType
 from extensions.ext_redis import redis_client
 from graphon.model_runtime.callbacks.base_callback import Callback
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
@@ -225,7 +225,8 @@ class ModelInstance:
         model_parameters: dict[str, Any] | None = None,
         tools: Sequence[PromptMessageTool] | None = None,
         stop: list[str] | None = None,
-        stream: Literal[False] = False,
+        *,
+        stream: Literal[False],
         callbacks: list[Callback] | None = None,
         request_metadata: Mapping[str, object] | None = None,
     ) -> LLMResult: ...

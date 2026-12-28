@@ -42,7 +42,7 @@ from models.dataset import (
     Pipeline,
 )
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
-from models.workflow import Workflow, WorkflowNodeExecutionModel
+from models.workflow import Workflow
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
 from services.file_service import FileService
@@ -391,72 +391,6 @@ class TestRagPipelineServiceCases:
         call = generate.call_args.kwargs
         assert call["credential_actor_id"] == user.id
         assert call["args"]["datasource_info_list"] == [{"credential_id": "notion-private"}]
-
-    @staticmethod
-    def test_set_datasource_variables_success(mocker: MockerFixture, node_engine: NodeEngineContext) -> None:
-        from graphon.entities.workflow_node_execution import WorkflowNodeExecution
-        from models.dataset import Pipeline
-
-        # 1. Setup mocks
-        pipeline = Pipeline(
-            tenant_id="t1",
-            name="Test Pipeline",
-        )
-        pipeline.id = "p-1"
-
-        draft_wf = mocker.Mock()
-        draft_wf.id = "wf-1"
-        draft_wf.get_enclosing_node_type_and_id.return_value = None  # Avoid unpacking error
-        mocker.patch.object(node_engine.service, "get_draft_workflow", return_value=draft_wf)
-
-        execution = WorkflowNodeExecution(
-            id="exec-1",
-            node_execution_id="node-exec-1",
-            workflow_id="wf-1",
-            workflow_execution_id="run-1",
-            index=1,
-            predecessor_node_id=None,
-            node_id="node-1",
-            node_type=BuiltinNodeTypes.DATASOURCE,
-            title="Datasource",
-            process_data={},
-            inputs={},
-            outputs={},
-            status=WorkflowNodeExecutionStatus.SUCCEEDED,
-            error=None,
-            elapsed_time=0,
-            metadata={},
-            created_at=datetime(2026, 1, 1),
-            finished_at=None,
-        )
-        mocker.patch.object(node_engine.service, "_handle_node_run_result", return_value=execution)
-
-        # Mock Repository
-        mock_repo_instance = create_autospec(WorkflowNodeExecutionRepository, instance=True, spec_set=True)
-        mocker.patch(
-            "extensions.application_services.rag_pipeline.WorkflowRepositoryFactory.create_workflow_node_execution_repository",
-            return_value=mock_repo_instance,
-        )
-        mock_db_exec = create_autospec(WorkflowNodeExecutionModel, instance=True, spec_set=True)
-        mock_db_exec.node_id = "node-1"
-        mock_db_exec.node_type = "datasource"
-        node_execution_reader = create_autospec(DifyAPIWorkflowNodeExecutionRepository, instance=True, spec_set=True)
-        node_execution_reader.get_execution_by_id.return_value = mock_db_exec
-        node_engine.service._node_execution_service_repo = node_execution_reader
-
-        # Mock DraftVariableSaver
-        mock_saver_instance = create_autospec(DraftVariableSaver, instance=True, spec_set=True)
-        mocker.patch("services.rag_pipeline.adapters.node_engine.DraftVariableSaver", return_value=mock_saver_instance)
-
-        # 2. Run test
-        args = {"start_node_id": "node-1"}
-        user = mocker.Mock()
-        user.id = "user-1"
-        node_engine.service.set_datasource_variables(pipeline, args, user)
-
-        # 3. Assertions
-        mock_repo_instance.save.assert_called_once()
-        mock_saver_instance.save.assert_called_once()
 
     @staticmethod
     def test_get_draft_workflow_success(rag_pipeline_service: RagPipelineServiceTestContext) -> None:

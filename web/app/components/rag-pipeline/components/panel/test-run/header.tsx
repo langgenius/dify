@@ -1,5 +1,4 @@
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useWorkflowInteractions } from '@/app/components/workflow/hooks/use-workflow-panel-interactions'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
@@ -10,11 +9,11 @@ const Header = () => {
   const { t } = useTranslation(['common', 'datasetPipeline'])
   const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
 
-  const handleClose = useCallback(() => {
+  const handleClose = () => {
     const { isPreparingDataSource, setIsPreparingDataSource } = workflowStore.getState()
     if (isPreparingDataSource) setIsPreparingDataSource?.(false)
     handleCancelDebugAndPreviewPanel()
-  }, [workflowStore, handleCancelDebugAndPreviewPanel])
+  }
 
   return (
     <div className="flex items-center gap-x-2 ps-4 pe-3 pt-4">
@@ -33,4 +32,4 @@ const Header = () => {
   )
 }
 
-export default memo(Header)
+export default Header
