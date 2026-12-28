@@ -34,10 +34,8 @@ function getTrackerReady() {
   return activeTracker !== null
 }
 
-const getServerTrackerReady = () => false
-
 export function useWebAppEventTrackerReady() {
-  return useSyncExternalStore(subscribeToTracker, getTrackerReady, getServerTrackerReady)
+  return useSyncExternalStore(subscribeToTracker, getTrackerReady)
 }
 
 export function registerWebAppEventTracker(tracker: WebAppEventTracker) {

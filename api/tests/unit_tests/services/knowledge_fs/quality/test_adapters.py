@@ -385,6 +385,9 @@ def test_a_replay_is_requested_once_under_the_callers_idempotency_key() -> None:
         (cases.QUESTION_TOP_LEVEL_FIELDS, Status.ACTIVE, None),
     ],
 )
+# spec: knowledge-quality/a-stale-question-shows-its-reason
+# spec: knowledge-quality/a-paused-question-shows-its-reason
+# spec: knowledge-quality/a-question-without-a-recorded-status
 def test_golden_question_status_is_derived_from_its_metadata(
     reply: JsonValue, status: Status, reason: Reason | None
 ) -> None:

@@ -2,7 +2,8 @@ import { zProviderWithModelsResponse } from '@dify/contracts/api/console/workspa
 import { screen } from '@testing-library/react'
 import { consoleQuery } from '@/service/console'
 import { createModelCreditsFixture } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { ModelBar } from '../model-bar'
 

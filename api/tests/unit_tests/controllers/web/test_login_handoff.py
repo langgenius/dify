@@ -73,8 +73,17 @@ class LoginHandoff:
     commands: MagicMock
 
 
+@pytest.fixture(scope="module")
+def _handoff_app() -> Flask:
+    app = Flask("login-handoff")
+    app.register_blueprint(console_bp)
+    app.register_blueprint(web_bp)
+    return app
+
+
 @pytest.fixture
 def handoff(
+    _handoff_app: Flask,
     identity_flow: IdentityFlow,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
@@ -128,14 +137,11 @@ def handoff(
     )
     services = replace(identity_flow.services, web_login_handoff=handoff_service)
     monkeypatch.setattr(wraps, "_is_setup_completed", lambda: True)
-    app = Flask("login-handoff")
-    app.extensions["application_services"] = services
-    app.register_blueprint(console_bp)
-    app.register_blueprint(web_bp)
+    monkeypatch.setitem(_handoff_app.extensions, "application_services", services)
     login = signer.issue(
         {"sub": "Console API Passport", "user_id": ACCOUNT_ID, "exp": int((clock[0] + timedelta(hours=1)).timestamp())}
     )
-    return LoginHandoff(app, services, identity_flow.app_sessions, signer, login, clock, commands)
+    return LoginHandoff(_handoff_app, services, identity_flow.app_sessions, signer, login, clock, commands)
 
 
 @pytest.mark.parametrize("return_url", [RETURN_URL, "/chatbot/app-a?input=a%26b#message"])

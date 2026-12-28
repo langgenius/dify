@@ -32,6 +32,8 @@ export const createTestQueryClient = (
     defaultOptions: {
       queries: {
         retry: false,
+        // Queries that set their own retry do not slow a spec down.
+        retryDelay: 0,
         gcTime: Number.POSITIVE_INFINITY,
         staleTime: Number.POSITIVE_INFINITY,
         ...(queryFn && { queryFn }),

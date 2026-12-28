@@ -17,6 +17,7 @@ from constants import IMAGE_EXTENSIONS
 from libs.datetime_utils import naive_utc_now
 from models.agent_config_entities import AgentSoulConfig
 from services.agent.composer_validator import ComposerConfigValidator
+from services.agent.config_assets_store import WorkspaceSkillSelection
 from services.agent.dsl_entities import (
     AgentPackage,
     AgentPackageWorkspaceSkill,
@@ -48,9 +49,9 @@ from services.agent.roster_package_entities import (
 )
 from services.agent.roster_package_reader import RosterAgentPackageReader
 from services.agent.skill_package_service import SkillPackageError, SkillPackageService
+from services.agent.workspace_skills import WorkspaceSkillReader
 from services.entities.dsl_entities import DslImportWarning
 from services.file_upload_policy import file_size_limit
-from services.skill_management_service import SkillManagementService
 
 
 class PackageStorageReader(Protocol):
@@ -81,7 +82,7 @@ class AgentPackageResourceExporter:
         self.sources: dict[str, tuple[list[_SkillSource], list[_FileSource]]] = {}
         self.icon_sources: dict[str, tuple[str, str]] = {}
         self.packages: dict[str, AgentPackage] = {}
-        self._workspace_sources: dict[str, tuple[str, str, str | None, bool]] = {}
+        self._workspace_sources: dict[str, WorkspaceSkillSelection] = {}
 
     def collect_package(
         self,
@@ -106,11 +107,11 @@ class AgentPackageResourceExporter:
         self.collect_icon(metadata=metadata, upload_files=source.files.upload_files)
         package.metadata.icon = metadata["icon"]
         self.packages[package_ref] = package
-        self._workspace_sources[package_ref] = (
-            source.tenant_id,
-            source.agent_id,
-            source.snapshot_id,
-            source.include_draft,
+        self._workspace_sources[package_ref] = WorkspaceSkillSelection(
+            tenant_id=source.tenant_id,
+            agent_id=source.agent_id,
+            config_snapshot_id=source.snapshot_id,
+            include_draft=source.include_draft,
         )
         return package
 
@@ -152,43 +153,36 @@ class AgentPackageResourceExporter:
             icons.append(PackageIcon(id=path.split(".")[0], path=path, size=size, sha256=digest))
         return icons, total_size
 
-    def collect_workspace_skills(self) -> None:
-        """Resolve legacy Skill metadata after the caller closes its database read session."""
-        # TODO: Inject the workspace Skill archive reader when SkillManagementService is migrated.
-        for ref, (tenant_id, agent_id, snapshot_id, include_draft) in self._workspace_sources.items():
+    def collect_workspace_skills(self, reader: WorkspaceSkillReader) -> None:
+        """Resolve each selected version after the package read closes, preferring attached Skills by name."""
+        skill_index = sum(len(skills) for skills, _ in self.sources.values())
+        for ref, selection in self._workspace_sources.items():
             package = self.packages[ref]
-            archives = SkillManagementService().list_runtime_agent_skill_archives(
-                tenant_id=tenant_id,
-                agent_id=agent_id,
-                config_snapshot_id=snapshot_id,
-                include_draft=include_draft,
-            )
+            skills = reader.list_skills(selection)
             skill_sources = self.sources[ref][0]
-            skill_index = sum(len(skills) for skills, _ in self.sources.values())
             names = {item.name for item in package.soul.config_skills if not item.is_missing}
-            for archive in sorted(archives, key=lambda item: item.priority):
-                if archive.name in names:
-                    continue
-                names.add(archive.name)
-                skill_index += 1
-                resource_id = f"s_{skill_index:06d}"
-                skill_sources.append(
-                    _SkillSource(
-                        path=f"{resource_id}.zip",
-                        storage_key=archive.storage_key,
-                        id=resource_id,
-                        scope="workspace",
-                        name=archive.name,
+            for skill in sorted(skills, key=lambda item: item.source.priority):
+                if skill.identity.name not in names:
+                    names.add(skill.identity.name)
+                    skill_index += 1
+                    resource_id = f"s_{skill_index:06d}"
+                    skill_sources.append(
+                        _SkillSource(
+                            path=f"{resource_id}.zip",
+                            storage_key=skill.source.archive.storage_key,
+                            id=resource_id,
+                            scope="workspace",
+                            name=skill.identity.name,
+                        )
                     )
-                )
-                package.workspace_skills.append(
-                    AgentPackageWorkspaceSkill(
-                        name=archive.name,
-                        display_name=archive.display_name,
-                        description=archive.description,
-                        priority=archive.priority,
+                    package.workspace_skills.append(
+                        AgentPackageWorkspaceSkill(
+                            name=skill.identity.name,
+                            display_name=skill.identity.display_name,
+                            description=skill.identity.description,
+                            priority=skill.source.priority,
+                        )
                     )
-                )
         self._workspace_sources.clear()
 
     def read_local_resources(

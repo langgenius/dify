@@ -75,6 +75,11 @@ class ExternalInvocationService:
         self._ids = ids
         self._settings = settings
 
+    @property
+    def command_lease_seconds(self) -> int:
+        """Return the configured lease duration shared by publication and execution."""
+        return self._settings.command_lease_seconds
+
     def start(self, scope: RuntimeScope, draft: InvocationDraft) -> Invocation:
         """Persist one owned execution intent; duplicate identity cannot create another Send."""
         if not self._settings.admission_enabled:
@@ -201,9 +206,9 @@ class ExternalInvocationService:
                 woke = True
         return woke
 
-    def reconcile(self, scope: RuntimeScope, *, now: datetime | None = None) -> int:
-        """Reject orphaned preparation or mark entered Send unknown, without replaying I/O."""
-        return self._store.reconcile(scope, now=self._clock.now() if now is None else now)
+    def reconcile(self, scope: RuntimeScope, *, now: datetime | None = None, limit: int = 100) -> int:
+        """Recover a bounded batch of orphaned preparations or entered Sends without replaying I/O."""
+        return self._store.reconcile(scope, now=self._clock.now() if now is None else now, limit=limit)
 
     def run_command(self, scope: RuntimeScope, command_id: str) -> None:
         """Lease and perform one bounded command; repeated delivery cannot resend business work.
@@ -213,7 +218,7 @@ class ExternalInvocationService:
         of restoring dispatch eligibility.
         """
         command = self._store.lease_command(
-            scope, command_id, now=self._clock.now(), lease_seconds=self._settings.command_lease_seconds
+            scope, command_id, now=self._clock.now(), lease_seconds=self.command_lease_seconds
         )
         if command is None:
             return

@@ -4,6 +4,7 @@ import json
 from http import HTTPStatus
 from uuid import uuid4
 
+import pytest
 from sqlalchemy import event, select
 from sqlalchemy.orm import ORMExecuteState, Session
 
@@ -130,7 +131,8 @@ def test_update_notifies_after_committing_app_and_agent_and_preserves_omitted_ro
     assert cleared.get_json()["role"] == ""
 
 
-def test_update_conflicting_agent_name_returns_conflict_without_changes_or_event(harness: Harness) -> None:
+@pytest.mark.parametrize("route", ["agent", "app"])
+def test_update_conflicting_agent_name_returns_conflict_without_changes_or_event(harness: Harness, route: str) -> None:
     agent_id, app_id = harness.create_agent()
     with harness.sessions.begin() as session:
         agent = session.get(Agent, agent_id)
@@ -139,7 +141,14 @@ def test_update_conflicting_agent_name_returns_conflict_without_changes_or_event
     other_id, other_app_id = harness.create_agent()
     updates: list[object] = []
     with app_was_updated.connected_to(updates.append):
-        response = harness.client.put(f"/console/api/agent/{agent_id}", headers=harness.headers, json={"name": "Agent"})
+        if route == "agent":
+            response = harness.client.put(
+                f"/console/api/agent/{agent_id}", headers=harness.headers, json={"name": "Agent"}
+            )
+        else:
+            response = harness.client.post(
+                f"/console/api/apps/{app_id}/name", headers=harness.headers, json={"name": "Agent"}
+            )
     assert response.status_code == HTTPStatus.CONFLICT
     assert response.get_json()["code"] == "agent_name_conflict_error"
     assert updates == []

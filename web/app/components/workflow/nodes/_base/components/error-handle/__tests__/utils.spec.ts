@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
 import { describe, expect, it } from 'vite-plus/test'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
