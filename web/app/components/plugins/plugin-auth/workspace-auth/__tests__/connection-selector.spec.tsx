@@ -10,7 +10,8 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { FormTypeEnum } from '@/app/components/base/form/types'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { AuthCategory, CredentialTypeEnum } from '../../types'
 import WorkspaceConnectionSelector from '../workspace-connection-selector'
 
@@ -18,7 +19,6 @@ const mocks = vi.hoisted(() => ({
   consoleCall: vi.fn(),
   setOAuthClient: vi.fn(),
   deleteOAuthClient: vi.fn(),
-  invalidOAuthClient: vi.fn(),
   openOAuthPopup: vi.fn(),
 }))
 
@@ -28,10 +28,10 @@ vi.mock('@/service/console/browser', () => ({
   },
 }))
 
-vi.mock('../../hooks/use-credential', () => ({
+vi.mock('../../hooks/use-credential', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../hooks/use-credential')>()),
   useSetPluginOAuthCustomClientHook: () => ({ mutateAsync: mocks.setOAuthClient }),
   useDeletePluginOAuthCustomClientHook: () => ({ mutateAsync: mocks.deleteOAuthClient }),
-  useInvalidPluginOAuthClientSchemaHook: () => mocks.invalidOAuthClient,
 }))
 
 vi.mock('@/hooks/use-oauth', () => ({
@@ -141,7 +141,7 @@ const renderSelector = (
   )
 
   return renderWithConsoleQuery(
-    <TooltipProvider delay={0} closeDelay={0}>
+    <TooltipProvider delay={0}>
       {ui ?? (
         <WorkspaceConnectionSelector
           pluginPayload={pluginPayload}
@@ -446,7 +446,7 @@ describe('WorkspaceConnectionSelector', () => {
         is_default: credential.id === 'raw-api',
       }))
       rerender(
-        <TooltipProvider delay={0} closeDelay={0}>
+        <TooltipProvider delay={0}>
           <ControlledSelector serverCredentials={updatedCredentials} />
         </TooltipProvider>,
       )

@@ -96,8 +96,10 @@ BASE_API_AND_DOCKER_COMPOSE_CONFIG_SET_DIFF: frozenset[str] = frozenset(
 REPO_ROOT = Path(__file__).resolve().parents[5]
 
 
-def _api_config_set() -> set[str]:
-    return set(dotenv_values(REPO_ROOT / "api" / ".env.example").keys())
+def _community_api_config_set() -> set[str]:
+    """Read shared API settings, excluding KnowledgeFS options that Community Compose cannot deploy."""
+    keys = dotenv_values(REPO_ROOT / "api" / ".env.example")
+    return {key for key in keys if not key.startswith("KNOWLEDGE_FS_")}
 
 
 def _docker_config_set(docker_dir: Path) -> set[str]:
@@ -143,15 +145,26 @@ def test_docker_config_set_includes_documented_keys_only(tmp_path: Path) -> None
     }
 
 
+def test_community_docker_templates_exclude_knowledge_fs_settings() -> None:
+    """Reject KnowledgeFS deployment options anywhere in the shipped Community env templates."""
+    keys = _docker_config_set(REPO_ROOT / "docker")
+    unexpected = {key for key in keys if key.startswith("KNOWLEDGE_FS_")}
+    assert not unexpected, f"KnowledgeFS options in Community Docker templates: {sorted(unexpected)}"
+
+
 def test_api_env_keys_exist_in_docker_env_examples() -> None:
-    """Require every non-exempt API setting to remain documented in Docker templates."""
-    diff = _api_config_set() - _docker_config_set(REPO_ROOT / "docker") - BASE_API_AND_DOCKER_CONFIG_SET_DIFF
+    """Require every non-exempt Community API setting to remain documented in Docker templates."""
+    diff = _community_api_config_set() - _docker_config_set(REPO_ROOT / "docker") - BASE_API_AND_DOCKER_CONFIG_SET_DIFF
 
     assert not diff, f"API and Docker config sets are different with keys: {sorted(diff)}"
 
 
 def test_api_env_keys_exist_in_docker_compose_env_examples() -> None:
-    """Require every non-exempt API setting to remain documented for Docker Compose."""
-    diff = _api_config_set() - _docker_config_set(REPO_ROOT / "docker") - BASE_API_AND_DOCKER_COMPOSE_CONFIG_SET_DIFF
+    """Require every non-exempt Community API setting to remain documented for Docker Compose."""
+    diff = (
+        _community_api_config_set()
+        - _docker_config_set(REPO_ROOT / "docker")
+        - BASE_API_AND_DOCKER_COMPOSE_CONFIG_SET_DIFF
+    )
 
     assert not diff, f"API and Docker Compose config sets are different with keys: {sorted(diff)}"

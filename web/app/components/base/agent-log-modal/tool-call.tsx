@@ -1,4 +1,3 @@
-'use client'
 import type { AgentToolCallResponse } from '@dify/contracts/api/console/apps/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useState } from 'react'

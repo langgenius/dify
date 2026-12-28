@@ -1,9 +1,7 @@
-'use client'
 import type { ValueSelector, Var, VisionSetting } from '@/app/components/workflow/types'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { produce } from 'immer'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import ResolutionPicker from '@/app/components/workflow/nodes/llm/components/resolution-picker'
 import { VarType } from '@/app/components/workflow/types'
@@ -37,30 +35,24 @@ const ConfigVision = ({
 }: Props) => {
   const { t } = useTranslation(['workflowModels', 'fileUpload'])
 
-  const filterVar = useCallback((payload: Var) => {
+  const filterVar = (payload: Var) => {
     const fileVariableTypes: readonly VarType[] = [VarType.file, VarType.arrayFile]
 
     return fileVariableTypes.includes(payload.type)
-  }, [])
-  const handleVisionResolutionChange = useCallback(
-    (resolution: Resolution) => {
-      const newConfig = produce(config, (draft) => {
-        draft.detail = resolution
-      })
-      onConfigChange(newConfig)
-    },
-    [config, onConfigChange],
-  )
+  }
+  const handleVisionResolutionChange = (resolution: Resolution) => {
+    const newConfig = produce(config, (draft) => {
+      draft.detail = resolution
+    })
+    onConfigChange(newConfig)
+  }
 
-  const handleVarSelectorChange = useCallback(
-    (valueSelector: ValueSelector | string) => {
-      const newConfig = produce(config, (draft) => {
-        draft.variable_selector = valueSelector as ValueSelector
-      })
-      onConfigChange(newConfig)
-    },
-    [config, onConfigChange],
-  )
+  const handleVarSelectorChange = (valueSelector: ValueSelector | string) => {
+    const newConfig = produce(config, (draft) => {
+      draft.variable_selector = valueSelector as ValueSelector
+    })
+    onConfigChange(newConfig)
+  }
 
   return (
     <Field
@@ -101,4 +93,4 @@ const ConfigVision = ({
     </Field>
   )
 }
-export default memo(ConfigVision)
+export default ConfigVision

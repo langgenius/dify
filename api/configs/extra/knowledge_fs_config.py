@@ -41,6 +41,10 @@ class KnowledgeFSConfig(BaseSettings):
     KNOWLEDGE_FS_LIFECYCLE_POLL_INTERVAL_SECONDS: PositiveInt = Field(default=15, le=300)
     KNOWLEDGE_FS_LIFECYCLE_LEASE_SECONDS: PositiveInt = Field(default=60, le=600)
     KNOWLEDGE_FS_LIFECYCLE_BATCH_SIZE: PositiveInt = Field(default=25, le=1_000)
+    KNOWLEDGE_TIDB_BINDING_KEY: SecretStr | None = Field(
+        default=None,
+        description="Dedicated 32-byte hex key for signed and sealed KnowledgeFS TiDB tenant lookups.",
+    )
     KNOWLEDGE_FS_BASE_URL: str | None = Field(default=None, description="KnowledgeFS gateway base URL.")
     KNOWLEDGE_FS_ALLOW_INSECURE_HTTP: bool = Field(
         default=False,
@@ -80,6 +84,7 @@ class KnowledgeFSConfig(BaseSettings):
     )
 
     @field_validator(
+        "KNOWLEDGE_TIDB_BINDING_KEY",
         "KNOWLEDGE_FS_BASE_URL",
         "KNOWLEDGE_FS_CAPABILITY_V2_SIGNING_KID",
         "KNOWLEDGE_FS_CAPABILITY_V2_PRIVATE_KEY_PEM",

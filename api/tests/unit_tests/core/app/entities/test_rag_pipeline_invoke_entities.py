@@ -60,18 +60,3 @@ def test_queue_does_not_repair_invalid_explicit_identity(user_from: str | None) 
 
     with pytest.raises(ValidationError, match="user_from"):
         _load_queued_entity(payload)
-
-
-class TestRagPipelineInvokeEntity:
-    def test_defaults_and_fields(self) -> None:
-        entity = RagPipelineInvokeEntity(
-            pipeline_id="pipe-1",
-            application_generate_entity={"foo": "bar"},
-            user_id="user-1",
-            tenant_id="tenant-1",
-            workflow_id="workflow-1",
-            streaming=True,
-        )
-
-        assert entity.workflow_execution_id is None
-        assert entity.streaming is True

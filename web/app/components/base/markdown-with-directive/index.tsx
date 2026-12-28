@@ -1,4 +1,3 @@
-'use client'
 import type { AnchorHTMLAttributes, ClassAttributes, ReactNode } from 'react'
 import type { Components, StreamdownProps } from 'streamdown'
 import DOMPurify from 'dompurify'
@@ -23,7 +22,7 @@ function WithIconCardListAdapter(props: Record<string, unknown>) {
 
 // Adapter to map generic props to WithIconCardItemProps
 function WithIconCardItemAdapter(props: Record<string, unknown>) {
-  const { icon, className, children } = props
+  const { 'data-icon': icon, className, children } = props
   return (
     <WithIconCardItem
       icon={typeof icon === 'string' ? icon : ''}
@@ -78,7 +77,7 @@ type SanitizeSchema = {
 
 const DIRECTIVE_ALLOWED_TAGS: Record<string, AttributeDefinition[]> = {
   withiconcardlist: ['className'],
-  withiconcarditem: ['icon', 'className'],
+  withiconcarditem: ['dataIcon', 'className'],
 }
 
 function buildDirectiveRehypePlugins(): PluggableList {
@@ -215,6 +214,12 @@ function directivePlugin() {
       const directiveNode = node as DirectiveNode
       const attributes = normalizeDirectiveAttributes(directiveNode.attributes)
       const hProperties: Record<string, string> = { ...attributes }
+
+      // rehype-harden strips the HTML icon attribute, so carry the validated URL as data-icon.
+      if (hProperties.icon) {
+        hProperties.dataIcon = hProperties.icon
+        delete hProperties.icon
+      }
 
       if (hProperties.class) {
         hProperties.className = hProperties.class

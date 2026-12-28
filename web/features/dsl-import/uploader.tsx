@@ -1,6 +1,4 @@
-'use client'
 import type { MouseEvent, RefObject } from 'react'
-import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -107,13 +105,7 @@ export function Uploader({
                   ref={resolvedBrowseButtonRef}
                   aria-describedby={hint ? hintId : undefined}
                   onClick={handleBrowseClick}
-                  render={
-                    <Button
-                      variant="ghost-accent"
-                      size="small"
-                      className="ms-1 h-6 px-1 text-sm font-normal hover:bg-transparent hover:not-data-disabled:underline"
-                    />
-                  }
+                  className="ms-1 rounded-sm text-text-accent hover:not-data-disabled:underline active:not-data-disabled:opacity-80 data-disabled:text-text-disabled"
                 >
                   {t(($) => $['dslUploader.browse'], { ns: 'app' })}
                 </FileDropTrigger>
@@ -154,7 +146,9 @@ export function Uploader({
               className="font-inter flex flex-wrap items-center gap-1 self-stretch text-2xs leading-3 font-medium text-text-tertiary uppercase"
             >
               <span>{displayName}</span>
-              <span className="text-text-quaternary">·</span>
+              <span aria-hidden="true" className="text-text-quaternary">
+                ·
+              </span>
               <span>{formatFileSize(file.size)}</span>
             </div>
           </div>

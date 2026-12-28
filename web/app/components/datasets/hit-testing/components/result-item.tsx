@@ -1,4 +1,3 @@
-'use client'
 import type { HitTestingRecord } from '@dify/contracts/api/console/datasets/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useMemo, useState } from 'react'
