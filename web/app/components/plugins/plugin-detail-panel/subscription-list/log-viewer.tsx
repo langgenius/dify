@@ -1,4 +1,3 @@
-'use client'
 import type { TriggerLogEntity } from '@/app/components/workflow/block-selector/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import dayjs from 'dayjs'
@@ -76,6 +75,7 @@ const LogViewer = ({ logs, className }: Props) => {
         <div className="flex items-center justify-between px-2 py-1">
           <div className="system-xs-semibold-uppercase text-text-secondary">{title}</div>
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation()
               navigator.clipboard.writeText(String(parsedData))
@@ -153,6 +153,7 @@ const LogViewer = ({ logs, className }: Props) => {
             )}
 
             <button
+              type="button"
               onClick={() => toggleLogExpansion(logId)}
               className={cn(
                 'flex w-full items-center justify-between px-2 py-1.5 text-start',

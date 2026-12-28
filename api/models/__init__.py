@@ -31,6 +31,7 @@ from .agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
+from .agent_call import AgentCall, AgentCallContext, AgentCallMessage, AgentCallParentRun
 from .agent_sandbox_usage import AgentSandboxExecution, AgentSandboxUsageEvent
 from .api_based_extension import APIBasedExtension, APIBasedExtensionPoint
 from .application_trace import ApplicationTraceBatch, ApplicationTraceInvocation, ApplicationTraceRun
@@ -39,6 +40,7 @@ from .comment import (
     WorkflowCommentMention,
     WorkflowCommentReply,
 )
+from .composer_candidate import ComposerCandidateOperation, ComposerDraftRevision
 from .credential_permission import CredentialPermission
 from .credential_permission import CredentialType as CredentialPermissionType
 from .dataset import (
@@ -58,17 +60,6 @@ from .dataset import (
     TidbAuthBinding,
     Whitelist,
 )
-from .dify_builder import (
-    DifyBuilderCheckpoint,
-    DifyBuilderConversationItem,
-    DifyBuilderRun,
-    DifyBuilderSession,
-    DifyBuilderSessionCommit,
-    DifyBuilderSnapshot,
-    DifyBuilderTestInput,
-)
-from .dify_builder_cognition_policy import DifyBuilderCognitionPolicy
-from .dify_builder_material import DifyBuilderMaterial
 from .end_user_connection import AppConnection, EndUserConnection, SessionConnection
 from .enums import (
     AppTriggerStatus,
@@ -138,13 +129,7 @@ from .human_input_v2 import (
     IMSyncIdentitySnapshot,
 )
 from .installed_app_connection import InstalledAppConnectionConfiguration
-from .knowledge_agent import (
-    KnowledgeAgentClient,
-    KnowledgeAgentGrant,
-    KnowledgeAgentGrantSpace,
-    KnowledgeAgentRefreshToken,
-    KnowledgeAgentWorkspaceSetting,
-)
+from .knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
 from .knowledge_fs import (
     AppKnowledgeFSSpaceJoin,
     KnowledgeFSApiCredential,
@@ -229,7 +214,14 @@ from .model import (
     TrialApp,
     UploadFile,
 )
-from .oauth import DatasourceOauthParamConfig, DatasourceProvider, OAuthAccessToken
+from .oauth import (
+    DatasourceOauthParamConfig,
+    DatasourceProvider,
+    OAuthAccessToken,
+    OAuthClient,
+    OAuthGrant,
+    OAuthRefreshToken,
+)
 from .onboarding import AccountStepByStepTourState
 from .personal_access_token import PersonalAccessToken
 from .provider import (
@@ -297,6 +289,10 @@ __all__ = [
     "AccountTrialAppRecord",
     "AccountWebApp",
     "Agent",
+    "AgentCall",
+    "AgentCallContext",
+    "AgentCallMessage",
+    "AgentCallParentRun",
     "AgentConfigDraft",
     "AgentConfigDraftType",
     "AgentConfigRevision",
@@ -339,6 +335,8 @@ __all__ = [
     "BuiltinToolProvider",
     "CeleryTask",
     "CeleryTaskSet",
+    "ComposerCandidateOperation",
+    "ComposerDraftRevision",
     "ContactSubjectType",
     "Conversation",
     "ConversationVariable",
@@ -358,15 +356,6 @@ __all__ = [
     "DatasetRetrieverResource",
     "DatasourceOauthParamConfig",
     "DatasourceProvider",
-    "DifyBuilderCheckpoint",
-    "DifyBuilderCognitionPolicy",
-    "DifyBuilderConversationItem",
-    "DifyBuilderMaterial",
-    "DifyBuilderRun",
-    "DifyBuilderSession",
-    "DifyBuilderSessionCommit",
-    "DifyBuilderSnapshot",
-    "DifyBuilderTestInput",
     "DifySetup",
     "Document",
     "DocumentSegment",
@@ -432,10 +421,7 @@ __all__ = [
     "InstalledApp",
     "InstalledAppConnectionConfiguration",
     "InvitationCode",
-    "KnowledgeAgentClient",
-    "KnowledgeAgentGrant",
     "KnowledgeAgentGrantSpace",
-    "KnowledgeAgentRefreshToken",
     "KnowledgeAgentWorkspaceSetting",
     "KnowledgeFSApiCredential",
     "KnowledgeFSApiCredentialStatus",
@@ -488,6 +474,9 @@ __all__ = [
     "MessageFeedback",
     "MessageFile",
     "OAuthAccessToken",
+    "OAuthClient",
+    "OAuthGrant",
+    "OAuthRefreshToken",
     "OperationLog",
     "PermissionEnum",
     "PersonalAccessToken",

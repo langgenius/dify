@@ -9,6 +9,10 @@ from flask_restx import Resource
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError, field_validator
 from werkzeug.exceptions import UnprocessableEntity
 
+from controllers.common.call_agent_publication import (
+    CALL_AGENT_PUBLICATION_ERRORS,
+    call_agent_publication_http_error,
+)
 from controllers.common.rbac import AgentId, RBACCheck, Workspace
 from controllers.common.schema import (
     query_params_from_model,
@@ -17,6 +21,7 @@ from controllers.common.schema import (
     register_schema_models,
 )
 from controllers.console import console_ns
+from controllers.console.agent.app_references import AgentAppReferenceResponse
 from controllers.console.apikey import (
     API_KEY_DELETE_ROLES,
     API_KEY_EDIT_ROLES,
@@ -40,15 +45,18 @@ from controllers.console.app.app import (
 from controllers.console.app.app import (
     UpdateAppPayload as GenericUpdateAppPayload,
 )
+from controllers.console.app.error import AppDeployUnavailableError, AppInUseError
 from controllers.console.app.response import app_detail_response
 from controllers.console.error import ApiKeyLimitExceededHTTPError
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import LOG_READER_ROLES, console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
     model_validate,
     rbac_permission_required,
     validate_request,
 )
+from enums import IconType
+from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.agent_fields import (
     AgentConfigDraftSummaryResponse,
@@ -70,8 +78,6 @@ from fields.log_export_fields import MAX_LOG_FILTER_IDS
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from models.account import TenantAccountRole
-from models.model import IconType
 from services.agent.agent_app_contracts import (
     AgentAppCopy,
     AgentAppDetail,
@@ -101,15 +107,17 @@ from services.agent.observability_contracts import (
     AgentObservabilityNotFoundError,
 )
 from services.agent.observability_contracts import AgentStatisticsQuery as AgentObservabilityStatisticsQuery
+from services.agent.statistics_service import AgentStatisticsReport
 from services.agent.version_store import (
     AgentVersionPlanRequiredError,
     AgentVersionUnavailableError,
     VersionAgentNotFoundError,
 )
-from services.app_service import CreateAppParams
+from services.agent_call_publication import CallAgentPublicationError
 from services.entities.agent_entities import RosterListQuery
-from services.entities.app_entities import AppListParams, UpdateAppParams
+from services.entities.app_entities import AppListParams, CreateAppParams, UpdateAppParams
 from services.entities.log_identity import ConsoleLogIdentitySource
+from services.errors.app import AppDeploymentCheckError, AppStillDeployedError
 
 _EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
 
@@ -201,8 +209,9 @@ class AgentLogMessagesQuery(BaseModel):
     sources: list[str] = Field(
         default_factory=list,
         description=(
-            "Filter by one or more source IDs, e.g. webapp:<app_id> "
-            "or workflow:<app_id>. Exact workflow:<app_id>:<workflow_id>:<version>:<node_id> IDs remain supported."
+            "Use IDs returned by log-sources: direct:<app_id>, caller:<opaque> or workflow:<app_id>. "
+            "Caller selectors never accept parent Agent IDs. Legacy webapp:<app_id> includes all target conversations. "
+            "Exact workflow:<app_id>:<workflow_id>:<version>:<node_id> IDs remain supported."
         ),
     )
     sort_by: str = Field(default="updated_at", description="Sort by created_at or updated_at")
@@ -321,6 +330,7 @@ class AgentAppPartial(GenericAppPartial):
     role: str | None = None
     active_config_is_published: bool = False
     reference_count: int | None = None
+    agent_app_references: list[AgentAppReferenceResponse] = Field(default_factory=list)
     published_reference_count: int = 0
     published_references: list[AgentAppPublishedReferenceResponse] = Field(default_factory=list)
 
@@ -455,6 +465,9 @@ def _agent_app_list_response(page: AgentAppListPage) -> dict[str, object]:
                 role=record.role,
                 active_config_is_published=record.active_config_is_published,
                 reference_count=record.reference_count,
+                agent_app_references=[
+                    AgentAppReferenceResponse.model_validate(item) for item in record.agent_app_references
+                ],
                 published_reference_count=len(record.published_references),
                 published_references=[
                     {
@@ -599,7 +612,7 @@ class AgentAppApi(Resource):
             raise AgentNameConflictError from exc
         return _agent_app_detail_response(detail)
 
-    @error_responses(AgentNotFoundError)
+    @error_responses(AgentNotFoundError, AppInUseError, AppDeployUnavailableError)
     @console_ns.response(HTTPStatus.NO_CONTENT, "Agent app deleted successfully")
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
@@ -612,12 +625,17 @@ class AgentAppApi(Resource):
             application_services().agent_apps.lifecycle.delete(request_context, str(agent_id))
         except AgentAppNotFoundError as exc:
             raise AgentNotFoundError from exc
+        except AppStillDeployedError as exc:
+            raise AppInUseError from exc
+        except AppDeploymentCheckError as exc:
+            raise AppDeployUnavailableError from exc
         return "", HTTPStatus.NO_CONTENT
 
 
 @console_ns.route("/agent/<uuid:agent_id>/publish")
 class AgentPublishApi(Resource):
     @error_responses(
+        *CALL_AGENT_PUBLICATION_ERRORS,
         AgentModelNotConfiguredError,
         AgentNotFoundError,
         AgentVersionConflictError,
@@ -639,6 +657,8 @@ class AgentPublishApi(Resource):
             published = application_services().agent_apps.composer.publish(
                 context, str(agent_id), req_data.version_note
             )
+        except CallAgentPublicationError as exc:
+            raise call_agent_publication_http_error(exc, context) from exc
         except AgentComposerAgentMissingError as exc:
             raise AgentNotFoundError from exc
         except AgentComposerSnapshotMissingError as exc:
@@ -788,7 +808,9 @@ class AgentLogsApi(Resource):
     @error_responses(AgentNotFoundError)
     @console_ns.doc(params=query_params_from_model(AgentLogsQuery))
     @console_ns.response(HTTPStatus.OK, "Agent logs", console_ns.models[AgentLogListResponse.__name__])
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())])
+    @console_account_admission(
+        allowed_roles=LOG_READER_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Return the admitted Agent's conversation logs."""
         query = _agent_log_query(AgentLogsQuery)
@@ -809,7 +831,9 @@ class AgentLogIdentityOptionsApi(Resource):
         HTTPStatus.OK, "Matching identities", console_ns.models[AgentLogIdentitySearchResponse.__name__]
     )
     @console_ns.response(HTTPStatus.UNPROCESSABLE_ENTITY, "Invalid keyword")
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())])
+    @console_account_admission(
+        allowed_roles=LOG_READER_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Return matching identities with visible logs in the admitted Agent's WebApp or Workflow sources."""
         query = validate_request(AgentLogIdentitySearchQuery)
@@ -827,26 +851,35 @@ class AgentLogMessagesApi(Resource):
     @error_responses(AgentNotFoundError)
     @console_ns.doc(params=query_params_from_model(AgentLogMessagesQuery))
     @console_ns.response(HTTPStatus.OK, "Agent log messages", console_ns.models[AgentLogMessageListResponse.__name__])
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())])
+    @console_account_admission(
+        allowed_roles=LOG_READER_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID, conversation_id: UUID) -> dict[str, object]:
         """Return the admitted Agent's messages for a conversation."""
         query = _agent_log_query(AgentLogMessagesQuery)
+        services = application_services()
         try:
-            payload = application_services().agent_observability.list_log_messages(
-                context, str(agent_id), str(conversation_id), query
-            )
+            try:
+                page = services.agent_observability.list_log_messages(
+                    context, str(agent_id), str(conversation_id), query
+                )
+            except ValueError as exc:
+                abort(HTTPStatus.BAD_REQUEST, description=str(exc))
+            # Record a read only after the response has been serialized successfully.
+            response = dump_response(AgentLogMessageListResponse, page)
+            services.agent_log_commands.mark_console_read(context, page)
         except AgentObservabilityNotFoundError as exc:
             raise AgentNotFoundError from exc
-        except ValueError as exc:
-            abort(HTTPStatus.BAD_REQUEST, description=str(exc))
-        return dump_response(AgentLogMessageListResponse, payload)
+        return response
 
 
 @console_ns.route("/agent/<uuid:agent_id>/log-sources")
 class AgentLogSourcesApi(Resource):
     @error_responses(AgentNotFoundError)
     @console_ns.response(HTTPStatus.OK, "Agent log sources", console_ns.models[AgentLogSourceListResponse.__name__])
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())])
+    @console_account_admission(
+        allowed_roles=LOG_READER_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Return the admitted Agent's available log sources."""
         try:
@@ -854,6 +887,40 @@ class AgentLogSourcesApi(Resource):
         except AgentObservabilityNotFoundError as exc:
             raise AgentNotFoundError from exc
         return dump_response(AgentLogSourceListResponse, payload)
+
+
+def _agent_statistics_response(report: AgentStatisticsReport) -> dict[str, object]:
+    """Render the ordered daily metrics as the Console's eight chart series."""
+    charts = {
+        "daily_messages": [{"date": day, "message_count": metrics.total_messages} for day, metrics in report.daily],
+        "daily_conversations": [
+            {"date": day, "conversation_count": metrics.total_conversations} for day, metrics in report.daily
+        ],
+        "daily_end_users": [{"date": day, "terminal_count": metrics.total_end_users} for day, metrics in report.daily],
+        "token_usage": [
+            {
+                "date": day,
+                "token_count": metrics.total_tokens,
+                "total_price": metrics.total_price,
+                "currency": metrics.currency,
+            }
+            for day, metrics in report.daily
+        ],
+        "average_session_interactions": [
+            {"date": day, "interactions": metrics.average_session_interactions} for day, metrics in report.daily
+        ],
+        "average_response_time": [
+            {"date": day, "latency": metrics.average_response_time} for day, metrics in report.daily
+        ],
+        "tokens_per_second": [{"date": day, "tps": metrics.tokens_per_second} for day, metrics in report.daily],
+        "user_satisfaction_rate": [
+            {"date": day, "rate": metrics.user_satisfaction_rate} for day, metrics in report.daily
+        ],
+    }
+    return dump_response(
+        AgentStatisticSummaryEnvelopeResponse,
+        {"source": report.source, "summary": report.summary, "charts": charts},
+    )
 
 
 @console_ns.route("/agent/<uuid:agent_id>/statistics/summary")
@@ -870,7 +937,7 @@ class AgentStatisticsSummaryApi(Resource):
     def get(self, req_data: AgentStatisticsQuery, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Return Agent monitoring data using the admitted account's timezone."""
         try:
-            payload = application_services().agent_observability.statistics(
+            report = application_services().agent_statistics.summary(
                 context,
                 str(agent_id),
                 AgentObservabilityStatisticsQuery(source=req_data.source, start=req_data.start, end=req_data.end),
@@ -879,7 +946,7 @@ class AgentStatisticsSummaryApi(Resource):
             raise AgentNotFoundError from exc
         except ValueError as exc:
             abort(HTTPStatus.BAD_REQUEST, description=str(exc))
-        return dump_response(AgentStatisticSummaryEnvelopeResponse, payload)
+        return _agent_statistics_response(report)
 
 
 @console_ns.route("/agent/<uuid:agent_id>/versions")

@@ -1,6 +1,5 @@
 import type { TemplateTransformNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor/editor-support-vars'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
@@ -87,17 +86,15 @@ const Panel = ({ id, data }: NodePanelProps<TemplateTransformNodeType>) => {
       <Split />
       <div>
         <OutputVars>
-          <>
-            <VarItem
-              name="output"
-              type="string"
-              description={t(($) => $[`${i18nPrefix}.outputVars.output`], { ns: 'workflow' })}
-            />
-          </>
+          <VarItem
+            name="output"
+            type="string"
+            description={t(($) => $[`${i18nPrefix}.outputVars.output`], { ns: 'workflow' })}
+          />
         </OutputVars>
       </div>
     </div>
   )
 }
 
-export default memo(Panel)
+export default Panel

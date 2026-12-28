@@ -3,7 +3,6 @@
 from collections.abc import Callable
 from functools import wraps
 from http import HTTPStatus
-from itertools import chain
 from typing import Concatenate
 from uuid import UUID
 
@@ -21,7 +20,6 @@ from extensions.ext_mail import is_enabled as is_mail_enabled
 from machinery.context import RequestContext
 from models.account import TenantStatus
 from services.retention.log_export_task import (
-    LogExportDownload,
     LogExportKind,
     LogExportStatus,
     LogExportTask,
@@ -85,19 +83,6 @@ def log_export_file_admission[T, **P, R](
         return console_account_admission()(scoped)
 
     return decorate
-
-
-def log_export_file_response(download: LogExportDownload, *, filename: str) -> Response:
-    """Redirect to a signed URL or attach the CSV and close its stream with the response."""
-    if isinstance(download, str):
-        response = Response(status=HTTPStatus.FOUND, headers={"Location": download})
-    else:
-        first_chunk, stream = download
-        response = Response(chain((first_chunk,), stream), mimetype="text/csv")
-        response.headers.set("Content-Disposition", "attachment", filename=filename)
-        response.call_on_close(stream.close)
-    response.cache_control.no_store = True
-    return response
 
 
 def _log_export_email_is_available() -> bool:

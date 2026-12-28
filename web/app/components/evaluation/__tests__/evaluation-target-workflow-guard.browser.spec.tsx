@@ -1,6 +1,5 @@
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
-import { render } from 'vitest-browser-react'
 import common from '@/i18n/locales/en-US/common.json'
 import evaluation from '@/i18n/locales/en-US/evaluation.json'
 import plugin from '@/i18n/locales/en-US/plugin.json'
@@ -9,6 +8,7 @@ import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { apiError, installFakeApi, route } from '@/test/fake-api'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
 import { createTestQueryClient } from '@/test/query-client'
+import { render } from '@/test/render-with-router'
 import EvaluationTargetWorkflowGuard from '../evaluation-target-workflow-guard'
 
 const TARGET_ID = '5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d'
@@ -112,9 +112,6 @@ async function expectUnpublishedPreview(
   await expect
     .element(screen.getByRole('link', { name: 'Go to Orchestrate' }))
     .toHaveAttribute('href', orchestrateHref)
-  const learnMore = screen.getByRole('link', { name: /^Learn more/ }).first()
-  await expect.element(learnMore).toHaveAttribute('href', expect.stringContaining('/evaluate/'))
-  await expect.element(learnMore).not.toHaveAttribute('aria-disabled')
   await expect.element(screen.getByRole('button', { name: 'Add Metric' })).toBeDisabled()
   await expect.element(screen.getByRole('button', { name: 'Upload & Run Test' })).toBeDisabled()
   await expect

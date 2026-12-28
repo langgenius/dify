@@ -39,7 +39,7 @@ describe('audioToText', () => {
       ['installed app', 'installedApp', '/console/api/installed-apps/app-1/audio-to-text'],
       ['trial app', 'tryApp', '/console/api/trial-apps/app-1/audio-to-text'],
     ] as const)('should upload to the %s endpoint', async (_label, source, expectedPath) => {
-      const { AppSourceType, audioToText } = await import('../share')
+      const { AppSourceType, audioToText } = await import('@/service/share')
       const file = new File(['audio'], 'recording.mp3', { type: 'audio/mp3' })
       const { signal } = new AbortController()
 
@@ -58,7 +58,7 @@ describe('audioToText', () => {
 
     it('should upload to the public web app endpoint', async () => {
       window.history.replaceState({}, '', '/chat/shared-app')
-      const { AppSourceType, audioToText } = await import('../share')
+      const { AppSourceType, audioToText } = await import('@/service/share')
       const file = new File(['audio'], 'recording.mp3', { type: 'audio/mp3' })
 
       await audioToText(AppSourceType.webApp, undefined, file)
@@ -75,7 +75,7 @@ describe('audioToText', () => {
   // Invalid owner context must fail locally and never hit /console/api/.
   describe('Missing context', () => {
     it('should reject an installed app request without an app ID', async () => {
-      const { AppSourceType, audioToText } = await import('../share')
+      const { AppSourceType, audioToText } = await import('@/service/share')
 
       expect(() =>
         audioToText(AppSourceType.installedApp, undefined, new File(['audio'], 'a.mp3')),

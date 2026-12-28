@@ -6,7 +6,7 @@ import type { EditorResource } from '@/app/components/workflow/editor-resource/r
 import type { ConversationVariable, EnvironmentVariable } from '@/app/components/workflow/types'
 import type { FetchWorkflowDraftResponse, HumanInputFormData, VarInInspect } from '@/types/workflow'
 import { zConsoleHumanInputV2SubmitPayload } from '@dify/contracts/api/console/form/zod.gen'
-import { consoleClient } from '@/service/console'
+import { consoleClient } from './console'
 
 export type EnvironmentVariablePatch = {
   environmentVariables: EnvironmentVariable[]

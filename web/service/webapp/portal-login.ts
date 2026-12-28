@@ -1,6 +1,10 @@
+import { WEBAPP_PORTAL_LOGIN_CODE, withWebAppPortalLoginCode } from '@/service/webapp-address'
+import {
+  captureWebAppAuthSession,
+  startWebAppAccountSession,
+  webAppLogout,
+} from '@/service/webapp-auth'
 import { basePath } from '@/utils/var'
-import { WEBAPP_PORTAL_LOGIN_CODE, withWebAppPortalLoginCode } from '../webapp-address'
-import { captureWebAppAuthSession, startWebAppAccountSession, webAppLogout } from '../webapp-auth'
 import { webAppClient } from './index'
 import {
   createWebAppLoginProof,

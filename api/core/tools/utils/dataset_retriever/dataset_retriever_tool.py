@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from typing import override
 
 from pydantic import BaseModel, Field
@@ -12,6 +13,7 @@ class DatasetRetrieverToolInput(BaseModel):
     query: str = Field(..., description="Query for the dataset to be used to retrieve the dataset.")
 
 
+@dataclass(kw_only=True)
 class DatasetRetrieverTool(DatasetRetrieverBaseTool):
     """Tool for querying a Dataset."""
 
@@ -50,7 +52,9 @@ class DatasetRetrieverTool(DatasetRetrieverBaseTool):
                 retrieval_mode=RetrievalMode.DIRECT,
                 metadata_filtering_mode=self.retrieve_config.metadata_filtering_mode or "disabled",
                 metadata_model_config=(
-                    ModelConfig.model_validate(metadata_model_config.model_dump()) if metadata_model_config else None
+                    ModelConfig.model_validate(metadata_model_config, from_attributes=True)
+                    if metadata_model_config is not None
+                    else None
                 ),
                 metadata_filtering_conditions=self.retrieve_config.metadata_filtering_conditions,
                 metadata_inputs=self.metadata_inputs,

@@ -4,6 +4,7 @@ from typing import Any, Literal, NamedTuple, Self
 from pydantic import BaseModel, Field, field_validator
 
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
+from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
 from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.retrieval_settings import KeywordSetting, VectorSetting
@@ -81,7 +82,7 @@ class KnowledgeConfiguration(BaseModel):
     keyword_number: int | None = 10
     retrieval_model: RetrievalSetting
     # add summary index setting
-    summary_index_setting: dict[str, object] | None = None
+    summary_index_setting: SummaryIndexSettingDict | None = None
 
     @field_validator("embedding_model_provider", "embedding_model", mode="before")
     @classmethod

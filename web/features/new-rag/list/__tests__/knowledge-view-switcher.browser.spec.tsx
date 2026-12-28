@@ -70,6 +70,8 @@ function focusBeforeSwitcher(button: HTMLButtonElement | null) {
   button?.focus()
 }
 
+// spec: knowledge-spaces/guide-is-reopened-from-the-help-icon
+// spec: knowledge-spaces/guide-stays-dismissed
 it('keeps existing focus for the automatic guide and focuses Got it when explicitly reopened', async () => {
   const { wrapper: QueryProvider } = createConsoleQueryWrapper()
   await render(

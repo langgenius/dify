@@ -194,7 +194,7 @@ function DocsShell({ children }: { children: React.ReactNode }) {
         <a
           href="#main"
           className={cn(
-            'docs-small sr-only rounded-lg bg-background-default font-medium text-text-accent underline decoration-text-accent/70 underline-offset-[0.2em] focus-visible:not-sr-only focus-visible:fixed focus-visible:start-3 focus-visible:top-3 focus-visible:z-2 focus-visible:inline-flex focus-visible:h-8 focus-visible:items-center focus-visible:px-2.5',
+            'docs-small sr-only rounded-lg bg-background-default font-medium text-text-accent underline decoration-text-accent/70 underline-offset-[0.2em] focus-visible:not-sr-only focus-visible:fixed focus-visible:inset-s-3 focus-visible:top-3 focus-visible:z-2 focus-visible:inline-flex focus-visible:h-8 focus-visible:items-center focus-visible:px-2.5',
             insetFocusRingClassName,
           )}
         >
@@ -204,7 +204,7 @@ function DocsShell({ children }: { children: React.ReactNode }) {
         <div className="mx-auto w-full max-w-(--docs-shell-max-width) pt-(--docs-header-height) lg:grid lg:grid-cols-[var(--docs-sidebar-width)_minmax(0,1fr)]">
           <SideNav
             aria-label="Documentation"
-            className="fixed start-[max(0px,calc(50%_-_var(--docs-shell-max-width)/2))] top-(--docs-header-height) bottom-0 w-(--docs-sidebar-width) max-lg:hidden"
+            className="fixed inset-s-[max(0px,calc(50%-var(--docs-shell-max-width)/2))] top-(--docs-header-height) bottom-0 w-(--docs-sidebar-width) max-lg:hidden"
           >
             <DocsNavigation />
             <SideNavPackageLink />
@@ -232,7 +232,7 @@ function DocsMain({ toc = [], children }: DocsMainProps) {
         <div className="max-xl:hidden">
           <Toc
             entries={toc}
-            className="fixed end-[max(1.5rem,calc(50%_-_var(--docs-shell-max-width)/2_+_1.5rem))] top-(--docs-header-height) bottom-0 w-(--docs-toc-width) pt-12 pb-6"
+            className="fixed inset-e-[max(1.5rem,calc(50%-var(--docs-shell-max-width)/2+1.5rem))] top-(--docs-header-height) bottom-0 w-(--docs-toc-width) pt-12 pb-6"
           />
         </div>
       )}
