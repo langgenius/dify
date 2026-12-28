@@ -46,7 +46,8 @@ class CreatedUploadArtifact:
 
 @dataclass(frozen=True, slots=True)
 class UploadFileReferenceCandidate:
-    """Stable file identity passed to owner-domain liveness queries."""
+    """Stable file identity. Only ToolFile records can own legacy tool attachment URLs."""
 
     id: str
     key: str
+    is_tool_file: bool = False

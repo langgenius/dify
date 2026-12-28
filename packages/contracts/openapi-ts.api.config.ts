@@ -37,6 +37,13 @@ type ApiJob = {
 
 const strictZodSchemaNames = new Set([
   'AccountProfilePatchPayload',
+  // Reject unsupported deletion filters before the client can silently discard them.
+  'AppLogDeletionPreviewPayload',
+  'AgentLogDeletionPreviewPayload',
+  'ConversationLogDeletionSelection',
+  'WorkflowLogDeletionSelection',
+  'AgentLogDeletionSelection',
+  'LogDeletionCreatePayload',
   'ExternalHitTestingRecordResponse',
   'WebAccountPasswordPayload',
   'Parameters',

@@ -19,7 +19,7 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { toast } from '@/app/notifications'
-import { currentWorkspaceIdAtom } from '@/context/workspace-state'
+import { currentWorkspaceIdAtom, isCurrentWorkspaceOwnerAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { isTransientHttpError } from '@/service/http-error'
 import {
@@ -54,7 +54,8 @@ export const logExportPreviewQueryConfig = {
   refetchOnWindowFocus: false,
 } as const
 
-export function useLogExportOpen(createMutationKey: MutationKey) {
+export function useLogExportOpen(createMutationKey: MutationKey, supportsDeletion = true) {
+  const isOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
   const [open, setOpen] = useState(false)
   const isCreating = useIsMutating({ mutationKey: createMutationKey }) > 0
 
@@ -68,6 +69,7 @@ export function useLogExportOpen(createMutationKey: MutationKey) {
 
   return {
     open,
+    canDelete: isOwner && supportsDeletion,
     onOpenChange,
     close: () => setOpen(false),
   }

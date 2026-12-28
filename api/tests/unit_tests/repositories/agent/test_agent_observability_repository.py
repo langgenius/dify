@@ -75,6 +75,7 @@ from services.agent.observability_contracts import (
     AgentStatisticsQuery,
 )
 from services.agent.statistics_service import AgentStatisticsService
+from services.entities.app_reference import AppReference
 from services.entities.log_identity import ConsoleLogIdentity, ConsoleLogIdentitySource
 from services.retention.agent.log_export_csv import AgentLogCsvWriter
 from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
@@ -387,6 +388,44 @@ def test_log_message_pages_include_a_workflow_execution_once(
     assert [(page.total, page.has_more) for page in pages] == [(5, True), (5, True), (5, False), (5, False)]
     assert [len(page.data) for page in pages] == [2, 2, 1, 0]
     assert not pages[-1].webapp_sources
+
+
+# spec: app-log-deletion/keep-new-agent-cleanup-separate-from-host-workflows
+def test_inline_agent_log_target_requires_an_existing_runtime_app(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """An inline Agent without a backing App must not provision one or target its host's logs."""
+    context = RequestContext("request", None, "reader", "tenant-1")
+    logs = SQLAlchemyAgentObservabilityRepository(
+        session_factory=sqlite_session_factory, visible_agent_ids=lambda _: None
+    )
+    with sqlite_session_factory.begin() as session:
+        host = _agent_observability_service_app(app_id="host", name="Host", mode=AppMode.WORKFLOW)
+        inline = Agent(
+            id="inline",
+            tenant_id=context.active_workspace_id,
+            name="Node",
+            scope=AgentScope.WORKFLOW_ONLY,
+            source=AgentSource.WORKFLOW,
+            app_id=host.id,
+            workflow_id="workflow",
+            workflow_node_id="node",
+        )
+        session.add_all([host, inline])
+
+    with pytest.raises(AgentObservabilityNotFoundError):
+        logs.get_log_target(context, "inline")
+    with sqlite_session_factory.begin() as session:
+        assert session.scalars(select(App.id)).all() == ["host"]
+        runtime = _agent_observability_service_app(app_id="runtime", name="Iris", mode=AppMode.AGENT)
+        session.add(runtime)
+        session.get_one(Agent, "inline").backing_app_id = runtime.id
+
+    assert logs.get_log_target(context, "inline") == AppReference(
+        id="runtime", name="Iris", mode="agent", bound_agent_id="inline"
+    )
+    with pytest.raises(AgentObservabilityNotFoundError):
+        logs.get_log_target(context._replace(active_workspace_id="tenant-2"), "inline")
 
 
 def test_log_detail_rejects_a_runtime_rebound_during_render(sqlite_session_factory: sessionmaker[Session]) -> None:

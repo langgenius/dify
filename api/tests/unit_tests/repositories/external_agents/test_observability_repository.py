@@ -1410,6 +1410,39 @@ def test_revoked_origin_marker_survives_storage_and_shared_grants_until_both_are
         assert session.get(ExternalAgentFileLease, origin_id) is None
 
 
+def test_log_deletion_matches_the_conversation_slot_and_its_agent_and_app(sessions: sessionmaker[Session]) -> None:
+    """Slot-only history belongs to the selected app and agent, even without a workflow run."""
+    conversation, key = uid(), uid()
+    selected = invocation(sessions, context_slot_key=key)
+    retained = {
+        invocation(sessions, context_slot_key=uid()),
+        invocation(sessions, context_slot_key=key, app_id=APP2),
+        invocation(sessions, context_slot_key=key, agent_id=uid()),
+    }
+    with sessions.begin() as session:
+        session.add(
+            ExternalAgentContextSlot(
+                key=key,
+                tenant_id=TENANT,
+                app_id=APP,
+                conversation_id=conversation,
+                node_id="node",
+                agent_id=AGENT,
+                connection_revision_id=REVISION,
+                binding_epoch="e",
+            )
+        )
+        session.flush()
+        ExternalObservabilityRepository.fence_log_parents_in_session(
+            session, tenant_id=TENANT, app_id=APP, kind=ExternalDeletionKind.CONVERSATION, owner_ids=[conversation]
+        )
+
+    with sessions() as session:
+        assert session.get_one(ExternalAgentInvocation, selected).deleted_at is not None
+        remaining = select(ExternalAgentInvocation.id).where(ExternalAgentInvocation.deleted_at.is_(None))
+        assert set(session.scalars(remaining)) == retained
+
+
 def test_composed_conversation_hook_fences_real_owned_data(
     sessions: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,

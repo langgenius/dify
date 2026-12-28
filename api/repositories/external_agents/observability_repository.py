@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -22,9 +23,12 @@ from dify_trace_sdk.model import Trace
 from dify_trace_sdk.provider import SendResult
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.dialects.mysql import insert as mysql_insert
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, aliased, defer, sessionmaker
+from sqlalchemy.orm import Session, aliased, defer, load_only, sessionmaker
 
 from libs.uuid_utils import uuidv7
 from machinery.context import RequestContext
@@ -89,7 +93,7 @@ from services.external_agents.observability import (
     TraceSnapshot,
     aware_utc,
 )
-from services.external_agents.retention import ExternalDeletionScope, TestFileCleanup
+from services.external_agents.retention import ExternalDeletionKind, ExternalDeletionScope, TestFileCleanup
 from services.external_agents.runtime_contracts import Invocation, RuntimeScope
 from services.external_agents.runtime_contracts import RuntimeError as ExternalRuntimeError
 from services.external_agents.test_service import ExternalTestStatistics
@@ -1891,7 +1895,14 @@ class ExternalObservabilityRepository:
 
     @staticmethod
     def _purge_invocations(session: Session, rows: Sequence[ExternalAgentInvocation], now: datetime) -> int:
+        """Redact locked invocations and stop their dependents in the caller's transaction.
+
+        The caller supplies a bounded page, potentially spanning multiple tenants.
+        Keep command leases and file write intents until their respective owners drain them.
+        """
+        by_tenant: dict[str, list[str]] = defaultdict(list)
         for row in rows:
+            by_tenant[row.tenant_id].append(row.id)
             row.deleted_at = _db_time(now)
             row.request_payload, row.response_payload, row.outputs, row.job_config = {}, None, None, {}
             retained_runtime_keys = {
@@ -1940,31 +1951,36 @@ class ExternalObservabilityRepository:
                 "deleted": True,
             }
             row.error_message = None
+        for tenant_id, invocation_ids in by_tenant.items():
             for model in (ExternalAgentTraceReceipt, StepRow, ExternalAgentTraceUsageSummary, ExternalAgentTraceRecord):
-                session.execute(delete(model).where(model.tenant_id == row.tenant_id, model.invocation_id == row.id))
+                session.execute(
+                    delete(model).where(model.tenant_id == tenant_id, model.invocation_id.in_(invocation_ids))
+                )
             session.execute(
                 update(DeliveryRow)
-                .where(DeliveryRow.tenant_id == row.tenant_id, DeliveryRow.invocation_id == row.id)
+                .where(DeliveryRow.tenant_id == tenant_id, DeliveryRow.invocation_id.in_(invocation_ids))
                 .values(state="stopped", error_code="source_deleted_or_expired", trace_payload={}, encrypted_config={})
             )
             session.execute(
                 delete(ExternalAgentTraceTarget).where(
-                    ExternalAgentTraceTarget.tenant_id == row.tenant_id,
-                    ExternalAgentTraceTarget.invocation_id == row.id,
+                    ExternalAgentTraceTarget.tenant_id == tenant_id,
+                    ExternalAgentTraceTarget.invocation_id.in_(invocation_ids),
                 )
             )
             # Keep the lease until its actual I/O drains/expiry so obsolete
             # connection credentials are not collected while a worker uses them.
             session.execute(
                 update(ExternalAgentCommand)
-                .where(ExternalAgentCommand.tenant_id == row.tenant_id, ExternalAgentCommand.invocation_id == row.id)
+                .where(
+                    ExternalAgentCommand.tenant_id == tenant_id, ExternalAgentCommand.invocation_id.in_(invocation_ids)
+                )
                 .values(state="stopped")
             )
             session.execute(
                 update(ExternalAgentFileLease)
                 .where(
-                    ExternalAgentFileLease.tenant_id == row.tenant_id,
-                    ExternalAgentFileLease.invocation_id == row.id,
+                    ExternalAgentFileLease.tenant_id == tenant_id,
+                    ExternalAgentFileLease.invocation_id.in_(invocation_ids),
                     ExternalAgentFileLease.released_at.is_(None),
                 )
                 .values(released_at=_db_time(now))
@@ -1990,6 +2006,101 @@ class ExternalObservabilityRepository:
                 )
             )
             return self._purge_invocations(session, rows, now)
+
+    @staticmethod
+    def _record_tombstones(
+        session: Session, tenant_id: str, kind: ExternalDeletionKind, owner_ids: Sequence[str], now: datetime
+    ) -> None:
+        """Fence a nonempty batch of trusted parent IDs without committing the caller's transaction.
+
+        The unique owner key serializes concurrent lifecycle events. Keep the original
+        deletion time on replay and propagate all other database failures.
+        """
+        table = ExternalAgentDataTombstone
+        key = ["tenant_id", "owner_kind", "owner_id"]
+        dialect = session.get_bind().dialect.name
+        if dialect == "postgresql":
+            statement = postgresql_insert(table).on_conflict_do_nothing(index_elements=key)
+        elif dialect == "mysql":
+            statement = mysql_insert(table).on_duplicate_key_update(id=table.id)
+        elif dialect == "sqlite":
+            statement = sqlite_insert(table).on_conflict_do_nothing(index_elements=key)
+        else:
+            raise ValueError(f"Unsupported external retention database dialect: {dialect}")
+        session.execute(
+            statement,
+            [
+                {
+                    "id": str(uuidv7()),
+                    "tenant_id": tenant_id,
+                    "owner_kind": kind,
+                    "owner_id": owner_id,
+                    "deleted_at": _db_time(now),
+                }
+                for owner_id in sorted(owner_ids)
+            ],
+        )
+
+    @classmethod
+    def fence_log_parents_in_session(
+        cls,
+        session: Session,
+        *,
+        tenant_id: str,
+        app_id: str,
+        kind: ExternalDeletionKind,
+        owner_ids: Sequence[str],
+    ) -> None:
+        """Revoke External Agent data for one locked batch of runs or conversations.
+
+        The caller verifies ownership and eligibility and commits the parent deletion.
+        Only parents with invocations or context slots need durable external fences.
+        Conversation cleanup matches the slot's agent and app even for calls without a run ID.
+        Failures roll back with the parent. No storage I/O runs here.
+        """
+        invocation = ExternalAgentInvocation
+        slot = ExternalAgentContextSlot
+        if kind == ExternalDeletionKind.WORKFLOW_RUN:
+            # Nested workflow tools can have a different app ID from the locked root.
+            matches = invocation.workflow_run_id.in_(owner_ids)
+            run_ids = session.scalars(
+                select(invocation.workflow_run_id).where(invocation.tenant_id == tenant_id, matches).distinct()
+            )
+            parents = [run_id for run_id in run_ids if run_id is not None]
+        elif kind == ExternalDeletionKind.CONVERSATION:
+            slots = (slot.tenant_id == tenant_id, slot.app_id == app_id, slot.conversation_id.in_(owner_ids))
+            parents = list(session.scalars(select(slot.conversation_id).where(*slots).distinct()))
+            # The writer derives the slot from the invocation's agent and app. Expose both
+            # to the (tenant_id, agent_id, app_id, dispatched_at) index and keep the exact slot.
+            matches = sa.tuple_(invocation.agent_id, invocation.app_id, invocation.context_slot_key).in_(
+                select(slot.agent_id, slot.app_id, slot.key).where(*slots)
+            )
+        else:
+            raise ValueError("invalid_external_log_parent")
+        if not parents:
+            return
+
+        now = datetime.now(UTC)
+        cls._record_tombstones(session, tenant_id, kind, parents, now)
+        page = (
+            select(invocation)
+            .options(load_only(invocation.id, invocation.tenant_id, invocation.runtime_snapshot))
+            .where(invocation.tenant_id == tenant_id, invocation.deleted_at.is_(None), matches)
+            .order_by(invocation.id)
+            .limit(100)
+            .with_for_update()
+        )
+        while rows := session.scalars(page).all():
+            cls._purge_invocations(session, rows, now)
+            session.flush()
+
+        # Deleting a run alone must not make an existing conversation context available.
+        if kind == ExternalDeletionKind.CONVERSATION:
+            session.execute(
+                update(slot)
+                .where(slot.tenant_id == tenant_id, slot.app_id == app_id, slot.conversation_id.in_(parents))
+                .values(deleted_at=_db_time(now), server_context_id=None, reserved_invocation_id=None, unresolved=False)
+            )
 
     def delete_scope(self, *, scope: ExternalDeletionScope, now: datetime) -> int:
         with self._sessions.begin() as session:

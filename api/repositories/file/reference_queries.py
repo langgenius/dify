@@ -4,15 +4,49 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Sequence
+from dataclasses import dataclass
+from time import monotonic
 from typing import Any
 
 from sqlalchemy import String, or_
+from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from services.entities.upload_file import UploadFileReferenceCandidate
 from services.file_reference_parser import CANONICAL_FILE_REFERENCE_PREFIX
 
 REFERENCE_QUERY_BATCH_SIZE = 100
+_RECLAMATION_CONTEXT = "file_reclamation_context"
+
+
+@dataclass(frozen=True, slots=True)
+class FileReclamationContext:
+    """Keep a cleanup task's identity and monotonic deadline together through the outer commit."""
+
+    tenant_id: str
+    task_id: str
+    deadline: float
+
+    def bind(self, session: Session) -> None:
+        """Attach this context to a fresh, single-use cleanup session for queries and storage callbacks."""
+        session.info[_RECLAMATION_CONTEXT] = self
+
+    @staticmethod
+    def from_session(session: Session) -> FileReclamationContext | None:
+        """Read the task context, or return None for ordinary file operations."""
+        return session.info.get(_RECLAMATION_CONTEXT)
+
+
+def file_reclamation_deadline(session: Session) -> float | None:
+    """Return the cleanup deadline, or None for callers without a time limit."""
+    context = FileReclamationContext.from_session(session)
+    return context.deadline if context is not None else None
+
+
+def check_reclamation_deadline(deadline: float | None) -> None:
+    """Abort an expired check before a partial ownership scan can authorize deletion."""
+    if deadline is not None and monotonic() >= deadline:
+        raise TimeoutError("File reclamation exceeded its time budget.")
 
 
 def _canonical_record_id_tokens(record_id: str) -> tuple[str, ...]:

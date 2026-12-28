@@ -13,12 +13,14 @@ import {
 export function LogSelectField<T extends string>({
   label,
   value,
+  placeholder,
   items,
   onChange,
   disabled = false,
 }: {
   label: string
-  value: T
+  value: T | null
+  placeholder?: string
   items: { value: T; label: string; menuLabel?: string }[]
   onChange: (value: T) => void
   disabled?: boolean
@@ -33,7 +35,7 @@ export function LogSelectField<T extends string>({
       <div className="flex flex-col gap-1">
         <SelectLabel>{label}</SelectLabel>
         <SelectTrigger>
-          <SelectValue />
+          <SelectValue placeholder={placeholder} />
           <SelectIcon />
         </SelectTrigger>
       </div>

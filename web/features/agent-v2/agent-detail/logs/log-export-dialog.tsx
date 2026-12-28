@@ -10,6 +10,7 @@ import { Field } from '@langgenius/dify-ui/field'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LogManagementTabs } from '@/features/log-deletion/management-tabs'
 import { LogExportTrigger } from '@/features/log-export/dialog'
 import { LogExportSession } from '@/features/log-export/session'
 import { useLogExportOpen } from '@/features/log-export/use-log-export'
@@ -43,11 +44,13 @@ function AgentLogExportSession({
   identityOptions,
   planState,
   timezone,
+  canDelete,
   open,
   onCanceled,
   lastSubmission,
   onSubmitted,
 }: AgentLogExportDialogProps & {
+  canDelete: boolean
   open: boolean
   onCanceled: () => void
   lastSubmission: LogExportSubmission<CreateInput> | null
@@ -64,6 +67,10 @@ function AgentLogExportSession({
     }),
   )
   const query = toAgentLogQuery(selection, timezone, openedAt)
+  const periods = agentLogPeriods.map((period) => ({
+    value: period,
+    label: t(($) => $[`agentDetail.logs.filters.period.${period}`], { ns: 'agentV2' }),
+  }))
   const sourceOptions = sourcePicker.groups.flatMap((group) => group.sources ?? [])
 
   return (
@@ -79,6 +86,24 @@ function AgentLogExportSession({
       onCanceled={onCanceled}
       lastSubmission={lastSubmission}
       onSubmitted={onSubmitted}
+      management={
+        canDelete &&
+        ((management) => (
+          <LogManagementTabs
+            {...management}
+            initial={{
+              kind: 'agent',
+              referenceTime: openedAt,
+              period: currentFilters.period,
+              customRange: currentFilters.customRange,
+              identities: currentFilters.identities,
+            }}
+            periods={periods}
+            identityOptionsApi={identityOptionsApi}
+            options={identityOptions}
+          />
+        ))
+      }
       exportsApi={exportsApi}
       bodySchema={bodySchema}
       previewQuery={query}
@@ -109,10 +134,7 @@ function AgentLogExportSession({
           <LogTimeRangePicker
             variant="field"
             value={selection}
-            options={agentLogPeriods.map((period) => ({
-              value: period,
-              label: t(($) => $[`agentDetail.logs.filters.period.${period}`], { ns: 'agentV2' }),
-            }))}
+            options={periods}
             timezone={timezone}
             onChange={({ period, customRange }) =>
               setSelection((previous) => ({ ...previous, period, customRange }))
@@ -154,11 +176,12 @@ export function AgentLogExportDialog(props: AgentLogExportDialogProps) {
 
   return (
     <Dialog open={dialog.open} onOpenChange={dialog.onOpenChange}>
-      <LogExportTrigger disabled={props.planState === 'pending'} />
+      <LogExportTrigger canDelete={dialog.canDelete} disabled={props.planState === 'pending'} />
       <DialogContent>
         {props.planState !== 'pending' && (
           <AgentLogExportSession
             {...props}
+            canDelete={dialog.canDelete}
             open={dialog.open}
             onCanceled={dialog.close}
             lastSubmission={lastSubmission}

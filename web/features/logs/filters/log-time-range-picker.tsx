@@ -22,6 +22,7 @@ type LogTimeRangePickerProps<T extends string> = {
   options: { value: T; label: string }[]
   onChange: (value: LogTimeSelection<T>) => void
   timezone: string
+  placeholder?: string
   disabled?: boolean
   allowCustom?: boolean
 }
@@ -81,7 +82,8 @@ export function LogTimeRangePicker<T extends string>(props: LogTimeRangePickerPr
       {isField ? (
         <LogSelectField<T | 'custom'>
           label={label}
-          value={value.period}
+          value={value.period || null}
+          placeholder={props.placeholder}
           items={items}
           onChange={selectPeriod}
           disabled={disabled}

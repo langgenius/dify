@@ -29,13 +29,6 @@ export type LogExportSubmission<TInput> = {
   timezone?: string
 }
 
-export type LogExportCounts = {
-  rows: number
-  rowUnit?: 'runs' | 'messages'
-  logs?: number
-  conversations?: number
-}
-
 export type LastLogExportDetails = {
   task: LogExportLatestTask
   onDownload?: () => void

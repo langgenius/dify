@@ -803,6 +803,93 @@ export type AppIconPayload = {
   icon_type?: IconType | null
 }
 
+export type LogDeletionTaskListResponse = {
+  has_more: boolean
+  items: Array<LogDeletionTaskResponse>
+  limit: number
+  page: number
+  total: number
+}
+
+export type LogDeletionCreatePayload = {
+  confirmation_name: string
+  preview_id: string
+}
+
+export type LogDeletionTaskResponse = {
+  cancel_requested: boolean
+  completed_at: string | null
+  created_at: string
+  cutoff_at: string
+  deleted_log_count: number
+  deleted_row_count: number
+  error_code: string | null
+  error_message: string | null
+  estimated_count: number | null
+  filters:
+    | ({
+        log_kind: 'conversation'
+      } & ConversationLogDeletionSelection)
+    | ({
+        log_kind: 'workflow'
+      } & WorkflowLogDeletionSelection)
+    | ({
+        log_kind: 'agent'
+      } & AgentLogDeletionSelection)
+  requested_by: string
+  skipped_count: number
+  started_at: string | null
+  status: LogDeletionStatus
+  task_id: string
+  updated_at: string
+}
+
+export type LogDeletionPreviewRequiredError = ErrorResponse & {
+  code: 'log_deletion_preview_required'
+  status: 409
+}
+
+export type LogDeletionTaskInProgressError = ErrorResponse & {
+  code: 'log_deletion_task_in_progress'
+  status: 409
+}
+
+export type ServiceUnavailableError = ErrorResponse & {
+  code: 'service_unavailable'
+  status: 503
+}
+
+export type LogDeletionLatestResponse = {
+  task: LogDeletionTaskResponse | null
+}
+
+export type AppLogDeletionPreviewPayload = {
+  filters:
+    | ({
+        log_kind: 'conversation'
+      } & ConversationLogDeletionSelection)
+    | ({
+        log_kind: 'workflow'
+      } & WorkflowLogDeletionSelection)
+}
+
+export type LogDeletionPreviewResponse = {
+  log_count: number | null
+  preview_id: string | null
+  row_count: number | null
+  target_name: string
+}
+
+export type LogDeletionTaskNotFoundError = ErrorResponse & {
+  code: 'log_deletion_task_not_found'
+  status: 404
+}
+
+export type LogDeletionTaskNotCancelableError = ErrorResponse & {
+  code: 'log_deletion_task_not_cancelable'
+  status: 409
+}
+
 export type MessageDetailResponse = {
   agent_calls?: Array<CallLogExchange>
   agent_thoughts: Array<AgentThought>
@@ -2461,6 +2548,34 @@ export type ExternalTraceTargetCaptureResponse = {
   target_kind: ExternalTraceTargetKind
 }
 
+export type ConversationLogDeletionSelection = {
+  account_ids: Array<string>
+  annotation_status: ConversationAnnotationFilter
+  end: string
+  end_user_ids: Array<string>
+  log_kind: 'conversation'
+  start: string
+}
+
+export type WorkflowLogDeletionSelection = {
+  account_ids: Array<string>
+  created_at__after: string
+  created_at__before: string
+  end_user_ids: Array<string>
+  log_kind: 'workflow'
+  status: WorkflowTerminalStatus | null
+}
+
+export type AgentLogDeletionSelection = {
+  account_ids: Array<string>
+  end: string
+  end_user_ids: Array<string>
+  log_kind: 'agent'
+  start: string
+}
+
+export type LogDeletionStatus = 'canceled' | 'completed' | 'failed' | 'pending' | 'processing'
+
 export type CallLogExchange = {
   call_id: string
   context_id?: string | null
@@ -3926,6 +4041,10 @@ export type ExternalTraceCaptureStatus =
   | 'unknown'
 
 export type ExternalTraceTargetKind = 'app' | 'asset'
+
+export type ConversationAnnotationFilter = 'all' | 'annotated' | 'not_annotated'
+
+export type WorkflowTerminalStatus = 'failed' | 'partial-succeeded' | 'stopped' | 'succeeded'
 
 export type CallInputGap = {
   artifacts: Array<JsonValue>
@@ -8218,6 +8337,166 @@ export type PostAppsByAppIdIconResponses = {
 
 export type PostAppsByAppIdIconResponse =
   PostAppsByAppIdIconResponses[keyof PostAppsByAppIdIconResponses]
+
+export type GetAppsByAppIdLogDeletionsData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: {
+    limit?: number
+    page?: number
+  }
+  url: '/apps/{app_id}/log-deletions'
+}
+
+export type GetAppsByAppIdLogDeletionsErrors = {
+  403: ForbiddenError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdLogDeletionsError =
+  GetAppsByAppIdLogDeletionsErrors[keyof GetAppsByAppIdLogDeletionsErrors]
+
+export type GetAppsByAppIdLogDeletionsResponses = {
+  200: LogDeletionTaskListResponse
+}
+
+export type GetAppsByAppIdLogDeletionsResponse =
+  GetAppsByAppIdLogDeletionsResponses[keyof GetAppsByAppIdLogDeletionsResponses]
+
+export type PostAppsByAppIdLogDeletionsData = {
+  body: LogDeletionCreatePayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/log-deletions'
+}
+
+export type PostAppsByAppIdLogDeletionsErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  409: LogDeletionPreviewRequiredError | LogDeletionTaskInProgressError | ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdLogDeletionsError =
+  PostAppsByAppIdLogDeletionsErrors[keyof PostAppsByAppIdLogDeletionsErrors]
+
+export type PostAppsByAppIdLogDeletionsResponses = {
+  202: LogDeletionTaskResponse
+}
+
+export type PostAppsByAppIdLogDeletionsResponse =
+  PostAppsByAppIdLogDeletionsResponses[keyof PostAppsByAppIdLogDeletionsResponses]
+
+export type GetAppsByAppIdLogDeletionsLatestData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/log-deletions/latest'
+}
+
+export type GetAppsByAppIdLogDeletionsLatestErrors = {
+  403: ForbiddenError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdLogDeletionsLatestError =
+  GetAppsByAppIdLogDeletionsLatestErrors[keyof GetAppsByAppIdLogDeletionsLatestErrors]
+
+export type GetAppsByAppIdLogDeletionsLatestResponses = {
+  200: LogDeletionLatestResponse
+}
+
+export type GetAppsByAppIdLogDeletionsLatestResponse =
+  GetAppsByAppIdLogDeletionsLatestResponses[keyof GetAppsByAppIdLogDeletionsLatestResponses]
+
+export type PostAppsByAppIdLogDeletionsPreviewData = {
+  body: AppLogDeletionPreviewPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/log-deletions/preview'
+}
+
+export type PostAppsByAppIdLogDeletionsPreviewErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  409: LogDeletionPreviewRequiredError | ErrorResponse
+  503: ServiceUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdLogDeletionsPreviewError =
+  PostAppsByAppIdLogDeletionsPreviewErrors[keyof PostAppsByAppIdLogDeletionsPreviewErrors]
+
+export type PostAppsByAppIdLogDeletionsPreviewResponses = {
+  200: LogDeletionPreviewResponse
+}
+
+export type PostAppsByAppIdLogDeletionsPreviewResponse =
+  PostAppsByAppIdLogDeletionsPreviewResponses[keyof PostAppsByAppIdLogDeletionsPreviewResponses]
+
+export type GetAppsByAppIdLogDeletionsByTaskIdData = {
+  body?: never
+  path: {
+    app_id: string
+    task_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/log-deletions/{task_id}'
+}
+
+export type GetAppsByAppIdLogDeletionsByTaskIdErrors = {
+  403: ForbiddenError | ErrorResponse
+  404: AppNotFoundError | LogDeletionTaskNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdLogDeletionsByTaskIdError =
+  GetAppsByAppIdLogDeletionsByTaskIdErrors[keyof GetAppsByAppIdLogDeletionsByTaskIdErrors]
+
+export type GetAppsByAppIdLogDeletionsByTaskIdResponses = {
+  200: LogDeletionTaskResponse
+}
+
+export type GetAppsByAppIdLogDeletionsByTaskIdResponse =
+  GetAppsByAppIdLogDeletionsByTaskIdResponses[keyof GetAppsByAppIdLogDeletionsByTaskIdResponses]
+
+export type PostAppsByAppIdLogDeletionsByTaskIdCancelData = {
+  body?: never
+  path: {
+    app_id: string
+    task_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/log-deletions/{task_id}/cancel'
+}
+
+export type PostAppsByAppIdLogDeletionsByTaskIdCancelErrors = {
+  403: ForbiddenError | ErrorResponse
+  404: AppNotFoundError | LogDeletionTaskNotFoundError | ErrorResponse
+  409: LogDeletionTaskNotCancelableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdLogDeletionsByTaskIdCancelError =
+  PostAppsByAppIdLogDeletionsByTaskIdCancelErrors[keyof PostAppsByAppIdLogDeletionsByTaskIdCancelErrors]
+
+export type PostAppsByAppIdLogDeletionsByTaskIdCancelResponses = {
+  200: LogDeletionTaskResponse
+}
+
+export type PostAppsByAppIdLogDeletionsByTaskIdCancelResponse =
+  PostAppsByAppIdLogDeletionsByTaskIdCancelResponses[keyof PostAppsByAppIdLogDeletionsByTaskIdCancelResponses]
 
 export type GetAppsByAppIdMessagesByMessageIdData = {
   body?: never

@@ -289,6 +289,16 @@ export const consoleRoutes: ConsoleRoutes = {
       },
       features: { post: 'POST /agent/{agent_id}/features' },
       feedbacks: { post: 'POST /agent/{agent_id}/feedbacks' },
+      logDeletions: {
+        get: 'GET /agent/{agent_id}/log-deletions',
+        post: 'POST /agent/{agent_id}/log-deletions',
+        latest: { get: 'GET /agent/{agent_id}/log-deletions/latest' },
+        preview: { post: 'POST /agent/{agent_id}/log-deletions/preview' },
+        byTaskId: {
+          get: 'GET /agent/{agent_id}/log-deletions/{task_id}',
+          cancel: { post: 'POST /agent/{agent_id}/log-deletions/{task_id}/cancel' },
+        },
+      },
       logExports: {
         post: 'POST /agent/{agent_id}/log-exports',
         latest: { get: 'GET /agent/{agent_id}/log-exports/latest' },
@@ -580,6 +590,16 @@ export const consoleRoutes: ConsoleRoutes = {
       },
       feedbacks: { post: 'POST /apps/{app_id}/feedbacks' },
       icon: { post: 'POST /apps/{app_id}/icon' },
+      logDeletions: {
+        get: 'GET /apps/{app_id}/log-deletions',
+        post: 'POST /apps/{app_id}/log-deletions',
+        latest: { get: 'GET /apps/{app_id}/log-deletions/latest' },
+        preview: { post: 'POST /apps/{app_id}/log-deletions/preview' },
+        byTaskId: {
+          get: 'GET /apps/{app_id}/log-deletions/{task_id}',
+          cancel: { post: 'POST /apps/{app_id}/log-deletions/{task_id}/cancel' },
+        },
+      },
       messages: { byMessageId: { get: 'GET /apps/{app_id}/messages/{message_id}' } },
       modelConfig: { post: 'POST /apps/{app_id}/model-config' },
       name: { post: 'POST /apps/{app_id}/name' },
