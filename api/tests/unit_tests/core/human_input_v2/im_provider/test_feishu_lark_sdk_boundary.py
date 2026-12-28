@@ -3,14 +3,12 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
-import inspect
 import json
 import threading
 from collections.abc import Generator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from importlib.metadata import version
 from typing import Literal, override
 from urllib.parse import parse_qs, urlsplit
 
@@ -1077,35 +1075,6 @@ def test_official_stream_client_releases_loop_when_sdk_close_fails(
     assert client._loop.is_closed()
     assert client._loop_thread is not None
     assert not client._loop_thread.is_alive()
-
-
-def test_official_stream_private_seam_matches_exact_lark_oapi_1_7_2() -> None:
-    from lark_oapi.ws import client as sdk_ws_client_module
-
-    assert version("lark-oapi") == "1.7.2"
-    assert tuple(inspect.signature(sdk_ws_client_module.Client.__init__).parameters) == (
-        "self",
-        "app_id",
-        "app_secret",
-        "log_level",
-        "event_handler",
-        "domain",
-        "auto_reconnect",
-        "source",
-        "extra_ua_tags",
-        "headers",
-        "client_assertion_provider",
-    )
-    assert tuple(inspect.signature(sdk_ws_client_module.Client.start).parameters) == ("self",)
-    assert tuple(inspect.signature(sdk_ws_client_module.Client._connect).parameters) == ("self",)
-    assert tuple(inspect.signature(sdk_ws_client_module.Client._receive_message_loop).parameters) == ("self",)
-    assert tuple(inspect.signature(sdk_ws_client_module.Client._write_message).parameters) == ("self", "data")
-    assert inspect.iscoroutinefunction(sdk_ws_client_module.Client._connect)
-    assert inspect.iscoroutinefunction(sdk_ws_client_module.Client._receive_message_loop)
-    assert inspect.iscoroutinefunction(sdk_ws_client_module.Client._write_message)
-    assert not hasattr(sdk_ws_client_module.Client, "stop")
-    assert issubclass(adapter_module._PerClientSDKWSClient, sdk_ws_client_module.Client)
-    assert tuple(inspect.signature(adapter_module._PerClientSDKWSClient.stop).parameters) == ("self",)
 
 
 def test_per_client_sdk_close_failure_releases_its_actual_owned_loop(

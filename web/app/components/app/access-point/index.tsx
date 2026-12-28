@@ -6,14 +6,12 @@ import {
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
-import { useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query'
+import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { parseAsString, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { useTranslation } from 'react-i18next'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { AccessControlEntry } from '@/features/network-access/app-binding'
-import { deploymentEditionAtom } from '@/features/system-features/state'
 import { ACCESS_POINT_ORDER } from '@/models/app-access-point'
 import { consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
@@ -179,30 +177,21 @@ function AccessPointContent({
 }
 
 export default function AccessPoint({ appId }: AccessPointProps) {
-  const [{ data: appDetail }, { data: userProfile }] = useSuspenseQueries({
-    queries: [
-      consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
-      userProfileQueryOptions(),
-    ],
-  })
-  const deploymentEdition = useAtomValue(deploymentEditionAtom)
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const capabilities = getAppACLCapabilities(appDetail?.permission_keys, {
-    currentUserId: userProfile.profile.id,
-    resourceMaintainer: appDetail?.maintainer,
-    workspacePermissionKeys,
-  })
+  const { data: appDetail } = useSuspenseQuery(
+    consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
+  )
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const capabilities = getAppACLCapabilities(appDetail, permissionContext)
+  const isWorkflowApp = appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat'
   const showEnvironmentTabs =
-    deploymentEdition === 'ENTERPRISE' &&
-    (appDetail?.mode === 'workflow' || appDetail?.mode === 'advanced-chat') &&
-    capabilities.canViewAccessPoint
+    isWorkflowApp && permissionContext.appDeployEnabled && capabilities.canViewAccessPoint
 
   return (
     <AccessPointStateBoundary appId={appId} environmentQueryEnabled={showEnvironmentTabs}>
       <AccessPointContent
         appId={appId}
         canViewLayout={capabilities.canViewLayout}
-        canDeploy={capabilities.canDeploy}
+        canDeploy={isWorkflowApp && capabilities.canDeploy}
         canManageAccessPoint={capabilities.canManageAccessPoint}
         canReleaseAndVersion={capabilities.canReleaseAndVersion}
         showEnvironmentTabs={showEnvironmentTabs}

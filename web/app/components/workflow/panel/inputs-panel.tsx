@@ -1,7 +1,7 @@
 import type { StartNodeType } from '../nodes/start/types'
 import type { InputVar } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo, useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes } from 'reactflow'
 import { useCheckInputsForms } from '@/app/components/base/chat/chat/check-input-forms-hooks'
@@ -84,7 +84,7 @@ const InputsPanel = ({ onRun, beforeRun, preparingRun = false, disabled = false 
     return canRunWorkflow && canUploadReady && !disabled
   }, [canRunWorkflow, files, disabled])
 
-  const doRun = useCallback(async () => {
+  const doRun = async () => {
     if (
       !canRun ||
       preparingRun ||
@@ -105,24 +105,13 @@ const InputsPanel = ({ onRun, beforeRun, preparingRun = false, disabled = false 
     }
     onRun()
     handleRun({ inputs: processedInputs, files })
-  }, [
-    canRun,
-    preparingRun,
-    workflowRunningData?.result?.status,
-    beforeRun,
-    files,
-    handleRun,
-    initialInputs,
-    onRun,
-    variables,
-    checkInputsForm,
-  ])
+  }
 
   return (
     <>
       <div className="px-4 pt-3 pb-2">
         {variables.map((variable, index) => (
-          <div key={variable.variable} className="mb-2 last-of-type:mb-0">
+          <div key={`${variable.variable}:${variable.type}`} className="mb-2 last-of-type:mb-0">
             <FormItem
               focusOnMount={index === 0}
               className="block!"
@@ -152,4 +141,4 @@ const InputsPanel = ({ onRun, beforeRun, preparingRun = false, disabled = false 
   )
 }
 
-export default memo(InputsPanel)
+export default InputsPanel

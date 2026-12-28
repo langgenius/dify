@@ -4,7 +4,6 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
-import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -13,7 +12,7 @@ import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorMessage } from '@/service/use-request-error-message'
@@ -47,7 +46,8 @@ const OnlineDocuments = ({
 }: OnlineDocumentsProps) => {
   const { t } = useTranslation(['common', 'datasetPipeline'])
   const docLink = useDocLink()
-  const pipelineId = useDatasetDetailContextWithSelector((s) => s.dataset?.pipeline_id)
+  const { dataset } = useDatasetDetailContext()
+  const pipelineId = dataset?.pipeline_id
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const { searchValue, selectedPagesId, currentCredentialId } = useDataSourceStoreWithSelector(
     useShallow((state) => ({
@@ -86,39 +86,28 @@ const OnlineDocuments = ({
     failedQuery?.error,
     failedQuery?.error instanceof DatasourceNodeError ? failedQuery.error.message : undefined,
   )
-  const pagesMap = useMemo(() => getPagesMap(documents), [documents])
+  const pagesMap = getPagesMap(documents)
 
-  const handleSearchValueChange = useCallback(
-    (value: string) => {
-      const { setSearchValue } = dataSourceStore.getState()
-      setSearchValue(value)
-    },
-    [dataSourceStore],
-  )
+  const handleSearchValueChange = (value: string) => {
+    const { setSearchValue } = dataSourceStore.getState()
+    setSearchValue(value)
+  }
 
-  const handleSelectPages = useCallback(
-    (newSelectedPagesId: Set<string>) => {
-      const { setSelectedPagesId, setOnlineDocuments } = dataSourceStore.getState()
-      const selectedPages = Array.from(newSelectedPagesId).flatMap(
-        (pageId) => pagesMap[pageId] ?? [],
-      )
-      setSelectedPagesId(new Set(Array.from(newSelectedPagesId)))
-      setOnlineDocuments(selectedPages)
-    },
-    [dataSourceStore, pagesMap],
-  )
+  const handleSelectPages = (newSelectedPagesId: Set<string>) => {
+    const { setSelectedPagesId, setOnlineDocuments } = dataSourceStore.getState()
+    const selectedPages = Array.from(newSelectedPagesId).flatMap((pageId) => pagesMap[pageId] ?? [])
+    setSelectedPagesId(new Set(Array.from(newSelectedPagesId)))
+    setOnlineDocuments(selectedPages)
+  }
 
-  const handlePreviewPage = useCallback(
-    (previewPageId: string) => {
-      const { setCurrentDocument } = dataSourceStore.getState()
-      setCurrentDocument(pagesMap[previewPageId])
-    },
-    [pagesMap, dataSourceStore],
-  )
+  const handlePreviewPage = (previewPageId: string) => {
+    const { setCurrentDocument } = dataSourceStore.getState()
+    setCurrentDocument(pagesMap[previewPageId])
+  }
 
-  const handleSetting = useCallback(() => {
+  const handleSetting = () => {
     setSettingsDestination('data-source')
-  }, [setSettingsDestination])
+  }
 
   return (
     <div className="flex flex-col gap-y-2">

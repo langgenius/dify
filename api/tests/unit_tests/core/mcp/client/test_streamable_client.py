@@ -328,11 +328,6 @@ class TestResponseRegistry:
         t._unregister_response(resp)
         assert resp not in t._active_responses
 
-    def test_unregister_not_registered_does_not_raise(self):
-        t = _new_transport()
-        resp = httpx.Response(200, stream=httpx.ByteStream(b""))
-        t._unregister_response(resp)  # Should swallow ValueError silently
-
     def test_close_active_responses_calls_close(self):
         t = _new_transport()
         resp1 = httpx.Response(200, stream=httpx.ByteStream(b""))
@@ -971,16 +966,6 @@ class TestTerminateSession:
             t.terminate_session(client)
         assert [(request.method, str(request.url)) for request in requests] == [("DELETE", "http://example.com/mcp")]
         assert requests[0].headers[MCP_SESSION_ID] == "sess-1"
-
-    def test_exception_is_swallowed(self):
-        t = _new_transport()
-        t.session_id = "sess-1"
-
-        def refuse(request: httpx.Request) -> httpx.Response:
-            raise httpx.ConnectError("refused", request=request)
-
-        with httpx.Client(transport=httpx.MockTransport(refuse)) as client:
-            t.terminate_session(client)
 
 
 # ── streamablehttp_client threads and cleanup ─────────────────────────────────

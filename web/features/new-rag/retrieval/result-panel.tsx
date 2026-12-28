@@ -1,9 +1,9 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
-import { Suspense, useCallback, useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { Translation, useTranslation } from 'react-i18next'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 import { knowledgeFsTaskRecoveryPath } from '../knowledge-fs-task-error'
 import { newKnowledgeQualityPath } from '../routes'
 import { RecordTime, ResearchProcess } from './history'
@@ -104,27 +104,26 @@ function RetrievalResultSession() {
     }))
   }
 
-  const jumpToResearchCitation = useCallback(
-    (citationIndex: number) => {
-      if (!selectedResearchTaskId || citationIndex < 0 || citationIndex >= currentEvidence.length)
-        return
-      setShowAll(true)
-      setSelectedCitation((current) => ({
-        citationIndex,
-        requestId: (current?.requestId ?? 0) + 1,
-        taskId: selectedResearchTaskId,
-      }))
-    },
-    [currentEvidence.length, selectedResearchTaskId],
-  )
+  const jumpToResearchCitation = (citationIndex: number) => {
+    if (!selectedResearchTaskId || citationIndex < 0 || citationIndex >= currentEvidence.length)
+      return
+    setShowAll(true)
+    setSelectedCitation((current) => ({
+      citationIndex,
+      requestId: (current?.requestId ?? 0) + 1,
+      taskId: selectedResearchTaskId,
+    }))
+  }
 
+  const visibleEvidenceCount = visibleEvidence.length
   useEffect(() => {
     if (selectedCitationIndex === undefined || !selectedCitation) return
+    if (selectedCitationIndex >= visibleEvidenceCount) return
     const target = document.getElementById(`research-evidence-${selectedCitationIndex + 1}`)
     if (!target) return
     target.scrollIntoView({ behavior: 'smooth', block: 'center' })
     target.focus({ preventScroll: true })
-  }, [selectedCitation, selectedCitationIndex, visibleEvidence.length])
+  }, [selectedCitation, selectedCitationIndex, visibleEvidenceCount])
 
   return (
     <>
@@ -158,7 +157,7 @@ function RetrievalResultSession() {
         )}
         {selectedResearchTask?.stage === 'completed' && (
           <Link
-            href={newKnowledgeQualityPath(knowledgeSpaceId)}
+            to={newKnowledgeQualityPath(knowledgeSpaceId)}
             className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             <span aria-hidden className="i-ri-equalizer-2-line size-3.5" />

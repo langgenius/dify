@@ -6,6 +6,7 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { Fragment, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 import { useLocale } from '#i18n'
 import { getAppIdFromPathname } from '@/app/components/app/app-detail-route'
 import {
@@ -17,14 +18,13 @@ import { getOverviewChartQueryOptions } from '@/app/components/app/overview/char
 import { getInitialWorkflowLogListQueryOptions } from '@/app/components/app/workflow-log/list-query'
 import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import { APP_PAGE_LIMIT } from '@/config'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { permissionContextAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { getCloudSandboxPlanState } from '@/features/logs/filters/cloud-sandbox-retention'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
-import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 import { getAppACLCapabilities } from '@/utils/permission'
@@ -72,7 +72,7 @@ type AppDetailSectionProps = {
 }
 
 const AppDetailSection = ({ expand = true }: AppDetailSectionProps) => {
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const appId = getAppIdFromPathname(pathname)
   if (!appId) return null
   return <AppDetailContent key={appId} appId={appId} expand={expand} />
@@ -112,7 +112,7 @@ function AppDetailNavLink({
 function AppDetailContent({ appId, expand }: { appId: string; expand: boolean }) {
   const { t } = useTranslation(['app', 'common', 'navigation', 'evaluation'])
   const locale = useLocale()
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const queryClient = useQueryClient()
   const [detailQuery, featuresQuery, profileQuery] = useQueries({
     queries: [
@@ -134,20 +134,14 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
   const isEvaluationVisible = workspaceFeatures?.isEvaluationVisible ?? false
   const currentUserId = profileQuery.data?.profile.id
   const userTimezone = useDisplayTimezone()
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const isRbacEnabled = systemFeatures?.rbac_enabled
+  const permissionContext = useAtomValue(permissionContextAtom)
   const appDetail = detailQuery.data
 
   const appACLCapabilities = useMemo(() => {
     if (!appDetail || !currentUserId) return null
 
-    return getAppACLCapabilities(appDetail.permission_keys, {
-      currentUserId,
-      resourceMaintainer: appDetail.maintainer,
-      workspacePermissionKeys,
-      isRbacEnabled,
-    })
-  }, [appDetail, currentUserId, isRbacEnabled, workspacePermissionKeys])
+    return getAppACLCapabilities(appDetail, permissionContext)
+  }, [appDetail, currentUserId, permissionContext])
 
   const navigation = useMemo<AppDetailNavItem[]>(() => {
     if (!appDetail || !systemFeatures || !appACLCapabilities) return []
@@ -285,7 +279,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
               ['owner', 'admin', 'editor'].includes(workspaceSummary.role)))
         return [
           consoleQuery.apps.byAppId.server.get.queryOptions({ input }),
-          ...(isWorkflowApp && systemFeatures.deployment_edition === 'ENTERPRISE'
+          ...(isWorkflowApp && permissionContext.appDeployEnabled
             ? [deploymentService.listAppEnvironments.queryOptions({ input })]
             : []),
           ...(isWorkflowApp && canReadWorkflow ? [appWorkflowQueryOptions(resolvedAppId)] : []),

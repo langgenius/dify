@@ -71,7 +71,7 @@ function MentionInputInner({
   const resolvedPlaceholder =
     placeholder ?? t(($) => $['comments.placeholder.add'], { ns: 'workflowComments' })
 
-  const mentionNameList = useMemo(() => mentionUsers.map((user) => user.name ?? ''), [mentionUsers])
+  const mentionNameList = mentionUsers.map((user) => user.name ?? '')
 
   const filteredMentionUsers = useMemo(() => {
     if (!mentionQuery) return mentionUsers
@@ -96,167 +96,142 @@ function MentionInputInner({
 
   const shouldDisableMentionButton = locked || showMentionDropdown
 
-  const handleContentChange = useCallback(
-    (newValue: string) => {
-      onChange(newValue)
+  const handleContentChange = (newValue: string) => {
+    onChange(newValue)
 
-      setTimeout(() => {
-        const cursorPosition = textareaRef.current?.selectionStart || 0
-        const textBeforeCursor = newValue.slice(0, cursorPosition)
-        const mentionMatch = textBeforeCursor.match(/@(\w*)$/)
+    setTimeout(() => {
+      const cursorPosition = textareaRef.current?.selectionStart || 0
+      const textBeforeCursor = newValue.slice(0, cursorPosition)
+      const mentionMatch = textBeforeCursor.match(/@(\w*)$/)
 
-        if (mentionMatch) {
-          setMentionQuery(mentionMatch[1]!)
-          setMentionPosition(cursorPosition - mentionMatch[0].length)
-          setShowMentionDropdown(true)
-          setSelectedMentionIndex(0)
-        } else {
-          setShowMentionDropdown(false)
-        }
-      }, 0)
-    },
-    [onChange],
-  )
-
-  const handleMentionButtonClick = useCallback(
-    (e: React.MouseEvent) => {
-      e.preventDefault()
-      e.stopPropagation()
-
-      const textarea = textareaRef.current
-      if (!textarea) return
-
-      const cursorPosition = textarea.selectionStart || 0
-      const mentionMatch = value.slice(0, cursorPosition).match(/@(\w*)$/)
-      const newCursorPos = mentionMatch ? cursorPosition : cursorPosition + 1
-      if (!mentionMatch)
-        onChange(`${value.slice(0, cursorPosition)}@${value.slice(cursorPosition)}`)
-
-      setTimeout(() => {
-        textarea.setSelectionRange(newCursorPos, newCursorPos)
-        textarea.focus()
-
-        setMentionQuery(mentionMatch?.[1] ?? '')
-        setMentionPosition(newCursorPos - (mentionMatch?.[0].length ?? 1))
+      if (mentionMatch) {
+        setMentionQuery(mentionMatch[1]!)
+        setMentionPosition(cursorPosition - mentionMatch[0].length)
         setShowMentionDropdown(true)
         setSelectedMentionIndex(0)
-      }, 0)
-    },
-    [value, onChange],
-  )
-
-  const insertMention = useCallback(
-    (user: UserProfile) => {
-      const textarea = textareaRef.current
-      if (!textarea) return
-
-      const beforeMention = value.slice(0, mentionPosition)
-      const afterMention = value.slice(textarea.selectionStart || 0)
-
-      const needsSpaceBefore = mentionPosition > 0 && !/\s/.test(value[mentionPosition - 1]!)
-      const prefix = needsSpaceBefore ? ' ' : ''
-      const newContent = `${beforeMention}${prefix}@${user.name} ${afterMention}`
-
-      onChange(newContent)
-      setShowMentionDropdown(false)
-
-      const newMentionedUserIds = [...mentionedUserIds, user.id]
-      setMentionedUserIds(newMentionedUserIds)
-
-      setTimeout(() => {
-        const extraSpace = needsSpaceBefore ? 1 : 0
-        const newCursorPos = mentionPosition + extraSpace + user.name.length + 2 // (space) + @ + name + space
-        textarea.setSelectionRange(newCursorPos, newCursorPos)
-        textarea.focus()
-      }, 0)
-    },
-    [value, mentionPosition, onChange, mentionedUserIds],
-  )
-
-  const handleSubmit = useCallback(
-    async (e?: React.MouseEvent) => {
-      if (e) {
-        e.preventDefault()
-        e.stopPropagation()
+      } else {
+        setShowMentionDropdown(false)
       }
-      // Only one submission runs at a time.
-      if (loading) return
+    }, 0)
+  }
 
-      if (value.trim()) {
-        try {
-          // Mention state resets when the owner clears the value, so a draft typed while
-          // this one sends keeps its own mentions.
-          await onSubmit(value.trim(), mentionedUserIds)
-        } catch (error) {
-          console.error('Failed to submit', error)
-        }
+  const handleMentionButtonClick = (e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+
+    const textarea = textareaRef.current
+    if (!textarea) return
+
+    const cursorPosition = textarea.selectionStart || 0
+    const mentionMatch = value.slice(0, cursorPosition).match(/@(\w*)$/)
+    const newCursorPos = mentionMatch ? cursorPosition : cursorPosition + 1
+    if (!mentionMatch) onChange(`${value.slice(0, cursorPosition)}@${value.slice(cursorPosition)}`)
+
+    setTimeout(() => {
+      textarea.setSelectionRange(newCursorPos, newCursorPos)
+      textarea.focus()
+
+      setMentionQuery(mentionMatch?.[1] ?? '')
+      setMentionPosition(newCursorPos - (mentionMatch?.[0].length ?? 1))
+      setShowMentionDropdown(true)
+      setSelectedMentionIndex(0)
+    }, 0)
+  }
+
+  const insertMention = (user: UserProfile) => {
+    const textarea = textareaRef.current
+    if (!textarea) return
+
+    const beforeMention = value.slice(0, mentionPosition)
+    const afterMention = value.slice(textarea.selectionStart || 0)
+
+    const needsSpaceBefore = mentionPosition > 0 && !/\s/.test(value[mentionPosition - 1]!)
+    const prefix = needsSpaceBefore ? ' ' : ''
+    const newContent = `${beforeMention}${prefix}@${user.name} ${afterMention}`
+
+    onChange(newContent)
+    setShowMentionDropdown(false)
+
+    const newMentionedUserIds = [...mentionedUserIds, user.id]
+    setMentionedUserIds(newMentionedUserIds)
+
+    setTimeout(() => {
+      const extraSpace = needsSpaceBefore ? 1 : 0
+      const newCursorPos = mentionPosition + extraSpace + user.name.length + 2 // (space) + @ + name + space
+      textarea.setSelectionRange(newCursorPos, newCursorPos)
+      textarea.focus()
+    }, 0)
+  }
+
+  const handleSubmit = async (e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    // Only one submission runs at a time.
+    if (loading) return
+
+    if (value.trim()) {
+      try {
+        // Mention state resets when the owner clears the value, so a draft typed while
+        // this one sends keeps its own mentions.
+        await onSubmit(value.trim(), mentionedUserIds)
+      } catch (error) {
+        console.error('Failed to submit', error)
       }
-    },
-    [loading, value, mentionedUserIds, onSubmit],
-  )
+    }
+  }
 
   const compositionEndedAtRef = useRef<number | null>(null)
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      // A key during IME composition (Chinese, Japanese, Korean input) confirms or cancels
-      // the composition, so it must not send, close or dismiss anything: it stops here.
-      // Safari delivers the confirming key after compositionend, with isComposing already
-      // false, so a key that comes a moment after the composition ended still counts.
-      const compositionEndedAt = compositionEndedAtRef.current
-      if (
-        e.nativeEvent.isComposing ||
-        (compositionEndedAt !== null && Math.abs(e.nativeEvent.timeStamp - compositionEndedAt) < 50)
-      ) {
-        e.stopPropagation()
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    // A key during IME composition (Chinese, Japanese, Korean input) confirms or cancels
+    // the composition, so it must not send, close or dismiss anything: it stops here.
+    // Safari delivers the confirming key after compositionend, with isComposing already
+    // false, so a key that comes a moment after the composition ended still counts.
+    const compositionEndedAt = compositionEndedAtRef.current
+    if (
+      e.nativeEvent.isComposing ||
+      (compositionEndedAt !== null && Math.abs(e.nativeEvent.timeStamp - compositionEndedAt) < 50)
+    ) {
+      e.stopPropagation()
+      return
+    }
+
+    if (isMentionMenuOpen) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        setSelectedMentionIndex((prev) => (prev < filteredMentionUsers.length - 1 ? prev + 1 : 0))
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        setSelectedMentionIndex((prev) => (prev > 0 ? prev - 1 : filteredMentionUsers.length - 1))
+      } else if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+        e.preventDefault()
+        if (filteredMentionUsers[selectedMentionIndex])
+          insertMention(filteredMentionUsers[selectedMentionIndex])
+
         return
-      }
-
-      if (isMentionMenuOpen) {
-        if (e.key === 'ArrowDown') {
-          e.preventDefault()
-          setSelectedMentionIndex((prev) => (prev < filteredMentionUsers.length - 1 ? prev + 1 : 0))
-        } else if (e.key === 'ArrowUp') {
-          e.preventDefault()
-          setSelectedMentionIndex((prev) => (prev > 0 ? prev - 1 : filteredMentionUsers.length - 1))
-        } else if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
-          e.preventDefault()
-          if (filteredMentionUsers[selectedMentionIndex])
-            insertMention(filteredMentionUsers[selectedMentionIndex])
-
-          return
-        } else if (e.key === 'Escape') {
-          // The mention list is part of this editor, so the editor owns closing it.
-          e.preventDefault()
-          e.stopPropagation()
-          setShowMentionDropdown(false)
-          return
-        }
-      }
-
-      if (e.key === 'Escape' && isEditing && onCancel) {
+      } else if (e.key === 'Escape') {
+        // The mention list is part of this editor, so the editor owns closing it.
         e.preventDefault()
         e.stopPropagation()
-        // Like the Cancel button, Escape waits for a running save.
-        if (!loading) onCancel()
+        setShowMentionDropdown(false)
         return
       }
+    }
 
-      if (e.key === 'Enter' && !e.shiftKey && !isMentionMenuOpen) {
-        e.preventDefault()
-        handleSubmit()
-      }
-    },
-    [
-      isMentionMenuOpen,
-      filteredMentionUsers,
-      selectedMentionIndex,
-      insertMention,
-      handleSubmit,
-      isEditing,
-      loading,
-      onCancel,
-    ],
-  )
+    if (e.key === 'Escape' && isEditing && onCancel) {
+      e.preventDefault()
+      e.stopPropagation()
+      // Like the Cancel button, Escape waits for a running save.
+      if (!loading) onCancel()
+      return
+    }
+
+    if (e.key === 'Enter' && !e.shiftKey && !isMentionMenuOpen) {
+      e.preventDefault()
+      handleSubmit()
+    }
+  }
 
   const resetMentionState = useCallback(() => {
     setMentionedUserIds([])

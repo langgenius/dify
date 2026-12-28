@@ -308,14 +308,28 @@ class TestWorkflowRunApi:
                 handler(api, session=sqlite_session, app_model=app_model, end_user=end_user)
 
     @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
-    @pytest.mark.parametrize("api_class", [WorkflowRunApi, WorkflowRunByIdApi])
     @pytest.mark.parametrize(
-        ("source_error", "http_error", "status_code", "error_code"),
+        ("api_class", "source_error", "http_error", "status_code", "error_code"),
         [
-            pytest.param(InvokeRateLimitError, InvokeRateLimitHttpError, 429, "rate_limit_error", id="cloud-quota"),
             pytest.param(
-                ProviderInvokeRateLimitError, CompletionRequestError, 400, "completion_request_error", id="provider"
-            ),
+                api_class,
+                source_error,
+                http_error,
+                status_code,
+                error_code,
+                id=f"{api_class.__name__}-{case_id}",
+            )
+            for api_class in (WorkflowRunApi, WorkflowRunByIdApi)
+            for source_error, http_error, status_code, error_code, case_id in (
+                (InvokeRateLimitError, InvokeRateLimitHttpError, 429, "rate_limit_error", "cloud-quota"),
+                (
+                    ProviderInvokeRateLimitError,
+                    CompletionRequestError,
+                    400,
+                    "completion_request_error",
+                    "provider",
+                ),
+            )
         ],
     )
     def test_maps_rate_limits_by_source(

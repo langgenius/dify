@@ -4,9 +4,9 @@ import { SheetHeader, SheetHeaderCloseButton, SheetTitle } from '@langgenius/dif
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { WorkflowContextProvider } from '@/app/components/workflow/context'
 import Run from '@/app/components/workflow/run'
-import { useRouter } from '@/next/navigation'
 
 type ILogDetail = {
   appId: string
@@ -17,10 +17,10 @@ type ILogDetail = {
 
 const DetailPanel = ({ appId, runID, canReplay = false, closeButtonRef }: ILogDetail) => {
   const { t } = useTranslation(['appLog', 'common'])
-  const router = useRouter()
+  const navigate = useNavigate()
 
   const handleReplay = () => {
-    router.push(`/app/${appId}/workflow?replayRunId=${runID}`)
+    void navigate(`/app/${appId}/workflow?replayRunId=${runID}`)
   }
 
   return (
@@ -55,7 +55,12 @@ const DetailPanel = ({ appId, runID, canReplay = false, closeButtonRef }: ILogDe
       <div className="flex min-h-0 flex-1 flex-col">
         <Suspense fallback={null}>
           <WorkflowContextProvider>
-            <Run appId={appId} runOwner={{ kind: 'app', appId }} runId={runID} />
+            <Run
+              appId={appId}
+              runOwner={{ kind: 'app', appId }}
+              runId={runID}
+              subagentCalls="published"
+            />
           </WorkflowContextProvider>
         </Suspense>
       </div>

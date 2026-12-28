@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next'
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import CornerMark from '@/app/components/plugins/card/base/corner-mark'
 import { CollectionType } from '@/app/components/tools/types'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { renderI18nObject } from '@/i18n/metadata'
 
 const getCollectionPluginIdentity = (collection: Collection) => {
@@ -54,12 +54,16 @@ function LabeledCardLayout({
       <div className="flex w-full shrink-0 items-center gap-3 px-4 pt-4 pb-2">
         {icon}
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
-          {heading}
-          {author}
+          <div className="system-md-semibold text-text-secondary">{heading}</div>
+          <div className="h-4 system-xs-regular text-text-tertiary">{author}</div>
         </div>
       </div>
-      <div className="w-full px-4 pt-1 pb-2">{description}</div>
-      <div className="flex h-6 w-full shrink-0 items-center px-4 py-1">{labels}</div>
+      <div className="w-full px-4 pt-1 pb-2 system-xs-regular text-text-tertiary">
+        {description}
+      </div>
+      <div className="flex h-6 w-full shrink-0 items-center px-4 py-1 system-xs-regular">
+        {labels}
+      </div>
     </div>
   )
 }
@@ -69,15 +73,15 @@ export function LabeledToolProviderCardSkeleton() {
   return (
     <LabeledCardLayout
       icon={<Skeleton className="size-10 rounded-[10px]" />}
-      heading={<SkeletonText className="w-2/5 system-md-semibold" />}
-      author={<SkeletonText className="w-1/3 system-xs-regular" />}
+      heading={<SkeletonText className="w-2/5" />}
+      author={<SkeletonText className="w-1/3" />}
       description={
         <>
-          <SkeletonText className="w-full system-xs-regular" />
-          <SkeletonText className="w-4/5 system-xs-regular" />
+          <SkeletonText className="w-full" />
+          <SkeletonText className="w-4/5" />
         </>
       }
-      labels={<SkeletonText className="w-28 system-xs-regular" />}
+      labels={<SkeletonText className="w-28" />}
     />
   )
 }
@@ -125,13 +129,13 @@ function IntegrationsToolProviderCard({
           />
         }
         heading={
-          <div className="min-w-0 truncate system-md-semibold text-text-secondary" title={title}>
+          <div className="truncate" title={title}>
             {title}
           </div>
         }
         author={
           <div
-            className="h-4 truncate system-xs-regular text-text-tertiary"
+            className="truncate"
             title={
               collection.author
                 ? `${t(($) => $.author, { ns: 'tools' })} ${collection.author}`
@@ -142,15 +146,12 @@ function IntegrationsToolProviderCard({
           </div>
         }
         description={
-          <div
-            className="line-clamp-2 min-h-8 system-xs-regular text-text-tertiary"
-            title={description}
-          >
+          <div className="line-clamp-2 min-h-8" title={description}>
             {description}
           </div>
         }
         labels={
-          <div className="flex h-4 min-w-0 flex-1 flex-wrap items-start gap-x-2 gap-y-1 overflow-hidden system-xs-regular whitespace-nowrap">
+          <div className="flex h-4 min-w-0 flex-1 flex-wrap items-start gap-x-2 gap-y-1 overflow-hidden whitespace-nowrap">
             {collection.labels?.map((label) => (
               <div key={label} className="flex max-w-30 shrink-0 items-center gap-0.5">
                 <span className="text-text-quaternary">#</span>

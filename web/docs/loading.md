@@ -15,14 +15,14 @@ A surface shows one loading state from start to finish. A spinner that becomes a
 
 ## Skeletons
 
-Draw every placeholder with [Skeleton]. Dify UI owns its color and motion; web passes only the size, radius, typography and placement of what it stands in for. Do not write one with plain elements; `dify/no-handwritten-skeleton` catches the pulse and the placeholder color.
+Draw every placeholder with [Skeleton]. Dify UI owns its color and motion; web passes only what the layout around it does not already set: size, radius, typography and placement. Do not write one with plain elements; `dify/no-handwritten-skeleton` catches the pulse and the placeholder color.
 
 - Keep a skeleton with the component it stands in for, in the same file or beside it, so a layout change reaches both. Do not collect skeletons in a folder of their own or borrow another feature's.
-- Render it inside the component that lays out the real content, or build both from the same parts. A second copy of the padding, gap and grid classes drifts from the first.
+- Render it inside the component that lays out the real content, or build both from the same parts. A second copy of the layout or typography classes drifts from the first.
 - Render titles, labels, table headers, tabs and actions that do not depend on the data as themselves.
 - Show as many rows as the content usually has, and every line a typical item has. Content that may be much taller loads inside an area with a fixed height.
 - Leave out optional content. Put a section that may not exist where its arrival pushes nothing.
 - Show a skeleton only while something is loading. A paused, failed or empty state has its own content.
-- A named region or table sets `aria-busy` until its content is ready. A skeleton that stands alone is `role="status"` with a translated name. Do not announce one wait twice.
+- A skeleton inside content that is already on screen needs no ARIA: its shapes are hidden from assistive technology. When a skeleton stands in for a whole view, wrap it in one `role="status"` with a translated name.
 
 [Skeleton]: ../../packages/dify-ui-docs/content/components/skeleton/index.mdx

@@ -29,6 +29,7 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
 import {
   ResourceCard,
@@ -43,15 +44,14 @@ import {
   ResourceCardTags,
 } from '@/app/components/base/resource-card'
 import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
-import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
 import {
   getExternalAgentMonitoringPath,
   getExternalAgentOverviewPath,
-  getReferencedAppPath,
 } from '@/features/agent-v2/external-agent/routes'
+import { useAgentACLCapabilities } from '@/features/agent-v2/permissions'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { getReferencedAppPath } from '../../agent-references'
 import { AgentCardHeader } from './agent-card-header'
 import { AgentRosterTags } from './agent-roster-tags'
 import { ExternalAgentEmptyState } from './external-agent-empty-state'
@@ -101,7 +101,7 @@ function ExternalAgentCard({
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const itemRef = useRef<HTMLLIElement>(null)
   const menuTriggerRef = useRef<HTMLButtonElement>(null)
-  const canEditTags = getAgentACLCapabilities(agent.permissionKeys).canEdit
+  const canEditTags = useAgentACLCapabilities(agent.permissionKeys).canEdit
   function actionTarget(): ExternalAgentEditRequest {
     return {
       agent,
@@ -115,7 +115,7 @@ function ExternalAgentCard({
       <ResourceCardLink
         render={
           <Link
-            href={
+            to={
               canReadDetails
                 ? getExternalAgentOverviewPath(agent.key)
                 : getExternalAgentMonitoringPath(agent.key)
@@ -235,7 +235,7 @@ function ExternalAgentReferences({ agent }: { agent: ExternalAgentListItem }) {
       >
         {count}
       </MenuTrigger>
-      <MenuContent align="start" className="w-66 max-w-[calc(100vw-2rem)]">
+      <MenuContent align="start" className="w-66">
         <MenuGroup>
           <MenuGroupLabel className="pt-2 pb-1.5 system-xs-medium wrap-anywhere normal-case">
             {label}
@@ -279,13 +279,13 @@ function ExternalAgentReferencesContent({ agentId }: { agentId: string }) {
           references.data.apps.map((app) => (
             <MenuLinkItem
               key={app.app_id}
-              render={<Link href={getReferencedAppPath(app.app_id)} />}
+              render={<Link to={getReferencedAppPath(app.app_id, app.agent_id)} />}
               className="h-auto min-h-8 gap-2 py-2 system-sm-regular"
             >
               <AppIcon
                 size="xs"
                 icon={app}
-                fallback={{ content: app.mode === 'workflow' ? '🔄' : '💬' }}
+                fallback={{ content: app.agent_id ? '🤖' : app.mode === 'workflow' ? '🔄' : '💬' }}
               />
               <span className="min-w-0 wrap-break-word">{app.name}</span>
             </MenuLinkItem>

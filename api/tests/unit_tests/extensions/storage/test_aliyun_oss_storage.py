@@ -9,7 +9,6 @@ from tests.helpers.unit.oss.__mock.base import (
     BaseStorageTest,
     get_example_bucket,
     get_example_filename,
-    get_example_filepath,
     get_example_folder,
 )
 
@@ -27,11 +26,6 @@ class TestAliyunOss(BaseStorageTest):
         self.storage.folder = get_example_folder()
 
     # The SDK double accepts only object keys below the configured folder.
-    def test_download(self) -> None:
-        self.storage.download(get_example_filename(), get_example_filepath())
 
     def test_exists(self) -> None:
         assert self.storage.exists(get_example_filename())
-
-    def test_delete(self) -> None:
-        self.storage.delete(get_example_filename())

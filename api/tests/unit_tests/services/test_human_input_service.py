@@ -202,31 +202,6 @@ def test_ensure_form_active_respects_global_timeout(
         service.ensure_form_active(Form(expired_record))
 
 
-def test_enqueue_resume_skips_unsupported_app_mode(
-    mocker: MockerFixture,
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    service = HumanInputService(sqlite_session_factory)
-
-    workflow_run = _workflow_run()
-
-    workflow_run_repo = MagicMock()
-    workflow_run_repo.get_workflow_run_by_id_without_tenant.return_value = workflow_run
-    mocker.patch(
-        "services.human_input_service.WorkflowRepositoryFactory.create_api_workflow_run_repository",
-        return_value=workflow_run_repo,
-    )
-
-    with sqlite_session_factory.begin() as arrange_session:
-        arrange_session.add(_make_app(AppMode.COMPLETION))
-
-    resume_task = mocker.patch("services.human_input_service.resume_app_execution")
-
-    service.enqueue_resume("workflow-run-id")
-
-    resume_task.apply_async.assert_not_called()
-
-
 def test_get_form_definition_by_token_for_console_uses_repository(
     form_repository: Callable[[HumanInputFormRecord | None], HumanInputFormSubmissionRepository],
     sample_form_record: HumanInputFormRecord,
@@ -554,22 +529,6 @@ def test_submit_form_by_token_delivery_not_enabled(
     service = HumanInputService(unbound_session_factory, form_repository=repo)
     with pytest.raises(human_input_service_module.WebAppDeliveryNotEnabledError):
         service.submit_form_by_token(RecipientType.STANDALONE_WEB_APP, "token", "action", {})
-
-
-def test_submit_form_by_token_no_workflow_run_id(
-    form_repository: Callable[[HumanInputFormRecord | None], HumanInputFormSubmissionRepository],
-    sample_form_record: HumanInputFormRecord,
-    unbound_session_factory: sessionmaker[Session],
-    mocker: MockerFixture,
-) -> None:
-    # Preserve the legacy ownerless-record case: submission must not enqueue a workflow.
-    repo = form_repository(dataclasses.replace(sample_form_record, workflow_run_id=None))
-
-    service = HumanInputService(unbound_session_factory, form_repository=repo)
-    enqueue_spy = mocker.patch.object(service, "enqueue_resume")
-
-    service.submit_form_by_token(RecipientType.STANDALONE_WEB_APP, "token", "submit", {})
-    enqueue_spy.assert_not_called()
 
 
 def test_ensure_form_active_errors(

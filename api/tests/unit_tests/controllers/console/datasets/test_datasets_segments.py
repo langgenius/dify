@@ -160,8 +160,22 @@ def _patch_services(segments: DatasetSegmentApplicationService) -> AbstractConte
     )
 
 
+@pytest.fixture(scope="module")
+def _batch_import_app() -> Flask:
+    app = Flask(__name__)
+    app.config.update(TESTING=False, PROPAGATE_EXCEPTIONS=False)
+    api = ExternalApi(app)
+    api.add_resource(
+        DatasetDocumentSegmentBatchImportApi,
+        "/datasets/<uuid:dataset_id>/documents/<uuid:document_id>/segments/batch_import",
+    )
+    api.add_resource(DatasetDocumentSegmentBatchImportStatusApi, "/datasets/batch_import_status/<uuid:job_id>")
+    return app
+
+
 @pytest.fixture
 def batch_import_routes(
+    _batch_import_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
 ) -> BatchImportRoutes:
@@ -170,16 +184,6 @@ def batch_import_routes(
         LOGIN_DISABLED=True,
         RBAC_ENABLED=False,
     )
-    app = Flask(__name__)
-    app.config.update(TESTING=False, PROPAGATE_EXCEPTIONS=False)
-    api = ExternalApi(app)
-    api.add_resource(
-        DatasetDocumentSegmentBatchImportApi,
-        "/datasets/<uuid:dataset_id>/documents/<uuid:document_id>/segments/batch_import",
-    )
-
-    api.add_resource(DatasetDocumentSegmentBatchImportStatusApi, "/datasets/batch_import_status/<uuid:job_id>")
-
     account = make_account(account_id="account-1", role=TenantAccountRole.EDITOR)
     identity = AccountWithTenant(account=account, tenant_id="workspace-1")
     monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: identity)
@@ -192,7 +196,7 @@ def batch_import_routes(
         "application_services",
         lambda: ApplicationServiceStub(knowledge=KnowledgeServiceStub(segments=segments)),
     )
-    return BatchImportRoutes(client=app.test_client(), account=account, segments=segments)
+    return BatchImportRoutes(client=_batch_import_app.test_client(), account=account, segments=segments)
 
 
 def test_list_segments_delegates_typed_query_and_serializes_page(app: Flask) -> None:

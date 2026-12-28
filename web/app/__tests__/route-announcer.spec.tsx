@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { useEffect } from 'react'
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router'
-import { RouteAnnouncer } from '../route-announcer'
+import { RouteAnnouncer } from '../routes/announcer'
 
 function Page({ title }: { title: string }) {
   useEffect(() => {

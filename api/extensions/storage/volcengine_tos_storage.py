@@ -88,6 +88,22 @@ class VolcengineTosStorage(BaseStorage):
         return res.status_code == 200
 
     @override
+    def exists_for_read(self, filename: str) -> bool:
+        """Check object metadata, propagating bucket and service failures to the reader."""
+        if not self.bucket_name:
+            raise ValueError("VOLCENGINE_TOS_BUCKET_NAME is not set")
+        try:
+            response = self.client.head_object(bucket=self.bucket_name, key=filename)
+        except TosServerError as exc:
+            # TOS reports an empty code for a HEAD response with no error body.
+            if exc.status_code == 404 and exc.code in ("", "NoSuchKey"):
+                return False
+            raise
+        if response.status_code != 200:
+            raise RuntimeError("TOS object metadata unavailable")
+        return True
+
+    @override
     def delete(self, filename: str):
         if not self.bucket_name:
             return

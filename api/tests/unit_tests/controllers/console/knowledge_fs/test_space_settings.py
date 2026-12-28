@@ -61,8 +61,27 @@ class SettingsConsole:
     prepare: Callable[[ConsoleCase], None]
 
 
+@pytest.fixture(scope="module")
+def _space_settings_app() -> Flask:
+    app = Flask(__name__)
+    app.config["RESTX_ERROR_404_HELP"] = False
+    blueprint = Blueprint("console", __name__, url_prefix="/console/api")
+    api = ExternalApi(blueprint)
+    api.add_resource(
+        space_settings.KnowledgeFSSpaceSettingsApi, "/knowledge-fs/spaces/<string:control_space_id>/settings"
+    )
+    api.add_resource(
+        space_settings.KnowledgeFSSpaceSettingsMigrationApi,
+        "/knowledge-fs/spaces/<string:control_space_id>/settings/migrations/<string:migration_id>",
+    )
+    app.register_blueprint(blueprint)
+    return app
+
+
 @pytest.fixture
-def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]) -> SettingsConsole:
+def console(
+    _space_settings_app: Flask, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
+) -> SettingsConsole:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, LOGIN_DISABLED=True, RBAC_ENABLED=False)
     account = Account(name="Owner", email="owner@example.com", status=AccountStatus.ACTIVE)
     account.id = ACCOUNT_ID
@@ -95,23 +114,11 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
             wraps.abort(403, "Sorry, you have reached the knowledge base request rate limit of your subscription.")
 
     monkeypatch.setattr(wraps, "check_knowledge_rate_limit", rate_limit)
-    app = Flask(__name__)
-    app.config["RESTX_ERROR_404_HELP"] = False
-    blueprint = Blueprint("console", __name__, url_prefix="/console/api")
-    api = ExternalApi(blueprint)
-    api.add_resource(
-        space_settings.KnowledgeFSSpaceSettingsApi, "/knowledge-fs/spaces/<string:control_space_id>/settings"
-    )
-    api.add_resource(
-        space_settings.KnowledgeFSSpaceSettingsMigrationApi,
-        "/knowledge-fs/spaces/<string:control_space_id>/settings/migrations/<string:migration_id>",
-    )
-    app.register_blueprint(blueprint)
 
     def prepare(case: ConsoleCase) -> None:
         state["enabled"], state["rate_limited"] = case.enabled, case.rate_limited
 
-    return SettingsConsole(client=app.test_client(), issuer=issuer, remote=remote, prepare=prepare)
+    return SettingsConsole(client=_space_settings_app.test_client(), issuer=issuer, remote=remote, prepare=prepare)
 
 
 def test_baseline_covers_exactly_the_cases() -> None:

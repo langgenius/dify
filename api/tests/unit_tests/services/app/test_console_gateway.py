@@ -316,8 +316,6 @@ def copy_connections(sqlite_engine: Engine) -> Iterator[set[object]]:
         event.remove(sqlite_engine, "checkin", checkin)
 
 
-@pytest.mark.parametrize("status", list(ImportStatus))
-@pytest.mark.parametrize("missing_settings", [False, True])
 def test_copy_finishes_transactions_before_external_access(
     app_services: AppServices,
     sqlite_session_factory: sessionmaker[Session],
@@ -325,11 +323,11 @@ def test_copy_finishes_transactions_before_external_access(
     copy_source: tuple[RequestContext, str],
     copy_connections: set[object],
     monkeypatch: pytest.MonkeyPatch,
-    status: ImportStatus,
-    missing_settings: bool,
 ) -> None:
     context, source_id = copy_source
-    copied_id = str(uuid4())
+    copied_id = ""
+    current_status = ImportStatus.COMPLETED
+    current_missing_settings = False
     calls: list[str] = []
     commits: list[Session] = []
 
@@ -362,20 +360,20 @@ def test_copy_finishes_transactions_before_external_access(
             )
         )
         dsl._session.flush()
-        return Import(id="import-1", status=status, app_id=copied_id)
+        return Import(id="import-1", status=current_status, app_id=copied_id)
 
     def get_access(app_id: str) -> WebAppSettings:
         assert not copy_connections
         assert app_id == source_id
         calls.append("read_access")
-        if missing_settings:
+        if current_missing_settings:
             raise ValueError("No settings")
         return WebAppSettings(accessMode="public")
 
     def set_access(app_id: str, access_mode: str) -> None:
         assert not copy_connections
         assert app_id == copied_id
-        assert access_mode == ("private" if missing_settings else "public")
+        assert access_mode == ("private" if current_missing_settings else "public")
         with sqlite_session_factory() as session:
             assert session.get(App, copied_id) is not None
         calls.append("write_access")
@@ -395,23 +393,31 @@ def test_copy_finishes_transactions_before_external_access(
     monkeypatch.setattr(EnterpriseConsoleAppAccess, "created_permissions", permissions)
     event.listen(Session, "after_commit", committed)
     try:
-        result, copied = app_services.console.copy(context, source_id, CopyAppParams(name="Copy"))
+        for status in ImportStatus:
+            for missing_settings in (False, True):
+                copied_id = str(uuid4())
+                current_status = status
+                current_missing_settings = missing_settings
+                calls.clear()
+                commits.clear()
+                result, copied = app_services.console.copy(context, source_id, CopyAppParams(name="Copy"))
+                completed = status in {ImportStatus.COMPLETED, ImportStatus.COMPLETED_WITH_WARNINGS}
+                assert result.status == status
+                assert not copy_connections
+                assert len(commits) == int(completed)
+                with sqlite_session_factory() as session:
+                    assert (session.get(App, copied_id) is not None) is completed
+                assert calls == (
+                    ["plugins", "read_access", "write_access", "permissions"] if completed else ["plugins"]
+                )
+                if completed:
+                    assert copied is not None
+                    assert copied.id == copied_id
+                    assert copied.permission_keys == ["app.edit"]
+                else:
+                    assert copied is None
     finally:
         event.remove(Session, "after_commit", committed)
-
-    completed = status in {ImportStatus.COMPLETED, ImportStatus.COMPLETED_WITH_WARNINGS}
-    assert result.status == status
-    assert not copy_connections
-    assert len(commits) == int(completed)
-    with sqlite_session_factory() as session:
-        assert (session.get(App, copied_id) is not None) is completed
-    assert calls == (["plugins", "read_access", "write_access", "permissions"] if completed else ["plugins"])
-    if completed:
-        assert copied is not None
-        assert copied.id == copied_id
-        assert copied.permission_keys == ["app.edit"]
-    else:
-        assert copied is None
 
 
 def test_copy_rejects_foreign_import_result_before_external_effects(
@@ -541,19 +547,22 @@ def test_access_mode_batch_validates_completeness(monkeypatch: pytest.MonkeyPatc
         gateway.access_modes(["app"])
 
 
-@pytest.mark.parametrize(
-    "mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT, AppMode.CHAT, AppMode.COMPLETION, AppMode.AGENT_CHAT]
-)
 def test_dsl_export_uses_owned_short_session_and_preserves_selectors(
     sqlite_engine: Engine,
-    mode: AppMode,
 ) -> None:
     factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False, close_resets_only=False)
-    app_id, workspace = str(uuid4()), str(uuid4())
+    workspace = str(uuid4())
+    modes = (AppMode.WORKFLOW, AppMode.ADVANCED_CHAT, AppMode.CHAT, AppMode.COMPLETION, AppMode.AGENT_CHAT)
+    app_ids = {mode: str(uuid4()) for mode in modes}
     with factory.begin() as session:
-        session.add(App(id=app_id, tenant_id=workspace, name="Example", mode=mode, enable_site=True, enable_api=True))
-    calls = []
-    opened = []
+        for mode, app_id in app_ids.items():
+            session.add(
+                App(id=app_id, tenant_id=workspace, name="Example", mode=mode, enable_site=True, enable_api=True)
+            )
+
+    calls: list[dict[str, object]] = []
+    opened: list[Session] = []
+    current_mode: AppMode = AppMode.WORKFLOW
 
     class Dsl:
         def __init__(self, session: Session) -> None:
@@ -562,14 +571,14 @@ def test_dsl_export_uses_owned_short_session_and_preserves_selectors(
         def load_export_data(self, **kwargs: object) -> AppDslExportData:
             calls.append(kwargs)
             assert kwargs["session"] is opened[-1]
-            return AppDslExportData(workspace, {"kind": "app", "app": {"mode": mode}}, [])
+            return AppDslExportData(workspace, {"kind": "app", "app": {"mode": current_mode}}, [])
 
         @staticmethod
         def serialize_export_data(prepared: AppDslExportData) -> str:
             assert prepared.tenant_id == workspace
             with pytest.raises(InvalidRequestError):
                 opened[-1].execute(select(App))
-            return f"kind: app\napp: {{mode: {mode}}}"
+            return f"kind: app\napp: {{mode: {current_mode}}}"
 
     workspace_skills = build_workspace_skill_reader(database_client=factory)
     gateway = AppTransferGateway(
@@ -589,91 +598,101 @@ def test_dsl_export_uses_owned_short_session_and_preserves_selectors(
     )
     context = RequestContext("request", None, "actor", workspace)
     options = AppExportOptions(include_secret=True, workflow_id="workflow")
-    dsl = gateway.export_dsl(context, app_id, options)
-    assert dsl == f"kind: app\napp: {{mode: {mode}}}"
-    exported_app = calls[0]["app_model"]
-    assert isinstance(exported_app, App)
-    assert exported_app.id == app_id
-    assert calls[0]["include_secret"] is True
-    assert calls[0]["workflow_id"] == "workflow"
-    with pytest.raises(InvalidRequestError):
-        opened[0].execute(select(App))
-    with pytest.raises(ConsoleAppNotFoundError):
-        gateway.export_dsl(context._replace(active_workspace_id=str(uuid4())), app_id, options)
-    assert len(calls) == 1
+    for mode in modes:
+        current_mode = mode
+        app_id = app_ids[mode]
+        calls.clear()
+        opened.clear()
+        dsl = gateway.export_dsl(context, app_id, options)
+        assert dsl == f"kind: app\napp: {{mode: {mode}}}"
+        exported_app = calls[0]["app_model"]
+        assert isinstance(exported_app, App)
+        assert exported_app.id == app_id
+        assert calls[0]["include_secret"] is True
+        assert calls[0]["workflow_id"] == "workflow"
+        with pytest.raises(InvalidRequestError):
+            opened[0].execute(select(App))
+        with pytest.raises(ConsoleAppNotFoundError):
+            gateway.export_dsl(context._replace(active_workspace_id=str(uuid4())), app_id, options)
+        assert len(calls) == 1
 
 
-@pytest.mark.parametrize(
-    "mode",
-    [AppMode.CHAT, AppMode.COMPLETION, AppMode.AGENT_CHAT, AppMode.WORKFLOW, AppMode.ADVANCED_CHAT, AppMode.AGENT],
-)
-@pytest.mark.parametrize("remote_fails", [False, True])
-@pytest.mark.parametrize("surface", ["console", "openapi", "inner"])
 def test_real_dsl_export_releases_connection_before_plugin_request(
-    sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch, mode: AppMode, remote_fails: bool, surface: str
+    sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Export model-backed Apps without holding SQL connections during plugin I/O, including failures."""
     factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False, close_resets_only=False)
-    app_id, workspace, actor = str(uuid4()), str(uuid4()), str(uuid4())
+    workspace, actor = str(uuid4()), str(uuid4())
+    modes = (
+        AppMode.CHAT,
+        AppMode.COMPLETION,
+        AppMode.AGENT_CHAT,
+        AppMode.WORKFLOW,
+        AppMode.ADVANCED_CHAT,
+        AppMode.AGENT,
+    )
+    app_ids = {mode: str(uuid4()) for mode in modes}
     with factory.begin() as session:
-        app = App(id=app_id, tenant_id=workspace, name="Example", mode=mode, enable_site=True, enable_api=True)
-        session.add(app)
-        session.flush()
-        if mode in {AppMode.WORKFLOW, AppMode.ADVANCED_CHAT}:
-            session.add(
-                Workflow(
-                    tenant_id=workspace,
-                    app_id=app_id,
-                    type=WorkflowType.WORKFLOW,
-                    version=Workflow.VERSION_DRAFT,
-                    graph=json.dumps(
-                        {
-                            "nodes": [
-                                {
-                                    "id": "llm",
-                                    "data": {
-                                        "type": "llm",
-                                        "title": "LLM",
-                                        "model": {
-                                            "provider": "langgenius/openai/openai",
-                                            "name": "example",
-                                            "mode": "chat",
-                                        },
-                                        "prompt_template": [{"role": "system", "text": "Example"}],
-                                        "context": {"enabled": False},
-                                    },
-                                }
-                            ],
-                            "edges": [],
-                        }
-                    ),
-                    _features="{}",
-                    created_by=actor,
-                )
-            )
-        elif mode == AppMode.AGENT:
-            create_backing_agent_for_app(
-                session,
-                tenant_id=workspace,
-                account_id=actor,
-                app_id=app_id,
-                name="Example",
-                initial_soul=AgentSoulConfig(
-                    model=AgentSoulModelConfig(
-                        plugin_id="langgenius/openai",
-                        model_provider="langgenius/openai/openai",
-                        model="example",
-                    )
-                ),
-            )
-        else:
-            config = AppModelConfig(app_id=app_id, model='{"provider":"langgenius/openai/openai","name":"example"}')
-            session.add(config)
+        for mode, app_id in app_ids.items():
+            app = App(id=app_id, tenant_id=workspace, name="Example", mode=mode, enable_site=True, enable_api=True)
+            session.add(app)
             session.flush()
-            app.app_model_config_id = config.id
+            if mode in {AppMode.WORKFLOW, AppMode.ADVANCED_CHAT}:
+                session.add(
+                    Workflow(
+                        tenant_id=workspace,
+                        app_id=app_id,
+                        type=WorkflowType.WORKFLOW,
+                        version=Workflow.VERSION_DRAFT,
+                        graph=json.dumps(
+                            {
+                                "nodes": [
+                                    {
+                                        "id": "llm",
+                                        "data": {
+                                            "type": "llm",
+                                            "title": "LLM",
+                                            "model": {
+                                                "provider": "langgenius/openai/openai",
+                                                "name": "example",
+                                                "mode": "chat",
+                                            },
+                                            "prompt_template": [{"role": "system", "text": "Example"}],
+                                            "context": {"enabled": False},
+                                        },
+                                    }
+                                ],
+                                "edges": [],
+                            }
+                        ),
+                        _features="{}",
+                        created_by=actor,
+                    )
+                )
+            elif mode == AppMode.AGENT:
+                create_backing_agent_for_app(
+                    session,
+                    tenant_id=workspace,
+                    account_id=actor,
+                    app_id=app_id,
+                    name="Example",
+                    initial_soul=AgentSoulConfig(
+                        model=AgentSoulModelConfig(
+                            plugin_id="langgenius/openai",
+                            model_provider="langgenius/openai/openai",
+                            model="example",
+                        )
+                    ),
+                )
+            else:
+                config = AppModelConfig(app_id=app_id, model='{"provider":"langgenius/openai/openai","name":"example"}')
+                session.add(config)
+                session.flush()
+                app.app_model_config_id = config.id
 
     checked_out: set[object] = set()
     calls: list[list[str]] = []
+    remote_fails = False
 
     def checkout(connection: object, *_args: object) -> None:
         checked_out.add(connection)
@@ -711,28 +730,36 @@ def test_real_dsl_export_releases_connection_before_plugin_request(
         apps=AppExportRepository(session_factory=factory), serialize=AppDslService.serialize_export_data
     )
 
-    def export() -> str:
-        if surface == "console":
-            return gateway.export_dsl(RequestContext("request", None, actor, workspace), app_id, AppExportOptions())
-        if surface == "openapi":
-            return exports.export_app(
-                AppRequestContext(tenant_id=workspace, app_id=app_id),
-                AppExportOptions(),
-            )
-        return exports.export_for_inner(app_id, AppExportOptions())
-
     event.listen(sqlite_engine, "checkout", checkout)
     event.listen(sqlite_engine, "checkin", checkin)
     try:
-        if remote_fails:
-            with pytest.raises(RuntimeError, match="Plugin daemon unavailable"):
-                export()
-        else:
-            exported = yaml.safe_load(export())
-            assert exported["app"]["mode"] == mode
-            assert exported["dependencies"] == []
-        assert len(calls) == 1
-        assert not checked_out
+        for mode in modes:
+            app_id = app_ids[mode]
+            for fails in (False, True):
+                remote_fails = fails
+                for surface in ("console", "openapi", "inner"):
+                    calls.clear()
+
+                    def call(target_surface: str = surface, target_app_id: str = app_id) -> str:
+                        if target_surface == "console":
+                            return gateway.export_dsl(
+                                RequestContext("request", None, actor, workspace), target_app_id, AppExportOptions()
+                            )
+                        if target_surface == "openapi":
+                            return exports.export_app(
+                                AppRequestContext(tenant_id=workspace, app_id=target_app_id), AppExportOptions()
+                            )
+                        return exports.export_for_inner(target_app_id, AppExportOptions())
+
+                    if fails:
+                        with pytest.raises(RuntimeError, match="Plugin daemon unavailable"):
+                            call()
+                    else:
+                        exported = yaml.safe_load(call())
+                        assert exported["app"]["mode"] == mode
+                        assert exported["dependencies"] == []
+                    assert len(calls) == 1
+                    assert not checked_out
     finally:
         event.remove(sqlite_engine, "checkout", checkout)
         event.remove(sqlite_engine, "checkin", checkin)
@@ -797,19 +824,19 @@ def test_console_package_export_preserves_icons_without_holding_database_connect
         assert source.icon == upload.id
 
 
-@pytest.mark.parametrize("status", list(ImportStatus))
 def test_console_package_import_forwards_archive_and_closes_it(
     app_services: AppServices,
     copy_source: tuple[RequestContext, str],
     copy_connections: set[object],
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
-    status: ImportStatus,
 ) -> None:
     config_overrides(RBAC_ENABLED=False, DEPLOYMENT_EDITION="COMMUNITY")
     context, _ = copy_source
-    archives: list[PreparedAppPackage] = []
     dsl = "kind: app\napp: {mode: chat}\n"
+
+    archives: list[PreparedAppPackage] = []
+    current_status = ImportStatus.COMPLETED
 
     def import_app(
         _self: AppDslService,
@@ -825,32 +852,26 @@ def test_console_package_import_forwards_archive_and_closes_it(
         assert package.dsl == yaml_content == dsl
         assert not package.archive.closed
         archives.append(package)
-        return Import(id="import-1", status=status)
+        return Import(id="import-1", status=current_status)
 
     monkeypatch.setattr(AppDslService, "import_app", import_app)
-    with AppPackageService().export(dsl=dsl, name="Example", workflow_tools=[]) as exported:
-        result = app_services.console.import_app(context, AppImportParams(mode="yaml-content"), source=exported.archive)
-    assert result.status == status
-    assert len(archives) == 1
-    assert archives[0].archive.closed
+    for status in ImportStatus:
+        archives.clear()
+        current_status = status
+        with AppPackageService().export(dsl=dsl, name="Example", workflow_tools=[]) as exported:
+            result = app_services.console.import_app(
+                context, AppImportParams(mode="yaml-content"), source=exported.archive
+            )
+        assert result.status == status
+        assert len(archives) == 1
+        assert archives[0].archive.closed
 
 
-@pytest.mark.parametrize(
-    ("params", "draft_hash"),
-    [
-        (DraftGuardedImportParams(mode="yaml-content", yaml_content="kind: app\n", draft_hash="exported"), "exported"),
-        (DraftGuardedImportParams(mode="yaml-content", yaml_content="kind: app\n"), None),
-        (AppImportParams(mode="yaml-content", yaml_content="kind: app\n"), None),
-    ],
-    ids=["guarded", "guarded-without-hash", "console"],
-)
 def test_dsl_import_forwards_only_a_guarded_draft_hash(
     app_services: AppServices,
     copy_source: tuple[RequestContext, str],
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
-    params: AppImportParams,
-    draft_hash: str | None,
 ) -> None:
     config_overrides(RBAC_ENABLED=False, DEPLOYMENT_EDITION="COMMUNITY")
     context, _ = copy_source
@@ -862,37 +883,22 @@ def test_dsl_import_forwards_only_a_guarded_draft_hash(
 
     monkeypatch.setattr(AppDslService, "import_app", import_app)
 
-    app_services.console.import_app(context, params)
+    cases: list[tuple[AppImportParams, str | None]] = [
+        (DraftGuardedImportParams(mode="yaml-content", yaml_content="kind: app\n", draft_hash="exported"), "exported"),
+        (DraftGuardedImportParams(mode="yaml-content", yaml_content="kind: app\n"), None),
+        (AppImportParams(mode="yaml-content", yaml_content="kind: app\n"), None),
+    ]
+    for params, draft_hash in cases:
+        forwarded.clear()
+        app_services.console.import_app(context, params)
+        assert forwarded == [draft_hash]
 
-    assert forwarded == [draft_hash]
 
-
-@pytest.mark.parametrize(
-    ("enter", "expected"),
-    [
-        (
-            lambda services, context, _app_id, params: services.imports.import_app(
-                context, params, preserve_agent_bindings=True
-            ),
-            [True],
-        ),
-        (lambda services, context, _app_id, params: services.console.import_app(context, params), [False]),
-        (
-            lambda services, context, app_id, _params: services.console.copy(
-                context, app_id, CopyAppParams(name="Copy")
-            ),
-            [True],
-        ),
-    ],
-    ids=["imports-on", "console", "copy"],
-)
 def test_import_forwards_preserve_agent_bindings_per_entry(
     app_services: AppServices,
     copy_source: tuple[RequestContext, str],
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
-    enter: Callable[[AppServices, RequestContext, str, AppImportParams], object],
-    expected: list[bool],
 ) -> None:
     monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", lambda **_kwargs: [])
     config_overrides(RBAC_ENABLED=False, DEPLOYMENT_EDITION="COMMUNITY")
@@ -906,9 +912,15 @@ def test_import_forwards_preserve_agent_bindings_per_entry(
     monkeypatch.setattr(AppDslService, "import_app", import_app)
     params = AppImportParams(mode="yaml-content", yaml_content="kind: app\n")
 
-    enter(app_services, context, app_id, params)
-
-    assert forwarded == expected
+    entries: list[tuple[Callable[[], object], list[bool]]] = [
+        (lambda: app_services.imports.import_app(context, params, preserve_agent_bindings=True), [True]),
+        (lambda: app_services.console.import_app(context, params), [False]),
+        (lambda: app_services.console.copy(context, app_id, CopyAppParams(name="Copy")), [True]),
+    ]
+    for enter, expected in entries:
+        forwarded.clear()
+        enter()
+        assert forwarded == expected
 
 
 @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
@@ -996,29 +1008,21 @@ def test_workflow_starter_draft_is_empty() -> None:
     assert console_gateway._STARTER_DRAFT_GRAPHS[AppMode.WORKFLOW] == {"nodes": [], "edges": []}
 
 
-@pytest.mark.parametrize("webapp_auth", [False, True])
-@pytest.mark.parametrize("commit_fails", [False, True])
-@pytest.mark.parametrize("entry", ["import", "confirm", "copy"])
-@pytest.mark.parametrize("status", list(ImportStatus))
-@pytest.mark.parametrize("created", [False, True])
 def test_import_access_runs_after_successful_commit(
     sqlite_session_factory: sessionmaker[Session],
     copy_source: tuple[RequestContext, str],
     copy_connections: set[object],
     monkeypatch: pytest.MonkeyPatch,
-    entry: str,
-    status: ImportStatus,
-    created: bool,
-    commit_fails: bool,
-    webapp_auth: bool,
 ) -> None:
     context, app_id = copy_source
-    result = Import(id="import", status=status, app_id=app_id, app_mode=AppMode.WORKFLOW, app_created=created)
     events: list[str] = []
+    current_result = Import(id="import", status=ImportStatus.COMPLETED, app_id=app_id, app_mode=AppMode.WORKFLOW)
+    current_commit_fails = False
+    current_webapp_auth = False
 
     class Dsl:
         def __init__(self, session: Session) -> None:
-            if commit_fails:
+            if current_commit_fails:
 
                 def fail_commit(_: Session) -> None:
                     raise RuntimeError("commit failed")
@@ -1028,10 +1032,10 @@ def test_import_access_runs_after_successful_commit(
             event.listen(session, "after_rollback", lambda _: events.append("rollback"))
 
         def import_app(self, **_kwargs: object) -> Import:
-            return result
+            return current_result
 
         def confirm_import(self, **_kwargs: object) -> Import:
-            return result
+            return current_result
 
     def sync(tenant_id: str, account_id: str, resource_type: str, resource_id: str) -> None:
         assert not copy_connections
@@ -1050,7 +1054,7 @@ def test_import_access_runs_after_successful_commit(
         events.append("private")
 
     monkeypatch.setattr("services.enterprise.rbac_service.try_sync_creator_access_policy_member_bindings", sync)
-    monkeypatch.setattr(SystemFeatureService, "is_webapp_auth_enabled", lambda: webapp_auth)
+    monkeypatch.setattr(SystemFeatureService, "is_webapp_auth_enabled", lambda: current_webapp_auth)
     monkeypatch.setattr(EnterpriseService.WebAppAuth, "update_app_access_mode", set_access)
     workspace_skills = build_workspace_skill_reader(database_client=sqlite_session_factory)
     gateway = AppTransferGateway(
@@ -1069,55 +1073,72 @@ def test_import_access_runs_after_successful_commit(
         ),
         recommended_packages=RecommendedAppPackageService(sources=Mock(), exporter=Mock()),
     )
-    import_entry = gateway.import_copy if entry == "copy" else gateway.import_dsl
-    if commit_fails and status != ImportStatus.FAILED and not (entry == "copy" and status == ImportStatus.PENDING):
-        if entry == "confirm":
-            with pytest.raises(RuntimeError, match="commit failed"):
-                gateway.confirm_definition(context, "import")
-        else:
-            with pytest.raises(RuntimeError, match="commit failed"):
-                import_entry(context, AppImportParams(mode="yaml-content"))
-        assert "sync" not in events
-        assert "private" not in events
-        return
-    if entry == "confirm":
-        returned = gateway.confirm_definition(context, "import")
-    else:
-        returned = import_entry(context, AppImportParams(mode="yaml-content"))
-    assert returned is result
-    expected = created and status in (ImportStatus.COMPLETED, ImportStatus.COMPLETED_WITH_WARNINGS)
-    assert (events.count("sync") == 1) is expected
-    # A copy inherits its source app's access mode instead.
-    assert (events.count("private") == 1) is (expected and webapp_auth and entry != "copy")
+
+    for entry in ("import", "confirm", "copy"):
+        import_entry = gateway.import_copy if entry == "copy" else gateway.import_dsl
+        for status in ImportStatus:
+            for created in (False, True):
+                current_result = Import(
+                    id="import", status=status, app_id=app_id, app_mode=AppMode.WORKFLOW, app_created=created
+                )
+                for commit_fails in (False, True):
+                    current_commit_fails = commit_fails
+                    for webapp_auth in (False, True):
+                        current_webapp_auth = webapp_auth
+                        events.clear()
+                        if (
+                            commit_fails
+                            and status != ImportStatus.FAILED
+                            and not (entry == "copy" and status == ImportStatus.PENDING)
+                        ):
+                            if entry == "confirm":
+                                with pytest.raises(RuntimeError, match="commit failed"):
+                                    gateway.confirm_definition(context, "import")
+                            else:
+                                with pytest.raises(RuntimeError, match="commit failed"):
+                                    import_entry(context, AppImportParams(mode="yaml-content"))
+                            assert "sync" not in events
+                            assert "private" not in events
+                            continue
+                        if entry == "confirm":
+                            returned = gateway.confirm_definition(context, "import")
+                        else:
+                            returned = import_entry(context, AppImportParams(mode="yaml-content"))
+                        assert returned is current_result
+                        expected = created and status in (ImportStatus.COMPLETED, ImportStatus.COMPLETED_WITH_WARNINGS)
+                        assert (events.count("sync") == 1) is expected
+                        # A copy inherits its source app's access mode instead.
+                        assert (events.count("private") == 1) is (expected and webapp_auth and entry != "copy")
 
 
-@pytest.mark.parametrize("confirm", [False, True])
-@pytest.mark.parametrize("webapp_auth", [False, True])
 def test_non_console_import_makes_the_new_app_private(
     app_services: AppServices,
     copy_source: tuple[RequestContext, str],
     monkeypatch: pytest.MonkeyPatch,
-    webapp_auth: bool,
-    confirm: bool,
 ) -> None:
     """difyctl and the enterprise inner API import through AppImportService, not the console service."""
     context, app_id = copy_source
     result = Import(id="import", status=ImportStatus.COMPLETED, app_id=app_id, app_created=True)
     access_updates: list[tuple[str, str]] = []
-    monkeypatch.setattr(AppDslService, "confirm_import" if confirm else "import_app", lambda *_args, **_kwargs: result)
-    monkeypatch.setattr(SystemFeatureService, "is_webapp_auth_enabled", lambda: webapp_auth)
+    current_webapp_auth = False
+    monkeypatch.setattr(AppDslService, "confirm_import", lambda *_args, **_kwargs: result)
+    monkeypatch.setattr(AppDslService, "import_app", lambda *_args, **_kwargs: result)
+    monkeypatch.setattr(SystemFeatureService, "is_webapp_auth_enabled", lambda: current_webapp_auth)
     monkeypatch.setattr(
         EnterpriseService.WebAppAuth,
         "update_app_access_mode",
         lambda imported_id, access_mode: access_updates.append((imported_id, access_mode)),
     )
 
-    if confirm:
-        app_services.imports.confirm_import(context, "import")
-    else:
-        app_services.imports.import_app(context, AppImportParams(mode="yaml-content", yaml_content="app: {}"))
-
-    assert access_updates == ([(app_id, "private")] if webapp_auth else [])
+    for confirm in (False, True):
+        for webapp_auth in (False, True):
+            current_webapp_auth = webapp_auth
+            access_updates.clear()
+            if confirm:
+                app_services.imports.confirm_import(context, "import")
+            else:
+                app_services.imports.import_app(context, AppImportParams(mode="yaml-content", yaml_content="app: {}"))
+            assert access_updates == ([(app_id, "private")] if webapp_auth else [])
 
 
 def test_console_package_export_forwards_roster_options(

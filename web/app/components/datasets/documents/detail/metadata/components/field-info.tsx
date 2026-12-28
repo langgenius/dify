@@ -12,8 +12,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
+import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useTranslation } from 'react-i18next'
-import AutoHeightTextarea from '@/app/components/base/auto-height-textarea'
 import { getTextWidthWithCanvas } from '@/utils'
 import s from '../style.module.css'
 
@@ -81,12 +81,13 @@ const FieldInfo = ({
 
     if (inputType === 'textarea') {
       return (
-        <AutoHeightTextarea
+        <Textarea
           aria-label={label}
-          onChange={(e) => onUpdate?.(e.target.value)}
+          size="sm"
           value={value}
-          className={s.textArea}
+          onValueChange={(nextValue) => onUpdate?.(nextValue)}
           placeholder={`${t(($) => $['metadata.placeholder.add'], { ns: 'datasetDocuments' })}${label}`}
+          className="field-sizing-content max-h-24 min-h-9 resize-none"
         />
       )
     }
@@ -118,7 +119,7 @@ const FieldInfo = ({
       >
         {label}
       </div>
-      <div className="flex grow items-center gap-1 text-text-secondary">
+      <div className="flex min-w-0 grow items-center gap-1 text-text-secondary">
         {valueIcon}
         {renderContent()}
       </div>

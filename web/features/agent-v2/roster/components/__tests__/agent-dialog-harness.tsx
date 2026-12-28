@@ -1,7 +1,6 @@
 import type { AgentFormSource } from '../agent-form'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { useMutation } from '@tanstack/react-query'
-import { useRef } from 'react'
 import { consoleQuery } from '@/service/console'
 import { DuplicateAgentDialogContent } from '../duplicate-agent-dialog'
 import { EditAgentDialogContent } from '../edit-agent-dialog'
@@ -14,18 +13,13 @@ type AgentDialogHarnessProps = {
 
 export function EditAgentDialog({ agent, open, onOpenChange }: AgentDialogHarnessProps) {
   const agentUpdate = useMutation(consoleQuery.agent.byAgentId.put.mutationOptions())
-  const preparingRef = useRef(false)
 
   return (
     <Dialog
       open={open}
       disablePointerDismissal
       onOpenChange={(nextOpen, details) => {
-        if (
-          !nextOpen &&
-          details.reason !== 'imperative-action' &&
-          (agentUpdate.isPending || preparingRef.current)
-        )
+        if (!nextOpen && details.reason !== 'imperative-action' && agentUpdate.isPending)
           details.cancel()
         else onOpenChange(nextOpen)
       }}
@@ -33,9 +27,6 @@ export function EditAgentDialog({ agent, open, onOpenChange }: AgentDialogHarnes
       <EditAgentDialogContent
         agent={agent}
         pending={agentUpdate.isPending}
-        onPreparingChange={(preparing) => {
-          preparingRef.current = preparing
-        }}
         onSubmit={(body) =>
           agentUpdate.mutate(
             { params: { agent_id: agent.id }, body },
@@ -49,18 +40,13 @@ export function EditAgentDialog({ agent, open, onOpenChange }: AgentDialogHarnes
 
 export function DuplicateAgentDialog({ agent, open, onOpenChange }: AgentDialogHarnessProps) {
   const agentCopy = useMutation(consoleQuery.agent.byAgentId.copy.post.mutationOptions())
-  const preparingRef = useRef(false)
 
   return (
     <Dialog
       open={open}
       disablePointerDismissal
       onOpenChange={(nextOpen, details) => {
-        if (
-          !nextOpen &&
-          details.reason !== 'imperative-action' &&
-          (agentCopy.isPending || preparingRef.current)
-        )
+        if (!nextOpen && details.reason !== 'imperative-action' && agentCopy.isPending)
           details.cancel()
         else onOpenChange(nextOpen)
       }}
@@ -68,9 +54,6 @@ export function DuplicateAgentDialog({ agent, open, onOpenChange }: AgentDialogH
       <DuplicateAgentDialogContent
         agent={agent}
         pending={agentCopy.isPending}
-        onPreparingChange={(preparing) => {
-          preparingRef.current = preparing
-        }}
         onSubmit={(body) =>
           agentCopy.mutate(
             { params: { agent_id: agent.id }, body },

@@ -41,6 +41,14 @@ from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_upload_file
 
 
+@pytest.fixture(scope="module")
+def service_api_file_app() -> Flask:
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+    app.register_blueprint(bp)
+    return app
+
+
 @pytest.fixture
 def mock_app_model() -> App:
     app = App(
@@ -193,7 +201,7 @@ class TestFileApiPost:
 
     def test_upload_exceeding_image_limit_returns_413(
         self,
-        app: Flask,
+        service_api_file_app: Flask,
         monkeypatch: pytest.MonkeyPatch,
         mock_app_model: App,
         mock_end_user: EndUser,
@@ -206,8 +214,10 @@ class TestFileApiPost:
         from controllers.service_api.app.file import FileApi
 
         apply_config_overrides(monkeypatch, UPLOAD_IMAGE_FILE_SIZE_LIMIT=1, UPLOAD_FILE_SIZE_LIMIT=5)
-        app.extensions["application_services"] = replace(
-            application_service_graph, files=build_file_service(session_factory=sqlite_session_factory)
+        monkeypatch.setitem(
+            service_api_file_app.extensions,
+            "application_services",
+            replace(application_service_graph, files=build_file_service(session_factory=sqlite_session_factory)),
         )
         handler = unwrap(FileApi.post)
 
@@ -216,9 +226,8 @@ class TestFileApiPost:
             return handler(api, app_model=mock_app_model, end_user=mock_end_user)
 
         monkeypatch.setattr(FileApi, "post", admitted_post)
-        app.register_blueprint(bp)
         data = {"file": (BytesIO(b"x" * (1024 * 1024 + 1)), "photo.jpg", "image/jpeg")}
-        response = app.test_client().post("/v1/files/upload", data=data)
+        response = service_api_file_app.test_client().post("/v1/files/upload", data=data)
 
         assert response.status_code == 413
         assert response.get_json() == {

@@ -5,11 +5,9 @@ import type { AppListUrlQuery } from './query-params'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { throttle, useQueryStates } from 'nuqs'
-import { useCallback, useId, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useId, useRef, useState } from 'react'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { AppImportFileDrop } from '@/features/app-creation/app-import-file-drop'
-import { useDifyBuilderAvailability } from '@/features/dify-builder/use-enabled'
-import dynamic from '@/next/dynamic'
 import { hasPermission } from '@/utils/permission'
 import { AppListCatalog } from './app-list-catalog'
 import { AppListCreationModals } from './app-list-creation-modals'
@@ -21,12 +19,10 @@ import { NotionResult } from './notion-result'
 import { buildAppListQueryInput } from './queries'
 import { appCreationQueryParsers, appListQueryParsers, serializeAppListQuery } from './query-params'
 
-const TagManagementDialog = dynamic(
-  () =>
-    import('@/features/tag-management/tag-management-dialog').then(
-      (mod) => mod.TagManagementDialog,
-    ),
-  { ssr: false },
+const TagManagementDialog = lazy(() =>
+  import('@/features/tag-management/tag-management-dialog').then((mod) => ({
+    default: mod.TagManagementDialog,
+  })),
 )
 
 // Marks a creation history entry that the list pushed over its own entry, so closing can
@@ -46,8 +42,6 @@ type Props = {
 
 export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const { enabled: isBuilderEnabled, isPending: isBuilderFeaturePending } =
-    useDifyBuilderAvailability()
 
   const [urlQuery, setUrlQuery] = useQueryStates(appListQueryParsers)
   const normalizedQuery: AppListUrlQuery = supportsPublishStatusFilter(urlQuery.category)
@@ -73,18 +67,14 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     creatorIDs.length > 0 ||
     published !== null
 
-  const appListQuery = useMemo<AppListQuery>(
-    () =>
-      buildAppListQueryInput({
-        category,
-        creatorIDs,
-        keywords: debouncedKeywords,
-        published,
-        sort_by: sortBy,
-        tagIDs,
-      }),
-    [category, creatorIDs, debouncedKeywords, published, sortBy, tagIDs],
-  )
+  const appListQuery: AppListQuery = buildAppListQueryInput({
+    category,
+    creatorIDs,
+    keywords: debouncedKeywords,
+    published,
+    sort_by: sortBy,
+    tagIDs,
+  })
 
   const resetCatalogScroll = () => {
     scrollViewportRef.current?.scrollTo({ top: 0 })
@@ -117,25 +107,16 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     void setUrlQuery({ published: unpublishedOnly ? 'unpublished' : null })
   }
 
-  const openCreationDialog = useCallback(
-    async (create: 'blank' | 'template') => {
-      if (!canCreateApp) return
-      const switching = creationQuery.create !== null
-      const pushed = !switching || isPushedCreationEntry()
-      await setCreationQuery({ create, mode: null }, { history: switching ? 'replace' : 'push' })
-      if (pushed) markPushedCreationEntry()
-    },
-    [canCreateApp, creationQuery.create, setCreationQuery],
-  )
-  const openCreateBlankModal = useCallback(
-    () => void openCreationDialog('blank'),
-    [openCreationDialog],
-  )
-  const openCreateTemplateDialog = useCallback(
-    () => void openCreationDialog('template'),
-    [openCreationDialog],
-  )
-  const closeCreationDialog = useCallback(() => {
+  const openCreationDialog = async (create: 'blank' | 'template') => {
+    if (!canCreateApp) return
+    const switching = creationQuery.create !== null
+    const pushed = !switching || isPushedCreationEntry()
+    await setCreationQuery({ create, mode: null }, { history: switching ? 'replace' : 'push' })
+    if (pushed) markPushedCreationEntry()
+  }
+  const openCreateBlankModal = () => void openCreationDialog('blank')
+  const openCreateTemplateDialog = () => void openCreationDialog('template')
+  const closeCreationDialog = () => {
     if (dslImport) {
       setDSLImport(null)
     } else if (isPushedCreationEntry()) {
@@ -144,11 +125,11 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
       // Opened from a link or a reload: clear the query without leaving the page.
       void setCreationQuery(null, { history: 'replace' })
     }
-  }, [dslImport, setCreationQuery])
-  const openCreateFromDSLModal = useCallback(() => {
+  }
+  const openCreateFromDSLModal = () => {
     if (canCreateApp) setDSLImport({})
-  }, [canCreateApp])
-  const openTagManagement = useCallback(() => setShowTagManagementDialog(true), [])
+  }
+  const openTagManagement = () => setShowTagManagementDialog(true)
 
   return (
     <StudioListNavigation
@@ -178,8 +159,6 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
             creatorIDs={creatorIDs}
             sortBy={sortBy}
             unpublishedOnly={published === 'unpublished'}
-            isBuilderEnabled={isBuilderEnabled}
-            isBuilderFeaturePending={isBuilderFeaturePending}
             onCategoryChange={changeCategory}
             onTagIDsChange={changeTagIDs}
             onKeywordsChange={changeKeywords}
@@ -196,8 +175,6 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
             appListQuery={appListQuery}
             canCreateApp={canCreateApp}
             hasActiveFilters={hasActiveFilters}
-            isBuilderEnabled={isBuilderEnabled}
-            isBuilderFeaturePending={isBuilderFeaturePending}
             onCreateBlank={openCreateBlankModal}
             onCreateLearnDify={onCreateLearnDify}
             onCreateTemplate={openCreateTemplateDialog}
@@ -209,11 +186,13 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
         </div>
 
         <NotionResult />
-        <TagManagementDialog
-          type="app"
-          show={showTagManagementDialog}
-          onClose={() => setShowTagManagementDialog(false)}
-        />
+        <Suspense fallback={null}>
+          <TagManagementDialog
+            type="app"
+            show={showTagManagementDialog}
+            onClose={() => setShowTagManagementDialog(false)}
+          />
+        </Suspense>
       </AppImportFileDrop>
 
       <AppListCreationModals

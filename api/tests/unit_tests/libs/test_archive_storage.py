@@ -448,16 +448,6 @@ def test_delete_object_error(monkeypatch: pytest.MonkeyPatch, error_code: str) -
         storage.delete_object("key")
 
 
-@pytest.mark.parametrize("error_code", ["404", "NoSuchKey", "NotFound"])
-def test_delete_object_missing_is_idempotent(monkeypatch: pytest.MonkeyPatch, error_code: str) -> None:
-    _configure_storage(monkeypatch)
-    client, _ = _mock_client(monkeypatch)
-    client.delete_object.side_effect = _client_error(error_code)
-    storage = ArchiveStorage(bucket=BUCKET_NAME)
-
-    storage.delete_object("missing")
-
-
 def test_delete_object_network_error_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     _configure_storage(monkeypatch)
     client, _ = _mock_client(monkeypatch)

@@ -139,7 +139,7 @@ export const InvitedRow = ({ ref, invitee, canManage, onRevoke }: InvitedRowProp
                 </IconButton>
               }
             />
-            <MenuContent align="end" className="min-w-45 rounded-xl">
+            <MenuContent align="end" className="min-w-45">
               <MenuItem
                 className="system-sm-medium text-text-secondary"
                 disabled={resend.isPending}

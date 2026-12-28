@@ -2,7 +2,6 @@ import type { Node } from '../types'
 import type { RunAndHistoryProps } from './run-and-history'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useAtomValue } from 'jotai'
-import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
 import { useInputFieldPanel } from '@/app/components/rag-pipeline/hooks/use-input-field-panel'
 import { editorResourceKindAtom } from '../editor-resource/state'
@@ -48,7 +47,6 @@ const HeaderInNormal = ({ components, controls, runAndHistoryProps }: HeaderInNo
   const setShowVariableInspectPanel = useStore((s) => s.setShowVariableInspectPanel)
   const setShowChatVariablePanel = useStore((s) => s.setShowChatVariablePanel)
   const setShowGlobalVariablePanel = useStore((s) => s.setShowGlobalVariablePanel)
-  const onWorkflowHistoryOpen = useHooksStore((s) => s.onWorkflowHistoryOpen)
   const { handleBackupDraft } = useWorkflowRun()
   const { closeAllInputFieldPanels } = useInputFieldPanel()
   const showEnvButton = controls?.showEnvButton !== false
@@ -56,7 +54,7 @@ const HeaderInNormal = ({ components, controls, runAndHistoryProps }: HeaderInNo
   const showContextButtons =
     !!components?.chatVariableTrigger || showEnvButton || showGlobalVariableButton
 
-  const onStartRestoring = useCallback(() => {
+  const onStartRestoring = () => {
     const selectedNode = (canvasStore.getState().getNodes() as Node[]).find(
       (node) => node.data.selected,
     )
@@ -71,24 +69,8 @@ const HeaderInNormal = ({ components, controls, runAndHistoryProps }: HeaderInNo
     setShowVariableInspectPanel(false)
     setShowChatVariablePanel(false)
     setShowGlobalVariablePanel(false)
-    onWorkflowHistoryOpen()
     closeAllInputFieldPanels()
-  }, [
-    workflowStore,
-    canvasStore,
-    isApp,
-    handleCancelDebugAndPreviewPanel,
-    handleBackupDraft,
-    handleNodeSelect,
-    setShowWorkflowVersionHistoryPanel,
-    setShowEnvPanel,
-    setShowDebugAndPreviewPanel,
-    setShowVariableInspectPanel,
-    setShowChatVariablePanel,
-    setShowGlobalVariablePanel,
-    onWorkflowHistoryOpen,
-    closeAllInputFieldPanels,
-  ])
+  }
 
   // Keep navigation independent of status text while reserving space for the actions.
   return (

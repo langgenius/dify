@@ -27,7 +27,6 @@ export function getAgentWebAppUrl(agent?: AgentAppDetailWithSite) {
   const token = site?.access_token ?? site?.code
   if (!token) return ''
 
-  const baseUrl =
-    site?.app_base_url || (typeof window === 'undefined' ? '' : window.location.origin)
+  const baseUrl = site?.app_base_url || window.location.origin
   return `${baseUrl.replace(/\/$/, '')}/agent/${token}`
 }

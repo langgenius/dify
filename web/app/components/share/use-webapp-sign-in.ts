@@ -1,5 +1,4 @@
 import { useMutation } from '@tanstack/react-query'
-import { useCallback } from 'react'
 import { resolveWebAppAddress } from '@/service/webapp-address'
 import { beginWebAppAccountLogin } from '@/service/webapp/login'
 import useSignInUrl from './use-sign-in-url'
@@ -26,6 +25,6 @@ export default function useWebAppSignIn() {
     },
   })
   const { mutate } = operation
-  const signIn = useCallback(() => mutate(), [mutate])
+  const signIn = () => mutate()
   return { signIn, pending: operation.isPending, error: operation.error }
 }

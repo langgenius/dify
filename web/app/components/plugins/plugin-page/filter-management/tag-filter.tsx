@@ -18,7 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import { useMemo, useRef } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useTags } from '../../hooks'
 
@@ -29,7 +29,7 @@ type TagsFilterProps = {
 const TagsFilter = ({ value, onChange }: TagsFilterProps) => {
   const { t } = useTranslation(['common', 'pluginTags'])
   const { tags, getTagLabel } = useTags()
-  const items = useMemo(() => tags.map((tag) => ({ value: tag.name, label: tag.label })), [tags])
+  const items = tags.map((tag) => ({ value: tag.name, label: tag.label }))
   const tagsLabel = t(($) => $['tag.tags'], { ns: 'common' })
   const searchLabel = t(($) => $.searchTags, { ns: 'pluginTags' })
   const selectedLabels = value.map((tag) => getTagLabel(tag))

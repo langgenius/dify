@@ -22,12 +22,12 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Translation } from 'react-i18next'
+import { useLocation, useNavigate } from 'react-router'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { useDocLink } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { currentWorkspaceAtom, isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { usePathname, useRouter } from '@/next/navigation'
 import { hasPermission } from '@/utils/permission'
 import { getStepByStepTourPermissionVariant, trackStepByStepTourEvent } from './analytics'
 import {
@@ -95,8 +95,6 @@ const isOptionalGuideTargetAvailable = (guide: StepByStepTourGuide, pathname: st
   if (guide.integrationSection && pathname !== buildIntegrationPath(guide.integrationSection))
     return true
 
-  if (typeof document === 'undefined') return true
-
   return Boolean(document.querySelector(getStepByStepTourTargetSelector(guide.target)))
 }
 
@@ -123,8 +121,8 @@ export default function StepByStepTourMount({
   className,
   recoveryAnchorRef,
 }: StepByStepTourMountProps) {
-  const router = useRouter()
-  const pathname = usePathname()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
   const docLink = useDocLink()
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
@@ -285,8 +283,8 @@ export default function StepByStepTourMount({
     if (lastRequestedIntegrationRouteRef.current === activeGuideRoute) return
 
     lastRequestedIntegrationRouteRef.current = activeGuideRoute
-    router.replace(activeGuideRoute)
-  }, [activeGuide?.integrationSection, activeTask?.id, pathname, router])
+    void navigate(activeGuideRoute, { replace: true })
+  }, [activeGuide?.integrationSection, activeTask?.id, pathname, navigate])
 
   useEffect(() => {
     if (!visible) return
@@ -646,7 +644,7 @@ export default function StepByStepTourMount({
                 }
 
                 startTask({ taskId, guideGroup })
-                router.push(task.route)
+                void navigate(task.route)
               }}
               onUncompleteTask={(taskId) => {
                 uncompleteTask({

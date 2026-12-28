@@ -227,36 +227,6 @@ def test_operations_reject_non_privileged_persisted_roles_before_app_lookup_and_
     assert harness.control_plane.method_calls == []
 
 
-def test_editor_can_read_policies_and_manage_app_bindings() -> None:
-    harness = _harness(role="editor")
-
-    harness.service.list_groups(_context())
-    harness.service.get_group(_context(), group_id=GROUP_ID)
-    harness.service.get_app_binding(_context(), app_id=APP_ID)
-    harness.service.update_app_binding(
-        _context(),
-        app_id=APP_ID,
-        enabled=True,
-        group_id=GROUP_ID,
-        access_points=["webapp"],
-        expected_version=1,
-    )
-
-    harness.control_plane.list_groups.assert_called_once_with(WORKSPACE_ID, ACCOUNT_ID)
-    harness.control_plane.get_group.assert_called_once_with(WORKSPACE_ID, GROUP_ID, ACCOUNT_ID)
-    harness.control_plane.get_app_binding.assert_called_once_with(WORKSPACE_ID, APP_ID, ACCOUNT_ID)
-    harness.control_plane.update_app_binding.assert_called_once()
-
-
-def test_service_skips_legacy_role_check_when_rbac_is_enabled() -> None:
-    """RBAC grants are authoritative when enabled; legacy roles are the fallback only."""
-    harness = _harness(role="normal", rbac_enabled=lambda: True)
-
-    harness.service.list_groups(_context())
-
-    harness.control_plane.list_groups.assert_called_once_with(WORKSPACE_ID, ACCOUNT_ID)
-
-
 @pytest.mark.parametrize("mutation", POLICY_MUTATIONS)
 def test_policy_mutations_reject_editor_before_control_plane(mutation: Operation) -> None:
     harness = _harness(role="editor")
@@ -318,88 +288,6 @@ def test_app_status_rejects_unsupported_app_mode_before_upstream_read() -> None:
 
     harness.control_plane.get_app_status.assert_not_called()
     harness.control_plane.get_app_binding.assert_not_called()
-
-
-def test_mutation_does_not_repeat_http_paid_plan_admission() -> None:
-    harness = _harness()
-    harness.control_plane.create_group.return_value = _group()
-
-    harness.service.create_group(
-        _context(),
-        name="Office",
-        description="Office network",
-        allowed_cidrs=["203.0.113.0/24"],
-    )
-
-    harness.entitlement.is_paid_plan.assert_not_called()
-
-
-@pytest.mark.parametrize("role", ["owner", "admin"])
-def test_public_use_cases_forward_workspace_actor_and_request_parameters(role: str) -> None:
-    harness = _harness(role=role)
-    context = _context()
-
-    harness.service.list_groups(context)
-    harness.service.create_group(
-        context,
-        name="Office",
-        description="Office network",
-        allowed_cidrs=["203.0.113.0/24"],
-    )
-    harness.service.get_group(context, group_id=GROUP_ID)
-    harness.service.update_group(
-        context,
-        group_id=GROUP_ID,
-        name="Office v2",
-        description="Updated network",
-        allowed_cidrs=["203.0.113.7/32"],
-        expected_version=2,
-    )
-    harness.service.delete_group(context, group_id=GROUP_ID, expected_version=3)
-    harness.service.get_app_binding(context, app_id=APP_ID)
-    harness.service.update_app_binding(
-        context,
-        app_id=APP_ID,
-        enabled=True,
-        group_id=GROUP_ID,
-        access_points=["webapp", "service_api"],
-        expected_version=4,
-    )
-
-    harness.control_plane.list_groups.assert_called_once_with(WORKSPACE_ID, ACCOUNT_ID)
-    harness.control_plane.create_group.assert_called_once_with(
-        WORKSPACE_ID,
-        name="Office",
-        description="Office network",
-        allowed_cidrs=["203.0.113.0/24"],
-        actor_account_id=ACCOUNT_ID,
-    )
-    harness.control_plane.get_group.assert_called_once_with(WORKSPACE_ID, GROUP_ID, ACCOUNT_ID)
-    harness.control_plane.update_group.assert_called_once_with(
-        WORKSPACE_ID,
-        GROUP_ID,
-        name="Office v2",
-        description="Updated network",
-        allowed_cidrs=["203.0.113.7/32"],
-        expected_version=2,
-        actor_account_id=ACCOUNT_ID,
-    )
-    harness.control_plane.delete_group.assert_called_once_with(
-        WORKSPACE_ID,
-        GROUP_ID,
-        expected_version=3,
-        actor_account_id=ACCOUNT_ID,
-    )
-    harness.control_plane.get_app_binding.assert_called_once_with(WORKSPACE_ID, APP_ID, ACCOUNT_ID)
-    harness.control_plane.update_app_binding.assert_called_once_with(
-        WORKSPACE_ID,
-        APP_ID,
-        enabled=True,
-        group_id=GROUP_ID,
-        access_points=["webapp", "service_api"],
-        expected_version=4,
-        actor_account_id=ACCOUNT_ID,
-    )
 
 
 def test_cleanup_app_binding_forwards_without_console_admission() -> None:

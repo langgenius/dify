@@ -1,5 +1,6 @@
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { MouseEvent, Ref } from 'react'
+import type { RoleAssignmentMode } from './role-assignment'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useMergedRefs } from '@langgenius/dify-ui/use-merged-refs'
@@ -17,7 +18,7 @@ type MemberRowProps = {
   isCurrentUser: boolean
   canManage: boolean
   canTransferOwnership: boolean
-  allowMultipleRoles: boolean
+  roleAssignment: RoleAssignmentMode
 }
 
 export const MemberRow = ({
@@ -27,7 +28,7 @@ export const MemberRow = ({
   isCurrentUser,
   canManage,
   canTransferOwnership,
-  allowMultipleRoles,
+  roleAssignment,
 }: MemberRowProps) => {
   const { t } = useTranslation(['workspaceMembers'])
   const rowRef = useRef<HTMLTableRowElement>(null)
@@ -99,7 +100,7 @@ export const MemberRow = ({
             onRemove={() => onRemove(rowRef.current)}
             isCurrentUser={isCurrentUser}
             canTransferOwnership={canTransferOwnership}
-            allowMultipleRoles={allowMultipleRoles}
+            roleAssignment={roleAssignment}
           />
         </td>
       )}

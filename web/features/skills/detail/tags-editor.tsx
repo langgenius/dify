@@ -47,7 +47,7 @@ export function SkillTagsEditor({
   const [tagSearch, setTagSearch] = useState('')
   const [draftTags, setDraftTags] = useState<string[] | null>(null)
   const [isSavingTags, setIsSavingTags] = useState(false)
-  const persistedTags = useMemo(() => detail?.tags ?? [], [detail?.tags])
+  const persistedTags = detail?.tags ?? []
   const tags = persistedTags
   const visibleTags = draftTags ?? tags
   const metadataMutation = useMutation(
@@ -92,12 +92,9 @@ export function SkillTagsEditor({
 
     return options
   }, [draftTags, normalizedTagSearch, tags, tagsQuery.data?.data])
-  const tagOptionById = useMemo(() => new Map(tagOptions.map((tag) => [tag.id, tag])), [tagOptions])
-  const selectItems = useMemo(
-    () => tagOptions.map((tag) => ({ value: tag.id, label: tag.name })),
-    [tagOptions],
-  )
-  const draftTagIds = useMemo(() => visibleTags.map(getSkillTagOptionId), [visibleTags])
+  const tagOptionById = new Map(tagOptions.map((tag) => [tag.id, tag]))
+  const selectItems = tagOptions.map((tag) => ({ value: tag.id, label: tag.name }))
+  const draftTagIds = visibleTags.map(getSkillTagOptionId)
   const addTagLabel = t(($) => $['skillManagement.detail.addTag'])
 
   const saveTags = (nextTags: string[]) => {

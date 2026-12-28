@@ -4,8 +4,8 @@ import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import EvaluationUpgradePreview from '@/app/components/evaluation/upgrade-preview'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 
 type EvaluationPlanGuardProps = {
@@ -23,7 +23,7 @@ const EvaluationPlanGuard = ({
   resourceType,
 }: EvaluationPlanGuardProps) => {
   const { t } = useTranslation(['common'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const { data: access } = useQuery(
     consoleQuery.features.get.queryOptions({
       select: (features): EvaluationAccess =>
@@ -36,8 +36,8 @@ const EvaluationPlanGuard = ({
   )
 
   useEffect(() => {
-    if (access === 'unavailable') router.replace(fallbackHref)
-  }, [access, fallbackHref, router])
+    if (access === 'unavailable') void navigate(fallbackHref, { replace: true })
+  }, [access, fallbackHref, navigate])
 
   if (access === undefined) {
     return (

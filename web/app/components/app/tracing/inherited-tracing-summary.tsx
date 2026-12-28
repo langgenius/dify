@@ -8,10 +8,9 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { Link } from 'react-router'
+import { permissionContextAtom } from '@/context/permission-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
 import { traceCapabilitiesQueryOptions } from './capabilities'
@@ -22,17 +21,9 @@ function useAppTracingAccess(appId: string) {
   const { data: appDetail } = useQuery(
     consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
   )
-  const { data: currentUserId } = useQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   if (!appDetail) return { canMonitor: false, canConfigureTracing: false }
-  return getAppACLCapabilities(appDetail.permission_keys, {
-    currentUserId,
-    resourceMaintainer: appDetail.maintainer,
-    workspacePermissionKeys,
-  })
+  return getAppACLCapabilities(appDetail, permissionContext)
 }
 
 /** Read-only summary for Agents that run under the tracing settings of the calling Workflow. */
@@ -138,7 +129,7 @@ export function InheritedTracingSummary({
           <SkeletonText className="w-24 system-xs-medium" />
         ) : canMonitor && canConfigureTracing ? (
           <Link
-            href={serializeTracingSearchParams(`/app/${appId}/overview`, {
+            to={serializeTracingSearchParams(`/app/${appId}/overview`, {
               tracing: 'configure',
             })}
             target="_blank"

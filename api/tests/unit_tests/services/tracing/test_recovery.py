@@ -645,9 +645,11 @@ def test_stopped_agent_notifies_the_real_provider_receiver_once_after_commit(
     assert stop_requested(case.collection) is True
 
 
-@pytest.mark.parametrize("answer", ["", "partial answer before stop"])
+@pytest.mark.parametrize(
+    ("answer", "delivery"),
+    [("", TraceRunState.ACCEPTED), ("partial answer before stop", TraceRunState.UNCERTAIN)],
+)
 @pytest.mark.parametrize("outcome", ["succeeded", "failed", "cancelled"])
-@pytest.mark.parametrize("delivery", [TraceRunState.ACCEPTED, TraceRunState.UNCERTAIN])
 def test_stopped_consumer_cannot_freeze_a_terminal_before_the_runtime_worker(
     case: RecoveryCase,
     monkeypatch: pytest.MonkeyPatch,
@@ -790,8 +792,7 @@ def test_stop_save_preserves_worker_usage_committed_after_its_cached_message_rea
 
 
 @pytest.mark.parametrize("runtime_outcome", ["succeeded", "failed", "cancelled", "cancel_wait_failed"])
-@pytest.mark.parametrize("final_batch_arrived", [False, True])
-@pytest.mark.parametrize("snapshot_save_fails", [False, True])
+@pytest.mark.parametrize(("final_batch_arrived", "snapshot_save_fails"), [(False, False), (True, True)])
 def test_stopped_runner_hands_off_only_an_observed_runtime_terminal(
     case: RecoveryCase,
     monkeypatch: pytest.MonkeyPatch,

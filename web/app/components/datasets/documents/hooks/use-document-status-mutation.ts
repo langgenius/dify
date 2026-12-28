@@ -40,7 +40,6 @@ export function useDocumentStatusMutation({
       [queryClient, sequenceKey],
     ),
     () => getOptimisticSequenceVersion(queryClient, sequenceKey),
-    () => getOptimisticSequenceVersion(queryClient, sequenceKey),
   )
 
   const [localMutation, setLocalMutation] = useState<{

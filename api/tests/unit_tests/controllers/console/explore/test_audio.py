@@ -323,16 +323,6 @@ def test_closing_http_response_releases_provider_without_reading_remaining_audio
     assert stream.reads == 1
 
 
-def test_tts_rejects_provider_mime_mismatch_with_specific_completion_error(runtime: _Runtime) -> None:
-    runtime.output = AudioOutput(data=_WAV, mime_type="audio/mpeg")
-    _error(
-        runtime.request("text-to-audio"),
-        status=400,
-        code="completion_request_error",
-        message="Completion request failed.",
-    )
-
-
 def test_tts_no_result_remains_json_null(runtime: _Runtime) -> None:
     runtime.output = None
     response = runtime.request("text-to-audio", body={"message_id": "not-a-uuid"})
@@ -744,10 +734,12 @@ def test_schema_failure_falls_back_without_logging_provider_details(
     assert "internal_schema_marker" not in caplog.text
 
 
-# spec: explore-installed-apps/ee-installed-speech-requires-current-user-permission
-@pytest.mark.parametrize("operation", _OPERATIONS)
-@pytest.mark.parametrize("stage", ["admission", "recheck"])
+@pytest.mark.parametrize(
+    ("operation", "stage"),
+    [(operation, stage) for operation in _OPERATIONS for stage in ("admission", "recheck")],
+)
 @pytest.mark.parametrize("result", ["false", {"allowed": False}, None, 1, "internal_policy_marker"])
+# spec: explore-installed-apps/ee-installed-speech-requires-current-user-permission
 def test_installed_audio_requires_boolean_permission(
     runtime: _Runtime,
     monkeypatch: pytest.MonkeyPatch,

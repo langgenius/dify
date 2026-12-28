@@ -12,7 +12,7 @@ import type {
 import type { StreamRequest } from '@/service/event-stream'
 import type { NodeTracing } from '@/types/workflow'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { unionBy } from 'es-toolkit/compat'
+import unionBy from 'es-toolkit/compat/unionBy'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
@@ -22,10 +22,8 @@ import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { getInputVars as doGetInputVars } from '@/app/components/base/prompt-editor/constants'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { getEditorResourceId, isChatflow } from '@/app/components/workflow/editor-resource/resource'
-import {
-  getNodeInfoById,
-  toNodeOutputVars,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import { getNodeInfoById } from '@/app/components/workflow/nodes/_base/components/variable/node-used-vars'
+import { toNodeOutputVars } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import {
   isConversationVar,
   isENV,
@@ -62,7 +60,7 @@ import { getNodeCatalogType } from '@/app/components/workflow/utils/node'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { useEventEmitterSubscription } from '@/context/event-emitter'
 import { useExternalAgentSingleRun } from '@/features/agent-v2/external-agent/workflow-preview/use-single-run'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { streamEvents } from '@/service/event-stream'
@@ -324,11 +322,6 @@ const useOneStepRun = <T>({
   const checkValid = checkValidFns[getNodeCatalogType(data)]
 
   const [runInputData, setRunInputData] = useState<Record<string, any>>(defaultRunInputData || {})
-  const runInputDataRef = useRef(runInputData)
-  const handleSetRunInputData = useCallback((data: Record<string, any>) => {
-    runInputDataRef.current = data
-    setRunInputData(data)
-  }, [])
   const iterationTimes = iteratorInputKey ? runInputData[iteratorInputKey]?.length : 0
   const loopTimes = loopInputKey ? runInputData[loopInputKey]?.length : 0
 
@@ -400,7 +393,6 @@ const useOneStepRun = <T>({
   useEffect(() => {
     isPausedRef.current = isPaused
   }, [isPaused])
-  const { eventEmitter } = useEventEmitterContextContext()
 
   const isScheduleTriggerNode = data.type === BlockEnum.TriggerSchedule
   const isWebhookTriggerNode = data.type === BlockEnum.TriggerWebhook
@@ -1252,8 +1244,8 @@ const useOneStepRun = <T>({
 
       return {
         label: {
-          nodeType: varInfo?.type,
-          nodeName: varInfo?.title || availableNodesIncludeParent[0]?.data.title, // default start node title
+          nodeType: varInfo?.type as BlockEnum,
+          nodeName: varInfo?.title || availableNodesIncludeParent[0]?.data.title || '', // default start node title
           variable: isSystemVar(item) ? item.join('.') : item[item.length - 1]!,
           isChatVar: isConversationVar(item),
         },
@@ -1277,7 +1269,7 @@ const useOneStepRun = <T>({
       })
   }
 
-  eventEmitter?.useSubscription((v: any) => {
+  useEventEmitterSubscription((v: any) => {
     if (v.type === EVENT_WORKFLOW_STOP) handleStop()
   })
 
@@ -1294,8 +1286,7 @@ const useOneStepRun = <T>({
     handleRun,
     handleStop,
     runInputData,
-    runInputDataRef,
-    setRunInputData: handleSetRunInputData,
+    setRunInputData,
     runResult: externalRun ? externalRun.runResult : runResult,
     setRunResult: externalRun?.setRunResult ?? doSetRunResult,
     completeExternalRun: externalRun?.complete ?? setRunResult,

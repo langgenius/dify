@@ -1,7 +1,7 @@
 import json
 import logging
 import time
-from typing import Any, cast
+from typing import Any
 
 import click
 from pydantic import TypeAdapter
@@ -82,8 +82,10 @@ def setup_system_tool_oauth_client(provider: str, client_params: str):
 @click.option("--provider", prompt=True, help="Provider name")
 @click.option("--client-params", prompt=True, help="Client Params")
 def setup_system_trigger_oauth_client(provider: str, client_params: str):
-    """
-    Setup system trigger oauth client
+    """Replace the system trigger OAuth client for a single plugin/provider.
+
+    The provider and client parameters must be valid and the session factory configured.
+    The delete and insert commit together, and a failed write preserves the previous client.
     """
     from models.provider_ids import TriggerProviderID
     from models.trigger import TriggerOAuthSystemClient
@@ -106,34 +108,37 @@ def setup_system_trigger_oauth_client(provider: str, client_params: str):
         click.echo(click.style(f"Error parsing client params: {str(e)}", fg="red"))
         return
 
-    deleted_count = cast(
-        CursorResult,
-        db.session.execute(
+    with session_factory.create_session() as session, session.begin():
+        result = session.execute(
             delete(TriggerOAuthSystemClient).where(
                 TriggerOAuthSystemClient.provider == provider_name,
                 TriggerOAuthSystemClient.plugin_id == plugin_id,
             )
-        ),
-    ).rowcount
-    if deleted_count > 0:
-        click.echo(click.style(f"Deleted {deleted_count} existing oauth client params.", fg="yellow"))
+        )
+        assert isinstance(result, CursorResult)
+        deleted_count = result.rowcount
+        if deleted_count > 0:
+            click.echo(click.style(f"Deleted {deleted_count} existing oauth client params.", fg="yellow"))
 
-    oauth_client = TriggerOAuthSystemClient(
-        provider=provider_name,
-        plugin_id=plugin_id,
-        encrypted_oauth_params=oauth_client_params,
-    )
-    db.session.add(oauth_client)
-    db.session.commit()
-    click.echo(click.style(f"OAuth client params setup successfully. id: {oauth_client.id}", fg="green"))
+        oauth_client = TriggerOAuthSystemClient(
+            provider=provider_name,
+            plugin_id=plugin_id,
+            encrypted_oauth_params=oauth_client_params,
+        )
+        session.add(oauth_client)
+        session.flush()
+        oauth_client_id = oauth_client.id
+    click.echo(click.style(f"OAuth client params setup successfully. id: {oauth_client_id}", fg="green"))
 
 
 @click.command("setup-datasource-oauth-client", help="Setup datasource oauth client.")
 @click.option("--provider", prompt=True, help="Provider name")
 @click.option("--client-params", prompt=True, help="Client Params")
 def setup_datasource_oauth_client(provider: str, client_params: str):
-    """
-    Setup datasource oauth client
+    """Replace the datasource OAuth client for a single plugin/provider.
+
+    The provider and client parameters must be valid and the session factory configured.
+    The delete and insert commit together, and a failed write preserves the previous client.
     """
     provider_id = DatasourceProviderID(provider)
     provider_name = provider_id.provider_name
@@ -149,30 +154,31 @@ def setup_datasource_oauth_client(provider: str, client_params: str):
         return
 
     click.echo(click.style(f"Ready to delete existing oauth client params: {provider_name}", fg="yellow"))
-    deleted_count = cast(
-        CursorResult,
-        db.session.execute(
+    with session_factory.create_session() as session, session.begin():
+        result = session.execute(
             delete(DatasourceOauthParamConfig).where(
                 DatasourceOauthParamConfig.provider == provider_name,
                 DatasourceOauthParamConfig.plugin_id == plugin_id,
             )
-        ),
-    ).rowcount
-    if deleted_count > 0:
-        click.echo(click.style(f"Deleted {deleted_count} existing oauth client params.", fg="yellow"))
+        )
+        assert isinstance(result, CursorResult)
+        deleted_count = result.rowcount
+        if deleted_count > 0:
+            click.echo(click.style(f"Deleted {deleted_count} existing oauth client params.", fg="yellow"))
 
-    click.echo(click.style(f"Ready to setup datasource oauth client: {provider_name}", fg="yellow"))
-    oauth_client = DatasourceOauthParamConfig(
-        provider=provider_name,
-        plugin_id=plugin_id,
-        system_credentials=client_params_dict,
-    )
-    db.session.add(oauth_client)
-    db.session.commit()
+        click.echo(click.style(f"Ready to setup datasource oauth client: {provider_name}", fg="yellow"))
+        oauth_client = DatasourceOauthParamConfig(
+            provider=provider_name,
+            plugin_id=plugin_id,
+            system_credentials=client_params_dict,
+        )
+        session.add(oauth_client)
+        session.flush()
+        oauth_client_id = oauth_client.id
     click.echo(click.style(f"provider: {provider_name}", fg="green"))
     click.echo(click.style(f"plugin_id: {plugin_id}", fg="green"))
     click.echo(click.style(f"params: {json.dumps(client_params_dict, indent=2, ensure_ascii=False)}", fg="green"))
-    click.echo(click.style(f"Datasource oauth client setup successfully. id: {oauth_client.id}", fg="green"))
+    click.echo(click.style(f"Datasource oauth client setup successfully. id: {oauth_client_id}", fg="green"))
 
 
 @click.command("transform-datasource-credentials", help="Transform datasource credentials.")

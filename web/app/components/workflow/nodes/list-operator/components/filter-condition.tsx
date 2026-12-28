@@ -11,7 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Input from '@/app/components/workflow/nodes/_base/components/input-support-select-var'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
@@ -235,35 +235,26 @@ const FilterCondition = ({
   const isArrayValue = condition.key === 'transfer_method' || condition.key === 'type'
   const isBoolean = varType === VarType.boolean
 
-  const selectOptions = useMemo(
-    () => getSelectOptions(condition, isSelect, t),
-    [condition, isSelect, t],
-  )
+  const selectOptions = getSelectOptions(condition, isSelect, t)
 
-  const handleChange = useCallback(
-    (key: string) => {
-      return (value: any) => {
-        onChange({
-          ...condition,
-          [key]: isArrayValue && key === 'value' ? [value] : value,
-        })
-      }
-    },
-    [condition, onChange, isArrayValue],
-  )
-
-  const handleSubVariableChange = useCallback(
-    (value: string) => {
-      const operators = getOperators(expectedVarType ?? VarType.string, { key: value })
-      const newOperator = operators.length > 0 ? operators[0]! : ComparisonOperator.equal
+  const handleChange = (key: string) => {
+    return (value: any) => {
       onChange({
-        key: value,
-        comparison_operator: newOperator,
-        value: '',
+        ...condition,
+        [key]: isArrayValue && key === 'value' ? [value] : value,
       })
-    },
-    [onChange, expectedVarType],
-  )
+    }
+  }
+
+  const handleSubVariableChange = (value: string) => {
+    const operators = getOperators(expectedVarType ?? VarType.string, { key: value })
+    const newOperator = operators.length > 0 ? operators[0]! : ComparisonOperator.equal
+    onChange({
+      key: value,
+      comparison_operator: newOperator,
+      value: '',
+    })
+  }
 
   return (
     <div>
@@ -306,4 +297,4 @@ const FilterCondition = ({
   )
 }
 
-export default memo(FilterCondition)
+export default FilterCondition

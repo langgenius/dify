@@ -239,11 +239,10 @@ def test_list_default_page_size() -> None:
     assert module.InstalledAppsListQuery().limit == 20
 
 
-@pytest.mark.parametrize("endpoint", ["list", "detail"])
 @pytest.mark.parametrize("icon_type", [IconType.EMOJI, IconType.IMAGE, None])
 @pytest.mark.parametrize("last_used_at", [None, _USED_AT])
 def test_read_responses_preserve_exact_fields_types_headers_and_signed_icons(
-    management: _Management, endpoint: str, icon_type: IconType | None, last_used_at: datetime | None
+    management: _Management, icon_type: IconType | None, last_used_at: datetime | None
 ) -> None:
     harness = management.harness
     with management.session_factory.begin() as session:
@@ -272,15 +271,17 @@ def test_read_responses_preserve_exact_fields_types_headers_and_signed_icons(
         "editable": True,
     }
 
-    response = management.client.get("/installed-apps" if endpoint == "list" else management.url())
+    for endpoint in ("list", "detail"):
+        management.signed_files.clear()
+        response = management.client.get("/installed-apps" if endpoint == "list" else management.url())
 
-    body: dict[str, object] = (
-        {"installed_apps": [expected], "has_more": False, "next_cursor": None} if endpoint == "list" else expected
-    )
-    _assert_json_response(response, status=200, body=body)
-    assert dict(response.headers) == {"Content-Type": "application/json", "Content-Length": str(len(response.data))}
-    assert management.signed_files == (["robot"] if icon_type == IconType.IMAGE else [])
-    management.assert_sessions_closed()
+        body: dict[str, object] = (
+            {"installed_apps": [expected], "has_more": False, "next_cursor": None} if endpoint == "list" else expected
+        )
+        _assert_json_response(response, status=200, body=body)
+        assert dict(response.headers) == {"Content-Type": "application/json", "Content-Length": str(len(response.data))}
+        assert management.signed_files == (["robot"] if icon_type == IconType.IMAGE else [])
+        management.assert_sessions_closed()
 
 
 @pytest.mark.parametrize("role", [TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.NORMAL, None])

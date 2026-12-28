@@ -38,7 +38,7 @@ import {
 } from '@langgenius/dify-ui/sheet'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -82,26 +82,23 @@ function useMetadataFieldMutation() {
     rename: renameField.mutateAsync,
     remove: deleteField.mutateAsync,
   }
-  const mutate = useCallback(
-    async (mutation: () => Promise<unknown>) => {
-      if (!canWrite || isPending) return false
-      try {
-        // Resolves once the policy has refreshed the field list and the documents.
-        await mutation()
-        return true
-      } catch (error) {
-        if (getHttpErrorStatus(error) === 403) void denyWrite()
-        else
-          toast.error(
-            getHttpErrorStatus(error) !== undefined && error instanceof Error
-              ? error.message
-              : t(($) => $['settings.saveFailed'], { ns: 'knowledgeSpace' }),
-          )
-        return false
-      }
-    },
-    [canWrite, denyWrite, isPending, t],
-  )
+  const mutate = async (mutation: () => Promise<unknown>) => {
+    if (!canWrite || isPending) return false
+    try {
+      // Resolves once the policy has refreshed the field list and the documents.
+      await mutation()
+      return true
+    } catch (error) {
+      if (getHttpErrorStatus(error) === 403) void denyWrite()
+      else
+        toast.error(
+          getHttpErrorStatus(error) !== undefined && error instanceof Error
+            ? error.message
+            : t(($) => $['settings.saveFailed'], { ns: 'knowledgeSpace' }),
+        )
+      return false
+    }
+  }
 
   return { canWrite, fieldMutations, knowledgeSpaceId, mutate, pending: isPending }
 }

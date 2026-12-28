@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { useLocale } from '#i18n'
 import { TracingConfiguration } from '@/app/components/app/tracing/configuration'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -15,7 +16,6 @@ import {
 } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
@@ -28,7 +28,7 @@ import { getDefaultMonitoringPeriod, getMonitoringRows, getMonitoringWindow } fr
 function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: string }) {
   const { t } = useTranslation(['agentRoster', 'common'])
   const canManageTracing = useAtomValue(isCurrentWorkspaceManagerAtom)
-  const router = useRouter()
+  const navigate = useNavigate()
   const locale = useLocale()
   const docLink = useDocLink()
   const [period, setPeriod] = useState<AgentMonitoringPeriod>(() => getDefaultMonitoringPeriod())
@@ -63,15 +63,15 @@ function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: s
   if (appIsUnavailable) setAppId('all')
 
   useEffect(() => {
-    if (missing) router.replace('/agents?agent_type=external')
-  }, [missing, router])
+    if (missing) void navigate('/agents?agent_type=external', { replace: true })
+  }, [missing, navigate])
   const formatNumber = useMemo(
     () => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }),
     [locale],
   )
   const data = status === 403 ? undefined : monitoring.data
   const summary = data?.summary
-  const rows = useMemo(() => (data ? getMonitoringRows(data) : []), [data])
+  const rows = data ? getMonitoringRows(data) : []
   const value = (number: number | null | undefined) =>
     number === null || number === undefined ? '—' : formatNumber.format(number)
   const empty = summary?.calls === 0

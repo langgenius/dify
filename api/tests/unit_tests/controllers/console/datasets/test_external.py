@@ -103,15 +103,8 @@ def external(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     return service
 
 
-@pytest.fixture
-def template_routes(
-    monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None], external: MagicMock
-) -> TemplateRoutes:
-    config_overrides(
-        DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
-        LOGIN_DISABLED=True,
-        RBAC_ENABLED=False,
-    )
+@pytest.fixture(scope="module")
+def _template_app() -> tuple[Flask, ExternalApi]:
     app = Flask(__name__)
     app.config.update(TESTING=False, PROPAGATE_EXCEPTIONS=False)
     api = ExternalApi(app)
@@ -119,6 +112,22 @@ def template_routes(
     api.add_resource(controller.ExternalApiTemplateListApi, "/templates")
     api.add_resource(controller.ExternalApiTemplateApi, "/templates/<uuid:external_knowledge_api_id>")
     api.add_resource(controller.ExternalKnowledgeHitTestingApi, "/datasets/<uuid:dataset_id>/external-hit-testing")
+    return app, api
+
+
+@pytest.fixture
+def template_routes(
+    _template_app: tuple[Flask, ExternalApi],
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    external: MagicMock,
+) -> TemplateRoutes:
+    config_overrides(
+        DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
+        LOGIN_DISABLED=True,
+        RBAC_ENABLED=False,
+    )
+    app, api = _template_app
 
     account = make_account(account_id="actor-1", role=TenantAccountRole.OWNER)
     identity = AccountWithTenant(account=account, tenant_id="tenant-1")

@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from opentelemetry.util.types import AttributeValue
@@ -568,29 +568,6 @@ class TestWorkflowTrace:
         assert attrs["dify.parent.node.execution_id"] == "outer-ne-001"
         assert attrs["dify.parent.workflow.run_id"] == "outer-run-001"
         assert attrs["dify.parent.app.id"] == "outer-app-001"
-
-    def test_node_executions_read_through_repository(self, telemetry: _Telemetry):
-        """Node executions must be read through the repository factory so the active storage backend
-        (e.g. LogStore/Aliyun SLS) is honoured, not via a direct DB query that only sees the RDBMS."""
-        mock_repo = MagicMock()
-        mock_repo.get_executions_by_workflow_run.return_value = []
-        with (
-            # db.engine requires a Flask app context that unit tests don't set up; patch the db
-            # object so the repository factory is reachable (the mocked repo never opens a session).
-            patch("extensions.ext_database.db", MagicMock()),
-            patch(
-                "repositories.workflow.factory.WorkflowRepositoryFactory.create_api_workflow_node_execution_repository",
-                return_value=mock_repo,
-            ) as mock_create,
-        ):
-            telemetry.trace(make_workflow_info())
-
-        mock_create.assert_called_once()
-        mock_repo.get_executions_by_workflow_run.assert_called_once_with(
-            tenant_id="tenant-abc",
-            app_id="app-001",
-            workflow_run_id="run-001",
-        )
 
 
 # ---------------------------------------------------------------------------

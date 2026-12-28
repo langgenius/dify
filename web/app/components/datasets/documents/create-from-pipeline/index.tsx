@@ -4,23 +4,19 @@ import type { Datasource } from '@/app/components/rag-pipeline/components/panel/
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import type { Node } from '@/app/components/workflow/types'
 import { Dialog } from '@langgenius/dify-ui/dialog'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import { getVectorSpaceQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { selectPublishedPipelineNodes } from '@/app/components/rag-pipeline/utils/query-select'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import {
-  workspacePermissionKeysAtom,
-  workspacePermissionKeysLoadingAtom,
-} from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
+import { permissionContextAtom, permissionContextLoadingAtom } from '@/context/permission-state'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { DatasourceType } from '@/models/pipeline'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import { onlineDocumentsQueryOptions } from './data-source/online-documents/query'
@@ -43,7 +39,7 @@ import StepTwoContent from './steps/step-two-content'
 
 const CreateFormPipeline = () => {
   const { t } = useTranslation(['billing', 'datasetPipeline'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const { data: plan } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -51,22 +47,14 @@ const CreateFormPipeline = () => {
       select: (data) => data.billing.subscription.plan,
     }),
   )
-  const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
+  const { dataset } = useDatasetDetailContext()
   const pipelineId = dataset?.pipeline_id ?? undefined
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const isLoadingWorkspacePermissionKeys = useAtomValue(workspacePermissionKeysLoadingAtom)
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const isLoadingPermissionContext = useAtomValue(permissionContextLoadingAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const dataSourceStore = useDataSourceStore()
-  const canAddDocumentsToDataset = getDatasetACLCapabilities(dataset?.permission_keys, {
-    currentUserId,
-    resourceMaintainer: dataset?.maintainer,
-    workspacePermissionKeys,
-  }).canUse
+  const canAddDocumentsToDataset = getDatasetACLCapabilities(dataset, permissionContext).canUse
   const shouldRedirectToDocuments =
-    !!dataset && !isLoadingWorkspacePermissionKeys && !canAddDocumentsToDataset
+    !!dataset && !isLoadingPermissionContext && !canAddDocumentsToDataset
 
   // Core state
   const [datasource, setDatasource] = useState<Datasource>()
@@ -84,17 +72,14 @@ const CreateFormPipeline = () => {
   )
   const { data: fileUploadConfigResponse } = useQuery(consoleQuery.files.upload.get.queryOptions())
 
-  const fileUploadConfig = useMemo(
-    () => ({
-      ...fileUploadConfigResponse,
-      file_size_limit:
-        fileUploadConfigResponse?.knowledge_file_size_limit ??
-        fileUploadConfigResponse?.file_size_limit ??
-        15,
-      batch_count_limit: fileUploadConfigResponse?.batch_count_limit ?? 5,
-    }),
-    [fileUploadConfigResponse],
-  )
+  const fileUploadConfig = {
+    ...fileUploadConfigResponse,
+    file_size_limit:
+      fileUploadConfigResponse?.knowledge_file_size_limit ??
+      fileUploadConfigResponse?.file_size_limit ??
+      15,
+    batch_count_limit: fileUploadConfigResponse?.batch_count_limit ?? 5,
+  }
 
   // Steps management
   const {
@@ -180,7 +165,7 @@ const CreateFormPipeline = () => {
   const [isShowPlanUpgradeModal, setIsShowPlanUpgradeModal] = useState(false)
 
   // Next step with batch upload check
-  const handleNextStep = useCallback(() => {
+  const handleNextStep = () => {
     if (isPlanUnavailable) return
     if (!supportBatchUpload) {
       const multipleCheckMap: Record<string, number> = {
@@ -196,16 +181,7 @@ const CreateFormPipeline = () => {
       }
     }
     doHandleNextStep()
-  }, [
-    datasourceType,
-    doHandleNextStep,
-    localFileList.length,
-    onlineDocuments.length,
-    selectedFileIds.length,
-    isPlanUnavailable,
-    supportBatchUpload,
-    websitePages.length,
-  ])
+  }
 
   // Datasource actions
   const {
@@ -241,13 +217,13 @@ const CreateFormPipeline = () => {
 
   useEffect(() => {
     if (shouldRedirectToDocuments && dataset?.id)
-      router.replace(`/datasets/${dataset.id}/documents`)
-  }, [dataset, router, shouldRedirectToDocuments])
+      void navigate(`/datasets/${dataset.id}/documents`, { replace: true })
+  }, [dataset, navigate, shouldRedirectToDocuments])
 
   // Only the first load: a background refetch must not unmount the form and its edits.
   if (isLoadingPipelineInfo) return <LoadingPlaceholder className="h-full" />
 
-  if (isLoadingWorkspacePermissionKeys || shouldRedirectToDocuments)
+  if (isLoadingPermissionContext || shouldRedirectToDocuments)
     return <LoadingPlaceholder className="h-full" />
 
   return (

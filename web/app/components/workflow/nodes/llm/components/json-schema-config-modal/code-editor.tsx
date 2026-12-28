@@ -3,7 +3,7 @@ import type { HTMLAttributes, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import copy from 'copy-to-clipboard'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import LazyMonacoEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor/lazy-monaco-editor'
 import { useResolvedTheme } from '@/features/theme/hooks'
@@ -56,54 +56,48 @@ const CodeEditor = ({
     }
   }, [theme])
 
-  const handleEditorDidMount = useCallback<OnMount>(
-    (editor, monaco) => {
-      editorRef.current = editor
-      monacoRef.current = monaco
+  const handleEditorDidMount: OnMount = (editor, monaco) => {
+    editorRef.current = editor
+    monacoRef.current = monaco
 
-      editor.onDidFocusEditorText(() => {
-        onFocus?.()
-      })
-      editor.onDidBlurEditorText(() => {
-        onBlur?.()
-      })
+    editor.onDidFocusEditorText(() => {
+      onFocus?.()
+    })
+    editor.onDidBlurEditorText(() => {
+      onBlur?.()
+    })
 
-      monaco.editor.defineTheme('light-theme', {
-        base: 'vs',
-        inherit: true,
-        rules: [],
-        colors: {
-          'editor.background': '#00000000',
-          'editor.lineHighlightBackground': '#00000000',
-          focusBorder: '#00000000',
-        },
-      })
-      monaco.editor.defineTheme('dark-theme', {
-        base: 'vs-dark',
-        inherit: true,
-        rules: [],
-        colors: {
-          'editor.background': '#00000000',
-          'editor.lineHighlightBackground': '#00000000',
-          focusBorder: '#00000000',
-        },
-      })
-      monaco.editor.setTheme('light-theme')
-      setIsMounted(true)
-    },
-    [onBlur, onFocus],
-  )
+    monaco.editor.defineTheme('light-theme', {
+      base: 'vs',
+      inherit: true,
+      rules: [],
+      colors: {
+        'editor.background': '#00000000',
+        'editor.lineHighlightBackground': '#00000000',
+        focusBorder: '#00000000',
+      },
+    })
+    monaco.editor.defineTheme('dark-theme', {
+      base: 'vs-dark',
+      inherit: true,
+      rules: [],
+      colors: {
+        'editor.background': '#00000000',
+        'editor.lineHighlightBackground': '#00000000',
+        focusBorder: '#00000000',
+      },
+    })
+    monaco.editor.setTheme('light-theme')
+    setIsMounted(true)
+  }
 
-  const formatJsonContent = useCallback(() => {
+  const formatJsonContent = () => {
     if (editorRef.current) editorRef.current.getAction('editor.action.formatDocument')?.run()
-  }, [])
+  }
 
-  const handleEditorChange = useCallback(
-    (value: string | undefined) => {
-      if (value !== undefined) onUpdate?.(value)
-    },
-    [onUpdate],
-  )
+  const handleEditorChange = (value: string | undefined) => {
+    if (value !== undefined) onUpdate?.(value)
+  }
 
   const editorTheme = useMemo(() => {
     if (theme === 'light') return 'light-theme'
