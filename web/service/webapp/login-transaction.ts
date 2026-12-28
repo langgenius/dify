@@ -7,14 +7,14 @@ export function storeWebAppLoginTransaction(key: string, verifier: string, redir
 
 export function removeWebAppLoginTransaction(key: string) {
   try {
-    // oxlint-disable-next-line no-restricted-globals -- The login transaction must survive a full-page redirect, so a refused write has to throw.
+    // oxlint-disable-next-line no-restricted-globals -- Uses the same native storage as the login transaction write.
     sessionStorage.removeItem(key)
   } catch {}
 }
 
 export function readWebAppLoginTransaction(key: string) {
   try {
-    // oxlint-disable-next-line no-restricted-globals -- The login transaction must survive a full-page redirect, so a refused write has to throw.
+    // oxlint-disable-next-line no-restricted-globals -- Uses the same native storage as the login transaction write.
     const value: unknown = JSON.parse(sessionStorage.getItem(key) || 'null')
     if (
       value &&
