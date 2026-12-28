@@ -1,0 +1,2339 @@
+{
+ "bodies": {
+  "KnowledgeFSAdmittedQueryRequest": [
+   {
+    "activeDocumentIds": [
+     "active_document_ids-1"
+    ],
+    "activeEntityIds": [
+     "active_entity_ids-1"
+    ],
+    "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+    "mode": "auto",
+    "query": "query-1",
+    "queryImages": [
+     {
+      "uploadFileId": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "sessionId": "22222222-2222-2222-2222-222222222222"
+   },
+   {
+    "activeDocumentIds": [
+     "active_document_ids-1"
+    ],
+    "activeEntityIds": [
+     "active_entity_ids-1"
+    ],
+    "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+    "mode": "auto",
+    "query": "query-1",
+    "queryImages": [
+     {
+      "uploadFileId": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "sessionId": "22222222-2222-2222-2222-222222222222"
+   }
+  ],
+  "KnowledgeFSAppBindingPayload": [
+   {
+    "app_id": "22222222-2222-2222-2222-222222222222",
+    "caller_kind": "agent"
+   },
+   {
+    "app_id": "22222222-2222-2222-2222-222222222222",
+    "caller_kind": "agent"
+   },
+   {
+    "app_id": "22222222-2222-2222-2222-222222222222",
+    "caller_kind": "agent"
+   },
+   {
+    "app_id": "22222222-2222-2222-2222-222222222222",
+    "caller_kind": "agent"
+   }
+  ],
+  "KnowledgeFSAsyncSourceImportPayload": [
+   {
+    "kind": "crawl-preview-selection",
+    "pageIds": [
+     "page_ids-1"
+    ],
+    "previewWorkflowId": "22222222-2222-2222-2222-222222222222",
+    "syncPolicy": {
+     "customIntervalSeconds": 7200,
+     "enabled": true,
+     "mode": "custom"
+    }
+   },
+   {
+    "kind": "website-crawl-import",
+    "sourceUrls": [
+     "source_urls-1"
+    ],
+    "syncPolicy": {
+     "customIntervalSeconds": 7200,
+     "enabled": true,
+     "mode": "custom"
+    }
+   },
+   {
+    "items": [
+     {
+      "etag": "etag-1",
+      "lastEditedTime": "last_edited_time-1",
+      "name": "name-1",
+      "pageId": "22222222-2222-2222-2222-222222222222",
+      "providerItemId": "22222222-2222-2222-2222-222222222222",
+      "type": "type-1",
+      "workspaceId": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "kind": "online-document-import",
+    "syncPolicy": {
+     "customIntervalSeconds": 7200,
+     "enabled": true,
+     "mode": "custom"
+    }
+   },
+   {
+    "items": [
+     {
+      "bucket": "bucket-1",
+      "etag": "etag-1",
+      "id": "22222222-2222-2222-2222-222222222222",
+      "mimeType": "mime_type-1",
+      "name": "name-1",
+      "providerItemId": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "kind": "online-drive-import",
+    "syncPolicy": {
+     "customIntervalSeconds": 7200,
+     "enabled": true,
+     "mode": "custom"
+    }
+   },
+   {
+    "kind": "crawl-preview-selection",
+    "pageIds": [
+     "page_ids-1"
+    ],
+    "previewWorkflowId": "22222222-2222-2222-2222-222222222222",
+    "syncPolicy": {
+     "customIntervalSeconds": 7200,
+     "enabled": true,
+     "mode": "custom"
+    }
+   },
+   {
+    "kind": "website-crawl-import",
+    "sourceUrls": [
+     "source_urls-1"
+    ],
+    "syncPolicy": {
+     "customIntervalSeconds": 7200,
+     "enabled": true,
+     "mode": "custom"
+    }
+   },
+   {
+    "items": [
+     {
+      "etag": "etag-1",
+      "lastEditedTime": "last_edited_time-1",
+      "name": "name-1",
+      "pageId": "22222222-2222-2222-2222-222222222222",
+      "providerItemId": "22222222-2222-2222-2222-222222222222",
+      "type": "type-1",
+      "workspaceId": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "kind": "online-document-import",
+    "syncPolicy": {
+     "customIntervalSeconds": 7200,
+     "enabled": true,
+     "mode": "custom"
+    }
+   },
+   {
+    "items": [
+     {
+      "bucket": "bucket-1",
+      "etag": "etag-1",
+      "id": "22222222-2222-2222-2222-222222222222",
+      "mimeType": "mime_type-1",
+      "name": "name-1",
+      "providerItemId": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "kind": "online-drive-import",
+    "syncPolicy": {
+     "customIntervalSeconds": 7200,
+     "enabled": true,
+     "mode": "custom"
+    }
+   }
+  ],
+  "KnowledgeFSCrawlImportPayload": [
+   {
+    "sourceUrls": [
+     "source_urls-1"
+    ]
+   },
+   {
+    "sourceUrls": [
+     "source_urls-1"
+    ]
+   }
+  ],
+  "KnowledgeFSCrawlPreviewSelectionPayload": [
+   {
+    "pageIds": [
+     "page_ids-1"
+    ]
+   },
+   {
+    "pageIds": [
+     "page_ids-1"
+    ]
+   },
+   {
+    "pageIds": [
+     "page_ids-1"
+    ]
+   },
+   {
+    "pageIds": [
+     "page_ids-1"
+    ]
+   }
+  ],
+  "KnowledgeFSExternalAccessPayload": [
+   {
+    "agent_enabled": true,
+    "mcp_enabled": true,
+    "personal_agent_enabled": true,
+    "service_api_enabled": true,
+    "workflow_enabled": true
+   },
+   {
+    "agent_enabled": true,
+    "service_api_enabled": true,
+    "workflow_enabled": true
+   },
+   {
+    "agent_enabled": true,
+    "mcp_enabled": true,
+    "personal_agent_enabled": true,
+    "service_api_enabled": true,
+    "workflow_enabled": true
+   },
+   {
+    "agent_enabled": true,
+    "service_api_enabled": true,
+    "workflow_enabled": true
+   }
+  ],
+  "KnowledgeFSInitialSourcePreviewPayload": [
+   {
+    "credentialId": "22222222-2222-2222-2222-222222222222",
+    "datasource": "datasource-1",
+    "kind": "online_document",
+    "parameters": {
+     "key": "parameters-1"
+    },
+    "pluginId": "22222222-2222-2222-2222-222222222222",
+    "provider": "provider-1",
+    "providerDisplayName": "provider_display_name-1"
+   },
+   {
+    "credentialId": "22222222-2222-2222-2222-222222222222",
+    "datasource": "datasource-1",
+    "kind": "online_document",
+    "pluginId": "22222222-2222-2222-2222-222222222222",
+    "provider": "provider-1"
+   },
+   {
+    "credentialId": "22222222-2222-2222-2222-222222222222",
+    "datasource": "datasource-1",
+    "kind": "online_document",
+    "parameters": {
+     "key": "parameters-1"
+    },
+    "pluginId": "22222222-2222-2222-2222-222222222222",
+    "provider": "provider-1",
+    "providerDisplayName": "provider_display_name-1"
+   },
+   {
+    "credentialId": "22222222-2222-2222-2222-222222222222",
+    "datasource": "datasource-1",
+    "kind": "online_document",
+    "pluginId": "22222222-2222-2222-2222-222222222222",
+    "provider": "provider-1"
+   }
+  ],
+  "KnowledgeFSInitialWebsiteSourcePreviewPayload": [
+   {
+    "credentialId": "22222222-2222-2222-2222-222222222222",
+    "datasource": "datasource-1",
+    "kind": "website_crawl",
+    "parameters": {
+     "key": "parameters-1"
+    },
+    "pluginId": "22222222-2222-2222-2222-222222222222",
+    "provider": "provider-1",
+    "providerDisplayName": "provider_display_name-1"
+   },
+   {
+    "credentialId": "22222222-2222-2222-2222-222222222222",
+    "datasource": "datasource-1",
+    "kind": "website_crawl",
+    "pluginId": "22222222-2222-2222-2222-222222222222",
+    "provider": "provider-1"
+   },
+   {
+    "credentialId": "22222222-2222-2222-2222-222222222222",
+    "datasource": "datasource-1",
+    "kind": "website_crawl",
+    "parameters": {
+     "key": "parameters-1"
+    },
+    "pluginId": "22222222-2222-2222-2222-222222222222",
+    "provider": "provider-1",
+    "providerDisplayName": "provider_display_name-1"
+   },
+   {
+    "credentialId": "22222222-2222-2222-2222-222222222222",
+    "datasource": "datasource-1",
+    "kind": "website_crawl",
+    "pluginId": "22222222-2222-2222-2222-222222222222",
+    "provider": "provider-1"
+   }
+  ],
+  "KnowledgeFSMembersReplacePayload": [
+   {
+    "members": [
+     {
+      "account_id": "22222222-2222-2222-2222-222222222222",
+      "role": "owner"
+     }
+    ]
+   },
+   {
+    "members": [
+     {
+      "account_id": "22222222-2222-2222-2222-222222222222",
+      "role": "owner"
+     }
+    ]
+   },
+   {
+    "members": [
+     {
+      "account_id": "22222222-2222-2222-2222-222222222222",
+      "role": "owner"
+     }
+    ]
+   },
+   {
+    "members": [
+     {
+      "account_id": "22222222-2222-2222-2222-222222222222",
+      "role": "owner"
+     }
+    ]
+   }
+  ],
+  "KnowledgeFSQueryCreatePayload": [
+   {
+    "activeDocumentIds": [
+     "active_document_ids-1"
+    ],
+    "activeEntityIds": [
+     "active_entity_ids-1"
+    ],
+    "mode": "auto",
+    "query": "query-1",
+    "queryImages": [
+     {
+      "uploadFileId": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "sessionId": "22222222-2222-2222-2222-222222222222"
+   },
+   {
+    "activeDocumentIds": [
+     "active_document_ids-1"
+    ],
+    "activeEntityIds": [
+     "active_entity_ids-1"
+    ],
+    "mode": "auto",
+    "query": "query-1",
+    "queryImages": [
+     {
+      "uploadFileId": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "sessionId": "22222222-2222-2222-2222-222222222222"
+   }
+  ],
+  "KnowledgeFSResearchTaskCreatePayload": [
+   {
+    "budgetUsd": 0.5,
+    "limits": {
+     "maxRetrievalSteps": 3,
+     "maxScannedResources": 3,
+     "maxToolCalls": 3,
+     "timeoutMs": 3
+    },
+    "metadata": {
+     "key": "value",
+     "n": 1
+    },
+    "mode": "auto",
+    "query": "query-1",
+    "queryImages": [
+     {
+      "uploadFileId": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "topK": 3
+   },
+   {
+    "budgetUsd": 0.5,
+    "limits": {
+     "maxRetrievalSteps": 3,
+     "maxScannedResources": 3,
+     "maxToolCalls": 3,
+     "timeoutMs": 3
+    },
+    "metadata": {
+     "key": "value",
+     "n": 1
+    },
+    "mode": "auto",
+    "query": "query-1",
+    "queryImages": [
+     {
+      "uploadFileId": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "topK": 3
+   }
+  ],
+  "KnowledgeFSResearchTaskPlanPayload": [
+   {
+    "budgetUsd": 0.5,
+    "mode": "auto",
+    "query": "query-1",
+    "queryImages": [
+     {
+      "uploadFileId": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "topK": 3
+   },
+   {
+    "budgetUsd": 0.5,
+    "mode": "auto",
+    "query": "query-1",
+    "queryImages": [
+     {
+      "uploadFileId": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "topK": 3
+   }
+  ],
+  "KnowledgeFSSourceImportFilesPayload": [
+   {
+    "files": [
+     {
+      "bucket": "bucket-1",
+      "id": "22222222-2222-2222-2222-222222222222",
+      "mimeType": "mime_type-1",
+      "name": "name-1"
+     }
+    ]
+   },
+   {
+    "files": [
+     {
+      "id": "22222222-2222-2222-2222-222222222222",
+      "name": "name-1"
+     }
+    ]
+   },
+   {
+    "files": [
+     {
+      "bucket": "bucket-1",
+      "id": "22222222-2222-2222-2222-222222222222",
+      "mimeType": "mime_type-1",
+      "name": "name-1"
+     }
+    ]
+   },
+   {
+    "files": [
+     {
+      "id": "22222222-2222-2222-2222-222222222222",
+      "name": "name-1"
+     }
+    ]
+   }
+  ],
+  "KnowledgeFSSourceImportPagesPayload": [
+   {
+    "pages": [
+     {
+      "lastEditedTime": "last_edited_time-1",
+      "name": "name-1",
+      "pageId": "22222222-2222-2222-2222-222222222222",
+      "type": "type-1",
+      "workspaceId": "22222222-2222-2222-2222-222222222222"
+     }
+    ]
+   },
+   {
+    "pages": [
+     {
+      "pageId": "22222222-2222-2222-2222-222222222222",
+      "type": "type-1",
+      "workspaceId": "22222222-2222-2222-2222-222222222222"
+     }
+    ]
+   },
+   {
+    "pages": [
+     {
+      "lastEditedTime": "last_edited_time-1",
+      "name": "name-1",
+      "pageId": "22222222-2222-2222-2222-222222222222",
+      "type": "type-1",
+      "workspaceId": "22222222-2222-2222-2222-222222222222"
+     }
+    ]
+   },
+   {
+    "pages": [
+     {
+      "pageId": "22222222-2222-2222-2222-222222222222",
+      "type": "type-1",
+      "workspaceId": "22222222-2222-2222-2222-222222222222"
+     }
+    ]
+   }
+  ],
+  "KnowledgeFSSourceWorkflowCancelPayload": [
+   {
+    "reason": "reason-1"
+   },
+   {},
+   {
+    "reason": "reason-1"
+   },
+   {}
+  ],
+  "KnowledgeFSSourceWorkflowImportPayload": [
+   {
+    "desiredSyncPolicy": {
+     "customIntervalSeconds": 7200,
+     "enabled": true,
+     "mode": "custom"
+    },
+    "items": [
+     {
+      "etag": "etag-1",
+      "lastEditedTime": "last_edited_time-1",
+      "name": "name-1",
+      "pageId": "22222222-2222-2222-2222-222222222222",
+      "providerItemId": "22222222-2222-2222-2222-222222222222",
+      "type": "type-1",
+      "workspaceId": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "kind": "online-document-import",
+    "sourceUpdate": {
+     "expectedVersion": 3,
+     "metadata": {
+      "key": "value",
+      "n": 1
+     },
+     "name": "name-1",
+     "providerParameters": {
+      "key": true
+     },
+     "status": "active",
+     "uri": "uri-1"
+    }
+   },
+   {
+    "desiredSyncPolicy": {
+     "customIntervalSeconds": 7200,
+     "enabled": true,
+     "mode": "custom"
+    },
+    "items": [
+     {
+      "bucket": "bucket-1",
+      "etag": "etag-1",
+      "id": "22222222-2222-2222-2222-222222222222",
+      "mimeType": "mime_type-1",
+      "name": "name-1",
+      "providerItemId": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "kind": "online-drive-import",
+    "sourceUpdate": {
+     "expectedVersion": 3,
+     "metadata": {
+      "key": "value",
+      "n": 1
+     },
+     "name": "name-1",
+     "providerParameters": {
+      "key": true
+     },
+     "status": "active",
+     "uri": "uri-1"
+    }
+   },
+   {
+    "desiredSyncPolicy": {
+     "customIntervalSeconds": 7200,
+     "enabled": true,
+     "mode": "custom"
+    },
+    "items": [
+     {
+      "etag": "etag-1",
+      "lastEditedTime": "last_edited_time-1",
+      "name": "name-1",
+      "pageId": "22222222-2222-2222-2222-222222222222",
+      "providerItemId": "22222222-2222-2222-2222-222222222222",
+      "type": "type-1",
+      "workspaceId": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "kind": "online-document-import",
+    "sourceUpdate": {
+     "expectedVersion": 3,
+     "metadata": {
+      "key": "value",
+      "n": 1
+     },
+     "name": "name-1",
+     "providerParameters": {
+      "key": true
+     },
+     "status": "active",
+     "uri": "uri-1"
+    }
+   },
+   {
+    "desiredSyncPolicy": {
+     "customIntervalSeconds": 7200,
+     "enabled": true,
+     "mode": "custom"
+    },
+    "items": [
+     {
+      "bucket": "bucket-1",
+      "etag": "etag-1",
+      "id": "22222222-2222-2222-2222-222222222222",
+      "mimeType": "mime_type-1",
+      "name": "name-1",
+      "providerItemId": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "kind": "online-drive-import",
+    "sourceUpdate": {
+     "expectedVersion": 3,
+     "metadata": {
+      "key": "value",
+      "n": 1
+     },
+     "name": "name-1",
+     "providerParameters": {
+      "key": true
+     },
+     "status": "active",
+     "uri": "uri-1"
+    }
+   }
+  ],
+  "KnowledgeFSSpaceCreatePayload": [
+   {
+    "name": "name-1",
+    "slug": "slug-1"
+   },
+   {
+    "name": "name-1",
+    "slug": "slug-1"
+   }
+  ],
+  "KnowledgeFSSpaceTagsReplacePayload": [
+   {
+    "tag_ids": [
+     "tag_ids-1"
+    ]
+   },
+   {},
+   {
+    "tag_ids": [
+     "tag_ids-1"
+    ]
+   },
+   {}
+  ],
+  "KnowledgeFSSpaceUpdatePayload": [
+   {
+    "description": "description-1",
+    "icon": "icon-1",
+    "icon_background": "#AABBCC",
+    "name": "name-1",
+    "visibility": "only_me"
+   },
+   {},
+   {
+    "description": "description-1",
+    "icon": "icon-1",
+    "icon_background": "#AABBCC",
+    "name": "name-1",
+    "visibility": "only_me"
+   },
+   {}
+  ],
+  "KnowledgeFSStreamCapabilityPayload": [
+   {
+    "control_space_id": "22222222-2222-2222-2222-222222222222"
+   },
+   {
+    "control_space_id": "22222222-2222-2222-2222-222222222222"
+   },
+   {
+    "control_space_id": "22222222-2222-2222-2222-222222222222"
+   },
+   {
+    "control_space_id": "22222222-2222-2222-2222-222222222222"
+   }
+  ]
+ },
+ "replies": {
+  "KnowledgeFSAppBindingListResponse": [
+   {
+    "data": [
+     {
+      "app_id": "22222222-2222-2222-2222-222222222222",
+      "caller_kind": "agent",
+      "id": "22222222-2222-2222-2222-222222222222",
+      "revision": 3,
+      "status": "active"
+     }
+    ]
+   },
+   {
+    "data": [
+     {
+      "app_id": "22222222-2222-2222-2222-222222222222",
+      "caller_kind": "agent",
+      "id": "22222222-2222-2222-2222-222222222222",
+      "revision": 3,
+      "status": "active"
+     }
+    ]
+   },
+   {
+    "data": [
+     {
+      "app_id": "22222222-2222-2222-2222-222222222222",
+      "caller_kind": "agent",
+      "id": "22222222-2222-2222-2222-222222222222",
+      "revision": 3,
+      "status": "active"
+     }
+    ]
+   }
+  ],
+  "KnowledgeFSAppBindingResponse": [
+   {
+    "app_id": "22222222-2222-2222-2222-222222222222",
+    "caller_kind": "agent",
+    "id": "22222222-2222-2222-2222-222222222222",
+    "revision": 3,
+    "status": "active"
+   },
+   {
+    "app_id": "22222222-2222-2222-2222-222222222222",
+    "caller_kind": "agent",
+    "id": "22222222-2222-2222-2222-222222222222",
+    "revision": 3,
+    "status": "active"
+   },
+   {
+    "app_id": "22222222-2222-2222-2222-222222222222",
+    "caller_kind": "agent",
+    "id": "22222222-2222-2222-2222-222222222222",
+    "revision": 3,
+    "status": "active"
+   }
+  ],
+  "KnowledgeFSCrawlPreviewPageListResponse": [
+   {
+    "items": [
+     {
+      "description": "description-1",
+      "etag": "etag-1",
+      "pageId": "22222222-2222-2222-2222-222222222222",
+      "sourceUrl": "source_url-1",
+      "title": "title-1"
+     }
+    ],
+    "nextCursor": "next_cursor-1"
+   },
+   {
+    "data": [
+     {
+      "description": "description-1",
+      "etag": "etag-1",
+      "page_id": "22222222-2222-2222-2222-222222222222",
+      "source_url": "source_url-1",
+      "title": "title-1"
+     }
+    ],
+    "next_cursor": "next_cursor-1"
+   },
+   {
+    "items": [
+     {
+      "pageId": "22222222-2222-2222-2222-222222222222",
+      "sourceUrl": "source_url-1"
+     }
+    ]
+   }
+  ],
+  "KnowledgeFSExternalAccessResponse": [
+   {
+    "agent_enabled": true,
+    "mcp_enabled": true,
+    "personal_agent_enabled": true,
+    "revision": 3,
+    "service_api_enabled": true,
+    "workflow_enabled": true
+   },
+   {
+    "agent_enabled": true,
+    "mcp_enabled": true,
+    "personal_agent_enabled": true,
+    "revision": 3,
+    "service_api_enabled": true,
+    "workflow_enabled": true
+   },
+   {
+    "agent_enabled": true,
+    "mcp_enabled": true,
+    "revision": 3,
+    "service_api_enabled": true,
+    "workflow_enabled": true
+   }
+  ],
+  "KnowledgeFSInitialSourcePreviewResponse": [
+   {
+    "configurationFingerprint": "configuration_fingerprint-1",
+    "documents": [
+     {
+      "hasChildren": true,
+      "lastEditedTime": "last_edited_time-1",
+      "name": "name-1",
+      "pageId": "22222222-2222-2222-2222-222222222222",
+      "parentId": "22222222-2222-2222-2222-222222222222",
+      "providerItemId": "22222222-2222-2222-2222-222222222222",
+      "type": "type-1",
+      "workspaceId": "22222222-2222-2222-2222-222222222222",
+      "workspaceName": "workspace_name-1"
+     }
+    ],
+    "files": [
+     {
+      "bucket": "bucket-1",
+      "id": "22222222-2222-2222-2222-222222222222",
+      "mimeType": "mime_type-1",
+      "name": "name-1",
+      "providerItemId": "22222222-2222-2222-2222-222222222222",
+      "size": 3,
+      "type": "type-1"
+     }
+    ],
+    "kind": "online_document",
+    "nextCursor": "next_cursor-1",
+    "nextPageParameters": {
+     "key": "next_page_parameters-1"
+    },
+    "pages": [
+     {
+      "content": "content-1",
+      "description": "description-1",
+      "pageId": "22222222-2222-2222-2222-222222222222",
+      "sourceUrl": "source_url-1",
+      "title": "title-1"
+     }
+    ]
+   },
+   {
+    "configuration_fingerprint": "configuration_fingerprint-1",
+    "documents": [
+     {
+      "has_children": true,
+      "last_edited_time": "last_edited_time-1",
+      "name": "name-1",
+      "page_id": "22222222-2222-2222-2222-222222222222",
+      "parent_id": "22222222-2222-2222-2222-222222222222",
+      "provider_item_id": "22222222-2222-2222-2222-222222222222",
+      "type": "type-1",
+      "workspace_id": "22222222-2222-2222-2222-222222222222",
+      "workspace_name": "workspace_name-1"
+     }
+    ],
+    "files": [
+     {
+      "bucket": "bucket-1",
+      "id": "22222222-2222-2222-2222-222222222222",
+      "mime_type": "mime_type-1",
+      "name": "name-1",
+      "provider_item_id": "22222222-2222-2222-2222-222222222222",
+      "size": 3,
+      "type": "type-1"
+     }
+    ],
+    "kind": "online_document",
+    "next_cursor": "next_cursor-1",
+    "next_page_parameters": {
+     "key": "next_page_parameters-1"
+    },
+    "pages": [
+     {
+      "content": "content-1",
+      "description": "description-1",
+      "page_id": "22222222-2222-2222-2222-222222222222",
+      "source_url": "source_url-1",
+      "title": "title-1"
+     }
+    ]
+   },
+   {
+    "kind": "online_document"
+   }
+  ],
+  "KnowledgeFSNamespacePreviewJobResponse": [
+   {
+    "configurationFingerprint": "configuration_fingerprint-1",
+    "errorCode": "error_code-1",
+    "expiresAt": "expires_at-1",
+    "importWorkflowId": "22222222-2222-2222-2222-222222222222",
+    "jobId": "22222222-2222-2222-2222-222222222222",
+    "pages": [
+     {
+      "description": "description-1",
+      "pageId": "22222222-2222-2222-2222-222222222222",
+      "sourceUrl": "source_url-1",
+      "title": "title-1"
+     }
+    ],
+    "status": "queued"
+   },
+   {
+    "configuration_fingerprint": "configuration_fingerprint-1",
+    "error_code": "error_code-1",
+    "expires_at": "expires_at-1",
+    "import_workflow_id": "22222222-2222-2222-2222-222222222222",
+    "job_id": "22222222-2222-2222-2222-222222222222",
+    "pages": [
+     {
+      "description": "description-1",
+      "page_id": "22222222-2222-2222-2222-222222222222",
+      "source_url": "source_url-1",
+      "title": "title-1"
+     }
+    ],
+    "status": "queued"
+   },
+   {
+    "configurationFingerprint": "configuration_fingerprint-1",
+    "expiresAt": "expires_at-1",
+    "jobId": "22222222-2222-2222-2222-222222222222",
+    "status": "queued"
+   }
+  ],
+  "KnowledgeFSOverviewActivityListResponse": [
+   {
+    "items": [
+     {
+      "action": "query.requested",
+      "actor": {
+       "id": "22222222-2222-2222-2222-222222222222",
+       "type": "member"
+      },
+      "details": {
+       "key": true
+      },
+      "id": "22222222-2222-2222-2222-222222222222",
+      "occurredAt": "2026-01-01T00:00:00Z",
+      "resource": {
+       "id": "22222222-2222-2222-2222-222222222222",
+       "type": "knowledge-space"
+      },
+      "result": "pending"
+     }
+    ],
+    "nextCursor": "next_cursor-1"
+   },
+   {
+    "data": [
+     {
+      "action": "query.requested",
+      "actor": {
+       "id": "22222222-2222-2222-2222-222222222222",
+       "type": "member"
+      },
+      "details": {
+       "key": true
+      },
+      "id": "22222222-2222-2222-2222-222222222222",
+      "occurred_at": "2026-01-01T00:00:00Z",
+      "resource": {
+       "id": "22222222-2222-2222-2222-222222222222",
+       "type": "knowledge-space"
+      },
+      "result": "pending"
+     }
+    ],
+    "next_cursor": "next_cursor-1"
+   },
+   {
+    "items": [
+     {
+      "action": "query.requested",
+      "actor": {
+       "type": "member"
+      },
+      "details": {
+       "key": true
+      },
+      "id": "22222222-2222-2222-2222-222222222222",
+      "occurredAt": "2026-01-01T00:00:00Z",
+      "resource": {
+       "type": "knowledge-space"
+      },
+      "result": "pending"
+     }
+    ]
+   }
+  ],
+  "KnowledgeFSOverviewAttentionListResponse": [
+   {
+    "items": [
+     {
+      "action": {
+       "kind": "open-resource",
+       "resourceId": "22222222-2222-2222-2222-222222222222",
+       "resourceType": "knowledge-space"
+      },
+      "dismissedUntil": "2026-01-01T00:00:00Z",
+      "evidence": [
+       {
+        "code": "code-1",
+        "observedAt": "2026-01-01T00:00:00Z",
+        "value": 0.5
+       }
+      ],
+      "issueKey": "issue_key-1",
+      "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+      "resource": {
+       "id": "22222222-2222-2222-2222-222222222222",
+       "type": "knowledge-space"
+      },
+      "revision": 3,
+      "ruleId": "stale-source",
+      "severity": "critical",
+      "status": "active",
+      "title": "title-1",
+      "updatedAt": "2026-01-01T00:00:00Z"
+     }
+    ]
+   },
+   {
+    "data": [
+     {
+      "action": {
+       "kind": "open-resource",
+       "resource_id": "22222222-2222-2222-2222-222222222222",
+       "resource_type": "knowledge-space"
+      },
+      "dismissed_until": "2026-01-01T00:00:00Z",
+      "evidence": [
+       {
+        "code": "code-1",
+        "observed_at": "2026-01-01T00:00:00Z",
+        "value": 0.5
+       }
+      ],
+      "issue_key": "issue_key-1",
+      "knowledge_space_id": "22222222-2222-2222-2222-222222222222",
+      "resource": {
+       "id": "22222222-2222-2222-2222-222222222222",
+       "type": "knowledge-space"
+      },
+      "revision": 3,
+      "rule_id": "stale-source",
+      "severity": "critical",
+      "status": "active",
+      "title": "title-1",
+      "updated_at": "2026-01-01T00:00:00Z"
+     }
+    ]
+   },
+   {
+    "items": [
+     {
+      "action": {
+       "kind": "open-resource",
+       "resourceType": "knowledge-space"
+      },
+      "evidence": [
+       {
+        "code": "code-1",
+        "observedAt": "2026-01-01T00:00:00Z"
+       }
+      ],
+      "issueKey": "issue_key-1",
+      "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+      "resource": {
+       "id": "22222222-2222-2222-2222-222222222222",
+       "type": "knowledge-space"
+      },
+      "revision": 3,
+      "ruleId": "stale-source",
+      "severity": "critical",
+      "status": "active",
+      "title": "title-1",
+      "updatedAt": "2026-01-01T00:00:00Z"
+     }
+    ]
+   }
+  ],
+  "KnowledgeFSOverviewBaseStatsResponse": [
+   {
+    "current": {
+     "freshSourceCount": 3,
+     "knowledgeCount": 3,
+     "latestSourceSyncAt": "2026-01-01T00:00:00Z",
+     "linkedAppCount": 3,
+     "sourceCount": 3,
+     "staleSourceCount": 3
+    },
+    "generatedAt": "2026-01-01T00:00:00Z",
+    "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+    "windows": {
+     "24h": {
+      "answerRate": 0.5,
+      "answeredQueryCount": 3,
+      "queryCount": 3,
+      "since": "2026-01-01T00:00:00Z"
+     }
+    }
+   },
+   {
+    "current": {
+     "fresh_source_count": 3,
+     "knowledge_count": 3,
+     "latest_source_sync_at": "2026-01-01T00:00:00Z",
+     "linked_app_count": 3,
+     "source_count": 3,
+     "stale_source_count": 3
+    },
+    "generated_at": "2026-01-01T00:00:00Z",
+    "knowledge_space_id": "22222222-2222-2222-2222-222222222222",
+    "windows": {
+     "24h": {
+      "answer_rate": 0.5,
+      "answered_query_count": 3,
+      "query_count": 3,
+      "since": "2026-01-01T00:00:00Z"
+     }
+    }
+   },
+   {
+    "current": {
+     "freshSourceCount": 3,
+     "knowledgeCount": 3,
+     "linkedAppCount": 3,
+     "sourceCount": 3,
+     "staleSourceCount": 3
+    },
+    "generatedAt": "2026-01-01T00:00:00Z",
+    "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+    "windows": {
+     "24h": {
+      "answerRate": 0.5,
+      "answeredQueryCount": 3,
+      "queryCount": 3,
+      "since": "2026-01-01T00:00:00Z"
+     }
+    }
+   }
+  ],
+  "KnowledgeFSOverviewHealthResponse": [
+   {
+    "components": {
+     "index": {
+      "codes": [
+       "codes-1"
+      ],
+      "state": "healthy"
+     },
+     "ingestion": {
+      "codes": [
+       "codes-1"
+      ],
+      "state": "healthy"
+     },
+     "profilePublication": {
+      "codes": [
+       "codes-1"
+      ],
+      "state": "healthy"
+     },
+     "queryAvailability": {
+      "codes": [
+       "codes-1"
+      ],
+      "state": "healthy"
+     },
+     "sourceFreshness": {
+      "codes": [
+       "codes-1"
+      ],
+      "state": "healthy"
+     },
+     "workerReadiness": {
+      "codes": [
+       "codes-1"
+      ],
+      "state": "healthy"
+     }
+    },
+    "generatedAt": "2026-01-01T00:00:00Z",
+    "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+    "state": "healthy"
+   },
+   {
+    "components": {
+     "index": {
+      "codes": [
+       "codes-1"
+      ],
+      "state": "healthy"
+     },
+     "ingestion": {
+      "codes": [
+       "codes-1"
+      ],
+      "state": "healthy"
+     },
+     "profile_publication": {
+      "codes": [
+       "codes-1"
+      ],
+      "state": "healthy"
+     },
+     "query_availability": {
+      "codes": [
+       "codes-1"
+      ],
+      "state": "healthy"
+     },
+     "source_freshness": {
+      "codes": [
+       "codes-1"
+      ],
+      "state": "healthy"
+     },
+     "worker_readiness": {
+      "codes": [
+       "codes-1"
+      ],
+      "state": "healthy"
+     }
+    },
+    "generated_at": "2026-01-01T00:00:00Z",
+    "knowledge_space_id": "22222222-2222-2222-2222-222222222222",
+    "state": "healthy"
+   },
+   {
+    "components": {
+     "index": {
+      "codes": [
+       "codes-1"
+      ],
+      "state": "healthy"
+     },
+     "ingestion": {
+      "codes": [
+       "codes-1"
+      ],
+      "state": "healthy"
+     },
+     "profilePublication": {
+      "codes": [
+       "codes-1"
+      ],
+      "state": "healthy"
+     },
+     "queryAvailability": {
+      "codes": [
+       "codes-1"
+      ],
+      "state": "healthy"
+     },
+     "sourceFreshness": {
+      "codes": [
+       "codes-1"
+      ],
+      "state": "healthy"
+     },
+     "workerReadiness": {
+      "codes": [
+       "codes-1"
+      ],
+      "state": "healthy"
+     }
+    },
+    "generatedAt": "2026-01-01T00:00:00Z",
+    "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+    "state": "healthy"
+   }
+  ],
+  "KnowledgeFSOverviewInventoryResponse": [
+   {
+    "generatedAt": "2026-01-01T00:00:00Z",
+    "graphEntities": {
+     "addedLast7d": 3,
+     "total": 3
+    },
+    "graphRelations": {
+     "addedLast7d": 3,
+     "total": 3
+    },
+    "indexCoverage": {
+     "indexed": 3,
+     "percentage": 0.5,
+     "total": 3
+    },
+    "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+    "sourceCategories": {
+     "crawl": 3,
+     "onlineDocuments": 3,
+     "onlineDrives": 3,
+     "uploads": 3
+    }
+   },
+   {
+    "generated_at": "2026-01-01T00:00:00Z",
+    "graph_entities": {
+     "added_last_7d": 3,
+     "total": 3
+    },
+    "graph_relations": {
+     "added_last_7d": 3,
+     "total": 3
+    },
+    "index_coverage": {
+     "indexed": 3,
+     "percentage": 0.5,
+     "total": 3
+    },
+    "knowledge_space_id": "22222222-2222-2222-2222-222222222222",
+    "source_categories": {
+     "crawl": 3,
+     "online_documents": 3,
+     "online_drives": 3,
+     "uploads": 3
+    }
+   },
+   {
+    "generatedAt": "2026-01-01T00:00:00Z",
+    "graphEntities": {
+     "addedLast7d": 3,
+     "total": 3
+    },
+    "graphRelations": {
+     "addedLast7d": 3,
+     "total": 3
+    },
+    "indexCoverage": {
+     "indexed": 3,
+     "percentage": 0.5,
+     "total": 3
+    },
+    "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+    "sourceCategories": {
+     "crawl": 3,
+     "onlineDocuments": 3,
+     "onlineDrives": 3,
+     "uploads": 3
+    }
+   }
+  ],
+  "KnowledgeFSOverviewQueryOutcomesResponse": [
+   {
+    "buckets": [
+     {
+      "answered": 3,
+      "endAt": "2026-01-01T00:00:00Z",
+      "lowConfidence": 3,
+      "noEvidence": 3,
+      "queryCount": 3,
+      "startAt": "2026-01-01T00:00:00Z"
+     }
+    ],
+    "current": {
+     "answerRate": 0.5,
+     "answered": 3,
+     "lowConfidence": 3,
+     "noEvidence": 3,
+     "queryCount": 3
+    },
+    "generatedAt": "2026-01-01T00:00:00Z",
+    "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+    "previous": {
+     "answerRate": 0.5,
+     "answered": 3,
+     "lowConfidence": 3,
+     "noEvidence": 3,
+     "queryCount": 3
+    },
+    "previousSince": "2026-01-01T00:00:00Z",
+    "since": "2026-01-01T00:00:00Z",
+    "window": "24h"
+   },
+   {
+    "buckets": [
+     {
+      "answered": 3,
+      "end_at": "2026-01-01T00:00:00Z",
+      "low_confidence": 3,
+      "no_evidence": 3,
+      "query_count": 3,
+      "start_at": "2026-01-01T00:00:00Z"
+     }
+    ],
+    "current": {
+     "answer_rate": 0.5,
+     "answered": 3,
+     "low_confidence": 3,
+     "no_evidence": 3,
+     "query_count": 3
+    },
+    "generated_at": "2026-01-01T00:00:00Z",
+    "knowledge_space_id": "22222222-2222-2222-2222-222222222222",
+    "previous": {
+     "answer_rate": 0.5,
+     "answered": 3,
+     "low_confidence": 3,
+     "no_evidence": 3,
+     "query_count": 3
+    },
+    "previous_since": "2026-01-01T00:00:00Z",
+    "since": "2026-01-01T00:00:00Z",
+    "window": "24h"
+   },
+   {
+    "buckets": [
+     {
+      "answered": 3,
+      "endAt": "2026-01-01T00:00:00Z",
+      "lowConfidence": 3,
+      "noEvidence": 3,
+      "queryCount": 3,
+      "startAt": "2026-01-01T00:00:00Z"
+     }
+    ],
+    "current": {
+     "answerRate": 0.5,
+     "answered": 3,
+     "lowConfidence": 3,
+     "noEvidence": 3,
+     "queryCount": 3
+    },
+    "generatedAt": "2026-01-01T00:00:00Z",
+    "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+    "previous": {
+     "answerRate": 0.5,
+     "answered": 3,
+     "lowConfidence": 3,
+     "noEvidence": 3,
+     "queryCount": 3
+    },
+    "previousSince": "2026-01-01T00:00:00Z",
+    "since": "2026-01-01T00:00:00Z",
+    "window": "24h"
+   }
+  ],
+  "KnowledgeFSPermissionListResponse": [
+   {
+    "data": [
+     {
+      "account_id": "22222222-2222-2222-2222-222222222222",
+      "revision": 3,
+      "role": "owner",
+      "status": "status-1"
+     }
+    ]
+   },
+   {
+    "data": [
+     {
+      "account_id": "22222222-2222-2222-2222-222222222222",
+      "revision": 3,
+      "role": "owner",
+      "status": "status-1"
+     }
+    ]
+   },
+   {
+    "data": [
+     {
+      "account_id": "22222222-2222-2222-2222-222222222222",
+      "revision": 3,
+      "role": "owner",
+      "status": "status-1"
+     }
+    ]
+   }
+  ],
+  "KnowledgeFSResearchTaskListResponse": [
+   {
+    "items": [
+     {
+      "budgetUsd": 0.5,
+      "completedAt": 0.5,
+      "cost": {
+       "key": "value",
+       "n": 1
+      },
+      "createdAt": 0.5,
+      "error": "error-1",
+      "failure": {
+       "action": "configure_model",
+       "category": "configuration",
+       "code": "KNOWLEDGE_SPACE_SETTINGS_COMPILATION_IN_PROGRESS",
+       "message": "Upstream says no.",
+       "retryPolicy": "after_configuration"
+      },
+      "id": "22222222-2222-2222-2222-222222222222",
+      "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+      "limits": {
+       "maxRetrievalSteps": 3,
+       "maxScannedResources": 3,
+       "maxToolCalls": 3,
+       "timeoutMs": 3
+      },
+      "metadata": {
+       "key": "value",
+       "n": 1
+      },
+      "mode": "auto",
+      "query": "query-1",
+      "queryImages": [
+       {
+        "byteSize": 3,
+        "mimeType": "mime_type-1",
+        "name": "name-1",
+        "preview_url": "preview_url-1",
+        "uploadFileId": "22222222-2222-2222-2222-222222222222"
+       }
+      ],
+      "stage": "queued",
+      "topK": 3,
+      "updatedAt": 0.5
+     }
+    ],
+    "nextCursor": "next_cursor-1"
+   },
+   {
+    "data": [
+     {
+      "budget_usd": 0.5,
+      "completed_at": 0.5,
+      "cost": {
+       "key": "value",
+       "n": 1
+      },
+      "created_at": 0.5,
+      "error": "error-1",
+      "failure": {
+       "action": "configure_model",
+       "category": "configuration",
+       "code": "KNOWLEDGE_SPACE_SETTINGS_COMPILATION_IN_PROGRESS",
+       "message": "Upstream says no.",
+       "retryPolicy": "after_configuration"
+      },
+      "id": "22222222-2222-2222-2222-222222222222",
+      "knowledge_space_id": "22222222-2222-2222-2222-222222222222",
+      "limits": {
+       "maxRetrievalSteps": 3,
+       "maxScannedResources": 3,
+       "maxToolCalls": 3,
+       "timeoutMs": 3
+      },
+      "metadata": {
+       "key": "value",
+       "n": 1
+      },
+      "mode": "auto",
+      "query": "query-1",
+      "query_images": [
+       {
+        "byte_size": 3,
+        "mime_type": "mime_type-1",
+        "name": "name-1",
+        "preview_url": "preview_url-1",
+        "upload_file_id": "22222222-2222-2222-2222-222222222222"
+       }
+      ],
+      "stage": "queued",
+      "top_k": 3,
+      "updated_at": 0.5
+     }
+    ],
+    "next_cursor": "next_cursor-1"
+   },
+   {
+    "items": [
+     {
+      "cost": {
+       "key": "value",
+       "n": 1
+      },
+      "createdAt": 0.5,
+      "id": "22222222-2222-2222-2222-222222222222",
+      "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+      "metadata": {
+       "key": "value",
+       "n": 1
+      },
+      "query": "query-1",
+      "stage": "queued",
+      "updatedAt": 0.5
+     }
+    ]
+   }
+  ],
+  "KnowledgeFSResearchTaskPartialListResponse": [
+   {
+    "items": [
+     {
+      "answer": "answer-1",
+      "evidenceBundle": {
+       "key": "value",
+       "n": 1
+      },
+      "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+      "researchTaskJobId": "22222222-2222-2222-2222-222222222222",
+      "sequence": 3
+     }
+    ],
+    "nextCursor": "next_cursor-1"
+   },
+   {
+    "data": [
+     {
+      "answer": "answer-1",
+      "evidence_bundle": {
+       "key": "value",
+       "n": 1
+      },
+      "knowledge_space_id": "22222222-2222-2222-2222-222222222222",
+      "research_task_job_id": "22222222-2222-2222-2222-222222222222",
+      "sequence": 3
+     }
+    ],
+    "next_cursor": "next_cursor-1"
+   },
+   {
+    "items": [
+     {
+      "evidenceBundle": {
+       "key": "value",
+       "n": 1
+      },
+      "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+      "researchTaskJobId": "22222222-2222-2222-2222-222222222222",
+      "sequence": 3
+     }
+    ]
+   }
+  ],
+  "KnowledgeFSResearchTaskPlanResponse": [
+   {
+    "budget": {
+     "budgetUsd": 0.5,
+     "exceedsBudget": true,
+     "remainingBudgetUsd": 0.5
+    },
+    "estimates": {
+     "key": "value",
+     "n": 1
+    },
+    "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+    "query": "query-1",
+    "queryImages": [
+     {
+      "uploadFileId": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "retrievalPlan": {
+     "denseTopK": 3,
+     "ftsTopK": 3,
+     "fusionLimit": 3,
+     "queryLanguage": "cjk",
+     "requestedMode": "auto",
+     "rerankCandidateLimit": 3,
+     "resolvedMode": "deep",
+     "strategyVersion": "strategy_version-1",
+     "topK": 3
+    },
+    "steps": [
+     {
+      "key": "value",
+      "n": 1
+     }
+    ],
+    "strategyVersion": "research-dry-run-planner-v1"
+   },
+   {
+    "budget": {
+     "budget_usd": 0.5,
+     "exceeds_budget": true,
+     "remaining_budget_usd": 0.5
+    },
+    "estimates": {
+     "key": "value",
+     "n": 1
+    },
+    "knowledge_space_id": "22222222-2222-2222-2222-222222222222",
+    "query": "query-1",
+    "query_images": [
+     {
+      "uploadFileId": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "retrieval_plan": {
+     "dense_top_k": 3,
+     "fts_top_k": 3,
+     "fusion_limit": 3,
+     "query_language": "cjk",
+     "requested_mode": "auto",
+     "rerank_candidate_limit": 3,
+     "resolved_mode": "deep",
+     "strategy_version": "strategy_version-1",
+     "top_k": 3
+    },
+    "steps": [
+     {
+      "key": "value",
+      "n": 1
+     }
+    ],
+    "strategy_version": "research-dry-run-planner-v1"
+   },
+   {
+    "budget": {
+     "exceedsBudget": true
+    },
+    "estimates": {
+     "key": "value",
+     "n": 1
+    },
+    "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+    "query": "query-1",
+    "retrievalPlan": {
+     "denseTopK": 3,
+     "ftsTopK": 3,
+     "fusionLimit": 3,
+     "queryLanguage": "cjk",
+     "requestedMode": "auto",
+     "rerankCandidateLimit": 3,
+     "resolvedMode": "deep",
+     "strategyVersion": "strategy_version-1",
+     "topK": 3
+    },
+    "steps": [
+     {
+      "key": "value",
+      "n": 1
+     }
+    ],
+    "strategyVersion": "research-dry-run-planner-v1"
+   }
+  ],
+  "KnowledgeFSResearchTaskResponse": [
+   {
+    "budgetUsd": 0.5,
+    "completedAt": 0.5,
+    "cost": {
+     "key": "value",
+     "n": 1
+    },
+    "createdAt": 0.5,
+    "error": "error-1",
+    "failure": {
+     "action": "configure_model",
+     "category": "configuration",
+     "code": "KNOWLEDGE_SPACE_SETTINGS_COMPILATION_IN_PROGRESS",
+     "message": "Upstream says no.",
+     "retryPolicy": "after_configuration"
+    },
+    "id": "22222222-2222-2222-2222-222222222222",
+    "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+    "limits": {
+     "maxRetrievalSteps": 3,
+     "maxScannedResources": 3,
+     "maxToolCalls": 3,
+     "timeoutMs": 3
+    },
+    "metadata": {
+     "key": "value",
+     "n": 1
+    },
+    "mode": "auto",
+    "query": "query-1",
+    "queryImages": [
+     {
+      "byteSize": 3,
+      "mimeType": "mime_type-1",
+      "name": "name-1",
+      "preview_url": "preview_url-1",
+      "uploadFileId": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "stage": "queued",
+    "topK": 3,
+    "updatedAt": 0.5
+   },
+   {
+    "budget_usd": 0.5,
+    "completed_at": 0.5,
+    "cost": {
+     "key": "value",
+     "n": 1
+    },
+    "created_at": 0.5,
+    "error": "error-1",
+    "failure": {
+     "action": "configure_model",
+     "category": "configuration",
+     "code": "KNOWLEDGE_SPACE_SETTINGS_COMPILATION_IN_PROGRESS",
+     "message": "Upstream says no.",
+     "retryPolicy": "after_configuration"
+    },
+    "id": "22222222-2222-2222-2222-222222222222",
+    "knowledge_space_id": "22222222-2222-2222-2222-222222222222",
+    "limits": {
+     "maxRetrievalSteps": 3,
+     "maxScannedResources": 3,
+     "maxToolCalls": 3,
+     "timeoutMs": 3
+    },
+    "metadata": {
+     "key": "value",
+     "n": 1
+    },
+    "mode": "auto",
+    "query": "query-1",
+    "query_images": [
+     {
+      "byte_size": 3,
+      "mime_type": "mime_type-1",
+      "name": "name-1",
+      "preview_url": "preview_url-1",
+      "upload_file_id": "22222222-2222-2222-2222-222222222222"
+     }
+    ],
+    "stage": "queued",
+    "top_k": 3,
+    "updated_at": 0.5
+   },
+   {
+    "cost": {
+     "key": "value",
+     "n": 1
+    },
+    "createdAt": 0.5,
+    "id": "22222222-2222-2222-2222-222222222222",
+    "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+    "metadata": {
+     "key": "value",
+     "n": 1
+    },
+    "query": "query-1",
+    "stage": "queued",
+    "updatedAt": 0.5
+   }
+  ],
+  "KnowledgeFSSourceFilesResponse": [
+   {
+    "buckets": [
+     {
+      "bucket": "bucket-1",
+      "continuationToken": "continuation_token-1",
+      "files": [
+       {
+        "id": "22222222-2222-2222-2222-222222222222",
+        "name": "name-1",
+        "size": 0.5,
+        "type": "type-1"
+       }
+      ],
+      "isTruncated": true
+     }
+    ]
+   },
+   {
+    "buckets": [
+     {
+      "bucket": "bucket-1",
+      "continuation_token": "continuation_token-1",
+      "files": [
+       {
+        "id": "22222222-2222-2222-2222-222222222222",
+        "name": "name-1",
+        "size": 0.5,
+        "type": "type-1"
+       }
+      ],
+      "is_truncated": true
+     }
+    ]
+   },
+   {
+    "buckets": [
+     {
+      "files": [
+       {
+        "id": "22222222-2222-2222-2222-222222222222",
+        "name": "name-1",
+        "type": "type-1"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "KnowledgeFSSourceImportResponse": [
+   {
+    "documents": [
+     {
+      "documentAssetId": "22222222-2222-2222-2222-222222222222",
+      "filename": "filename-1"
+     }
+    ],
+    "failed": [
+     {
+      "code": "KNOWLEDGE_SPACE_SETTINGS_COMPILATION_IN_PROGRESS",
+      "error": "error-1",
+      "failure": {
+       "action": "configure_model",
+       "category": "configuration",
+       "code": "KNOWLEDGE_SPACE_SETTINGS_COMPILATION_IN_PROGRESS",
+       "message": "Upstream says no.",
+       "retryPolicy": "after_configuration"
+      },
+      "filename": "filename-1"
+     }
+    ],
+    "skipped": [
+     "skipped-1"
+    ]
+   },
+   {
+    "documents": [
+     {
+      "document_asset_id": "22222222-2222-2222-2222-222222222222",
+      "filename": "filename-1"
+     }
+    ],
+    "failed": [
+     {
+      "code": "KNOWLEDGE_SPACE_SETTINGS_COMPILATION_IN_PROGRESS",
+      "error": "error-1",
+      "failure": {
+       "action": "configure_model",
+       "category": "configuration",
+       "code": "KNOWLEDGE_SPACE_SETTINGS_COMPILATION_IN_PROGRESS",
+       "message": "Upstream says no.",
+       "retryPolicy": "after_configuration"
+      },
+      "filename": "filename-1"
+     }
+    ],
+    "skipped": [
+     "skipped-1"
+    ]
+   },
+   {
+    "documents": [
+     {
+      "documentAssetId": "22222222-2222-2222-2222-222222222222",
+      "filename": "filename-1"
+     }
+    ],
+    "failed": [
+     {
+      "code": "KNOWLEDGE_SPACE_SETTINGS_COMPILATION_IN_PROGRESS",
+      "error": "error-1",
+      "filename": "filename-1"
+     }
+    ],
+    "skipped": [
+     "skipped-1"
+    ]
+   }
+  ],
+  "KnowledgeFSSourcePagesResponse": [
+   {
+    "nextCursor": "next_cursor-1",
+    "workspaces": [
+     {
+      "pages": [
+       {
+        "hasChildren": true,
+        "lastEditedTime": "last_edited_time-1",
+        "pageId": "22222222-2222-2222-2222-222222222222",
+        "pageName": "page_name-1",
+        "parentId": "22222222-2222-2222-2222-222222222222",
+        "type": "type-1"
+       }
+      ],
+      "total": 3,
+      "workspaceId": "22222222-2222-2222-2222-222222222222",
+      "workspaceName": "workspace_name-1"
+     }
+    ]
+   },
+   {
+    "next_cursor": "next_cursor-1",
+    "workspaces": [
+     {
+      "pages": [
+       {
+        "has_children": true,
+        "last_edited_time": "last_edited_time-1",
+        "page_id": "22222222-2222-2222-2222-222222222222",
+        "page_name": "page_name-1",
+        "parent_id": "22222222-2222-2222-2222-222222222222",
+        "type": "type-1"
+       }
+      ],
+      "total": 3,
+      "workspace_id": "22222222-2222-2222-2222-222222222222",
+      "workspace_name": "workspace_name-1"
+     }
+    ]
+   },
+   {
+    "workspaces": [
+     {
+      "pages": [
+       {
+        "pageId": "22222222-2222-2222-2222-222222222222",
+        "pageName": "page_name-1",
+        "type": "type-1"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "KnowledgeFSSourceWorkflowResponse": [
+   {
+    "canceledAt": "2026-01-01T00:00:00Z",
+    "checkpoint": "checkpoint-1",
+    "completedAt": "2026-01-01T00:00:00Z",
+    "createdAt": "2026-01-01T00:00:00Z",
+    "cursor": "cursor-1",
+    "executionAttempts": 3,
+    "failure": {
+     "action": "configure_model",
+     "category": "configuration",
+     "code": "KNOWLEDGE_SPACE_SETTINGS_COMPILATION_IN_PROGRESS",
+     "message": "Upstream says no.",
+     "retryPolicy": "after_configuration"
+    },
+    "id": "22222222-2222-2222-2222-222222222222",
+    "kind": "kind-1",
+    "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+    "lastErrorCode": "KNOWLEDGE_SPACE_SETTINGS_COMPILATION_IN_PROGRESS",
+    "maxExecutionAttempts": 3,
+    "progressCompleted": 3,
+    "progressFailed": 3,
+    "progressSkipped": 3,
+    "progressTotal": 3,
+    "sourceId": "22222222-2222-2222-2222-222222222222",
+    "state": "state-1",
+    "updatedAt": "2026-01-01T00:00:00Z"
+   },
+   {
+    "canceled_at": "2026-01-01T00:00:00Z",
+    "checkpoint": "checkpoint-1",
+    "completed_at": "2026-01-01T00:00:00Z",
+    "created_at": "2026-01-01T00:00:00Z",
+    "cursor": "cursor-1",
+    "execution_attempts": 3,
+    "failure": {
+     "action": "configure_model",
+     "category": "configuration",
+     "code": "KNOWLEDGE_SPACE_SETTINGS_COMPILATION_IN_PROGRESS",
+     "message": "Upstream says no.",
+     "retryPolicy": "after_configuration"
+    },
+    "id": "22222222-2222-2222-2222-222222222222",
+    "kind": "kind-1",
+    "knowledge_space_id": "22222222-2222-2222-2222-222222222222",
+    "last_error_code": "KNOWLEDGE_SPACE_SETTINGS_COMPILATION_IN_PROGRESS",
+    "max_execution_attempts": 3,
+    "progress_completed": 3,
+    "progress_failed": 3,
+    "progress_skipped": 3,
+    "progress_total": 3,
+    "source_id": "22222222-2222-2222-2222-222222222222",
+    "state": "state-1",
+    "updated_at": "2026-01-01T00:00:00Z"
+   },
+   {
+    "checkpoint": "checkpoint-1",
+    "createdAt": "2026-01-01T00:00:00Z",
+    "executionAttempts": 3,
+    "id": "22222222-2222-2222-2222-222222222222",
+    "kind": "kind-1",
+    "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+    "maxExecutionAttempts": 3,
+    "progressCompleted": 3,
+    "progressFailed": 3,
+    "progressSkipped": 3,
+    "state": "state-1",
+    "updatedAt": "2026-01-01T00:00:00Z"
+   }
+  ],
+  "KnowledgeFSSpaceDetailResponse": [
+   {
+    "control_space_id": "22222222-2222-2222-2222-222222222222",
+    "created_at": "2026-01-01T00:00:00Z",
+    "knowledge_space_id": "22222222-2222-2222-2222-222222222222",
+    "owner_account_id": "22222222-2222-2222-2222-222222222222",
+    "permission_keys": [
+     "knowledge_space_read"
+    ],
+    "resource_version": 3,
+    "state": "provisioning",
+    "technical_status": "available",
+    "technical_summary": {
+     "description": "description-1",
+     "documentCount": 3,
+     "icon": "icon-1",
+     "icon_background": "#AABBCC",
+     "indexState": "index_state-1",
+     "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+     "lastJobState": "last_job_state-1",
+     "modelProfile": {
+      "key": "value",
+      "n": 1
+     },
+     "name": "name-1",
+     "revision": 3,
+     "slug": "slug-1"
+    },
+    "updated_at": "2026-01-01T00:00:00Z",
+    "visibility": "only_me"
+   },
+   {
+    "control_space_id": "22222222-2222-2222-2222-222222222222",
+    "created_at": "2026-01-01T00:00:00Z",
+    "knowledge_space_id": "22222222-2222-2222-2222-222222222222",
+    "owner_account_id": "22222222-2222-2222-2222-222222222222",
+    "permission_keys": [
+     "knowledge_space_read"
+    ],
+    "resource_version": 3,
+    "state": "provisioning",
+    "technical_status": "available",
+    "technical_summary": {
+     "description": "description-1",
+     "document_count": 3,
+     "icon": "icon-1",
+     "icon_background": "#AABBCC",
+     "index_state": "index_state-1",
+     "knowledge_space_id": "22222222-2222-2222-2222-222222222222",
+     "last_job_state": "last_job_state-1",
+     "model_profile": {
+      "key": "value",
+      "n": 1
+     },
+     "name": "name-1",
+     "revision": 3,
+     "slug": "slug-1"
+    },
+    "updated_at": "2026-01-01T00:00:00Z",
+    "visibility": "only_me"
+   },
+   {
+    "control_space_id": "22222222-2222-2222-2222-222222222222",
+    "created_at": "2026-01-01T00:00:00Z",
+    "knowledge_space_id": null,
+    "owner_account_id": "22222222-2222-2222-2222-222222222222",
+    "permission_keys": [
+     "knowledge_space_read"
+    ],
+    "resource_version": 3,
+    "state": "provisioning",
+    "technical_status": "available",
+    "updated_at": "2026-01-01T00:00:00Z",
+    "visibility": "only_me"
+   }
+  ],
+  "KnowledgeFSSpaceListResponse": [
+   {
+    "data": [
+     {
+      "control_space_id": "22222222-2222-2222-2222-222222222222",
+      "created_at": "2026-01-01T00:00:00Z",
+      "knowledge_space_id": "22222222-2222-2222-2222-222222222222",
+      "linked_apps": 3,
+      "owner_account_id": "22222222-2222-2222-2222-222222222222",
+      "permission_keys": [
+       "knowledge_space_read"
+      ],
+      "resource_version": 3,
+      "state": "provisioning",
+      "tags": [
+       {
+        "id": "22222222-2222-2222-2222-222222222222",
+        "name": "name-1",
+        "type": "knowledge"
+       }
+      ],
+      "technical_status": "available",
+      "technical_summary": {
+       "description": "description-1",
+       "documentCount": 3,
+       "icon": "icon-1",
+       "icon_background": "#AABBCC",
+       "indexState": "index_state-1",
+       "knowledgeSpaceId": "22222222-2222-2222-2222-222222222222",
+       "lastJobState": "last_job_state-1",
+       "modelProfile": {
+        "key": "value",
+        "n": 1
+       },
+       "name": "name-1",
+       "revision": 3,
+       "slug": "slug-1"
+      },
+      "updated_at": "2026-01-01T00:00:00Z",
+      "visibility": "only_me"
+     }
+    ],
+    "has_more": true,
+    "limit": 3,
+    "page": 3
+   },
+   {
+    "data": [
+     {
+      "control_space_id": "22222222-2222-2222-2222-222222222222",
+      "created_at": "2026-01-01T00:00:00Z",
+      "knowledge_space_id": "22222222-2222-2222-2222-222222222222",
+      "linked_apps": 3,
+      "owner_account_id": "22222222-2222-2222-2222-222222222222",
+      "permission_keys": [
+       "knowledge_space_read"
+      ],
+      "resource_version": 3,
+      "state": "provisioning",
+      "tags": [
+       {
+        "id": "22222222-2222-2222-2222-222222222222",
+        "name": "name-1",
+        "type": "knowledge"
+       }
+      ],
+      "technical_status": "available",
+      "technical_summary": {
+       "description": "description-1",
+       "document_count": 3,
+       "icon": "icon-1",
+       "icon_background": "#AABBCC",
+       "index_state": "index_state-1",
+       "knowledge_space_id": "22222222-2222-2222-2222-222222222222",
+       "last_job_state": "last_job_state-1",
+       "model_profile": {
+        "key": "value",
+        "n": 1
+       },
+       "name": "name-1",
+       "revision": 3,
+       "slug": "slug-1"
+      },
+      "updated_at": "2026-01-01T00:00:00Z",
+      "visibility": "only_me"
+     }
+    ],
+    "has_more": true,
+    "limit": 3,
+    "page": 3
+   },
+   {
+    "data": [
+     {
+      "control_space_id": "22222222-2222-2222-2222-222222222222",
+      "created_at": "2026-01-01T00:00:00Z",
+      "knowledge_space_id": null,
+      "linked_apps": 3,
+      "owner_account_id": "22222222-2222-2222-2222-222222222222",
+      "permission_keys": [
+       "knowledge_space_read"
+      ],
+      "resource_version": 3,
+      "state": "provisioning",
+      "technical_status": "available",
+      "updated_at": "2026-01-01T00:00:00Z",
+      "visibility": "only_me"
+     }
+    ],
+    "has_more": true,
+    "limit": 3,
+    "page": 3
+   }
+  ],
+  "KnowledgeFSSpaceTagResponse": [
+   {
+    "id": "22222222-2222-2222-2222-222222222222",
+    "name": "name-1",
+    "type": "knowledge"
+   },
+   {
+    "id": "22222222-2222-2222-2222-222222222222",
+    "name": "name-1",
+    "type": "knowledge"
+   },
+   {
+    "id": "22222222-2222-2222-2222-222222222222",
+    "name": "name-1"
+   }
+  ]
+ }
+}

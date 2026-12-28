@@ -4,23 +4,22 @@ import type {
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { ParameterValue } from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal/parameter-item'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import ParameterItem from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal/parameter-item'
 import PresetsParameter from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal/presets-parameter'
 import { getSupportedPresetConfig } from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal/presets-parameter-utils'
+import { modelParameterRulesQueryOptions } from '@/app/components/header/account-setting/model-provider-page/query-options'
 import { PROVIDER_WITH_PRESET_TONE, STOP_PARAMETER_RULE } from '@/config'
-import { useModelParameterRules } from '@/service/use-common'
 
-type Props = Readonly<{
+type Props = {
   isAdvancedMode: boolean
   provider: string
   modelId: string
   completionParams: FormValue
   onCompletionParamsChange: (newParams: FormValue) => void
-}>
+}
 
 const LLMParamsPanel = ({
   isAdvancedMode,
@@ -30,15 +29,13 @@ const LLMParamsPanel = ({
   onCompletionParamsChange,
 }: Props) => {
   const { t } = useTranslation(['modelProvider'])
-  const { data: parameterRulesData, isLoading } = useModelParameterRules(provider, modelId)
+  const { data: parameterRulesData, isLoading } = useQuery(
+    modelParameterRulesQueryOptions({ provider, model: modelId }),
+  )
   const isRulesLoading = !!provider && !!modelId && isLoading
 
-  const parameterRules: ModelParameterRule[] = useMemo(() => {
-    return parameterRulesData?.data || []
-  }, [parameterRulesData])
-  const supportedPresetParameterNames = useMemo(() => {
-    return parameterRules.map((parameterRule) => parameterRule.name)
-  }, [parameterRules])
+  const parameterRules: ModelParameterRule[] = parameterRulesData?.data || []
+  const supportedPresetParameterNames = parameterRules.map((parameterRule) => parameterRule.name)
 
   const handleSelectPresetParameter = (toneId: number) => {
     onCompletionParamsChange({

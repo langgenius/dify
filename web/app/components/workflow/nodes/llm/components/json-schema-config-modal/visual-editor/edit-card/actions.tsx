@@ -1,6 +1,5 @@
-import type { FC } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type ActionsProps = {
@@ -10,7 +9,7 @@ type ActionsProps = {
   onDelete: () => void
 }
 
-const Actions: FC<ActionsProps> = ({ disableAddBtn, onAddChildField, onEdit, onDelete }) => {
+const Actions = ({ disableAddBtn, onAddChildField, onEdit, onDelete }: ActionsProps) => {
   const { t } = useTranslation(['common', 'workflowModels'])
   const addChildFieldLabel = t(($) => $['nodes.llm.jsonSchema.addChildField'], {
     ns: 'workflowModels',
@@ -72,4 +71,4 @@ const Actions: FC<ActionsProps> = ({ disableAddBtn, onAddChildField, onEdit, onD
   )
 }
 
-export default React.memo(Actions)
+export default memo(Actions)

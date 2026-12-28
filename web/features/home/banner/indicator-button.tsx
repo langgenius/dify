@@ -23,7 +23,7 @@ export function IndicatorButton({
   return (
     <Button
       variant="ghost"
-      size="small"
+      size="sm"
       aria-label={label}
       aria-current={isCurrent ? 'true' : undefined}
       onClick={onClick}
@@ -38,7 +38,7 @@ export function IndicatorButton({
             style={{ animationDuration: `${autoplayDelay}ms` }}
           />
         ) : null}
-        <span className="relative z-10 flex h-4.5 w-5 items-center justify-center rounded-md bg-components-panel-on-panel-item-bg p-0.5 text-center system-2xs-semibold-uppercase text-text-tertiary transition-colors group-hover:text-text-secondary group-aria-current:bg-text-primary group-aria-current:text-components-panel-on-panel-item-bg">
+        <span className="relative flex h-4.5 w-5 items-center justify-center rounded-md bg-components-panel-on-panel-item-bg p-0.5 text-center system-2xs-semibold-uppercase text-text-tertiary transition-colors group-hover:text-text-secondary group-aria-current:bg-text-primary group-aria-current:text-components-panel-on-panel-item-bg">
           {String(index + 1).padStart(2, '0')}
         </span>
       </span>

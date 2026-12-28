@@ -20,7 +20,6 @@
   "authorize.ssoSubtitle": "difyctl đang yêu cầu quyền truy cập qua SSO. Nếu bạn không bắt đầu thao tác này từ terminal của mình, hãy đóng tab này.",
   "authorize.title": "Ủy quyền difyctl",
   "authorize.viaSSO": "qua SSO",
-  "authorize.workspace": "Không gian làm việc:",
   "chooser.signInAccount": "Đăng nhập bằng tài khoản Dify",
   "chooser.signInSSO": "Đăng nhập bằng SSO",
   "chooser.subtitle": "Mã <codeTag>{{code}}</codeTag> hợp lệ. Hãy chọn cách bạn muốn đăng nhập.",
