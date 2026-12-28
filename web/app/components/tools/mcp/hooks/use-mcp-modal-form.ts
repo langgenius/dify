@@ -1,13 +1,13 @@
-'use client'
 import type { HeaderItem } from '../headers-input'
 import type { IconPickerValue } from '@/app/components/base/icon-picker'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { v4 as uuid } from 'uuid'
 import { MCPAuthMethod } from '@/app/components/tools/types'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 
 const DEFAULT_ICON = { type: 'emoji', icon: '🔗', background: '#6366F1' } satisfies IconPickerValue
 const extractFileId = (url: string) => {
@@ -75,22 +75,16 @@ type MCPModalFormActions = {
   handleUrlBlur: (url: string) => Promise<void>
   resetIcon: () => void
 }
-/**
- * Custom hook for MCP Modal form state management.
- *
- * Note: This hook uses a `formKey` (data ID or 'create') to reset form state when
- * switching between edit and create modes. All useState initializers read from `data`
- * directly, and the key change triggers a remount of the consumer component.
- */
+/** Form state for one session of the MCP server dialog, initialized from `data`. */
 export const useMCPModalForm = (data?: ToolWithProvider) => {
   const { mutateAsync: uploadRemoteFile } = useMutation(
-    consoleQuery.remoteFiles.upload.post.mutationOptions({ context: { silent: true } }),
+    consoleQuery.remoteFiles.upload.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const isCreate = !data
   const originalServerUrl = data?.server_url
   const originalServerID = data?.server_identifier
-  // Form key for resetting state - changes when data changes
-  const formKey = useMemo(() => data?.id ?? 'create', [data?.id])
   // Form state - initialized from data
   const [url, setUrl] = useState(() => data?.server_url || '')
   const [name, setName] = useState(() => data?.name || '')
@@ -139,10 +133,7 @@ export const useMCPModalForm = (data?: ToolWithProvider) => {
       } catch (e) {
         if (isStale()) return
 
-        let errorMessage = 'Failed to fetch remote icon'
-        if (e instanceof Error) {
-          errorMessage = e.message
-        }
+        const errorMessage = getErrorMessage(e) ?? 'Failed to fetch remote icon'
         console.error('Failed to fetch remote icon:', e)
         toast.warning(errorMessage)
       } finally {
@@ -158,8 +149,6 @@ export const useMCPModalForm = (data?: ToolWithProvider) => {
     setAuthMethod(value as MCPAuthMethod)
   }, [])
   return {
-    // Key for form reset (use as React key on parent)
-    formKey,
     // Metadata
     isCreate,
     originalServerUrl,

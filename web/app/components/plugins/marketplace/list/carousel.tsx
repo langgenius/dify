@@ -1,11 +1,9 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
-import Autoplay from 'embla-carousel-autoplay'
+import emblaAutoplay from 'embla-carousel-autoplay'
 import useEmblaCarousel from 'embla-carousel-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from '#i18n'
 import { MARKETPLACE_CONTAINER_ID } from '../constants'
 import styles from './carousel.module.css'
@@ -40,7 +38,7 @@ type NavButtonProps = {
 const NavButton = ({ disabled, label, onClick, iconClassName }: NavButtonProps) => (
   <button
     type="button"
-    className="flex cursor-pointer items-center justify-center rounded-full border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg p-2 shadow-xs backdrop-blur-[5px] transition-all enabled:hover:bg-components-button-secondary-bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+    className="flex items-center justify-center rounded-full border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg p-2 shadow-xs backdrop-blur-[5px] transition-all enabled:hover:bg-components-button-secondary-bg-hover disabled:cursor-not-allowed disabled:opacity-50"
     disabled={disabled}
     onClick={onClick}
     aria-label={label}
@@ -125,6 +123,14 @@ const CarouselControls = ({
 const normalizePageIndex = (index: number, pageCount: number) =>
   ((index % pageCount) + pageCount) % pageCount
 
+const EMPTY_SCROLL_SNAPS: number[] = []
+const getFalseSnapshot = () => false
+const getZeroSnapshot = () => 0
+const getEmptyScrollSnaps = () => EMPTY_SCROLL_SNAPS
+
+const areNumberArraysEqual = (a: number[], b: number[]) =>
+  a.length === b.length && a.every((value, index) => value === b[index])
+
 const getPageWindowIds = (pages: CarouselPage[], centerIndex: number) => {
   if (!pages.length) return []
 
@@ -151,91 +157,113 @@ const Carousel = ({
   const [isFocusPaused, setIsFocusPaused] = useState(false)
   // Tracked independently of pauseWhenOffscreen so every autoplay path honors
   // prefers-reduced-motion, including the eagerly-playing first collection.
-  const [isReducedMotion, setIsReducedMotion] = useState(
-    () =>
-      typeof window !== 'undefined' &&
-      (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false),
+  const shouldTrackReducedMotion = Boolean(autoPlay && !pauseWhenOffscreen)
+  const subscribeReducedMotion = (onStoreChange: () => void) => {
+    if (!shouldTrackReducedMotion) return () => {}
+    const reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    if (!reducedMotionQuery) return () => {}
+    reducedMotionQuery.addEventListener('change', onStoreChange)
+    return () => reducedMotionQuery.removeEventListener('change', onStoreChange)
+  }
+  const getReducedMotionSnapshot = () =>
+    shouldTrackReducedMotion &&
+    (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false)
+  const isReducedMotion = useSyncExternalStore(
+    subscribeReducedMotion,
+    getReducedMotionSnapshot,
+    getFalseSnapshot,
   )
   const autoplay = useMemo(() => {
     if (!autoPlay) return undefined
 
-    return Autoplay({
+    return emblaAutoplay({
       delay: autoPlayInterval,
       playOnInit: !pauseWhenOffscreen,
       stopOnInteraction: false,
       stopOnMouseEnter: !pauseWhenOffscreen,
     })
   }, [autoPlay, autoPlayInterval, pauseWhenOffscreen])
-  const plugins = useMemo(() => (autoplay ? [autoplay] : []), [autoplay])
+  const plugins = autoplay ? [autoplay] : []
   const [carouselRef, api] = useEmblaCarousel(
     { align: 'start', containScroll: 'trimSnaps', loop: true, direction },
     plugins,
   )
-  const [selectedIndex, setSelectedIndex] = useState(0)
-  const [scrollSnaps, setScrollSnaps] = useState<number[]>([])
+  const subscribeToEmbla = (onStoreChange: () => void) => {
+    if (!api) return () => {}
+    api.on('reInit', onStoreChange)
+    api.on('select', onStoreChange)
+    return () => {
+      api.off('reInit', onStoreChange)
+      api.off('select', onStoreChange)
+    }
+  }
+  const getSelectedIndexSnapshot = () => api?.selectedScrollSnap() ?? 0
+  const selectedIndex = useSyncExternalStore(
+    subscribeToEmbla,
+    getSelectedIndexSnapshot,
+    getZeroSnapshot,
+  )
+  const getScrollSnapsSnapshot = useMemo(() => {
+    let cached = EMPTY_SCROLL_SNAPS
+    return () => {
+      const next = api?.scrollSnapList() ?? EMPTY_SCROLL_SNAPS
+      if (!areNumberArraysEqual(cached, next)) cached = next
+      return cached
+    }
+  }, [api])
+  const scrollSnaps = useSyncExternalStore(
+    subscribeToEmbla,
+    getScrollSnapsSnapshot,
+    getEmptyScrollSnaps,
+  )
   const [mountedPageIds, setMountedPageIds] = useState(
-    () => new Set(deferMountPages ? getPageWindowIds(pages, 0) : pages.map((page) => page.id)),
+    () =>
+      new Set(
+        deferMountPages ? getPageWindowIds(pages, selectedIndex) : pages.map((page) => page.id),
+      ),
   )
+  const [prevWindowSync, setPrevWindowSync] = useState({ deferMountPages, pages, selectedIndex })
+  if (
+    prevWindowSync.deferMountPages !== deferMountPages ||
+    prevWindowSync.pages !== pages ||
+    prevWindowSync.selectedIndex !== selectedIndex
+  ) {
+    setPrevWindowSync({ deferMountPages, pages, selectedIndex })
+    if (deferMountPages && pages.length) {
+      const nextWindowIds = getPageWindowIds(pages, selectedIndex)
+      if (nextWindowIds.some((pageId) => !mountedPageIds.has(pageId))) {
+        setMountedPageIds((currentPageIds) => new Set([...currentPageIds, ...nextWindowIds]))
+      }
+    }
+  }
 
-  const mountPageWindow = useCallback(
-    (centerIndex: number) => {
-      if (!deferMountPages || !pages.length) return
+  const mountPageWindow = (centerIndex: number) => {
+    if (!deferMountPages || !pages.length) return
 
-      const pageIds = getPageWindowIds(pages, centerIndex)
-      setMountedPageIds((currentPageIds) => {
-        if (pageIds.every((pageId) => currentPageIds.has(pageId))) return currentPageIds
+    const pageIds = getPageWindowIds(pages, centerIndex)
+    setMountedPageIds((currentPageIds) => {
+      if (pageIds.every((pageId) => currentPageIds.has(pageId))) return currentPageIds
 
-        return new Set([...currentPageIds, ...pageIds])
-      })
-    },
-    [deferMountPages, pages],
-  )
+      return new Set([...currentPageIds, ...pageIds])
+    })
+  }
 
-  const scheduleScroll = useCallback((scroll: () => void) => {
+  const scheduleScroll = (scroll: () => void) => {
     window.requestAnimationFrame(scroll)
-  }, [])
+  }
 
-  const scrollTo = useCallback(
-    (index: number) => {
-      mountPageWindow(index)
-      scheduleScroll(() => api?.scrollTo(index))
-    },
-    [api, mountPageWindow, scheduleScroll],
-  )
-  const scrollPrev = useCallback(() => {
+  const scrollTo = (index: number) => {
+    mountPageWindow(index)
+    scheduleScroll(() => api?.scrollTo(index))
+  }
+  const scrollPrev = () => {
     mountPageWindow(selectedIndex - 1)
     scheduleScroll(() => api?.scrollPrev())
-  }, [api, mountPageWindow, scheduleScroll, selectedIndex])
-  const scrollNext = useCallback(() => {
+  }
+  const scrollNext = () => {
     mountPageWindow(selectedIndex + 1)
     scheduleScroll(() => api?.scrollNext())
-  }, [api, mountPageWindow, scheduleScroll, selectedIndex])
-
-  useEffect(() => {
-    if (!deferMountPages) return
-
-    mountPageWindow(selectedIndex)
-  }, [deferMountPages, mountPageWindow, pages, selectedIndex])
-
-  useEffect(() => {
-    if (!api) return
-
-    const handleSelect = () => {
-      const nextSelectedIndex = api.selectedScrollSnap()
-      setSelectedIndex(nextSelectedIndex)
-      setScrollSnaps(api.scrollSnapList())
-      mountPageWindow(nextSelectedIndex)
-    }
-
-    handleSelect()
-    api.on('reInit', handleSelect)
-    api.on('select', handleSelect)
-
-    return () => {
-      api.off('reInit', handleSelect)
-      api.off('select', handleSelect)
-    }
-  }, [api, mountPageWindow])
+  }
 
   useEffect(() => {
     if (!autoplay) return
@@ -252,29 +280,23 @@ const Carousel = ({
     return () => carouselRoot.removeEventListener('focusin', handleFocusIn)
   }, [autoplay])
 
-  // The viewport-managed effect below tracks reduced motion itself; this
-  // effect covers the eager autoplay path (pauseWhenOffscreen=false), which
-  // previously ignored the preference entirely.
-  useEffect(() => {
-    if (!autoPlay || pauseWhenOffscreen) return
-
-    const reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)')
-    if (!reducedMotionQuery) return
-
-    const syncReducedMotion = () => setIsReducedMotion(reducedMotionQuery.matches)
-
-    syncReducedMotion()
-    reducedMotionQuery.addEventListener('change', syncReducedMotion)
-    return () => reducedMotionQuery.removeEventListener('change', syncReducedMotion)
-  }, [autoPlay, pauseWhenOffscreen])
-
   useEffect(() => {
     if (!autoplay || !api || pauseWhenOffscreen) return
 
-    // Autoplay skips its own setup on single-page carousels, so play() would
-    // crash inside the plugin; a lone page has nothing to rotate through anyway.
-    if (scrollSnaps.length <= 1 || isFocusPaused || isReducedMotion) autoplay.stop()
-    else autoplay.play()
+    const syncAutoplay = (snaps: number[]) => {
+      // Autoplay skips its own setup on single-page carousels, so play() would
+      // crash inside the plugin; a lone page has nothing to rotate through anyway.
+      if (snaps.length <= 1 || isFocusPaused || isReducedMotion) autoplay.stop()
+      else autoplay.play()
+    }
+
+    const handleReInit = () => syncAutoplay(api.scrollSnapList())
+
+    syncAutoplay(scrollSnaps)
+    api.on('reInit', handleReInit)
+    return () => {
+      api.off('reInit', handleReInit)
+    }
   }, [api, autoplay, isFocusPaused, isReducedMotion, pauseWhenOffscreen, scrollSnaps])
 
   useEffect(() => {

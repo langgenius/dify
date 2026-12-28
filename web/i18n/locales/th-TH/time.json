@@ -8,6 +8,7 @@
   "operation.pickDate": "เลือกวันที่",
   "picker.chooseMonthAndYear": "เลือกเดือนและปี",
   "picker.endDate": "วันที่สิ้นสุด",
+  "picker.from": "จาก",
   "picker.hour": "ชั่วโมง",
   "picker.minute": "นาที",
   "picker.month": "เดือน",
@@ -17,6 +18,7 @@
   "picker.required": "โปรดเลือกค่า",
   "picker.requiredLabel": "จำเป็น",
   "picker.startDate": "วันที่เริ่มต้น",
+  "picker.to": "ถึง",
   "picker.unavailable": "ไม่สามารถเลือกวันที่หรือเวลานี้ได้",
   "picker.year": "ปี",
   "title.pickTime": "เลือกเวลา"

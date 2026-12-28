@@ -52,7 +52,7 @@
   "nodes.humanInput.deliveryMethod.types.teams.description": "Enviar solicitação de entrada via Teams",
   "nodes.humanInput.deliveryMethod.types.teams.title": "Teams",
   "nodes.humanInput.deliveryMethod.types.webapp.description": "Exibir para o usuário final no webapp",
-  "nodes.humanInput.deliveryMethod.types.webapp.title": "Webapp",
+  "nodes.humanInput.deliveryMethod.types.webapp.title": "Aplicativo web",
   "nodes.humanInput.deliveryMethod.upgradeTip": "Desbloquear entrega de e-mail para Entrada Humana",
   "nodes.humanInput.deliveryMethod.upgradeTipContent": "Enviar solicitações de confirmação por e-mail antes que os agentes tomem ações — útil para fluxos de trabalho de publicação e aprovação.",
   "nodes.humanInput.deliveryMethod.upgradeTipHide": "Dispensar",

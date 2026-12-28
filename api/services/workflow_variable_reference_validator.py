@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 from collections import defaultdict, deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -11,6 +10,7 @@ from typing import Any, Final
 from constants.trigger import TRIGGER_NODE_TYPES
 from core.workflow.nodes.human_input.constants import TIMEOUT_HANDLE
 from graphon.enums import BuiltinNodeTypes, ErrorStrategy
+from graphon.variables.template_resolution import VARIABLE_PATTERN
 
 _RESERVED_SELECTOR_HEADS: frozenset[str] = frozenset({"sys", "env", "conversation", "start"})
 
@@ -26,9 +26,6 @@ _ELSE_HANDLE: Final = "false"
 _LEGACY_IF_HANDLE: Final = "true"
 _FAIL_BRANCH_HANDLE: Final = ErrorStrategy.FAIL_BRANCH.value
 
-_TEMPLATE_REFERENCE_PATTERN = re.compile(
-    r"\{\{#([a-zA-Z0-9_]{1,50})\.[a-zA-Z_][a-zA-Z0-9_]{0,29}(?:\.[a-zA-Z_][a-zA-Z0-9_]{0,29}){0,9}#\}\}"
-)
 _MAX_REPORTED_ISSUES = 10
 
 logger = logging.getLogger(__name__)
@@ -282,7 +279,11 @@ def _nodes_runnable_without(
 
 
 def _referenced_node_ids(value: Any) -> Iterator[str]:
-    """Yield node ids referenced via selectors and {{#node.field#}} templates."""
+    """Read node IDs from stored selectors and templates using the engine grammar.
+
+    Accept nested graph data and yield referenced IDs without changing the input;
+    non-reference values yield nothing.
+    """
     if isinstance(value, Mapping):
         variable = value.get("value")
         if value.get("type") == "variable" and isinstance(variable, list) and variable:
@@ -295,8 +296,8 @@ def _referenced_node_ids(value: Any) -> Iterator[str]:
         for item in value:
             yield from _referenced_node_ids(item)
     elif isinstance(value, str):
-        for match in _TEMPLATE_REFERENCE_PATTERN.finditer(value):
-            yield from _reference_head(match.group(1))
+        for match in VARIABLE_PATTERN.finditer(value):
+            yield from _reference_head(match.group(1).split(".", 1)[0])
 
 
 def _is_selector_key(key: object) -> bool:

@@ -280,7 +280,7 @@ export function sourceDraftForProviderOption<T extends NewKnowledgeSourceDraft>(
   if (providerMatches)
     return draft.provider === option.label && draft.providerKey === option.key
       ? draft
-      : ({ ...draft, provider: option.label, providerKey: option.key } as T)
+      : { ...draft, provider: option.label, providerKey: option.key }
 
   const schemas =
     draft.sourceType === 'websiteCrawl'
@@ -295,5 +295,5 @@ export function sourceDraftForProviderOption<T extends NewKnowledgeSourceDraft>(
     ...(draft.sourceType === 'websiteCrawl'
       ? { includeSubpages: true, maxPages: 100, rootUrl: '' }
       : {}),
-  } as T
+  }
 }

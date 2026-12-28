@@ -1,8 +1,9 @@
 import logging
 from typing import Any, cast
 
-from flask_restx import Resource
+from flask_restx import Api, Resource
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy.orm import Session
 
 from controllers.common.fields import SimpleResultResponse, ValidationResultResponse
 from controllers.common.rbac import RBACCheck, Workspace
@@ -12,6 +13,7 @@ from controllers.common.schema import (
     register_response_schema_models,
     register_schema_models,
 )
+from controllers.common.session import with_session
 from controllers.console import console_ns
 from controllers.console.wraps import (
     RBACPermission,
@@ -26,7 +28,6 @@ from controllers.console.wraps import (
 from core.entities.model_entities import DefaultModelSetting
 from core.entities.provider_entities import CredentialConfiguration
 from extensions.ext_application_services import application_services
-from extensions.ext_database import db
 from fields.base import ResponseModel
 from graphon.model_runtime.entities.model_entities import ModelType, ParameterRule
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
@@ -228,7 +229,7 @@ class DefaultModelApi(Resource):
     @setup_required
     @login_required
     @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_PREFERENCES, Workspace()))
+    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
     @account_initialization_required
     @with_current_tenant_id
     @model_validate(ParserPostDefault)
@@ -250,6 +251,17 @@ class DefaultModelApi(Resource):
 
 @console_ns.route("/workspaces/current/model-providers/<path:provider>/models")
 class ModelProviderModelApi(Resource):
+    def __init__(
+        self,
+        api: Api | None = None,
+        *,
+        model_provider_service: ModelProviderService | None = None,
+        model_load_balancing_service: ModelLoadBalancingService | None = None,
+    ) -> None:
+        super().__init__(api=api)
+        self._model_provider_service = model_provider_service
+        self._model_load_balancing_service = model_load_balancing_service
+
     @console_ns.response(
         200, "Provider models retrieved successfully", console_ns.models[ProviderModelListResponse.__name__]
     )
@@ -268,17 +280,18 @@ class ModelProviderModelApi(Resource):
     @setup_required
     @login_required
     @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_PREFERENCES, Workspace()))
+    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
     @account_initialization_required
     @with_current_tenant_id
     @model_validate(ParserPostModels)
-    def post(self, req_data: ParserPostModels, tenant_id: str, provider: str):
+    @with_session
+    def post(self, session: Session, req_data: ParserPostModels, tenant_id: str, provider: str):
         # To save the model's load balance configs
 
         if req_data.config_from == "custom-model":
             if not req_data.credential_id:
                 raise ValueError("credential_id is required when configuring a custom-model")
-            service = ModelProviderService()
+            service = self._model_provider_service or ModelProviderService()
             service.switch_active_custom_model_credential(
                 tenant_id=tenant_id,
                 provider=provider,
@@ -287,7 +300,7 @@ class ModelProviderModelApi(Resource):
                 credential_id=req_data.credential_id,
             )
 
-        model_load_balancing_service = ModelLoadBalancingService()
+        model_load_balancing_service = self._model_load_balancing_service or ModelLoadBalancingService()
 
         if req_data.load_balancing and req_data.load_balancing.configs:
             # save load balancing configs
@@ -298,7 +311,7 @@ class ModelProviderModelApi(Resource):
                 model_type=req_data.model_type,
                 configs=req_data.load_balancing.configs,
                 config_from=req_data.config_from or "",
-                session=db.session(),
+                session=session,
             )
 
             if req_data.load_balancing.enabled:
@@ -317,7 +330,7 @@ class ModelProviderModelApi(Resource):
     @setup_required
     @login_required
     @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_PREFERENCES, Workspace()))
+    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
     @account_initialization_required
     @with_current_tenant_id
     @model_validate(ParserDeleteModels)
@@ -332,6 +345,17 @@ class ModelProviderModelApi(Resource):
 
 @console_ns.route("/workspaces/current/model-providers/<path:provider>/models/credentials")
 class ModelProviderModelCredentialApi(Resource):
+    def __init__(
+        self,
+        api: Api | None = None,
+        *,
+        model_provider_service: ModelProviderService | None = None,
+        model_load_balancing_service: ModelLoadBalancingService | None = None,
+    ) -> None:
+        super().__init__(api=api)
+        self._model_provider_service = model_provider_service
+        self._model_load_balancing_service = model_load_balancing_service
+
     @console_ns.doc(params=query_params_from_model(ParserGetCredentials))
     @console_ns.response(
         200,
@@ -346,8 +370,9 @@ class ModelProviderModelCredentialApi(Resource):
     @with_current_user
     @with_current_tenant_id
     @model_validate(ParserGetCredentials)
-    def get(self, req_data: ParserGetCredentials, tenant_id: str, user: Account, provider: str):
-        model_provider_service = ModelProviderService()
+    @with_session
+    def get(self, session: Session, req_data: ParserGetCredentials, tenant_id: str, user: Account, provider: str):
+        model_provider_service = self._model_provider_service or ModelProviderService()
         current_credential = model_provider_service.get_model_credential(
             tenant_id=tenant_id,
             provider=provider,
@@ -356,13 +381,13 @@ class ModelProviderModelCredentialApi(Resource):
             credential_id=req_data.credential_id,
         )
 
-        model_load_balancing_service = ModelLoadBalancingService()
+        model_load_balancing_service = self._model_load_balancing_service or ModelLoadBalancingService()
         is_load_balancing_enabled, load_balancing_configs = model_load_balancing_service.get_load_balancing_configs(
             tenant_id=tenant_id,
             provider=provider,
             model=req_data.model,
             model_type=req_data.model_type,
-            session=db.session(),
+            session=session,
             config_from=req_data.config_from or "",
         )
 
@@ -514,7 +539,7 @@ class ModelProviderModelEnableApi(Resource):
     @is_admin_or_owner_required
     @account_initialization_required
     @with_current_tenant_id
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_PREFERENCES, Workspace()))
+    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
     @model_validate(ParserDeleteModels)
     def patch(self, req_data: ParserDeleteModels, tenant_id: str, provider: str):
         model_provider_service = ModelProviderService()
@@ -536,7 +561,7 @@ class ModelProviderModelDisableApi(Resource):
     @is_admin_or_owner_required
     @account_initialization_required
     @with_current_tenant_id
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_PREFERENCES, Workspace()))
+    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
     @model_validate(ParserDeleteModels)
     def patch(self, req_data: ParserDeleteModels, tenant_id: str, provider: str):
         model_provider_service = ModelProviderService()

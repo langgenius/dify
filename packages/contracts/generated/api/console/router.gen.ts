@@ -2,6 +2,7 @@
 
 import { contract as enterpriseContract } from '../../enterprise/orpc.gen.ts'
 import { account } from './account/orpc.gen.ts'
+import { accounts } from './accounts/orpc.gen.ts'
 import { activate } from './activate/orpc.gen.ts'
 import { agent } from './agent/orpc.gen.ts'
 import { allWorkspaces } from './all-workspaces/orpc.gen.ts'
@@ -18,7 +19,13 @@ import { dataSource } from './data-source/orpc.gen.ts'
 import { datasets } from './datasets/orpc.gen.ts'
 import { emailCodeLogin } from './email-code-login/orpc.gen.ts'
 import { emailRegister } from './email-register/orpc.gen.ts'
+import { byEvaluateTargetType } from './evaluate-target-type/orpc.gen.ts'
+import { evaluation } from './evaluation/orpc.gen.ts'
 import { explore } from './explore/orpc.gen.ts'
+import { externalAgentInvocations } from './external-agent-invocations/orpc.gen.ts'
+import { externalAgentOperations } from './external-agent-operations/orpc.gen.ts'
+import { externalAgentTests } from './external-agent-tests/orpc.gen.ts'
+import { externalAgents } from './external-agents/orpc.gen.ts'
 import { features } from './features/orpc.gen.ts'
 import { fileScan } from './file-scan/orpc.gen.ts'
 import { files } from './files/orpc.gen.ts'
@@ -30,6 +37,7 @@ import { instructionGenerate } from './instruction-generate/orpc.gen.ts'
 import { knowledgeFs } from './knowledge-fs/orpc.gen.ts'
 import { login } from './login/orpc.gen.ts'
 import { logout } from './logout/orpc.gen.ts'
+import { mcp } from './mcp/orpc.gen.ts'
 import { notification } from './notification/orpc.gen.ts'
 import { notion } from './notion/orpc.gen.ts'
 import { oauth } from './oauth/orpc.gen.ts'
@@ -59,7 +67,9 @@ import { workflow } from './workflow/orpc.gen.ts'
 import { workspaces } from './workspaces/orpc.gen.ts'
 
 const communityContract = {
+  byEvaluateTargetType,
   account,
+  accounts,
   activate,
   agent,
   allWorkspaces,
@@ -76,7 +86,12 @@ const communityContract = {
   datasets,
   emailCodeLogin,
   emailRegister,
+  evaluation,
   explore,
+  externalAgentInvocations,
+  externalAgentOperations,
+  externalAgentTests,
+  externalAgents,
   features,
   fileScan,
   files,
@@ -88,6 +103,7 @@ const communityContract = {
   knowledgeFs,
   login,
   logout,
+  mcp,
   notification,
   notion,
   oauth,

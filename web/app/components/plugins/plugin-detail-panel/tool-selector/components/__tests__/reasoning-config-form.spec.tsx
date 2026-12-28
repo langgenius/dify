@@ -168,7 +168,7 @@ describe('ReasoningConfigForm', () => {
     }
     render(<Fixture />)
     const count = screen.getByRole('spinbutton', { name: 'Count' })
-    const [configEditor] = screen.getAllByTestId('monaco-editor')
+    const [configEditor] = await screen.findAllByTestId('monaco-editor')
     await user.clear(count)
     await user.type(count, '8')
     fireEvent.change(configEditor!, { target: { value: '{"city":"Shanghai"}' } })
@@ -482,10 +482,9 @@ describe('ReasoningConfigForm', () => {
       />,
     )
 
-    expect(screen.getByRole('link', { name: 'tools.howToGet' })).toHaveAttribute(
-      'href',
-      'https://example.com/help',
-    )
+    expect(
+      screen.getByRole('link', { name: 'tools.howToGet common.operation.opensInNewTab' }),
+    ).toHaveAttribute('href', 'https://example.com/help')
     await user.click(screen.getByRole('button', { name: /workflow.common.setVar/ }))
     await user.click(await screen.findByText('field'))
 
@@ -595,7 +594,7 @@ describe('ReasoningConfigForm', () => {
     )
   })
 
-  it('should render selected select values and update object json fields', () => {
+  it('should render selected select values and update object json fields', async () => {
     const onChange = vi.fn()
 
     render(
@@ -643,9 +642,10 @@ describe('ReasoningConfigForm', () => {
     )
 
     expect(screen.getAllByText('Alpha').length).toBeGreaterThan(0)
-    expect(screen.getByTestId('monaco-editor')).toHaveValue('{}')
+    const jsonEditor = await screen.findByTestId('monaco-editor')
+    expect(jsonEditor).toHaveValue('{}')
 
-    fireEvent.change(screen.getByTestId('monaco-editor'), { target: { value: '{"foo":"bar"}' } })
+    fireEvent.change(jsonEditor, { target: { value: '{"foo":"bar"}' } })
 
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({

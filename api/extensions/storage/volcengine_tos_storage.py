@@ -2,6 +2,7 @@ from collections.abc import Generator
 from typing import override
 
 import tos
+from tos.exceptions import TosError, TosServerError
 
 from configs import dify_config
 from extensions.storage.base_storage import BaseStorage
@@ -35,10 +36,32 @@ class VolcengineTosStorage(BaseStorage):
         self.client.put_object(bucket=self.bucket_name, key=filename, content=data)
 
     @override
+    def save_if_absent(self, filename: str, data: bytes) -> bool:
+        """Require a bucket; use the TOS atomic no-overwrite condition."""
+        if not self.bucket_name:
+            raise OSError("TOS bucket is not configured")
+        try:
+            self.client.put_object(bucket=self.bucket_name, key=filename, content=data, forbid_overwrite=True)
+        except TosServerError as error:
+            if error.code == "FileAlreadyExists":
+                return False
+            raise OSError("TOS atomic creation failed") from None
+        except TosError:
+            raise OSError("TOS atomic creation failed") from None
+        return True
+
+    @override
     def load_once(self, filename: str) -> bytes:
         if not self.bucket_name:
-            raise FileNotFoundError("VOLCENGINE_TOS_BUCKET_NAME is not set")
-        data = self.client.get_object(bucket=self.bucket_name, key=filename).read()
+            raise OSError("TOS bucket is not configured")
+        try:
+            data = self.client.get_object(bucket=self.bucket_name, key=filename).read()
+        except TosServerError as error:
+            if error.code == "NoSuchKey":
+                raise FileNotFoundError("File not found") from None
+            raise OSError("TOS read failed") from None
+        except TosError:
+            raise OSError("TOS read failed") from None
         if not isinstance(data, bytes):
             raise TypeError(f"Expected bytes, got {type(data).__name__}")
         return data
@@ -63,6 +86,22 @@ class VolcengineTosStorage(BaseStorage):
             return False
         res = self.client.head_object(bucket=self.bucket_name, key=filename)
         return res.status_code == 200
+
+    @override
+    def exists_for_read(self, filename: str) -> bool:
+        """Check object metadata, propagating bucket and service failures to the reader."""
+        if not self.bucket_name:
+            raise ValueError("VOLCENGINE_TOS_BUCKET_NAME is not set")
+        try:
+            response = self.client.head_object(bucket=self.bucket_name, key=filename)
+        except TosServerError as exc:
+            # TOS reports an empty code for a HEAD response with no error body.
+            if exc.status_code == 404 and exc.code in ("", "NoSuchKey"):
+                return False
+            raise
+        if response.status_code != 200:
+            raise RuntimeError("TOS object metadata unavailable")
+        return True
 
     @override
     def delete(self, filename: str):
