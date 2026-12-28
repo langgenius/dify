@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { RefObject } from 'react'

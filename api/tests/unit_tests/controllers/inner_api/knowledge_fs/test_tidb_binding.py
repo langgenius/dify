@@ -5,7 +5,6 @@ import hmac
 import json
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -35,11 +34,6 @@ KEY = bytes(range(32))
 ADMISSION = {"batch_id": "a" * 64, "point_count": 12, "dimension": 3072}
 
 
-@dataclass(frozen=True)
-class _Db:
-    engine: Engine
-
-
 @pytest.fixture(autouse=True)
 def redis_commands(
     redis_transport: tuple[RedisClientWrapper, MagicMock], monkeypatch: pytest.MonkeyPatch
@@ -51,8 +45,16 @@ def redis_commands(
     return emulator
 
 
+@pytest.fixture(scope="module")
+def _tidb_binding_app() -> Flask:
+    app = Flask(__name__)
+    app.register_blueprint(bp)
+    return app
+
+
 @pytest.fixture
 def client(
+    _tidb_binding_app: Flask,
     sqlite_engine: Engine,
     config_overrides: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
@@ -66,7 +68,6 @@ def client(
         TIDB_PUBLIC_KEY="test-only",
         TIDB_PRIVATE_KEY="test-only",
     )
-    monkeypatch.setattr(tidb_binding_service, "db", _Db(sqlite_engine))
     monkeypatch.setattr(
         TidbService,
         "get_tidb_serverless_cluster",
@@ -85,9 +86,7 @@ def client(
                 qdrant_endpoint="https://qdrant-gateway.test",
             )
         )
-    app = Flask(__name__)
-    app.register_blueprint(bp)
-    return app.test_client()
+    return _tidb_binding_app.test_client()
 
 
 def envelope(**changes: object) -> dict[str, object]:

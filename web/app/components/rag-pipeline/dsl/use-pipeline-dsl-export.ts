@@ -1,5 +1,3 @@
-'use client'
-
 import type { WorkflowEnvironmentVariableResponse } from '@dify/contracts/api/console/rag/types.gen'
 import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store/store'
 import { useAtomValue } from 'jotai'

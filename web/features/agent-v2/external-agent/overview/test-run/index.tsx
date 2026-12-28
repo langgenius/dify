@@ -1,5 +1,3 @@
-'use client'
-
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { RefObject } from 'react'
 import type { ExternalAgentOverview } from '../../model'

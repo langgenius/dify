@@ -1,4 +1,3 @@
-'use client'
 import type { DialogContentProps, DialogProps } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import {

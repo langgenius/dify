@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -29,7 +27,6 @@ export function getAgentWebAppUrl(agent?: AgentAppDetailWithSite) {
   const token = site?.access_token ?? site?.code
   if (!token) return ''
 
-  const baseUrl =
-    site?.app_base_url || (typeof window === 'undefined' ? '' : window.location.origin)
+  const baseUrl = site?.app_base_url || window.location.origin
   return `${baseUrl.replace(/\/$/, '')}/agent/${token}`
 }

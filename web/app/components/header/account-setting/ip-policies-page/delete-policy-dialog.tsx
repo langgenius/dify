@@ -1,5 +1,3 @@
-'use client'
-
 import type { NetworkAccessGroupResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import type { RefObject } from 'react'

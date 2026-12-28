@@ -22,6 +22,7 @@ type StubClient interface {
 	// Data-plane (always HTTP, signed URLs)
 	UploadFileToURL(uploadURL, filePath, filename, mimetype string) ([]byte, error)
 	DownloadFromURL(downloadURL string) ([]byte, error)
+	DownloadConfigFile(download *FileDownloadResponse) ([]byte, error)
 
 	Close() error
 }

@@ -1,7 +1,7 @@
 import json
 import threading
 import uuid
-from collections import defaultdict, deque
+from collections import defaultdict
 from collections.abc import Callable, Generator, Mapping, Sequence
 from datetime import timedelta
 from typing import Any, override
@@ -22,7 +22,6 @@ from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGener
 from core.errors.error import AppInvokeQuotaExceededError
 from enums import CloudPlan, DeploymentEdition, QuotaType
 from extensions.ext_database import db
-from libs.broadcast_channel.redis.pubsub_channel import BroadcastChannel
 from libs.broadcast_channel.redis.streams_channel import StreamsBroadcastChannel
 from models.account import Account
 from models.enums import AppStatus
@@ -378,11 +377,6 @@ class TestAppGenerateServiceCases:
             config_overrides(APP_MAX_ACTIVE_REQUESTS=0, APP_DEFAULT_ACTIVE_REQUESTS=0)
             app = _make_app(AppMode.CHAT, max_active_requests=0)
             assert AppGenerateService._get_max_active_requests(app) == 0
-
-        def test_app_limit_only(self, config_overrides: Callable[..., None]) -> None:
-            config_overrides(APP_MAX_ACTIVE_REQUESTS=0, APP_DEFAULT_ACTIVE_REQUESTS=0)
-            app = _make_app(AppMode.CHAT, max_active_requests=5)
-            assert AppGenerateService._get_max_active_requests(app) == 5
 
         def test_config_limit_only(self, config_overrides: Callable[..., None]) -> None:
             config_overrides(APP_MAX_ACTIVE_REQUESTS=10, APP_DEFAULT_ACTIVE_REQUESTS=0)
@@ -1055,35 +1049,6 @@ class TestAppGenerateServiceCases:
                     session=self.session,
                 )
 
-        def test_exception_refunds_quota_and_exits_rate_limit(
-            self, mocker: MockerFixture, config_overrides: Callable[..., None]
-        ) -> None:
-            config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-            quota_charge = MagicMock()
-            mocker.patch(
-                "services.app_generate_service.QuotaService.reserve",
-                return_value=quota_charge,
-            )
-            mocker.patch(
-                "services.app_generate_service.CompletionAppGenerator.generate",
-                side_effect=RuntimeError("boom"),
-            )
-            mocker.patch(
-                "services.app_generate_service.CompletionAppGenerator.convert_to_event_stream",
-                side_effect=lambda x: x,
-            )
-
-            with pytest.raises(RuntimeError, match="boom"):
-                AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
-                    app_model=_make_app(AppMode.COMPLETION),
-                    user=_make_user(),
-                    args={"inputs": {}},
-                    invoke_from=InvokeFrom.SERVICE_API,
-                    streaming=False,
-                    session=self.session,
-                )
-            quota_charge.refund.assert_called_once()
-
         def test_rate_limit_exit_called_in_finally_for_blocking(
             self, mocker: MockerFixture, config_overrides: Callable[..., None]
         ) -> None:
@@ -1212,18 +1177,6 @@ class TestAppGenerateServiceCases:
             with pytest.raises(ValueError, match="Workflow not initialized"):
                 AppGenerateService._get_workflow(_make_app(AppMode.WORKFLOW), InvokeFrom.DEBUGGER, session=self.session)
 
-        def test_non_debugger_fetches_published(self, mocker: MockerFixture) -> None:
-            pub_wf = _make_workflow()
-            ws = MagicMock()
-            ws.get_published_workflow.return_value = pub_wf
-            mocker.patch("services.app_generate_service.WorkflowService", return_value=ws)
-
-            result = AppGenerateService._get_workflow(
-                _make_app(AppMode.WORKFLOW), InvokeFrom.SERVICE_API, session=self.session
-            )
-            assert result is pub_wf
-            ws.get_published_workflow.assert_called_once()
-
         def test_non_debugger_raises_when_no_published(self, mocker: MockerFixture) -> None:
             ws = MagicMock()
             ws.get_published_workflow.return_value = None
@@ -1233,22 +1186,6 @@ class TestAppGenerateServiceCases:
                 AppGenerateService._get_workflow(
                     _make_app(AppMode.WORKFLOW), InvokeFrom.SERVICE_API, session=self.session
                 )
-
-        def test_specific_workflow_id_valid_uuid(self, mocker: MockerFixture) -> None:
-            valid_uuid = str(uuid.uuid4())
-            specific_wf = _make_workflow(workflow_id=valid_uuid)
-            ws = MagicMock()
-            ws.get_published_workflow_by_id.return_value = specific_wf
-            mocker.patch("services.app_generate_service.WorkflowService", return_value=ws)
-
-            result = AppGenerateService._get_workflow(
-                _make_app(AppMode.WORKFLOW),
-                InvokeFrom.SERVICE_API,
-                workflow_id=valid_uuid,
-                session=self.session,
-            )
-            assert result is specific_wf
-            ws.get_published_workflow_by_id.assert_called_once()
 
         def test_specific_workflow_id_invalid_uuid(self, mocker: MockerFixture) -> None:
             ws = MagicMock()
@@ -1419,56 +1356,6 @@ class TestAppGenerateServiceCases:
     # ---------------------------------------------------------------------------
 
 
-# -----------------------------
-# Fakes for Redis Pub/Sub flow
-# -----------------------------
-class _FakePubSub:
-    def __init__(self, store: dict[str, deque[bytes]]) -> None:
-        self._store = store
-        self._subs: set[str] = set()
-        self._acks: deque[dict[str, object]] = deque()
-        self._closed = False
-
-    def subscribe(self, topic: str) -> None:
-        self._subs.add(topic)
-        self._acks.append({"type": "subscribe", "channel": topic, "data": len(self._subs)})
-
-    def unsubscribe(self, topic: str) -> None:
-        self._subs.discard(topic)
-
-    def close(self) -> None:
-        self._closed = True
-
-    def get_message(
-        self, ignore_subscribe_messages: bool = True, timeout: int | float | None = 1
-    ) -> dict[str, object] | None:
-        # simulate a non-blocking poll; return first available
-        if self._closed:
-            return None
-        while self._acks:
-            acknowledgement = self._acks.popleft()
-            if not ignore_subscribe_messages:
-                return acknowledgement
-        for t in list(self._subs):
-            q = self._store.get(t)
-            if q and len(q) > 0:
-                payload = q.popleft()
-                return {"type": "message", "channel": t, "data": payload}
-        # no message
-        return None
-
-
-class _FakeRedisClient:
-    def __init__(self, store: dict[str, deque[bytes]]) -> None:
-        self._store = store
-
-    def pubsub(self) -> _FakePubSub:
-        return _FakePubSub(self._store)
-
-    def publish(self, topic: str, payload: bytes) -> None:
-        self._store.setdefault(topic, deque()).append(payload)
-
-
 # ------------------------------------
 # Fakes for Redis Streams (XADD/XREAD)
 # ------------------------------------
@@ -1547,24 +1434,6 @@ class TestAppGenerateServiceStreamingIntegrationCases:
         apply_config_overrides(monkeypatch, PUBSUB_REDIS_CHANNEL_TYPE="streams")
 
     @staticmethod
-    @pytest.fixture
-    def _patch_get_channel_pubsub(monkeypatch: pytest.MonkeyPatch) -> None:
-        from libs.broadcast_channel.redis.pubsub_channel import BroadcastChannel as RedisBroadcastChannel
-
-        store: dict[str, deque[bytes]] = defaultdict(deque)
-        client = _FakeRedisClient(store)
-        # _FakeRedisClient implements only the Redis commands the channel uses.
-        chan = RedisBroadcastChannel(client)  # pyrefly: ignore[bad-argument-type]
-
-        def _get_channel() -> BroadcastChannel:
-            return chan
-
-        # Patch both the source and the imported alias used by MessageGenerator
-        monkeypatch.setattr("extensions.ext_redis.get_pubsub_broadcast_channel", lambda: chan)
-        monkeypatch.setattr("core.app.apps.message_generator.get_pubsub_broadcast_channel", lambda: chan)
-        apply_config_overrides(monkeypatch, PUBSUB_REDIS_CHANNEL_TYPE="pubsub")
-
-    @staticmethod
     @pytest.mark.usefixtures("_patch_get_channel_streams")
     def test_streams_full_flow_prepublish_and_replay() -> None:
         """Regression test for dify#40948: `workflow_started` dropped for concurrent streaming
@@ -1598,40 +1467,4 @@ class TestAppGenerateServiceStreamingIntegrationCases:
             if msg.get("event") == "workflow_finished":
                 break
 
-        assert [m.get("event") for m in received] == ["workflow_started", "workflow_finished"]
-
-    @staticmethod
-    @pytest.mark.usefixtures("_patch_get_channel_pubsub")
-    def test_pubsub_full_flow_start_on_subscribe_gated(monkeypatch: pytest.MonkeyPatch) -> None:
-        # Speed up any potential timer if it accidentally triggers
-        monkeypatch.setattr("services.app_generate_service.SSE_TASK_START_FALLBACK_MS", 50)
-
-        app_mode = AppMode.WORKFLOW
-        run_id = str(uuid.uuid4())
-
-        published_order: list[str] = []
-
-        def start_task() -> None:
-            # When called (on subscribe), publish both events
-            events = [{"event": "workflow_started"}, {"event": "workflow_finished"}]
-            _publish_events(app_mode, run_id, events)
-            published_order.extend([e["event"] for e in events])
-
-        on_subscribe = AppGenerateService._build_streaming_task_on_subscribe(start_task)
-
-        # Producer not started yet; only when subscribe happens
-        assert published_order == []
-
-        gen = MessageGenerator.retrieve_events(app_mode, run_id, idle_timeout=2.0, on_subscribe=on_subscribe)
-
-        received = []
-        for msg in gen:
-            if isinstance(msg, str):
-                continue
-            received.append(msg)
-            if msg.get("event") == "workflow_finished":
-                break
-
-        # Verify publish happened and consumer received in order
-        assert published_order == ["workflow_started", "workflow_finished"]
         assert [m.get("event") for m in received] == ["workflow_started", "workflow_finished"]

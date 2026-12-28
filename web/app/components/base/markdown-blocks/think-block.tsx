@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react'
-import { cloneElement, isValidElement } from 'react'
+import { isValidElement } from 'react'
 import { useChatIsResponding } from '@/app/components/base/chat/chat/context'
 import ThinkingDetails from './thinking-details'
 import { useElapsedTimer } from './use-elapsed-timer'
@@ -20,8 +20,14 @@ const removeEndThink = (children: ReactNode): ReactNode => {
 
   if (Array.isArray(children)) return children.map((child) => removeEndThink(child))
 
-  if (isValidElement<{ children?: ReactNode }>(children))
-    return cloneElement(children, undefined, removeEndThink(children.props.children))
+  if (isValidElement<{ children?: ReactNode }>(children)) {
+    const { type: Component, props, key } = children
+    return (
+      <Component key={key ?? undefined} {...props}>
+        {removeEndThink(props.children)}
+      </Component>
+    )
+  }
 
   return children
 }

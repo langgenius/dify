@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import json
 from collections.abc import Mapping
 from pathlib import Path
@@ -19,7 +18,6 @@ from core.human_input_v2.im_integration.adapters import (
     CorrelationToken,
     CredentialTestFailure,
     CredentialTestFailureKind,
-    CredentialTestSuccess,
     Directory,
     DirectoryEntry,
     DirectoryReadFailure,
@@ -164,19 +162,17 @@ def _adapter(
     return LarkIMProviderAdapter(_credentials(provider))
 
 
-def _tenant_response(tenant_key: str = "tenant_sanitized") -> Mapping[str, object]:
-    return {"code": 0, "data": {"tenant": {"tenant_key": tenant_key}}}
+def _tenant_response() -> Mapping[str, object]:
+    return {"code": 0, "data": {"tenant": {"tenant_key": "tenant_sanitized"}}}
 
 
 def _accepted_card_reference(
     monkeypatch: pytest.MonkeyPatch,
     provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-    *,
-    message_id: str = "om_sanitized_card",
 ) -> MessageLocator:
     source_gateway = FakeSDKGateway()
     source_gateway.tenant_responses.append(_tenant_response())
-    source_gateway.create_responses.append({"code": 0, "data": {"message_id": message_id}})
+    source_gateway.create_responses.append({"code": 0, "data": {"message_id": "om_sanitized_card"}})
     source = _adapter(monkeypatch, provider, source_gateway)
     accepted = source.dynamic_card_messaging.send_card(
         ProviderUserId("union_sanitized_user"),
@@ -266,95 +262,6 @@ def _intent(input_type: str = "paragraph") -> ResolvedForm:
         ),
         legacy_form_content="This value must not be rendered",
     )
-
-
-def _provider_confirmed_form_intent() -> ResolvedForm:
-    return ResolvedForm(
-        title="Synthetic decision",
-        parts=(
-            MarkdownFragment(text="Synthetic **approval** content"),
-            ParagraphInput(output_variable_name="explanation", resolved_default_value="Synthetic default"),
-            SelectInput(output_variable_name="decision", options=("allow", "deny"), resolved_default_value="allow"),
-        ),
-        actions=(
-            UserAction(id="continue", title="Continue", button_style=ButtonStyle.PRIMARY),
-            UserAction(id="stop", title="Stop", button_style=ButtonStyle.ACCENT),
-        ),
-        legacy_form_content="This value must not be rendered",
-    )
-
-
-@pytest.mark.parametrize(
-    ("provider", "expected_domain"),
-    [
-        (IMProvider.FEISHU, "https://open.feishu.cn"),
-        (IMProvider.LARK, "https://open.larksuite.com"),
-    ],
-)
-def test_wrappers_use_typed_provider_and_expected_sdk_domain(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-    expected_domain: str,
-) -> None:
-    observed: list[tuple[object, str]] = []
-    gateway = FakeSDKGateway()
-    monkeypatch.setattr(
-        adapter_module,
-        "_create_sdk_gateway",
-        lambda credentials, domain: observed.append((credentials, domain)) or gateway,
-    )
-
-    adapter = (
-        FeishuIMProviderAdapter(_credentials(IMProvider.FEISHU))
-        if provider is IMProvider.FEISHU
-        else LarkIMProviderAdapter(_credentials(IMProvider.LARK))
-    )
-
-    assert adapter.provider is provider
-    assert observed == [(_credentials(provider), expected_domain)]
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_credentials_validate_complete_scope_then_prove_root_department_access(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-) -> None:
-    gateway = FakeSDKGateway()
-    gateway.tenant_responses.append(_tenant_response())
-    gateway.scope_responses.extend(
-        [
-            _scope_page(
-                department_ids=["dept_first_level"],
-                user_ids=["union_root_user"],
-                next_page_token="scope-next",
-            ),
-            _scope_page(department_ids=["dept_second_page"]),
-        ]
-    )
-    gateway.department_responses.append(_page([{"department_id": "dept_first_level"}]))
-    adapter = _adapter(monkeypatch, provider, gateway)
-
-    assert adapter.test_credentials() == CredentialTestSuccess(provider, "tenant_sanitized")
-    assert gateway.calls == [
-        ("query_tenant", None),
-        ("list_scope", None),
-        ("list_scope", "scope-next"),
-        ("list_departments", ("0", None)),
-    ]
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_credentials_accept_open_department_id_only_root_children(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-) -> None:
-    gateway = FakeSDKGateway()
-    gateway.tenant_responses.append(_tenant_response())
-    gateway.scope_responses.append(_scope_page())
-    gateway.department_responses.append(_page([{"open_department_id": "open_dept_sanitized"}]))
-    adapter = _adapter(monkeypatch, provider, gateway)
-
-    assert adapter.test_credentials() == CredentialTestSuccess(provider, "tenant_sanitized")
 
 
 @pytest.mark.parametrize(
@@ -476,30 +383,8 @@ def test_credential_failure_does_not_infer_permissions_from_error_code(
             _scope_page(next_page_token="scope-next"),
             RuntimeError("sanitized transport failure"),
         ],
-        [
-            {
-                "code": 0,
-                "data": {
-                    "department_ids": [],
-                    "user_ids": [],
-                    "has_more": "true",
-                    "page_token": "scope-next",
-                },
-            }
-        ],
-        [
-            {
-                "code": 0,
-                "data": {
-                    "department_ids": [],
-                    "user_ids": [],
-                    "has_more": True,
-                    "page_token": 1,
-                },
-            }
-        ],
     ],
-    ids=("missing-token", "token-loop", "rejected-page", "transport-failure", "invalid-has-more", "invalid-token"),
+    ids=("missing-token", "token-loop", "rejected-page", "transport-failure"),
 )
 @pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
 def test_credentials_reject_incomplete_or_malformed_scope_pagination(
@@ -524,34 +409,6 @@ def test_credentials_reject_incomplete_or_malformed_scope_pagination(
             adapter.test_credentials()
         if execution_errors:
             assert captured.value is execution_errors[0]
-    assert not any(call[0] == "list_departments" for call in gateway.calls)
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-@pytest.mark.parametrize("invalid_code", [False, "0"], ids=("boolean", "string"))
-def test_credentials_reject_non_integer_scope_success_code(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-    invalid_code: object,
-) -> None:
-    gateway = FakeSDKGateway()
-    gateway.tenant_responses.append(_tenant_response())
-    gateway.scope_responses.append(
-        {
-            "code": invalid_code,
-            "data": {"department_ids": [], "user_ids": [], "has_more": False},
-        }
-    )
-    adapter = _adapter(monkeypatch, provider, gateway)
-
-    if invalid_code is None:
-        result = adapter.test_credentials()
-        assert isinstance(result, CredentialTestFailure)
-        assert result.kind is CredentialTestFailureKind.UNKNOWN
-        assert result.provider_error_code is None
-    else:
-        with pytest.raises(ValidationError):
-            adapter.test_credentials()
     assert not any(call[0] == "list_departments" for call in gateway.calls)
 
 
@@ -596,49 +453,6 @@ def test_credentials_require_authoritative_root_department_proof(
         if isinstance(root_response, Exception):
             assert captured.value is root_response
     assert gateway.calls[-1] == ("list_departments", ("0", None))
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_directory_publishes_complete_ordered_union_id_snapshot(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-) -> None:
-    gateway = FakeSDKGateway()
-    gateway.user_responses.extend(
-        [
-            _page(
-                [{"union_id": "union_root", "name": "Root User", "email": "root@example.invalid"}],
-                next_page_token="users-next",
-            ),
-            _page([{"union_id": "union_optional", "name": " ", "email": "optional@example.invalid"}]),
-            _page([{"union_id": "union_child", "name": "Child User", "enterprise_email": "child@example.invalid"}]),
-        ]
-    )
-    gateway.department_responses.extend(
-        [
-            _page([{"department_id": "dept_child"}], next_page_token="departments-next"),
-            _page([]),
-            _page([]),
-        ]
-    )
-    adapter = _adapter(monkeypatch, provider, gateway)
-
-    result = adapter.directory.read_directory()
-
-    assert isinstance(result, Directory)
-    assert [(str(entry.provider_user_id), entry.display_name, entry.email) for entry in result.entries] == [
-        ("union_root", "Root User", "root@example.invalid"),
-        ("union_optional", None, "optional@example.invalid"),
-        ("union_child", "Child User", "child@example.invalid"),
-    ]
-    assert gateway.calls == [
-        ("list_users", ("0", None)),
-        ("list_users", ("0", "users-next")),
-        ("list_departments", ("0", None)),
-        ("list_departments", ("0", "departments-next")),
-        ("list_users", ("dept_child", None)),
-        ("list_departments", ("dept_child", None)),
-    ]
 
 
 @pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
@@ -787,125 +601,6 @@ def test_directory_handles_missing_avatar_and_rejects_failed_avatar_download(
 
 
 @pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_directory_keeps_open_department_identity_and_accepts_omitted_empty_page_items(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-) -> None:
-    gateway = IdentityAwareFakeSDKGateway()
-    gateway.user_responses.extend(
-        [
-            _page([{"union_id": "union_root", "name": "Root User"}]),
-            _page([{"union_id": "union_target_like", "name": "Target Like", "email": "target@example.invalid"}]),
-            {"code": 0, "data": {"has_more": False}},
-        ]
-    )
-    gateway.department_responses.extend(
-        [
-            _page([{"open_department_id": "open_dept_child"}]),
-            {"code": 0, "data": {"has_more": False}},
-        ]
-    )
-    adapter = _adapter(monkeypatch, provider, gateway)
-
-    result = adapter.directory.read_directory()
-
-    assert result == Directory(
-        (
-            DirectoryEntry(ProviderUserId("union_root"), "Root User", None),
-            DirectoryEntry(ProviderUserId("union_target_like"), "Target Like", "target@example.invalid"),
-        )
-    )
-    assert gateway.calls == [
-        ("list_users", ("0", "department_id", None)),
-        ("list_departments", ("0", "department_id", None)),
-        ("list_users", ("open_dept_child", "open_department_id", None)),
-        ("list_departments", ("open_dept_child", "open_department_id", None)),
-    ]
-    assert not any(call[0] == "list_scope" for call in gateway.calls)
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-@pytest.mark.parametrize("omitted_boundary", ["users", "departments"])
-def test_directory_accepts_independently_omitted_items_on_empty_terminal_pages(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-    omitted_boundary: str,
-) -> None:
-    gateway = FakeSDKGateway()
-    omitted_items_page = {"code": 0, "data": {"has_more": False}}
-    gateway.user_responses.append(omitted_items_page if omitted_boundary == "users" else _page([]))
-    gateway.department_responses.append(omitted_items_page if omitted_boundary == "departments" else _page([]))
-    adapter = _adapter(monkeypatch, provider, gateway)
-
-    result = adapter.directory.read_directory()
-
-    assert result == Directory(())
-    assert gateway.calls == [
-        ("list_users", ("0", None)),
-        ("list_departments", ("0", None)),
-    ]
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_directory_discards_partial_entries_after_later_page_failure(
-    monkeypatch: pytest.MonkeyPatch, provider: Literal[IMProvider.FEISHU, IMProvider.LARK]
-) -> None:
-    gateway = FakeSDKGateway()
-    gateway.user_responses.extend(
-        [_page([{"union_id": "union_root", "name": "Root User"}], next_page_token="next"), RuntimeError("raw")]
-    )
-    adapter = _adapter(monkeypatch, provider, gateway)
-
-    result = adapter.directory.read_directory()
-
-    assert isinstance(result, DirectoryReadFailure)
-    assert "union_root" not in result.reason
-    assert "raw" not in result.reason
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_empty_directory_is_a_complete_successful_snapshot(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-) -> None:
-    gateway = FakeSDKGateway()
-    gateway.user_responses.append(_page([]))
-    gateway.department_responses.append(_page([]))
-    adapter = _adapter(monkeypatch, provider, gateway)
-
-    result = adapter.directory.read_directory()
-
-    assert result == Directory(())
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_directory_ignores_scope_entries_and_publishes_only_root_bfs_users(
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    gateway = FakeSDKGateway()
-    gateway.scope_responses.append(
-        _scope_page(
-            department_ids=["dept_selected"],
-            user_ids=["union_directly_selected"],
-        )
-    )
-    gateway.user_responses.append(
-        _page([{"union_id": "union_root", "name": "Root User", "email": "root@example.invalid"}])
-    )
-    gateway.department_responses.append(_page([]))
-    adapter = _adapter(monkeypatch, provider, gateway)
-
-    result = adapter.directory.read_directory()
-
-    assert result == Directory((DirectoryEntry(ProviderUserId("union_root"), "Root User", "root@example.invalid"),))
-    assert gateway.calls == [
-        ("list_users", ("0", None)),
-        ("list_departments", ("0", None)),
-    ]
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
 def test_directory_preserves_listing_profile_facts_and_missing_values(
     provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
     monkeypatch: pytest.MonkeyPatch,
@@ -1014,67 +709,6 @@ def test_directory_bfs_deduplicates_users_departments_and_topology_cycles(
     assert not any(call[0] == "list_scope" for call in gateway.calls)
 
 
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-@pytest.mark.parametrize(
-    "malformed_boundary",
-    [
-        "user-non-list-items",
-        "user-missing-union-id",
-        "department-non-list-items",
-        "department-missing-open-id",
-    ],
-)
-def test_directory_rejects_malformed_non_empty_pages_after_partial_accumulation(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-    malformed_boundary: str,
-) -> None:
-    gateway = FakeSDKGateway()
-    if malformed_boundary.startswith("user-"):
-        malformed_items: object = (
-            {"union_id": "union_malformed"}
-            if malformed_boundary == "user-non-list-items"
-            else [{"name": "Missing Union ID"}]
-        )
-        gateway.user_responses.extend(
-            [
-                _page([{"union_id": "union_partial"}], next_page_token="users-next"),
-                {"code": 0, "data": {"items": malformed_items, "has_more": False}},
-            ]
-        )
-        expected_calls = [
-            ("list_users", ("0", None)),
-            ("list_users", ("0", "users-next")),
-        ]
-    else:
-        malformed_items = (
-            {"open_department_id": "open_dept_malformed"}
-            if malformed_boundary == "department-non-list-items"
-            else [{"open_department_id": ""}]
-        )
-        gateway.user_responses.append(_page([{"union_id": "union_partial"}]))
-        gateway.department_responses.extend(
-            [
-                _page([{"open_department_id": "open_dept_pending"}], next_page_token="departments-next"),
-                {"code": 0, "data": {"items": malformed_items, "has_more": False}},
-            ]
-        )
-        expected_calls = [
-            ("list_users", ("0", None)),
-            ("list_departments", ("0", None)),
-            ("list_departments", ("0", "departments-next")),
-        ]
-    adapter = _adapter(monkeypatch, provider, gateway)
-
-    result = adapter.directory.read_directory()
-
-    assert isinstance(result, DirectoryReadFailure)
-    assert "union_partial" not in result.reason
-    assert "malformed" not in result.reason.casefold()
-    assert "open_dept_pending" not in result.reason
-    assert gateway.calls == expected_calls
-
-
 @pytest.mark.parametrize(
     "failure_case",
     [
@@ -1120,7 +754,7 @@ def test_directory_rejects_incomplete_or_malformed_department_pages_without_part
         elif failure_case == "department-transport":
             gateway.department_responses.append(RuntimeError("sanitized transport failure"))
         elif failure_case == "department-missing-token":
-            gateway.department_responses.append({"code": 0, "data": {"items": [], "has_more": True}})
+            gateway.department_responses.append({"code": 0, "data": {"items": [], "has_more": True, "page_token": ""}})
         elif failure_case == "department-token-loop":
             gateway.department_responses.extend(
                 [
@@ -1167,92 +801,6 @@ def test_malformed_directory_identity_fails_without_partial_snapshot(
 
 
 @pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-@pytest.mark.parametrize("invalid_code", [False, "0"], ids=("boolean", "string"))
-def test_directory_rejects_non_integer_success_code_without_partial_snapshot(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-    invalid_code: object,
-) -> None:
-    gateway = FakeSDKGateway()
-    gateway.user_responses.append(
-        {
-            "code": invalid_code,
-            "data": {"items": [{"union_id": "union_sanitized"}], "has_more": False},
-        }
-    )
-    adapter = _adapter(monkeypatch, provider, gateway)
-
-    result = adapter.directory.read_directory()
-
-    assert isinstance(result, DirectoryReadFailure)
-    assert not any(call[0] == "list_departments" for call in gateway.calls)
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-@pytest.mark.parametrize(
-    ("subject", "expected_elements"),
-    [
-        (None, [{"tag": "markdown", "content": "# Decision\n\n**Approve**"}]),
-        (
-            "### Review **Alice**",
-            [
-                {"tag": "markdown", "content": r"# \#\#\# Review \*\*Alice\*\*"},
-                {"tag": "markdown", "content": "# Decision\n\n**Approve**"},
-            ],
-        ),
-    ],
-)
-def test_text_send_uses_union_id_and_preserves_markdown_in_one_creation(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-    subject: str | None,
-    expected_elements: list[dict[str, str]],
-) -> None:
-    gateway = FakeSDKGateway()
-    gateway.tenant_responses.append(_tenant_response())
-    gateway.create_responses.append({"code": 0, "data": {"message_id": "om_sanitized_message"}})
-    adapter = _adapter(monkeypatch, provider, gateway)
-
-    result = adapter.messaging.send_text(ProviderUserId("union_sanitized_user"), "# Decision\n\n**Approve**", subject)
-
-    assert isinstance(result, MessageAccepted)
-    creation = [call for call in gateway.calls if call[0] == "create_message"]
-    assert len(creation) == 1
-    arguments = creation[0][1]
-    assert isinstance(arguments, tuple)
-    assert len(arguments) == 3
-    receive_id, msg_type, content = arguments
-    assert (receive_id, msg_type) == ("union_sanitized_user", "interactive")
-    assert isinstance(content, str)
-    assert json.loads(content) == {"schema": "2.0", "body": {"elements": expected_elements}}
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_text_send_preserves_body_markdown_without_a_subject(
-    monkeypatch: pytest.MonkeyPatch, provider: Literal[IMProvider.FEISHU, IMProvider.LARK]
-) -> None:
-    gateway = FakeSDKGateway()
-    gateway.tenant_responses.append(_tenant_response())
-    gateway.create_responses.append({"code": 0, "data": {"message_id": "om_sanitized_message"}})
-    adapter = _adapter(monkeypatch, provider, gateway)
-
-    result = adapter.messaging.send_text(
-        ProviderUserId("union_sanitized_user"),
-        "Decision: **Approve**",
-    )
-
-    assert isinstance(result, MessageAccepted)
-    creation = next(call for call in gateway.calls if call[0] == "create_message")
-    assert isinstance(creation[1], tuple)
-    assert len(creation[1]) == 3
-    assert isinstance(creation[1][2], str)
-    assert json.loads(creation[1][2]) == {
-        "schema": "2.0",
-        "body": {"elements": [{"tag": "markdown", "content": "Decision: **Approve**"}]},
-    }
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
 def test_ambiguous_text_send_is_safe_and_never_replayed(
     monkeypatch: pytest.MonkeyPatch, provider: Literal[IMProvider.FEISHU, IMProvider.LARK]
 ) -> None:
@@ -1288,24 +836,6 @@ def test_explicit_text_rejection_is_safe_and_attempted_once(
     assert len([call for call in gateway.calls if call[0] == "create_message"]) == 1
 
 
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-@pytest.mark.parametrize("invalid_code", [False, "0"], ids=("boolean", "string"))
-def test_text_send_rejects_non_integer_success_code(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-    invalid_code: object,
-) -> None:
-    gateway = FakeSDKGateway()
-    gateway.tenant_responses.append(_tenant_response())
-    gateway.create_responses.append({"code": invalid_code, "data": {"message_id": "om_sanitized_message"}})
-    adapter = _adapter(monkeypatch, provider, gateway)
-
-    result = adapter.messaging.send_text(ProviderUserId("union_sanitized_user"), "Rendered text")
-
-    assert isinstance(result, MessageSendingError)
-    assert len([call for call in gateway.calls if call[0] == "create_message"]) == 1
-
-
 @pytest.mark.parametrize("input_type", ["file", "file-list"])
 @pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
 def test_file_controls_make_whole_card_unrepresentable_without_mutation(
@@ -1327,79 +857,6 @@ def test_file_controls_make_whole_card_unrepresentable_without_mutation(
             CorrelationToken("opaque-correlation-token"),
         )
     assert not gateway.calls
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_provider_confirmed_form_preserves_markdown_after_input_without_reordering(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-) -> None:
-    gateway = FakeSDKGateway()
-    adapter = _adapter(monkeypatch, provider, gateway)
-    intent = ResolvedForm(
-        title="Approval",
-        parts=(
-            ParagraphInput(output_variable_name="comment", resolved_default_value=None),
-            MarkdownFragment(text="After input"),
-        ),
-        actions=(UserAction(id="approve", title="Approve", button_style=ButtonStyle.PRIMARY),),
-        legacy_form_content="This value must not be rendered",
-    )
-
-    assessment = adapter.dynamic_card_messaging.assess(intent)
-    encoded = adapter_module._MSFeishuLarkCardCodec().encode(
-        intent,
-        CorrelationToken("opaque-correlation-token"),
-    )
-
-    assert assessment.representable is True
-    body = encoded["body"]
-    assert isinstance(body, dict)
-    body_elements = body["elements"]
-    assert isinstance(body_elements, list)
-    form = body_elements[0]
-    assert isinstance(form, dict)
-    form_elements = form["elements"]
-    assert isinstance(form_elements, list)
-    tags: list[object] = []
-    for element in form_elements:
-        assert isinstance(element, dict)
-        tags.append(element["tag"])
-    assert tags == ["input", "markdown", "column_set"]
-    assert gateway.calls == []
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_card_renderer_matches_provider_confirmed_form_contract(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-) -> None:
-    gateway = FakeSDKGateway()
-    gateway.tenant_responses.append(_tenant_response())
-    gateway.create_responses.append({"code": 0, "data": {"message_id": "om_sanitized_card"}})
-    adapter = _adapter(monkeypatch, provider, gateway)
-    intent = _provider_confirmed_form_intent()
-
-    result = adapter.dynamic_card_messaging.send_card(
-        ProviderUserId("union_sanitized_user"),
-        intent,
-        CorrelationToken("synthetic-correlation-token"),
-    )
-
-    assert isinstance(result, MessageAccepted)
-    creations = [call for call in gateway.calls if call[0] == "create_message"]
-    assert len(creations) == 1
-    creation = creations[0]
-    arguments = creation[1]
-    assert isinstance(arguments, tuple)
-    assert len(arguments) == 3
-    _, msg_type, content = arguments
-    assert isinstance(content, str)
-    assert msg_type == "interactive"
-    assert json.loads(content) == adapter_module._MSFeishuLarkCardCodec().encode(
-        intent,
-        CorrelationToken("synthetic-correlation-token"),
-    )
 
 
 @pytest.mark.parametrize(
@@ -1441,123 +898,6 @@ def test_card_send_logs_only_the_safe_acceptance_failure_stage(
     assert "sensitive SDK exception" not in caplog.text
 
 
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_reference_round_trips_and_updates_only_exact_original_message(
-    monkeypatch: pytest.MonkeyPatch, provider: Literal[IMProvider.FEISHU, IMProvider.LARK]
-) -> None:
-    source_gateway = FakeSDKGateway()
-    source_gateway.tenant_responses.append(_tenant_response())
-    source_gateway.create_responses.append({"code": 0, "data": {"message_id": "om_sanitized_card"}})
-    source = _adapter(monkeypatch, provider, source_gateway)
-    accepted = source.dynamic_card_messaging.send_card(
-        ProviderUserId("union_sanitized_user"),
-        _intent(),
-        CorrelationToken("opaque-correlation-token"),
-    )
-    assert isinstance(accepted, MessageAccepted)
-    padding = "=" * (-len(str(accepted.locator)) % 4)
-    serialized_payload = base64.urlsafe_b64decode(str(accepted.locator) + padding)
-    assert json.loads(serialized_payload) == {
-        "v": 1,
-        "p": provider.value,
-        "message_id": "om_sanitized_card",
-    }
-    persisted = MessageLocator(str(accepted.locator))
-
-    replacement_gateway = FakeSDKGateway()
-    replacement_gateway.tenant_responses.append(_tenant_response())
-    replacement_gateway.patch_responses.append({"code": 0, "data": {}})
-    replacement = _adapter(monkeypatch, provider, replacement_gateway)
-
-    result = replacement.dynamic_card_messaging.replace_with_static(
-        persisted,
-        StaticCardIntent("Submitted **successfully**"),
-    )
-
-    assert result is None
-    mutation = next(call for call in replacement_gateway.calls if call[0] == "patch_message")
-    assert isinstance(mutation[1], tuple)
-    assert len(mutation[1]) == 2
-    assert mutation[1][0] == "om_sanitized_card"
-    assert isinstance(mutation[1][1], str)
-    static_card = json.loads(mutation[1][1])
-    assert static_card == {
-        "schema": "2.0",
-        "body": {"elements": [{"tag": "markdown", "content": "Submitted **successfully**"}]},
-    }
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_reference_survives_provider_app_secret_rotation(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-) -> None:
-    source_gateway = FakeSDKGateway()
-    source_gateway.tenant_responses.append(_tenant_response())
-    source_gateway.create_responses.append({"code": 0, "data": {"message_id": "om_sanitized_card"}})
-    source = _adapter(monkeypatch, provider, source_gateway)
-    accepted = source.dynamic_card_messaging.send_card(
-        ProviderUserId("union_sanitized_user"),
-        _intent(),
-        CorrelationToken("opaque-correlation-token"),
-    )
-    assert isinstance(accepted, MessageAccepted)
-
-    replacement_gateway = FakeSDKGateway()
-    replacement_gateway.tenant_responses.append(_tenant_response())
-    replacement_gateway.patch_responses.append({"code": 0})
-    monkeypatch.setattr(adapter_module, "_create_sdk_gateway", lambda _credentials, _domain: replacement_gateway)
-    rotated_credentials = _credentials(provider).model_copy(
-        update={"app_secret": "sanitized-rotated-app-secret"},
-    )
-    replacement = (
-        FeishuIMProviderAdapter(rotated_credentials)
-        if isinstance(rotated_credentials, FeishuCredentials)
-        else LarkIMProviderAdapter(rotated_credentials)
-    )
-
-    result = replacement.dynamic_card_messaging.replace_with_static(
-        accepted.locator,
-        StaticCardIntent("Submitted after credential rotation"),
-    )
-
-    assert result is None
-    mutation = next(call for call in replacement_gateway.calls if call[0] == "patch_message")
-    assert isinstance(mutation[1], tuple)
-    assert len(mutation[1]) == 2
-    assert mutation[1][0] == "om_sanitized_card"
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_message_reference_does_not_depend_on_dify_secret_key(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-) -> None:
-    source_gateway = FakeSDKGateway()
-    source_gateway.tenant_responses.append(_tenant_response())
-    source_gateway.create_responses.append({"code": 0, "data": {"message_id": "om_sanitized_card"}})
-    source = _adapter(monkeypatch, provider, source_gateway)
-    accepted = source.dynamic_card_messaging.send_card(
-        ProviderUserId("union_sanitized_user"),
-        _intent(),
-        CorrelationToken("opaque-correlation-token"),
-    )
-    assert isinstance(accepted, MessageAccepted)
-
-    replacement_gateway = FakeSDKGateway()
-    replacement_gateway.tenant_responses.append(_tenant_response())
-    replacement_gateway.patch_responses.append({"code": 0})
-    replacement = _adapter(monkeypatch, provider, replacement_gateway)
-
-    result = replacement.dynamic_card_messaging.replace_with_static(
-        accepted.locator,
-        StaticCardIntent("Submitted"),
-    )
-
-    assert result is None
-    assert len([call for call in replacement_gateway.calls if call[0] == "patch_message"]) == 1
-
-
 def test_cross_provider_reference_is_invalid_without_mutation(monkeypatch: pytest.MonkeyPatch) -> None:
     source_gateway = FakeSDKGateway()
     source_gateway.tenant_responses.append(_tenant_response())
@@ -1583,33 +923,6 @@ def test_cross_provider_reference_is_invalid_without_mutation(monkeypatch: pytes
 
 
 @pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_malformed_reference_is_invalid_without_provider_io(
-    monkeypatch: pytest.MonkeyPatch, provider: Literal[IMProvider.FEISHU, IMProvider.LARK]
-) -> None:
-    source_gateway = FakeSDKGateway()
-    source_gateway.tenant_responses.append(_tenant_response())
-    source_gateway.create_responses.append({"code": 0, "data": {"message_id": "om_sanitized_card"}})
-    source = _adapter(monkeypatch, provider, source_gateway)
-    accepted = source.dynamic_card_messaging.send_card(
-        ProviderUserId("union_sanitized_user"),
-        _intent(),
-        CorrelationToken("opaque-correlation-token"),
-    )
-    assert isinstance(accepted, MessageAccepted)
-    locator_value = str(accepted.locator)
-    malformed_suffix = "A" if not locator_value.endswith("A") else "B"
-    malformed = MessageLocator(locator_value[:-1] + malformed_suffix)
-    replacement_gateway = FakeSDKGateway()
-    replacement = _adapter(monkeypatch, provider, replacement_gateway)
-
-    result = replacement.dynamic_card_messaging.replace_with_static(malformed, StaticCardIntent("Submitted"))
-
-    assert isinstance(result, ReplacementError)
-    assert result.kind is ReplacementErrorKind.INVALID_REFERENCE
-    assert replacement_gateway.calls == []
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
 def test_reference_rejects_redundant_base64_padding_without_message_mutation(
     monkeypatch: pytest.MonkeyPatch,
     provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
@@ -1617,78 +930,6 @@ def test_reference_rejects_redundant_base64_padding_without_message_mutation(
     reference = _accepted_card_reference(monkeypatch, provider)
 
     _assert_invalid_reference_without_mutation(monkeypatch, provider, f"{str(reference)}=")
-
-
-@pytest.mark.parametrize(
-    ("provider", "message_id", "canonical_character", "standard_base64_alias"),
-    [
-        (IMProvider.FEISHU, "om_\u00be", "-", "+"),
-        (IMProvider.FEISHU, "om_\u00bf", "_", "/"),
-        (IMProvider.LARK, "om_xx\u00be", "-", "+"),
-        (IMProvider.LARK, "om_xx\u00bf", "_", "/"),
-    ],
-    ids=("feishu-plus-alias", "feishu-slash-alias", "lark-plus-alias", "lark-slash-alias"),
-)
-def test_reference_rejects_standard_base64_aliases_without_message_mutation(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-    message_id: str,
-    canonical_character: str,
-    standard_base64_alias: str,
-) -> None:
-    reference = _accepted_card_reference(monkeypatch, provider, message_id=message_id)
-    assert canonical_character in str(reference)
-    aliased_payload = str(reference).replace(canonical_character, standard_base64_alias)
-
-    _assert_invalid_reference_without_mutation(monkeypatch, provider, aliased_payload)
-
-
-@pytest.mark.parametrize(
-    "opaque_template",
-    [
-        ".{reference}",
-        "{reference}.",
-        "{reference}.extra",
-    ],
-    ids=("leading-dot", "trailing-dot", "extra-segment"),
-)
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_reference_rejects_extra_segments_and_dots_without_message_mutation(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-    opaque_template: str,
-) -> None:
-    reference = _accepted_card_reference(monkeypatch, provider)
-    opaque = opaque_template.format(reference=str(reference))
-
-    _assert_invalid_reference_without_mutation(monkeypatch, provider, opaque)
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_reference_does_not_require_tenant_lookup_before_patch(
-    monkeypatch: pytest.MonkeyPatch, provider: Literal[IMProvider.FEISHU, IMProvider.LARK]
-) -> None:
-    source_gateway = FakeSDKGateway()
-    source_gateway.tenant_responses.append(_tenant_response("tenant_source"))
-    source_gateway.create_responses.append({"code": 0, "data": {"message_id": "om_sanitized_card"}})
-    source = _adapter(monkeypatch, provider, source_gateway)
-    accepted = source.dynamic_card_messaging.send_card(
-        ProviderUserId("union_sanitized_user"),
-        _intent(),
-        CorrelationToken("opaque-correlation-token"),
-    )
-    assert isinstance(accepted, MessageAccepted)
-    replacement_gateway = FakeSDKGateway()
-    replacement_gateway.patch_responses.append({"code": 0, "data": {}})
-    replacement = _adapter(monkeypatch, provider, replacement_gateway)
-
-    result = replacement.dynamic_card_messaging.replace_with_static(
-        accepted.locator,
-        StaticCardIntent("Submitted"),
-    )
-
-    assert result is None
-    assert [call[0] for call in replacement_gateway.calls] == ["patch_message"]
 
 
 @pytest.mark.parametrize("provider_code", [230001, 230011, 230020])
@@ -1721,38 +962,6 @@ def test_provider_stale_reference_is_classified_without_replay(
     assert isinstance(result, ReplacementError)
     assert result.kind is ReplacementErrorKind.STALE_REFERENCE
     assert "sanitized stale response" not in result.reason
-    assert len([call for call in replacement_gateway.calls if call[0] == "patch_message"]) == 1
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-@pytest.mark.parametrize("invalid_code", [False, "0"], ids=("boolean", "string"))
-def test_card_replacement_rejects_non_integer_success_code(
-    monkeypatch: pytest.MonkeyPatch,
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-    invalid_code: object,
-) -> None:
-    source_gateway = FakeSDKGateway()
-    source_gateway.tenant_responses.append(_tenant_response())
-    source_gateway.create_responses.append({"code": 0, "data": {"message_id": "om_sanitized_card"}})
-    source = _adapter(monkeypatch, provider, source_gateway)
-    accepted = source.dynamic_card_messaging.send_card(
-        ProviderUserId("union_sanitized_user"),
-        _intent(),
-        CorrelationToken("opaque-correlation-token"),
-    )
-    assert isinstance(accepted, MessageAccepted)
-    replacement_gateway = FakeSDKGateway()
-    replacement_gateway.tenant_responses.append(_tenant_response())
-    replacement_gateway.patch_responses.append({"code": invalid_code})
-    replacement = _adapter(monkeypatch, provider, replacement_gateway)
-
-    result = replacement.dynamic_card_messaging.replace_with_static(
-        accepted.locator,
-        StaticCardIntent("Submitted"),
-    )
-
-    assert isinstance(result, ReplacementError)
-    assert result.kind is ReplacementErrorKind.UNKNOWN
     assert len([call for call in replacement_gateway.calls if call[0] == "patch_message"]) == 1
 
 

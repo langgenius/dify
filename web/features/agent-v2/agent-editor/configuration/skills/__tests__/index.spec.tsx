@@ -2,7 +2,13 @@ import type { SkillResponse } from '@dify/contracts/api/console/workspaces/types
 import type { AgentConfigApiContext } from '../../config-context'
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import { QueryClient, QueryClientProvider, skipToken } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render as renderWithoutRouter,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
@@ -16,6 +22,7 @@ import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { seedFeatures } from '@/test/console/query-data'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { AgentSkills, AgentTemplateSkills } from '..'
 import { AgentOrchestrateAddActionsProvider } from '../../add-actions'
 import { useAgentOrchestrateAddActions } from '../../add-actions-context'
@@ -24,6 +31,8 @@ import {
   AgentOrchestrateReadOnlyContext,
   AgentOrchestrateViewingVersionContext,
 } from '../../read-only-context'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 type ConfigSkillInspectQueryOptionsInput = {
   input: {

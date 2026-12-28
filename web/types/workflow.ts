@@ -1,8 +1,9 @@
 import type {
+  ConsoleCallLogDetail,
+  PreviewCallStatus,
   WorkflowDraftVariableResponse,
   WorkflowDraftVariableWithoutValueResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { RefObject } from 'react'
 import type { Viewport } from 'reactflow'
 import type { TransferMethod } from './app'
 import type { Emoji } from '@/app/components/tools/types'
@@ -130,6 +131,9 @@ export type NodeTracing = {
   parent_parallel_id?: string
   parent_parallel_start_node_id?: string
   agentLog?: AgentLogItemWithChildren[] // agent log
+  subagentCalls?: ConsoleCallLogDetail[]
+  // A draft can load call details after the preview stream has already ended.
+  previewCallStatuses?: Record<string, PreviewCallStatus>
 }
 
 type VersionEnvironment = {
@@ -427,7 +431,6 @@ export type PanelProps = {
   getInputVars: (textList: string[]) => InputVar[]
   toVarInputs: (variables: Variable[]) => InputVar[]
   runInputData: Record<string, any>
-  runInputDataRef: RefObject<Record<string, any>>
   setRunInputData: (data: Record<string, any>) => void
   runResult: any
 }

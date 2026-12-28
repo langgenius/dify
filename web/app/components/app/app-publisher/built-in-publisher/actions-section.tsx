@@ -135,7 +135,7 @@ export function PublisherActionsSection({
                 aria-label={evaluationWorkflowInfoLabel}
                 className={cn(
                   'absolute top-1/2 -translate-y-1/2',
-                  workflowKindChangePending ? 'end-7' : 'end-3',
+                  workflowKindChangePending ? 'inset-e-7' : 'inset-e-3',
                 )}
               />
               {/* Open below so the explanation covers neither the Publish button nor this label. */}

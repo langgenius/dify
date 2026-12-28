@@ -160,6 +160,7 @@ class FeatureModel(FeatureResponseModel):
     )
     workflow_collaboration_enabled: bool = False
     workflow_collaboration_upgrade_available: bool = False
+    workflow_point_and_talk_enabled: bool = True
     # Evaluation (including Snippet evaluation) is usable now; the upgrade flag marks Cloud Sandbox.
     evaluation_enabled: bool = False
     evaluation_upgrade_available: bool = False
@@ -172,7 +173,6 @@ class FeatureModel(FeatureResponseModel):
     can_replace_logo: bool = False
     model_load_balancing_enabled: bool = False
     webapp_copyright_enabled: bool = False
-    dify_builder_enabled: bool = False
     workspace_members: LicenseLimitationModel = LicenseLimitationModel(enabled=False, size=0, limit=0)
     is_allow_transfer_workspace: bool = True
     trigger_event: Quota = Quota(usage=0, limit=3000, reset_date=0)

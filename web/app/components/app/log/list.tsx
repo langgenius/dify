@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AppDetailWithSite,
   Conversation,
@@ -103,7 +101,7 @@ const ConversationList = ({
       >
         <LogTable
           label={t(($) => $.title)}
-          className="min-w-288"
+          className="min-w-6xl"
           page={logs?.page}
           limit={logs?.limit}
         >

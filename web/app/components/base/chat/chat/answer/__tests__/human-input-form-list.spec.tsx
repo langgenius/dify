@@ -11,7 +11,7 @@ import {
   UserActionButtonType,
 } from '@/app/components/workflow/nodes/human-input/types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import HumanInputFormList from '../human-input-form-list'
 
 const createForm = (overrides: Partial<HumanInputFormData> = {}): HumanInputFormData => ({

@@ -46,7 +46,6 @@ jobs:
               - api/**
               - packages/contracts/openapi-ts.api.config.ts
               - packages/contracts/package.json
-              - packages/contracts/openapi/**
               - pnpm-lock.yaml
               - pnpm-workspace.yaml
               - .github/workflows/autofix.yml

@@ -2,8 +2,8 @@ import type { ReactNode } from 'react'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useId } from 'react'
+import { Link } from 'react-router'
 import CornerLabel from '@/app/components/base/corner-label'
-import Link from '@/next/link'
 
 type VisualStyle = 'default' | 'compact' | 'list'
 
@@ -189,7 +189,7 @@ function FirstEmptyActionCard(props: FirstEmptyActionCardProps) {
   if (props.href) {
     return (
       <Link
-        href={props.href}
+        to={props.href}
         className={className}
         data-step-by-step-tour-target={props.stepByStepTourTarget}
       >

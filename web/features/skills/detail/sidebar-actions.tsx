@@ -1,5 +1,3 @@
-'use client'
-
 import type { SkillDetailResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import {
   AlertDialog,
@@ -10,8 +8,8 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langge
 import { useMutation } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { toast } from '@/app/notifications'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
@@ -34,7 +32,7 @@ export function SkillDetailSidebarActions({
   const { t: tCommon } = useTranslation(['common'])
   const [deleteSkillHandle] = useState(() => createAlertDialogHandle())
   const deletePendingRef = useRef(false)
-  const router = useRouter()
+  const navigate = useNavigate()
   const duplicateMutation = useMutation(
     consoleQuery.workspaces.current.skills.bySkillId.duplicate.post.mutationOptions({
       meta: { errorToast: false },
@@ -62,7 +60,7 @@ export function SkillDetailSidebarActions({
       },
       {
         onSuccess: (copiedSkill) => {
-          router.push(`/skills/${copiedSkill.id}?rename=true`)
+          void navigate(`/skills/${copiedSkill.id}?rename=true`)
         },
         onError: (error) => {
           toast.error(
@@ -149,7 +147,7 @@ export function SkillDetailSidebarActions({
             onDeleted={() => {
               toast.success(t(($) => $['skillManagement.deleteSuccess']))
               deleteSkillHandle.close()
-              router.push('/skills')
+              void navigate('/skills')
             }}
           />
         </AlertDialogContent>

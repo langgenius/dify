@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'

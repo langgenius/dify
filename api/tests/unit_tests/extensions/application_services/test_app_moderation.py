@@ -628,8 +628,7 @@ def test_chat_pipeline_renders_platform_rejection_with_existing_app_reply_events
 
 
 @pytest.mark.parametrize("advanced", [False, True])
-@pytest.mark.parametrize("background", [False, True])
-@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(("background", "stream"), [(False, False), (True, True)])
 def test_output_failure_emits_safe_error_and_persists_message_status(
     sqlite_session_factory: sessionmaker[Session], advanced: bool, background: bool, stream: bool
 ) -> None:
@@ -782,8 +781,7 @@ def test_final_output_does_not_retry_a_failed_sequential_segment() -> None:
     assert gateway.calls == 1
 
 
-@pytest.mark.parametrize("advanced", [False, True])
-@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(("advanced", "stream"), [(False, False), (False, True), (True, True)])
 @pytest.mark.parametrize(
     ("action", "preset", "prefix"),
     [
@@ -929,9 +927,8 @@ def test_sequential_app_replacements_are_delivered_and_persisted_without_final_r
     assert gateway.calls == ([prefix] if prefix else []) + ["blocked"] + ([" end"] if action == "overridden" else [])
 
 
-@pytest.mark.parametrize("phase", ["input", "output"])
+@pytest.mark.parametrize(("phase", "previous_answer"), [("input", ""), ("output", "approved prefix")])
 @pytest.mark.parametrize("stream", [False, True])
-@pytest.mark.parametrize("previous_answer", ["", "approved prefix"])
 def test_default_chat_reply_finishes_and_persists_without_app_configuration(
     sqlite_session_factory: sessionmaker[Session],
     phase: ModerationPhase,

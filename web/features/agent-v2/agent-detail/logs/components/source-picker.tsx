@@ -74,22 +74,15 @@ export function AgentLogSourcePicker({
     ? t(($) => $['agentDetail.monitoring.sources.all'])
     : t(($) => $['agentDetail.logs.filters.source.all'])
 
-  const sourceGroups = useMemo<AgentLogSourceGroup[]>(
-    () =>
-      groups
-        .map(({ sources, ...group }) => ({ ...group, items: sources ?? [] }))
-        .filter((group) => group.items.length > 0),
-    [groups],
-  )
+  const sourceGroups: AgentLogSourceGroup[] = groups
+    .map(({ sources, ...group }) => ({ ...group, items: sources ?? [] }))
+    .filter((group) => group.items.length > 0)
   const sourceById = useMemo(
     () =>
       new Map(sourceGroups.flatMap((group) => group.items).map((source) => [source.id, source])),
     [sourceGroups],
   )
-  const unknownSelectedIds = useMemo(
-    () => value.filter((id) => !sourceById.has(id)),
-    [value, sourceById],
-  )
+  const unknownSelectedIds = value.filter((id) => !sourceById.has(id))
   const sourceItems = useMemo(
     () => [
       ...unknownSelectedIds.map((id) => ({ value: id, label: id })),

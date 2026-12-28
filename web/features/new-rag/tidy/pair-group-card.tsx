@@ -1,5 +1,3 @@
-'use client'
-
 import type { CardProps, Finding } from './card-parts'
 import type { PairGroup } from './review'
 import { Button } from '@langgenius/dify-ui/button'

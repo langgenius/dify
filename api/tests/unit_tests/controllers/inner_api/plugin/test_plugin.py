@@ -1,8 +1,7 @@
 """
-Unit tests for inner_api plugin endpoints
+Unit tests for inner_api plugin endpoints.
 
-Tests endpoint structure (method existence) for all plugin APIs, plus
-handler-level logic tests for representative non-streaming endpoints.
+Tests handler-level logic for representative non-streaming endpoints.
 Auth/setup decorators are tested separately in test_auth_wraps.py;
 handler tests use inspect.unwrap() to bypass them.
 """
@@ -22,18 +21,7 @@ from controllers.inner_api.plugin.plugin import (
     PluginInvokeAppApi,
     PluginInvokeDatasourceApi,
     PluginInvokeEncryptApi,
-    PluginInvokeLLMApi,
-    PluginInvokeLLMWithStructuredOutputApi,
-    PluginInvokeModerationApi,
-    PluginInvokeMultimodalEmbeddingApi,
-    PluginInvokeParameterExtractorNodeApi,
-    PluginInvokeQuestionClassifierNodeApi,
-    PluginInvokeRerankApi,
-    PluginInvokeSpeech2TextApi,
-    PluginInvokeSummaryApi,
     PluginInvokeTextEmbeddingApi,
-    PluginInvokeToolApi,
-    PluginInvokeTTSApi,
     PluginModelCatalogApi,
     PluginUploadFileRequestApi,
 )
@@ -73,41 +61,12 @@ def _text_embedding_payload() -> RequestInvokeTextEmbedding:
     return RequestInvokeTextEmbedding(provider="openai", model="text-embedding-3-small", texts=["hello"])
 
 
-class TestPluginInvokeLLMApi:
-    """Test PluginInvokeLLMApi endpoint structure"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeLLMApi:
-        return PluginInvokeLLMApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeLLMApi) -> None:
-        """Test that endpoint has post method"""
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
-class TestPluginInvokeLLMWithStructuredOutputApi:
-    """Test PluginInvokeLLMWithStructuredOutputApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeLLMWithStructuredOutputApi:
-        return PluginInvokeLLMWithStructuredOutputApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeLLMWithStructuredOutputApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
 class TestPluginInvokeTextEmbeddingApi:
     """Test PluginInvokeTextEmbeddingApi endpoint"""
 
     @pytest.fixture
     def api_instance(self) -> PluginInvokeTextEmbeddingApi:
         return PluginInvokeTextEmbeddingApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeTextEmbeddingApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
 
     @patch("controllers.inner_api.plugin.plugin.PluginModelBackwardsInvocation")
     def test_post_classifies_rate_limit_for_internal_consumers(
@@ -153,28 +112,6 @@ class TestPluginInvokeTextEmbeddingApi:
             "error_code": "invocation_failed",
             "retryable": False,
         }
-
-
-class TestPluginInvokeMultimodalEmbeddingApi:
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeMultimodalEmbeddingApi:
-        return PluginInvokeMultimodalEmbeddingApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeMultimodalEmbeddingApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
-class TestPluginInvokeRerankApi:
-    """Test PluginInvokeRerankApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeRerankApi:
-        return PluginInvokeRerankApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeRerankApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
 
 
 class TestPluginModelCatalogApi:
@@ -256,88 +193,12 @@ class TestPluginInvokeDatasourceApi:
         mock_length_prefixed_response.assert_called_once_with(0xF, stream)
 
 
-class TestPluginInvokeTTSApi:
-    """Test PluginInvokeTTSApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeTTSApi:
-        return PluginInvokeTTSApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeTTSApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
-class TestPluginInvokeSpeech2TextApi:
-    """Test PluginInvokeSpeech2TextApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeSpeech2TextApi:
-        return PluginInvokeSpeech2TextApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeSpeech2TextApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
-class TestPluginInvokeModerationApi:
-    """Test PluginInvokeModerationApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeModerationApi:
-        return PluginInvokeModerationApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeModerationApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
-class TestPluginInvokeToolApi:
-    """Test PluginInvokeToolApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeToolApi:
-        return PluginInvokeToolApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeToolApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
-class TestPluginInvokeParameterExtractorNodeApi:
-    """Test PluginInvokeParameterExtractorNodeApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeParameterExtractorNodeApi:
-        return PluginInvokeParameterExtractorNodeApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeParameterExtractorNodeApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
-class TestPluginInvokeQuestionClassifierNodeApi:
-    """Test PluginInvokeQuestionClassifierNodeApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeQuestionClassifierNodeApi:
-        return PluginInvokeQuestionClassifierNodeApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeQuestionClassifierNodeApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
 class TestPluginInvokeAppApi:
     """Test PluginInvokeAppApi endpoint"""
 
     @pytest.fixture
     def api_instance(self) -> PluginInvokeAppApi:
         return PluginInvokeAppApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeAppApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
 
     def test_post_uses_composed_app_invocation_service(
         self,
@@ -391,15 +252,11 @@ class TestPluginInvokeAppApi:
 
 
 class TestPluginInvokeEncryptApi:
-    """Test PluginInvokeEncryptApi endpoint structure and handler logic"""
+    """Test PluginInvokeEncryptApi endpoint handler logic"""
 
     @pytest.fixture
     def api_instance(self) -> PluginInvokeEncryptApi:
         return PluginInvokeEncryptApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeEncryptApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
 
     @patch("controllers.inner_api.plugin.plugin.PluginEncrypter")
     def test_post_returns_encrypted_data(
@@ -440,28 +297,12 @@ class TestPluginInvokeEncryptApi:
         assert "encrypt failed" in result["error"]
 
 
-class TestPluginInvokeSummaryApi:
-    """Test PluginInvokeSummaryApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeSummaryApi:
-        return PluginInvokeSummaryApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeSummaryApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
 class TestPluginUploadFileRequestApi:
-    """Test PluginUploadFileRequestApi endpoint structure and handler logic"""
+    """Test PluginUploadFileRequestApi endpoint handler logic"""
 
     @pytest.fixture
     def api_instance(self) -> PluginUploadFileRequestApi:
         return PluginUploadFileRequestApi()
-
-    def test_has_post_method(self, api_instance: PluginUploadFileRequestApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
 
     @patch("controllers.inner_api.plugin.plugin.get_signed_file_uri_for_plugin")
     def test_post_returns_signed_url(
@@ -498,15 +339,11 @@ class TestPluginUploadFileRequestApi:
 
 
 class TestPluginDownloadFileRequestApi:
-    """Test PluginDownloadFileRequestApi endpoint structure and handler logic"""
+    """Test PluginDownloadFileRequestApi endpoint handler logic"""
 
     @pytest.fixture
     def api_instance(self) -> PluginDownloadFileRequestApi:
         return PluginDownloadFileRequestApi()
-
-    def test_has_post_method(self, api_instance: PluginDownloadFileRequestApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
 
     @pytest.mark.parametrize(
         ("for_external", "expected_url"),
@@ -599,15 +436,11 @@ class TestPluginDownloadFileRequestApi:
 
 
 class TestPluginFetchAppInfoApi:
-    """Test PluginFetchAppInfoApi endpoint structure and handler logic"""
+    """Test PluginFetchAppInfoApi endpoint handler logic"""
 
     @pytest.fixture
     def api_instance(self) -> PluginFetchAppInfoApi:
         return PluginFetchAppInfoApi()
-
-    def test_has_post_method(self, api_instance: PluginFetchAppInfoApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
 
     def test_post_returns_app_info(self, api_instance: PluginFetchAppInfoApi, app: Flask) -> None:
         """Test that post() fetches app info and returns it"""

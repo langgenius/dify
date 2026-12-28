@@ -1,5 +1,3 @@
-'use client'
-
 import type { CardProps, Evidence, Finding } from './card-parts'
 import type { PlannedAction } from './review'
 import { Button } from '@langgenius/dify-ui/button'

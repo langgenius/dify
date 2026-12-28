@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "تواصل مع المسؤول عن صيانة الوكيل.",
+  "nodes.agent.checklist.incomplete": "تعذّر إكمال التحقق من مراجع الوكلاء. أعد المحاولة قبل النشر.",
   "nodes.agent.clickToViewParameterSchema": "انقر لعرض مخطط المعلمة",
   "nodes.agent.inputTextTruncationWarning": "يحتوي <variable>{{variable}}</variable> على {{original}} حرفًا، متجاوزًا حد {{limit}} حرفًا لكل متغير. تلقى الوكيل أول {{sent}} حرفًا فقط.",
   "nodes.agent.installPlugin.cancel": "إلغاء",
@@ -50,9 +52,11 @@
   "nodes.agent.roster.inlineSetup.description": "إعداد لمرة واحدة يبقى فقط في هذه العقدة",
   "nodes.agent.roster.inlineSetup.name": "إعداد inline",
   "nodes.agent.roster.inlineSetup.type": "فقط في هذه العقدة",
+  "nodes.agent.roster.loadFailed": "تعذّر تحميل تفاصيل الوكيل",
   "nodes.agent.roster.makeCopy": "إنشاء نسخة",
   "nodes.agent.roster.openPanel": "فتح تفاصيل {{name}}",
   "nodes.agent.roster.panelLabel": "تفاصيل {{name}}",
+  "nodes.agent.roster.unavailable": "الوكيل غير متاح",
   "nodes.agent.sessionContinuity.description": "عند التشغيل، يحتفظ الوكيل بسجله داخل هذه المحادثة. عند الإيقاف، يبدأ جلسة جديدة لكل رسالة من المستخدم.",
   "nodes.agent.sessionContinuity.title": "متابعة جلسة الوكيل",
   "nodes.agent.strategy.configureTip": "يرجى تكوين استراتيجية الوكيل.",

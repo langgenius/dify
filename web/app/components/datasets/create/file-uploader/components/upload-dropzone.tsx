@@ -1,4 +1,3 @@
-'use client'
 import type { FileDropRejection } from '@langgenius/dify-ui/file-drop'
 import type { CustomFile as File } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
