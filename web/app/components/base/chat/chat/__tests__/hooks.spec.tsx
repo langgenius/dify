@@ -1300,9 +1300,13 @@ describe('useChat', () => {
       expect(result.current.chatList.at(-1)?.workflowProcess?.status).toBe('stopped')
     })
 
-    it.each([false, true])(
-      'retains Chatflow output and traces until the server confirms a stop (replay=%s)',
-      async (replay) => {
+    it.each([
+      { replay: false, status: 'stopped', nodeStatus: 'stopped' },
+      { replay: true, status: 'stopped', nodeStatus: 'stopped' },
+      { replay: true, status: 'partial-succeeded', nodeStatus: 'succeeded' },
+    ])(
+      'retains Chatflow output and traces until the server reports $status (replay=$replay)',
+      async ({ replay, status, nodeStatus }) => {
         vi.useFakeTimers()
         try {
           const stop = vi.fn().mockResolvedValue({ result: 'success' })
@@ -1359,7 +1363,11 @@ describe('useChat', () => {
           await act(async () => {
             terminal.onWorkflowFinished({
               workflow_run_id: 'run',
-              data: { id: 'run', status: 'stopped', error: 'User requested stop' },
+              data: {
+                id: 'run',
+                status,
+                error: status === 'stopped' ? 'User requested stop' : undefined,
+              },
             })
             if (!replay) await callbacks.onCompleted()
             await vi.advanceTimersByTimeAsync(5000)
@@ -1369,8 +1377,8 @@ describe('useChat', () => {
           expect(result.current.chatList.at(-1)).toMatchObject({
             content: 'Partial',
             workflowProcess: {
-              status: 'stopped',
-              tracing: [{ id: 'execution', status: 'stopped' }],
+              status,
+              tracing: [{ id: 'execution', status: nodeStatus }],
             },
           })
         } finally {

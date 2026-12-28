@@ -943,6 +943,7 @@ it.each([
   { backendStatus: 'stopped', expected: 'stopped' },
   { backendStatus: 'failed', expected: 'failed' },
   { backendStatus: 'succeeded', expected: 'succeeded' },
+  { backendStatus: 'partial-succeeded', expected: 'succeeded' },
 ])(
   'checks the run when a stop has no terminal frame and the server reports $backendStatus',
   async ({ backendStatus, expected }) => {
@@ -969,7 +970,10 @@ it.each([
       await vi.advanceTimersByTimeAsync(1500)
     })
     expect(store.getState().workflowRunningData).toMatchObject({
-      result: { id: 'run-1', status: expected },
+      result: {
+        id: 'run-1',
+        status: backendStatus === 'partial-succeeded' ? backendStatus : expected,
+      },
       tracing: [{ node_id: 'node-1', status: expected }],
     })
     expect(result.current.flow.getNode('node-1')?.data._runningStatus).toBe(expected)
