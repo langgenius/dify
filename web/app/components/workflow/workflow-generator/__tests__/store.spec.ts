@@ -60,11 +60,12 @@ it('still opens with an empty history when storage access is denied', () => {
   const versions = generatedVersionsStorage('advanced-chat-new')
   versions.set([{ graph: { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } } }])
   expect(versions.get()).toHaveLength(1)
-  vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+  vi.spyOn(sessionStorage, 'removeItem').mockImplementation(() => {
     throw new Error('Access denied')
   })
   store.getState().openGenerator({ mode: 'advanced-chat' })
   expect(store.getState()).toMatchObject({ isOpen: true, mode: 'advanced-chat' })
+  expect(sessionStorage.getItem('workflow-gen-advanced-chat-new-versions')).not.toBeNull()
   expect(versions.get()).toEqual([])
 })
 
