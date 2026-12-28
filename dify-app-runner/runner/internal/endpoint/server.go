@@ -11,6 +11,7 @@ import (
 	"time"
 
 	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
+	"github.com/langgenius/dify/dify-app-runner/runner/internal/revision"
 	"github.com/langgenius/dify/dify-app-runner/runner/internal/worker"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -31,19 +32,21 @@ type Server struct {
 
 type service struct {
 	app.UnimplementedApplicationServiceServer
-	pool        *worker.Pool
-	runnerID    string
-	runnerEpoch int64
-	capacity    int
-	mu          sync.Mutex
-	active      int
-	sessions    map[string]*RunSession
-	completed   []string
-	draining    bool
-	inflight    sync.WaitGroup
+	pool            *worker.Pool
+	runtimeEndpoint string
+	revisions       *revision.Store
+	runnerID        string
+	runnerEpoch     int64
+	capacity        int
+	mu              sync.Mutex
+	active          int
+	sessions        map[string]*RunSession
+	completed       []string
+	draining        bool
+	inflight        sync.WaitGroup
 }
 
-func New(pool *worker.Pool, capacity int, key string) (*Server, error) {
+func New(pool *worker.Pool, capacity int, key, runtimeEndpoint string, revisions *revision.Store) (*Server, error) {
 	if key == "" {
 		return nil, errors.New("INNER_API_KEY is required")
 	}
@@ -79,11 +82,13 @@ func New(pool *worker.Pool, capacity int, key string) (*Server, error) {
 		runnerID = "runner"
 	}
 	s := &service{
-		pool:        pool,
-		capacity:    capacity,
-		runnerID:    runnerID,
-		runnerEpoch: time.Now().UnixNano(),
-		sessions:    make(map[string]*RunSession),
+		pool:            pool,
+		runtimeEndpoint: runtimeEndpoint,
+		revisions:       revisions,
+		capacity:        capacity,
+		runnerID:        runnerID,
+		runnerEpoch:     time.Now().UnixNano(),
+		sessions:        make(map[string]*RunSession),
 	}
 	app.RegisterApplicationServiceServer(server, s)
 	return &Server{Server: server, service: s}, nil
@@ -112,8 +117,8 @@ func (s *service) HealthCheck(context.Context, *app.HealthCheckRequest) (*app.He
 	return &app.HealthCheckResponse{Serving: !s.draining, RunnerId: s.runnerID, RunnerEpoch: s.runnerEpoch}, nil
 }
 
-func (s *service) Start(_ context.Context, req *app.InvokeRequest) (*app.StartResponse, error) {
-	r, err := s.start(req)
+func (s *service) Start(ctx context.Context, req *app.InvokeRequest) (*app.StartResponse, error) {
+	r, err := s.start(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +126,7 @@ func (s *service) Start(_ context.Context, req *app.InvokeRequest) (*app.StartRe
 }
 
 func (s *service) Invoke(ctx context.Context, req *app.InvokeRequest) (*app.InvokeResponse, error) {
-	r, err := s.start(req)
+	r, err := s.start(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -134,26 +139,67 @@ func (s *service) Invoke(ctx context.Context, req *app.InvokeRequest) (*app.Invo
 }
 
 func (s *service) InvokeStream(req *app.InvokeRequest, stream grpc.ServerStreamingServer[app.ApplicationEvent]) error {
-	r, err := s.start(req)
+	r, err := s.start(stream.Context(), req)
 	if err != nil {
 		return err
 	}
 	return r.stream(stream.Context(), 0, stream.Send)
 }
 
-func (s *service) start(req *app.InvokeRequest) (*RunSession, error) {
+func (s *service) start(ctx context.Context, req *app.InvokeRequest) (*RunSession, error) {
 	hasRevision := req.RevisionId != ""
 	hasInline := len(req.InlineDsl) > 0
 	if req.AppId == "" || req.RunId == "" || hasRevision == hasInline {
 		return nil, status.Error(codes.InvalidArgument, "expected app_id, run_id and exactly one workflow source")
 	}
-	if hasRevision || req.PauseBeforeStart || req.RuntimeEndpoint != "" || len(req.Files) > 0 || req.TargetNodeId != "" {
-		return nil, status.Error(codes.Unimplemented, "only local inline workflows are supported")
+	if req.RuntimeEndpoint != "" && req.RuntimeEndpoint != s.runtimeEndpoint {
+		return nil, status.Error(codes.PermissionDenied, "runtime endpoint mismatch")
+	}
+	if req.PauseBeforeStart || len(req.Files) > 0 || req.TargetNodeId != "" {
+		return nil, status.Error(codes.Unimplemented, "unsupported workflow options")
 	}
 	frame, err := worker.MarshalRequest(req)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
+	var bundle string
+	if hasRevision {
+		if s.revisions == nil {
+			return nil, status.Error(codes.Unimplemented, "runtime not configured")
+		}
+		if req.Actor.GetUserId() == "" {
+			return nil, status.Error(codes.InvalidArgument, "missing actor user_id")
+		}
+		bundle, err = s.revisions.Get(ctx, revision.Key{
+			Tenant:      req.Actor.TenantId,
+			Environment: req.Actor.EnvironmentId,
+			App:         req.AppId,
+			Revision:    req.RevisionId,
+			Generation:  req.Generation,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	r, err := s.reserve(req)
+	if err != nil {
+		return nil, err
+	}
+	go s.execute(r, frame, bundle)
+	if hasRevision {
+		select {
+		case err := <-r.admission:
+			if err != nil {
+				return nil, err
+			}
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return r, nil
+}
+
+func (s *service) reserve(req *app.InvokeRequest) (*RunSession, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.draining {
@@ -167,35 +213,48 @@ func (s *service) start(req *app.InvokeRequest) (*RunSession, error) {
 		return nil, status.Error(codes.ResourceExhausted, "workers busy")
 	}
 	r := newSession(req.AppId, req.RunId)
+	if req.RevisionId != "" {
+		r.admission = make(chan error, 1)
+	}
 	s.sessions[r.runID] = r
 	s.active++
 	s.inflight.Add(1)
-	go s.execute(r, frame)
 	return r, nil
 }
 
-func (s *service) execute(r *RunSession, frame []byte) {
+func (s *service) execute(r *RunSession, frame []byte, bundle string) {
 	defer s.inflight.Done()
 	timer := time.AfterFunc(runTimeout, func() { r.stop(context.DeadlineExceeded, "Execution timed out") })
 	defer timer.Stop()
 	var terminal *app.ApplicationEvent
-	result, err := s.pool.Invoke(r.ctx, r.runID, frame, func(event *app.ApplicationEvent) {
+	job := worker.Job{RunID: r.runID, Frame: frame, Bundle: bundle, Accept: r.accept, Commit: r.commit}
+	job.Emit = func(event *app.ApplicationEvent) {
 		if event.GetWorkflowFinished() != nil {
 			terminal = event
 			return
 		}
 		r.publish(event)
-	})
+	}
+	result, err := s.pool.Invoke(r.ctx, job)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.active--
+	if !r.admitted() {
+		delete(s.sessions, r.runID)
+		r.cancel(nil)
+		if _, ok := status.FromError(err); !ok || err == nil {
+			err = status.Error(codes.Unavailable, "worker failed before admission")
+		}
+		r.admission <- err
+		return
+	}
 	if err == context.Canceled || err == context.DeadlineExceeded {
 		// Cancellation before dispatch has no worker to report a terminal event.
 		result = &app.InvokeResponse{RunId: r.runID, WorkflowId: r.appID, State: app.RunState_RUN_STATE_STOPPED, Status: "STOPPED"}
 	} else if err != nil {
 		slog.Error("worker invocation failed", "error", err)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	r.finish(result, terminal)
-	s.active--
 	s.completed = append(s.completed, r.runID)
 	s.evict(time.Now())
 }
@@ -218,7 +277,7 @@ func (s *service) lookup(appID, runID string) (*RunSession, error) {
 	defer s.mu.Unlock()
 	s.evict(time.Now())
 	r := s.sessions[runID]
-	if r == nil || r.appID != appID {
+	if r == nil || r.appID != appID || !r.admitted() {
 		return nil, status.Error(codes.NotFound, "run not found")
 	}
 	return r, nil

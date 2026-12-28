@@ -2,6 +2,8 @@ package worker
 
 import (
 	"bufio"
+	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -22,7 +24,17 @@ type Pool struct {
 	closeOnce sync.Once
 }
 
-func Start(python string, size int) (*Pool, error) {
+type RuntimeConfig struct {
+	Endpoint string `json:"endpoint"`
+	Key      string `json:"key"`
+	CA       string `json:"ca"`
+}
+
+func Start(python string, size int, config *RuntimeConfig) (*Pool, error) {
+	data, err := json.Marshal(config)
+	if err != nil {
+		return nil, err
+	}
 	dir, err := os.MkdirTemp("", "dify-app-runner-")
 	if err != nil {
 		return nil, err
@@ -36,6 +48,7 @@ func Start(python string, size int) (*Pool, error) {
 	}
 	pool := &Pool{listener: listener, workers: make(chan *net.UnixConn), done: make(chan struct{})}
 	cmd := exec.Command(python, "-m", "dify_app_runner", addr.Name, "--workers", strconv.Itoa(size))
+	cmd.Stdin = bytes.NewReader(data)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stderr = os.Stderr
 	stdout, writer, err := os.Pipe()

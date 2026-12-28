@@ -1,10 +1,11 @@
 import os
 import signal
 
+from .ipc import RuntimeConfig
 from .worker import serve_once
 
 
-def serve(path: str, size: int) -> None:
+def serve(path: str, size: int, config: RuntimeConfig | None) -> None:
     # Keep the parent single-threaded. Never create a gRPC channel before fork.
     # Wait synchronously so exits cannot be lost between fork and bookkeeping.
     signals = {signal.SIGCHLD, signal.SIGTERM, signal.SIGINT}
@@ -18,7 +19,7 @@ def serve(path: str, size: int) -> None:
                 signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
                 exit_code = 1
                 try:
-                    serve_once(path)
+                    serve_once(path, config)
                     exit_code = 0
                 finally:
                     # Never run inherited cleanup handlers or print tenant data in tracebacks.

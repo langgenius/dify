@@ -8,10 +8,13 @@ dependencies = ["dify-app-proto==0.1.0", "graphon==0.10.0"]
 dify-app-proto = { path = "../../dify-app-proto/python", editable = true }
 
 [dependency-groups]
-dev = ["pytest", "ruff", "pyrefly"]
+dev = ["pytest", "ruff", "pyrefly", "types-grpcio", "types-protobuf"]
 
 [tool.ruff]
 line-length = 120
+
+[tool.pyrefly]
+search-path = ["src", "../tests"]
 
 [build-system]
 requires = ["uv_build>=0.9,<0.13"]

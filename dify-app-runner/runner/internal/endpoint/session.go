@@ -19,13 +19,16 @@ const (
 
 // RunSession owns one execution. Observers never hold its lock while sending.
 type RunSession struct {
-	appID  string
-	runID  string
-	ctx    context.Context
-	cancel context.CancelCauseFunc
-	done   chan struct{}
+	appID     string
+	runID     string
+	ctx       context.Context
+	cancel    context.CancelCauseFunc
+	done      chan struct{}
+	admission chan error
 
 	mu          sync.Mutex
+	accepted    *app.RunStatusResponse
+	committed   bool
 	state       app.RunState
 	stopReason  string
 	result      *app.InvokeResponse
@@ -49,9 +52,36 @@ func newSession(appID, runID string) *RunSession {
 	}
 }
 
+func (r *RunSession) accept(info *app.RunStatusResponse) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.accepted = info
+	r.admission <- nil
+}
+
+func (r *RunSession) admitted() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.admission == nil || r.accepted != nil
+}
+
+// Once the worker owns settlement, a later Stop cannot change the host result.
+func (r *RunSession) commit() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.state != app.RunState_RUN_STATE_RUNNING || r.committed {
+		return false
+	}
+	r.committed = true
+	return true
+}
+
 func (r *RunSession) stop(cause error, reason string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.committed {
+		return false
+	}
 	switch r.state {
 	case app.RunState_RUN_STATE_RUNNING:
 		r.state = app.RunState_RUN_STATE_STOPPING
@@ -68,14 +98,21 @@ func (r *RunSession) stop(cause error, reason string) bool {
 func (r *RunSession) status() *app.RunStatusResponse {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	workflowID := r.appID
+	if r.accepted != nil {
+		workflowID = r.accepted.WorkflowId
+	}
 	return &app.RunStatusResponse{
-		RunId:       r.runID,
-		WorkflowId:  r.appID,
-		LastSeq:     r.lastSeq,
-		State:       r.state,
-		Status:      strings.TrimPrefix(r.state.String(), "RUN_STATE_"),
-		OutputsJson: r.result.GetOutputsJson(),
-		Error:       r.result.GetError(),
+		RunId:          r.runID,
+		WorkflowId:     workflowID,
+		TaskId:         r.accepted.GetTaskId(),
+		ConversationId: r.accepted.GetConversationId(),
+		MessageId:      r.accepted.GetMessageId(),
+		LastSeq:        r.lastSeq,
+		State:          r.state,
+		Status:         strings.TrimPrefix(r.state.String(), "RUN_STATE_"),
+		OutputsJson:    r.result.GetOutputsJson(),
+		Error:          r.result.GetError(),
 	}
 }
 
@@ -86,6 +123,11 @@ func (r *RunSession) publish(event *app.ApplicationEvent) {
 }
 
 func (r *RunSession) appendLocked(event *app.ApplicationEvent) {
+	if r.accepted != nil {
+		event.TaskId = r.accepted.TaskId
+		event.ConversationId = r.accepted.ConversationId
+		event.MessageId = r.accepted.MessageId
+	}
 	r.lastSeq++
 	event.Seq = r.lastSeq
 	r.events = append(r.events, event)
@@ -123,8 +165,12 @@ func (r *RunSession) finish(result *app.InvokeResponse, terminal *app.Applicatio
 			result.Error = "Stopped"
 		}
 	}
+	if r.accepted != nil {
+		result.TaskId = r.accepted.TaskId
+		result.WorkflowId = r.accepted.WorkflowId
+	}
 	if terminal == nil {
-		finished := &app.WorkflowFinished{Id: proto.String(r.runID), WorkflowId: proto.String(r.appID)}
+		finished := &app.WorkflowFinished{Id: proto.String(r.runID), WorkflowId: proto.String(result.WorkflowId)}
 		terminal = &app.ApplicationEvent{
 			RunId:       r.runID,
 			EventType:   "workflow_finished",

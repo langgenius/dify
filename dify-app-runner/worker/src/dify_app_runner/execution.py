@@ -16,9 +16,8 @@ from graphon.engine_events import (
 )
 
 
-def _load_engine(request: app.InvokeRequest, commands: InMemoryChannel) -> Engine:
+def _load_engine(request: app.InvokeRequest, commands: InMemoryChannel, source: str) -> Engine:
     inputs = json.loads(request.inputs_json or b"{}")
-    source = request.inline_dsl.decode()
     plan = dsl.inspect(source)
     graph = plan.document.graph_config
     if not isinstance(inputs, dict) or not plan.loadable or not graph:
@@ -28,7 +27,7 @@ def _load_engine(request: app.InvokeRequest, commands: InMemoryChannel) -> Engin
         raise ValueError("unsupported node")
     return dsl.loads(
         source,
-        workflow_id=request.app_id,
+        workflow_id=request.revision_id or request.app_id,
         root_node_id=request.root_node_id or None,
         start_inputs=inputs,
         command_channel=commands,
@@ -36,7 +35,12 @@ def _load_engine(request: app.InvokeRequest, commands: InMemoryChannel) -> Engin
 
 
 def execute(
-    request: app.InvokeRequest, emit: Callable[[app.ApplicationEvent], None], commands: InMemoryChannel
+    request: app.InvokeRequest,
+    emit: Callable[[app.ApplicationEvent], None],
+    commands: InMemoryChannel,
+    *,
+    published_dsl: bytes = b"",
+    settle: Callable[[app.InvokeResponse], None] | None = None,
 ) -> app.InvokeResponse:
     def publish(event: app.ApplicationEvent) -> None:
         event.run_id = request.run_id
@@ -45,10 +49,15 @@ def execute(
         emit(event)
 
     result = app.InvokeResponse(
-        run_id=request.run_id, workflow_id=request.app_id, state=app.RUN_STATE_FAILED, status="FAILED"
+        run_id=request.run_id,
+        workflow_id=request.revision_id or request.app_id,
+        state=app.RUN_STATE_FAILED,
+        status="FAILED",
     )
 
     def finish() -> app.InvokeResponse:
+        if settle is not None:
+            settle(result)
         finished = app.WorkflowFinished(
             id=result.run_id,
             workflow_id=result.workflow_id,
@@ -62,16 +71,16 @@ def execute(
         return result
 
     try:
-        engine = _load_engine(request, commands)
+        engine = _load_engine(request, commands, (published_dsl or request.inline_dsl).decode())
     except (ValueError, TypeError, KeyError, dsl.DslError):
-        result.error = "Invalid or unsupported inline workflow or inputs"
+        result.error = "Invalid or unsupported workflow or inputs"
         return finish()
 
     result.error = "Graph execution failed"
     for event in engine.run():
         if isinstance(event, GraphRunStartedEvent):
             started = app.WorkflowStarted(
-                id=request.run_id, workflow_id=request.app_id, inputs_json=request.inputs_json
+                id=request.run_id, workflow_id=result.workflow_id, inputs_json=request.inputs_json
             )
             publish(app.ApplicationEvent(workflow_started=started))
         elif isinstance(event, (NodeRunStartedEvent, NodeRunSucceededEvent, NodeRunFailedEvent)):

@@ -21,7 +21,7 @@ func testClient(t *testing.T, key string) app.ApplicationServiceClient {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, err := New(&worker.Pool{}, 1, key)
+	server, err := New(&worker.Pool{}, 1, key, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func testClient(t *testing.T, key string) app.ApplicationServiceClient {
 }
 
 func TestEmptyKeyDenied(t *testing.T) {
-	if _, err := New(&worker.Pool{}, 1, ""); err == nil {
+	if _, err := New(&worker.Pool{}, 1, "", "", nil); err == nil {
 		t.Fatal("empty key accepted")
 	}
 }
@@ -110,7 +110,7 @@ func TestStopChecksEpochAndIsIdempotent(t *testing.T) {
 }
 
 func TestDrainRejectsStart(t *testing.T) {
-	server, err := New(nil, 1, "secret")
+	server, err := New(nil, 1, "secret", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -62,7 +62,10 @@ func TestInvoke(t *testing.T) {
 		frames.Write(append(header, data...))
 	}
 	var started bool
-	response, err := readResponse(&frames, req.RunId, func(event *app.ApplicationEvent) { started = event.GetWorkflowStarted() != nil })
+	reader, writer := net.Pipe()
+	defer reader.Close()
+	go func() { defer writer.Close(); frames.WriteTo(writer) }()
+	response, err := readResponse(reader, Job{RunID: req.RunId, Emit: func(event *app.ApplicationEvent) { started = event.GetWorkflowStarted() != nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +79,7 @@ func TestCancelWhileWaitingForWorker(t *testing.T) {
 	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
 		ctx, cancel := context.WithCancelCause(t.Context())
 		cancel(cause)
-		if _, err := pool.Invoke(ctx, "run", nil, nil); err != cause {
+		if _, err := pool.Invoke(ctx, Job{RunID: "run"}); err != cause {
 			t.Fatalf("expected %v, got %v", cause, err)
 		}
 	}
@@ -130,7 +133,7 @@ func TestStalledWorker(t *testing.T) {
 		pool.workers <- conn
 		cancel(context.DeadlineExceeded)
 	}()
-	if _, err := pool.Invoke(ctx, "run", []byte{1, 1, 0, 0, 0, 0}, nil); err == nil {
+	if _, err := pool.Invoke(ctx, Job{RunID: "run", Frame: []byte{1, 1, 0, 0, 0, 0}}); err == nil {
 		t.Fatal("stalled worker succeeded")
 	}
 	if err := child.Wait(); err == nil || child.ProcessState.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {

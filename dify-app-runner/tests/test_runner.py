@@ -4,7 +4,7 @@ import signal
 import socket
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -33,11 +33,17 @@ GRAPH = {
 
 @pytest.fixture
 def runner_service(tmp_path: Path) -> Iterator[tuple[subprocess.Popen[bytes], ApplicationServiceStub]]:
+    with launch(tmp_path) as service:
+        yield service
+
+
+@contextmanager
+def launch(tmp_path: Path, *options: str) -> Generator[tuple[subprocess.Popen[bytes], ApplicationServiceStub]]:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         address = f"127.0.0.1:{sock.getsockname()[1]}"
     runner = subprocess.Popen(
-        [RUNNER, "-listen", address, "-python", sys.executable, "-workers", "1"],
+        [RUNNER, "serve", "--listen", address, "--python", sys.executable, "--workers", "1", *options],
         env={**os.environ, "INNER_API_KEY": "test-key", "TMPDIR": str(tmp_path)},
     )
     try:
@@ -113,7 +119,7 @@ def test_reconnect(runner_service: tuple[subprocess.Popen[bytes], ApplicationSer
 
 
 @contextmanager
-def suspended_worker(runner: subprocess.Popen[bytes]) -> Iterator[None]:
+def suspended_worker(runner: subprocess.Popen[bytes]) -> Generator[None]:
     def only_child(pid: int) -> int:
         children = [
             child for path in Path(f"/proc/{pid}/task").glob("*/children") for child in path.read_text().split()

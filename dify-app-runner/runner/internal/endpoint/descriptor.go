@@ -1,0 +1,79 @@
+package endpoint
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
+	rt "github.com/langgenius/dify/dify-app-proto/go/runtime/v1"
+	"github.com/langgenius/dify/dify-app-runner/runner/internal/revision"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+)
+
+func (s *service) Warmup(ctx context.Context, req *app.WarmupRequest) (*app.WarmupResponse, error) {
+	if s.revisions == nil {
+		return nil, status.Error(codes.Unimplemented, "runtime not configured")
+	}
+	_, err := s.revisions.Get(ctx, revision.Key{
+		Tenant:      req.TenantId,
+		Environment: req.EnvironmentId,
+		App:         req.AppId,
+		Revision:    req.RevisionId,
+		Generation:  req.Generation,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &app.WarmupResponse{Ready: true}, nil
+}
+
+func (s *service) Describe(_ context.Context, req *app.DescribeRequest) (*app.ApplicationDescriptor, error) {
+	if s.revisions == nil {
+		return nil, status.Error(codes.Unimplemented, "runtime not configured")
+	}
+	data, err := s.revisions.Lookup(req.EnvironmentId, req.AppId, req.RevisionId)
+	if err != nil {
+		return nil, err
+	}
+	var bundle rt.RevisionBundle
+	// The host exports a JSON graph, not a full application archive.
+	var doc struct {
+		Graph struct {
+			Nodes []struct {
+				ID   string
+				Data struct {
+					Type               string
+					Variables, Outputs json.RawMessage
+					Contract           json.RawMessage
+				}
+			}
+		}
+	}
+	if proto.Unmarshal([]byte(data), &bundle) != nil || json.Unmarshal(bundle.Dsl, &doc) != nil || len(doc.Graph.Nodes) == 0 {
+		return nil, status.Error(codes.DataLoss, "invalid published graph")
+	}
+	desc := &app.ApplicationDescriptor{
+		ProtocolVersion: "dify.application.v1",
+		AppId:           req.AppId,
+		RevisionId:      req.RevisionId,
+		AppMode:         "workflow",
+		Capabilities:    []string{"start", "invoke", "invoke_stream", "attach_event_stream", "get_run_status", "stop"},
+		SupportedEvents: []string{"workflow_started", "node_started", "node_finished", "workflow_finished"},
+	}
+	for _, node := range doc.Graph.Nodes {
+		switch node.Data.Type {
+		case "start":
+			desc.InputSchemaJson = node.Data.Variables
+		case "end":
+			desc.OutputSchemaJson = node.Data.Outputs
+		default:
+			if strings.HasPrefix(node.Data.Type, "trigger-") {
+				desc.Triggers = append(desc.Triggers, &app.TriggerDescriptor{NodeId: node.ID, TriggerType: node.Data.Type, ContractJson: node.Data.Contract})
+			}
+		}
+	}
+	return desc, nil
+}

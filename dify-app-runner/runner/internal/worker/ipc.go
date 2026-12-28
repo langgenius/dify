@@ -11,19 +11,28 @@ import (
 
 	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
 	"golang.org/x/sys/unix"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
 
 const (
 	ipcVersion    = 1
 	frameInvoke   = 0x01
+	frameBundle   = 0x02
+	frameAccepted = 0x10
 	frameEvent    = 0x11
+	framePrepare  = 0x12
 	frameResult   = 0x13
+	frameReject   = 0x14
+	frameCommit   = 0x20
 	frameStop     = 0x21
 	frameTimeout  = 0x22
 	maxFrameBytes = 4 << 20
 	workerWait    = 2 * time.Second
 	stopGrace     = 2 * time.Second
+	// Allow two seconds beyond the Python FinishRun timeout (5s) for the final IPC frames.
+	commitGrace = 7 * time.Second
 )
 
 var ErrRequestTooLarge = errors.New("invoke request exceeds 4 MiB")
@@ -47,7 +56,7 @@ func readFrame(r io.Reader) (byte, []byte, error) {
 	}
 	kind := header[1]
 	size := binary.BigEndian.Uint32(header[2:])
-	if header[0] != ipcVersion || (kind != frameEvent && kind != frameResult) || size > maxFrameBytes {
+	if header[0] != ipcVersion || kind < frameAccepted || kind > frameReject || size > maxFrameBytes || (kind == framePrepare && size != 0) {
 		return 0, nil, errors.New("invalid worker frame")
 	}
 	data := make([]byte, size)
@@ -79,7 +88,20 @@ func peerPIDFD(conn *net.UnixConn, forkserver int) (int, error) {
 	return unix.PidfdOpen(pid, 0)
 }
 
-func (p *Pool) Invoke(ctx context.Context, runID string, frame []byte, emit func(*app.ApplicationEvent)) (*app.InvokeResponse, error) {
+type Job struct {
+	RunID  string
+	Frame  []byte
+	Bundle string
+	Accept func(*app.RunStatusResponse)
+	Emit   func(*app.ApplicationEvent)
+	Commit func() bool
+}
+
+func (p *Pool) Invoke(ctx context.Context, job Job) (*app.InvokeResponse, error) {
+	// Exactly one INVOKE and at most one BUNDLE bound the payload to 8 MiB.
+	if len(job.Bundle) > maxFrameBytes {
+		return nil, errors.New("bundle exceeds 4 MiB")
+	}
 	var conn *net.UnixConn
 	select {
 	case <-ctx.Done():
@@ -120,12 +142,27 @@ func (p *Pool) Invoke(ctx context.Context, runID string, frame []byte, emit func
 			<-stopped
 		}
 	}()
-	_, err = conn.Write(frame)
+	_, err = conn.Write(job.Frame)
+	if err == nil && job.Bundle != "" {
+		header := binary.BigEndian.AppendUint32([]byte{ipcVersion, frameBundle}, uint32(len(job.Bundle)))
+		if _, err = conn.Write(header); err == nil {
+			_, err = io.WriteString(conn, job.Bundle)
+		}
+	}
 	written <- err
 	if err != nil {
 		return nil, err
 	}
-	return readResponse(conn, runID, emit)
+	if job.Bundle != "" {
+		if err := readAdmission(conn, job); err != nil {
+			return nil, err
+		}
+	}
+	result, err := readResponse(conn, job)
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		unix.PidfdSendSignal(pidfd, unix.SIGKILL, nil, 0)
+	}
+	return result, err
 }
 
 func waitForExit(conn *net.UnixConn, pidfd int, deadline time.Time) {
@@ -143,18 +180,50 @@ func waitForExit(conn *net.UnixConn, pidfd int, deadline time.Time) {
 	}
 }
 
-func readResponse(conn io.Reader, runID string, emit func(*app.ApplicationEvent)) (*app.InvokeResponse, error) {
+func readAdmission(conn io.Reader, job Job) error {
+	kind, data, err := readFrame(conn)
+	if err != nil {
+		return err
+	}
+	if kind == frameReject {
+		var rejection app.StreamError
+		if proto.Unmarshal(data, &rejection) != nil || rejection.GetStatus() < 1 || rejection.GetStatus() > int32(codes.Unauthenticated) {
+			return errors.New("invalid worker rejection")
+		}
+		return status.Error(codes.Code(rejection.GetStatus()), rejection.GetMessage())
+	}
+	var info app.RunStatusResponse
+	if kind != frameAccepted || proto.Unmarshal(data, &info) != nil || info.RunId != job.RunID {
+		return errors.New("invalid worker admission")
+	}
+	job.Accept(&info)
+	return nil
+}
+
+func readResponse(conn net.Conn, job Job) (*app.InvokeResponse, error) {
+	prepared := job.Bundle == ""
 	for {
 		kind, data, err := readFrame(conn)
 		if err != nil {
 			return nil, err
 		}
-		if kind == frameResult {
+		if kind == framePrepare && !prepared {
+			prepared = true
+			// Cancellation already sends STOP/TIMEOUT via AfterFunc. Never send both.
+			if job.Commit() {
+				conn.SetDeadline(time.Now().Add(commitGrace))
+				if _, err := conn.Write([]byte{ipcVersion, frameCommit, 0, 0, 0, 0}); err != nil {
+					return nil, err
+				}
+			}
+			continue
+		}
+		if kind == frameResult && prepared {
 			var response app.InvokeResponse
 			if err := proto.Unmarshal(data, &response); err != nil {
 				return nil, err
 			}
-			if response.RunId != runID {
+			if response.RunId != job.RunID {
 				return nil, errors.New("invalid worker result")
 			}
 			switch response.State {
@@ -168,9 +237,9 @@ func readResponse(conn io.Reader, runID string, emit func(*app.ApplicationEvent)
 		if err := proto.Unmarshal(data, &msg); err != nil {
 			return nil, err
 		}
-		if msg.RunId != runID || msg.Event == nil {
+		if kind != frameEvent || msg.RunId != job.RunID || msg.Event == nil || (!prepared && msg.GetWorkflowFinished() != nil) {
 			return nil, errors.New("invalid worker event")
 		}
-		emit(&msg)
+		job.Emit(&msg)
 	}
 }

@@ -6,7 +6,7 @@ from graphon.engine.command import InMemoryChannel
 
 from dify_app_runner import ipc
 from dify_app_runner.execution import execute
-from dify_app_runner.worker import listen_for_abort
+from dify_app_runner.worker import listen_for_control
 
 
 @pytest.mark.parametrize("header", [b"\x01\x01\x00\x40\x00\x01", b"\x02\x01\0\0\0\0", b"\x01\x11\0\0\0\0"])
@@ -64,7 +64,7 @@ graph:
             events.append(event)
             if event.HasField("workflow_started"):
                 writer.sendall(bytes([1, kind, 0, 0, 0, 0]))
-                listen_for_abort(reader, commands)
+                listen_for_control(reader, commands)
 
         result = execute(request, observe, commands)
     assert result.state == app.RUN_STATE_STOPPED and result.status == "STOPPED"
