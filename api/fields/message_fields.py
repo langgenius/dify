@@ -5,13 +5,15 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import uuid4
 
-from pydantic import Field, WithJsonSchema, computed_field, field_validator
+from dify_agent.protocol.knowledge_fs import KnowledgeFsCitation
+from pydantic import Field, PlainSerializer, WithJsonSchema, computed_field, field_validator
 
 from core.entities.execution_extra_content import ExecutionExtraContentDomainModel
 from fields.base import ResponseModel
 from fields.conversation_fields import AgentThought, AnyJSONValue, MessageFile
 from graphon.file import File
 from libs.helper import to_timestamp
+from services.agent_calls.logs import CallLogExchange
 
 type JSONValueType = AnyJSONValue
 UUIDString = Annotated[str, WithJsonSchema({"format": "uuid", "type": "string"})]
@@ -24,12 +26,16 @@ class SimpleFeedback(ResponseModel):
 
 
 class RetrieverResource(ResponseModel):
+    knowledge_fs_citation: KnowledgeFsCitation | None = None
     id: UUIDString = Field(default_factory=lambda: str(uuid4()))
     message_id: UUIDString = Field(default_factory=lambda: str(uuid4()))
     position: int
     dataset_id: UUIDString | None = None
     dataset_name: str | None = None
     document_id: UUIDString | None = None
+    document_asset_id: UUIDString | None = None
+    document_revision: int | None = None
+    document_version: int | None = None
     document_name: str | None = None
     data_source_type: str | None = None
     segment_id: UUIDString | None = None
@@ -90,6 +96,13 @@ class MessageListItem(ResponseModel):
 
 
 class WebMessageListItem(MessageListItem):
+    # The WebApp decimal schema rejects exponent notation, including zero at the database's seven-place scale.
+    total_price: Annotated[Decimal, PlainSerializer(lambda value: format(value, "f"), when_used="json")] | None = None
+    agent_calls: list[CallLogExchange] = Field(
+        default_factory=list,
+        exclude_if=lambda value: not value,
+        description="Direct calls of this Agent conversation turn, ordered by creation time. No nested logs or traces.",
+    )
     metadata: JSONValueType | None = Field(
         default=None,
         validation_alias="message_metadata_dict",

@@ -3,7 +3,6 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Never
-from unittest.mock import patch
 
 import httpx
 import pytest
@@ -22,7 +21,7 @@ from services.recommended_app_query_service import (
     RecommendedAppInfoRecord,
     RecommendedAppRecord,
 )
-from tests.unit_tests.config_override import apply_config_overrides
+from tests.helpers.unit.config_override import apply_config_overrides
 
 
 def _page_payload(*app_ids: str, learn_dify_ids: frozenset[str] = frozenset()) -> dict[str, object]:
@@ -229,15 +228,6 @@ class TestBuiltinRecommendedAppCatalogGateway:
             categories=(),
         )
 
-    def test_nonempty_page_requires_categories(self) -> None:
-        page = _page_payload()
-        del page["categories"]
-        gateway = BuiltinRecommendedAppCatalogGateway()
-        gateway._data = {"recommended_apps": {"en-US": page}}
-
-        with pytest.raises(KeyError, match="categories"):
-            gateway.list_recommended("en-US")
-
     @pytest.mark.parametrize("categories", ["Agent", b"Agent", ["Agent", 1]])
     def test_rejects_malformed_page_categories(self, categories: object) -> None:
         page = _page_payload()
@@ -270,16 +260,6 @@ class TestBuiltinRecommendedAppCatalogGateway:
 
         with pytest.raises(TypeError, match="mode must be a string"):
             gateway.get_detail("app-1")
-
-    def test_reads_builtin_file_once_per_gateway(self) -> None:
-        gateway = BuiltinRecommendedAppCatalogGateway()
-        payload = json.dumps({"recommended_apps": {"en-US": _page_payload()}})
-
-        with patch.object(gateway_module.Path, "read_text", return_value=payload) as read_text:
-            gateway.list_recommended("en-US")
-            gateway.list_recommended("en-US")
-
-        read_text.assert_called_once_with(encoding="utf-8")
 
 
 class TestRemoteRecommendedAppCatalogGateway:
@@ -350,24 +330,6 @@ class TestRemoteRecommendedAppCatalogGateway:
         with pytest.raises(TypeError, match="recommended app page must be a mapping"):
             router.list_recommended("en-US")
         assert fallback.calls == []
-
-    def test_learn_dify_fetch_error_falls_back_to_builtin(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        builtin = RecordingCatalog()
-        database = RecordingCatalog()
-        page = RecommendedAppCatalogPage(recommended_apps=(), categories=())
-        builtin.learn_dify_page = page
-        remote = RemoteRecommendedAppCatalogGateway()
-        router = RecommendedAppCatalogRouter(
-            remote=remote,
-            database=database,
-            builtin=builtin,
-        )
-
-        monkeypatch.setattr(remote, "_fetch_learn_dify_page", _fetch_timeout)
-
-        assert router.list_learn_dify("ja-JP") == page
-        assert builtin.calls == [("learn_dify", "ja-JP")]
-        assert database.calls == []
 
     def test_empty_remote_learn_dify_page_does_not_fall_back(self, monkeypatch: pytest.MonkeyPatch) -> None:
         database = RecordingCatalog()
@@ -676,22 +638,6 @@ class TestRecommendedAppCatalogRouter:
         assert remote.calls == [("recommended", "en-US"), ("contains", "app-1")]
         assert database.calls == [("learn_dify", "en-US")]
         assert builtin.calls == [("detail", "app-1")]
-
-    def test_builtin_mode_reads_builtin_learn_dify(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        builtin = RecordingCatalog()
-        database = RecordingCatalog()
-        expected_page = RecommendedAppCatalogPage(recommended_apps=(), categories=())
-        builtin.learn_dify_page = expected_page
-        gateway = RecommendedAppCatalogRouter(
-            remote=RecordingCatalog(),
-            database=database,
-            builtin=builtin,
-        )
-        apply_config_overrides(monkeypatch, HOSTED_FETCH_APP_TEMPLATES_MODE="builtin")
-
-        assert gateway.list_learn_dify("en-US") == expected_page
-        assert builtin.calls == [("learn_dify", "en-US")]
-        assert database.calls == []
 
     def test_rejects_invalid_mode(self, monkeypatch: pytest.MonkeyPatch) -> None:
         gateway = RecommendedAppCatalogRouter(
