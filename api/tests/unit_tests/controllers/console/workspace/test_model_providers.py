@@ -536,9 +536,7 @@ class TestModelProviderCredentialApi:
                 return_value=None,
             ) as remove_provider_credential,
         ):
-            result, status = method(
-                api, ParserCredentialDelete.model_validate(payload), "tenant1", provider="openai"
-            )
+            result, status = method(api, ParserCredentialDelete.model_validate(payload), "tenant1", provider="openai")
 
         remove_provider_credential.assert_called_once_with(
             tenant_id="tenant1", provider="openai", credential_id=VALID_UUID
