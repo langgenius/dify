@@ -4,13 +4,12 @@ import type { ExternalAgentSkill } from '@/features/agent-v2/external-agent/mode
 import { Badge } from '@langgenius/dify-ui/badge'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
-import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
+import { AgentAbout } from '@/features/agent-v2/external-agent/overview/agent-about'
+import { ExternalAgentSkills } from '@/features/agent-v2/external-agent/overview/agent-skills'
 import styles from './details-layout.module.css'
-import { CallAgentDetailsSkills } from './details-skills'
 
 type CallAgentDetailsView = {
   kind: 'dify' | 'external'
@@ -26,30 +25,6 @@ type CallAgentDetailsView = {
   version?: string
   publishedDate?: string
   editHref?: string
-}
-
-function DefaultFormats({
-  label,
-  hint,
-  formats,
-}: {
-  label: string
-  hint: string
-  formats: string[]
-}) {
-  const labelId = useId()
-  return (
-    <div className="flex flex-wrap items-center gap-1 system-xs-regular text-text-tertiary">
-      <span id={labelId}>{label}</span>
-      <Infotip>
-        <InfotipTrigger aria-labelledby={labelId} />
-        <InfotipContent aria-labelledby={labelId}>{hint}</InfotipContent>
-      </Infotip>
-      <span className="px-0.5 system-xs-medium text-text-secondary">
-        {formats.join(', ') || '—'}
-      </span>
-    </div>
-  )
 }
 
 export function CallAgentDetailsContent({ details }: { details: CallAgentDetailsView }) {
@@ -108,26 +83,13 @@ export function CallAgentDetailsContent({ details }: { details: CallAgentDetails
       <div className={styles.columns}>
         <div className="flex min-w-0 flex-col gap-8">
           {description && (
-            <section className="flex flex-col gap-2">
-              <h2 className="body-lg-regular font-medium text-text-secondary">
-                {t(($) => $['external.overview.about'])}
-              </h2>
-              <p className="body-md-regular wrap-break-word text-text-secondary">{description}</p>
-              <div className="flex flex-wrap gap-x-5 gap-y-2">
-                <DefaultFormats
-                  label={t(($) => $['external.overview.defaultInputFormats'])}
-                  hint={t(($) => $['external.overview.defaultInputFormatsHint'])}
-                  formats={details.inputFormats}
-                />
-                <DefaultFormats
-                  label={t(($) => $['external.overview.defaultOutputFormats'])}
-                  hint={t(($) => $['external.overview.defaultOutputFormatsHint'])}
-                  formats={details.outputFormats}
-                />
-              </div>
-            </section>
+            <AgentAbout
+              description={description}
+              inputFormats={details.inputFormats}
+              outputFormats={details.outputFormats}
+            />
           )}
-          <CallAgentDetailsSkills skills={details.skills} />
+          <ExternalAgentSkills skills={details.skills} />
         </div>
         <Collapsible defaultOpen className="min-w-0 rounded-xl bg-background-section p-4">
           <h2>
