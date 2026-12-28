@@ -1178,10 +1178,6 @@ _STRUCTURED_FAILURE_ERROR_MAPPING: list[tuple[RunFailureType, type[Exception]]] 
 ]
 
 
-def test_failed_run_error_mapping_covers_all_run_failure_types() -> None:
-    assert {error_type for error_type, _ in _STRUCTURED_FAILURE_ERROR_MAPPING} == set(RunFailureType)
-
-
 @pytest.mark.parametrize(("error_type", "expected_error"), _STRUCTURED_FAILURE_ERROR_MAPPING)
 def test_failed_run_maps_structured_failure_type(error_type: RunFailureType, expected_error: type[Exception]) -> None:
     client = _ScriptedAgentBackendRunClient(

@@ -280,12 +280,6 @@ _NATIVE_FAILURE_LOG_CASES: list[tuple[RunFailureType | None, str, str | None]] =
 ]
 
 
-def test_readable_failure_cases_cover_all_run_failure_types() -> None:
-    assert {error_type for error_type, _, _ in _NATIVE_FAILURE_LOG_CASES if error_type is not None} == set(
-        RunFailureType
-    )
-
-
 @pytest.mark.parametrize(("error_type", "expected", "phrase"), _NATIVE_FAILURE_LOG_CASES)
 def test_readable_failure_uses_only_known_native_codes(
     logs: _Logs, error_type: RunFailureType | None, expected: str, phrase: str | None

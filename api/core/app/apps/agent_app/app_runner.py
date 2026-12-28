@@ -36,6 +36,7 @@ from clients.agent_backend import (
     AgentBackendRunCancelledInternalEvent,
     AgentBackendRunClient,
     AgentBackendRunEventAdapter,
+    AgentBackendRunFailedDetail,
     AgentBackendRunFailedError,
     AgentBackendRunFailedInternalEvent,
     AgentBackendRunSucceededInternalEvent,
@@ -123,13 +124,14 @@ def _agent_backend_failure_to_exception(event: AgentBackendRunFailedInternalEven
     preserve run context; diagnostic text never selects the failure type.
     """
     message = event.error or "Agent backend run did not complete successfully."
+    detail: AgentBackendRunFailedDetail = {
+        "error": event.error,
+        "error_type": event.error_type,
+        "source_event_id": event.source_event_id,
+    }
     backend_err = AgentBackendRunFailedError(
         event.run_id,
-        {
-            "error": event.error,
-            "error_type": event.error_type,
-            "source_event_id": event.source_event_id,
-        },
+        detail,
         message=message,
         error_type=event.error_type,
         source_event_id=event.source_event_id,

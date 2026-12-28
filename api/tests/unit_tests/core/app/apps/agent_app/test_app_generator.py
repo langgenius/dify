@@ -722,12 +722,30 @@ class TestAppGeneratorCases:
             if failure == "unexpected":
                 error = ValueError("boom")
             elif failure == "backend_unclassified":
-                error = AgentBackendRunFailedError("run-1", {}, error_type=None)
+                error = AgentBackendRunFailedError(
+                    "run-1",
+                    {"error": "backend failure", "error_type": None, "source_event_id": None},
+                    error_type=None,
+                )
             elif failure == "backend":
-                error = AgentBackendRunFailedError("run-1", {}, error_type=RunFailureType.AGENT_RUN_LIMIT_EXCEEDED)
+                error = AgentBackendRunFailedError(
+                    "run-1",
+                    {
+                        "error": "run limit reached",
+                        "error_type": RunFailureType.AGENT_RUN_LIMIT_EXCEEDED,
+                        "source_event_id": None,
+                    },
+                    error_type=RunFailureType.AGENT_RUN_LIMIT_EXCEEDED,
+                )
             else:
                 backend_error = AgentBackendRunFailedError(
-                    "run-1", {}, error_type=RunFailureType.MODEL_INVOKE_BAD_REQUEST_ERROR
+                    "run-1",
+                    {
+                        "error": "bad request",
+                        "error_type": RunFailureType.MODEL_INVOKE_BAD_REQUEST_ERROR,
+                        "source_event_id": None,
+                    },
+                    error_type=RunFailureType.MODEL_INVOKE_BAD_REQUEST_ERROR,
                 )
                 error = InvokeBadRequestError()
                 error.__cause__ = backend_error

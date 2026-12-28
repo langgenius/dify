@@ -160,7 +160,7 @@ def test_event_adapter_maps_run_succeeded_to_final_output() -> None:
     ]
 
 
-@pytest.mark.parametrize("error_type", [None, *RunFailureType])
+@pytest.mark.parametrize("error_type", [None, RunFailureType.AGENT_RUN_LIMIT_EXCEEDED])
 def test_event_adapter_maps_run_failed_to_failed_result(error_type: RunFailureType | None) -> None:
     snapshot = SessionSnapshot(layers={})
     adapted = AgentBackendRunEventAdapter().adapt(

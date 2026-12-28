@@ -126,7 +126,7 @@ class TestHandleError:
             pytest.param(
                 AgentBackendRunFailedError(
                     "run-1",
-                    {"error": "Knowledge retrieval failed", "error_type": None},
+                    {"error": "Knowledge retrieval failed", "error_type": None, "source_event_id": None},
                     message="Knowledge retrieval failed",
                 ),
                 "completion_request_error",
@@ -136,7 +136,14 @@ class TestHandleError:
             ),
             pytest.param(
                 AgentBackendRunFailedError(
-                    "run-1", {}, message="run limit reached", error_type=RunFailureType.AGENT_RUN_LIMIT_EXCEEDED
+                    "run-1",
+                    {
+                        "error": "run limit reached",
+                        "error_type": RunFailureType.AGENT_RUN_LIMIT_EXCEEDED,
+                        "source_event_id": None,
+                    },
+                    message="run limit reached",
+                    error_type=RunFailureType.AGENT_RUN_LIMIT_EXCEEDED,
                 ),
                 "agent_run_limit_exceeded",
                 400,
