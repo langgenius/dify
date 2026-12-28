@@ -1,4 +1,3 @@
-'use client'
 import type { TFunction } from 'i18next'
 import type { Dispatch, SetStateAction } from 'react'
 import type { FormRefObject } from '@/app/components/base/form/types'
@@ -7,7 +6,7 @@ import type { BuildTriggerSubscriptionPayload } from '@/service/trigger-queries'
 import { useEffect, useRef } from 'react'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'
 import { toast } from '@/app/notifications'
-import { getRequestErrorMessage } from '@/service/http-error'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { isPrivateOrLocalAddress } from '@/utils/urlValidation'
 
 type FormValuesResult = {
@@ -23,7 +22,7 @@ type InitializeBuilderParams = {
     credential_type: string
   }) => Promise<{ subscription_builder: TriggerSubscriptionBuilder }>
   credentialType: string
-  provider?: string
+  provider: string
   subscriptionBuilder?: TriggerSubscriptionBuilder
   setSubscriptionBuilder: Dispatch<SetStateAction<TriggerSubscriptionBuilder | undefined>>
   t: PluginTriggerTranslate
@@ -134,27 +133,38 @@ export const useInitializeSubscriptionBuilder = ({
   t,
 }: InitializeBuilderParams) => {
   const isInitializedRef = useRef(false)
+  const describeRequestError = useRequestErrorDescriber()
 
   useEffect(() => {
     const initializeBuilder = async () => {
       isInitializedRef.current = true
       try {
         const response = await createBuilder({
-          provider: provider || '',
+          provider,
           credential_type: credentialType,
         })
         setSubscriptionBuilder(response.subscription_builder)
       } catch (error) {
         console.error('createBuilder error:', error)
         toast.error(
-          getRequestErrorMessage(error) ??
+          describeRequestError(
+            error,
             t(($) => $['modal.errors.createFailed'], { ns: 'pluginTrigger' }),
+          ),
         )
       }
     }
 
-    if (!isInitializedRef.current && !subscriptionBuilder && provider) initializeBuilder()
-  }, [subscriptionBuilder, provider, credentialType, createBuilder, setSubscriptionBuilder, t])
+    if (!isInitializedRef.current && !subscriptionBuilder) initializeBuilder()
+  }, [
+    subscriptionBuilder,
+    provider,
+    credentialType,
+    createBuilder,
+    setSubscriptionBuilder,
+    t,
+    describeRequestError,
+  ])
 }
 
 export const useSyncSubscriptionEndpoint = ({

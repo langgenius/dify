@@ -7,7 +7,6 @@ import {
   SliderTrack,
 } from '@langgenius/dify-ui/slider'
 import { noop } from 'es-toolkit/function'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const formatNumber = (value: number) => {
@@ -78,4 +77,4 @@ const WeightedScore = ({ value, onChange = noop, readonly = false }: WeightedSco
   )
 }
 
-export default memo(WeightedScore)
+export default WeightedScore

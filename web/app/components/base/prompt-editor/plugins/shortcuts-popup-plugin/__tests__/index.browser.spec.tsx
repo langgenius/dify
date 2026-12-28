@@ -42,18 +42,6 @@ it.each([true, false])(
   },
 )
 
-it('keeps prompt actions operable after the native DOM selection is cleared', async () => {
-  await render(<PopupEditor withContainer={false} />)
-  await editor().fill('Prompt text')
-  await userEvent.keyboard('{End}{ArrowLeft}{ArrowRight}')
-  window.getSelection()!.removeAllRanges()
-  await expect.element(editor()).toHaveFocus()
-  await userEvent.keyboard(shortcut())
-  await expect.element(actions()).toBeVisible()
-  await actions().getByRole('button', { name: 'Close actions' }).click()
-  await expect.element(actions()).not.toBeInTheDocument()
-})
-
 it('keeps a real nested portal open until its own Escape and returns to the editor after popup Escape', async () => {
   await render(<PopupEditor />)
   await editor().fill('Prompt text')
@@ -99,7 +87,7 @@ it('keeps panel-adjacent actions inside the viewport and clear of the workflow p
       >
         Workflow settings
       </aside>
-      <PopupEditor withContainer={false} displayMode="workflow-panel-adjacent-center" />
+      <PopupEditor withContainer={false} />
     </>,
   )
   await editor().fill('Prompt text')

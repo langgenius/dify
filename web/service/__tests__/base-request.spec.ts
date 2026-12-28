@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
   discardRegistrationSessionState,
-  OAUTH_REGISTRATION_GA_SENT_KEY,
+  OAUTH_REGISTRATION_SIGNAL_KEY,
   REGISTRATION_SUCCESS_STORAGE_KEY,
 } from '@/app/components/base/amplitude/registration-session-state'
 import { toast } from '@/app/notifications'
 // oxlint-disable-next-line no-restricted-imports -- This spec directly tests the legacy request owner.
-import { request } from '../base'
-import { isErrorHandled } from '../handled-error'
+import { request } from '@/service/base'
+import { isErrorHandled } from '@/service/handled-error'
 
 const mocks = vi.hoisted(() => ({
   isClient: true,
@@ -42,7 +42,8 @@ vi.mock('../webapp-address', async (importOriginal) => ({
   resolveWebAppAddress: mocks.resolveWebAppAddress,
 }))
 
-vi.mock('../webapp-auth', () => ({
+vi.mock('../webapp-auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../webapp-auth')>()),
   beginWebAppAuthorizationRecovery: mocks.beginWebAppAuthorizationRecovery,
   clearWebAppPassport: mocks.clearWebAppPassport,
   completeWebAppAuthorizationRecovery: mocks.completeWebAppAuthorizationRecovery,
@@ -126,7 +127,6 @@ describe('request 401 handling', () => {
     globalThis.location.href = 'https://example.com/app/init'
     const toastError = vi.spyOn(toast, 'error').mockImplementation(() => '')
 
-    // oxlint-disable-next-line typescript/no-deprecated -- Exercise the request transport's initialization auth handling directly.
     await expect(request('/init', { method: 'POST' })).rejects.toMatchObject({
       code: 'init_validate_failed',
       status: 401,
@@ -147,7 +147,6 @@ describe('request 401 handling', () => {
     globalThis.location.href = 'https://example.com/app/signin'
     const toastError = vi.spyOn(toast, 'error').mockImplementation(() => '')
 
-    // oxlint-disable-next-line typescript/no-deprecated -- Exercise the request transport's auth handling directly.
     await expect(request('/account/init', { method: 'POST' })).rejects.toMatchObject({
       status: 401,
     })
@@ -190,10 +189,10 @@ describe('request 401 handling', () => {
     const response = createForcedLogoutResponse()
     arrangeClientRequest({ response })
     window.sessionStorage.setItem(REGISTRATION_SUCCESS_STORAGE_KEY, 'account-a-marker')
-    window.sessionStorage.setItem(OAUTH_REGISTRATION_GA_SENT_KEY, 'true')
+    window.sessionStorage.setItem(OAUTH_REGISTRATION_SIGNAL_KEY, 'true')
     const reload = vi.fn(() => {
       expect(window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)).toBeNull()
-      expect(window.sessionStorage.getItem(OAUTH_REGISTRATION_GA_SENT_KEY)).toBeNull()
+      expect(window.sessionStorage.getItem(OAUTH_REGISTRATION_SIGNAL_KEY)).toBeNull()
     })
     globalThis.location.reload = reload
 
@@ -224,6 +223,22 @@ describe('request 401 handling', () => {
     )
     expect(window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)).toBeNull()
   })
+
+  it.each(['/app/device', '/app/account/mcp/authorize', '/app/account/oauth/authorize'])(
+    'leaves a signed-out visit to %s on the page so its own sign-in prompt runs',
+    async (pathname) => {
+      arrangeClientRequest({
+        response: createUnauthorizedResponse(),
+        refreshError: new Error('refresh failed'),
+      })
+      globalThis.location.pathname = pathname
+      globalThis.location.href = `https://example.com${pathname}?client_id=agent-client`
+
+      await expect(request('/account/profile')).rejects.toMatchObject({ status: 401 })
+
+      expect(globalThis.location.href).toBe(`https://example.com${pathname}?client_id=agent-client`)
+    },
+  )
 
   it('does not clear console registration state for a public-app 401 redirect', async () => {
     const response = createUnauthorizedResponse()
@@ -339,7 +354,6 @@ describe('request 401 handling', () => {
       ),
     })
 
-    // oxlint-disable-next-line typescript/no-deprecated -- Exercise the request transport's auth handling directly.
     const error = await request('/messages', {}, { isPublicAPI: true }).catch(
       (reason: unknown) => reason,
     )

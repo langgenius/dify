@@ -1,15 +1,26 @@
 import type { SkillDetailResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import { act, configure, getConfig, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  configure,
+  fireEvent,
+  getConfig,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createHttpError } from '@/service/http-error'
 import {
   createAgentReference,
+  createFileTabSkillDetail,
   createSkillDetail,
   createSkillVersion,
+  detailNavigation,
   getFileTreeButton,
   getMocks,
   getSourceEditor,
+  openFileTreeActions,
   preserveDraftFilesOnSave,
   renderSkillDetailPage,
   resetDetailPageFixture,
@@ -30,7 +41,7 @@ describe('SkillDetailPage metadata', () => {
       }),
     )
     expect(
-      await screen.findByRole('combobox', { name: 'common.tag.selectorPlaceholder' }),
+      await screen.findByRole('searchbox', { name: 'common.tag.selectorPlaceholder' }),
     ).toHaveFocus()
     await user.click(screen.getByRole('option', { name: 'Search' }))
 
@@ -112,7 +123,7 @@ describe('SkillDetailPage metadata', () => {
       }),
     )
     await user.type(
-      await screen.findByRole('combobox', {
+      await screen.findByRole('searchbox', {
         name: 'common.tag.selectorPlaceholder',
       }),
       'BrandNew',
@@ -200,7 +211,11 @@ describe('SkillDetailPage metadata', () => {
       resolveMutation(nextDetail)
     })
 
-    expect(await screen.findByText('Search')).toBeInTheDocument()
+    expect(
+      await within(
+        screen.getByRole('region', { name: /skillManagement\.detail\.fileCount/ }),
+      ).findByText('Search'),
+    ).toBeInTheDocument()
     expect(addTagButton).toBeEnabled()
   })
 
@@ -320,6 +335,104 @@ describe('SkillDetailPage metadata', () => {
     })
   })
 
+  it('shows a tag removed after saving a file although the timestamp stays the same', async () => {
+    const user = userEvent.setup()
+    mocks.skillDetailQueryOptions.mockImplementation(() => ({
+      queryFn: async () => mocks.skillDetail,
+    }))
+    mocks.skillDetail = { ...createFileTabSkillDetail(), tags: ['Search', 'Productivity'] }
+    mocks.saveDraftFileMutationFn.mockImplementation(
+      async ({ body }: { body: { content?: string; path: string } }) => {
+        const current = mocks.skillDetail!
+        mocks.skillDetail = {
+          ...current,
+          files: current.files!.map((file) =>
+            file.path === body.path ? { ...file, content: body.content ?? file.content } : file,
+          ),
+          updated_at: current.updated_at + 1,
+        }
+        return mocks.skillDetail
+      },
+    )
+    // Tag bindings do not advance the skill's `updated_at`, and the response omits the files.
+    mocks.skillMetadataMutationFn.mockImplementation(
+      async ({ body }: { body: { tags: string[] } }) => {
+        mocks.skillDetail = { ...mocks.skillDetail!, tags: body.tags }
+        const { files: _files, ...skill } = mocks.skillDetail
+        return skill
+      },
+    )
+    renderSkillDetailPage()
+
+    await user.click(await waitFor(() => getFileTreeButton('prompt.md')))
+    await user.click(
+      await screen.findByRole('radio', {
+        name: 'skill.skillManagement.detail.markdownSourceMode',
+      }),
+    )
+    const sourceEditor = getSourceEditor()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.change(sourceEditor, {
+        target: { value: `${sourceEditor.value}\nSaved before the tag change` },
+      })
+      await act(() => vi.advanceTimersByTimeAsync(1000))
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(mocks.saveDraftFileMutationFn).toHaveBeenCalledOnce()
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'skill.skillManagement.detail.removeTag:{"tag":"Search"}',
+      }),
+    )
+
+    await waitFor(() => expect(mocks.skillMetadataMutationFn).toHaveBeenCalledOnce())
+    await waitFor(() => expect(screen.queryByText('Search')).not.toBeInTheDocument())
+    expect(screen.getByText('Productivity')).toBeInTheDocument()
+    expect(getFileTreeButton('prompt.md')).toBeInTheDocument()
+    expect(getSourceEditor().value).toContain('Saved before the tag change')
+  })
+
+  it('shows tags refreshed by tag management after a file rename', async () => {
+    const user = userEvent.setup()
+    mocks.skillDetailQueryOptions.mockImplementation(() => ({
+      queryFn: async () => mocks.skillDetail,
+    }))
+    mocks.skillDetail = { ...createFileTabSkillDetail(), tags: ['Search', 'Productivity'] }
+    mocks.saveDraftFileMutationFn.mockImplementation(
+      async ({ body }: { body: { path: string; target_path?: string } }) => {
+        const current = mocks.skillDetail!
+        mocks.skillDetail = {
+          ...current,
+          files: current.files!.map((file) =>
+            file.path === body.path ? { ...file, path: body.target_path! } : file,
+          ),
+          updated_at: current.updated_at + 1,
+        }
+        return mocks.skillDetail
+      },
+    )
+    const { queryClient } = renderSkillDetailPage()
+
+    await waitFor(() => expect(getFileTreeButton('prompt.md')).toBeInTheDocument())
+    await openFileTreeActions(user, 'prompt.md')
+    await user.click(await screen.findByText('common.operation.rename...'))
+    const renameInput = await screen.findByDisplayValue('prompt.md')
+    await user.clear(renameInput)
+    await user.type(renameInput, 'renamed.md{Enter}')
+    await waitFor(() => expect(getFileTreeButton('renamed.md')).toBeInTheDocument())
+
+    // Renaming a tag in tag management refetches the skill without advancing its `updated_at`.
+    mocks.skillDetail = { ...mocks.skillDetail, tags: ['Lookup', 'Productivity'] }
+    await act(() => queryClient.invalidateQueries())
+
+    await waitFor(() => expect(screen.getByText('Lookup')).toBeInTheDocument())
+    expect(screen.queryByText('Search')).not.toBeInTheDocument()
+    expect(getFileTreeButton('renamed.md')).toBeInTheDocument()
+  })
+
   it('renames the skill from the sidebar title without changing SKILL.md content', async () => {
     const user = userEvent.setup()
     renderSkillDetailPage()
@@ -352,11 +465,11 @@ describe('SkillDetailPage metadata', () => {
     })
   })
 
-  it('shows the server message when a rename fails', async () => {
+  it('shows the save failure when a rename fails with an unknown code', async () => {
     const user = userEvent.setup()
     mocks.skillMetadataMutationFn.mockRejectedValueOnce(
       createHttpError(new Response(null, { status: 400 }), {
-        code: 'invalid_param',
+        code: 'unknown_failure',
         message: 'Server says why',
       }),
     )
@@ -367,7 +480,9 @@ describe('SkillDetailPage metadata', () => {
     await user.clear(renameInput)
     await user.type(renameInput, 'Renamed skill{Enter}')
 
-    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('Server says why'))
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith('skill.skillManagement.detail.saveFailed'),
+    )
   })
 
   it('starts inline rename from the sidebar More menu', async () => {
@@ -404,7 +519,7 @@ describe('SkillDetailPage metadata', () => {
           expect.anything(),
         )
       })
-      expect(mocks.routerPush).toHaveBeenCalledWith('/skills/copied-skill?rename=true')
+      expect(detailNavigation.router.push).toHaveBeenCalledWith('/skills/copied-skill?rename=true')
     },
   )
 
@@ -423,7 +538,7 @@ describe('SkillDetailPage metadata', () => {
     await waitFor(() => {
       expect(mocks.toastError).toHaveBeenCalledWith('Duplicate failed')
     })
-    expect(mocks.routerPush).not.toHaveBeenCalled()
+    expect(detailNavigation.router.push).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'common.operation.rename' })).toHaveTextContent(
       'Untitled skill',
     )
@@ -573,7 +688,7 @@ describe('SkillDetailPage metadata', () => {
         },
         expect.anything(),
       )
-      expect(mocks.routerPush).toHaveBeenCalledWith('/skills')
+      expect(detailNavigation.router.push).toHaveBeenCalledWith('/skills')
     })
   })
 
@@ -902,33 +1017,33 @@ describe('SkillDetailPage metadata', () => {
   })
 
   it('saves edits made directly in the manifest name and description fields', async () => {
-    const user = userEvent.setup()
     renderSkillDetailPage()
 
     const nameInput = await screen.findByDisplayValue('github-actions-failure-debugging')
-    await user.clear(nameInput)
-    await user.type(nameInput, 'customer-issue-triage')
     const descriptionInput = screen.getByDisplayValue(
       'Guide for debugging failing GitHub Actions workflows.',
     )
-    await user.clear(descriptionInput)
-    await user.type(descriptionInput, 'Classify support issues by severity.')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.change(nameInput, { target: { value: 'customer-issue-triage' } })
+      fireEvent.change(descriptionInput, {
+        target: { value: 'Classify support issues by severity.' },
+      })
+      await act(() => vi.advanceTimersByTimeAsync(1000))
+    } finally {
+      vi.useRealTimers()
+    }
 
-    await waitFor(
-      () => {
-        expect(mocks.saveDraftFileMutationFn).toHaveBeenCalledWith(
-          expect.objectContaining({
-            body: expect.objectContaining({
-              content: expect.stringMatching(
-                /name: customer-issue-triage[\s\S]*description: Classify support issues by severity\./,
-              ),
-              path: 'SKILL.md',
-            }),
-          }),
-          expect.anything(),
-        )
-      },
-      { timeout: 2500 },
+    expect(mocks.saveDraftFileMutationFn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.objectContaining({
+          content: expect.stringMatching(
+            /name: customer-issue-triage[\s\S]*description: Classify support issues by severity\./,
+          ),
+          path: 'SKILL.md',
+        }),
+      }),
+      expect.anything(),
     )
   })
 

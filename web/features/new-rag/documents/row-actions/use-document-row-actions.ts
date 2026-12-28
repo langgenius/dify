@@ -1,15 +1,15 @@
-'use client'
-
 import type { DocumentDisplayStatus } from '../model'
 import type { DocumentProcessingTask, LogicalDocument } from '../models'
 import type { DocumentRowAction } from '../state/row-actions'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom, useStore } from 'jotai'
-import { useCallback, useMemo } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleClient, consoleQuery } from '@/service/console'
-import { getHttpErrorStatus, getRequestErrorMessage } from '@/service/http-error'
+import { getHttpErrorStatus } from '@/service/http-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
 import {
@@ -42,11 +42,9 @@ import {
 import { removeDocumentFromSelectionAtom } from '../state/selection'
 import { queryKeyMatchesKnowledgeSpace } from '../tasks/recovery'
 
+// Row hooks keep the atoms of the first document they receive: key the component by document id.
 export function useDocumentRowPendingAction(documentId: string) {
-  const pendingActionAtom = useMemo(
-    () => createDocumentRowPendingActionAtom(documentId),
-    [documentId],
-  )
+  const [pendingActionAtom] = useState(() => createDocumentRowPendingActionAtom(documentId))
   return useAtomValue(pendingActionAtom)
 }
 
@@ -64,43 +62,27 @@ function useDocumentActionLock(documentId: string, action: DocumentRowAction) {
 }
 
 function useDocumentCanEdit(documentId: string) {
-  const canEditAtom = useMemo(() => createDocumentRowCanEditAtom(documentId), [documentId])
+  const [canEditAtom] = useState(() => createDocumentRowCanEditAtom(documentId))
   return useAtomValue(canEditAtom)
 }
 
+// A conflicting toggle leaves the row out of date; successful writes refresh with the fallback.
 function useDocumentInvalidation() {
   const queryClient = useQueryClient()
   const knowledgeSpaceId = useAtomValue(documentsKnowledgeSpaceIdAtom)
-  const invalidateDocuments = useCallback(() => {
-    void Promise.allSettled([
-      queryClient.invalidateQueries({
+  const invalidateDocuments = () => {
+    void invalidateQueryKeys(
+      queryClient,
+      [
+        consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
+        consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.get.key(),
+      ],
+      {
         predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.get.key(),
-      }),
-    ])
-  }, [knowledgeSpaceId, queryClient])
-  const invalidateDocumentsAndTasks = useCallback(() => {
-    void Promise.allSettled([
-      queryClient.invalidateQueries({
-        predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.get.key(),
-      }),
-    ])
-  }, [knowledgeSpaceId, queryClient])
-
-  return { invalidateDocuments, invalidateDocumentsAndTasks, knowledgeSpaceId }
+      },
+    ).catch(() => undefined)
+  }
+  return { invalidateDocuments, knowledgeSpaceId }
 }
 
 export function useRenameDocumentAction(document: LogicalDocument) {
@@ -115,33 +97,30 @@ export function useRenameDocumentAction(document: LogicalDocument) {
     }),
   )
 
-  const run = useCallback(
-    async (title: string) => {
-      const normalizedTitle = title.trim()
-      if (!canEdit || !normalizedTitle || normalizedTitle === documentTitle(document) || !begin())
-        return false
-      try {
-        await renameDocument({
-          body: {
-            expectedRowVersion: document.rowVersion,
-            patch: { displayName: normalizedTitle },
-          },
-          params: { control_space_id: knowledgeSpaceId, document_id: document.id },
-        })
-        return true
-      } catch (error) {
-        if (getHttpErrorStatus(error) === 403) onWriteDenied()
-        else
-          toast.error(
-            getErrorMessage(error) ?? t(($) => $['settings.saveFailed'], { ns: 'knowledgeSpace' }),
-          )
-        return false
-      } finally {
-        finish()
-      }
-    },
-    [begin, canEdit, document, finish, knowledgeSpaceId, onWriteDenied, renameDocument, t],
-  )
+  const run = async (title: string) => {
+    const normalizedTitle = title.trim()
+    if (!canEdit || !normalizedTitle || normalizedTitle === documentTitle(document) || !begin())
+      return false
+    try {
+      await renameDocument({
+        body: {
+          expectedRowVersion: document.rowVersion,
+          patch: { displayName: normalizedTitle },
+        },
+        params: { control_space_id: knowledgeSpaceId, document_id: document.id },
+      })
+      return true
+    } catch (error) {
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
+      else
+        toast.error(
+          getErrorMessage(error) ?? t(($) => $['settings.saveFailed'], { ns: 'knowledgeSpace' }),
+        )
+      return false
+    } finally {
+      finish()
+    }
+  }
 
   return { busy, pending, run }
 }
@@ -163,7 +142,7 @@ export function useDownloadDocumentAction(
       }),
   })
 
-  const run = useCallback(async () => {
+  const run = async () => {
     if (
       !canDownload ||
       documentSnapshotPending ||
@@ -189,7 +168,7 @@ export function useDownloadDocumentAction(
     } finally {
       finish()
     }
-  }, [begin, canDownload, document, downloadDocument, finish, status, t, documentSnapshotPending])
+  }
 
   return { busy, pending, run }
 }
@@ -209,17 +188,16 @@ export function useToggleDocumentAvailabilityAction(
     ),
   )
 
-  const run = useCallback(async () => {
+  const run = async () => {
     if (!canEdit || !documentCanToggleAvailability(status) || !begin()) return false
     try {
       await toggleDocument({
         body: { enabled: !document.enabled, expectedRowVersion: document.rowVersion },
         params: { control_space_id: knowledgeSpaceId, document_id: document.id },
       })
-      invalidateDocuments()
       return true
     } catch (error) {
-      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
       else if (getHttpErrorStatus(error) === 409) {
         invalidateDocuments()
         toast.warning(t(($) => $.taskActionFailed))
@@ -228,18 +206,7 @@ export function useToggleDocumentAvailabilityAction(
     } finally {
       finish()
     }
-  }, [
-    begin,
-    canEdit,
-    document,
-    finish,
-    invalidateDocuments,
-    knowledgeSpaceId,
-    onWriteDenied,
-    status,
-    t,
-    toggleDocument,
-  ])
+  }
 
   return { busy, pending, run }
 }
@@ -251,7 +218,7 @@ export function useRemoveDocumentAction() {
   const onWriteDenied = useSetAtom(denyDocumentWriteAtom)
   const begin = useSetAtom(beginDocumentRowActionAtom)
   const finish = useSetAtom(finishDocumentRowActionAtom)
-  const { invalidateDocumentsAndTasks, knowledgeSpaceId } = useDocumentInvalidation()
+  const knowledgeSpaceId = useAtomValue(documentsKnowledgeSpaceIdAtom)
   const {
     mutateAsync: removeDocument,
     isPending: pending,
@@ -278,10 +245,9 @@ export function useRemoveDocumentAction() {
         params: { control_space_id: knowledgeSpaceId, document_id: document.id },
       })
       onDocumentRemoved(documentId)
-      invalidateDocumentsAndTasks()
       return true
     } catch (error) {
-      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
       else toast.error(getErrorMessage(error) ?? t(($) => $.documentsErrorDescription))
       return false
     } finally {
@@ -298,18 +264,19 @@ export function useRetryDocumentTaskAction(
 ) {
   const { t } = useTranslation(['knowledgeSpace'])
   const { t: tError } = useTranslation(['knowledgeErrors'])
+  const describeRequestError = useRequestErrorDescriber()
   const canEdit = useDocumentCanEdit(documentId)
   const onTaskUpdated = useSetAtom(acceptDocumentTaskSnapshotAtom)
   const onWriteDenied = useSetAtom(denyDocumentWriteAtom)
   const { begin, busy, finish, pending } = useDocumentActionLock(documentId, 'retry')
-  const { invalidateDocumentsAndTasks, knowledgeSpaceId } = useDocumentInvalidation()
+  const knowledgeSpaceId = useAtomValue(documentsKnowledgeSpaceIdAtom)
   const { mutateAsync: retryTask } = useMutation(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.byTaskKind.byTaskId.retry.post.mutationOptions(
       { meta: { errorToast: false } },
     ),
   )
 
-  const run = useCallback(async () => {
+  const run = async () => {
     if (!canEdit || !task || !taskCanRetry(task) || !begin()) return false
     try {
       const updated = backgroundTaskFromApi(
@@ -323,35 +290,25 @@ export function useRetryDocumentTaskAction(
       )
       if (updated.documentId && updated.documentRevision)
         onTaskUpdated(updated as DocumentProcessingTask)
-      invalidateDocumentsAndTasks()
       return true
     } catch (error) {
-      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
       else {
         const messageKey = await knowledgeFsRequestFailureMessageKey(error)
         toast.error(
           messageKey
             ? tError(($) => $[messageKey])
-            : (getRequestErrorMessage(error) ?? t(($) => $.taskActionFailed)),
+            : describeRequestError(
+                error,
+                t(($) => $.taskActionFailed),
+              ),
         )
       }
       return false
     } finally {
       finish()
     }
-  }, [
-    begin,
-    canEdit,
-    finish,
-    invalidateDocumentsAndTasks,
-    knowledgeSpaceId,
-    onTaskUpdated,
-    onWriteDenied,
-    retryTask,
-    t,
-    tError,
-    task,
-  ])
+  }
 
   return { busy, pending, run }
 }
@@ -359,6 +316,7 @@ export function useRetryDocumentTaskAction(
 export function useReindexDocumentAction(document: LogicalDocument, status: DocumentDisplayStatus) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeDocuments'])
   const { t: tError } = useTranslation(['knowledgeErrors'])
+  const describeRequestError = useRequestErrorDescriber()
   const canEdit = useDocumentCanEdit(document.id)
   const ensureModelReady = useSetAtom(ensureDocumentModelReadyAtom)
   const onWriteDenied = useSetAtom(denyDocumentWriteAtom)
@@ -370,7 +328,7 @@ export function useReindexDocumentAction(document: LogicalDocument, status: Docu
     }),
   )
 
-  const run = useCallback(async () => {
+  const run = async () => {
     if (!canEdit || !documentCanReindex(status) || !begin()) return false
     try {
       if ((await ensureModelReady({ capability: 'index', intent: 'reindex' })).status !== 'ready')
@@ -392,33 +350,23 @@ export function useReindexDocumentAction(document: LogicalDocument, status: Docu
       } else toast.success(t(($) => $.documentsReindexStarted, { ns: 'knowledgeDocuments' }))
       return true
     } catch (error) {
-      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
       else {
         const messageKey = await knowledgeFsRequestFailureMessageKey(error)
         toast.error(
           messageKey
             ? tError(($) => $[messageKey])
-            : (getRequestErrorMessage(error) ??
-                t(($) => $.documentsReindexFailed, { ns: 'knowledgeDocuments' })),
+            : describeRequestError(
+                error,
+                t(($) => $.documentsReindexFailed, { ns: 'knowledgeDocuments' }),
+              ),
         )
       }
       return false
     } finally {
       finish()
     }
-  }, [
-    begin,
-    canEdit,
-    document.id,
-    ensureModelReady,
-    finish,
-    knowledgeSpaceId,
-    onWriteDenied,
-    reindexDocument,
-    status,
-    t,
-    tError,
-  ])
+  }
 
   return { busy, pending, run }
 }

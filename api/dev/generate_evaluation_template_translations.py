@@ -36,22 +36,16 @@ NOTICE_BY_LOCALE = {
     "de-DE": "Diese Zeile enthält Beispielerklärungen. Löschen Sie sie vor dem Hochladen zur Auswertung.",
     "ja-JP": "この行は入力例の説明です。評価用データセットをアップロードする前に、この行を削除してください。",
     "ko-KR": "이 행은 예시 설명입니다. 평가용 데이터셋을 업로드하기 전에 이 행을 삭제하세요.",
-    "lo-LA": "ແຖວນີ້ແມ່ນຄຳອະທິບາຍຕົວຢ່າງ. ກະລຸນາລຶບແຖວນີ້ກ່ອນອັບໂຫຼດຊຸດຂໍ້ມູນເພື່ອປະເມີນ.",
     "ru-RU": "Эта строка содержит пояснения к примеру. Удалите её перед загрузкой набора данных для оценки.",
     "it-IT": "Questa riga contiene spiegazioni di esempio. Eliminala prima di caricare i dati per la valutazione.",
     "th-TH": "แถวนี้เป็นคำอธิบายตัวอย่าง โปรดลบแถวนี้ก่อนอัปโหลดชุดข้อมูลเพื่อประเมินผล",
-    "uk-UA": "Цей рядок містить приклади пояснень. Видаліть його перед завантаженням набору даних для оцінювання.",
     "vi-VN": "Hàng này chứa phần giải thích mẫu. Hãy xóa hàng này trước khi tải bộ dữ liệu lên để đánh giá.",
     "ro-RO": "Acest rând conține explicații de exemplu. Ștergeți-l înainte de încărcarea datelor pentru evaluare.",
     "pl-PL": "Ten wiersz zawiera przykładowe objaśnienia. Usuń go przed przesłaniem zbioru danych do oceny.",
-    "hi-IN": "इस पंक्ति में उदाहरण के रूप में स्पष्टीकरण दिए गए हैं। मूल्यांकन के लिए डेटा सेट अपलोड करने से पहले इस पंक्ति को हटा दें।",
     "tr-TR": "Bu satır örnek açıklamalar içerir. Veri kümesini değerlendirme için yüklemeden önce bu satırı silin.",
-    "fa-IR": "این ردیف شامل توضیحات نمونه است. پیش از بارگذاری مجموعه‌داده برای ارزیابی، این ردیف را حذف کنید.",
-    "sl-SI": "Ta vrstica vsebuje primer pojasnil. Pred nalaganjem nabora podatkov za vrednotenje jo izbrišite.",
     "id-ID": "Baris ini berisi penjelasan contoh. Hapus baris ini sebelum mengunggah set data untuk evaluasi.",
     "ar-TN": "يحتوي هذا الصف على شروحات توضيحية. احذف هذا الصف قبل رفع مجموعة البيانات للتقييم.",
     "nl-NL": "Deze rij bevat voorbeelduitleg. Verwijder deze rij voordat je de dataset uploadt voor evaluatie.",
-    "az-AZ": "Bu sətirdə nümunə izahlar var. Məlumat dəstini qiymətləndirmə üçün yükləməzdən əvvəl bu sətri silin.",
 }
 
 

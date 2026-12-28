@@ -1,6 +1,4 @@
-'use client'
 import type { MemberInviteResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { Ref } from 'react'
 import type { EmailRecipient } from './email-recipients'
 import { Alert, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
@@ -27,7 +25,7 @@ import { getCountQuota } from '@/app/components/billing/quota'
 import { currentWorkspaceAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
-import { getRequestErrorMessage } from '@/service/http-error'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { InvitationResultsContent } from '../invitation-results-content'
 import { InviteButton } from '../invite-button'
 import { mergeEmailRecipients } from './email-recipients'
@@ -72,6 +70,7 @@ function InviteForm({
   onDismissError,
 }: InviteFormProps) {
   const { t } = useTranslation(['workspaceMembers'])
+  const describeRequestError = useRequestErrorDescriber()
   const { data: features } = useQuery(consoleQuery.features.get.queryOptions())
   const workspaceId = useAtomValue(currentWorkspaceAtom).id
   const { data: reservedSeats = 0 } = useQuery({
@@ -92,8 +91,10 @@ function InviteForm({
         : undefined
   const formError =
     error && !fieldErrors
-      ? (getRequestErrorMessage(error) ??
-        t(($) => $['members.inviteFailed'], { ns: 'workspaceMembers' }))
+      ? describeRequestError(
+          error,
+          t(($) => $['members.inviteFailed'], { ns: 'workspaceMembers' }),
+        )
       : null
   const memberLimit = features
     ? getCountQuota(
@@ -246,7 +247,7 @@ function InviteForm({
 export function InviteModal({ onSend }: InviteModalProps) {
   const { t } = useTranslation(['common', 'workspaceMembers'])
   const locale = useLocale()
-  const actionsRef = useRef<DialogActions>(null)
+  const [open, setOpen] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
   const { data: isEmailSetup } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -261,7 +262,7 @@ export function InviteModal({ onSend }: InviteModalProps) {
         const results = response.invitation_results
         onSend(results.map(({ email }) => email.toLowerCase()))
         if (results.every(({ status }) => status === 'success') && !showsInvitationLinks(results))
-          actionsRef.current?.close()
+          setOpen(false)
       },
     }),
   )
@@ -285,21 +286,21 @@ export function InviteModal({ onSend }: InviteModalProps) {
   return (
     <>
       <Dialog
-        actionsRef={actionsRef}
+        open={open}
         disablePointerDismissal
         onOpenChange={(nextOpen, details) => {
-          if (!nextOpen && isBusy && details.reason !== 'imperative-action') details.cancel()
+          if (!nextOpen && isBusy) details.cancel()
+          else setOpen(nextOpen)
         }}
-        onOpenChangeComplete={(open) => {
+        onOpenChangeComplete={(nextOpen) => {
           // A failure stays visible through the exit transition and ends with the session.
-          if (!open) {
+          if (!nextOpen) {
             reset()
           }
         }}
       >
         <DialogTrigger render={<InviteButton />} />
         <DialogContent
-          backdropProps={{ forceRender: true }}
           initialFocus={() => {
             const emailInput = formRef.current?.elements.namedItem('emails')
             return emailInput instanceof HTMLInputElement ? emailInput : true

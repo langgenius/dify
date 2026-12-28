@@ -15,6 +15,11 @@ const mockConsoleState = vi.hoisted(() => ({
   current: {} as Partial<ConsoleStateFixture>,
 }))
 
+vi.mock('#i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#i18n')>()),
+  useLocale: () => 'ja-JP',
+}))
+
 vi.mock('@/context/workspace-state', async () => {
   const { createWorkspaceStateModuleMock } = await import('@/test/console/state-fixture')
   return createWorkspaceStateModuleMock(() => mockConsoleState.current)
@@ -69,7 +74,7 @@ describe('TransferOwnershipContent', () => {
       href: '',
       assign: vi.fn(),
       replace: vi.fn(),
-    } as unknown as Location)
+    })
   })
 
   afterEach(() => {
@@ -151,11 +156,14 @@ describe('TransferOwnershipContent', () => {
     const transfer = screen.getByRole('button', { name: /members\.transferModal\.transfer$/i })
     expect(transfer).toBeDisabled()
     await user.click(
-      screen.getByRole('button', { name: /members\.transferModal\.transferPlaceholder/i }),
+      screen.getByRole('combobox', { name: /members\.transferModal\.transferLabel/i }),
     )
-    expect(screen.queryByRole('button', { name: /Current Owner/ })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /New Owner/ }))
-    await user.click(screen.getByRole('button', { name: /members\.transferModal\.transfer$/i }))
+    const newOwner = await screen.findByRole('option', { name: /New Owner/ })
+    expect(screen.queryByRole('option', { name: /Current Owner/ })).not.toBeInTheDocument()
+    await user.click(newOwner)
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
+    expect(transfer).toBeEnabled()
+    await user.click(transfer)
   }
 
   it('should complete ownership transfer flow through all steps', async () => {
@@ -171,7 +179,7 @@ describe('TransferOwnershipContent', () => {
     await goToTransferStep(user)
     expect(
       consoleClient.workspaces.current.members.sendOwnerTransferConfirmEmail.post,
-    ).toHaveBeenCalledWith({ body: {} }, expect.anything())
+    ).toHaveBeenCalledWith({ body: { language: 'ja-JP' } }, expect.anything())
     expect(consoleClient.workspaces.current.members.ownerTransferCheck.post).toHaveBeenCalledWith(
       {
         body: { code: '123456', token: 'step-token' },

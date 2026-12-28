@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
 import { mergePolicies } from '../policies/merge'
@@ -30,6 +32,20 @@ describe('mergePolicies', () => {
 })
 
 describe('freshness policies', () => {
+  it('rechecks log access on reopen without reloading pages on window focus', () => {
+    const options = consoleQuery.agent.byAgentId.logs.byConversationId.messages.get.infiniteOptions(
+      {
+        input: (page: number) => ({
+          params: { agent_id: 'agent', conversation_id: 'conversation' },
+          query: { page },
+        }),
+        initialPageParam: 1,
+        getNextPageParam: () => undefined,
+      },
+    )
+    expect(options).toMatchObject({ refetchOnWindowFocus: false, gcTime: 0, staleTime: 0 })
+  })
+
   it('revalidates a saved token whenever its form opens', () => {
     const options = consoleQuery.account.personalAccessTokens.byTokenId.get.queryOptions({
       input: { params: { token_id: 'token-1' } },
@@ -43,6 +59,17 @@ describe('freshness policies', () => {
         input: { params: { provider: 'openai' }, query: {} },
       })
     expect(options).toMatchObject({ staleTime: 0, gcTime: 0 })
+  })
+
+  it('revalidates document segments whenever the chunk list mounts', () => {
+    const options =
+      consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.queryOptions({
+        input: {
+          params: { dataset_id: 'dataset-1', document_id: 'document-1' },
+          query: { page: 1, limit: 10, keyword: '', enabled: 'all' },
+        },
+      })
+    expect(options).toMatchObject({ refetchOnMount: 'always' })
   })
 
   it('lets a call site override the shared freshness', () => {

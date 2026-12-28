@@ -123,7 +123,7 @@ describe('FileTreeItem', () => {
       />,
     )
 
-    const input = screen.getByDisplayValue('example.ts') as HTMLInputElement
+    const input = screen.getByDisplayValue<HTMLInputElement>('example.ts')
     expect(input.selectionStart).toBe(0)
     expect(input.selectionEnd).toBe('example'.length)
   })

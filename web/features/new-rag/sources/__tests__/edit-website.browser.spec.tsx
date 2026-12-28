@@ -56,13 +56,15 @@ describe('Sources: edit-website', () => {
       .click()
     await page.getByRole('menuitem', { name: 'common.operation.edit' }).click()
 
-    const failure = page.getByRole('alert').filter({ hasText: 'Connections unavailable' })
+    // A message without a cataloged code gives way to the editor's own text.
+    const failure = page.getByRole('alert').filter({ hasText: 'knowledgeSpace.providerLoadFailed' })
     await expect.element(failure).toBeVisible()
     await page.getByRole('button', { name: 'common.operation.retry' }).click()
     await expect.element(failure).not.toBeInTheDocument()
     expect(connectionResponses.refresh).toHaveBeenCalledOnce()
   })
 
+  // spec: knowledge-sources/crawl-parameters-changed
   it('edits website source parameters from the row menu', async () => {
     pluginResponses.data = [firecrawlDatasourcePlugin]
     serveWebsitePreview([
@@ -145,6 +147,8 @@ describe('Sources: edit-website', () => {
     )
   })
 
+  // spec: knowledge-sources/crawl-parameters-changed
+  // spec: knowledge-sources/name-or-sync-policy-only
   it('requires a new selection only after changing crawl parameters or requesting a preview', async () => {
     pluginResponses.data = [firecrawlDatasourcePlugin]
     serveWebsitePreview()

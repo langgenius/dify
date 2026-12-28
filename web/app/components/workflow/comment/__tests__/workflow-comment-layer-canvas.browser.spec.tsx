@@ -108,7 +108,7 @@ describe('markers and the composer', () => {
         sourcePosition: { x: 10, y: 10 },
         targetPosition: { x: 600, y: 300 },
         steps: 6,
-      } as Parameters<typeof userEvent.dragAndDrop>[2],
+      },
     )
     await expect.poll(() => api.update.mock.calls.length).toBe(1)
     await expect.poll(() => marker.element().getBoundingClientRect().x).toBeGreaterThan(start + 200)
@@ -204,7 +204,7 @@ describe('markers and the composer', () => {
         sourcePosition: { x: 5, y: 5 },
         targetPosition: { x: 700, y: 500 },
         steps: 6,
-      } as Parameters<typeof userEvent.dragAndDrop>[2],
+      },
     )
 
     const end = handle.element().getBoundingClientRect()

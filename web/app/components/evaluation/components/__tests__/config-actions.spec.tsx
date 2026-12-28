@@ -97,17 +97,28 @@ describe('EvaluationConfigActions', () => {
 
   it.each([
     [
-      'the server message',
+      'the localized failure over a generic server message',
       createHttpError(
         { status: 400, statusText: '', headers: new Headers() },
-        { message: 'Metric answer_correctness needs expected_output' },
+        { code: 'bad_request', message: 'Metric answer_correctness needs expected_output' },
       ),
-      'Metric answer_correctness needs expected_output',
+      'evaluation.config.saveFailed',
     ],
     [
-      'the generic message without one',
+      'the reason the configuration was rejected',
+      createHttpError(
+        { status: 400, statusText: '', headers: new Headers() },
+        {
+          code: 'evaluation_config_invalid',
+          message: 'answer_relevancy needs a default embedding model.',
+        },
+      ),
+      'answer_relevancy needs a default embedding model.',
+    ],
+    [
+      'the network reason without a connection',
       new TypeError('Failed to fetch'),
-      'evaluation.config.saveFailed',
+      'requestErrors.generic.network',
     ],
   ])('reports a failed save with %s', async (_case, error, message) => {
     const user = userEvent.setup()
