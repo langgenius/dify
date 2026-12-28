@@ -9,6 +9,7 @@ import psycopg2.errors
 import psycopg2.extras
 import psycopg2.pool
 from pydantic import BaseModel, model_validator
+from sqlalchemy.orm import Session
 
 from configs import dify_config
 from core.rag.datasource.vdb.vector_base import BaseVector
@@ -139,7 +140,14 @@ class PGVector(BaseVector):
     @override
     def text_exists(self, id: str) -> bool:
         with self._get_cursor() as cur:
-            cur.execute(f"SELECT id FROM {self.table_name} WHERE id = %s", (id,))
+            try:
+                cur.execute(f"SELECT id FROM {self.table_name} WHERE id = %s", (id,))
+            except psycopg2.errors.UndefinedTable:
+                # Image-only indexing checks for a duplicate before create()
+                # has had a chance to initialize the collection. Recover the
+                # pooled connection's aborted transaction before returning it.
+                cur.connection.rollback()
+                return False
             return cur.fetchone() is not None
 
     def get_by_ids(self, ids: list[str]) -> list[Document]:
@@ -280,7 +288,9 @@ class PGVector(BaseVector):
 
 class PGVectorFactory(AbstractVectorFactory):
     @override
-    def init_vector(self, dataset: Dataset, attributes: list, embeddings: Embeddings) -> PGVector:
+    def init_vector(
+        self, dataset: Dataset, attributes: list, embeddings: Embeddings, *, session: Session | None
+    ) -> PGVector:
         if dataset.index_struct_dict:
             class_prefix: str = dataset.index_struct_dict["vector_store"]["class_prefix"]
             collection_name = class_prefix

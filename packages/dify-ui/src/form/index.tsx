@@ -1,12 +1,20 @@
 'use client'
 
-import type { Form as BaseFormNS } from '@base-ui/react/form'
 import { Form as BaseForm } from '@base-ui/react/form'
 
+/**
+ * A native form element with consolidated client and server error handling.
+ * Renders a `<form>` element.
+ *
+ * Upstream: [Base UI Form](https://base-ui.com/react/components/form)
+ */
 const Form = BaseForm
 
-type FormProps<FormValues extends BaseFormNS.Values = BaseFormNS.Values> =
-  BaseFormNS.Props<FormValues>
+type FormActions = BaseForm.Actions
+type FormSubmitEventReason = BaseForm.SubmitEventReason
+type FormSubmitEventDetails = BaseForm.SubmitEventDetails
+
+type FormProps<FormValues extends BaseForm.Values = BaseForm.Values> = BaseForm.Props<FormValues>
 
 export { Form }
-export type { FormProps }
+export type { FormActions, FormProps, FormSubmitEventDetails, FormSubmitEventReason }

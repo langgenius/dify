@@ -2,7 +2,8 @@
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
-!.nvmrc
+!patches/
+!patches/**
 !web/
 !web/**
 !e2e/
@@ -25,7 +26,7 @@ web/node_modules
 web/dist
 web/build
 web/coverage
-web/.next
+web/.cloudflare
 web/.pnpm-store
 web/.vscode
 web/.idea

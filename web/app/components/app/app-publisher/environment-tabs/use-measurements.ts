@@ -1,5 +1,3 @@
-'use client'
-
 import type { EnvironmentTabMeasurements, PublisherEnvironment } from './types'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -8,7 +6,7 @@ import {
   ENVIRONMENT_TAB_MAX_WIDTH,
   estimateFallbackTabWidth,
   estimateFallbackTextWidth,
-} from './layout'
+} from './layout-calculations'
 
 export function useEnvironmentTabMeasurements({
   builtInLabel,
