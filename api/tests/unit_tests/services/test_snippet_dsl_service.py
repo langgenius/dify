@@ -29,13 +29,15 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from services import snippet_dsl_service
 from services.agent.dsl_entities import parse_agent_node_graph
+from services.dsl_source import YamlUrlFetchError
+from services.entities.dsl_entities import OLDER_DSL_VERSION_WARNING_CODE
 from services.snippet_dsl_service import (
+    CURRENT_DSL_VERSION,
     IMPORT_INFO_REDIS_EXPIRY,
     ImportMode,
     ImportStatus,
     SnippetDslService,
     SnippetPendingData,
-    _check_version_compatibility,
 )
 from services.snippet_service import SnippetService
 from tests.helpers.unit.model_factories import make_account, make_tenant, make_upload_file, make_workflow
@@ -193,45 +195,25 @@ def _yaml_with_upload_reference(file_id: str) -> tuple[str, dict[str, object]]:
     return content, graph
 
 
-@pytest.mark.parametrize(
-    ("version", "expected"),
-    [
-        ("not-a-version", ImportStatus.FAILED),
-        ("999.0.0", ImportStatus.PENDING),
-        ("0.1.0", ImportStatus.COMPLETED_WITH_WARNINGS),
-    ],
-)
-def test_check_version_compatibility_special_cases(version: str, expected: ImportStatus) -> None:
-    assert _check_version_compatibility(version) == expected
-
-
-def test_check_version_compatibility_returns_pending_for_older_major() -> None:
-    assert _check_version_compatibility("0.0.9") == ImportStatus.COMPLETED_WITH_WARNINGS
-
-
 def test_import_snippet_rejects_invalid_mode(service: SnippetDslService) -> None:
     with pytest.raises(ValueError, match="Invalid import_mode"):
         service.import_snippet(account=_account(), import_mode="bad-mode")
 
 
-def test_import_snippet_requires_yaml_content(service: SnippetDslService) -> None:
-    result = service.import_snippet(
-        account=_account(),
-        import_mode=ImportMode.YAML_CONTENT.value,
-    )
+@pytest.mark.parametrize(
+    ("import_mode", "expected_error"),
+    [
+        (ImportMode.YAML_CONTENT, "yaml_content is required when import_mode is yaml-content"),
+        (ImportMode.YAML_URL, "yaml_url is required when import_mode is yaml-url"),
+    ],
+)
+def test_import_snippet_requires_the_source_of_its_mode(
+    service: SnippetDslService, import_mode: ImportMode, expected_error: str
+) -> None:
+    result = service.import_snippet(account=_account(), import_mode=import_mode.value)
 
     assert result.status == ImportStatus.FAILED
-    assert result.error == "yaml_content is required when import_mode is yaml-content"
-
-
-def test_import_snippet_requires_yaml_url(service: SnippetDslService) -> None:
-    result = service.import_snippet(
-        account=_account(),
-        import_mode=ImportMode.YAML_URL.value,
-    )
-
-    assert result.status == ImportStatus.FAILED
-    assert result.error == "yaml_url is required when import_mode is yaml-url"
+    assert result.error == expected_error
 
 
 def test_import_snippet_rejects_invalid_yaml_url_scheme(service: SnippetDslService) -> None:
@@ -242,16 +224,17 @@ def test_import_snippet_rejects_invalid_yaml_url_scheme(service: SnippetDslServi
     )
 
     assert result.status == ImportStatus.FAILED
-    assert result.error == "Invalid URL scheme, only http and https are allowed"
+    assert result.error == "Error fetching YAML from URL: An absolute HTTP(S) URL is required"
 
 
-def test_import_snippet_returns_failed_when_yaml_url_fetch_fails(
+def test_import_snippet_reports_a_link_that_cannot_be_read(
     service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        "services.snippet_dsl_service.ssrf_proxy.get",
-        lambda *_args, **_kwargs: httpx.Response(404, text="not found"),
-    )
+    def refuse(url: str) -> NoReturn:
+        assert url == "https://example.com/snippet.yaml"
+        raise YamlUrlFetchError("File size exceeds the limit of 10MB")
+
+    monkeypatch.setattr("services.snippet_dsl_service.fetch_yaml_url", refuse)
 
     result = service.import_snippet(
         account=_account(),
@@ -260,81 +243,7 @@ def test_import_snippet_returns_failed_when_yaml_url_fetch_fails(
     )
 
     assert result.status == ImportStatus.FAILED
-    assert result.error == "Failed to fetch YAML from URL: 404"
-
-
-def test_import_snippet_rejects_oversized_yaml_url_content(
-    service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("services.snippet_dsl_service.DSL_MAX_SIZE", 3)
-    monkeypatch.setattr(
-        "services.snippet_dsl_service.ssrf_proxy.get",
-        lambda *_args, **_kwargs: httpx.Response(200, content=b"too large"),
-    )
-
-    result = service.import_snippet(
-        account=_account(),
-        import_mode=ImportMode.YAML_URL.value,
-        yaml_url="https://example.com/snippet.yaml",
-    )
-
-    assert result.status == ImportStatus.FAILED
-    assert "YAML content size exceeds maximum limit" in result.error
-
-
-def test_import_snippet_rejects_oversized_yaml_url_bytes_before_decode(
-    service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("services.snippet_dsl_service.DSL_MAX_SIZE", 1)
-    monkeypatch.setattr(
-        "services.snippet_dsl_service.ssrf_proxy.get",
-        lambda *_args, **_kwargs: httpx.Response(200, content=b"\xff\xff"),
-    )
-
-    result = service.import_snippet(
-        account=_account(),
-        import_mode=ImportMode.YAML_URL.value,
-        yaml_url="https://example.com/snippet.yaml",
-    )
-
-    assert result.status == ImportStatus.FAILED
-    assert "YAML content size exceeds maximum limit" in result.error
-
-
-def test_import_snippet_returns_decode_error_for_invalid_yaml_url_bytes(
-    service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        "services.snippet_dsl_service.ssrf_proxy.get",
-        lambda *_args, **_kwargs: httpx.Response(200, content=b"\xff"),
-    )
-
-    result = service.import_snippet(
-        account=_account(),
-        import_mode=ImportMode.YAML_URL.value,
-        yaml_url="https://example.com/snippet.yaml",
-    )
-
-    assert result.status == ImportStatus.FAILED
-    assert "utf-8" in result.error
-
-
-def test_import_snippet_returns_failed_when_yaml_url_fetch_raises(
-    service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def fail_request(*_args: object, **_kwargs: object) -> NoReturn:
-        raise RuntimeError("network down")
-
-    monkeypatch.setattr("services.snippet_dsl_service.ssrf_proxy.get", fail_request)
-
-    result = service.import_snippet(
-        account=_account(),
-        import_mode=ImportMode.YAML_URL.value,
-        yaml_url="https://example.com/snippet.yaml",
-    )
-
-    assert result.status == ImportStatus.FAILED
-    assert result.error == "Failed to fetch YAML from URL: network down"
+    assert result.error == "File size exceeds the limit of 10MB"
 
 
 def test_import_snippet_rejects_oversized_yaml_content(
@@ -362,6 +271,8 @@ def test_import_snippet_rejects_oversized_yaml_content(
             "Invalid DSL kind: expected 'snippet', got 'app'",
         ),
         ("version: 0.1.0\nkind: snippet\n", "Missing snippet data in YAML content"),
+        ("version: 1\nkind: snippet\nsnippet:\n  name: Bad Version\n", "Invalid version type"),
+        ("kind: snippet\nsnippet: [", "Invalid YAML format: while parsing"),
     ],
 )
 def test_import_snippet_rejects_invalid_yaml_shapes(
@@ -375,28 +286,6 @@ def test_import_snippet_rejects_invalid_yaml_shapes(
 
     assert result.status == ImportStatus.FAILED
     assert expected_error in result.error
-
-
-def test_import_snippet_returns_failed_for_invalid_version_type(service: SnippetDslService) -> None:
-    result = service.import_snippet(
-        account=_account(),
-        import_mode=ImportMode.YAML_CONTENT.value,
-        yaml_content="version: 1\nkind: snippet\nsnippet:\n  name: Bad Version\n",
-    )
-
-    assert result.status == ImportStatus.FAILED
-    assert "Invalid version type" in result.error
-
-
-def test_import_snippet_returns_failed_for_invalid_yaml_syntax(service: SnippetDslService) -> None:
-    result = service.import_snippet(
-        account=_account(),
-        import_mode=ImportMode.YAML_CONTENT.value,
-        yaml_content="kind: snippet\nsnippet: [",
-    )
-
-    assert result.status == ImportStatus.FAILED
-    assert result.error.startswith("Invalid YAML format:")
 
 
 def test_import_snippet_rejects_forbidden_nodes(service: SnippetDslService) -> None:
@@ -566,39 +455,6 @@ def test_import_existing_snippet_accepts_owned_workflow_file_through_real_file_v
     persisted_draft = sqlite_session.get(Workflow, draft.id)
     assert persisted_draft is not None
     assert persisted_draft.graph_dict == new_graph
-
-
-def test_import_snippet_passes_dependencies_to_create_or_update(
-    service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    snippet = _snippet()
-    create_or_update = Mock(return_value=snippet)
-    monkeypatch.setattr(service, "_create_or_update_snippet", create_or_update)
-    yaml_content = """
-version: 0.1.0
-kind: snippet
-snippet:
-  name: Dependency Snippet
-dependencies:
-  - type: marketplace
-    value:
-      marketplace_plugin_unique_identifier: langgenius/openai:0.0.1
-workflow:
-  graph:
-    nodes: []
-    edges: []
-"""
-
-    result = service.import_snippet(
-        account=_account(),
-        import_mode=ImportMode.YAML_CONTENT.value,
-        yaml_content=yaml_content,
-    )
-
-    assert result.status == ImportStatus.COMPLETED_WITH_WARNINGS
-    assert result.snippet_id == "snippet-1"
-    dependencies = create_or_update.call_args.kwargs["dependencies"]
-    assert dependencies[0].value.plugin_unique_identifier == "langgenius/openai:0.0.1"
 
 
 def test_import_snippet_rolls_back_when_create_or_update_raises(
@@ -1192,4 +1048,36 @@ def test_append_workflow_export_data_rewrites_knowledge_dataset_ids(
     assert export_data["workflow"]["graph"]["nodes"][0]["data"]["dataset_ids"] == [
         "tenant-1:dataset-1",
         "tenant-1:dataset-2",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("version", "expected_status", "expected_details"),
+    [
+        ("0.1.0", ImportStatus.COMPLETED_WITH_WARNINGS, [{"imported_version": "0.1.0"}]),
+        (None, ImportStatus.COMPLETED_WITH_WARNINGS, [{"imported_version": None}]),
+        (CURRENT_DSL_VERSION, ImportStatus.COMPLETED, []),
+    ],
+)
+def test_import_snippet_explains_an_older_dsl_version(
+    service: SnippetDslService,
+    monkeypatch: pytest.MonkeyPatch,
+    version: str | None,
+    expected_status: ImportStatus,
+    expected_details: list[dict[str, str | None]],
+) -> None:
+    monkeypatch.setattr(service, "_create_or_update_snippet", lambda **_kwargs: _snippet())
+    version_line = f"version: {version}\n" if version else ""
+
+    result = service.import_snippet(
+        account=_account(),
+        import_mode=ImportMode.YAML_CONTENT.value,
+        yaml_content=f"{version_line}kind: snippet\nsnippet:\n  name: Old\n"
+        "workflow:\n  graph:\n    nodes: []\n    edges: []\n",
+    )
+
+    assert result.status == expected_status, result.error
+    assert [warning.code for warning in result.warnings] == [OLDER_DSL_VERSION_WARNING_CODE] * len(expected_details)
+    assert [warning.details for warning in result.warnings] == [
+        {**details, "current_version": CURRENT_DSL_VERSION} for details in expected_details
     ]

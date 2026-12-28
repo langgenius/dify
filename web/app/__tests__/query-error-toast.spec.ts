@@ -1,21 +1,37 @@
 import { ORPCError } from '@orpc/client'
+import { onlineManager } from '@tanstack/react-query'
 import * as reactI18next from 'react-i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { captureAppAccessScope, handleAppAccessError } from '@/features/app-access-error/state'
+import { consoleClient } from '@/service/console'
 import { markErrorHandled } from '@/service/handled-error'
 import { createHttpError } from '@/service/http-error'
 import { createDeferred } from '@/test/deferred'
 import { getQueryClient } from '../get-query-client'
 import { reportRequestError } from '../query-error-toast'
 
-vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn() } }))
+vi.mock('@/app/notifications', () => ({
+  toast: { dismiss: vi.fn(), error: vi.fn(), warning: vi.fn() },
+}))
 
 const httpError = (status: number, body?: unknown) =>
   createHttpError({ status, statusText: '', headers: new Headers() }, body)
 
 let keyIndex = 0
 const nextKey = () => ['query-error-toast', keyIndex++]
+
+const withRequestErrorBundle = (loadedBundle: () => boolean) => {
+  const i18n = reactI18next.getI18n()
+  const loaded = createDeferred<void>()
+  const load = vi.fn(() => loaded.promise)
+  const getI18n = vi.spyOn(reactI18next, 'getI18n').mockReturnValue({
+    ...i18n,
+    getResourceBundle: () => (loadedBundle() ? {} : undefined),
+    loadNamespaces: load,
+  })
+  return { load, loaded, restore: () => getI18n.mockRestore() }
+}
 
 describe('query cache error toasts', () => {
   const queryClient = getQueryClient()
@@ -78,18 +94,6 @@ describe('query cache error toasts', () => {
       ['requestErrors.code.app_unavailable'],
     ])
   })
-
-  const withRequestErrorBundle = (loadedBundle: () => boolean) => {
-    const i18n = reactI18next.getI18n()
-    const loaded = createDeferred<void>()
-    const load = vi.fn(() => loaded.promise)
-    const getI18n = vi.spyOn(reactI18next, 'getI18n').mockReturnValue({
-      ...i18n,
-      getResourceBundle: () => (loadedBundle() ? {} : undefined),
-      loadNamespaces: load,
-    })
-    return { load, loaded, restore: () => getI18n.mockRestore() }
-  }
 
   const failWithCatalogedCode = () =>
     queryClient
@@ -205,6 +209,11 @@ describe('query cache error toasts', () => {
     ['the session expired', httpError(401, { message: 'Unauthorized' }), undefined],
     ['the body has no message', httpError(502), undefined],
     ['the error is not a request error', new Error('Render failed'), undefined],
+    [
+      'the connection failed',
+      Object.assign(new Error('GET /apps'), { name: 'NetworkError' }),
+      undefined,
+    ],
   ])('does not report a background refetch when %s', async (_case, error, meta) => {
     await loadThenFail(error, meta)
 
@@ -248,8 +257,13 @@ describe('mutation cache error toasts', () => {
     expect(toast.error).toHaveBeenCalledExactlyOnceWith('Name already exists')
   })
 
-  it('reports a nested mutation failure once', async () => {
-    const error = httpError(409, { message: 'Version conflict' })
+  it.each([
+    [httpError(409, { message: 'Version conflict' }), 'Version conflict'],
+    [
+      Object.assign(new Error('POST /apps'), { name: 'TimeoutError' }),
+      'requestErrors.generic.timeout',
+    ],
+  ])('reports a nested mutation failure once: %s', async (error, message) => {
     const inner = queryClient
       .getMutationCache()
       .build(queryClient, { mutationFn: () => Promise.reject(error) })
@@ -259,7 +273,7 @@ describe('mutation cache error toasts', () => {
       .execute(undefined)
       .catch(() => {})
 
-    expect(toast.error).toHaveBeenCalledExactlyOnceWith('Version conflict')
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(message)
   })
 
   it('does not report a query failure again when a mutation rethrows it', async () => {
@@ -332,7 +346,9 @@ describe('mutation cache error toasts', () => {
 
   it.each([
     ['the session expired', httpError(401, { message: 'Unauthorized' })],
-    ['the error is not a request error', new TypeError('Failed to fetch')],
+    ['the user cancelled', new DOMException('Aborted', 'AbortError')],
+    ['the error is not a request error', new Error('Missing application')],
+    ['the code itself failed', new TypeError("Cannot read properties of undefined (reading 'id')")],
   ])('does not report a failed write when %s', async (_case, error) => {
     await mutate(error)
 
@@ -349,6 +365,144 @@ describe('mutation cache error toasts', () => {
   })
 })
 
+describe('mutations without a connection', () => {
+  const queryClient = getQueryClient()
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    queryClient.mount()
+  })
+
+  afterEach(() => {
+    onlineManager.setOnline(true)
+    queryClient.unmount()
+    queryClient.clear()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  const saveName = (options?: {
+    meta?: { errorToast?: false }
+    networkMode?: 'always'
+    scope?: { id: string }
+  }) =>
+    queryClient
+      .getMutationCache()
+      .build(queryClient, {
+        ...options,
+        mutationFn: () => consoleClient.account.profile.patch({ body: { name: 'Alice' } }),
+      })
+      .execute(undefined)
+      .catch(() => {})
+
+  it('reports a write the browser could not send', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
+
+    await saveName()
+
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.network', {
+      id: 'connection-failed',
+    })
+  })
+
+  it('reports a write the server never answered', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}))
+
+    const saving = saveName()
+    await vi.advanceTimersByTimeAsync(100_000)
+    await saving
+
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.timeout')
+  })
+
+  it('leaves an unsent write to an owner that presents its failures', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
+
+    await saveName({ meta: { errorToast: false } })
+
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('explains paused offline writes in one toast until they resume', async () => {
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => Response.json({ name: 'Alice' }))
+    onlineManager.setOnline(false)
+
+    const saving = Promise.all([saveName(), saveName({ meta: { errorToast: false } })])
+    await vi.waitFor(() =>
+      expect(
+        queryClient
+          .getMutationCache()
+          .getAll()
+          .map((mutation) => mutation.state.isPaused),
+      ).toEqual([true, true]),
+    )
+
+    // A stable id keeps it one toast, which a later write shows again if the user closed it.
+    const notice = ['requestErrors.offline.paused', { id: 'paused-mutation', timeout: 0 }]
+    expect(vi.mocked(toast.warning).mock.calls).toEqual([notice, notice])
+    expect(fetch).not.toHaveBeenCalled()
+    expect(toast.dismiss).not.toHaveBeenCalled()
+
+    onlineManager.setOnline(true)
+    await saving
+
+    expect(toast.dismiss).toHaveBeenCalledWith('paused-mutation')
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('shows no notice when the connection returns before its text has loaded', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ name: 'Alice' }))
+    let bundle = false
+    const { load, loaded, restore } = withRequestErrorBundle(() => bundle)
+    onlineManager.setOnline(false)
+
+    const saving = saveName()
+    await vi.waitFor(() => expect(load).toHaveBeenCalledOnce())
+    onlineManager.setOnline(true)
+    await saving
+    bundle = true
+    loaded.resolve()
+    await loaded.promise
+    restore()
+
+    expect(toast.warning).not.toHaveBeenCalled()
+  })
+
+  it('reports at once an offline write that opts out of pausing', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
+    onlineManager.setOnline(false)
+
+    await saveName({ networkMode: 'always' })
+
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.network', {
+      id: 'connection-failed',
+    })
+    expect(toast.warning).not.toHaveBeenCalled()
+  })
+
+  it('shows no offline notice for a write that waits for its turn in a scope', async () => {
+    const first = createDeferred<Response>()
+    vi.spyOn(globalThis, 'fetch')
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue(Response.json({ name: 'Alice' }))
+    const scope = { id: 'profile' }
+
+    const saving = Promise.all([saveName({ scope }), saveName({ scope })])
+    await vi.waitFor(() =>
+      expect(queryClient.getMutationCache().getAll().at(-1)?.state.isPaused).toBe(true),
+    )
+    first.resolve(Response.json({ name: 'Alice' }))
+    await saving
+
+    expect(toast.warning).not.toHaveBeenCalled()
+  })
+})
+
 describe('reportRequestError', () => {
   beforeEach(() => {
     vi.mocked(toast.error).mockClear()
@@ -362,7 +516,7 @@ describe('reportRequestError', () => {
 
     expect(vi.mocked(toast.error).mock.calls).toEqual([
       ['Plugin not found'],
-      ['requestErrors.generic.network'],
+      ['requestErrors.generic.network', { id: 'connection-failed' }],
       ['requestErrors.generic.timeout'],
       ['requestErrors.generic.unknown'],
     ])

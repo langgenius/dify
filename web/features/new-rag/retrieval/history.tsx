@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   KnowledgeFsResearchTaskPlanResponse,
   KnowledgeFsResearchTaskResponse,
@@ -431,7 +429,7 @@ export function ResearchProcess({
           />
         </button>
         {active && onCancel && (
-          <Button size="small" variant="secondary" className="me-3 shrink-0" onClick={onCancel}>
+          <Button size="sm" variant="secondary" className="me-3 shrink-0" onClick={onCancel}>
             {t(($) => $['retrievalTest.cancel'], { ns: 'knowledgeRetrieval' })}
           </Button>
         )}
@@ -612,6 +610,11 @@ export function RecordButton({
                 ns: 'knowledgeRetrieval',
                 count: record.resultCount,
                 duration: formatRetrievalDuration(record.durationMs, i18n.language),
+              })
+            ) : record.kind === 'trace' && record.resultCount !== undefined ? (
+              t(($) => $['retrievalTest.recordCount'], {
+                ns: 'knowledgeRetrieval',
+                count: record.resultCount,
               })
             ) : (
               t(($) => $[`settings.retrievalMode.${record.mode}`], { ns: 'knowledgeSpace' })

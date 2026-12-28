@@ -45,8 +45,6 @@
     "mdast-util-mdx": "catalog:",
     "playwright": "catalog:",
     "tailwindcss": "catalog:",
-    "tsrs": "catalog:",
-    "typescript": "catalog:ts71",
     "unist-util-visit": "catalog:",
     "vfile": "catalog:",
     "vite": "catalog:",

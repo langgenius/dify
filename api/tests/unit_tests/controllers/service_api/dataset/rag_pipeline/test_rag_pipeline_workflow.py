@@ -107,18 +107,33 @@ def client(
         return token
 
     monkeypatch.setattr(flask_admission, "validate_and_get_api_token", authenticate)
-    app = DifyApp(__name__)
-    app.extensions["application_services"] = build_application_services(
-        database_client=sqlite_session_factory,
-        deployment_edition=dify_config.DEPLOYMENT_EDITION,
-        initialization_password="",
-        redis=redis_transport[0],
+    app = _get_service_rag_app()
+    monkeypatch.setitem(
+        app.extensions,
+        "application_services",
+        build_application_services(
+            database_client=sqlite_session_factory,
+            deployment_edition=dify_config.DEPLOYMENT_EDITION,
+            initialization_password="",
+            redis=redis_transport[0],
+        ),
     )
-    LoginManager(app)
-    app.register_blueprint(bp)
     result = app.test_client()
     result.environ_base["HTTP_AUTHORIZATION"] = "Bearer dataset-token"
     return result
+
+
+_SERVICE_RAG_APP: DifyApp | None = None
+
+
+def _get_service_rag_app() -> DifyApp:
+    global _SERVICE_RAG_APP
+    if _SERVICE_RAG_APP is None:
+        app = DifyApp(__name__)
+        LoginManager(app)
+        app.register_blueprint(bp)
+        _SERVICE_RAG_APP = app
+    return _SERVICE_RAG_APP
 
 
 @pytest.mark.parametrize(("query", "version"), [("", "published"), ("?is_published=false", Workflow.VERSION_DRAFT)])

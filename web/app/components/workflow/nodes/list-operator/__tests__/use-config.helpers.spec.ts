@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { ListFilterNodeType } from '../types'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { OrderBy } from '../types'

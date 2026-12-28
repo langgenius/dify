@@ -52,7 +52,7 @@
   "nodes.ifElse.selectVariable": "Sélectionner une variable...",
   "nodes.iteration.ErrorMethod.continueOnError": "continuer sur l’erreur",
   "nodes.iteration.ErrorMethod.operationTerminated": "Terminé",
-  "nodes.iteration.ErrorMethod.removeAbnormalOutput": "remove-abnormal-output",
+  "nodes.iteration.ErrorMethod.removeAbnormalOutput": "Supprimer les sorties anormales",
   "nodes.iteration.MaxParallelismDesc": "Le parallélisme maximal est utilisé pour contrôler le nombre de tâches exécutées simultanément en une seule itération.",
   "nodes.iteration.MaxParallelismTitle": "Parallélisme maximal",
   "nodes.iteration.answerNodeWarningDesc": "Avertissement en mode parallèle : les nœuds de réponse, les affectations de variables de conversation et les opérations de lecture/écriture persistantes au sein des itérations peuvent provoquer des exceptions.",

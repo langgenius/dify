@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, onTestFinished } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import {
@@ -148,6 +148,33 @@ describe('Popover anatomy', () => {
     await expect.element(input).toHaveValue('Example')
   })
 
+  it('sizes the backdrop to the viewport rather than a document taller than it', async () => {
+    const relativeBody = document.createElement('style')
+    relativeBody.textContent = 'body { position: relative }'
+    document.head.append(relativeBody)
+    onTestFinished(() => relativeBody.remove())
+    const screen = await render(
+      <div>
+        <div style={{ height: window.innerHeight * 3 }} />
+        <Popover open modal="trap-focus">
+          <PopoverTrigger>Options</PopoverTrigger>
+          <PopoverPortal>
+            <PopoverBackdrop data-testid="popover-backdrop" />
+            <PopoverPositioner>
+              <PopoverPopup>
+                <PopoverTitle>Scrolled page</PopoverTitle>
+              </PopoverPopup>
+            </PopoverPositioner>
+          </PopoverPortal>
+        </Popover>
+      </div>,
+    )
+
+    expect(document.body.scrollHeight).toBeGreaterThan(window.innerHeight)
+    const backdrop = screen.getByTestId('popover-backdrop').element()
+    expect(backdrop.getBoundingClientRect().height).toBe(window.innerHeight)
+  })
+
   it('should use the default positioner placement', async () => {
     const screen = await renderWithSafeViewport(
       <Popover open>
@@ -220,10 +247,10 @@ describe('accessibility', () => {
                 </PopoverDescription>
               </div>
               <div className="flex items-center justify-end gap-2">
-                <PopoverClose render={<Button variant="secondary" size="small" />}>
+                <PopoverClose render={<Button variant="secondary" size="sm" />}>
                   Cancel
                 </PopoverClose>
-                <PopoverClose render={<Button variant="primary" size="small" />}>
+                <PopoverClose render={<Button variant="primary" size="sm" />}>
                   Send invite
                 </PopoverClose>
               </div>

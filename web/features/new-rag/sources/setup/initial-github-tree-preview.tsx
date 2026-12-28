@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   ConnectedSourceConfigurationBinding,
   ConnectedSourceSelection,
@@ -284,7 +282,7 @@ export function InitialGitHubTreePreview({
             <span className="system-xs-medium text-text-primary">
               {t(($) => $.selectAll, { ns: 'knowledgeSources' })}
             </span>
-            <span className="ms-auto min-w-0 flex-1 text-end system-xs-regular break-words text-text-tertiary">
+            <span className="ms-auto min-w-0 flex-1 text-end system-xs-regular wrap-break-word text-text-tertiary">
               {providerName}
             </span>
           </div>
@@ -300,7 +298,7 @@ export function InitialGitHubTreePreview({
                   >
                     <Button
                       type="button"
-                      size="small"
+                      size="sm"
                       variant="ghost"
                       disabled={disabled}
                       onClick={() => {
@@ -369,7 +367,7 @@ export function InitialGitHubTreePreview({
                   {isExpanded && branch?.error && (
                     <Button
                       type="button"
-                      size="small"
+                      size="sm"
                       variant="ghost"
                       disabled={disabled}
                       onClick={() =>
@@ -390,7 +388,7 @@ export function InitialGitHubTreePreview({
             <div className="border-t border-divider-subtle px-3 py-2 text-center">
               <Button
                 type="button"
-                size="small"
+                size="sm"
                 variant="ghost"
                 disabled={disabled}
                 onClick={() => void loadBranch(undefined, root.nextCursor ?? undefined)}

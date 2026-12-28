@@ -1,10 +1,8 @@
-'use client'
-
 import type { NonDatasetEvaluationResourceType } from './types'
 import { Alert, AlertActions, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { useTranslation } from 'react-i18next'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 import EvaluationPreviewLayout from './preview-layout'
 
 type EvaluationUnpublishedPreviewProps = {
@@ -52,10 +50,10 @@ const EvaluationUnpublishedPreview = ({
           <AlertDescription>{targetConfig.description}</AlertDescription>
           <AlertActions>
             <Link
-              href={targetConfig.href}
+              to={targetConfig.href}
               className={buttonVariants({
                 variant: 'primary',
-                size: 'small',
+                size: 'sm',
                 className: 'gap-1',
               })}
             >

@@ -1,5 +1,3 @@
-'use client'
-
 import type { NetworkAccessGroupResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'

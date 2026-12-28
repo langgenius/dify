@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { validateDirectiveProps } from '../markdown-with-directive-schema'
 
 describe('markdown-with-directive-schema', () => {

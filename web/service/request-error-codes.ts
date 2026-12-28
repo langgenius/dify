@@ -12,14 +12,15 @@ export const passthroughRequestErrorCodes = [
   'agent_log_export_task_not_ready',
   'agent_not_found',
   'agent_soul_locked_error',
+  'app_deploy_unavailable',
   'app_import_list_mode_mismatch',
+  'app_in_use',
   'app_not_found',
   'app_tenant_mismatch',
   'app_trigger_not_found',
   'archive_too_large',
   'audio_too_large',
   'binding_file_download_unavailable',
-  'builder_policy_conflict',
   'cannot_operate_self',
   'child_chunk_delete_index_error',
   'child_chunk_indexing_error',
@@ -149,6 +150,8 @@ export const passthroughRequestErrorCodes = [
   'verification_failed',
   'web_app_access_denied',
   'web_login_unavailable',
+  'webapp_access_unavailable',
+  'webapp_public_access_disabled',
   'webapp_resources_changed',
   'webhook_trigger_not_found',
   'workflow_log_export_file_not_found',
@@ -341,9 +344,10 @@ export type CatalogedRequestErrorCode = (typeof catalogedRequestErrorCodes)[numb
 
 /**
  * Console plan-limit checks answer with Werkzeug's generic `forbidden` and a fixed English text
- * that names the limit (`api/controllers/console/wraps.py`). Until they get their own codes, the
- * catalog translates them by that text as `planLimit.<name>`; the codes spec keeps this table equal
- * to the backend's messages.
+ * that names the limit (`api/controllers/console/wraps.py` and
+ * `api/services/knowledge_rate_limit_service.py`). Until they get their own codes, the catalog
+ * translates them by that text as `planLimit.<name>`; the codes spec keeps this table equal to
+ * the backend's messages.
  */
 export const planLimitMessages = {
   'The capacity of the knowledge storage space has reached the limit of your subscription.':
@@ -406,6 +410,7 @@ export const forbiddenMessages = {
   'context_id not found': 'oauthContextMissing',
   'Your current plan does not allow workspace ownership transfer': 'ownerTransferPlan',
   'Workspace policy prohibits ownership transfer': 'ownerTransferPolicy',
+  permission_denied: 'fileAccessDenied',
   'Personal access token has expired.': 'personalAccessTokenExpired',
   'WebApp request origin is not allowed.': 'webAppOriginNotAllowed',
 } as const
