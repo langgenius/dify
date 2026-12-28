@@ -8,6 +8,12 @@ import { resolveClassName } from '../internal/resolve-class-name'
 type CollapsibleProps = BaseCollapsible.Root.Props
 type CollapsibleChangeEventReason = BaseCollapsible.Root.ChangeEventReason
 type CollapsibleChangeEventDetails = BaseCollapsible.Root.ChangeEventDetails
+/**
+ * Groups a disclosure trigger and collapsible panel with animated height transitions.
+ * Renders a `<div>` element.
+ *
+ * Upstream: [Base UI Collapsible](https://base-ui.com/react/components/collapsible)
+ */
 function Collapsible({ className, ...props }: CollapsibleProps) {
   return (
     <BaseCollapsible.Root
@@ -18,6 +24,11 @@ function Collapsible({ className, ...props }: CollapsibleProps) {
 }
 
 type CollapsibleTriggerProps = BaseCollapsible.Trigger.Props
+/**
+ * Toggles the collapsible panel open or closed; carries only focus-ring styles so it can be
+ * composed via `render` with `Button` or `IconButton`.
+ * Renders a `<button>` element.
+ */
 function CollapsibleTrigger({ className, ...props }: CollapsibleTriggerProps) {
   return (
     <BaseCollapsible.Trigger
