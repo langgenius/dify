@@ -16,7 +16,7 @@ import {
   SliderThumb,
   SliderTrack,
 } from '@langgenius/dify-ui/slider'
-import { memo, useCallback, useId } from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Field } from '@/app/components/workflow/nodes/_base/components/layout/field'
 import { IndexingType as IndexMethodEnum } from '@/models/datasets'
@@ -45,19 +45,13 @@ const IndexMethod = ({
   const isHighQuality = indexMethod === IndexMethodEnum.QUALIFIED
   const isEconomy = indexMethod === IndexMethodEnum.ECONOMICAL
 
-  const handleIndexMethodChange = useCallback(
-    (newIndexMethod: IndexMethodEnum) => {
-      onIndexMethodChange(newIndexMethod)
-    },
-    [onIndexMethodChange],
-  )
+  const handleIndexMethodChange = (newIndexMethod: IndexMethodEnum) => {
+    onIndexMethodChange(newIndexMethod)
+  }
 
-  const handleInputChange = useCallback(
-    (value: number | null) => {
-      if (value !== null) onKeywordNumberChange(value)
-    },
-    [onKeywordNumberChange],
-  )
+  const handleInputChange = (value: number | null) => {
+    if (value !== null) onKeywordNumberChange(value)
+  }
 
   return (
     <Field

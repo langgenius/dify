@@ -3,17 +3,14 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ChunkingMode } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as render,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import TemplateCard from '../index'
 
-const mockPush = vi.fn()
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: mockPush }),
-}))
+const testNavigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, testNavigation)
 
 // Mock amplitude tracking
 vi.mock('@/app/components/base/amplitude/utils', () => ({
@@ -171,9 +168,11 @@ it.each(['card', 'details'])(
       body: { yaml_content: 'yaml_template', icon_info: detailIcon },
     })
     expect(queryClient.getQueryState(datasetListKey)?.isInvalidated).toBe(true)
-    expect(mockPush).not.toHaveBeenCalled()
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
     await act(async () => dependencies.resolve())
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/datasets/created-dataset/pipeline'))
+    await waitFor(() =>
+      expect(testNavigation.router.push).toHaveBeenCalledWith('/datasets/created-dataset/pipeline'),
+    )
     expect(saveDraft).toHaveBeenCalledExactlyOnceWith({
       params: { pipeline_id: 'created-pipeline' },
       body: expect.objectContaining({
@@ -192,7 +191,9 @@ it('navigates without a dependency check when the created dataset has no pipelin
   mockCreateDataset.mockResolvedValueOnce({ dataset_id: 'created-dataset', pipeline_id: '' })
   setup()
   await user.click(screen.getByRole('button', { name: 'datasetPipeline.operations.choose' }))
-  await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/datasets/created-dataset/pipeline'))
+  await waitFor(() =>
+    expect(testNavigation.router.push).toHaveBeenCalledWith('/datasets/created-dataset/pipeline'),
+  )
   expect(mockHandleCheckPluginDependencies).not.toHaveBeenCalled()
   expect(getDraft).not.toHaveBeenCalled()
 })
@@ -216,7 +217,7 @@ it.each([
     const queryClient = setup()
     await user.click(screen.getByRole('button', { name: 'datasetPipeline.operations.choose' }))
     await waitFor(() => expect(mockToastError).toHaveBeenCalledWith('offline'))
-    expect(mockPush).not.toHaveBeenCalled()
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
     expect(queryClient.getQueryState(datasetListKey)?.isInvalidated).toBe(false)
     expect(mockCreateDataset).toHaveBeenCalledTimes(expectedCreateCalls)
   },

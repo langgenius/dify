@@ -32,7 +32,7 @@
   "generate.template.GitGud.instruction": "Tạo các lệnh Git thích hợp dựa trên các hành động kiểm soát phiên bản được người dùng mô tả",
   "generate.template.GitGud.name": "Git gud",
   "generate.template.SQLSorcerer.instruction": "Chuyển đổi ngôn ngữ hàng ngày thành truy vấn SQL",
-  "generate.template.SQLSorcerer.name": "SQL sorcerer",
+  "generate.template.SQLSorcerer.name": "Phù thủy SQL",
   "generate.template.excelFormulaExpert.instruction": "Một chatbot có thể giúp người dùng mới hiểu, sử dụng và tạo công thức Excel dựa trên hướng dẫn của người dùng",
   "generate.template.excelFormulaExpert.name": "Chuyên gia công thức Excel",
   "generate.template.meetingTakeaways.instruction": "Chắt lọc các cuộc họp thành các bản tóm tắt ngắn gọn bao gồm các chủ đề thảo luận, bài học chính và các mục hành động",

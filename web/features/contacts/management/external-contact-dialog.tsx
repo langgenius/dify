@@ -1,5 +1,3 @@
-'use client'
-
 import type { ExternalContactCreateRequest } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ContactView } from './types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -165,16 +163,8 @@ function ExternalContactForm({ contact, onCreated, onClose }: ExternalContactDia
             <div className="absolute inset-s-0 -top-33 size-108 rounded-full bg-components-avatar-default-avatar-bg opacity-20 blur-[80px]">
               <ContactAvatar avatar={avatarUrl} name={name.trim()} className="size-full" />
             </div>
-            <img
-              alt=""
-              src={AvatarInnerRing.src}
-              className="absolute inset-s-38.5 top-5.5 size-31"
-            />
-            <img
-              alt=""
-              src={AvatarOuterRing.src}
-              className="absolute inset-s-34.5 top-1.5 size-39"
-            />
+            <img alt="" src={AvatarInnerRing} className="absolute inset-s-38.5 top-5.5 size-31" />
+            <img alt="" src={AvatarOuterRing} className="absolute inset-s-34.5 top-1.5 size-39" />
           </div>
           <button
             type="button"

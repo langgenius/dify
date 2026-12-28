@@ -1,6 +1,5 @@
 import type { ParameterExtractorNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import { memo } from 'react'
 import { useTextGenerationCurrentProviderAndModelAndModelList } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { ModelSelector } from '@/app/components/header/account-setting/model-provider-page/model-selector'
 
@@ -22,4 +21,4 @@ const Node = ({ data }: NodeProps<ParameterExtractorNodeType>) => {
   )
 }
 
-export default memo(Node)
+export default Node

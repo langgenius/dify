@@ -37,6 +37,8 @@ class AuthContext:
     expires_at: datetime | None
     # None means the token is not bound to a grant: `sk-`, `dpat_` and device tokens.
     grant: StoredGrant | None = None
+    # Aware UTC time of the login. None for `sk-` and `dpat_`, which no one signs in with.
+    signed_in_at: datetime | None = None
 
     @property
     def subject_type(self) -> SubjectType:

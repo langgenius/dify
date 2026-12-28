@@ -1,6 +1,7 @@
 import { CollectionType } from '@/app/components/tools/types'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import useCurrentToolCollection from '../use-current-tool-collection'
 

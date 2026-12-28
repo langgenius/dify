@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   KnowledgeFsTidyDocumentCardResponse,
   KnowledgeFsTidyEvidenceResponse,
@@ -13,7 +11,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Meter, MeterIndicator, MeterTrack } from '@langgenius/dify-ui/meter'
 import { useTranslation } from 'react-i18next'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 import { newKnowledgeDocumentDetailPath } from '../routes'
 import { FINDING_KINDS, FINDING_SECTIONS, FINDING_STATUSES } from './kinds'
 import { fileTypeLabel, relativeTime } from './review'
@@ -210,7 +208,7 @@ export function DocumentTile({
       <div className="pointer-events-none relative flex items-start justify-between bg-background-section px-3 pt-3 pb-2.5">
         <div className="flex flex-col items-start gap-2">
           <Link
-            href={newKnowledgeDocumentDetailPath(spaceId, evidence.documentId, {
+            to={newKnowledgeDocumentDetailPath(spaceId, evidence.documentId, {
               revision: evidence.revision,
               chunkId: evidence.chunkId,
             })}
@@ -292,7 +290,7 @@ export function DocumentHeading({
         {fileTypeLabel(card?.mimeType, title)}
       </span>
       <Link
-        href={newKnowledgeDocumentDetailPath(spaceId, evidence.documentId, {
+        to={newKnowledgeDocumentDetailPath(spaceId, evidence.documentId, {
           revision: evidence.revision,
           chunkId: evidence.chunkId,
         })}

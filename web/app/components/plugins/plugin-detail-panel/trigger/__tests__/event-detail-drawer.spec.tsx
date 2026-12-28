@@ -1,9 +1,10 @@
 import type { TriggerEvent } from '@/app/components/plugins/types'
 import type { TriggerProviderApiEntity } from '@/app/components/workflow/block-selector/types'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { EventDetailDrawer } from '../event-detail-drawer'
+import { EventDetailContent } from '../event-detail-drawer'
 
 vi.mock('@/app/components/header/account-setting/model-provider-page/hooks', () => ({
   useLanguage: () => 'en_US',
@@ -51,11 +52,20 @@ const mockProviderInfo = {
   supported_creation_methods: [],
 } as unknown as TriggerProviderApiEntity
 
-describe('EventDetailDrawer', () => {
+describe('EventDetailContent', () => {
   const onClose = vi.fn()
   const renderEvent = (eventInfo = mockEventInfo) =>
     render(
-      <EventDetailDrawer eventInfo={eventInfo} providerInfo={mockProviderInfo} onClose={onClose} />,
+      <Sheet
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose()
+        }}
+      >
+        <SheetContent className="w-100">
+          <EventDetailContent eventInfo={eventInfo} providerInfo={mockProviderInfo} />
+        </SheetContent>
+      </Sheet>,
     )
 
   beforeEach(() => vi.clearAllMocks())

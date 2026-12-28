@@ -15,7 +15,7 @@ import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { InheritedTracingSummary } from '@/app/components/app/tracing/inherited-tracing-summary'
 import {
@@ -24,6 +24,7 @@ import {
 } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
 import { editorResourceAtom, isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { useEdgesInteractions } from '@/app/components/workflow/hooks/use-edges-interactions'
+import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
 import { useNodesReadOnly, useWorkflow } from '@/app/components/workflow/hooks/use-workflow'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { AgentRosterConfigurationPanel } from '@/features/agent-v2/agent-editor/roster-panel'
@@ -45,6 +46,7 @@ import { SaveInlineAgentToRosterDialog } from './components/save-inline-agent-to
 import {
   useAgentRosterDetail,
   useCreateInlineAgentBinding,
+  useRosterAgentError,
   useWorkflowInlineAgentDetail,
 } from './hooks'
 import {
@@ -69,12 +71,13 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
   const inputsRef = useRef(inputs)
   const promptOutputNamesRef = useRefWithInit(extractAgentOutputNames, inputs.agent_task || '')
   const [isRosterAgentPanelOpen, setIsRosterAgentPanelOpen] = useState(false)
-  const [isSaveToRosterDialogOpen, setIsSaveToRosterDialogOpen] = useState(false)
+  const [rosterSave, setRosterSave] = useState<{ agentId: string; revision?: string }>()
   const [isOutputVariablesCollapsed, setIsOutputVariablesCollapsed] = useState(true)
   const { handleNodeDataUpdate, handleNodeDataUpdateWithSyncDraft } = useNodeDataUpdate()
+  const { doSyncWorkflowDraft } = useNodesSyncDraft()
   const { removeBranchEdges } = useEdgesInteractions()
   const { removeUsedVarInNodes } = useWorkflow()
-  const { nodesReadOnly } = useNodesReadOnly()
+  const { nodesReadOnly, getNodesReadOnly } = useNodesReadOnly()
   const [rosterDetailDialogHandle] = useState(() => createDialogHandle())
   const [inlineConfigureDialogHandle] = useState(() => createDialogHandle())
   const [outputEditHandle] = useState(() => createPopoverHandle<AgentOutputEditTarget>())
@@ -86,13 +89,9 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
   const [localDeclaredOutputs, setLocalDeclaredOutputs] = useState<DeclaredOutputConfig[] | null>(
     null,
   )
-  const declaredOutputs = useMemo(
-    () =>
-      normalizeAgentV2DeclaredOutputs(
-        localDeclaredOutputs ?? inputs.agent_declared_outputs ?? [],
-        inputs.agent_output_routes,
-      ),
-    [localDeclaredOutputs, inputs.agent_declared_outputs, inputs.agent_output_routes],
+  const declaredOutputs = normalizeAgentV2DeclaredOutputs(
+    localDeclaredOutputs ?? inputs.agent_declared_outputs ?? [],
+    inputs.agent_output_routes,
   )
   const rosterAgentId =
     inputs.agent_binding?.binding_type === 'roster_agent'
@@ -137,9 +136,16 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
   const canStartFromScratch = inputs.agent_binding?.binding_type !== 'inline_agent'
   const inlineAgentResource =
     resource.kind === 'app' || resource.kind === 'snippet' ? resource : null
-  const canSaveInlineToRoster = isInlineAgentReady && !!inlineAgent && !!inlineAgentResource
+  const canSaveInlineToRoster =
+    !nodesReadOnly && isInlineAgentReady && !!inlineAgent && !!inlineAgentResource
   const inlineComposerStateForPanel = inlineAgentQuery.data
-  const rosterAgent = rosterAgentQuery.data
+  const rosterError = useRosterAgentError(rosterAgentQuery.error)
+  const rosterAgent = rosterError ? undefined : rosterAgentQuery.data
+  const failedDetailQuery = isInlineAgentLoadError
+    ? inlineAgentQuery
+    : rosterError
+      ? rosterAgentQuery
+      : undefined
   const inlineAgentName =
     inlineAgent?.name || t(($) => $['nodes.agent.roster.inlineSetup.name'], { ns: 'workflowAgent' })
   const isRosterDetailOpen = isRosterAgentPanelOpen && !isInlineAgent && !!rosterAgent
@@ -168,152 +174,133 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
     setOpenInlineAgentPanelNodeId,
   ])
 
-  const handleTaskChange = useCallback(
-    (value: string) => {
-      const currentPromptOutputNames = extractAgentOutputNames(value)
-      const removedPromptOutputNames = [...promptOutputNamesRef.current].filter(
-        (name) => !currentPromptOutputNames.has(name),
-      )
-      const addedPromptOutputNames = [...currentPromptOutputNames].filter(
-        (name) => !promptOutputNamesRef.current.has(name),
-      )
-      const newInputs = produce(inputsRef.current, (draft) => {
-        draft.agent_task = value
-        if (removedPromptOutputNames.length) {
-          const currentDeclaredOutputs = getAgentV2CustomDeclaredOutputs(
-            draft.agent_declared_outputs ?? [],
+  const handleTaskChange = (value: string) => {
+    const currentPromptOutputNames = extractAgentOutputNames(value)
+    const removedPromptOutputNames = [...promptOutputNamesRef.current].filter(
+      (name) => !currentPromptOutputNames.has(name),
+    )
+    const addedPromptOutputNames = [...currentPromptOutputNames].filter(
+      (name) => !promptOutputNamesRef.current.has(name),
+    )
+    const newInputs = produce(inputsRef.current, (draft) => {
+      draft.agent_task = value
+      if (removedPromptOutputNames.length) {
+        const currentDeclaredOutputs = getAgentV2CustomDeclaredOutputs(
+          draft.agent_declared_outputs ?? [],
+        )
+        if (
+          removedPromptOutputNames.length === 1 &&
+          addedPromptOutputNames.length === 1 &&
+          !AGENT_V2_RESERVED_OUTPUT_NAMES.has(removedPromptOutputNames[0]!) &&
+          !AGENT_V2_RESERVED_OUTPUT_NAMES.has(addedPromptOutputNames[0]!)
+        ) {
+          const oldName = removedPromptOutputNames[0]!
+          const nextName = addedPromptOutputNames[0]!
+          draft.agent_declared_outputs = currentDeclaredOutputs.map((output) =>
+            output.name === oldName ? { ...output, name: nextName } : output,
           )
-          if (
-            removedPromptOutputNames.length === 1 &&
-            addedPromptOutputNames.length === 1 &&
-            !AGENT_V2_RESERVED_OUTPUT_NAMES.has(removedPromptOutputNames[0]!) &&
-            !AGENT_V2_RESERVED_OUTPUT_NAMES.has(addedPromptOutputNames[0]!)
-          ) {
-            const oldName = removedPromptOutputNames[0]!
-            const nextName = addedPromptOutputNames[0]!
-            draft.agent_declared_outputs = currentDeclaredOutputs.map((output) =>
-              output.name === oldName ? { ...output, name: nextName } : output,
-            )
-          } else {
-            const removedNameSet = new Set(removedPromptOutputNames)
-            draft.agent_declared_outputs = currentDeclaredOutputs.filter(
-              (output) => !removedNameSet.has(output.name),
-            )
-          }
+        } else {
+          const removedNameSet = new Set(removedPromptOutputNames)
+          draft.agent_declared_outputs = currentDeclaredOutputs.filter(
+            (output) => !removedNameSet.has(output.name),
+          )
         }
-      })
-      inputsRef.current = newInputs
-      promptOutputNamesRef.current = currentPromptOutputNames
-      if (removedPromptOutputNames.length)
-        setLocalDeclaredOutputs(getAgentV2DeclaredOutputs(newInputs))
-      setInputs(newInputs)
-    },
-    [setInputs, promptOutputNamesRef],
-  )
-
-  const handleRosterChange = useCallback(
-    (agent: AgentRosterNodeData) => {
-      setOpenInlineAgentPanelNodeId(undefined)
-      const newInputs = produce(inputs, (draft) => {
-        delete (draft as AgentV2NodeType & { agent_roster?: unknown }).agent_roster
-        draft.agent_binding = {
-          binding_type: 'roster_agent',
-          agent_id: agent.id,
-        }
-      })
-      handleNodeDataUpdateWithSyncDraft(
-        {
-          id,
-          data: newInputs,
-        },
-        {
-          sync: true,
-          notRefreshWhenSyncError: true,
-        },
-      )
-    },
-    [handleNodeDataUpdateWithSyncDraft, id, inputs, setOpenInlineAgentPanelNodeId],
-  )
-
-  const handleExternalChange = useCallback(
-    (agent: ExternalAgentWorkflowPreviewAgent) => {
-      if (resource.kind !== 'app') return
-      setIsRosterAgentPanelOpen(false)
-      setOpenInlineAgentPanelNodeId(undefined)
-      const current = inputsRef.current
-      const external = createExternalAgentWorkflowPreviewData(agent)
-      if (current.agent_output_routes?.enabled) {
-        removeUsedVarInNodes([id, 'switch'])
-        removeBranchEdges(id, current.agent_output_routes.routes?.map((route) => route.id) ?? [])
       }
-      handleNodeDataUpdateWithSyncDraft(
-        {
-          id,
-          data: {
-            ...external,
-            agent_task: current.agent_task ?? '',
-            agent_output_routes: undefined,
-            _targetBranches: [],
-            default_value: undefined,
-            retry_config: undefined,
-            agent_roster: undefined,
-            _openInlineAgentPanel: undefined,
-            _singleRunningStatus: undefined,
-            _isSingleRun: undefined,
-          },
-        },
-        { sync: true, notRefreshWhenSyncError: true },
-      )
-    },
-    [
-      handleNodeDataUpdateWithSyncDraft,
-      id,
-      removeBranchEdges,
-      removeUsedVarInNodes,
-      resource,
-      setOpenInlineAgentPanelNodeId,
-    ],
-  )
+    })
+    inputsRef.current = newInputs
+    promptOutputNamesRef.current = currentPromptOutputNames
+    if (removedPromptOutputNames.length)
+      setLocalDeclaredOutputs(getAgentV2DeclaredOutputs(newInputs))
+    setInputs(newInputs)
+  }
 
-  const handleRosterCopySuccess = useCallback(
-    (composerState: WorkflowAgentComposerResponse) => {
-      const binding = composerState.binding
-      if (
-        binding?.binding_type !== 'inline_agent' ||
-        !binding.agent_id ||
-        !binding.current_snapshot_id
-      ) {
-        return
+  const handleRosterChange = (agent: AgentRosterNodeData) => {
+    setOpenInlineAgentPanelNodeId(undefined)
+    const newInputs = produce(inputs, (draft) => {
+      delete (draft as AgentV2NodeType & { agent_roster?: unknown }).agent_roster
+      draft.agent_binding = {
+        binding_type: 'roster_agent',
+        agent_id: agent.id,
       }
+    })
+    handleNodeDataUpdateWithSyncDraft(
+      {
+        id,
+        data: newInputs,
+      },
+      {
+        sync: true,
+        notRefreshWhenSyncError: true,
+      },
+    )
+  }
 
-      setIsRosterAgentPanelOpen(false)
-      setOpenInlineAgentPanelNodeId(id)
-
-      const newInputs = produce(inputsRef.current, (draft) => {
-        delete (draft as AgentV2NodeType & { agent_roster?: unknown }).agent_roster
-        draft.agent_binding = {
-          binding_type: 'inline_agent',
-          agent_id: binding.agent_id,
-          current_snapshot_id: binding.current_snapshot_id,
-        }
-        draft._openInlineAgentPanel = true
-      })
-      inputsRef.current = newInputs
-      handleNodeDataUpdateWithSyncDraft(
-        {
-          id,
-          data: newInputs,
+  const handleExternalChange = (agent: ExternalAgentWorkflowPreviewAgent) => {
+    if (resource.kind !== 'app') return
+    setIsRosterAgentPanelOpen(false)
+    setOpenInlineAgentPanelNodeId(undefined)
+    const current = inputsRef.current
+    const external = createExternalAgentWorkflowPreviewData(agent)
+    if (current.agent_output_routes?.enabled) {
+      removeUsedVarInNodes([id, 'switch'])
+      removeBranchEdges(id, current.agent_output_routes.routes?.map((route) => route.id) ?? [])
+    }
+    handleNodeDataUpdateWithSyncDraft(
+      {
+        id,
+        data: {
+          ...external,
+          agent_task: current.agent_task ?? '',
+          agent_output_routes: undefined,
+          _targetBranches: [],
+          default_value: undefined,
+          retry_config: undefined,
+          agent_roster: undefined,
+          _openInlineAgentPanel: undefined,
+          _singleRunningStatus: undefined,
+          _isSingleRun: undefined,
         },
-        {
-          sync: true,
-          notRefreshWhenSyncError: true,
-        },
-      )
-    },
-    [handleNodeDataUpdateWithSyncDraft, id, setOpenInlineAgentPanelNodeId],
-  )
+      },
+      { sync: true, notRefreshWhenSyncError: true },
+    )
+  }
 
-  const handleMakeRosterCopy = useCallback(() => {
+  const handleRosterCopySuccess = (composerState: WorkflowAgentComposerResponse) => {
+    const binding = composerState.binding
+    if (
+      binding?.binding_type !== 'inline_agent' ||
+      !binding.agent_id ||
+      !binding.current_snapshot_id
+    ) {
+      return
+    }
+
+    setIsRosterAgentPanelOpen(false)
+    setOpenInlineAgentPanelNodeId(id)
+
+    const newInputs = produce(inputsRef.current, (draft) => {
+      delete (draft as AgentV2NodeType & { agent_roster?: unknown }).agent_roster
+      draft.agent_binding = {
+        binding_type: 'inline_agent',
+        agent_id: binding.agent_id,
+        current_snapshot_id: binding.current_snapshot_id,
+      }
+      draft._openInlineAgentPanel = true
+    })
+    inputsRef.current = newInputs
+    handleNodeDataUpdateWithSyncDraft(
+      {
+        id,
+        data: newInputs,
+      },
+      {
+        sync: true,
+        notRefreshWhenSyncError: true,
+      },
+    )
+  }
+
+  const handleMakeRosterCopy = () => {
     if (!rosterAgentId || isCopyingFromRoster) return
 
     const body = {
@@ -349,105 +336,94 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
         options,
       )
     }
-  }, [
-    resource,
-    copyFromRosterApp,
-    copyFromRosterSnippet,
-    handleRosterCopySuccess,
-    id,
-    isCopyingFromRoster,
-    rosterAgentId,
-  ])
+  }
 
-  const handleSaveInlineToRosterOpen = useCallback(() => {
-    setIsSaveToRosterDialogOpen(true)
-  }, [])
+  const handleSaveInlineToRosterOpen = (revision?: string) => {
+    if (getNodesReadOnly() || !inlineAgentId) return
+    // Keep the revision the editor reviewed, even if a background read lands mid-form.
+    setRosterSave({ agentId: inlineAgentId, revision })
+  }
 
-  const handleInlineSavedToRoster = useCallback(
-    (agentId: string) => {
-      setOpenInlineAgentPanelNodeId(undefined)
-      setIsRosterAgentPanelOpen(true)
+  const handleInlineSavedToRoster = (agentId: string) => {
+    setOpenInlineAgentPanelNodeId(undefined)
+    setIsRosterAgentPanelOpen(true)
 
-      const newInputs = produce(inputsRef.current, (draft) => {
-        delete (draft as AgentV2NodeType & { agent_roster?: unknown }).agent_roster
-        delete draft._openInlineAgentPanel
-        draft.agent_binding = {
-          binding_type: 'roster_agent',
-          agent_id: agentId,
-        }
-      })
-      inputsRef.current = newInputs
-      handleNodeDataUpdateWithSyncDraft(
-        {
-          id,
-          data: newInputs,
-        },
-        {
-          sync: true,
-          notRefreshWhenSyncError: true,
-        },
-      )
-    },
-    [handleNodeDataUpdateWithSyncDraft, id, setOpenInlineAgentPanelNodeId],
-  )
-
-  const handleInlineAgentBindingCreated = useCallback(
-    (binding: { agent_id: string; binding_type: 'inline_agent'; current_snapshot_id: string }) => {
-      const newInputs = produce(inputsRef.current, (draft) => {
-        delete (draft as AgentV2NodeType & { agent_roster?: unknown }).agent_roster
-        draft.agent_binding = binding
-        draft._openInlineAgentPanel = true
-      })
-      inputsRef.current = newInputs
-      handleNodeDataUpdateWithSyncDraft(
-        {
-          id,
-          data: newInputs,
-        },
-        {
-          sync: true,
-          notRefreshWhenSyncError: true,
-        },
-      )
-    },
-    [handleNodeDataUpdateWithSyncDraft, id],
-  )
-
-  const handleInlineAgentSaved = useCallback(
-    (binding: AgentComposerBindingResponse) => {
-      if (
-        binding.binding_type !== 'inline_agent' ||
-        !binding.agent_id ||
-        !binding.current_snapshot_id
-      ) {
-        return
+    const newInputs = produce(inputsRef.current, (draft) => {
+      delete (draft as AgentV2NodeType & { agent_roster?: unknown }).agent_roster
+      delete draft._openInlineAgentPanel
+      draft.agent_binding = {
+        binding_type: 'roster_agent',
+        agent_id: agentId,
       }
+    })
+    inputsRef.current = newInputs
+    handleNodeDataUpdateWithSyncDraft(
+      {
+        id,
+        data: newInputs,
+      },
+      {
+        sync: true,
+        notRefreshWhenSyncError: true,
+      },
+    )
+  }
 
-      const newInputs = produce(inputsRef.current, (draft) => {
-        delete (draft as AgentV2NodeType & { agent_roster?: unknown }).agent_roster
-        delete draft._openInlineAgentPanel
-        draft.agent_binding = {
-          binding_type: 'inline_agent',
-          agent_id: binding.agent_id,
-          current_snapshot_id: binding.current_snapshot_id,
-        }
-      })
-      inputsRef.current = newInputs
-      handleNodeDataUpdateWithSyncDraft(
-        {
-          id,
-          data: newInputs,
-        },
-        {
-          sync: true,
-          notRefreshWhenSyncError: true,
-        },
-      )
-    },
-    [handleNodeDataUpdateWithSyncDraft, id],
-  )
+  const handleInlineAgentBindingCreated = (binding: {
+    agent_id: string
+    binding_type: 'inline_agent'
+    current_snapshot_id: string
+  }) => {
+    const newInputs = produce(inputsRef.current, (draft) => {
+      delete (draft as AgentV2NodeType & { agent_roster?: unknown }).agent_roster
+      draft.agent_binding = binding
+      draft._openInlineAgentPanel = true
+    })
+    inputsRef.current = newInputs
+    handleNodeDataUpdateWithSyncDraft(
+      {
+        id,
+        data: newInputs,
+      },
+      {
+        sync: true,
+        notRefreshWhenSyncError: true,
+      },
+    )
+  }
 
-  const handleStartFromScratch = useCallback(() => {
+  const handleInlineAgentSaved = (binding: AgentComposerBindingResponse) => {
+    if (
+      binding.binding_type !== 'inline_agent' ||
+      !binding.agent_id ||
+      !binding.current_snapshot_id
+    ) {
+      return
+    }
+
+    const newInputs = produce(inputsRef.current, (draft) => {
+      delete (draft as AgentV2NodeType & { agent_roster?: unknown }).agent_roster
+      delete draft._openInlineAgentPanel
+      draft.agent_binding = {
+        binding_type: 'inline_agent',
+        agent_id: binding.agent_id,
+        current_snapshot_id: binding.current_snapshot_id,
+      }
+    })
+    inputsRef.current = newInputs
+    handleNodeDataUpdateWithSyncDraft(
+      {
+        id,
+        data: newInputs,
+      },
+      {
+        sync: true,
+        notRefreshWhenSyncError: true,
+      },
+    )
+  }
+
+  const handleStartFromScratch = () => {
     setIsRosterAgentPanelOpen(false)
     setOpenInlineAgentPanelNodeId(id)
 
@@ -473,113 +449,94 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
     createInlineAgentBinding(id, {
       onSuccess: handleInlineAgentBindingCreated,
     })
-  }, [
-    createInlineAgentBinding,
-    handleInlineAgentBindingCreated,
-    handleNodeDataUpdateWithSyncDraft,
-    id,
-    setOpenInlineAgentPanelNodeId,
-  ])
+  }
 
-  const handleInlineAgentPanelOpenChange = useCallback(
-    (open: boolean) => {
-      if (open && isInlineAgentWaitingForCreation) return
+  const handleInlineAgentPanelOpenChange = (open: boolean) => {
+    if (open && isInlineAgentWaitingForCreation) return
 
-      setOpenInlineAgentPanelNodeId(open ? id : undefined)
-      if (open && isInlineAgentReady) void inlineAgentQuery.refetch()
+    setOpenInlineAgentPanelNodeId(open ? id : undefined)
+    if (open && isInlineAgentReady) void inlineAgentQuery.refetch()
 
-      if (open && isInlineAgentPending && !isCreatingInlineAgent) {
-        createInlineAgentBinding(id, {
-          onSuccess: handleInlineAgentBindingCreated,
-        })
-      }
-    },
-    [
-      createInlineAgentBinding,
-      handleInlineAgentBindingCreated,
-      id,
-      inlineAgentQuery,
-      isCreatingInlineAgent,
-      isInlineAgentPending,
-      isInlineAgentReady,
-      isInlineAgentWaitingForCreation,
-      setOpenInlineAgentPanelNodeId,
-    ],
-  )
-
-  const handleDeclaredOutputsChange = useCallback(
-    (outputs: ReturnType<typeof getAgentV2DeclaredOutputs>, agentTask?: string) => {
-      setIsOutputVariablesCollapsed(false)
-      const previousOutputs = getAgentV2DeclaredOutputs(inputsRef.current)
-      let nextAgentTask = agentTask
-      let nextOutputs = normalizeAgentV2DeclaredOutputs(
-        outputs,
-        inputsRef.current.agent_output_routes,
-      )
-      if (agentTask !== undefined) {
-        const nextPromptOutputNames = extractAgentOutputNames(agentTask)
-        const removedPromptOutputNames = [...promptOutputNamesRef.current].filter(
-          (name) => !nextPromptOutputNames.has(name),
-        )
-        const addedPromptOutputNames = [...nextPromptOutputNames].filter(
-          (name) => !promptOutputNamesRef.current.has(name),
-        )
-
-        if (
-          removedPromptOutputNames.length === 1 &&
-          addedPromptOutputNames.length === 1 &&
-          !AGENT_V2_RESERVED_OUTPUT_NAMES.has(removedPromptOutputNames[0]!) &&
-          !AGENT_V2_RESERVED_OUTPUT_NAMES.has(addedPromptOutputNames[0]!)
-        ) {
-          const oldName = removedPromptOutputNames[0]!
-          const nextName = addedPromptOutputNames[0]!
-          const oldOutputIndex = previousOutputs.findIndex((output) => output.name === oldName)
-          const nextOutput = nextOutputs.find((output) => output.name === nextName)
-          if (oldOutputIndex >= 0 && nextOutput) {
-            nextOutputs = previousOutputs.map((output, index) =>
-              index === oldOutputIndex ? nextOutput : output,
-            )
-          }
-        }
-      }
-      if (nextAgentTask === undefined && previousOutputs.length === nextOutputs.length) {
-        const renamedOutputs = previousOutputs
-          .map((previousOutput, index) => ({
-            oldName: previousOutput.name,
-            nextName: nextOutputs[index]?.name,
-          }))
-          .filter(({ oldName, nextName }) => nextName && oldName !== nextName)
-
-        if (renamedOutputs.length === 1) {
-          const { oldName, nextName } = renamedOutputs[0]!
-          const currentAgentTask = inputsRef.current.agent_task || ''
-          if (extractAgentOutputNames(currentAgentTask).has(oldName))
-            nextAgentTask = replaceAgentOutputName(currentAgentTask, oldName, nextName!)
-        }
-      }
-
-      const customOutputs = getAgentV2CustomDeclaredOutputs(nextOutputs)
-      const newInputs = produce(inputsRef.current, (draft) => {
-        draft.agent_declared_outputs = customOutputs
-        if (nextAgentTask !== undefined) draft.agent_task = nextAgentTask
+    if (open && isInlineAgentPending && !isCreatingInlineAgent && !getNodesReadOnly()) {
+      createInlineAgentBinding(id, {
+        onSuccess: handleInlineAgentBindingCreated,
       })
-      inputsRef.current = newInputs
-      setLocalDeclaredOutputs(nextOutputs)
-      if (nextAgentTask !== undefined)
-        promptOutputNamesRef.current = extractAgentOutputNames(nextAgentTask)
-      handleNodeDataUpdateWithSyncDraft(
-        {
-          id,
-          data: newInputs,
-        },
-        {
-          sync: true,
-          notRefreshWhenSyncError: true,
-        },
+    }
+  }
+
+  const handleDeclaredOutputsChange = (
+    outputs: ReturnType<typeof getAgentV2DeclaredOutputs>,
+    agentTask?: string,
+  ) => {
+    setIsOutputVariablesCollapsed(false)
+    const previousOutputs = getAgentV2DeclaredOutputs(inputsRef.current)
+    let nextAgentTask = agentTask
+    let nextOutputs = normalizeAgentV2DeclaredOutputs(
+      outputs,
+      inputsRef.current.agent_output_routes,
+    )
+    if (agentTask !== undefined) {
+      const nextPromptOutputNames = extractAgentOutputNames(agentTask)
+      const removedPromptOutputNames = [...promptOutputNamesRef.current].filter(
+        (name) => !nextPromptOutputNames.has(name),
       )
-    },
-    [handleNodeDataUpdateWithSyncDraft, id, promptOutputNamesRef],
-  )
+      const addedPromptOutputNames = [...nextPromptOutputNames].filter(
+        (name) => !promptOutputNamesRef.current.has(name),
+      )
+
+      if (
+        removedPromptOutputNames.length === 1 &&
+        addedPromptOutputNames.length === 1 &&
+        !AGENT_V2_RESERVED_OUTPUT_NAMES.has(removedPromptOutputNames[0]!) &&
+        !AGENT_V2_RESERVED_OUTPUT_NAMES.has(addedPromptOutputNames[0]!)
+      ) {
+        const oldName = removedPromptOutputNames[0]!
+        const nextName = addedPromptOutputNames[0]!
+        const oldOutputIndex = previousOutputs.findIndex((output) => output.name === oldName)
+        const nextOutput = nextOutputs.find((output) => output.name === nextName)
+        if (oldOutputIndex >= 0 && nextOutput) {
+          nextOutputs = previousOutputs.map((output, index) =>
+            index === oldOutputIndex ? nextOutput : output,
+          )
+        }
+      }
+    }
+    if (nextAgentTask === undefined && previousOutputs.length === nextOutputs.length) {
+      const renamedOutputs = previousOutputs
+        .map((previousOutput, index) => ({
+          oldName: previousOutput.name,
+          nextName: nextOutputs[index]?.name,
+        }))
+        .filter(({ oldName, nextName }) => nextName && oldName !== nextName)
+
+      if (renamedOutputs.length === 1) {
+        const { oldName, nextName } = renamedOutputs[0]!
+        const currentAgentTask = inputsRef.current.agent_task || ''
+        if (extractAgentOutputNames(currentAgentTask).has(oldName))
+          nextAgentTask = replaceAgentOutputName(currentAgentTask, oldName, nextName!)
+      }
+    }
+
+    const customOutputs = getAgentV2CustomDeclaredOutputs(nextOutputs)
+    const newInputs = produce(inputsRef.current, (draft) => {
+      draft.agent_declared_outputs = customOutputs
+      if (nextAgentTask !== undefined) draft.agent_task = nextAgentTask
+    })
+    inputsRef.current = newInputs
+    setLocalDeclaredOutputs(nextOutputs)
+    if (nextAgentTask !== undefined)
+      promptOutputNamesRef.current = extractAgentOutputNames(nextAgentTask)
+    handleNodeDataUpdateWithSyncDraft(
+      {
+        id,
+        data: newInputs,
+      },
+      {
+        sync: true,
+        notRefreshWhenSyncError: true,
+      },
+    )
+  }
 
   return (
     <div ref={drawerPortalContainerRef} className="relative pt-2">
@@ -587,20 +544,28 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
         <AgentRosterField
           agent={!isInlineAgent ? rosterAgent : undefined}
           agentId={rosterAgentId ?? inlineAgentId ?? (isInlineAgentPending ? id : undefined)}
-          canOpenPanel={!isInlineAgentWaitingForCreation}
-          errorMessage={
+          readOnly={nodesReadOnly}
+          canOpenPanel={
+            !isInlineAgentWaitingForCreation && !(nodesReadOnly && isInlineAgentPending)
+          }
+          error={
             isInlineAgentLoadError
-              ? t(($) => $['roster.nodeSelector.createInlineFailed'], { ns: 'agentRoster' })
-              : undefined
+              ? {
+                  kind: 'loadFailed',
+                  message: t(($) => $['roster.nodeSelector.createInlineFailed'], {
+                    ns: 'agentRoster',
+                  }),
+                }
+              : rosterError
           }
           isInlineSetup={isInlineAgentCreated || isInlineAgentPending}
           isLoading={isInlineAgentLoading}
           isPending={isAgentBindingPending}
-          isRetrying={isInlineAgentLoadError && inlineAgentQuery.isFetching}
+          isRetrying={failedDetailQuery?.isFetching}
           panelHandle={isInlineAgent ? inlineConfigureDialogHandle : rosterDetailDialogHandle}
           onChange={handleRosterChange}
           onSelectExternal={resource.kind === 'app' ? handleExternalChange : undefined}
-          onRetry={isInlineAgentLoadError ? () => void inlineAgentQuery.refetch() : undefined}
+          onRetry={failedDetailQuery ? () => void failedDetailQuery.refetch() : undefined}
           onStartFromScratch={canStartFromScratch ? handleStartFromScratch : undefined}
         />
         <div
@@ -650,9 +615,14 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
             agent={rosterAgent}
             container={drawerPortalContainerRef}
             isCopyPending={isCopyingFromRoster}
-            onMakeCopy={rosterAgentId ? handleMakeRosterCopy : undefined}
+            onMakeCopy={!nodesReadOnly && rosterAgentId ? handleMakeRosterCopy : undefined}
           >
-            <AgentRosterConfigurationPanel agentId={rosterAgentId} nodeId={id} open />
+            <AgentRosterConfigurationPanel
+              agentId={rosterAgentId}
+              appId={resource.kind === 'app' ? resource.appId : undefined}
+              nodeId={id}
+              open
+            />
           </AgentRosterDetailDialogContent>
         )}
       </Dialog>
@@ -662,26 +632,34 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
         disablePointerDismissal
         onOpenChange={handleInlineAgentPanelOpenChange}
       >
-        <InlineAgentConfigureDialogContent agentName={inlineAgentName}>
+        <InlineAgentConfigureDialogContent
+          agentName={inlineAgentName}
+          className={nodesReadOnly ? 'w-140' : undefined}
+        >
           <WorkflowInlineAgentEditor
             metadataFilter={WorkflowAgentMetadataFilter}
             agentId={inlineAgentId ?? undefined}
             resource={inlineAgentResource ?? undefined}
             inlineComposerState={inlineComposerStateForPanel}
+            readOnly={nodesReadOnly}
             nodeId={id}
             onSaved={handleInlineAgentSaved}
+            syncWorkflowDraft={async () => (await doSyncWorkflowDraft()) !== null}
             onSaveInlineToRoster={canSaveInlineToRoster ? handleSaveInlineToRosterOpen : undefined}
             open={isInlineDialogOpen}
           />
         </InlineAgentConfigureDialogContent>
       </Dialog>
-      {inlineAgentResource && inlineAgent && (
+      {!nodesReadOnly && inlineAgentResource && inlineAgent && (
         <SaveInlineAgentToRosterDialog
           resource={inlineAgentResource}
           initialAgent={inlineAgent}
           nodeId={id}
-          open={isSaveToRosterDialogOpen}
-          onOpenChange={setIsSaveToRosterDialogOpen}
+          expectedConfigRevision={rosterSave?.revision}
+          open={rosterSave?.agentId === inlineAgent.id}
+          onOpenChange={(open) => {
+            if (!open) setRosterSave(undefined)
+          }}
           onSaved={handleInlineSavedToRoster}
         />
       )}

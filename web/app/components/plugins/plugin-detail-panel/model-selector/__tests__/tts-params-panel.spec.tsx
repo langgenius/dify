@@ -2,14 +2,6 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import TTSParamsPanel from '../tts-params-panel'
 
-vi.mock('@/i18n/language', () => ({
-  languages: [
-    { value: 'en-US', name: 'English', supported: true },
-    { value: 'zh-Hans', name: 'Chinese', supported: true },
-    { value: 'unsupported', name: 'Unsupported', supported: false },
-  ],
-}))
-
 const model = {
   model_properties: {
     voices: [
@@ -20,7 +12,7 @@ const model = {
 }
 
 describe('TTSParamsPanel', () => {
-  it('only exposes supported languages and preserves the selected voice', async () => {
+  it('offers languages without an interface translation and preserves the selected voice', async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()
     render(
@@ -38,10 +30,9 @@ describe('TTSParamsPanel', () => {
       screen.getByRole('combobox', { name: 'appDebug.voice.voiceSettings.language' }),
     )
     const listbox = await screen.findByRole('listbox')
-    expect(within(listbox).queryByRole('option', { name: 'Unsupported' })).not.toBeInTheDocument()
-    await user.click(within(listbox).getByRole('option', { name: 'Chinese' }))
+    await user.click(within(listbox).getByRole('option', { name: 'Hindi (India)' }))
 
-    expect(onChange).toHaveBeenCalledWith('zh-Hans', 'alloy')
+    expect(onChange).toHaveBeenCalledWith('hi-IN', 'alloy')
   })
 
   it('changes the voice while preserving the selected language', async () => {
