@@ -2,13 +2,12 @@ import type { NavLinkProps } from '..'
 import { useState } from 'react'
 import { userEvent } from 'vite-plus/test/browser'
 import { render as renderComponent } from 'vitest-browser-react'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import NavLink from '..'
 
 const render = (ui: Parameters<typeof renderComponent>[0]) =>
   renderComponent(ui, {
-    wrapper: createTestNavigation({ url: '/app/123/overview', segments: ['overview'] })
-      .NavigationProvider,
+    wrapper: createTestNavigation({ url: '/app/123/overview' }).NavigationProvider,
   })
 
 function ButtonOwner() {

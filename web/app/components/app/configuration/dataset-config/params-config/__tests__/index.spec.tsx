@@ -4,12 +4,12 @@ import type { DatasetConfigs } from '@/models/debug'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { toast } from '@/app/components/app/configuration/toast'
+import { toast } from '@/app/notifications'
 import ConfigContext from '@/context/debug-configuration'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { RerankingModeEnum } from '@/models/datasets'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDebugConfigurationFixture } from '@/test/fixtures/debug-configuration'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { RETRIEVE_TYPE } from '@/types/app'
@@ -66,11 +66,7 @@ const renderParamsConfig = ({
       },
     })
 
-    return (
-      <ContextSelectorProvider context={ConfigContext} value={contextValue}>
-        {children}
-      </ContextSelectorProvider>
-    )
+    return <ConfigContext value={contextValue}>{children}</ConfigContext>
   }
 
   return render(

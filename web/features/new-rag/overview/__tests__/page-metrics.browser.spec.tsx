@@ -6,25 +6,10 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { apiError, installFakeApi } from '@/test/fake-api'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
+import { createTestNavigation } from '@/test/navigation'
 import { createOverviewData } from '@/test/new-rag-overview'
-import { createTestNavigation } from '@/test/next-navigation'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import { KnowledgeOverviewPage } from '../page'
-
-vi.mock('@/next/link', () => ({
-  default: ({ onClick, href, children, ...props }: import('react').ComponentProps<'a'>) => (
-    <a
-      {...props}
-      href={href}
-      onClick={(event) => {
-        onClick?.(event)
-        event.preventDefault()
-      }}
-    >
-      {children}
-    </a>
-  ),
-}))
 
 type OverviewResource =
   | 'activity'

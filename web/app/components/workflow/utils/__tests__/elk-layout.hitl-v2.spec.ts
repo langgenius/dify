@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { CommonEdgeType, CommonNodeType, Edge, Node } from '../../types'
 import { createEdge, createNode, resetFixtureCounters } from '../../__tests__/fixtures'
 import { CUSTOM_NODE } from '../../constants'

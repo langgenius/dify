@@ -1,5 +1,3 @@
-'use client'
-
 import type { ExternalAgentVerificationResponse } from '@dify/contracts/api/console/external-agents/types.gen'
 import type { SceneScript } from './scene-context'
 import type { ExternalAgentGuideSceneProps } from './scene-frame'
