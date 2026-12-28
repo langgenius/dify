@@ -6,7 +6,8 @@ import timezone from 'dayjs/plugin/timezone'
 import utc from 'dayjs/plugin/utc'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
-import { useDismissedEducationExpireNotice } from './storage'
+import { useStorageValue } from '@/utils/storage'
+import { dismissedEducationExpireNoticeStorage } from './storage'
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -82,7 +83,7 @@ export function useEducationExpireNotice() {
       select: selectEducationExpireStatus,
     }),
   )
-  const [dismissedNotice, setDismissedNotice] = useDismissedEducationExpireNotice()
+  const dismissedNotice = useStorageValue(dismissedEducationExpireNoticeStorage)
   const notice = resolveEducationExpireNotice({
     accountId: profile?.accountId,
     allowRefresh: educationStatus?.allowRefresh ?? false,
@@ -95,7 +96,7 @@ export function useEducationExpireNotice() {
   const dismissNotice = () => {
     if (!notice) return
 
-    setDismissedNotice({
+    dismissedEducationExpireNoticeStorage.set({
       accountId: notice.accountId,
       expireAt: notice.expireAt,
       phase: notice.phase,

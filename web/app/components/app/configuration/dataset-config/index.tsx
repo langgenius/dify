@@ -7,7 +7,7 @@ import type {
   MetadataFilteringModeEnum,
 } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { intersectionBy } from 'es-toolkit/compat'
+import intersectionBy from 'es-toolkit/compat/intersectionBy'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'

@@ -15,12 +15,7 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  IconPicker,
-  IconPickerContent,
-  IconPickerIcon,
-  IconPickerTrigger,
-} from '@/app/components/base/icon-picker'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 
@@ -111,17 +106,9 @@ const EditPipelineInfo = ({ onClose, pipeline }: EditPipelineInfoProps) => {
           </Field>
           <IconPicker value={appIcon} onValueChange={handleSelectAppIcon}>
             <IconPickerTrigger
+              size="2xl"
               aria-label={`${t(($) => $['operation.edit'], { ns: 'common' })} ${t(($) => $.pipelineNameAndIcon, { ns: 'datasetPipeline' })}`}
-              className="group/edit-icon relative shrink-0 rounded-2xl"
-            >
-              <IconPickerIcon size="xxl" />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 hidden items-center justify-center rounded-[inherit] bg-background-overlay-alt group-hover/edit-icon:flex group-focus-visible/edit-icon:flex"
-              >
-                <span className="i-ri-edit-line size-8 text-text-primary-on-surface" />
-              </span>
-            </IconPickerTrigger>
+            />
             <IconPickerContent />
           </IconPicker>
         </div>

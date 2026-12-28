@@ -1,6 +1,6 @@
 import type { ChatItem } from '../types'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
-import { debounce } from 'es-toolkit/compat'
+import debounce from 'es-toolkit/compat/debounce'
 import { useCallback, useEffect, useRef } from 'react'
 
 type UseChatLayoutOptions = {

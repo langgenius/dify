@@ -8,7 +8,7 @@ from pathlib import Path
 from time import perf_counter
 from types import SimpleNamespace
 from typing import Protocol, override, runtime_checkable
-from unittest.mock import MagicMock, PropertyMock, create_autospec, patch
+from unittest.mock import MagicMock, create_autospec, patch
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -21,7 +21,6 @@ from adapters.external_agents.workflow_node import ExternalAgentNodeDependencies
 from configs import dify_config
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
-from core.app.apps.common import workflow_response_converter
 from core.app.apps.execution_coordinator import AppExecutionState
 from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.apps.workflow.app_runner import WorkflowAppRunner
@@ -1747,14 +1746,7 @@ class TestWorkflowHumanInputCompletionCases:
         sqlite_session: Session,
         workflow_queue: tuple[WorkflowAppQueueManager, MagicMock],
         monkeypatch: pytest.MonkeyPatch,
-        mocker: MockerFixture,
     ) -> None:
-        mocker.patch.object(
-            type(workflow_response_converter.db),
-            "engine",
-            new_callable=PropertyMock,
-            return_value=sqlite_session.get_bind(),
-        )
         submitted_at = 1_700_000_000
         monkeypatch.setattr("core.app.workflow.file_runtime.time.time", lambda: submitted_at)
         factory = DifyFileReferenceFactory(build_test_run_context())

@@ -11,20 +11,11 @@ import type {
 } from '@dify/contracts/api/console/system-features/types.gen'
 import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
-import type {
-  RenderHookOptions,
-  RenderHookResult,
-  RenderOptions,
-  RenderResult,
-} from '@testing-library/react'
 import type { ReactElement, ReactNode } from 'react'
 import type { DeepPartial } from './system-features'
 import type { Permissions } from '@/app/components/plugins/types'
 import type { UserProfileWithMeta } from '@/features/account-profile/client'
-import { noop } from '@tanstack/react-query'
-import { render, renderHook } from '@testing-library/react'
-import { createElement, Fragment } from 'react'
-import { consoleQuery } from '@/service/console'
+import { noop, queryOptions } from '@tanstack/react-query'
 import { createTestQueryClient } from '@/test/query-client'
 import { ensureAccountProfileQuery, seedAccountProfileQuery } from './account-profile'
 import {
@@ -41,64 +32,19 @@ import {
   seedWorkspacePermissionsQuery,
 } from './workspace-permissions'
 
-type QueryKeyProvider = {
-  queryKey: () => readonly unknown[]
-}
-
-type TrialModelsQueryProvider = {
-  get?: QueryKeyProvider
-}
-
-type AppDslVersionQueryProvider = {
-  get?: QueryKeyProvider
-}
-
-type CurrentWorkspaceQueryProvider = {
-  summary?: {
-    get?: QueryKeyProvider
-  }
-}
-
-const fallbackTrialModelsQueryKey = consoleQueryKey('trialModels.get')
+// Build keys via consoleQueryKey so query-data stays free of @/service/console and its policy graph.
+const pendingSystemFeaturesQueryOptions = queryOptions({
+  queryKey: consoleQueryKey('systemFeatures.get'),
+  queryFn: () => new Promise<GetSystemFeaturesResponse>(() => {}),
+})
+const systemFeaturesQueryKey = pendingSystemFeaturesQueryOptions.queryKey
+const systemFeaturesLicenseQueryKey = consoleQueryKey('systemFeatures.license.get')
+const educationStatusQueryKey = consoleQueryKey('account.education.get')
+const featuresQueryKey = consoleQueryKey('features.get')
+const knowledgeFsFeaturesQueryKey = consoleQueryKey('knowledgeFs.features.get')
+const trialModelsQueryKey = consoleQueryKey('trialModels.get')
 const pluginPolicyQueryKey = consoleQueryKey('workspaces.current.plugin.permission.fetch.get')
-const fallbackAppDslVersionQueryKey = consoleQueryKey('appDslVersion.get')
-
-const getTrialModelsQueryKey = () => {
-  const trialModelsQuery = (consoleQuery as { trialModels?: TrialModelsQueryProvider }).trialModels
-
-  return trialModelsQuery?.get?.queryKey() ?? fallbackTrialModelsQueryKey
-}
-
-const getAppDslVersionQueryKey = () => {
-  const appDslVersionQuery = (consoleQuery as { appDslVersion?: AppDslVersionQueryProvider })
-    .appDslVersion
-
-  return appDslVersionQuery?.get?.queryKey() ?? fallbackAppDslVersionQueryKey
-}
-
-const fallbackKnowledgeFsFeaturesQueryKey = [
-  ['console', 'knowledgeFs', 'features', 'get'],
-  { type: 'query' },
-] as const
-
-// Suites that rebuild `consoleQuery.knowledgeFs` with object spreads drop the generated proxy paths.
-const getKnowledgeFsFeaturesQueryKey = () => {
-  const knowledgeFsQuery = (
-    consoleQuery as { knowledgeFs?: { features?: { get?: QueryKeyProvider } } }
-  ).knowledgeFs
-
-  return knowledgeFsQuery?.features?.get?.queryKey() ?? fallbackKnowledgeFsFeaturesQueryKey
-}
-
-const getCurrentWorkspaceQueryKey = () => {
-  const currentWorkspaceQuery = (
-    consoleQuery as {
-      workspaces?: { current?: CurrentWorkspaceQueryProvider }
-    }
-  ).workspaces?.current
-
-  return currentWorkspaceQuery?.summary?.get?.queryKey() ?? currentWorkspaceQueryKey
-}
+const appDslVersionQueryKey = consoleQueryKey('appDslVersion.get')
 
 /**
  * Build a QueryClient suitable for tests. Any unseeded query stays in the
@@ -115,8 +61,7 @@ export const seedSystemFeatures = (
   overrides: DeepPartial<GetSystemFeaturesResponse> = {},
 ): GetSystemFeaturesResponse => {
   const data = createSystemFeaturesFixture(overrides)
-  const queryKey = consoleQuery.systemFeatures.get.queryKey()
-  queryClient.setQueryData(queryKey, data)
+  queryClient.setQueryData(systemFeaturesQueryKey, data)
   return data
 }
 
@@ -125,8 +70,7 @@ export const seedSystemFeaturesLicense = (
   overrides: DeepPartial<GetSystemFeaturesLicenseResponse> = {},
 ): GetSystemFeaturesLicenseResponse => {
   const data = createSystemFeaturesLicenseFixture(overrides)
-  const queryKey = consoleQuery.systemFeatures.license.get.queryOptions().queryKey
-  queryClient.setQueryData(queryKey, data)
+  queryClient.setQueryData(systemFeaturesLicenseQueryKey, data)
   return data
 }
 
@@ -142,7 +86,7 @@ export const seedEducationStatus = (
     result: false,
     ...overrides,
   }
-  queryClient.setQueryData(consoleQuery.account.education.get.queryOptions().queryKey, data)
+  queryClient.setQueryData(educationStatusQueryKey, data)
   return data
 }
 
@@ -162,7 +106,7 @@ export const seedFeatures = (
   overrides: DeepPartial<GetFeaturesResponse> = {},
 ): GetFeaturesResponse => {
   const data = createFeaturesFixture(overrides)
-  queryClient.setQueryData(consoleQuery.features.get.queryKey(), data)
+  queryClient.setQueryData(featuresQueryKey, data)
   return data
 }
 
@@ -175,43 +119,36 @@ export const seedKnowledgeFsFeatures = (
     agent_enabled: false,
     ...overrides,
   }
-  queryClient.setQueryData(getKnowledgeFsFeaturesQueryKey(), data)
+  queryClient.setQueryData(knowledgeFsFeaturesQueryKey, data)
   return data
 }
 
 const ensureSystemFeatures = (queryClient: QueryClient) => {
-  const queryKey = consoleQuery.systemFeatures.get.queryKey()
-  const existingSystemFeatures = queryClient.getQueryData(queryKey)
+  const existingSystemFeatures = queryClient.getQueryData(systemFeaturesQueryKey)
   if (existingSystemFeatures === undefined) return seedSystemFeatures(queryClient)
 
   return existingSystemFeatures
 }
 
 const seedPendingSystemFeatures = (queryClient: QueryClient) => {
-  void queryClient
-    .query({
-      queryKey: consoleQuery.systemFeatures.get.queryKey(),
-      queryFn: () => new Promise<GetSystemFeaturesResponse>(() => {}),
-    })
-    .catch(noop)
+  void queryClient.query(pendingSystemFeaturesQueryOptions).catch(noop)
 }
 
 const seedTrialModels = (queryClient: QueryClient, trialModels: readonly string[] = []) => {
-  queryClient.setQueryData(getTrialModelsQueryKey(), { trial_models: [...trialModels] })
+  queryClient.setQueryData(trialModelsQueryKey, { trial_models: [...trialModels] })
 }
 
 const ensureTrialModels = (queryClient: QueryClient) => {
-  const queryKey = getTrialModelsQueryKey()
-  if (queryClient.getQueryData(queryKey) === undefined) seedTrialModels(queryClient)
+  if (queryClient.getQueryData(trialModelsQueryKey) === undefined) seedTrialModels(queryClient)
 }
 
 export const seedAppDslVersion = (queryClient: QueryClient, appDslVersion = '0.6.0') => {
-  queryClient.setQueryData(getAppDslVersionQueryKey(), { app_dsl_version: appDslVersion })
+  queryClient.setQueryData(appDslVersionQueryKey, { app_dsl_version: appDslVersion })
 }
 
 export const seedAppDetail = (queryClient: QueryClient, appDetail: AppDetailWithSite) => {
   queryClient.setQueryData(
-    consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: appDetail.id } } }),
+    consoleQueryKey('apps.byAppId.get', { params: { app_id: appDetail.id } }),
     appDetail,
   )
   return appDetail
@@ -294,7 +231,7 @@ export const createConsoleQueryWrapper = (
     )
   } else if (
     options.features === undefined &&
-    queryClient.getQueryState(consoleQuery.features.get.queryKey()) === undefined
+    queryClient.getQueryState(featuresQueryKey) === undefined
   ) {
     seedFeatures(
       queryClient,
@@ -304,17 +241,16 @@ export const createConsoleQueryWrapper = (
     )
   }
   if (options.knowledgeFsFeatures !== null) {
-    const queryKey = getKnowledgeFsFeaturesQueryKey()
     if (options.knowledgeFsFeatures)
       seedKnowledgeFsFeatures(queryClient, options.knowledgeFsFeatures)
-    else if (queryClient.getQueryData(queryKey) === undefined) seedKnowledgeFsFeatures(queryClient)
+    else if (queryClient.getQueryData(knowledgeFsFeaturesQueryKey) === undefined)
+      seedKnowledgeFsFeatures(queryClient)
   }
   if (options.educationStatus) seedEducationStatus(queryClient, options.educationStatus)
   if (options.currentWorkspace !== null) {
-    const queryKey = getCurrentWorkspaceQueryKey()
     if (options.currentWorkspace)
-      seedCurrentWorkspaceQuery(queryClient, options.currentWorkspace, queryKey)
-    else ensureCurrentWorkspaceQuery(queryClient, {}, queryKey)
+      seedCurrentWorkspaceQuery(queryClient, options.currentWorkspace, currentWorkspaceQueryKey)
+    else ensureCurrentWorkspaceQuery(queryClient, {}, currentWorkspaceQueryKey)
   }
   if (options.workspacePermissionKeys !== null) {
     if (options.workspacePermissionKeys)
@@ -336,92 +272,4 @@ export const createConsoleQueryWrapper = (
     seedAppDslVersion(queryClient, options.appDslVersion)
   const wrapper = createQueryClientWrapper(queryClient)
   return { queryClient, systemFeatures, wrapper }
-}
-
-export const renderWithConsoleQuery = (
-  ui: ReactElement,
-  options: ConsoleQueryTestOptions & Omit<RenderOptions, 'wrapper'> = {},
-): RenderResult & {
-  queryClient: QueryClient
-  systemFeatures: GetSystemFeaturesResponse | null
-} => {
-  const {
-    systemFeatures: sf,
-    knowledgeFsFeatures,
-    accountProfile,
-    accountProfileMeta,
-    features,
-    educationStatus,
-    currentWorkspace,
-    trialModels,
-    workspacePermissionKeys,
-    pluginPolicy,
-    appDslVersion,
-    queryClient: qc,
-    ...renderOptions
-  } = options
-  const { wrapper, queryClient, systemFeatures } = createConsoleQueryWrapper({
-    systemFeatures: sf,
-    knowledgeFsFeatures,
-    accountProfile,
-    accountProfileMeta,
-    features,
-    educationStatus,
-    currentWorkspace,
-    trialModels,
-    workspacePermissionKeys,
-    pluginPolicy,
-    appDslVersion,
-    queryClient: qc,
-  })
-  const rendered = render(ui, { wrapper, ...renderOptions })
-  return { ...rendered, queryClient, systemFeatures }
-}
-
-export const renderHookWithConsoleQuery = <Result, Props = void>(
-  callback: (props: Props) => Result,
-  /** `wrapper` renders inside the console providers, such as a `NavigationProvider`. */
-  options: ConsoleQueryTestOptions & RenderHookOptions<Props> = {},
-): RenderHookResult<Result, Props> & {
-  queryClient: QueryClient
-  systemFeatures: GetSystemFeaturesResponse | null
-} => {
-  const {
-    systemFeatures: sf,
-    knowledgeFsFeatures,
-    accountProfile,
-    accountProfileMeta,
-    features,
-    educationStatus,
-    currentWorkspace,
-    trialModels,
-    workspacePermissionKeys,
-    pluginPolicy,
-    appDslVersion,
-    queryClient: qc,
-    wrapper: InnerWrapper = Fragment,
-    ...hookOptions
-  } = options
-  const {
-    wrapper: ConsoleWrapper,
-    queryClient,
-    systemFeatures,
-  } = createConsoleQueryWrapper({
-    systemFeatures: sf,
-    knowledgeFsFeatures,
-    accountProfile,
-    accountProfileMeta,
-    features,
-    educationStatus,
-    currentWorkspace,
-    trialModels,
-    workspacePermissionKeys,
-    pluginPolicy,
-    appDslVersion,
-    queryClient: qc,
-  })
-  const wrapper = ({ children }: { children: ReactNode }) =>
-    createElement(ConsoleWrapper, null, createElement(InnerWrapper, null, children))
-  const rendered = renderHook(callback, { wrapper, ...hookOptions })
-  return { ...rendered, queryClient, systemFeatures }
 }

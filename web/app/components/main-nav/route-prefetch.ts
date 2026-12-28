@@ -13,7 +13,7 @@ import {
   parseDatasetsRouteQuery,
 } from '@/app/components/datasets/list/queries'
 import { learnDifyQueryOptions } from '@/app/components/explore/learn-dify/queries'
-import { isLearnDifyHidden } from '@/app/components/explore/learn-dify/storage'
+import { learnDifyHiddenStorage } from '@/app/components/explore/learn-dify/storage'
 import {
   parsePublishedAppsUrlQuery,
   publishedAppsInfiniteOptions,
@@ -109,7 +109,7 @@ const FEATURE_QUERIES: FeatureQueries = {
 /** Like `FEATURE_QUERIES`, for a section that keeps its own place, so the page does not wait for it. */
 const SECTION_QUERIES: FeatureQueries = {
   '/': ({ enable_learn_app }, { locale }) =>
-    enable_learn_app && !isLearnDifyHidden() ? [learnDifyQueryOptions(locale)] : [],
+    enable_learn_app && !learnDifyHiddenStorage.get() ? [learnDifyQueryOptions(locale)] : [],
 }
 
 const pageRoutes = Object.keys(PAGE_QUERIES).map((path) => ({ path: path as PageDataRoute }))

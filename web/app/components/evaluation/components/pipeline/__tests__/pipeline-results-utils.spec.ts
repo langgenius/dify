@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { EvaluationRunItemResponse } from '@dify/contracts/api/console/evaluate-target-type/types.gen'
 import { buildStateFromEvaluationConfig } from '../../../store-utils'
 import {

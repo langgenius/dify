@@ -360,14 +360,8 @@
     }
   },
   "web/app/components/app/configuration/hooks/use-configuration.ts": {
-    "eslint-react/no-unused-state": {
-      "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
-      "count": 3
+      "count": 2
     }
   },
   "web/app/components/app/configuration/tools/external-data-tool-modal.tsx": {
@@ -1106,11 +1100,6 @@
   "web/app/components/base/markdown-blocks/paragraph.tsx": {
     "typescript/no-explicit-any": {
       "count": 2
-    }
-  },
-  "web/app/components/base/markdown-blocks/think-block.tsx": {
-    "react/no-clone-element": {
-      "count": 1
     }
   },
   "web/app/components/base/markdown-blocks/video-block.tsx": {
@@ -1947,11 +1936,6 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/__tests__/update-setting-dialog-form.spec.tsx": {
-    "react/no-clone-element": {
-      "count": 1
-    }
-  },
   "web/app/components/header/account-setting/api-based-extension-page/selector.tsx": {
     "eslint-react/use-state": {
       "count": 1
@@ -1983,9 +1967,6 @@
       "count": 2
     },
     "dify/prefer-react-component": {
-      "count": 1
-    },
-    "eslint-react/no-unused-state": {
       "count": 1
     }
   },
@@ -2652,11 +2633,6 @@
       "count": 1
     }
   },
-  "web/app/components/signin/__tests__/countdown.spec.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/snippet-list/components/snippet-card.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -3132,11 +3108,6 @@
       "count": 4
     }
   },
-  "web/app/components/workflow/nodes/__tests__/panel-agent-routing.spec.tsx": {
-    "react/no-clone-element": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/_base/components/__tests__/memory-config.spec.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -3331,11 +3302,8 @@
     "eslint-react/use-state": {
       "count": 1
     },
-    "react/no-clone-element": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
-      "count": 3
+      "count": 2
     },
     "typescript/no-floating-promises": {
       "count": 1
@@ -3385,11 +3353,6 @@
   "web/app/components/workflow/nodes/_base/hooks/use-var-list.ts": {
     "typescript/no-explicit-any": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/_base/node.tsx": {
-    "react/no-clone-element": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/_base/types.ts": {
@@ -4158,11 +4121,6 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/run/__tests__/status.spec.tsx": {
-    "react/no-clone-element": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/run/hooks.ts": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -4322,11 +4280,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 4
-    }
-  },
-  "web/app/components/workflow/workflow-preview/components/nodes/base.tsx": {
-    "react/no-clone-element": {
-      "count": 2
     }
   },
   "web/app/components/workflow/workflow-preview/components/nodes/constants.ts": {
@@ -4693,11 +4646,6 @@
   "web/features/log-export/dialog.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
-    }
-  },
-  "web/features/network-access/app-binding/index.tsx": {
-    "eslint-react/no-unused-state": {
-      "count": 2
     }
   },
   "web/features/network-access/policy-editor/index.tsx": {

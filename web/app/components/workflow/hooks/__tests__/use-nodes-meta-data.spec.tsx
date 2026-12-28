@@ -11,7 +11,7 @@ import { BlockClassification } from '../../block-selector/types'
 import { BlockEnum } from '../../types'
 import { useNodeMetaData } from '../use-node-meta-data'
 
-vi.mock('@/context/i18n', () => ({
+vi.mock('@/context/language', () => ({
   useGetLanguage: () => 'en_US',
 }))
 

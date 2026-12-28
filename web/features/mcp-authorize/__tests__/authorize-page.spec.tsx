@@ -11,10 +11,8 @@ import { createErrorToastCaches } from '@/app/query-error-toast'
 import { resolvePostLoginRedirect } from '@/app/routes/auth/signin/utils/post-login-redirect'
 import enKnowledgeSpace from '@/i18n/locales/en-US/knowledge-space.json'
 import { createHttpError } from '@/service/http-error'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { McpAuthorizePage } from '../authorize-page'
 

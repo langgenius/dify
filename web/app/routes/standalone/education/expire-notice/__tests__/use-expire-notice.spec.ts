@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { resolveEducationExpireNotice } from '../use-expire-notice'
 
 describe('resolveEducationExpireNotice', () => {

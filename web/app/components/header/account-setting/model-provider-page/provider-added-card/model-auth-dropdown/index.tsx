@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { preloadModelCredentialDialog } from '../../model-modal/handle'
-import { modelProviderDetailsQueryOptions } from '../../utils'
+import { modelProviderDetailsQueryOptions } from '../../query-options'
 import { getButtonConfig } from './button-config'
 import DropdownContent from './dropdown-content'
 

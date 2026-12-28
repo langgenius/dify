@@ -12,7 +12,7 @@ import type {
 import type { StreamRequest } from '@/service/event-stream'
 import type { NodeTracing } from '@/types/workflow'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { unionBy } from 'es-toolkit/compat'
+import unionBy from 'es-toolkit/compat/unionBy'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
