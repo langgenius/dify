@@ -72,6 +72,9 @@ import { updateEdgeHoverState } from '../use-edges-interactions.helpers'
 
 const mockHitlIm = vi.hoisted(() => ({ enabled: true }))
 const resolveContacts = vi.hoisted(() => vi.fn<() => Promise<BatchGetContactOptionsResponse>>())
+const resolveModelProvidersSummary = vi.hoisted(() =>
+  vi.fn<() => Promise<{ data: { provider: string }[]; plugins: unknown[] }>>(),
+)
 const resolveFeatures = vi.hoisted(() => vi.fn<() => Promise<GetFeaturesResponse>>())
 const getExternalAgentDetail = vi.hoisted(() => vi.fn<() => never>())
 
@@ -84,6 +87,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'features.get': resolveFeatures,
       'externalAgents.byAgentId.get': getExternalAgentDetail,
       'workspaces.current.humanInput.v2.contactOptions.batch.get': resolveContacts,
+      'workspaces.current.modelProviders.summary.get': resolveModelProvidersSummary as never,
     }),
   }
 })
@@ -1879,5 +1883,68 @@ describe('HITL contact recipient availability', () => {
       expect(await result.current.publish.handleCheckBeforePublish()).toBe(true)
     })
     expect(resolveContacts).not.toHaveBeenCalled()
+  })
+
+  it('does not report a false missing-model warning or block publish while model providers are still loading', async () => {
+    let finishProviders!: (value: { data: { provider: string }[]; plugins: unknown[] }) => void
+    resolveModelProvidersSummary.mockReturnValue(
+      new Promise((resolve) => {
+        finishProviders = resolve
+      }),
+    )
+
+    const queryClient = createChecklistQueryClient()
+    queryClient.removeQueries({
+      queryKey: consoleQuery.workspaces.current.modelProviders.summary.get.queryKey(),
+    })
+
+    const startNode = createInputNode()
+    const llmNode = createNode({
+      id: 'llm',
+      data: {
+        ...llmDefault.defaultValue,
+        type: BlockEnum.LLM,
+        title: 'LLM',
+        model: {
+          provider: 'langgenius/openai/openai',
+          name: 'gpt-4o-mini',
+          mode: 'chat',
+          completion_params: {},
+        },
+        prompt_template: [{ role: PromptRole.user, text: 'hello' }],
+      },
+    })
+    const edges = [createEdge({ source: 'start', target: 'llm' })]
+
+    const { wrapper } = createChecklistWrapper(
+      { nodes: [startNode, llmNode], edges },
+      { queryClient },
+    )
+    const { result } = renderHook(
+      () => {
+        const graphNodes = useNodes<CommonNodeType>()
+        const connections = useWorkflowConnections()
+        return {
+          checklist: useChecklist(graphNodes, connections).needWarningNodes,
+          publish: useChecklistBeforePublish(),
+        }
+      },
+      { wrapper },
+    )
+
+    expect(result.current.checklist).toEqual([])
+
+    let publishResult: boolean | undefined
+    const publishPromise = act(async () => {
+      publishResult = await result.current.publish.handleCheckBeforePublish()
+    })
+
+    await waitFor(() => expect(resolveModelProvidersSummary).toHaveBeenCalled())
+    finishProviders({
+      data: [{ provider: 'langgenius/openai/openai' }],
+      plugins: [],
+    })
+    await publishPromise
+    expect(publishResult).toBe(true)
   })
 })

@@ -23,7 +23,6 @@ import { useStore as useReactFlowStore, useStoreApi } from 'reactflow'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { normalizeModelProviderModelsResponse } from '@/app/components/header/account-setting/model-provider-page/utils'
 import { useToolIssueMessage } from '@/app/components/tools/utils/agent-settings'
-import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import {
   editorResourceAtom,
   editorResourceKindAtom,
@@ -81,9 +80,44 @@ import useNodesAvailableVarList, {
   useGetNodesAvailableVarList,
 } from './use-nodes-available-var-list'
 import { useNodesMetaData } from './use-nodes-meta-data'
+import { useToolCollections } from './use-tool-collections'
 import { useGetToolIconSources } from './use-tool-icon'
 
 const EMPTY_MODEL_PROVIDERS: ModelProviderSummaryResponse[] = []
+const EMPTY_MODELS: never[] = []
+
+function getChecklistQueryNeeds(nodes: readonly Node<CommonNodeType>[]) {
+  let hasInlineAgent = false
+  let hasLegacyAgent = false
+  let hasTriggerPlugin = false
+  let hasLLM = false
+  let hasKnowledgeBase = false
+  for (const node of nodes) {
+    const type = node.data?.type
+    if (type === BlockEnum.TriggerPlugin) hasTriggerPlugin = true
+    else if (type === BlockEnum.LLM) hasLLM = true
+    else if (type === BlockEnum.KnowledgeBase) hasKnowledgeBase = true
+    else if (
+      node.type === CUSTOM_NODE &&
+      isAgentV2NodeData(node.data) &&
+      hasValidInlineAgentBinding(node.data)
+    )
+      hasInlineAgent = true
+    else if (
+      type === BlockEnum.Agent &&
+      !isAgentV2NodeData(node.data) &&
+      !isExternalAgentWorkflowPreviewData(node.data)
+    )
+      hasLegacyAgent = true
+  }
+  return {
+    tools: getWorkflowToolCollectionNeeds(nodes, hasInlineAgent),
+    hasLegacyAgent,
+    hasTriggerPlugin,
+    hasLLM,
+    hasKnowledgeBase,
+  }
+}
 
 export type ChecklistItem = ToolIconSources & {
   id: string
@@ -275,51 +309,17 @@ export const useChecklist = (
     [contactQuery.data, contactQuery.isError, contactQuery.isSuccess],
   )
   const { nodesMap: nodesExtraData } = useNodesMetaData()
-  let hasInlineAgent = false
-  let hasLegacyAgent = false
-  let hasTriggerPlugin = false
-  let hasLLM = false
-  let hasKnowledgeBase = false
-  for (const node of nodes) {
-    const type = node.data?.type
-    if (type === BlockEnum.TriggerPlugin) hasTriggerPlugin = true
-    else if (type === BlockEnum.LLM) hasLLM = true
-    else if (type === BlockEnum.KnowledgeBase) hasKnowledgeBase = true
-    else if (isAgentV2NodeData(node.data)) hasInlineAgent = true
-    else if (type === BlockEnum.Agent && !isExternalAgentWorkflowPreviewData(node.data))
-      hasLegacyAgent = true
-  }
-  const nodeQueryNeeds = {
-    tools: getWorkflowToolCollectionNeeds(nodes, hasInlineAgent),
-    hasLegacyAgent,
-    hasTriggerPlugin,
-    hasLLM,
-    hasKnowledgeBase,
-  }
-  const { data: buildInTools, isError: buildInToolsError } = useQuery(
-    consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
-      enabled: nodeQueryNeeds.tools.buildIn,
-      select: selectToolsWithProvider,
-    }),
-  )
-  const { data: customTools, isError: customToolsError } = useQuery(
-    consoleQuery.workspaces.current.tools.api.get.queryOptions({
-      enabled: nodeQueryNeeds.tools.custom,
-      select: selectToolsWithProvider,
-    }),
-  )
-  const { data: workflowTools, isError: workflowToolsError } = useQuery(
-    consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
-      enabled: nodeQueryNeeds.tools.workflow,
-      select: selectToolsWithProvider,
-    }),
-  )
-  const { data: mcpTools, isError: mcpToolsError } = useQuery(
-    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
-      enabled: nodeQueryNeeds.tools.mcp,
-      select: selectToolsWithProvider,
-    }),
-  )
+  const nodeQueryNeeds = getChecklistQueryNeeds(nodes)
+  const {
+    buildInTools,
+    customTools,
+    workflowTools,
+    mcpTools,
+    buildInToolsError,
+    customToolsError,
+    workflowToolsError,
+    mcpToolsError,
+  } = useToolCollections(nodeQueryNeeds.tools)
   const inlineAgentToolProviderCatalog = createAgentToolProviderCatalog({
     buildInTools,
     customTools,
@@ -351,12 +351,14 @@ export const useChecklist = (
   })
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const shouldCheckStartNode = resourceKind === 'app'
-  const { data: modelProviders = EMPTY_MODEL_PROVIDERS } = useQuery(
+  const modelProvidersQuery = useQuery(
     consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions({
       enabled: nodeQueryNeeds.hasLLM,
       select: (response) => response.data,
     }),
   )
+  const modelProviders = modelProvidersQuery.data ?? EMPTY_MODEL_PROVIDERS
+  const isModelProvidersReady = modelProvidersQuery.isSuccess
   const workflowStore = useWorkflowStore()
   const resource = useAtomValue(editorResourceAtom)
 
@@ -480,20 +482,24 @@ export const useChecklist = (
     inlineAgentIssueTools,
     inlineAgentToolProviderCatalog,
   )
-  const { data: embeddingModelList = [] } = useQuery(
+  const embeddingModelQuery = useQuery(
     consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
       enabled: nodeQueryNeeds.hasKnowledgeBase,
       input: { params: { model_type: ModelTypeEnum.textEmbedding } },
       select: (response) => response.data,
     }),
   )
-  const { data: rerankModelList = [] } = useQuery(
+  const rerankModelQuery = useQuery(
     consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
       enabled: nodeQueryNeeds.hasKnowledgeBase,
       input: { params: { model_type: ModelTypeEnum.rerank } },
       select: (response) => response.data,
     }),
   )
+  const embeddingModelList = embeddingModelQuery.data ?? EMPTY_MODELS
+  const rerankModelList = rerankModelQuery.data ?? EMPTY_MODELS
+  const isKnowledgeBaseModelsPending =
+    nodeQueryNeeds.hasKnowledgeBase && (embeddingModelQuery.isPending || rerankModelQuery.isPending)
   const knowledgeBaseEmbeddingProviders = useMemo(() => {
     const providers = new Set<string>()
 
@@ -692,7 +698,7 @@ export const useChecklist = (
         if (isPluginMissing) {
           errorMessages.push(t(($) => $['nodes.common.pluginNotInstalled'], { ns: 'workflow' }))
         } else {
-          if (node!.data.type === BlockEnum.LLM) {
+          if (node!.data.type === BlockEnum.LLM && isModelProvidersReady) {
             const llmNodeData = node!.data as LLMNodeType
             const modelProvider = resolveLLMNodeModel(
               llmNodeData.model,
@@ -710,7 +716,9 @@ export const useChecklist = (
               errorMessages.push(t(($) => $['errorMsg.configureModel'], { ns: 'workflow' }))
           }
 
-          if (validator) {
+          const skipKnowledgeBaseValidation =
+            node!.data.type === BlockEnum.KnowledgeBase && isKnowledgeBaseModelsPending
+          if (validator && !skipKnowledgeBaseValidation) {
             const validationError = validator(
               checkData,
               t,
@@ -875,6 +883,8 @@ export const useChecklist = (
     getToolMessage,
     resourceKind,
     contactLookup,
+    isModelProvidersReady,
+    isKnowledgeBaseModelsPending,
   ])
 
   // Test connections belong to Studio. Only workflow errors should block publishing or preview.
@@ -912,26 +922,7 @@ export const useChecklistBeforePublish = ({
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const store = useStoreApi()
   const nodes = useNodes()
-  let hasPublishLegacyAgent = false
-  let hasPublishLLM = false
-  let hasPublishKnowledgeBase = false
-  for (const node of nodes) {
-    const type = node.data?.type
-    if (type === BlockEnum.LLM) hasPublishLLM = true
-    else if (type === BlockEnum.KnowledgeBase) hasPublishKnowledgeBase = true
-    else if (
-      type === BlockEnum.Agent &&
-      !isAgentV2NodeData(node.data) &&
-      !isExternalAgentWorkflowPreviewData(node.data)
-    )
-      hasPublishLegacyAgent = true
-  }
-  const publishQueryNeeds = {
-    tools: getWorkflowToolCollectionNeeds(nodes),
-    hasLegacyAgent: hasPublishLegacyAgent,
-    hasLLM: hasPublishLLM,
-    hasKnowledgeBase: hasPublishKnowledgeBase,
-  }
+  const publishQueryNeeds = getChecklistQueryNeeds(nodes)
   const { setNodes } = useCollaborativeWorkflow()
   const { nodesMap: nodesExtraData } = useNodesMetaData()
   const { data: strategyProviders } = useQuery(
@@ -963,24 +954,10 @@ export const useChecklistBeforePublish = ({
       select: (response) => response.data,
     }),
   )
-  const { data: buildInTools } = useQuery(
-    consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
-      enabled: publishQueryNeeds.tools.buildIn,
-      select: selectToolsWithProvider,
-    }),
-  )
-  const { data: customTools } = useQuery(
-    consoleQuery.workspaces.current.tools.api.get.queryOptions({
-      enabled: publishQueryNeeds.tools.custom,
-      select: selectToolsWithProvider,
-    }),
-  )
-  const { data: workflowTools } = useQuery(
-    consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
-      enabled: publishQueryNeeds.tools.workflow,
-      select: selectToolsWithProvider,
-    }),
-  )
+  const { buildInTools, customTools, workflowTools } = useToolCollections({
+    ...publishQueryNeeds.tools,
+    mcp: false,
+  })
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const shouldCheckStartNode = resourceKind === 'app'
 
@@ -989,6 +966,8 @@ export const useChecklistBeforePublish = ({
       data: CommonNodeType<object>,
       datasets: DatasetDetailWithPartialMembersResponse[],
       embeddingProviderModelMap?: Partial<Record<string, ModelItem[]>>,
+      resolvedEmbeddingModelList = embeddingModelList,
+      resolvedRerankModelList = rerankModelList,
     ) => {
       let checkData = data
       if (data.type === BlockEnum.KnowledgeRetrieval) {
@@ -1015,11 +994,11 @@ export const useChecklistBeforePublish = ({
           .embedding_model_provider
         checkData = {
           ...data,
-          _embeddingModelList: embeddingModelList,
+          _embeddingModelList: resolvedEmbeddingModelList,
           _embeddingProviderModelList: modelProviderName
             ? embeddingProviderModelMap?.[modelProviderName]
             : undefined,
-          _rerankModelList: rerankModelList,
+          _rerankModelList: resolvedRerankModelList,
         } as CommonNodeType<KnowledgeBaseNodeType>
       }
       return checkData
@@ -1138,15 +1117,73 @@ export const useChecklistBeforePublish = ({
       }
     }
 
-    const [embeddingProviderModelMap, datasets, contactLookup] = await Promise.all([
+    const filteredNeeds = getChecklistQueryNeeds(filteredNodes)
+
+    const fetchLatestModelProviders = async () => {
+      if (!filteredNeeds.hasLLM) return modelProviders
+      try {
+        const response = await queryClient.query(
+          consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions({
+            staleTime: 'static',
+          }),
+        )
+        return response.data
+      } catch {
+        return modelProviders
+      }
+    }
+
+    const fetchLatestEmbeddingModels = async () => {
+      if (!filteredNeeds.hasKnowledgeBase) return embeddingModelList
+      try {
+        const response = await queryClient.query(
+          consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
+            input: { params: { model_type: ModelTypeEnum.textEmbedding } },
+            staleTime: 'static',
+          }),
+        )
+        return response.data
+      } catch {
+        return embeddingModelList
+      }
+    }
+
+    const fetchLatestRerankModels = async () => {
+      if (!filteredNeeds.hasKnowledgeBase) return rerankModelList
+      try {
+        const response = await queryClient.query(
+          consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
+            input: { params: { model_type: ModelTypeEnum.rerank } },
+            staleTime: 'static',
+          }),
+        )
+        return response.data
+      } catch {
+        return rerankModelList
+      }
+    }
+
+    const [
+      embeddingProviderModelMap,
+      datasets,
+      contactLookup,
+      resolvedModelProviders,
+      resolvedEmbeddingModelList,
+      resolvedRerankModelList,
+    ] = await Promise.all([
       fetchKnowledgeBaseProviderModelMap(),
       fetchLatestDatasets(),
       fetchLatestContactLookup(),
+      fetchLatestModelProviders(),
+      fetchLatestEmbeddingModels(),
+      fetchLatestRerankModels(),
     ])
 
     if (datasets === null) return false
 
-    const installedPluginIds = new Set(modelProviders.map((p) => extractPluginId(p.provider)))
+    const installedPluginIds = new Set(
+      resolvedModelProviders.map((p) => extractPluginId(p.provider)),
+    )
     const map = getNodesAvailableVarList(nodes)
     for (let i = 0; i < filteredNodes.length; i++) {
       const node = filteredNodes[i]
@@ -1288,7 +1325,13 @@ export const useChecklistBeforePublish = ({
 
       if (isHumanInputV2NodeData(node!.data)) moreDataForCheckValid = contactLookup
 
-      const checkData = getCheckData(node!.data, datasets, embeddingProviderModelMap)
+      const checkData = getCheckData(
+        node!.data,
+        datasets,
+        embeddingProviderModelMap,
+        resolvedEmbeddingModelList,
+        resolvedRerankModelList,
+      )
       const validator = resolveNodeValidator(node!.data, nodesExtraData)
       if (validator) {
         const { errorMessage } = validator(
@@ -1396,6 +1439,8 @@ export const useChecklistBeforePublish = ({
     deploymentEdition,
     hasUnresolvedItems,
     onCloudDepthLimitExceeded,
+    embeddingModelList,
+    rerankModelList,
   ])
 
   return {

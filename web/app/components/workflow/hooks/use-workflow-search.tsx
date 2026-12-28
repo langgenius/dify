@@ -1,19 +1,17 @@
 import type { LLMNodeType } from '../nodes/llm/types'
 import type { CommonNodeType } from '../types'
 import type { ToolIconSources } from '../utils/tool-icon-sources'
-import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo } from 'react'
 import { useNodes } from 'reactflow'
 import { CollectionType } from '@/app/components/tools/types'
-import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { registerWorkflowNodeSearch } from '@/app/components/workflow/goto-anything-search'
-import { consoleQuery } from '@/service/console'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { BlockEnum } from '../types'
 import { setupNodeSelectionListener } from '../utils/node-navigation'
 import { getWorkflowToolCollectionNeeds } from '../utils/tool-provider'
 import { useNodesInteractions } from './use-nodes-interactions'
+import { useToolCollections } from './use-tool-collections'
 
 /**
  * Hook to register workflow nodes search functionality
@@ -23,30 +21,8 @@ export const useWorkflowSearch = () => {
   const { handleNodeSelect } = useNodesInteractions()
 
   // Filter and process nodes for search
-  const toolNeeds = getWorkflowToolCollectionNeeds(nodes)
-  const { data: buildInTools } = useQuery(
-    consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
-      enabled: toolNeeds.buildIn,
-      select: selectToolsWithProvider,
-    }),
-  )
-  const { data: customTools } = useQuery(
-    consoleQuery.workspaces.current.tools.api.get.queryOptions({
-      enabled: toolNeeds.custom,
-      select: selectToolsWithProvider,
-    }),
-  )
-  const { data: workflowTools } = useQuery(
-    consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
-      enabled: toolNeeds.workflow,
-      select: selectToolsWithProvider,
-    }),
-  )
-  const { data: mcpTools } = useQuery(
-    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
-      enabled: toolNeeds.mcp,
-      select: selectToolsWithProvider,
-    }),
+  const { buildInTools, customTools, workflowTools, mcpTools } = useToolCollections(
+    getWorkflowToolCollectionNeeds(nodes),
   )
 
   // Extract tool icon logic - clean separation of concerns

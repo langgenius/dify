@@ -9,9 +9,7 @@ import type { ToolProviderCollections } from '../utils/tool-provider'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { resolveDatasourceIcon } from '@/app/components/rag-pipeline/utils/datasource-icon'
-import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { useResolvedTheme } from '@/features/theme/hooks'
-import { consoleQuery } from '@/service/console'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { canFindTool } from '@/utils'
 import { useStore } from '../store/workflow'
@@ -22,6 +20,7 @@ import {
   getNeededToolCollections,
   getToolProviders,
 } from '../utils/tool-provider'
+import { useToolCollections } from './use-tool-collections'
 
 const isTriggerPluginNode = (data: Node['data']): data is PluginTriggerNodeType =>
   data.type === BlockEnum.TriggerPlugin
@@ -94,30 +93,7 @@ export const useToolIconSources = (data?: Node['data']) => {
       ? getNeededToolCollections(data.provider_type)
       : { buildIn: false, custom: false, workflow: false, mcp: false }
   const isTriggerPlugin = Boolean(data && isTriggerPluginNode(data))
-  const { data: buildInTools } = useQuery(
-    consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
-      enabled: toolNeeds.buildIn,
-      select: selectToolsWithProvider,
-    }),
-  )
-  const { data: customTools } = useQuery(
-    consoleQuery.workspaces.current.tools.api.get.queryOptions({
-      enabled: toolNeeds.custom,
-      select: selectToolsWithProvider,
-    }),
-  )
-  const { data: workflowTools } = useQuery(
-    consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
-      enabled: toolNeeds.workflow,
-      select: selectToolsWithProvider,
-    }),
-  )
-  const { data: mcpTools } = useQuery(
-    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
-      enabled: toolNeeds.mcp,
-      select: selectToolsWithProvider,
-    }),
-  )
+  const { buildInTools, customTools, workflowTools, mcpTools } = useToolCollections(toolNeeds)
   const dataSourceList = useStore((s) => s.dataSourceList)
   const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions(isTriggerPlugin))
   return useMemo(
@@ -147,30 +123,12 @@ type ToolIconQueryOptions = {
 
 export const useGetToolIconSources = (options: ToolIconQueryOptions = {}) => {
   const { buildIn = true, custom = true, workflow = true, mcp = true, triggers = true } = options
-  const { data: buildInTools } = useQuery(
-    consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
-      enabled: buildIn,
-      select: selectToolsWithProvider,
-    }),
-  )
-  const { data: customTools } = useQuery(
-    consoleQuery.workspaces.current.tools.api.get.queryOptions({
-      enabled: custom,
-      select: selectToolsWithProvider,
-    }),
-  )
-  const { data: workflowTools } = useQuery(
-    consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
-      enabled: workflow,
-      select: selectToolsWithProvider,
-    }),
-  )
-  const { data: mcpTools } = useQuery(
-    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
-      enabled: mcp,
-      select: selectToolsWithProvider,
-    }),
-  )
+  const { buildInTools, customTools, workflowTools, mcpTools } = useToolCollections({
+    buildIn,
+    custom,
+    workflow,
+    mcp,
+  })
   const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions(triggers))
   const storeBuiltInTools = useStore((s) => s.buildInTools)
   const storeCustomTools = useStore((s) => s.customTools)

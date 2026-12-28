@@ -1,17 +1,15 @@
 import type { SchemaDefinitionItemResponse } from '@dify/contracts/api/console/spec/types.gen'
 import type { Node, ValueSelector } from '@/app/components/workflow/types'
 import type { VarInInspect } from '@/types/workflow'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
-import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { toNodeOutputVars } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
-import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { fetchNodeInspectVars } from '@/service/workflow'
 import {
@@ -27,6 +25,7 @@ import { VarInInspectType } from '@/types/workflow'
 import { getWorkflowToolCollectionNeeds } from '../utils/tool-provider'
 import { useEdgesInteractionsWithoutSync } from './use-edges-interactions-without-sync'
 import { useNodesInteractionsWithoutSync } from './use-nodes-interactions-without-sync'
+import { useToolCollections } from './use-tool-collections'
 
 export const useInspectVarsCrudCommon = () => {
   const resource = useAtomValue(editorResourceAtom)
@@ -55,30 +54,8 @@ export const useInspectVarsCrudCommon = () => {
   const { handleCancelNodeSuccessStatus } = useNodesInteractionsWithoutSync()
   const { handleEdgeCancelRunningStatus } = useEdgesInteractionsWithoutSync()
   const nodes = useNodes()
-  const toolNeeds = getWorkflowToolCollectionNeeds(nodes)
-  const { data: buildInTools } = useQuery(
-    consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
-      enabled: toolNeeds.buildIn,
-      select: selectToolsWithProvider,
-    }),
-  )
-  const { data: customTools } = useQuery(
-    consoleQuery.workspaces.current.tools.api.get.queryOptions({
-      enabled: toolNeeds.custom,
-      select: selectToolsWithProvider,
-    }),
-  )
-  const { data: workflowTools } = useQuery(
-    consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
-      enabled: toolNeeds.workflow,
-      select: selectToolsWithProvider,
-    }),
-  )
-  const { data: mcpTools } = useQuery(
-    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
-      enabled: toolNeeds.mcp,
-      select: selectToolsWithProvider,
-    }),
+  const { buildInTools, customTools, workflowTools, mcpTools } = useToolCollections(
+    getWorkflowToolCollectionNeeds(nodes),
   )
 
   const getNodeInspectVars = useCallback(

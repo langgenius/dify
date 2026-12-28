@@ -337,4 +337,58 @@ describe('useGetToolIconSources', () => {
       expect(state?.dataUpdatedAt).toBe(0)
     }
   })
+
+  it('should fetch only the matching tool collection for a Tool node', () => {
+    const { queryClient } = createConsoleQueryWrapper()
+    vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}))
+    renderWorkflowHookBase(
+      () =>
+        useToolIconSources({
+          ...baseNodeData,
+          type: BlockEnum.Tool,
+          provider_type: CollectionType.builtIn,
+          provider_id: 'builtin-1',
+          provider_name: 'builtin',
+        }),
+      { queryClient },
+    )
+
+    const tools = consoleQuery.workspaces.current.tools
+    expect(queryClient.getQueryState(tools.builtin.get.queryKey())?.fetchStatus).toBe('fetching')
+    expect(queryClient.getQueryState(tools.api.get.queryKey())?.fetchStatus).toBe('idle')
+    expect(queryClient.getQueryState(tools.workflow.get.queryKey())?.fetchStatus).toBe('idle')
+    expect(queryClient.getQueryState(tools.mcp.get.queryKey())?.fetchStatus).toBe('idle')
+    expect(
+      queryClient.getQueryState(
+        consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }),
+      )?.fetchStatus,
+    ).toBe('idle')
+  })
+
+  it('should fetch only trigger plugins for a TriggerPlugin node', () => {
+    const { queryClient } = createConsoleQueryWrapper()
+    vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}))
+    renderWorkflowHookBase(
+      () =>
+        useToolIconSources({
+          ...baseNodeData,
+          type: BlockEnum.TriggerPlugin,
+          plugin_id: 'trigger-1',
+          provider_id: 'trigger-1',
+          provider_name: 'trigger-1',
+        }),
+      { queryClient },
+    )
+
+    const tools = consoleQuery.workspaces.current.tools
+    expect(queryClient.getQueryState(tools.builtin.get.queryKey())?.fetchStatus).toBe('idle')
+    expect(queryClient.getQueryState(tools.api.get.queryKey())?.fetchStatus).toBe('idle')
+    expect(queryClient.getQueryState(tools.workflow.get.queryKey())?.fetchStatus).toBe('idle')
+    expect(queryClient.getQueryState(tools.mcp.get.queryKey())?.fetchStatus).toBe('idle')
+    expect(
+      queryClient.getQueryState(
+        consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }),
+      )?.fetchStatus,
+    ).toBe('fetching')
+  })
 })
