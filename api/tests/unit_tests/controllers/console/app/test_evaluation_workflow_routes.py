@@ -24,7 +24,7 @@ from tests.helpers.unit.model_factories import make_account, make_app
 
 def _service(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> WorkflowService:
     service = WorkflowService(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
-    monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
+    monkeypatch.setattr(workflow_module, "WorkflowService", lambda **_kwargs: service)
     return service
 
 
@@ -111,21 +111,25 @@ def test_ordinary_publish_route_maps_evaluation_denial(
 ) -> None:
     service = _service(sqlite_session, monkeypatch)
 
-    def deny_publish(**_kwargs: object) -> None:
+    calls: list[dict[str, object]] = []
+
+    def deny_publish(**kwargs: object) -> None:
+        calls.append(kwargs)
         raise service_error()
 
     monkeypatch.setattr(service, "publish_workflow", deny_publish)
-    monkeypatch.setattr(
-        workflow_module.session_factory,
-        "get_session_maker",
-        lambda: sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
-    )
     api = workflow_module.PublishedWorkflowApi()
     with app.test_request_context("/apps/app-1/workflows/publish", method="POST"):
         with pytest.raises(http_error):
             unwrap(api.post)(
-                api, workflow_module.PublishWorkflowPayload(), make_account(), make_app(mode=AppMode.WORKFLOW)
+                api,
+                workflow_module.PublishWorkflowPayload(),
+                sqlite_session,
+                make_account(),
+                make_app(mode=AppMode.WORKFLOW),
             )
+
+    assert calls[0]["session"] is sqlite_session
 
 
 def test_convert_workflow_kind_route_maps_query_and_response(
