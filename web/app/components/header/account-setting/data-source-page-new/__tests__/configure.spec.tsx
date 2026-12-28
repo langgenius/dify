@@ -226,7 +226,11 @@ describe('Configure Component', () => {
 
       expect(service.addCredential).toHaveBeenCalledExactlyOnceWith({
         params: { provider_id: 'test-provider' },
-        body: { credentials: { api_key: 'datasource-key' }, name: 'Team source' },
+        body: {
+          credentials: { api_key: 'datasource-key' },
+          name: 'Team source',
+          visibility: 'all_team_members',
+        },
       })
       expect(mockOnOAuthUpdate).not.toHaveBeenCalled()
       expect(
