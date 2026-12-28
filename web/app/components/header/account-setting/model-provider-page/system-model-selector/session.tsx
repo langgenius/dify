@@ -24,6 +24,7 @@ import { ModelTypeEnum } from '../declarations'
 import { ModelSelector } from '../model-selector'
 import { systemModelDialog } from './handle'
 import { SystemModelFieldsSkeleton } from './loading'
+import { systemModelTypes } from './types'
 
 type SystemModelLabelKey =
   | 'modelProvider.systemReasoningModel.key'
@@ -38,14 +39,6 @@ type SystemModelTipKey =
   | 'modelProvider.rerankModel.tip'
   | 'modelProvider.speechToTextModel.tip'
   | 'modelProvider.ttsModel.tip'
-
-const systemModelTypes = [
-  ModelTypeEnum.textGeneration,
-  ModelTypeEnum.textEmbedding,
-  ModelTypeEnum.rerank,
-  ModelTypeEnum.speech2text,
-  ModelTypeEnum.tts,
-] as const
 
 type DefaultModelDraft = Partial<Record<ModelTypeEnum, DefaultModel>>
 type ClearTarget = {

@@ -145,6 +145,20 @@ class FeatureService:
         billing_info = BillingService.get_info(tenant_id, exclude_vector_space=True)
         return CloudPlan(billing_info.subscription.plan)
 
+    @staticmethod
+    def get_agent_call_concurrent_limit(tenant_id: str) -> int:
+        """Choose the configured self-hosted cap or the Cloud backend's workspace-plan cap.
+
+        Resolve the cached subscription before taking Call database locks. A
+        missing plan or missing configured tier selects the lowest safe limit.
+        """
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return dify_config.AGENT_CALL_CONCURRENT_LIMIT
+        limits = dify_config.AGENT_CALL_SAAS_CONCURRENT_LIMITS
+        floor = min(limits.values(), default=1)
+        resolved = BillingService.get_plan_bulk_with_cache((tenant_id,)).get(tenant_id)
+        return limits.get(resolved.plan, floor) if resolved is not None else floor
+
     @classmethod
     def get_credit_pool_type(cls, tenant_id: str, *, plan: CloudPlan | None = None) -> ProviderQuotaType | None:
         """Return the hosted credit pool a workspace spends from, or ``None`` outside Cloud.
@@ -176,6 +190,11 @@ class FeatureService:
         if not tenant_id:
             return False
         return cls._is_paid_cloud_workspace(tenant_id, plan)
+
+    @staticmethod
+    def is_workflow_point_and_talk_enabled() -> bool:
+        """Report whether Point and Talk canvas editing is enabled on this deployment."""
+        return dify_config.WORKFLOW_POINT_AND_TALK_ENABLED
 
     @staticmethod
     def is_evaluation_supported() -> bool:
@@ -364,7 +383,7 @@ class FeatureService:
             dify_config.EDUCATION_ENABLED and dify_config.DEPLOYMENT_EDITION in EDUCATION_EDITIONS
         )
         features.enable_skill = dify_config.ENABLE_SKILL
-        features.dify_builder_enabled = dify_config.DIFY_BUILDER_ENABLED
+        features.workflow_point_and_talk_enabled = cls.is_workflow_point_and_talk_enabled()
         features.enable_knowledge_fs = get_knowledge_fs_features().enabled
         features.enable_file_scan = dify_config.FILE_SCAN_ENABLED
 

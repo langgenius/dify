@@ -31,12 +31,14 @@ export function RoleList({
   editorHandle,
   viewerHandle,
   savedId,
+  readOnly = false,
   onDuplicate,
   onDelete,
 }: {
   editorHandle: SheetHandle<RoleEditorTarget>
   viewerHandle: SheetHandle<RbacRole>
   savedId?: string
+  readOnly?: boolean
   onDuplicate: (role: RbacRole) => void
   onDelete: (role: RbacRole) => void
 }) {
@@ -70,6 +72,7 @@ export function RoleList({
                   role={role}
                   memberCount={members && getRoleMembers(members, role.id).length}
                   isLastSaved={role.id === savedId}
+                  readOnly={readOnly}
                   editorHandle={editorHandle}
                   viewerHandle={viewerHandle}
                   onDuplicate={() => onDuplicate(role)}
@@ -88,6 +91,7 @@ function RoleRow({
   role,
   memberCount,
   isLastSaved,
+  readOnly,
   editorHandle,
   viewerHandle,
   onDuplicate,
@@ -97,6 +101,7 @@ function RoleRow({
   /** Unknown until the members have loaded. */
   memberCount?: number
   isLastSaved: boolean
+  readOnly: boolean
   editorHandle: SheetHandle<RoleEditorTarget>
   viewerHandle: SheetHandle<RbacRole>
   onDuplicate: () => void
@@ -105,6 +110,7 @@ function RoleRow({
   const { t } = useTranslation(['navigation', 'permission'])
   const locale = useLocale()
   const nameId = useId()
+  const openAsViewer = (role.is_builtin ?? false) || readOnly
   // Who can hand out access matters most, so it is not left to the sheet.
   const managedAreas = [
     { key: 'workspace.member.manage', name: t(($) => $['settings.members'], { ns: 'navigation' }) },
@@ -117,7 +123,7 @@ function RoleRow({
       className="relative border-b border-divider-subtle hover:bg-state-base-hover-subtle has-data-popup-open:bg-state-base-hover-subtle"
     >
       <th scope="row" aria-labelledby={nameId} className="py-3 ps-3 pe-4 text-start font-normal">
-        {role.is_builtin ? (
+        {openAsViewer ? (
           <SheetTrigger<RbacRole>
             handle={viewerHandle}
             payload={role}
@@ -172,8 +178,9 @@ function RoleRow({
           <ItemMenu
             name={role.name}
             isBuiltin={role.is_builtin ?? false}
+            readOnly={readOnly}
             onOpen={() => {
-              if (role.is_builtin) viewerHandle.openWithPayload(role)
+              if (openAsViewer) viewerHandle.openWithPayload(role)
               else editorHandle.openWithPayload({ role })
             }}
             onDuplicate={onDuplicate}

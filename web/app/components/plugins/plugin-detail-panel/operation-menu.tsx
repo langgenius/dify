@@ -29,9 +29,9 @@ type OperationMenuProps = Pick<MenuContentProps, 'side' | 'align'> & {
   triggerSize?: IconButtonProps['size']
   triggerAriaLabel?: string
   destructiveRemove?: boolean
-  showCheckVersion?: boolean
+  showCheckVersion: boolean
   requiresUpgrade?: boolean
-  showRemove?: boolean
+  showRemove: boolean
 }
 
 export function OperationMenu({
@@ -47,9 +47,9 @@ export function OperationMenu({
   triggerSize = 'md',
   triggerAriaLabel,
   destructiveRemove = false,
-  showCheckVersion = true,
+  showCheckVersion,
   requiresUpgrade = false,
-  showRemove = true,
+  showRemove,
 }: OperationMenuProps) {
   const { t } = useTranslation(['plugin'])
   const marketplace = useMarketplace()

@@ -5,7 +5,7 @@ import type { SiteInfo } from '@/models/share'
 import type { AppSourceType } from '@/service/share'
 import type { VisionFile, VisionSettings } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import TextGenerationRes from '@/app/components/app/text-generate/item'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -74,9 +74,9 @@ const Result = ({
   hideInlineStopButton = false,
 }: IResultProps) => {
   const { t } = useTranslation(['share', 'appDebug', 'common', 'workflow'])
-  const notify = useCallback(({ type, message }: { type: ToastType; message: string }) => {
+  const notify = ({ type, message }: { type: ToastType; message: string }) => {
     toast(message, { type })
-  }, [])
+  }
   const runState = useResultRun({
     appId,
     appSourceType,

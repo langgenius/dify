@@ -39,9 +39,10 @@ import {
 import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
 import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 import { toast } from '@/app/notifications'
-import { getAgentACLCapabilities, getAgentDefaultSection } from '@/features/agent-v2/acl'
+import { getAgentDefaultSection } from '@/features/agent-v2/acl'
+import { referencingApps } from '@/features/agent-v2/agent-references'
 import { DeleteAgentForm } from '@/features/agent-v2/delete-agent-form'
-import { useCanCreateAgents } from '@/features/agent-v2/permissions'
+import { useAgentACLCapabilities, useCanCreateAgents } from '@/features/agent-v2/permissions'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -73,7 +74,8 @@ type AgentRosterListProps = {
   onOpenTagManagement: () => void
 } & Pick<ComponentProps<'div'>, 'aria-labelledby'>
 
-type DeleteAgentDialogPayload = Pick<AgentAppPartial, 'id' | 'name'> & {
+type DeleteAgentDialogPayload = {
+  agent: AgentAppPartial
   fallbackFocus: RefObject<HTMLElement | null>
   adjacentFocusTargets: HTMLElement[]
 }
@@ -206,7 +208,7 @@ function AgentRosterCard({
   const { formatTime } = useTimestamp()
   const itemRef = useRef<HTMLLIElement>(null)
   const { exportAppDsl, isExporting } = useExportAppDsl()
-  const capabilities = getAgentACLCapabilities(agent.permission_keys)
+  const capabilities = useAgentACLCapabilities(agent.permission_keys)
   const isPreviewOnly = agent.permission_keys?.length === 1 && capabilities.canPreview
   const canDuplicate = useCanCreateAgents() && capabilities.canPreview
   const hasActions =
@@ -222,9 +224,12 @@ function AgentRosterCard({
           t(($) => $['roster.dateTimeFormat'], { ns: 'agentRoster' }),
         )
       : null
-  const referenceCount = agent.published_reference_count ?? 0
-  const publishedReferences = agent.published_references ?? []
-  const hasPublishedReferences = publishedReferences.length > 0
+  const references = referencingApps(
+    agent.id,
+    agent.published_references,
+    agent.agent_app_references,
+  )
+  const referenceCount = references.length || agent.published_reference_count || 0
   const isDraft = agent.active_config_is_published !== true
 
   const handleExport = () => {
@@ -337,10 +342,10 @@ function AgentRosterCard({
         />
       </ResourceCardTags>
       <ResourceCardFooter>
-        {hasPublishedReferences ? (
+        {references.length > 0 ? (
           <AgentWorkflowReferencesMenu
             agentName={agent.name}
-            publishedReferences={publishedReferences}
+            references={references}
             referenceCount={referenceCount}
           />
         ) : (
@@ -381,8 +386,6 @@ export function AgentRosterList({
   const [duplicateDialog] = useState(() => createDialogHandle<AgentAppPartial>())
   const agentUpdate = useMutation(consoleQuery.agent.byAgentId.put.mutationOptions())
   const agentCopy = useMutation(consoleQuery.agent.byAgentId.copy.post.mutationOptions())
-  const editPreparingRef = useRef(false)
-  const duplicatePreparingRef = useRef(false)
   const regionRef = useRef<HTMLDivElement>(null)
   const deletion = useMutation(
     consoleQuery.agent.byAgentId.delete.mutationOptions({
@@ -434,8 +437,7 @@ export function AgentRosterList({
                 onOpenTagManagement={onOpenTagManagement}
                 onDelete={(item) => {
                   deleteDialog.openWithPayload({
-                    id: agent.id,
-                    name: agent.name,
+                    agent,
                     adjacentFocusTargets: getAdjacentResourceCardEntries(item),
                     fallbackFocus: { current: null },
                   })
@@ -467,11 +469,7 @@ export function AgentRosterList({
         handle={editDialog}
         disablePointerDismissal
         onOpenChange={(open, details) => {
-          if (
-            !open &&
-            (agentUpdate.isPending || editPreparingRef.current) &&
-            details.reason !== 'imperative-action'
-          )
+          if (!open && agentUpdate.isPending && details.reason !== 'imperative-action')
             details.cancel()
         }}
         onOpenChangeComplete={(open) => {
@@ -483,9 +481,6 @@ export function AgentRosterList({
             <EditAgentDialogContent
               agent={payload}
               pending={agentUpdate.isPending}
-              onPreparingChange={(preparing) => {
-                editPreparingRef.current = preparing
-              }}
               onSubmit={(body) => {
                 if (agentUpdate.isPending) return
                 agentUpdate.mutate(
@@ -501,11 +496,7 @@ export function AgentRosterList({
         handle={duplicateDialog}
         disablePointerDismissal
         onOpenChange={(open, details) => {
-          if (
-            !open &&
-            (agentCopy.isPending || duplicatePreparingRef.current) &&
-            details.reason !== 'imperative-action'
-          )
+          if (!open && agentCopy.isPending && details.reason !== 'imperative-action')
             details.cancel()
         }}
         onOpenChangeComplete={(open) => {
@@ -517,9 +508,6 @@ export function AgentRosterList({
             <DuplicateAgentDialogContent
               agent={payload}
               pending={agentCopy.isPending}
-              onPreparingChange={(preparing) => {
-                duplicatePreparingRef.current = preparing
-              }}
               onSubmit={(body) => {
                 if (agentCopy.isPending) return
                 agentCopy.mutate(
@@ -554,7 +542,7 @@ export function AgentRosterList({
           >
             {payload && (
               <DeleteAgentForm
-                agentName={payload.name}
+                agent={payload.agent}
                 isPending={deletion.isPending}
                 error={
                   deletion.isError
@@ -567,7 +555,7 @@ export function AgentRosterList({
                 onSubmit={() => {
                   if (deletion.isPending) return
                   deletion.mutate(
-                    { params: { agent_id: payload.id } },
+                    { params: { agent_id: payload.agent.id } },
                     {
                       onSuccess: () => {
                         payload.fallbackFocus.current = regionRef.current

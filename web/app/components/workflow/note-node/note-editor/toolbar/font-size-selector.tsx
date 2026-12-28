@@ -1,6 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFontSize } from './hooks'
 
@@ -73,4 +72,4 @@ const FontSizeSelector = () => {
   )
 }
 
-export default memo(FontSizeSelector)
+export default FontSizeSelector

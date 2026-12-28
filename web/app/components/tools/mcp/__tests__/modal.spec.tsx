@@ -1,6 +1,7 @@
 import type { FileWithSignedUrl } from '@dify/contracts/api/console/remote-files/types.gen'
 import type { SsoProtocol } from '@dify/contracts/api/console/system-features/types.gen'
 import type { ComponentProps } from 'react'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
@@ -10,7 +11,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { mockEmojiData, renderWithEmoji } from '@/test/emoji-picker'
 import { createMcpProviderFixture as createProvider } from '@/test/fixtures/mcp'
-import MCPModal from '../modal'
+import { MCPDialogContent } from '../modal'
 
 const request = vi.hoisted(() => vi.fn<typeof import('@/service/base').request>())
 vi.mock('@/service/base', () => ({ request }))
@@ -27,27 +28,31 @@ const uploadedIcon = {
 } satisfies FileWithSignedUrl
 
 const setup = (
-  props: Partial<ComponentProps<typeof MCPModal>> = {},
+  props: Partial<ComponentProps<typeof MCPDialogContent>> = {},
   sso?: { enabled: boolean; protocol: SsoProtocol | null },
 ) => {
-  const onConfirm = vi.fn()
-  const onHide = vi.fn()
+  const onSave = vi.fn()
+  const onOpenChange = vi.fn()
   const { wrapper: ConsoleWrapper } = createConsoleQueryWrapper({
     systemFeatures: {
       sso_enforced_for_signin: sso?.enabled ?? false,
       sso_enforced_for_signin_protocol: sso?.protocol ?? null,
     },
   })
-  const modalProps = { show: true, onConfirm, onHide, ...props }
-  const view = renderWithEmoji(<MCPModal {...modalProps} />, {
-    wrapper: ({ children }) => (
-      <ConsoleWrapper>
-        {children}
-        <AppToaster timeout={0} />
-      </ConsoleWrapper>
-    ),
-  })
-  return { ...view, onConfirm, onHide, modalProps, user: userEvent.setup() }
+  const view = renderWithEmoji(
+    <Dialog defaultOpen onOpenChange={onOpenChange}>
+      <MCPDialogContent isSaving={false} onSave={onSave} {...props} />
+    </Dialog>,
+    {
+      wrapper: ({ children }) => (
+        <ConsoleWrapper>
+          {children}
+          <AppToaster timeout={0} />
+        </ConsoleWrapper>
+      ),
+    },
+  )
+  return { ...view, onSave, onOpenChange, user: userEvent.setup() }
 }
 
 const replaceField = async (
@@ -79,8 +84,8 @@ afterEach(() => toast.dismiss())
 mockEmojiData()
 
 describe('MCP server configuration', () => {
-  it('submits a new server with defaults and the uploaded icon id, then closes', async () => {
-    const { user, onConfirm, onHide } = setup()
+  it('submits a new server with defaults and the uploaded icon id', async () => {
+    const { user, onSave } = setup()
     const icon = screen.getByRole('button', { name: 'tools.mcp.modal.changeIcon' })
     const glyph = icon.querySelector('.i-custom-vender-other-mcp')
     expect(glyph).toBeVisible()
@@ -100,7 +105,7 @@ describe('MCP server configuration', () => {
     expect(await request.mock.calls[0]?.[2]?.request?.json()).toEqual({
       url: 'https://www.google.com/s2/favicons?domain=example.co.uk&sz=128',
     })
-    expect(onConfirm).toHaveBeenCalledWith({
+    expect(onSave).toHaveBeenCalledWith({
       name: 'Test Server',
       server_url: 'https://api.example.co.uk/mcp',
       server_identifier: 'test-server',
@@ -113,38 +118,37 @@ describe('MCP server configuration', () => {
       is_dynamic_registration: true,
       identity_mode: 'off',
     })
-    expect(onHide).toHaveBeenCalledOnce()
   })
 
   it('cancels without submitting the draft', async () => {
-    const { user, onHide, onConfirm } = setup()
+    const { user, onOpenChange, onSave } = setup()
     await replaceField(user, 'name', 'Unsaved server')
     await user.click(screen.getByRole('button', { name: 'tools.mcp.modal.cancel' }))
-    expect(onHide).toHaveBeenCalledOnce()
-    expect(onConfirm).not.toHaveBeenCalled()
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, expect.anything())
+    expect(onSave).not.toHaveBeenCalled()
   })
 
   it('rejects an invalid server URL without requesting a favicon', async () => {
-    const { user, onConfirm } = setup()
+    const { user, onSave } = setup()
     await fillRequiredFields(user, 'not-a-valid-url', 'test-server')
     await waitFor(() => expect(submitButton()).toBeEnabled())
     await user.click(submitButton())
     expect(await screen.findByText('tools.mcp.modal.invalidServerUrl')).toBeInTheDocument()
-    expect(onConfirm).not.toHaveBeenCalled()
+    expect(onSave).not.toHaveBeenCalled()
     expect(request).not.toHaveBeenCalled()
   })
 
   it('rejects an invalid server identifier without submitting', async () => {
-    const { user, onConfirm } = setup()
+    const { user, onSave } = setup()
     await fillRequiredFields(user, 'https://example.com/mcp', 'Invalid Server ID!')
     await waitFor(() => expect(submitButton()).toBeEnabled())
     await user.click(submitButton())
     expect(await screen.findByText('tools.mcp.modal.invalidServerIdentifier')).toBeInTheDocument()
-    expect(onConfirm).not.toHaveBeenCalled()
+    expect(onSave).not.toHaveBeenCalled()
   })
 
   it('preserves stored credentials, headers and timeouts without re-fetching the icon', async () => {
-    const { user, onConfirm, onHide } = setup({
+    const { user, onSave } = setup({
       data: createProvider({
         configuration: { timeout: 60, sse_read_timeout: 600 },
         masked_headers: { Authorization: '***', 'X-Custom': 'value' },
@@ -161,7 +165,7 @@ describe('MCP server configuration', () => {
     // Blur the existing URL through the same UI that would upload an icon in create mode.
     await user.click(screen.getByRole('textbox', { name: 'tools.mcp.modal.serverUrl' }))
     await user.click(submitButton(true))
-    expect(onConfirm).toHaveBeenCalledWith(
+    expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
         server_url: '[__HIDDEN__]',
         icon_type: 'emoji',
@@ -174,13 +178,12 @@ describe('MCP server configuration', () => {
       }),
     )
     expect(request).not.toHaveBeenCalled()
-    expect(onHide).not.toHaveBeenCalled()
   })
 
   it('uses defaults when editing a provider without optional configuration', async () => {
-    const { user, onConfirm } = setup({ data: createProvider() })
+    const { user, onSave } = setup({ data: createProvider() })
     await user.click(submitButton(true))
-    expect(onConfirm).toHaveBeenCalledWith(
+    expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
         configuration: { timeout: 30, sse_read_timeout: 300 },
         headers: undefined,
@@ -191,13 +194,13 @@ describe('MCP server configuration', () => {
   })
 
   it('warns about changed connection details and submits their new values', async () => {
-    const { user, onConfirm } = setup({ data: createProvider() })
+    const { user, onSave } = setup({ data: createProvider() })
     await replaceField(user, 'serverUrl', 'https://new.com/mcp')
     await replaceField(user, 'serverIdentifier', 'new-server')
     expect(screen.getByText('tools.mcp.modal.serverUrlWarning')).toBeInTheDocument()
     expect(screen.getByText('tools.mcp.modal.serverIdentifierWarning')).toBeInTheDocument()
     await user.click(submitButton(true))
-    expect(onConfirm).toHaveBeenCalledWith(
+    expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
         server_url: 'https://new.com/mcp',
         server_identifier: 'new-server',
@@ -205,24 +208,20 @@ describe('MCP server configuration', () => {
     )
   })
 
-  it('loads the selected provider instead of retaining a create draft', async () => {
-    const { user, rerender, modalProps, onConfirm } = setup()
-    await replaceField(user, 'name', 'Unsaved server')
-    rerender(<MCPModal {...modalProps} data={createProvider()} />)
-    expect(screen.getByRole('textbox', { name: 'tools.mcp.modal.name' })).toHaveValue(
-      'Existing Server',
-    )
-    await user.click(submitButton(true))
-    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ name: 'Existing Server' }))
+  it('does not submit again while a save is pending', async () => {
+    const { user, onSave } = setup({ data: createProvider(), isSaving: true })
+    expect(submitButton(true)).toHaveAttribute('aria-disabled', 'true')
+    await user.type(screen.getByRole('textbox', { name: 'tools.mcp.modal.name' }), '{Enter}')
+    expect(onSave).not.toHaveBeenCalled()
   })
 
   it('submits edited timeout settings', async () => {
-    const { user, onConfirm } = setup({ data: createProvider() })
+    const { user, onSave } = setup({ data: createProvider() })
     await user.click(screen.getByRole('radio', { name: 'tools.mcp.modal.configurations' }))
     await replaceField(user, 'timeout', '45')
     await replaceField(user, 'sseReadTimeout', '450')
     await user.click(submitButton(true))
-    expect(onConfirm).toHaveBeenCalledWith(
+    expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
         configuration: { timeout: 45, sse_read_timeout: 450 },
       }),
@@ -233,15 +232,15 @@ describe('MCP server configuration', () => {
     ['https://example.com/files/uploaded-id/file-preview/icon.png', 'image', 'uploaded-id'],
     ['https://example.com/icon.png', 'emoji', '🔗'],
   ])('submits the persisted icon or its fallback for %s', async (url, type, icon) => {
-    const { user, onConfirm } = setup({ data: createProvider({ icon: url }) })
+    const { user, onSave } = setup({ data: createProvider({ icon: url }) })
     await user.click(submitButton(true))
-    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ icon_type: type, icon }))
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ icon_type: type, icon }))
   })
 
   it.each([true, false])(
     'applies an icon edit only after confirmation (confirm=%s)',
     async (confirm) => {
-      const { user, onConfirm } = setup({ data: createProvider() })
+      const { user, onSave } = setup({ data: createProvider() })
       await user.click(screen.getByRole('button', { name: 'tools.mcp.modal.changeIcon' }))
       await user.click(screen.getByRole('radio', { name: 'app.iconPicker.color.green' }))
       if (confirm) await user.click(screen.getByRole('button', { name: 'app.iconPicker.ok' }))
@@ -251,9 +250,9 @@ describe('MCP server configuration', () => {
           screen.queryByRole('dialog', { name: 'app.iconPicker.title' }),
         ).not.toBeInTheDocument(),
       )
-      expect(onConfirm).not.toHaveBeenCalled()
+      expect(onSave).not.toHaveBeenCalled()
       await user.click(submitButton(true))
-      expect(onConfirm).toHaveBeenCalledWith(
+      expect(onSave).toHaveBeenCalledWith(
         expect.objectContaining({
           icon_type: 'emoji',
           icon: '🚀',
@@ -274,12 +273,12 @@ describe('MCP server configuration', () => {
     { message: 'requestErrors.generic.network', error: new TypeError('Failed to fetch') },
   ])('allows submission after the icon upload fails with $message', async ({ error, message }) => {
     request.mockRejectedValueOnce(error)
-    const { user, onConfirm } = setup()
+    const { user, onSave } = setup()
     await fillRequiredFields(user)
     expect(await screen.findByText(message)).toBeInTheDocument()
     await waitFor(() => expect(submitButton()).toBeEnabled())
     await user.click(submitButton())
-    expect(onConfirm).toHaveBeenCalledWith(
+    expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
         icon_type: 'emoji',
         icon: '🔗',
@@ -290,19 +289,17 @@ describe('MCP server configuration', () => {
 
   it('keeps the default icon when the upload has no preview URL', async () => {
     request.mockResolvedValueOnce(Response.json({ ...uploadedIcon, url: null }))
-    const { user, onConfirm } = setup()
+    const { user, onSave } = setup()
     await fillRequiredFields(user)
     await waitFor(() => expect(submitButton()).toBeEnabled())
     await user.click(submitButton())
-    expect(onConfirm).toHaveBeenCalledWith(
-      expect.objectContaining({ icon_type: 'emoji', icon: '🔗' }),
-    )
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ icon_type: 'emoji', icon: '🔗' }))
   })
 
   it('keeps the newest URL icon when an earlier upload finishes last', async () => {
     const first = createDeferred<Response>()
     request.mockReturnValueOnce(first.promise)
-    const { user, onConfirm } = setup()
+    const { user, onSave } = setup()
     await fillRequiredFields(user, 'https://first.example.com/mcp')
     await waitFor(() => expect(request).toHaveBeenCalledOnce())
     expect(submitButton()).toBeDisabled()
@@ -319,7 +316,7 @@ describe('MCP server configuration', () => {
       await first.promise
     })
     await user.click(submitButton())
-    expect(onConfirm).toHaveBeenCalledWith(
+    expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
         server_url: 'https://second.example.org/mcp',
         icon: 'favicon-id',
@@ -357,16 +354,16 @@ describe('MCP identity forwarding', () => {
   )
 
   it('submits identity forwarding when enabled by the user', async () => {
-    const { user, onConfirm } = setup({}, { enabled: true, protocol: 'oidc' })
+    const { user, onSave } = setup({}, { enabled: true, protocol: 'oidc' })
     await fillRequiredFields(user)
     await user.click(screen.getByRole('switch', { name: 'tools.mcp.modal.forwardUserIdentity' }))
     await waitFor(() => expect(submitButton()).toBeEnabled())
     await user.click(submitButton())
-    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ identity_mode: 'idp_token' }))
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ identity_mode: 'idp_token' }))
   })
 
   it('preserves saved identity mode off', async () => {
-    const { user, onConfirm } = setup(
+    const { user, onSave } = setup(
       { data: createProvider({ identity_mode: 'off' }) },
       { enabled: true, protocol: 'oidc' },
     )
@@ -374,11 +371,11 @@ describe('MCP identity forwarding', () => {
       screen.getByRole('switch', { name: 'tools.mcp.modal.forwardUserIdentity' }),
     ).not.toBeChecked()
     await user.click(submitButton(true))
-    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ identity_mode: 'off' }))
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ identity_mode: 'off' }))
   })
 
   it('preserves saved identity mode idp_token', async () => {
-    const { user, onConfirm } = setup(
+    const { user, onSave } = setup(
       { data: createProvider({ identity_mode: 'idp_token' }) },
       { enabled: true, protocol: 'oidc' },
     )
@@ -386,12 +383,12 @@ describe('MCP identity forwarding', () => {
       screen.getByRole('switch', { name: 'tools.mcp.modal.forwardUserIdentity' }),
     ).toBeChecked()
     await user.click(submitButton(true))
-    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ identity_mode: 'idp_token' }))
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ identity_mode: 'idp_token' }))
   })
 
   it('disables saved identity forwarding when SSO is unavailable', async () => {
-    const { user, onConfirm } = setup({ data: createProvider({ identity_mode: 'idp_token' }) })
+    const { user, onSave } = setup({ data: createProvider({ identity_mode: 'idp_token' }) })
     await user.click(submitButton(true))
-    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ identity_mode: 'off' }))
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ identity_mode: 'off' }))
   })
 })

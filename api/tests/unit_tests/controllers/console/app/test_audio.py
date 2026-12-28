@@ -23,6 +23,7 @@ from controllers.console.app.audio import (
     ChatMessageAudioApi,
     ChatMessageTextApi,
     TextModesApi,
+    WorkflowDictationApi,
 )
 from controllers.console.app.error import SpeechToTextDisabledError
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
@@ -479,6 +480,7 @@ def _console_audio_app() -> Flask:
     blueprint = Blueprint("console", __name__, url_prefix="/console/api")
     api = ExternalApi(blueprint)
     api.add_resource(ChatMessageAudioApi, "/apps/<uuid:app_id>/audio-to-text")
+    api.add_resource(WorkflowDictationApi, "/apps/<uuid:app_id>/workflow-dictation")
     api.add_resource(TextModesApi, "/apps/<uuid:app_id>/text-to-audio/voices")
     api.add_resource(ChatMessageTextApi, "/apps/<uuid:app_id>/text-to-audio")
     flask_app.register_blueprint(blueprint)
@@ -573,6 +575,54 @@ class TestConsoleAudioSessionBoundary:
             yield observed
         finally:
             event.remove(Session, "do_orm_execute", record_orm_execute)
+
+    # spec: workflow-point-and-talk/open-voice-input-in-either-editor
+    @staticmethod
+    @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT, AppMode.CHAT])
+    def test_editor_dictation_before_publication(
+        console_audio_harness: _ConsoleAudioHarness,
+        sqlite_session: Session,
+        audio_runtime: AudioRuntimeObservations,
+        mode: AppMode,
+    ) -> None:
+        harness = console_audio_harness
+        app_id = str(uuid4())
+        sqlite_session.add(make_app(app_id=app_id, tenant_id=harness.tenant_id, mode=mode))
+        sqlite_session.commit()
+        audio_runtime.speech_to_text_result = "move the search node here"
+        response = harness.client.post(
+            f"/console/api/apps/{app_id}/workflow-dictation",
+            headers=harness.headers,
+            data={"file": (io.BytesIO(b"instruction"), "test.mp3", "audio/mp3")},
+        )
+        if mode == AppMode.CHAT:
+            assert response.status_code == HTTPStatus.NOT_FOUND
+            assert not audio_runtime.speech_to_text_calls
+        else:
+            assert response.status_code == HTTPStatus.OK
+            assert response.get_json() == {"text": "move the search node here"}
+
+    @staticmethod
+    @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+    # spec: workflow-point-and-talk/disable-point-and-talk-for-a-deployment
+    def test_editor_dictation_rejects_when_point_and_talk_disabled(
+        console_audio_harness: _ConsoleAudioHarness,
+        sqlite_session: Session,
+        audio_runtime: AudioRuntimeObservations,
+        mode: AppMode,
+    ) -> None:
+        harness = console_audio_harness
+        app_id = str(uuid4())
+        sqlite_session.add(make_app(app_id=app_id, tenant_id=harness.tenant_id, mode=mode))
+        sqlite_session.commit()
+        with config_overrides_context(WORKFLOW_POINT_AND_TALK_ENABLED=False):
+            response = harness.client.post(
+                f"/console/api/apps/{app_id}/workflow-dictation",
+                headers=harness.headers,
+                data={"file": (io.BytesIO(b"instruction"), "test.mp3", "audio/mp3")},
+            )
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert not audio_runtime.speech_to_text_calls
 
     @staticmethod
     def test_audio_to_text_releases_app_and_configuration_reads_before_upload(

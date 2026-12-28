@@ -13,11 +13,10 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { useQueryClient } from '@tanstack/react-query'
-import { noop } from 'es-toolkit/function'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
-import InstallFromLocalPackage from '@/app/components/plugins/install-plugin/install-from-local-package'
+import { LocalPackageInstallDialog } from '@/app/components/plugins/install-plugin/install-from-local-package'
 import { beginGitHubPluginIntent } from '@/app/components/plugins/update-plugin/check-github-update'
 import { SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS } from '@/config'
 import {
@@ -58,9 +57,7 @@ const InstallPluginMenu = ({
   const fileInputRef = useRef<HTMLInputElement>(null)
   const queryClient = useQueryClient()
   const [githubDialog] = useState(() => createDialogHandle<UpdatePluginPayload>())
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
-  const [retainedFile, setRetainedFile] = useState<File | null>(null)
-  if (selectedFile && selectedFile !== retainedFile) setRetainedFile(selectedFile)
+  const [localPackageDialog] = useState(() => createDialogHandle<File>())
   const buttonLabel = triggerLabel ?? t(($) => $.installPlugin, { ns: 'plugin' })
   const { sources, canInstallLocal, openPricing } = usePluginInstallSources()
   if (!marketplaceHref && sources.length === 0) return null
@@ -68,9 +65,7 @@ const InstallPluginMenu = ({
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0] ?? null
     event.target.value = ''
-    if (disabled || !canInstallLocal) return
-
-    if (file) setSelectedFile(file)
+    if (file && !disabled && canInstallLocal) localPackageDialog.openWithPayload(file)
   }
 
   const handleInstallMethodSelect = ({ action, requiresUpgrade }: (typeof sources)[number]) => {
@@ -156,15 +151,10 @@ const InstallPluginMenu = ({
         </div>
       </Menu>
       <GitHubInstallDialog handle={githubDialog} installContextCategory={installContextCategory} />
-      {retainedFile && (
-        <InstallFromLocalPackage
-          open={Boolean(selectedFile)}
-          file={retainedFile}
-          installContextCategory={installContextCategory}
-          onClose={() => setSelectedFile(null)}
-          onSuccess={noop}
-        />
-      )}
+      <LocalPackageInstallDialog
+        handle={localPackageDialog}
+        installContextCategory={installContextCategory}
+      />
     </>
   )
 }

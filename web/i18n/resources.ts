@@ -52,7 +52,6 @@ export const namespaces = [
   'datasetPipeline',
   'datasetSettings',
   'deployments',
-  'difyBuilder',
   'deviceFlow',
   'education',
   'evaluation',

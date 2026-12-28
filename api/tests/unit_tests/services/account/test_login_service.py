@@ -440,6 +440,107 @@ def test_cloud_email_login_prepares_a_workspace_for_the_console_session(existing
         assert dependencies.accounts_provisioning.account_only_calls[0]["status"] == "uninitialized"
 
 
+@pytest.mark.parametrize("defer_workspace_creation", [False, True])
+def test_console_password_login_activates_uninitialized_account_that_already_has_a_workspace(
+    defer_workspace_creation: bool,
+) -> None:
+    dependencies = Dependencies()
+    dependencies.accounts.candidates = [_account(status="uninitialized")]
+    dependencies.workspaces.active = True
+
+    result = dependencies.service(defer_workspace_creation=defer_workspace_creation).login_with_password(
+        _password_command()
+    )
+
+    assert result.workspace_found is True
+    assert result.tokens == TOKENS
+    assert dependencies.workspaces_provisioning.account_ids == []
+    assert dependencies.accounts.session_preparations == [
+        (
+            "account-1",
+            AccountSessionPreparation(
+                logged_in_at=LOGIN_TIME,
+                ip_address="127.0.0.1",
+                activate_pending_account=False,
+                activate_uninitialized_account=True,
+            ),
+        )
+    ]
+
+
+@pytest.mark.parametrize("defer_workspace_creation", [False, True])
+def test_console_email_code_login_activates_uninitialized_account_that_already_has_a_workspace(
+    defer_workspace_creation: bool,
+) -> None:
+    dependencies = Dependencies()
+    dependencies.accounts.candidates = [_account(status="uninitialized")]
+    dependencies.workspaces.active = True
+
+    result = dependencies.service(defer_workspace_creation=defer_workspace_creation).login_with_email_code(
+        _email_code_command()
+    )
+
+    assert result == TOKENS
+    assert dependencies.workspaces_provisioning.account_ids == []
+    assert dependencies.accounts.session_preparations == [
+        (
+            "account-1",
+            AccountSessionPreparation(
+                logged_in_at=LOGIN_TIME,
+                ip_address="127.0.0.1",
+                activate_pending_account=False,
+                activate_uninitialized_account=True,
+            ),
+        )
+    ]
+
+
+@pytest.mark.parametrize("method", ["password", "email-code"])
+@pytest.mark.parametrize("has_workspace", [False, True])
+def test_invitation_login_activates_uninitialized_account_only_when_workspace_exists(
+    method: str,
+    has_workspace: bool,
+) -> None:
+    dependencies = Dependencies()
+    dependencies.accounts.candidates = [_account(status="uninitialized")]
+    dependencies.invitations.invitation = _invitation()
+    dependencies.workspaces.active = has_workspace
+    dependencies.policies.workspace_creation_allowed = False
+
+    if method == "password":
+        result = dependencies.service(defer_workspace_creation=True).login_with_password(
+            _password_command(invite_token="invite")
+        )
+        assert result.tokens == TOKENS
+    else:
+        tokens = dependencies.service(defer_workspace_creation=True).login_with_email_code(
+            _email_code_command(invite_token="invite")
+        )
+        assert tokens == TOKENS
+
+    assert dependencies.accounts.session_preparations[0][1].activate_uninitialized_account is has_workspace
+
+
+@pytest.mark.parametrize("method", ["password", "email-code"])
+def test_end_user_login_never_activates_uninitialized_account_even_with_workspace(method: str) -> None:
+    dependencies = Dependencies()
+    dependencies.accounts.candidates = [_account(status="uninitialized")]
+    dependencies.workspaces.active = True
+
+    if method == "password":
+        result = dependencies.service(defer_workspace_creation=True).login_with_password(
+            _password_command(mode=LoginMode.END_USER)
+        )
+        assert result.tokens == TOKENS
+    else:
+        tokens = dependencies.service(defer_workspace_creation=True).login_with_email_code(
+            _email_code_command(mode=LoginMode.END_USER)
+        )
+        assert tokens == TOKENS
+
+    assert dependencies.accounts.session_preparations[0][1].activate_uninitialized_account is False
+
+
 def test_password_login_issues_session_and_resets_failures() -> None:
     dependencies = Dependencies()
     dependencies.accounts.candidates = [_account()]

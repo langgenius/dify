@@ -1,5 +1,4 @@
 import type { NodeProps } from '@/app/components/workflow/types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import InfoPanel from '@/app/components/workflow/nodes/_base/components/info-panel'
 import { hasAgentV2OutputRoutes } from '@/app/components/workflow/nodes/agent-v2/types'
@@ -36,4 +35,4 @@ const Node = (props: NodeProps) => {
   )
 }
 
-export default memo(Node)
+export default Node

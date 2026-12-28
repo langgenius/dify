@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { memo } from 'react'
 
 type Status = 'success' | 'error' | 'warning' | 'info'
 type Props = {
@@ -65,4 +64,4 @@ const StatusAction = ({ type = 'info', description, actionText, onAction, disabl
     </div>
   )
 }
-export default memo(StatusAction)
+export default StatusAction

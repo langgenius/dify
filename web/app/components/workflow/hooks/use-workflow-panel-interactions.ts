@@ -56,25 +56,25 @@ export const useWorkflowMoveMode = () => {
   )
   const canUseCommentMode = !!(!isCommentModeOperationBlocked && isCommentModeAvailable)
 
-  const handleModePointer = useCallback(() => {
+  const handleModePointer = () => {
     if (getNodesReadOnly() && !workflowStore.getState().viewportInteractiveWhileReadOnly) return
 
     setControlMode(ControlMode.Pointer)
-  }, [getNodesReadOnly, setControlMode, workflowStore])
+  }
 
-  const handleModeHand = useCallback(() => {
+  const handleModeHand = () => {
     if (getNodesReadOnly() && !workflowStore.getState().viewportInteractiveWhileReadOnly) return
 
     setControlMode(ControlMode.Hand)
     handleSelectionCancel()
-  }, [getNodesReadOnly, handleSelectionCancel, setControlMode, workflowStore])
+  }
 
-  const handleModeComment = useCallback(() => {
+  const handleModeComment = () => {
     if (!canUseCommentMode) return
 
     setControlMode(ControlMode.Comment)
     handleSelectionCancel()
-  }, [canUseCommentMode, handleSelectionCancel, setControlMode])
+  }
 
   return {
     handleModePointer,

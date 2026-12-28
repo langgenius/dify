@@ -22,7 +22,7 @@ type InitializeBuilderParams = {
     credential_type: string
   }) => Promise<{ subscription_builder: TriggerSubscriptionBuilder }>
   credentialType: string
-  provider?: string
+  provider: string
   subscriptionBuilder?: TriggerSubscriptionBuilder
   setSubscriptionBuilder: Dispatch<SetStateAction<TriggerSubscriptionBuilder | undefined>>
   t: PluginTriggerTranslate
@@ -140,7 +140,7 @@ export const useInitializeSubscriptionBuilder = ({
       isInitializedRef.current = true
       try {
         const response = await createBuilder({
-          provider: provider || '',
+          provider,
           credential_type: credentialType,
         })
         setSubscriptionBuilder(response.subscription_builder)
@@ -155,7 +155,7 @@ export const useInitializeSubscriptionBuilder = ({
       }
     }
 
-    if (!isInitializedRef.current && !subscriptionBuilder && provider) initializeBuilder()
+    if (!isInitializedRef.current && !subscriptionBuilder) initializeBuilder()
   }, [
     subscriptionBuilder,
     provider,

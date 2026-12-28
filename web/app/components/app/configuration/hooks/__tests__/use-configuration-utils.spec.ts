@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { TFunction } from 'i18next'
 import type { VisionSettings } from '@/types/app'
 import { zAppModelConfigPayload } from '@dify/contracts/api/console/apps/zod.gen'

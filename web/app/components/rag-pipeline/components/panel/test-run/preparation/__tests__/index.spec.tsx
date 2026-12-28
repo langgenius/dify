@@ -13,7 +13,6 @@ import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { BlockEnum } from '@/app/components/workflow/types'
 import DatasetDetailContext from '@/context/dataset-detail'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DatasourceType, PipelineInputVarType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -214,14 +213,13 @@ const setup = async () => {
   }
   const rendered = renderWorkflowFlowComponent(
     <NuqsTestingAdapter>
-      <ContextSelectorProvider
-        context={DatasetDetailContext}
+      <DatasetDetailContext
         value={{ dataset: createDatasetFixture({ pipeline_id: 'pipeline-1' }) }}
       >
         <DataSourceContext value={sourceStore}>
           <Preparation />
         </DataSourceContext>
-      </ContextSelectorProvider>
+      </DatasetDetailContext>
     </NuqsTestingAdapter>,
     {
       nodes,

@@ -582,6 +582,25 @@ def test_skill_feature_follows_env_config(config_overrides: Callable[..., None],
     assert features.enable_skill is enabled
 
 
+@pytest.mark.parametrize("edition", list(DeploymentEdition))
+@pytest.mark.parametrize("enabled", [True, False])
+# spec: workflow-point-and-talk/disable-point-and-talk-for-a-deployment
+def test_workflow_point_and_talk_feature_follows_env_config_across_editions(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    edition: DeploymentEdition,
+    enabled: bool,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=edition, WORKFLOW_POINT_AND_TALK_ENABLED=enabled)
+    monkeypatch.setattr(FeatureService, "_fulfill_params_from_billing_api", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(feature_service_module.EnterpriseService, "get_workspace_info", lambda _tenant_id: {})
+
+    features = FeatureService.get_features("tenant-1")
+
+    assert FeatureService.is_workflow_point_and_talk_enabled() is enabled
+    assert features.workflow_point_and_talk_enabled is enabled
+
+
 @pytest.mark.parametrize("enabled", [True, False])
 def test_knowledge_fs_feature_follows_deployment_availability(
     config_overrides: Callable[..., None], enabled: bool

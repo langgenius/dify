@@ -12,14 +12,13 @@ const GROUP_ICONS: Readonly<Record<string, string>> = {
   workspace: 'i-ri-building-line',
 }
 
-export function GroupIcon({ groupKey, className }: { groupKey: string; className?: string }) {
+export function GroupIcon({ groupKey }: { groupKey: string }) {
   return (
     <span
       aria-hidden
       className={cn(
         'size-4 shrink-0 text-text-tertiary',
         GROUP_ICONS[groupKey] ?? 'i-ri-shield-user-line',
-        className,
       )}
     />
   )

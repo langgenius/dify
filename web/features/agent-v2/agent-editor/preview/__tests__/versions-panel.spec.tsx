@@ -3,10 +3,8 @@ import type { ReactElement } from 'react'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryWrapper,
-  renderWithConsoleQuery as renderAccountProfile,
-} from '@/test/console/query-data'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderAccountProfile } from '@/test/console/render'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AgentPreviewVersionsPanel } from '../versions-panel'
 

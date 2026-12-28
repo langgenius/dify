@@ -3,7 +3,7 @@ import type { ToolParameter } from '@/app/components/tools/types'
 import type { ToolDefaultValue, ToolValue } from '@/app/components/workflow/block-selector/types'
 import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { CollectionType } from '@/app/components/tools/types'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
@@ -128,14 +128,8 @@ export function useToolSelector({ value, onSelect, onSelectMultiple }: UseToolSe
     )
   }, [currentProvider, value])
 
-  const settingsFormSchemas = useMemo(
-    () => toolParametersToFormSchemas(currentToolSettings),
-    [currentToolSettings],
-  )
-  const paramsFormSchemas = useMemo(
-    () => toolParametersToFormSchemas(currentToolParams),
-    [currentToolParams],
-  )
+  const settingsFormSchemas = toolParametersToFormSchemas(currentToolSettings)
+  const paramsFormSchemas = toolParametersToFormSchemas(currentToolParams)
 
   const showTabSlider = currentToolSettings.length > 0 && currentToolParams.length > 0
   const userSettingsOnly = currentToolSettings.length > 0 && !currentToolParams.length
@@ -146,7 +140,7 @@ export function useToolSelector({ value, onSelect, onSelectMultiple }: UseToolSe
     return getMarketplacePluginIconUrl(pluginID)
   }, [manifest, pluginID])
 
-  const getToolValue = useCallback((tool: ToolDefaultValue): ToolValue => {
+  const getToolValue = (tool: ToolDefaultValue): ToolValue => {
     const settingValues = generateFormValue(
       tool.params,
       toolParametersToFormSchemas(
@@ -175,96 +169,73 @@ export function useToolSelector({ value, onSelect, onSelectMultiple }: UseToolSe
       },
       type: tool.provider_type,
     }
-  }, [])
+  }
 
-  const handleSelectTool = useCallback(
-    (tool: ToolDefaultValue) => {
-      const toolValue = getToolValue(tool)
-      onSelect(toolValue)
-    },
-    [getToolValue, onSelect],
-  )
+  const handleSelectTool = (tool: ToolDefaultValue) => {
+    const toolValue = getToolValue(tool)
+    onSelect(toolValue)
+  }
 
-  const handleSelectMultipleTool = useCallback(
-    (tools: ToolDefaultValue[]) => {
-      const toolValues = tools.map((item) => getToolValue(item))
-      onSelectMultiple?.(toolValues)
-    },
-    [getToolValue, onSelectMultiple],
-  )
+  const handleSelectMultipleTool = (tools: ToolDefaultValue[]) => {
+    const toolValues = tools.map((item) => getToolValue(item))
+    onSelectMultiple?.(toolValues)
+  }
 
-  const handleDescriptionChange = useCallback(
-    (description: string) => {
-      if (!value) return
-      onSelect({
-        ...value,
-        extra: {
-          ...value.extra,
-          description: description || '',
-        },
-      })
-    },
-    [value, onSelect],
-  )
+  const handleDescriptionChange = (description: string) => {
+    if (!value) return
+    onSelect({
+      ...value,
+      extra: {
+        ...value.extra,
+        description: description || '',
+      },
+    })
+  }
 
-  const handleSettingsFormChange = useCallback(
-    (v: ResourceVarInputs) => {
-      if (!value) return
-      const newValue = getStructureValue(v)
-      onSelect({
-        ...value,
-        settings: newValue,
-      })
-    },
-    [value, onSelect],
-  )
+  const handleSettingsFormChange = (v: ResourceVarInputs) => {
+    if (!value) return
+    const newValue = getStructureValue(v)
+    onSelect({
+      ...value,
+      settings: newValue,
+    })
+  }
 
-  const handleParamsFormChange = useCallback(
-    (v: ReasoningConfigValue) => {
-      if (!value) return
-      onSelect({
-        ...value,
-        parameters: v,
-      })
-    },
-    [value, onSelect],
-  )
+  const handleParamsFormChange = (v: ReasoningConfigValue) => {
+    if (!value) return
+    onSelect({
+      ...value,
+      parameters: v,
+    })
+  }
 
-  const handleEnabledChange = useCallback(
-    (state: boolean) => {
-      if (!value) return
-      onSelect({
-        ...value,
-        enabled: state,
-      })
-    },
-    [value, onSelect],
-  )
+  const handleEnabledChange = (state: boolean) => {
+    if (!value) return
+    onSelect({
+      ...value,
+      enabled: state,
+    })
+  }
 
-  const handleAuthorizationItemClick = useCallback(
-    (id: string) => {
-      if (!value) return
-      onSelect({
-        ...value,
-        credential_id: id,
-      })
-    },
-    [value, onSelect],
-  )
+  const handleAuthorizationItemClick = (id: string) => {
+    if (!value) return
+    onSelect({
+      ...value,
+      credential_id: id,
+    })
+  }
 
-  const handleInstall = useCallback(async () => {
+  const handleInstall = async () => {
     try {
       await invalidateInstalledPluginList(queryClient, PluginCategoryEnum.tool)
     } catch (error) {
       console.error('Failed to invalidate installed plugin list cache', error)
     }
-  }, [queryClient])
+  }
 
-  const settingsValue = useMemo((): ResourceVarInputs => {
-    return getPlainValue(
-      (value?.settings || {}) as Record<string, { value: unknown }>,
-    ) as ResourceVarInputs
-  }, [value?.settings])
+  const settingsValue: ResourceVarInputs = getPlainValue(
+    (value?.settings || {}) as Record<string, { value: unknown }>,
+  ) as ResourceVarInputs
 
   return {
     isShow,

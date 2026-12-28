@@ -13,13 +13,13 @@ describe('getTranslation', () => {
         namespace === 'common'
           ? locale === 'en-US'
             ? { 'operation.save': 'Save', 'operation.cancel': 'Cancel' }
-            : { 'operation.save': '保存' }
+            : { 'operation.save': '保存', 'operation.cancel': '取消' }
           : {},
     }))
   })
 
   it('loads only the requested namespace', async () => {
-    const { getTranslation } = await import('../server')
+    const { getTranslation } = await import('../translation')
     const { t } = await getTranslation('common')
 
     expect(t(($) => $['operation.save'])).toBe('Save')
@@ -28,11 +28,11 @@ describe('getTranslation', () => {
 
   it('follows the language the application shows', async () => {
     const { getRootI18n } = await import('../instance')
-    const { getTranslation } = await import('../server')
+    const { getTranslation } = await import('../translation')
     await getRootI18n().changeLanguage('zh-Hans')
     const { t } = await getTranslation('common')
 
     expect(t(($) => $['operation.save'])).toBe('保存')
-    expect(t(($) => $['operation.cancel'])).toBe('Cancel')
+    expect(t(($) => $['operation.cancel'])).toBe('取消')
   })
 })

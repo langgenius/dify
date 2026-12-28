@@ -82,7 +82,7 @@ const useSingleRunFormParams = ({
     [setRunInputData],
   )
 
-  const inputVarValues = useMemo(() => createInputVarValues(runInputData), [runInputData])
+  const inputVarValues = createInputVarValues(runInputData)
 
   const forms = useMemo(() => {
     const allInputs: ValueSelector[] = []
@@ -113,16 +113,13 @@ const useSingleRunFormParams = ({
     setInputVarValues,
   ])
 
-  const getDependentVars = useCallback(
-    () =>
-      getDependentVarsFromLoopPayload({
-        nodeId: id,
-        usedOutVars,
-        breakConditions: payload.break_conditions,
-        loopVariables: payload.loop_variables,
-      }),
-    [id, usedOutVars, payload.break_conditions, payload.loop_variables],
-  )
+  const getDependentVars = () =>
+    getDependentVarsFromLoopPayload({
+      nodeId: id,
+      usedOutVars,
+      breakConditions: payload.break_conditions,
+      loopVariables: payload.loop_variables,
+    })
 
   return {
     forms,

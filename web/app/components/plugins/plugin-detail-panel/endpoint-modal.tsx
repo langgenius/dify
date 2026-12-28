@@ -21,7 +21,7 @@ import {
   SheetHeaderCloseButton,
   SheetTitle,
 } from '@langgenius/dify-ui/sheet'
-import { memo, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -201,8 +201,6 @@ function EndpointModalContent({
             formSchemas={formSchemas}
             isEditMode={true}
             readonly={isPending}
-            showOnVariableMap={{}}
-            validating={false}
             inputClassName="bg-components-input-bg-normal hover:bg-components-input-bg-hover"
             fieldMoreInfo={(item) =>
               item.url ? (
@@ -225,4 +223,4 @@ function EndpointModalContent({
     </>
   )
 }
-export default memo(EndpointModal)
+export default EndpointModal

@@ -10,7 +10,7 @@ import {
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
-import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { TextLink } from '@/app/components/base/text-link'
@@ -208,9 +208,9 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
 
   useDocumentTitle(detail?.display_name ?? t(($) => $['skillManagement.title']))
 
-  const handleDraftDetailChange = useCallback((nextDetail: SkillDetailResponse) => {
+  const handleDraftDetailChange = (nextDetail: SkillDetailResponse) => {
     setDraftDetailOverride(deriveSkillDetailFromDraftFiles(nextDetail))
-  }, [])
+  }
 
   const handleOpenFile = (
     path: string,

@@ -10,14 +10,13 @@ The console shows route and diagnostic counts, namespaces protected by dynamic
 keys, and the report path. Diagnostic counts include separate environment records.
 Individual route/group listings are available in `i18n-routes.json` (or through
 `onAnalysis` when `build.write` is false). Each route retains its pattern, source
-page, sorted namespaces and the page/shared/lazy/slots groups. Validation failures
+page, sorted namespaces and the page/shared/lazy groups. Validation failures
 still print the affected route and source details.
 
-The report follows resolved static and dynamic imports, including virtual modules,
-and adds ancestor layouts, templates, loading/error/not-found boundaries. Route
-groups are omitted from the URL pattern. Parallel slots include all built branches
-because their active page can depend on navigation history. Interception segments
-remain visible in labels; the source page disambiguates entries with the same URL.
+Route definitions come from the React Router Data Mode manifest (`routesFromManifest`
+over `extractRouteManifest`), so every reported URL pattern and ancestor layout/sidebar
+boundary matches `web/app/routes/*.routes.ts` directly. The report follows resolved
+static and dynamic imports, including virtual modules.
 
 ## Skipping the analysis
 
@@ -58,21 +57,19 @@ underlying source paths.
 This is a conservative module-level estimate, not a runtime loading manifest.
 It shares the unused-key analyzer's translation recognition and dynamic-key
 fallbacks. Unresolved namespaces can include the entire catalog. Unused exports,
-conditional branches, lazy features and parallel slots can overestimate usage;
+conditional branches, and lazy features can overestimate usage;
 runtime-only imports or unrecognized translation APIs can be missed. Only pages
 and boundaries present in the build graph are reported. Reporting alone does not
 change translation loading or introduce additional build failures.
 
 ## Groups and source files
 
-- `page`: the page and its transitive static imports.
-- `shared`: ancestor layouts, templates and loading/error/not-found boundaries,
-  including their transitive static imports. This includes same-segment boundaries.
+- `page`: the route page module and its transitive static imports.
+- `shared`: ancestor layouts and sidebars from the route manifest,
+  including their transitive static imports.
 - `lazy`: modules reached through dynamic imports from the page or shared entries,
   excluding modules already statically reachable from either. Dynamic import does
   not prove that a feature loads only after user interaction.
-- `slots`: modules reachable from all built ancestor parallel-slot branches,
-  excluding modules already reachable from the page/shared entries (including lazy).
 
 Page and shared groups can overlap. A namespace can appear in multiple groups
 when different modules use it; group counts must not be added to obtain the total.
@@ -105,7 +102,7 @@ The optional `onAnalysis(report)` callback receives the same report before valid
 with environment, full module ID, relative file path and one-based line/column.
 `unknown-namespace` records explicit namespace expressions that cannot be fully
 resolved. Each route includes `unknownNamespaceSources` for reachable affected
-modules, including shared boundaries, lazy dependencies, slots, and client bridges.
+modules, including shared boundaries, lazy dependencies, and client bridges.
 An empty list means no unknown expression was detected, not proof that all APIs or
 dependencies were understood.
 Namespace loading recognizes string literals, inline arrays/spreads of supported
@@ -127,8 +124,8 @@ i18nAnalysisPlugin({
   adapters: [
     { module: 'i18n/lib.client.ts', exportName: 'useTranslation', namespaceArgument: 0 },
     {
-      module: 'app/route-metadata.ts',
-      exportName: 'getRouteMetadata',
+      module: 'app/routes/title.ts',
+      exportName: 'routeTitle',
       namespaceArgument: 0,
       selectorArgument: 1,
     },
@@ -146,11 +143,10 @@ registered implementation is not scanned for translation usage. Optional
 same module; other functions remain analyzed. Keep contract tests for registered
 wrappers and update the configuration if their behavior changes.
 
-Dify's registrations live in `web/vite.config.ts`, including the server hook's
-private `getI18nConfig` and the `getTranslation` helper. The plugin
-contains no Dify wrapper paths or names. Dynamic namespace arguments are diagnosed
-at call sites and fail opted-in strict validation. Runtime route Providers are not
-registered as adapters. This does not infer arbitrary wrapper implementations.
+Dify's registrations live in `web/vite.config.ts`. The plugin contains no Dify
+wrapper paths or names. Dynamic namespace arguments are diagnosed at call sites
+and fail opted-in strict validation. Runtime route Providers are not registered as
+adapters. This does not infer arbitrary wrapper implementations.
 
 ## Key matching
 
@@ -210,7 +206,7 @@ Pass `getDeclaredNamespaces(route)` to enable validation for selected route
 subtrees. Returning `undefined` skips validation for that route; an empty array
 means no namespaces are allowed. Any detected namespace outside the declaration
 fails the production build, with the route, namespace, group and source file.
-All four groups are checked, including lazy dependencies and parallel slots.
+All three groups are checked, including lazy dependencies and shared ancestor boundaries.
 Set `strictNamespaces: true` to also fail declared routes whose
 `unknownNamespaceSources` is nonempty. By default these routes emit an incomplete
 analysis warning; unrelated unresolved imports do not automatically fail route
@@ -219,7 +215,7 @@ Explicit, statically resolved `useTranslation` / `getTranslation` namespace
 arguments are included even when no translation key is consumed.
 
 Dify does not currently enable this optional validation. Components load their
-namespaces through the next-i18next Provider at render time, so there is no
+namespaces through `useTranslation` at render time, so there is no
 exhaustive route allowlist. Route reports remain available for diagnostics and
 preload investigations.
 

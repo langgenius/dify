@@ -13,10 +13,10 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useState, useSyncExternalStore } from 'react'
+import { useState } from 'react'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { useWebAppAuthSession } from '@/service/use-webapp-auth-session'
 import { webAppQuery } from '@/service/webapp'
-import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
 import { useWebAppEntry } from '../webapp-entry'
 import { webAppConnectionConfigurationKey } from './connection-configuration-key'
 import { getConnectionData } from './connection-data'
@@ -385,11 +385,7 @@ export function WebAppConnectionsProvider({
   children,
 }: Props) {
   const entry = useWebAppEntry()
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useWebAppAuthSession()
 
   return (
     <ConnectionSession

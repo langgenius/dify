@@ -156,10 +156,10 @@ function PermissionArea({
     <Collapsible open={isExpanded || matches !== undefined} onOpenChange={setIsExpanded}>
       <CollapsibleTrigger
         disabled={matches !== undefined}
-        className="group/area flex min-h-0 w-full min-w-0 items-center justify-start gap-3 rounded-none px-4 py-3 text-start -outline-offset-2 hover:not-data-disabled:bg-state-base-hover-subtle"
+        className="group/area flex min-h-0 w-full min-w-0 items-start justify-start gap-3 rounded-none px-4 py-3 text-start -outline-offset-2 hover:not-data-disabled:bg-state-base-hover-subtle"
       >
-        <GroupIcon groupKey={group.group_key} className="self-start" />
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <GroupIcon groupKey={group.group_key} />
+        <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate system-sm-semibold text-text-primary">
               {getPermissionGroupName(t, group.group_key, group.group_name)}
@@ -176,9 +176,13 @@ function PermissionArea({
               />
             )}
           </span>
-          {/* One line while open, so that selecting permissions does not push the list down. */}
-          <span className="line-clamp-2 system-xs-regular text-text-tertiary group-data-panel-open/area:line-clamp-1">
-            {summary || t(($) => $['level.none'])}
+          {/* The open list shows the same permissions. */}
+          <span className="grid grid-rows-[1fr] transition-[grid-template-rows,opacity,visibility] duration-150 ease-out group-data-panel-open/area:invisible group-data-panel-open/area:grid-rows-[0fr] group-data-panel-open/area:opacity-0 motion-reduce:transition-none">
+            <span className="overflow-hidden">
+              <span className="mt-0.5 line-clamp-2 system-xs-regular text-text-tertiary">
+                {summary || t(($) => $['level.none'])}
+              </span>
+            </span>
           </span>
         </span>
         <span className="flex w-14 shrink-0 items-center justify-end gap-1 system-xs-regular text-text-tertiary tabular-nums">

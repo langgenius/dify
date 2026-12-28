@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/app/components/base/markdown'
 import { selectOnlineDocumentPreview } from '@/app/components/rag-pipeline/utils/query-select'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
@@ -26,7 +26,8 @@ const OnlineDocumentPreview = ({
 }: OnlineDocumentPreviewProps) => {
   const { t } = useTranslation(['datasetPipeline'])
   const [content, setContent] = useState('')
-  const pipelineId = useDatasetDetailContextWithSelector((state) => state.dataset?.pipeline_id)
+  const { dataset } = useDatasetDetailContext()
+  const pipelineId = dataset?.pipeline_id
   const { mutate: getOnlineDocumentContent, isPending } = useMutation(
     consoleQuery.rag.pipelines.byPipelineId.workflows.published.datasource.nodes.byNodeId.preview.post.mutationOptions(
       { meta: { errorToast: false } },

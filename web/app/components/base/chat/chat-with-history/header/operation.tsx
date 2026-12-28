@@ -1,5 +1,4 @@
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
@@ -62,4 +61,4 @@ const Operation = ({
     </Menu>
   )
 }
-export default memo(Operation)
+export default Operation

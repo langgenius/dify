@@ -5,11 +5,11 @@ import { Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { UpdateSettingDialog } from '@/app/components/header/account-setting/update-setting-dialog'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { useDocLink } from '@/context/i18n'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { getPluginCategoryBySection, useIntegrationNav } from './hooks/use-integration-nav'
-import { useIntegrationPermissions } from './hooks/use-integration-permissions'
 import { useIntegrationSection } from './hooks/use-integration-section'
 import { IntegrationsNavigation } from './integrations-nav'
 import { toolCategoryBySection } from './routes'
@@ -77,18 +77,12 @@ export default function IntegrationsPage({
   const { t } = useTranslation(['navigation', 'modelProvider'])
   const docLink = useDocLink()
   const section = useIntegrationSection(routeSection)
-  const {
-    canInstallPlugin,
-    canDeletePlugin,
-    canUpdatePlugin,
-    isPluginCategory,
-    isReferenceSettingLoading,
-    showPluginCategorySetting,
-  } = useIntegrationPermissions(section)
+  const { canSetPreferences } = usePluginAccess()
   const [providerSearchText, setProviderSearchText] = useState('')
   const { activeItem, integrationHeader } = useIntegrationNav(section)
   const integrationsTitle = t(($) => $['mainNav.integrations'], { ns: 'navigation' })
   const sectionTitle = integrationHeader?.title ?? activeItem?.label ?? integrationsTitle
+  const pluginCategory = getPluginCategoryBySection(section)
   const isToolSection = Boolean(toolCategoryBySection[section])
   const useFillLayout =
     section === 'provider' ||
@@ -96,17 +90,16 @@ export default function IntegrationsPage({
     section === 'custom-endpoint' ||
     section === 'file-scan' ||
     isToolSection ||
-    isPluginCategory
+    pluginCategory !== undefined
   const scrollAreaLabel = sectionTitle
-  const pluginSettingCategory = getPluginCategoryBySection(section)
   const pluginSettingAction =
-    showPluginCategorySetting && pluginSettingCategory ? (
+    pluginCategory && canSetPreferences ? (
       <div
         data-step-by-step-tour-target={
           section === 'builtin' ? STEP_BY_STEP_TOUR_TARGETS.integrationUpdateSettings : undefined
         }
       >
-        <UpdateSettingDialog category={pluginSettingCategory} />
+        <UpdateSettingDialog category={pluginCategory} />
       </div>
     ) : undefined
   const headerDescription =
@@ -147,10 +140,6 @@ export default function IntegrationsPage({
                 scrollAreaLabel={scrollAreaLabel}
                 providerSearchText={providerSearchText}
                 onProviderSearchTextChange={setProviderSearchText}
-                canInstallPlugin={canInstallPlugin}
-                canDeletePlugin={canDeletePlugin}
-                isInstallPermissionLoading={isReferenceSettingLoading}
-                canUpdatePlugin={canUpdatePlugin}
                 pluginCategoryToolbarAction={pluginSettingAction}
               />
             </Suspense>
@@ -168,10 +157,6 @@ export default function IntegrationsPage({
                 description={headerDescriptionWithLink}
                 providerSearchText={providerSearchText}
                 onProviderSearchTextChange={setProviderSearchText}
-                canInstallPlugin={canInstallPlugin}
-                canDeletePlugin={canDeletePlugin}
-                isInstallPermissionLoading={isReferenceSettingLoading}
-                canUpdatePlugin={canUpdatePlugin}
                 pluginCategoryToolbarAction={pluginSettingAction}
               />
             </Suspense>
