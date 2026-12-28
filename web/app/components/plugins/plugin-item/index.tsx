@@ -6,7 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/pop
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useId, useMemo } from 'react'
+import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { getWorkspacePluginIconUrl } from '@/app/components/plugins/utils'
@@ -220,11 +220,7 @@ const PluginItem = ({ className, isSelected, onDelete, onSelect, plugin }: Props
       <div className="flex h-6.5 items-center gap-x-2 px-3 pt-1.5 pb-1">
         {/* Organization & Name */}
         <div className="flex grow items-center overflow-hidden">
-          <OrgInfo
-            orgName={orgName}
-            packageName={name}
-            packageNameClassName="w-auto max-w-[150px]"
-          />
+          <OrgInfo orgName={orgName} packageName={name} packageNameClassName="w-auto max-w-37.5" />
           {hasEndpointDeclaration && (
             <>
               <div className="mx-2 system-xs-regular text-text-quaternary">·</div>
@@ -306,4 +302,4 @@ const PluginItem = ({ className, isSelected, onDelete, onSelect, plugin }: Props
   )
 }
 
-export default memo(PluginItem)
+export default PluginItem

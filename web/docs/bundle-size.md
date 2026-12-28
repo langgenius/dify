@@ -26,8 +26,9 @@ receive an updated comment only when the absolute gzip change reaches at least
 5 KiB for all client JS, 1 KiB for client CSS, or 2 KiB for any entry present in
 both revisions. Increases and decreases both qualify. Raw sizes, package
 attribution, and added/removed entry boundaries do not independently trigger a
-comment. If a later run falls below every threshold, the existing report comment
-is removed to avoid leaving stale results.
+comment. A change in the [React Compiler results] also
+triggers one. If a later run has neither, the existing report comment is removed to
+avoid leaving stale results.
 
 Merge queue runs receive the summary and artifacts without
 a PR comment. Fork PRs receive the summary and artifacts without a
@@ -56,6 +57,29 @@ is required. We do not rely on Vite DevTools' incomplete static Session Compare.
 
 See the [Rolldown analyzer documentation].
 
+## React Compiler results
+
+React Compiler silently skips a whole component or hook when it contains unsupported
+syntax, such as `try`/`finally`. Its values are then recreated on every render, which
+matters when code relies on one staying the same object. The same report therefore lists
+the functions that a PR adds to, or removes from, those the compiler skips.
+
+`web/scripts/react-compiler-report.ts` compiles all application code in `web/` and
+`packages/dify-ui/src/`, with the compiler version that each revision installs. It matches
+functions by file and name, and ignores functions that move to another file. A renamed
+function appears as one added and one removed. The report does not show when a function
+still compiles but caches a value less effectively.
+
+To compare two revisions locally, run `collect` in a checkout of each:
+
+```sh
+node web/scripts/react-compiler-report.ts collect . /tmp/base-compiler.json
+node web/scripts/react-compiler-report.ts collect . /tmp/merge-compiler.json
+node web/scripts/react-compiler-report.ts compare /tmp/base-compiler.json /tmp/merge-compiler.json /tmp/report.md
+```
+
+`compare` appends to the report file.
+
 ## Local collection
 
 The `instrument` command renames `vite.config.ts` and writes a temporary wrapper.
@@ -78,5 +102,6 @@ and use the initialized client for events. When changing this boundary, verify
 revocation and unmount during loading, concurrent initialization, and failure
 recovery as well as entry static dependencies and total emitted bytes.
 
+[React Compiler results]: #react-compiler-results
 [Rolldown analyzer documentation]: https://rolldown.rs/builtin-plugins/bundle-analyzer
 [unused translations check]: ../plugins/vite/i18n-analysis/README.md#skipping-the-analysis

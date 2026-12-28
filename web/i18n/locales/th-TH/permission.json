@@ -109,6 +109,8 @@
   "role.ownerOnly": "เฉพาะเจ้าของเท่านั้นที่โอนพื้นที่ทำงานได้",
   "role.searchPlaceholder": "ค้นหาบทบาท...",
   "role.tab": "บทบาท",
+  "role.upgradeTip.description": "อัปเกรดแผนของคุณเพื่อสร้างบทบาทแบบกำหนดเองและกำหนดค่าสิทธิ์ของพื้นที่ทำงาน",
+  "role.upgradeTip.title": "อัปเกรดเพื่อจัดการบทบาทและสิทธิ์",
   "role.workspaceRoles.description": "สร้างบทบาทและกําหนดว่าแต่ละบทบาททําอะไรได้บ้างในพื้นที่ทํางานนี้",
   "role.workspaceRoles.title": "บทบาทของพื้นที่ทํางาน",
   "startFrom.permissionSet": "เริ่มจากชุดสิทธิ์ที่มีอยู่",

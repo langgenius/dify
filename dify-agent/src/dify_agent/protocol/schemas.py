@@ -34,6 +34,7 @@ DIFY_AGENT_MODEL_LAYER_ID: Final[str] = "llm"
 DIFY_AGENT_HISTORY_LAYER_ID: Final[str] = "history"
 DIFY_AGENT_OUTPUT_LAYER_ID: Final[str] = "output"
 PLUGIN_BLOB_FILES_METADATA_KEY: Final[str] = "dify_plugin_blob_files"
+AgentCallInputGapReason = Literal["parent_input_timeout", "parent_input_unavailable", "parent_input_unconfirmed"]
 RunStatus = Literal["running", "succeeded", "failed", "cancelled"]
 RunEventType = Literal[
     "run_started",
@@ -210,6 +211,9 @@ class RunSucceededEventData(BaseModel):
     output: JsonValue
     session_snapshot: SessionSnapshot
     usage: AgentRunUsage | None = None
+    agent_call_input_gap_reason: AgentCallInputGapReason | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
 
@@ -310,6 +314,7 @@ class RunEventsResponse(BaseModel):
 
 __all__ = [
     "BaseRunEvent",
+    "AgentCallInputGapReason",
     "AgentRunUsage",
     "CancelRunRequest",
     "CancelRunResponse",
@@ -319,6 +324,7 @@ __all__ = [
     "DIFY_AGENT_MODEL_LAYER_ID",
     "DIFY_AGENT_OUTPUT_LAYER_ID",
     "EmptyRunEventData",
+    "PLUGIN_BLOB_FILES_METADATA_KEY",
     "PydanticAIStreamRunEvent",
     "RUN_EVENT_ADAPTER",
     "RunCancelledEvent",

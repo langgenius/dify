@@ -94,7 +94,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
             for key in ("CONSOLE_API_URL", "CONSOLE_WEB_URL", "SERVICE_API_URL", "APP_API_URL", "APP_WEB_URL"):
                 # These must be explicitly empty to override localhost ENV values baked into images.
                 self.assertEqual(services[name]["environment"].get(key), "", f"{name}.{key}")
-        self.assertEqual(services["web"]["environment"]["SERVER_CONSOLE_API_URL"], "http://api:5001")
+        self.assertNotIn("SERVER_CONSOLE_API_URL", services["web"]["environment"])
         self.assertEqual(services["web"]["environment"]["NEXT_PUBLIC_ENABLE_AGENT_V2"], "true")
         self.assertEqual(
             services["local_sandbox"]["environment"]["SHELLCTL_AUTH_TOKEN"],
@@ -917,7 +917,6 @@ class ComposeEnvironmentTests(unittest.TestCase):
                 services = self.render()
                 for name in expected:
                     self.assertEqual(services[name]["environment"]["CONSOLE_API_URL"], value, name)
-                self.assertEqual(services["web"]["environment"]["SERVER_CONSOLE_API_URL"], "http://api:5001")
                 for name in baseline.keys() - expected.keys():
                     self.assertEqual(services[name], baseline[name], name)
 

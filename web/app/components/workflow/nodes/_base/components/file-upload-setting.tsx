@@ -5,7 +5,7 @@ import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
-import { memo, useCallback, useId } from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigField from '@/app/components/app/configuration/config-var/config-modal/field'
 import { getFileSizeLimit } from '@/app/components/base/file-uploader/hooks'
@@ -52,40 +52,34 @@ const FileUploadSetting = ({
   const { imgSizeLimit, docSizeLimit, audioSizeLimit, videoSizeLimit, maxFileUploadLimit } =
     getFileSizeLimit(fileUploadConfigResponse)
 
-  const handleSupportFileTypeChange = useCallback(
-    (type: SupportUploadFileTypes) => {
-      const newPayload = produce(payload, (draft) => {
-        if (type === SupportUploadFileTypes.custom) {
-          if (!draft.allowed_file_types.includes(SupportUploadFileTypes.custom))
-            draft.allowed_file_types = [SupportUploadFileTypes.custom]
-          else draft.allowed_file_types = draft.allowed_file_types.filter((v) => v !== type)
-        } else {
-          draft.allowed_file_types = draft.allowed_file_types.filter(
-            (v) => v !== SupportUploadFileTypes.custom,
-          )
-          if (draft.allowed_file_types.includes(type))
-            draft.allowed_file_types = draft.allowed_file_types.filter((v) => v !== type)
-          else draft.allowed_file_types.push(type)
-        }
-      })
-      onChange(newPayload)
-    },
-    [onChange, payload],
-  )
+  const handleSupportFileTypeChange = (type: SupportUploadFileTypes) => {
+    const newPayload = produce(payload, (draft) => {
+      if (type === SupportUploadFileTypes.custom) {
+        if (!draft.allowed_file_types.includes(SupportUploadFileTypes.custom))
+          draft.allowed_file_types = [SupportUploadFileTypes.custom]
+        else draft.allowed_file_types = draft.allowed_file_types.filter((v) => v !== type)
+      } else {
+        draft.allowed_file_types = draft.allowed_file_types.filter(
+          (v) => v !== SupportUploadFileTypes.custom,
+        )
+        if (draft.allowed_file_types.includes(type))
+          draft.allowed_file_types = draft.allowed_file_types.filter((v) => v !== type)
+        else draft.allowed_file_types.push(type)
+      }
+    })
+    onChange(newPayload)
+  }
 
-  const handleUploadMethodChange = useCallback(
-    (method: TransferMethod | null) => {
-      if (method === null) return
-      const newPayload = produce(payload, (draft) => {
-        draft.allowed_file_upload_methods =
-          method === TransferMethod.all
-            ? [TransferMethod.local_file, TransferMethod.remote_url]
-            : [method]
-      })
-      onChange(newPayload)
-    },
-    [onChange, payload],
-  )
+  const handleUploadMethodChange = (method: TransferMethod | null) => {
+    if (method === null) return
+    const newPayload = produce(payload, (draft) => {
+      draft.allowed_file_upload_methods =
+        method === TransferMethod.all
+          ? [TransferMethod.local_file, TransferMethod.remote_url]
+          : [method]
+    })
+    onChange(newPayload)
+  }
 
   const selectedMethod = allowed_file_upload_methods.includes(TransferMethod.local_file)
     ? allowed_file_upload_methods.includes(TransferMethod.remote_url)
@@ -103,17 +97,14 @@ const FileUploadSetting = ({
     { value: TransferMethod.all, label: t(($) => $['variableConfig.both'], { ns: 'appDebug' }) },
   ]
 
-  const handleCustomFileTypesChange = useCallback(
-    (customFileTypes: string[]) => {
-      const newPayload = produce(payload, (draft) => {
-        draft.allowed_file_extensions = customFileTypes.map((v) => {
-          return v
-        })
+  const handleCustomFileTypesChange = (customFileTypes: string[]) => {
+    const newPayload = produce(payload, (draft) => {
+      draft.allowed_file_extensions = customFileTypes.map((v) => {
+        return v
       })
-      onChange(newPayload)
-    },
-    [onChange, payload],
-  )
+    })
+    onChange(newPayload)
+  }
 
   const handleMaxUploadNumLimitChange = (value: number) => {
     const normalizedValue = Number.isFinite(value)

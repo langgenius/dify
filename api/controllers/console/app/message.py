@@ -4,12 +4,14 @@ from uuid import UUID
 
 from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
+from werkzeug.exceptions import Forbidden, NotFound
 
+from configs import dify_config
 from controllers.common.controller_schemas import MessageFeedbackPayload as _MessageFeedbackPayloadBase
 from controllers.common.errors import InternalServerError as InternalServerHTTPError
 from controllers.common.errors import MessageFeedbackRatingRequiredError, NotFoundError, UnauthorizedError
 from controllers.common.fields import SimpleResultResponse
-from controllers.common.rbac import AgentId, PlainApp, RBACCheck
+from controllers.common.rbac import AgentId, PlainApp, RBACCheck, enforce_rbac_checks
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import (
@@ -38,6 +40,7 @@ from fields.message_fields import SuggestedQuestionsResponse
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs.external_api import error_responses
 from libs.helper import dump_response, uuid_value
+from libs.login import current_account_with_tenant
 from machinery.context import RequestContext
 from models.enums import FeedbackRating
 from models.model import AppMode
@@ -289,7 +292,12 @@ class MessageApi(Resource):
             app = application_services().apps.console.get_reference(context, str(app_id))
         except ConsoleAppNotFoundError as exc:
             raise AppNotFoundError() from exc
-        return _get_message_detail(context=context, app_id=app.id, message_id=message_id)
+        return _get_message_detail(
+            context=context,
+            app_id=app.id,
+            message_id=message_id,
+            require_owner=app.mode == AppMode.AGENT and not _can_read_agent_logs(context, app.bound_agent_id),
+        )
 
 
 @console_ns.route("/agent/<uuid:agent_id>/messages/<uuid:message_id>")
@@ -302,13 +310,23 @@ class AgentMessageApi(Resource):
         HTTPStatus.OK, "Message retrieved successfully", console_ns.models[MessageDetailResponse.__name__]
     )
     @console_ns.response(HTTPStatus.NOT_FOUND, "Agent or message not found")
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId()),))
+    @console_account_admission(
+        rbac_checks=(
+            RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId()),
+            RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId()),
+        )
+    )
     def get(self, context: RequestContext, agent_id: UUID, message_id: UUID) -> dict[str, object]:
         try:
             app_id = application_services().agent_apps.access.resolve_existing_runtime_app_id(context, str(agent_id))
         except AgentAppNotFoundError as exc:
             raise AgentNotFoundError() from exc
-        return _get_message_detail(context=context, app_id=app_id, message_id=message_id)
+        return _get_message_detail(
+            context=context,
+            app_id=app_id,
+            message_id=message_id,
+            require_owner=not _can_read_agent_logs(context, str(agent_id)),
+        )
 
 
 def _list_chat_messages(*, args: ChatMessagesQuery, context: RequestContext, app_id: str) -> dict[str, object]:
@@ -396,9 +414,31 @@ def _get_message_suggested_questions(
     return dump_response(SuggestedQuestionsResponse, {"data": questions})
 
 
-def _get_message_detail(*, context: RequestContext, app_id: str, message_id: UUID) -> dict[str, object]:
+def _can_read_agent_logs(context: RequestContext, agent_id: str | None) -> bool:
+    """Permit cross-account Agent messages only under the same grant that permits the Logs list."""
+    if not dify_config.RBAC_ENABLED:
+        return TenantAccountRole.is_editing_role(current_account_with_tenant().account.role)
+    if not agent_id:
+        return False
+    try:
+        enforce_rbac_checks(
+            tenant_id=context.active_workspace_id,
+            account_id=context.account_id,
+            checks=(RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId()),),
+            path_args={"agent_id": agent_id},
+        )
+    except (Forbidden, NotFound):
+        return False
+    return True
+
+
+def _get_message_detail(
+    *, context: RequestContext, app_id: str, message_id: UUID, require_owner: bool
+) -> dict[str, object]:
+    """Read an admitted detail, restricting a preview-only caller to its own conversation."""
     try:
         message = application_services().message_queries.get_console_message(
+            require_owner=require_owner,
             app_id=app_id,
             app_owner_tenant_id=context.active_workspace_id,
             account_id=context.account_id,

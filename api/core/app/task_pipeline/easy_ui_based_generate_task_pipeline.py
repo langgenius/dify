@@ -3,8 +3,9 @@ import logging
 import time
 from collections.abc import Generator, Mapping, Sequence
 from dataclasses import replace
+from pathlib import PurePosixPath
 from threading import Thread
-from typing import Any, cast
+from typing import Any, TypedDict, cast
 
 from dify_agent.protocol.tool_call_limits import agent_tool_activity_from_metadata
 from dify_trace_sdk.events import MessageCompleted
@@ -14,12 +15,15 @@ from sqlalchemy.orm import Session
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import AppGenerateError
 from core.app.entities.app_invoke_entities import (
+    AgentAppGenerateEntity,
     AgentChatAppGenerateEntity,
     ChatAppGenerateEntity,
     CompletionAppGenerateEntity,
+    InvokeFrom,
     get_credit_usage_app_type,
 )
 from core.app.entities.queue_entities import (
+    QueueAgentCallEvent,
     QueueAgentMessageEvent,
     QueueAgentThoughtEvent,
     QueueAnnotationReplyEvent,
@@ -34,6 +38,7 @@ from core.app.entities.queue_entities import (
     QueueTextChunkEvent,
 )
 from core.app.entities.task_entities import (
+    AgentCallStreamResponse,
     AgentMessageStreamResponse,
     AgentThoughtStreamResponse,
     ChatbotAppBlockingResponse,
@@ -66,16 +71,34 @@ from graphon.model_runtime.entities.message_entities import (
 )
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from libs.datetime_utils import naive_utc_now
+from models.enums import MessageFileBelongsTo
 from models.model import AppMode, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
 from models.tools import ToolFile
 from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_owner
 from repositories.entities.web_execution import EndUserBusyError
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from services.entities.message_entities import MessageAccount, MessageEndUser
 from services.file_reference_parser import trusted_upload_file_ids
 
 logger = logging.getLogger(__name__)
 
 type EasyUIAppGenerateEntity = ChatAppGenerateEntity | CompletionAppGenerateEntity | AgentChatAppGenerateEntity
+
+
+class _ReplyFileView(TypedDict):
+    """Assistant file card projected from a verified delivery into message_end."""
+
+    related_id: str
+    upload_file_id: str
+    remote_url: str
+    type: str
+    transfer_method: str
+    filename: str | None
+    mime_type: str | None
+    size: int | None
+    url: str | None
+    belongs_to: str | None
+    extension: str
 
 
 class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerateEntity]):
@@ -398,6 +421,8 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                             annotation_content = annotation.content
                     if annotation_content:
                         self._task_state.llm_result.message.content = annotation_content
+                case QueueAgentCallEvent():
+                    yield AgentCallStreamResponse(task_id=self._application_generate_entity.task_id, data=event.data)
                 case QueueAgentThoughtEvent():
                     agent_thought_response = self._agent_thought_to_stream_response(event)
                     if agent_thought_response is not None:
@@ -542,6 +567,8 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
             self._task_state.metadata.usage = self._task_state.llm_result.usage
 
         metadata = self._task_state.metadata.model_dump(mode="json")
+        if existing_metadata.get("agent_stop_confirmed") is True:
+            metadata["agent_stop_confirmed"] = True
         if has_persisted_usage and "usage" in existing_metadata:
             metadata["usage"] = existing_metadata["usage"]
         if agent_stop_requested:
@@ -593,18 +620,73 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
             model, credentials, prompt_tokens, completion_tokens
         )
 
+    def _agent_reply_files(self, entity: AgentAppGenerateEntity) -> list[_ReplyFileView]:
+        """Resolve reply cards for a streamed Agent turn after the message has committed."""
+        from extensions.ext_application_services import application_services
+
+        actor = (
+            MessageAccount(entity.user_id)
+            if entity.invoke_from == InvokeFrom.DEBUGGER
+            else MessageEndUser(entity.user_id, is_web_app=True)
+        )
+        cards = application_services().agent_call_files.reply_files(
+            tenant_id=entity.app_config.tenant_id,
+            app_id=entity.app_config.app_id,
+            conversation_id=self._conversation_id,
+            actor=actor,
+            message_ids=(self._message_id,),
+        )
+        return [
+            {
+                "related_id": card.id,
+                "upload_file_id": "",
+                "remote_url": "",
+                "type": card.type,
+                "transfer_method": card.transfer_method,
+                "filename": card.filename,
+                "mime_type": card.mime_type,
+                "size": card.size,
+                "url": card.url,
+                "belongs_to": card.belongs_to,
+                "extension": PurePosixPath(card.filename or "").suffix,
+            }
+            for card in cards.get(self._message_id, [])
+        ]
+
     def _message_end_to_stream_response(self) -> MessageEndStreamResponse:
-        """
-        Message end to stream response.
-        :return:
+        """Build the terminal message_end response with metadata and reply attachments.
+
+        Preconditions:
+            ``self._message_id`` identifies the committed message for this pipeline.
+
+        Postconditions:
+            - On Agent App UI turns (``AgentAppGenerateEntity`` with ``DEBUGGER`` or
+              ``WEB_APP``), user question inputs (``belongs_to == USER``) are excluded,
+              while persisted assistant ``MessageFile`` rows (e.g., plugin blob outputs)
+              are serialized first and combined with ``_agent_reply_files`` cards.
+            - On other apps or invoke sources, all ``MessageFile`` rows for
+              ``self._message_id`` are returned.
+            - ``ToolFile`` metadata backfills enforce tenant scoping and exclude
+              run-scoped Agent Call files (``ToolFile.agent_run_id IS NULL``).
         """
         self._task_state.metadata.usage = self._task_state.llm_result.usage
         metadata_dict = self._task_state.metadata.model_dump(exclude_none=True)
 
+        agent_ui_entity = (
+            self._application_generate_entity
+            if isinstance(self._application_generate_entity, AgentAppGenerateEntity)
+            and self._application_generate_entity.invoke_from in (InvokeFrom.DEBUGGER, InvokeFrom.WEB_APP)
+            else None
+        )
+
         # Fetch files associated with this message
-        files: Sequence[Mapping[str, Any]] = []
+        files_list: list[Mapping[str, Any]] = []
         with session_factory.create_session() as session:
-            message_files = session.scalars(select(MessageFile).where(MessageFile.message_id == self._message_id)).all()
+            message_files_stmt = select(MessageFile).where(MessageFile.message_id == self._message_id)
+            if agent_ui_entity is not None:
+                # Agent inputs belong on the question, never on the assistant's reply.
+                message_files_stmt = message_files_stmt.where(MessageFile.belongs_to == MessageFileBelongsTo.ASSISTANT)
+            message_files = session.scalars(message_files_stmt).all()
 
             if message_files:
                 # Fetch all required UploadFile objects in a single query to avoid N+1 problem
@@ -635,11 +717,11 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                         select(ToolFile).where(
                             ToolFile.tenant_id == raw_tenant_id,
                             ToolFile.id.in_(tool_file_ids),
+                            ToolFile.agent_run_id.is_(None),
                         )
                     ).all()
                     tool_files_map = {tf.id: tf for tf in tool_files}
 
-                files_list = []
                 for message_file in message_files:
                     file_dict = prepare_file_dict(
                         message_file,
@@ -648,7 +730,9 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                     )
                     files_list.append(file_dict)
 
-                files = cast(Sequence[Mapping[str, Any]], files_list)
+        files: Sequence[Mapping[str, Any]] = (
+            [*files_list, *self._agent_reply_files(agent_ui_entity)] if agent_ui_entity is not None else files_list
+        )
 
         return MessageEndStreamResponse(
             task_id=self._application_generate_entity.task_id,

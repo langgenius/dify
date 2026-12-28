@@ -104,7 +104,7 @@
   "triggerLimitModal.dismiss": "閉じる",
   "triggerLimitModal.title": "アップグレードして、より多くのトリガーイベントを利用できるようになります",
   "triggerLimitModal.upgrade": "アップグレード",
-  "triggerLimitModal.usageTitle": "TRIGGER EVENTS",
+  "triggerLimitModal.usageTitle": "トリガーイベント",
   "upgrade.addChunks.description": "このプランでは、チャンク追加の上限に達しています。",
   "upgrade.addChunks.title": "アップグレードして、チャンクを引き続き追加できるようにしてください。",
   "upgrade.agentRestore.description": "現在のプランでは、エージェントアプリのバージョンの復元は利用できません。",

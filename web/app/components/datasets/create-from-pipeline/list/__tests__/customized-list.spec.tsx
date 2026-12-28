@@ -2,7 +2,7 @@ import type { PipelineTemplateListResponse } from '@dify/contracts/api/console/r
 import { act, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react'
 import { ChunkingMode } from '@/models/datasets'
-import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createRouterTestRenderer } from '@/test/navigation'
 import CustomizedList from '../customized-list'

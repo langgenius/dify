@@ -1,15 +1,17 @@
 import type { KnowledgeFsSettingsResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { Source, SourceWorkflowRun } from '../../source-models'
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, waitFor as rtlWaitFor, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { WebsiteCrawlPreview } from '../website-crawl-preview'
 
 const navigation = createTestNavigation({ url: '/datasets/new/space-1/sources/new/website' })
 const render = createRouterTestRenderer(renderWithoutRouter, navigation)
+const waitFor: typeof rtlWaitFor = (callback, options) =>
+  rtlWaitFor(callback, vi.isFakeTimers() ? options : { interval: 1, ...options })
 
 const clientMock = vi.hoisted(() => ({
   asyncImport: vi.fn(),
@@ -185,7 +187,7 @@ function createDeferred<T>() {
 }
 
 async function fillValidForm() {
-  const user = userEvent.setup()
+  const user = userEvent.setup({ delay: null })
   await user.type(screen.getByLabelText(/^knowledgeSources\.rootUrl/), 'https://docs.dify.ai')
   await user.type(screen.getByLabelText(/^knowledgeSources\.sourceName/), 'Dify docs')
   return user
@@ -240,7 +242,7 @@ describe('WebsiteCrawlPreview', () => {
   })
 
   it('validates the URL and starts a real crawl preview with a provisional source', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     render(
       <StrictMode>
         <WebsiteCrawlPreview connection={connection} knowledgeSpaceId="space-1" />
@@ -591,7 +593,7 @@ describe('WebsiteCrawlPreview', () => {
   })
 
   it('cancels a dirty draft directly without protecting page unload', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     render(<WebsiteCrawlPreview connection={connection} knowledgeSpaceId="space-1" />)
 
     await user.type(screen.getByLabelText(/^knowledgeSources\.rootUrl/), 'https://docs.dify.ai')
@@ -748,7 +750,7 @@ describe('WebsiteCrawlPreview', () => {
   })
 
   it('leaves through clean Cancel after a dirty form is cleared', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     render(<WebsiteCrawlPreview connection={connection} knowledgeSpaceId="space-1" />)
     const rootUrl = screen.getByLabelText(/^knowledgeSources\.rootUrl/)
     await user.type(rootUrl, 'x')
@@ -779,7 +781,7 @@ describe('WebsiteCrawlPreview', () => {
   })
 
   it('streams page cursors while running and replaces them with the final snapshot', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
     clientMock.getRun
       .mockResolvedValueOnce(run('running', { progressCompleted: 2, progressTotal: 4 }))
       .mockResolvedValueOnce(run('succeeded', { progressCompleted: 4, progressTotal: 4 }))
@@ -998,7 +1000,7 @@ describe('WebsiteCrawlPreview', () => {
   })
 
   it('keeps retry causality across stale replicas and retires its fingerprint', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
     const failedRun = run('failed', { lastErrorCode: 'PROVIDER_403', progressFailed: 1 })
     clientMock.getRun
       .mockResolvedValueOnce(failedRun)
@@ -1156,7 +1158,7 @@ describe('WebsiteCrawlPreview', () => {
   })
 
   it('treats a superseded workflow as terminal and stops polling', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
     clientMock.getRun.mockResolvedValue(run('superseded'))
     clientMock.getPages.mockResolvedValue({ items: [] })
 
@@ -1302,7 +1304,7 @@ describe('WebsiteCrawlPreview', () => {
   })
 
   it('cleans up polling when the component unmounts', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
     clientMock.getRun.mockResolvedValue(run('running'))
     const view = render(<WebsiteCrawlPreview connection={connection} knowledgeSpaceId="space-1" />)
     const user = await fillValidForm()

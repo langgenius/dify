@@ -69,6 +69,8 @@ def _expected(
     ("url", "filename", "extension"),
     [
         ("https://cdn.example.com/a/photo.final.jpg?size=1.5", "photo.final.jpg", ".jpg"),
+        ("https://files.example/report.pdf#page=2", "report.pdf", ".pdf"),
+        ("https://cdn.example.com/a/report.pdf?next=https://other.test/x/y#top", "report.pdf", ".pdf"),
         ("https://cdn.example.com/a/photo", "photo", ""),
     ],
 )
@@ -138,11 +140,20 @@ def test_external_tool_file_url_is_not_signed(scheme: str) -> None:
     ("url", "filename", "tool_file_id", "extension"),
     [
         ("/files/tools/tool-1.png?old=1", "tool-1.png", "tool-1", ".png"),
+        ("/files/tools/tool-1.pdf#page=2", "tool-1.pdf", "tool-1", ".pdf"),
+        ("/files/tools/tool-1.pdf?next=https://a/b", "tool-1.pdf", "tool-1", ".pdf"),
         ("tool-1", "tool-1", "tool-1", ".bin"),
         ("tool-1.123456789", "tool-1.123456789", "tool-1", ".123456789"),
         ("tool-1.1234567890", "tool-1.1234567890", "tool-1", ".bin"),
     ],
-    ids=["path-and-query", "no-extension", "longest-extension", "overlong-extension"],
+    ids=[
+        "path-and-query",
+        "path-and-fragment",
+        "slash-in-query",
+        "no-extension",
+        "longest-extension",
+        "overlong-extension",
+    ],
 )
 def test_stored_tool_file_gets_a_fresh_signature(url: str, filename: str, tool_file_id: str, extension: str) -> None:
     result = prepare_file_dict(_message_file(FileTransferMethod.TOOL_FILE, url=url), {})

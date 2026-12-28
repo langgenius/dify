@@ -2,10 +2,8 @@ import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/w
 import { screen } from '@testing-library/react'
 import { consoleQuery } from '@/service/console'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderOwner,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderOwner } from '@/test/console/render'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import ModelProviderPage from '../index'
 

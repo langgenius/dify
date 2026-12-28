@@ -3,7 +3,7 @@ import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SettingBuiltInToolContent } from '@/app/components/app/configuration/config/agent/agent-tools/setting-built-in-tool'
 import { useToolIssueMessage } from '@/app/components/tools/utils/agent-settings'
@@ -52,30 +52,27 @@ export function ProviderToolSettingsDialog({
     const actionId = action.providerWide && operation ? `${tool.id}:${operation}` : action.id
     return { action, actionId, tool, collection, catalogStatus, operation }
   }, [settingTarget, tools, collection, catalogStatus])
-  const handleSave = useCallback(
-    (value: Record<string, unknown>) => {
-      if (!currentTarget) return
+  const handleSave = (value: Record<string, unknown>) => {
+    if (!currentTarget) return
 
-      const { action, actionId, tool, operation } = currentTarget
-      if (!operation) return
-      if (action.providerWide) {
-        const override = { id: actionId, name: operation, toolName: operation, description: '' }
-        setTools((current) =>
-          current.map((provider) => {
-            if (provider.kind !== 'provider' || provider.id !== tool.id) return provider
-            const index = provider.actions.findIndex((existing) => existing.id === actionId)
-            const actions = [...provider.actions]
-            if (index === -1) actions.push(override)
-            else actions[index] = { ...actions[index], ...override, enabled: undefined }
-            return { ...provider, actions }
-          }),
-        )
-      }
-      saveProviderToolActionSettings({ actionId, value })
-      onClose()
-    },
-    [currentTarget, onClose, saveProviderToolActionSettings, setTools],
-  )
+    const { action, actionId, tool, operation } = currentTarget
+    if (!operation) return
+    if (action.providerWide) {
+      const override = { id: actionId, name: operation, toolName: operation, description: '' }
+      setTools((current) =>
+        current.map((provider) => {
+          if (provider.kind !== 'provider' || provider.id !== tool.id) return provider
+          const index = provider.actions.findIndex((existing) => existing.id === actionId)
+          const actions = [...provider.actions]
+          if (index === -1) actions.push(override)
+          else actions[index] = { ...actions[index], ...override, enabled: undefined }
+          return { ...provider, actions }
+        }),
+      )
+    }
+    saveProviderToolActionSettings({ actionId, value })
+    onClose()
+  }
 
   const [retained, setRetained] = useState(currentTarget)
   if (currentTarget && currentTarget !== retained) setRetained(currentTarget)

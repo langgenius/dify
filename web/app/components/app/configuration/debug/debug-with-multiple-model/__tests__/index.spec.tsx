@@ -14,17 +14,14 @@ import { AppToaster } from '@/app/notifications/app-toaster'
 import ConfigContext from '@/context/debug-configuration'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import {
   createDebugConfigurationFixture,
   createModelConfigFixture,
@@ -146,7 +143,7 @@ function setup({
   })
   renderWithConsoleQuery(
     <NuqsTestingAdapter>
-      <ContextSelectorProvider context={ConfigContext} value={config}>
+      <ConfigContext value={config}>
         <FeaturesProvider features={{ ...createFeaturesStore().getState().features, ...features }}>
           <EventEmitterContextProvider>
             <Restart />
@@ -161,7 +158,7 @@ function setup({
             <AppToaster toastManager={appConfigurationToastManager} />
           </EventEmitterContextProvider>
         </FeaturesProvider>
-      </ContextSelectorProvider>
+      </ConfigContext>
     </NuqsTestingAdapter>,
     { queryClient },
   )

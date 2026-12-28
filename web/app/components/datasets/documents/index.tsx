@@ -12,12 +12,12 @@ import {
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toCreationDataSourceType } from '@/app/components/datasets/dataset-fields'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { permissionContextAtom } from '@/context/permission-state'
 import { DataSourceType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
@@ -59,7 +59,7 @@ const Documents = ({ datasetId }: IDocumentsProps) => {
   )
   const navigate = useNavigate()
 
-  const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
+  const { dataset } = useDatasetDetailContext()
   const permissionContext = useAtomValue(permissionContextAtom)
   const embeddingAvailable = !!dataset?.embedding_available
   const datasetACLCapabilities = getDatasetACLCapabilities(dataset, permissionContext)
@@ -123,41 +123,35 @@ const Documents = ({ datasetId }: IDocumentsProps) => {
   // Invalidation hooks
   const queryClient = useQueryClient()
   const refreshSegmentsTimeout = useTimeout()
-  const invalidDocumentList = useCallback(
-    () =>
-      invalidateQueryKeys(queryClient, [
+  const invalidDocumentList = () =>
+    invalidateQueryKeys(queryClient, [
+      consoleQuery.datasets.byDatasetId.documents.get.key({
+        input: { params: { dataset_id: datasetId } },
+      }),
+    ])
+
+  const handleUpdate = (operationName?: string) => {
+    // Syncs run through read endpoints, which the invalidation fallback skips.
+    if (operationName === 'sync') {
+      void invalidateQueryKeys(queryClient, [
         consoleQuery.datasets.byDatasetId.documents.get.key({
           input: { params: { dataset_id: datasetId } },
         }),
-      ]),
-    [queryClient, datasetId],
-  )
-
-  const handleUpdate = useCallback(
-    (operationName?: string) => {
-      // Syncs run through read endpoints, which the invalidation fallback skips.
-      if (operationName === 'sync') {
-        void invalidateQueryKeys(queryClient, [
-          consoleQuery.datasets.byDatasetId.documents.get.key({
-            input: { params: { dataset_id: datasetId } },
-          }),
-          consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.key(),
-        ])
-      }
-      refreshSegmentsTimeout.start(5000, () => {
-        const params = { dataset_id: datasetId }
-        void invalidateQueryKeys(queryClient, [
-          consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
-            input: { params },
-          }),
-          consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
-            { input: { params } },
-          ),
-        ])
-      })
-    },
-    [queryClient, datasetId, refreshSegmentsTimeout],
-  )
+        consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.key(),
+      ])
+    }
+    refreshSegmentsTimeout.start(5000, () => {
+      const params = { dataset_id: datasetId }
+      void invalidateQueryKeys(queryClient, [
+        consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
+          input: { params },
+        }),
+        consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
+          { input: { params } },
+        ),
+      ])
+    })
+  }
 
   // Metadata editing hook
   const {
@@ -178,14 +172,14 @@ const Documents = ({ datasetId }: IDocumentsProps) => {
   })
 
   // Route to document creation page
-  const routeToDocCreate = useCallback(() => {
+  const routeToDocCreate = () => {
     if (!datasetACLCapabilities.canUse) return
     if (dataset?.runtime_mode === 'rag_pipeline') {
       void navigate(`/datasets/${datasetId}/documents/create-from-pipeline`)
       return
     }
     void navigate(`/datasets/${datasetId}/documents/create`)
-  }, [dataset?.runtime_mode, datasetACLCapabilities.canUse, datasetId, navigate])
+  }
 
   const total = documentsRes?.total || 0
   const documentsList = documentsRes?.data

@@ -4,6 +4,7 @@ import type { ChatItemInTree } from '@/app/components/base/chat/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { MessageRating } from '@/models/log'
 import { toAgentThoughtItem } from '@/app/components/base/chat/agent-thought'
+import { readHistoryAgentCalls } from '@/app/components/base/chat/chat/agent-call-history'
 import { partitionMessageFiles } from '@/app/components/base/chat/message-files'
 import { buildChatItemTree } from '@/app/components/base/chat/utils'
 import { addFileInfos, sortAgentSorts } from '@/app/components/tools/utils'
@@ -83,6 +84,7 @@ export function getFormattedAgentDebugChatTree(
         word_count: source.word_count ?? 0,
       })),
       isError: item.status === 'error',
+      agent_calls: readHistoryAgentCalls(item),
       agent_thoughts: addFileInfos(
         sortAgentSorts(
           (item.agent_thoughts ?? []).map((thought) =>

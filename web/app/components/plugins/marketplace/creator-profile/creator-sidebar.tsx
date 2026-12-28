@@ -32,10 +32,10 @@ export default function CreatorSidebar({ profile }: CreatorSidebarProps) {
   const isVerified = profile.badges.includes('verified')
 
   return (
-    <div className="relative flex min-w-0 flex-col gap-4 pt-11 md:w-[234px] md:pt-12">
+    <div className="relative flex min-w-0 flex-col gap-4 pt-11 md:w-58.5 md:pt-12">
       <span
         className={cn(
-          'absolute -inset-s-2 -top-12 z-10 inline-flex bg-background-default-dodge shadow-xs md:-top-[68px]',
+          'absolute -inset-s-2 -top-12 z-10 inline-flex bg-background-default-dodge shadow-xs md:-top-17',
           isOrganization ? 'rounded-[10px]' : 'rounded-full',
         )}
       >
@@ -45,7 +45,7 @@ export default function CreatorSidebar({ profile }: CreatorSidebarProps) {
           isOrganization={isOrganization}
           size={100}
           className={cn(
-            '!size-20 border-[1.5px] border-components-panel-bg md:!size-[100px]',
+            'size-20! border-[1.5px] border-components-panel-bg md:size-25!',
             isOrganization && 'rounded-[10px]',
           )}
         />
@@ -61,13 +61,13 @@ export default function CreatorSidebar({ profile }: CreatorSidebarProps) {
           )}
           {isPartner && (
             <Partner
-              className="size-[18px] shrink-0"
+              className="size-4.5 shrink-0"
               text={t(($) => $['marketplace.partnerTip'], { ns: 'plugin' })}
             />
           )}
           {isVerified && (
             <Verified
-              className="size-[18px] shrink-0"
+              className="size-4.5 shrink-0"
               text={t(($) => $['marketplace.verifiedTip'], { ns: 'plugin' })}
             />
           )}
@@ -97,7 +97,7 @@ export default function CreatorSidebar({ profile }: CreatorSidebarProps) {
             <span className="shrink-0 system-xs-medium text-text-tertiary uppercase">
               {t(($) => $['marketplace.creatorProfile.onTheWeb'], { ns: 'plugin' })}
             </span>
-            <div className="h-px min-w-0 flex-1 bg-gradient-to-r from-divider-regular to-transparent" />
+            <div className="h-px min-w-0 flex-1 bg-linear-to-r from-divider-regular to-transparent" />
           </div>
           <div className="flex flex-col gap-2">
             {profile.socialLinks.map((link) => (

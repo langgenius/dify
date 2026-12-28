@@ -731,7 +731,17 @@ class TestMessageFileResponse:
             mimetype="application/pdf",
             size=1024,
         )
-        sqlite_session.add_all([report_tool, unnamed_tool, uppercase_tool, foreign_tool])
+        scoped_tool = ToolFile(
+            tenant_id="tenant-1",
+            user_id="account-1",
+            conversation_id=None,
+            agent_run_id="scoped-agent-call-run-1",
+            file_key="generated/scoped-secret",
+            name="scoped-secret.pdf",
+            mimetype="application/pdf",
+            size=2048,
+        )
+        sqlite_session.add_all([report_tool, unnamed_tool, uppercase_tool, foreign_tool, scoped_tool])
         sqlite_session.flush()
 
         sqlite_session.add_all(
@@ -767,6 +777,14 @@ class TestMessageFileResponse:
                     file_type=FileType.DOCUMENT,
                     upload_file_id=foreign_tool.id,
                 ),
+                _message_file(
+                    file_id="file-scoped",
+                    message_id="msg-meta",
+                    belongs_to=MessageFileBelongsTo.ASSISTANT,
+                    url=f"/files/tools/{scoped_tool.id}.pdf",
+                    file_type=FileType.DOCUMENT,
+                    upload_file_id=scoped_tool.id,
+                ),
             ]
         )
         sqlite_session.commit()
@@ -778,6 +796,7 @@ class TestMessageFileResponse:
             QueueMessageFileEvent(message_file_id="file-uppercase")
         )
         foreign_resp = manager.message_file_to_stream_response(QueueMessageFileEvent(message_file_id="file-foreign"))
+        scoped_resp = manager.message_file_to_stream_response(QueueMessageFileEvent(message_file_id="file-scoped"))
 
         assert report_resp is not None
         assert (
@@ -814,6 +833,15 @@ class TestMessageFileResponse:
             foreign_resp.transfer_method,
             foreign_resp.upload_file_id,
         ) == (None, None, None, FileTransferMethod.TOOL_FILE, foreign_tool.id)
+
+        assert scoped_resp is not None
+        assert (
+            scoped_resp.filename,
+            scoped_resp.mime_type,
+            scoped_resp.size,
+            scoped_resp.transfer_method,
+            scoped_resp.upload_file_id,
+        ) == (None, None, None, FileTransferMethod.TOOL_FILE, scoped_tool.id)
 
         for resp, expected_id in (
             (report_resp, report_tool.id),

@@ -3,7 +3,7 @@ import type { DefaultModel } from './declarations'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { uniqBy } from 'es-toolkit/array'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { useMarketplacePluginsByCollectionId } from '@/app/components/plugins/marketplace/hooks'
@@ -17,7 +17,7 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { getModelLanguage } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
 import { ModelStatusEnum, ModelTypeEnum } from './declarations'
-import { modelProviderDetailsQueryOptions } from './utils'
+import { modelProviderDetailsQueryOptions } from './query-options'
 
 export const useLanguage = () => {
   const locale = useLocale()
@@ -132,7 +132,7 @@ export const useLazyModelProviderDetail = (providerName: string) => {
   })
   const providerDetail = data?.data.find((provider) => provider.provider === providerName)
 
-  const loadProviderDetail = useCallback(async () => {
+  const loadProviderDetail = async () => {
     setEnabled(true)
     try {
       const response = await queryClient.query({
@@ -146,7 +146,7 @@ export const useLazyModelProviderDetail = (providerName: string) => {
       reportRequestError(error)
       return undefined
     }
-  }, [providerName, queryClient, t])
+  }
 
   return {
     providerDetail,

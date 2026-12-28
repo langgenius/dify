@@ -253,7 +253,7 @@ def build_agent_app_services(
         notify_updated=notify_agent_app_updated,
     )
     return AgentAppServices(
-        access=AgentAppAccessService(store=apps),
+        access=AgentAppAccessService(store=apps, visibility=AgentListVisibilityGateway(members=rbac_members)),
         api_access=AgentApiAccessService(store=apps, notify_updated=notify_agent_app_updated),
         lifecycle=deletion_service,
         detail=detail,
@@ -386,10 +386,12 @@ def build_agent_invite_options_service(
 
 
 def build_agent_observability(
-    *, database_client: sessionmaker[Session]
+    *, database_client: sessionmaker[Session], rbac_members: MemberService
 ) -> tuple[AgentObservability, AgentLogCommandService, AgentStatisticsService]:
-    """Share the workspace-scoped repository across log queries, read receipts and statistics."""
-    repository = SQLAlchemyAgentObservabilityRepository(session_factory=database_client)
+    """Share the caller-aware repository across scoped log queries, read receipts and statistics."""
+    repository = SQLAlchemyAgentObservabilityRepository(
+        session_factory=database_client, visible_agent_ids=AgentListVisibilityGateway(members=rbac_members).visible_ids
+    )
     return repository, AgentLogCommandService(store=repository), AgentStatisticsService(store=repository)
 
 

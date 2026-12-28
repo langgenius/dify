@@ -1,6 +1,5 @@
 import type { NodeProps } from 'reactflow'
 import type { Condition, IfElseNodeType } from '@/app/components/workflow/nodes/if-else/types'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConditionFilesListValue from '@/app/components/workflow/nodes/if-else/components/condition-files-list-value'
 import ConditionValue from '@/app/components/workflow/nodes/if-else/components/condition-value'
@@ -14,7 +13,7 @@ const IfElseNode = (props: NodeProps<IfElseNodeType>) => {
   const { t } = useTranslation(['workflowLogic'])
   const { cases } = data
   const casesLength = cases.length
-  const checkIsConditionSet = useCallback((condition: Condition) => {
+  const checkIsConditionSet = (condition: Condition) => {
     if (!condition.variable_selector || condition.variable_selector.length === 0) return false
 
     if (condition.sub_variable_condition) {
@@ -31,7 +30,7 @@ const IfElseNode = (props: NodeProps<IfElseNodeType>) => {
 
       return !!condition.value
     }
-  }, [])
+  }
   const conditionNotSet = (
     <div className="flex h-6 items-center space-x-1 rounded-md bg-workflow-block-parma-bg px-1 text-xs font-normal text-text-secondary">
       {t(($) => $[`${i18nPrefix}.conditionNotSetup`], { ns: 'workflowLogic' })}
@@ -98,4 +97,4 @@ const IfElseNode = (props: NodeProps<IfElseNodeType>) => {
   )
 }
 
-export default memo(IfElseNode)
+export default IfElseNode

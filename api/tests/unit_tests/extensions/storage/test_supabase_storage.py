@@ -2,6 +2,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from pathlib import Path
 
 import pytest
+from storage3.exceptions import StorageApiError
 
 from extensions.storage.supabase_storage import SupabaseStorage
 
@@ -14,6 +15,12 @@ class _Bucket:
         self.name = name
         self.objects: dict[str, bytes] = {}
         self.listings: dict[str, Sequence[Mapping[str, str]]] = {}
+
+    def info(self, path: str) -> None:
+        if path == "forbidden":
+            raise StorageApiError("Access denied", "AccessDenied", 403)
+        if path not in self.objects:
+            raise StorageApiError("Not found", "NotFound", "404")
 
     def download(self, path: str) -> bytes:
         return self.objects[path]
@@ -128,3 +135,12 @@ def test_exists_depends_on_the_listing_for_the_path(storage: SupabaseStorage, bu
 
     assert storage.exists("test.txt") is True
     assert storage.exists("missing.txt") is False
+
+
+def test_read_probe_uses_exact_object(storage: SupabaseStorage, bucket: _Bucket) -> None:
+    """Look up the exact object and distinguish missing from access denied."""
+    bucket.objects["logs/report.csv"] = b""
+    assert storage.exists_for_read("logs/report.csv")
+    assert not storage.exists_for_read("missing")
+    with pytest.raises(StorageApiError):
+        storage.exists_for_read("forbidden")

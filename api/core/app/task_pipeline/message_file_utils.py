@@ -1,6 +1,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TypedDict
+from urllib.parse import urlsplit
 
 from core.tools.signature import sign_tool_file
 from core.tools.utils.message_transformer import ToolFileMessageTransformer
@@ -23,7 +24,7 @@ class ResolvedToolFileUrl:
 
 def _split_url_file_part(url: str) -> tuple[str, str, str]:
     """Return `(file_part, stem, extension)` from the last path segment of `url`."""
-    file_part = url.split("/")[-1].split("?")[0]
+    file_part = urlsplit(url).path.rsplit("/", 1)[-1]
     if "." in file_part:
         stem, ext = file_part.rsplit(".", 1)
         return file_part, stem, f".{ext}"
@@ -104,7 +105,9 @@ def prepare_file_dict(
 
     :param message_file: MessageFile instance
     :param upload_files_map: Mapping from upload_file_id to UploadFile
-    :param tool_files_map: Optional tenant-scoped mapping from ToolFile.id to ToolFile
+    :param tool_files_map: Optional mapping from canonical lowercase UUID strings to
+        tenant-scoped, unscoped ``ToolFile`` rows (``ToolFile.agent_run_id IS NULL``);
+        entries are trusted without re-checking tenant or ``agent_run_id`` ownership.
     :return: Dictionary containing file information
     """
     upload_file = None

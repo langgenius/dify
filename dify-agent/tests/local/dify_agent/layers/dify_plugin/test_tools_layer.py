@@ -38,6 +38,7 @@ def _deps(
     max_bytes: int = 1024,
     agent_mode: DifyExecutionContextAgentMode = "agent_app",
     max_calls_per_run: int | None = None,
+    extra_layers: dict[str, dict[str, object]] | None = None,
 ) -> Deps:
     context = DifyExecutionContextLayerConfig(
         tenant_id="tenant",
@@ -57,11 +58,14 @@ def _deps(
     if max_calls_per_run is not None:
         tool_config["max_calls_per_run"] = max_calls_per_run
     config = tools_layer.Config(tools=[tool_config])
+    layers: dict[str, dict[str, object]] = {
+        "tools": {"config": config.model_dump(mode="json"), "state": {}},
+        "execution_context": {"config": context.model_dump(mode="json"), "state": {}},
+    }
+    if extra_layers:
+        layers.update(extra_layers)
     return Deps(
-        layers={
-            "tools": {"config": config.model_dump(mode="json"), "state": {}},
-            "execution_context": {"config": context.model_dump(mode="json"), "state": {}},
-        },
+        layers=layers,
         services=Services(
             client,
             client,
@@ -304,6 +308,7 @@ async def test_workflow_run_blob_observation_keeps_default_read_media_hint():
     "failure,diagnostic",
     [
         ("fragment", "invalid upload_uri"),
+        ("scoped-fragment", "invalid upload_uri"),
         ("missing-uri", "invalid upload_uri"),
         ("old-upload-path", "invalid upload_uri"),
         ("invalid-json", "Expecting value"),
@@ -340,6 +345,7 @@ async def test_upload_failure_never_exposes_binary_or_success_metadata(failure: 
                 return httpx.Response(200, json=[])
             uri = {
                 "fragment": "/files/upload/for-plugin?sign=test#fragment",
+                "scoped-fragment": "/files/agent-call/upload?ticket=scoped#frag",
                 "missing-uri": None,
                 "old-upload-path": "/files/upload/plugin?sign=test",
             }.get(failure, "/files/upload/for-plugin?sign=test")
@@ -349,9 +355,14 @@ async def test_upload_failure_never_exposes_binary_or_success_metadata(failure: 
         assert failure == "upload-status"
         return httpx.Response(500)
 
+    extra_layers = (
+        {"agent_call": {"config": {"capability": "live-capability"}, "state": {}}}
+        if failure == "scoped-fragment"
+        else None
+    )
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         result = await invoke_native_tool(
-            _deps(client, missing_identity=failure),
+            _deps(client, missing_identity=failure, extra_layers=extra_layers),
             tools_layer.Toolset("tools"),
             "create",
             {},
@@ -722,3 +733,76 @@ async def test_limited_plugin_tool_blob_output_preserves_call_limit_and_blob_met
     assert limit_meta.used == 1
     assert limit_meta.limit == 2
     assert limit_meta.reason is None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("extra_layers", "expected_authority"),
+    [
+        (
+            {"agent_call": {"config": {"capability": "live-capability"}, "state": {}}},
+            {"run_id": "test", "capability": "live-capability"},
+        ),
+        (
+            {"agent_call_child": {"config": {"call_id": "child-call", "dispatch_token": "live-token"}, "state": {}}},
+            {"run_id": "test", "call_id": "child-call", "dispatch_token": "live-token"},
+        ),
+    ],
+)
+async def test_scoped_agent_call_blob_upload_uses_agent_call_uri_without_user_attachment_metadata(
+    extra_layers: dict[str, dict[str, object]],
+    expected_authority: dict[str, str],
+):
+    blob = b"scoped-call-report"
+    allocations: list[dict[str, object]] = []
+    upload_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/dispatch/tool/invoke"):
+            return _stream(
+                [
+                    {
+                        "type": "blob",
+                        "message": {"blob": base64.b64encode(blob).decode()},
+                        "meta": {"filename": "report.pdf", "mime_type": "application/pdf"},
+                    }
+                ]
+            )
+        if request.url.path == "/inner/api/agent/files/upload-request":
+            allocations.append(json.loads(request.content))
+            return httpx.Response(200, json={"upload_uri": "/files/agent-call/upload?ticket=scoped-ticket"})
+        upload_urls.append(str(request.url))
+        return httpx.Response(201, json={"reference": _FILE_REFERENCE})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        result = await invoke_native_tool(
+            _deps(client, extra_layers=extra_layers),
+            tools_layer.Toolset("tools"),
+            "create",
+            {},
+        )
+
+    assert allocations == [
+        {
+            "tenant_id": "tenant",
+            "user_id": "user",
+            "user_from": "account",
+            "conversation_id": "conversation",
+            "filename": "report.pdf",
+            "mimetype": "application/pdf",
+            "max_size": 1024,
+            "agent_call_authority": expected_authority,
+        }
+    ]
+    assert upload_urls == ["http://dify.test/files/agent-call/upload?ticket=scoped-ticket"]
+    payload, suffix = _parse_media_observation(result.output, prefix="\nTool generated media file: ")
+    assert "already delivered to the user as an attachment" not in suffix
+    assert "read_media" in suffix
+    assert payload == {
+        "transfer_method": "tool_file",
+        "reference": _FILE_REFERENCE,
+        "filename": "report.pdf",
+        "mime_type": "application/pdf",
+        "size": len(blob),
+    }
+    assert _tool_returns(result)[0].metadata is None

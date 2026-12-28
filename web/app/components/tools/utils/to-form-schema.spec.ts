@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { ToolParameter } from '../types'
 import { describe, expect, it } from 'vitest'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'

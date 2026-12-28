@@ -1,3 +1,4 @@
+import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/agent/types.gen'
 import type { MessageFileInput } from '../message-files'
 import type { ChatConfig, ChatItem, ChatItemInTree } from '../types'
 import type { InputForm, ThoughtItem } from './type'
@@ -13,7 +14,9 @@ import type {
 } from '@/service/event-stream'
 import type { VisionFile } from '@/types/app'
 import type { FileResponse, ReasoningChunkResponse } from '@/types/workflow'
-import { findLast, findLastIndex, uniqBy } from 'es-toolkit/compat'
+import findLast from 'es-toolkit/compat/findLast'
+import findLastIndex from 'es-toolkit/compat/findLastIndex'
+import uniqBy from 'es-toolkit/compat/uniqBy'
 import { noop } from 'es-toolkit/function'
 import { produce, setAutoFreeze } from 'immer'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -21,6 +24,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocation, useParams } from 'react-router'
 import { v4 as uuidV4 } from 'uuid'
 import { AudioPlayerManager } from '@/app/components/base/audio-btn/audio.player.manager'
+import { settleChatflow, useChatflowStop } from '@/app/components/base/chat/use-chatflow-stop'
 import {
   getProcessedFiles,
   getProcessedFilesFromResponse,
@@ -36,7 +40,7 @@ import {
   isAppAccessScopeCurrent,
 } from '@/features/app-access-error/state'
 import useTimestamp from '@/hooks/use-timestamp'
-import { streamEvents } from '@/service/event-stream'
+import { abortStoppedStream, streamEvents } from '@/service/event-stream'
 import { isServerReportedStreamError } from '@/service/stream-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { workflowRunEventsRequest } from '@/service/workflow-events'
@@ -44,6 +48,7 @@ import { TransferMethod } from '@/types/app'
 import { partitionMessageFiles, processMessageFile } from '../message-files'
 import { getThreadMessages } from '../utils'
 import { upsertWorkflowToolActivity } from '../workflow-agent-tool-activity'
+import { isPendingAgentCall, readHistoryAgentCalls, stoppedAgentCalls } from './agent-call-history'
 import {
   updateFilledHumanInputForm,
   updateHumanInputFormTimeout,
@@ -405,6 +410,31 @@ function upsertAgentResponseThoughtPart(responseItem: ChatItemInTree, thought: T
   })
 }
 
+function upsertAgentCall(responseItem: ChatItemInTree, call: ConsoleCallLogDetail) {
+  const calls = responseItem.agent_calls ?? []
+  const currentIndex = calls.findIndex((item) => item.call_id === call.call_id)
+  if (currentIndex === -1) {
+    responseItem.agent_calls = [...calls, call]
+  } else {
+    // The stream sends the latest call snapshot but only the messages added after its cursor.
+    const currentMessages = calls[currentIndex]?.messages ?? []
+    const messages = new Map(currentMessages.map((message) => [message.sequence, message]))
+    for (const message of call.messages ?? []) messages.set(message.sequence, message)
+
+    const updatedCalls = [...calls]
+    updatedCalls[currentIndex] = {
+      ...call,
+      messages: [...messages.values()].sort((a, b) => a.sequence - b.sequence),
+    }
+    responseItem.agent_calls = updatedCalls
+  }
+
+  const parts = responseItem.agent_response_parts ?? []
+  if (!parts.some((part) => part.type === 'agent_call' && part.callId === call.call_id)) {
+    responseItem.agent_response_parts = [...parts, { type: 'agent_call', callId: call.call_id }]
+  }
+}
+
 /** Resolve persisted thought file IDs to the same display-ready attachments as answer files. */
 function getHistoryAgentThoughts(
   responseItem: HistoryConversationMessage,
@@ -476,6 +506,9 @@ export const useChat = (
   const conversationIdRef = useRef(initialConversationId ?? '')
   const initialConversationIdRef = useRef(initialConversationId ?? '')
   const hasStopRespondedRef = useRef(false)
+  const { requestStop, awaitTerminalFrame, cancelReplay, retire } = useChatflowStop()
+  const publicWorkflowRef = useRef<StreamCallbacks['onWorkflowFinished']>(undefined)
+  const activeResponseRef = useRef<ChatItem | null>(null)
   const [isResponding, setIsResponding] = useState(false)
   const isRespondingRef = useRef(false)
   const taskIdRef = useRef('')
@@ -789,6 +822,7 @@ export const useChat = (
   }, [startWorkflowEventsSubscription])
 
   const resetWorkflowEventsSubscription = useCallback(() => {
+    retire()
     workflowRequestGenerationRef.current += 1
     workflowEventsSubscriptionGenerationRef.current += 1
     workflowEventsSubscriptionActiveRef.current = false
@@ -799,7 +833,7 @@ export const useChat = (
     abortWorkflowEventsRequest(pausedWorkflowEventsAbortControllerRef.current)
     pausedWorkflowEventsAbortControllerRef.current = null
     resolveWorkflowEventsReadyWaiters(false)
-  }, [resolveWorkflowEventsReadyWaiters])
+  }, [resolveWorkflowEventsReadyWaiters, retire])
 
   useEffect(() => resetWorkflowEventsSubscription, [resetWorkflowEventsSubscription])
 
@@ -810,7 +844,7 @@ export const useChat = (
       if (!preserveAgentRequest) conversationMessagesAbortControllerRef.current?.abort()
       if (suggestedQuestionsAbortControllerRef.current)
         suggestedQuestionsAbortControllerRef.current.abort()
-      if (workflowEventsAbortControllerRef.current) workflowEventsAbortControllerRef.current.abort()
+      abortStoppedStream(workflowEventsAbortControllerRef.current)
       if (!preserveAgentRequest) resetWorkflowEventsSubscription()
     },
     [handleResponding, resetWorkflowEventsSubscription],
@@ -846,15 +880,50 @@ export const useChat = (
       }
       if (generation !== workflowRequestGenerationRef.current) return
     }
-    if (!options.isNewAgent && stopChat && taskIdRef.current && !pausedStateRef.current) {
+    const response = activeResponseRef.current ?? chatList.at(-1)
+    const runningChatflow =
+      !options.isNewAgent &&
+      isRespondingRef.current &&
+      response?.workflowProcess?.status === WorkflowRunningStatus.Running
+    const taskId = taskIdRef.current
+    if (
+      runningChatflow &&
+      response.workflow_run_id &&
+      stopChat &&
+      taskId &&
+      !pausedStateRef.current
+    ) {
+      if (
+        !(await requestStop(stopChat, taskId, reportRequestError)) ||
+        taskIdRef.current !== taskId
+      )
+        return
+      hasStopRespondedRef.current = true
+      taskIdRef.current = ''
+      handleResponding(false)
+      if (activeResponseRef.current) settleChatflow(activeResponseRef.current)
+      updateChatTreeNode(response.id, (item) => settleChatflow(item))
+      awaitTerminalFrame(
+        pausedWorkflowEventsAbortControllerRef.current ?? workflowEventsAbortControllerRef.current,
+        response.workflow_run_id,
+        true,
+        publicWorkflowRef.current,
+      )
+      return true
+    }
+    if (!options.isNewAgent && stopChat && taskId && !pausedStateRef.current) {
       void (async () => {
         try {
-          await stopChat(taskIdRef.current)
+          await stopChat(taskId)
         } catch (error) {
-          // Stopping locally must still finish; only the server stop failure is reported.
+          // Plain chat has no workflow to reconcile. Stop locally and report the failure.
           reportRequestError(error)
         }
       })()
+    }
+    if (runningChatflow) {
+      if (activeResponseRef.current) settleChatflow(activeResponseRef.current)
+      updateChatTreeNode(response.id, (item) => settleChatflow(item))
     }
     stopLocalResponse(preserveAgentRequest)
     if (preserveAgentRequest) {
@@ -862,7 +931,18 @@ export const useChat = (
       await completeStoppedAgent?.()
     }
     return true
-  }, [stopChat, stopLocalResponse, options.isNewAgent, t, describeRequestError])
+  }, [
+    awaitTerminalFrame,
+    requestStop,
+    chatList,
+    handleResponding,
+    stopChat,
+    stopLocalResponse,
+    options.isNewAgent,
+    t,
+    describeRequestError,
+    updateChatTreeNode,
+  ])
 
   const handleRestart = useCallback(
     (cb?: () => void) => {
@@ -925,6 +1005,7 @@ export const useChat = (
         ? workflowRequestGenerationRef.current
         : ++workflowRequestGenerationRef.current
       if (!hasActiveSubscription) {
+        retire()
         workflowEventsAbortControllerRef.current?.abort()
         workflowEventsAbortControllerRef.current = null
       }
@@ -936,6 +1017,7 @@ export const useChat = (
         hasSettled = true
         onSendSettled?.(hasError)
       }
+      activeResponseRef.current = null
       const otherOptions: StreamCallbacks = {
         isPublicAPI,
         onNotifyError,
@@ -949,6 +1031,7 @@ export const useChat = (
         ) => {
           updateChatTreeNode(messageId, (responseItem) => {
             const agentThoughts = responseItem.agent_thoughts ?? []
+            if (hasStopRespondedRef.current) return
             const isNewAgentMessage =
               options.isNewAgent && (event === 'agent_message' || event === 'message')
             if (isNewAgentMessage) {
@@ -977,7 +1060,7 @@ export const useChat = (
           })
         },
         async onCompleted(hasError?: boolean) {
-          if (requestGeneration !== workflowRequestGenerationRef.current) return
+          if (hasSettled || requestGeneration !== workflowRequestGenerationRef.current) return
 
           handleResponding(false)
 
@@ -1031,6 +1114,18 @@ export const useChat = (
             upsertWorkflowToolActivity(responseItem, agentLog.data)
           })
         },
+        onAgentCall({ conversation_id, message_id, task_id, data: call }) {
+          if (!options.isNewAgent || requestGeneration !== workflowRequestGenerationRef.current)
+            return
+
+          if (conversation_id) conversationIdRef.current = conversation_id
+          if (task_id) taskIdRef.current = task_id
+          updateChatTreeNode(messageId, (responseItem) => {
+            if (message_id) responseItem.id = message_id
+            if (conversation_id) responseItem.conversationId = conversation_id
+            upsertAgentCall(responseItem, call)
+          })
+        },
         onMessageEnd: (messageEnd) => {
           if (options.isNewAgent && messageEnd.conversation_id)
             conversationIdRef.current = messageEnd.conversation_id
@@ -1063,6 +1158,8 @@ export const useChat = (
           handleResponding(true)
           hasStopRespondedRef.current = false
           updateChatTreeNode(messageId, (responseItem) => {
+            taskIdRef.current = task_id
+            responseItem.workflow_run_id = workflow_run_id
             if (responseItem.workflowProcess && responseItem.workflowProcess.tracing.length > 0) {
               responseItem.workflowProcess = {
                 ...responseItem.workflowProcess,
@@ -1071,8 +1168,6 @@ export const useChat = (
                 pauseReasons: undefined,
               }
             } else {
-              taskIdRef.current = task_id
-              responseItem.workflow_run_id = workflow_run_id
               responseItem.workflowProcess = {
                 status: WorkflowRunningStatus.Running,
                 tracing: [],
@@ -1082,17 +1177,11 @@ export const useChat = (
         },
         onWorkflowFinished: ({ data: workflowFinishedData }) => {
           if (requestGeneration !== workflowRequestGenerationRef.current) return
+          cancelReplay()
 
           pausedStateRef.current = false
           updateChatTreeNode(messageId, (responseItem) => {
-            if (responseItem.workflowProcess) {
-              responseItem.workflowProcess = {
-                ...responseItem.workflowProcess,
-                status: workflowFinishedData.status as WorkflowRunningStatus,
-                error: workflowFinishedData.error,
-                pauseReasons: undefined,
-              }
-            }
+            settleChatflow(responseItem, workflowFinishedData)
           })
         },
         onIterationStart: ({ data: iterationStartedData }) => {
@@ -1260,6 +1349,12 @@ export const useChat = (
         },
       }
 
+      publicWorkflowRef.current = isPublicAPI
+        ? (event) => {
+            otherOptions.onWorkflowFinished?.(event)
+            void otherOptions.onCompleted?.()
+          }
+        : undefined
       workflowPauseConfirmedRef.current = true
       ensureWorkflowEventsSubscription(workflowRunId, otherOptions)
     },
@@ -1270,6 +1365,8 @@ export const useChat = (
       config?.suggested_questions_after_answer,
       options.isNewAgent,
       ensureWorkflowEventsSubscription,
+      cancelReplay,
+      retire,
       markWorkflowEventsPending,
     ],
   )
@@ -1390,6 +1487,7 @@ export const useChat = (
         parentMessageId: questionItem.id,
         siblingIndex: parentMessage?.children?.length ?? chatTree.length,
       }
+      activeResponseRef.current = responseItem
 
       handleResponding(true)
       hasStopRespondedRef.current = false
@@ -1451,6 +1549,7 @@ export const useChat = (
           isFirstMessage: boolean,
           { event, conversationId: newConversationId, messageId, taskId }: any,
         ) => {
+          if (hasStopRespondedRef.current) return
           const isNewAgentMessage =
             options.isNewAgent && (event === 'agent_message' || event === 'message')
           if (isNewAgentMessage) {
@@ -1513,6 +1612,14 @@ export const useChat = (
             }
 
             let completedWorkflowRunId = responseItem.workflow_run_id
+            const stoppedAgent =
+              options.isNewAgent &&
+              (hasStopRespondedRef.current || stopPendingRef.current === requestGeneration)
+            if (stoppedAgent && responseItem.agent_calls?.some(isPendingAgentCall)) {
+              updateChatTreeNode(responseItem.id, {
+                agent_calls: stoppedAgentCalls(responseItem.agent_calls),
+              })
+            }
 
             if (
               conversationIdRef.current &&
@@ -1542,10 +1649,26 @@ export const useChat = (
 
                 const data = getConversationMessagesData(conversationMessagesResponse)
                 newResponseItem = data.find((item) => item.id === responseItem.id)
+                if (options.isNewAgent) {
+                  const calls = readHistoryAgentCalls(newResponseItem)
+                  for (const call of calls) {
+                    const previous = responseItem.agent_calls?.find(
+                      (item) => item.call_id === call.call_id,
+                    )
+                    if (previous && !isPendingAgentCall(previous) && isPendingAgentCall(call))
+                      continue
+                    upsertAgentCall(responseItem, { ...previous, ...call })
+                  }
+                  if (stoppedAgent && calls.length) {
+                    updateChatTreeNode(responseItem.id, {
+                      agent_calls: stoppedAgentCalls(responseItem.agent_calls),
+                    })
+                  }
+                }
                 if (
-                  !options.isNewAgent ||
-                  !hasStopRespondedRef.current ||
-                  !hasPendingAgentHistory(newResponseItem, responseItem.agent_thoughts)
+                  !stoppedAgent ||
+                  (!hasPendingAgentHistory(newResponseItem, responseItem.agent_thoughts) &&
+                    !responseItem.agent_calls?.some(isPendingAgentCall))
                 )
                   break
                 if (attempt === 19) return notifyConversationComplete(completedWorkflowRunId)
@@ -1561,7 +1684,8 @@ export const useChat = (
                 historyMessageFiles,
               )
               const lastHistoryAgentThought = historyAgentThoughts.at(-1)
-              const historyAnswer = newResponseItem.answer || ''
+              const historyAnswer =
+                newResponseItem.answer || (stoppedAgent ? responseItem.content : '')
               const isUseAgentThought =
                 !options.isNewAgent && lastHistoryAgentThought?.thought === historyAnswer
               const messageLog = Array.isArray(newResponseItem.message)
@@ -1574,9 +1698,22 @@ export const useChat = (
                 content: isUseAgentThought ? '' : historyAnswer,
                 isError:
                   options.isNewAgent &&
-                  (newResponseItem.status === 'error' || (!!hasError && !newResponseItem.status)),
-                agent_thoughts: historyAgentThoughts,
-                agent_response_parts: undefined,
+                  (newResponseItem.status === 'error' ||
+                    (!!hasError && !stoppedAgent && !newResponseItem.status)),
+                agent_thoughts:
+                  stoppedAgent && !historyAgentThoughts.length
+                    ? responseItem.agent_thoughts
+                    : historyAgentThoughts,
+                agent_calls: responseItem.agent_calls,
+                agent_response_parts: stoppedAgent
+                  ? responseItem.agent_response_parts?.map((part) => {
+                      if (part.type !== 'thought') return part
+                      const thought = historyAgentThoughts.find(
+                        (item) => item.id === part.thought.id,
+                      )
+                      return thought ? { ...part, thought } : part
+                    })
+                  : undefined,
                 citation: newResponseItem.retriever_resources,
                 reasoningContent: newResponseItem.metadata?.reasoning,
                 reasoningFinished: true,
@@ -1684,6 +1821,28 @@ export const useChat = (
             parentId: data.parent_message_id,
           })
         },
+        onAgentCall({ conversation_id, message_id, task_id, data: call }) {
+          if (!options.isNewAgent || !isCurrentRequest()) return
+
+          if (conversation_id) {
+            conversationIdRef.current = conversation_id
+            responseItem.conversationId = conversation_id
+          }
+          if (task_id) taskIdRef.current = task_id
+          if (message_id && !hasSetResponseId) {
+            questionItem.id = `question-${message_id}`
+            responseItem.id = message_id
+            responseItem.parentMessageId = questionItem.id
+            hasSetResponseId = true
+          }
+          upsertAgentCall(responseItem, call)
+          updateCurrentQAOnTree({
+            placeholderQuestionId,
+            questionItem,
+            responseItem,
+            parentId: data.parent_message_id,
+          })
+        },
         onMessageEnd: (messageEnd) => {
           if (options.isNewAgent && messageEnd.conversation_id)
             conversationIdRef.current = messageEnd.conversation_id
@@ -1728,7 +1887,7 @@ export const useChat = (
           // A stopped answer is not a failure. Agent errors can carry provider details, so Agent
           // answers keep the generic reason; other chats repeat the reason the server gave. A
           // browser failure (a dropped connection, a thrown exception) keeps the generic reason too.
-          if (!hasStopRespondedRef.current) {
+          if (!hasStopRespondedRef.current || isServerReportedStreamError(code)) {
             responseItem.isError = true
             if (message && !options.isNewAgent && isServerReportedStreamError(code))
               responseItem.errorMessage = message
@@ -1758,6 +1917,8 @@ export const useChat = (
             hasSetResponseId = true
           }
 
+          taskIdRef.current = task_id
+          responseItem.workflow_run_id = workflow_run_id
           if (responseItem.workflowProcess && responseItem.workflowProcess.tracing.length > 0) {
             responseItem.workflowProcess = {
               ...responseItem.workflowProcess,
@@ -1766,8 +1927,6 @@ export const useChat = (
               pauseReasons: undefined,
             }
           } else {
-            taskIdRef.current = task_id
-            responseItem.workflow_run_id = workflow_run_id
             responseItem.workflowProcess = {
               status: WorkflowRunningStatus.Running,
               tracing: [],
@@ -1782,14 +1941,10 @@ export const useChat = (
         },
         onWorkflowFinished: ({ data: workflowFinishedData }) => {
           if (requestGeneration !== workflowRequestGenerationRef.current) return
+          cancelReplay()
 
           if (pausedStateRef.current) pausedStateRef.current = false
-          responseItem.workflowProcess = {
-            ...responseItem.workflowProcess!,
-            status: workflowFinishedData.status as WorkflowRunningStatus,
-            error: workflowFinishedData.error,
-            pauseReasons: undefined,
-          }
+          settleChatflow(responseItem, workflowFinishedData)
           updateCurrentQAOnTree({
             placeholderQuestionId,
             questionItem,
@@ -2017,6 +2172,12 @@ export const useChat = (
           return otherOptions.onCompleted?.(hasError, errorMessage)
         },
       }
+      publicWorkflowRef.current = isPublicAPI
+        ? (event) => {
+            otherOptions.onWorkflowFinished?.(event)
+            void otherOptions.onCompleted?.()
+          }
+        : undefined
       completeStoppedAgentRef.current = options.isNewAgent
         ? async () => {
             await otherOptions.onCompleted?.(true)
@@ -2038,6 +2199,7 @@ export const useChat = (
       formSettings?.inputsForm,
       options.isNewAgent,
       ensureWorkflowEventsSubscription,
+      cancelReplay,
       markWorkflowEventsPending,
       resetWorkflowEventsSubscription,
       resolveWorkflowEventsReadyWaiters,

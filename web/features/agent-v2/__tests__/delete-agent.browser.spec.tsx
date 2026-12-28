@@ -14,6 +14,7 @@ import { hold, installFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { render } from '@/test/render-with-router'
 import RosterPage from '../roster/page'
+import { difyRosterInfiniteOptions, parseDifyRosterUrlQuery } from '../roster/queries'
 
 vi.unmock('react-i18next')
 
@@ -79,6 +80,7 @@ async function setup(initialAgents: AgentAppPartial[]) {
     interpolation: { escapeValue: false },
   })
   const { queryClient } = createConsoleQueryWrapper({ systemFeatures: {} })
+  await queryClient.infiniteQuery(difyRosterInfiniteOptions(parseDifyRosterUrlQuery()))
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
       <NuqsTestingAdapter>

@@ -16,7 +16,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/pop
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useId, useMemo } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
@@ -27,7 +27,7 @@ import { BUILTIN_TOOLS_ARRAY } from '@/app/components/plugins/readme-panel/const
 import { useReadmePanelStore } from '@/app/components/plugins/readme-panel/store'
 import { getWorkspacePluginIconUrl } from '@/app/components/plugins/utils'
 import { selectToolCollections } from '@/app/components/tools/utils/query-select'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useMarketplace, useMarketplacePluginVersions } from '@/features/marketplace/client'
 import { useResolvedTheme } from '@/features/theme/hooks'
@@ -131,9 +131,7 @@ const DetailHeader = ({ detail, isReadmeView = false, onHide, onUpdate }: Props)
       select: selectToolCollections,
     }),
   )
-  const provider = useMemo(() => {
-    return collectionList.find((collection) => collection.name === providerKey)
-  }, [collectionList, providerKey])
+  const provider = collectionList.find((collection) => collection.name === providerKey)
 
   const canViewReadme =
     !!detail.plugin_unique_identifier && !BUILTIN_TOOLS_ARRAY.includes(detail.id)
@@ -149,12 +147,12 @@ const DetailHeader = ({ detail, isReadmeView = false, onHide, onUpdate }: Props)
           ).format('hh:mm A'),
         })
       : ''
-  const handleViewReadme = useCallback(() => {
+  const handleViewReadme = () => {
     openReadmePanel({
       detail,
       presentation: 'drawer',
     })
-  }, [detail, openReadmePanel])
+  }
 
   const handleVersionSelect = (item: PluginVersionsResponse['data']['versions'][number]) => {
     const isDowngrade = isEarlierThanVersion(item.version, detail.version)

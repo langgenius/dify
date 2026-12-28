@@ -51,7 +51,7 @@ function DebugConnection() {
         label="Key"
         value={info.key}
         maskedValue={info.key.replace(/(.{8})(.*)(.{8})/, '$1********$3')}
-        valueMaxWidthClassName="max-w-[224px]"
+        valueMaxWidthClassName="max-w-56"
       />
     </>
   )

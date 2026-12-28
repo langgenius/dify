@@ -32,6 +32,7 @@ from dify_agent.runtime.context import Deps
 from dify_agent.agent_stub.protocol import AgentStubFileMapping, file_reference_record_id, format_media_observation
 from dify_agent.layers.agent_files import (
     AgentFileDownload,
+    file_execution_context,
     file_mapping_from_link,
     request_agent_file_download,
     upload_agent_tool_file,
@@ -91,9 +92,7 @@ class Toolset(FunctionToolset[Deps]):
                 raise RuntimeError("Plugin tools require an open shared Dify API HTTP client.")
             tool_clients: dict[tuple[str, str | None], DifyPluginDaemonToolClient] = {}
             file_context = _PluginToolFileContext(
-                execution_context=DifyExecutionContextLayerConfig.model_validate(
-                    ctx.deps.layers[config.execution_context]["config"]
-                ),
+                execution_context=file_execution_context(ctx.deps, config.execution_context),
                 deps=ctx.deps,
                 shell=config.shell,
             )
@@ -727,7 +726,9 @@ async def _media_response_to_text(
 
     No media response, including a failed or incomplete blob, is stringified.
     The control plane rechecks authorization when the locator is consumed.
-    Only successfully persisted BLOBs return an attachment candidate record ID.
+    Only successfully persisted unscoped BLOBs (without ``agent_call_authority``)
+    return a user-attachment candidate record ID; scoped Agent Call uploads
+    remain run-scoped materials referenced only through their locator handle.
     """
     meta = response.meta or {}
     filename = meta.get("filename")
@@ -737,6 +738,7 @@ async def _media_response_to_text(
     size = meta.get("size")
     size = size if isinstance(size, int) and not isinstance(size, bool) else None
     tool_file_id = None
+    unscoped_blob_upload = context.execution_context.agent_call_authority is None
     try:
         if response.chunk_error is not None:
             raise ValueError(response.chunk_error)
@@ -759,7 +761,9 @@ async def _media_response_to_text(
             )
             if mapping.reference is None:
                 raise ValueError("uploaded plugin blob response is missing file reference")
-            tool_file_id = file_reference_record_id(mapping.reference)
+            record_id = file_reference_record_id(mapping.reference)
+            if unscoped_blob_upload:
+                tool_file_id = record_id
         elif response.type is DifyPluginToolInvokeMessage.MessageType.FILE:
             file = meta.get("file")
             if not isinstance(file, dict):

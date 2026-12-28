@@ -1,5 +1,5 @@
 import type { Node, Var } from '../../types'
-import { uniqBy } from 'es-toolkit/compat'
+import uniqBy from 'es-toolkit/compat/uniqBy'
 import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { useNodes } from 'reactflow'
@@ -13,44 +13,46 @@ export const useGetAvailableVars = () => {
   const { getBeforeNodesInSameBranchIncludeParent } = useWorkflowGraph()
   const { getNodeAvailableVars } = useWorkflowVariables()
   const isChatflow = useAtomValue(isChatflowAtom)
-  const getAvailableVars = useCallback(
-    (nodeId: string, handleId: string, filterVar: (v: Var) => boolean, hideEnv = false) => {
-      const availableNodes: Node[] = []
-      const currentNode = nodes.find((node) => node.id === nodeId)!
+  const getAvailableVars = (
+    nodeId: string,
+    handleId: string,
+    filterVar: (v: Var) => boolean,
+    hideEnv = false,
+  ) => {
+    const availableNodes: Node[] = []
+    const currentNode = nodes.find((node) => node.id === nodeId)!
 
-      if (!currentNode) return []
+    if (!currentNode) return []
 
-      const beforeNodes = getBeforeNodesInSameBranchIncludeParent(nodeId)
-      availableNodes.push(...beforeNodes)
-      const parentNode = nodes.find((node) => node.id === currentNode.parentId)
+    const beforeNodes = getBeforeNodesInSameBranchIncludeParent(nodeId)
+    availableNodes.push(...beforeNodes)
+    const parentNode = nodes.find((node) => node.id === currentNode.parentId)
 
-      if (hideEnv) {
-        return getNodeAvailableVars({
-          parentNode,
-          beforeNodes: uniqBy(availableNodes, 'id').filter((node) => node.id !== nodeId),
-          isChatflow,
-          hideEnv,
-          hideChatVar: hideEnv,
-          filterVar,
-        })
-          .map((node) => ({
-            ...node,
-            vars: node.isStartNode
-              ? node.vars.filter((v) => !v.variable.startsWith('sys.'))
-              : node.vars,
-          }))
-          .filter((item) => item.vars.length > 0)
-      }
-
+    if (hideEnv) {
       return getNodeAvailableVars({
         parentNode,
         beforeNodes: uniqBy(availableNodes, 'id').filter((node) => node.id !== nodeId),
         isChatflow,
+        hideEnv,
+        hideChatVar: hideEnv,
         filterVar,
       })
-    },
-    [nodes, getBeforeNodesInSameBranchIncludeParent, getNodeAvailableVars, isChatflow],
-  )
+        .map((node) => ({
+          ...node,
+          vars: node.isStartNode
+            ? node.vars.filter((v) => !v.variable.startsWith('sys.'))
+            : node.vars,
+        }))
+        .filter((item) => item.vars.length > 0)
+    }
+
+    return getNodeAvailableVars({
+      parentNode,
+      beforeNodes: uniqBy(availableNodes, 'id').filter((node) => node.id !== nodeId),
+      isChatflow,
+      filterVar,
+    })
+  }
 
   return getAvailableVars
 }

@@ -82,6 +82,11 @@ it('renders user and generated attachments on their messages and downloads the s
               byConversationId: {
                 messages: {
                   get: () => response,
+                  byMessageId: {
+                    agentCalls: {
+                      get: () => ({ page: { items: [] } }),
+                    },
+                  },
                 },
               },
             },
@@ -116,11 +121,8 @@ it('renders user and generated attachments on their messages and downloads the s
         <AgentLogDetailPanel
           agentId={TEST_AGENT_ID}
           log={{
-            id: CONVERSATION_ID,
             conversation_id: CONVERSATION_ID,
-            message_count: 1,
-            unread: false,
-            status: 'success',
+            is_sub_agent: false,
             source: { id: 'webapp:app-1', app_id: 'app-1', app_name: 'Agent', type: 'webapp' },
           }}
         />

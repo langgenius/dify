@@ -21,7 +21,7 @@ import InstallFromMarketplace from '@/app/components/plugins/install-plugin/inst
 import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
 import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { formatNumber } from '@/utils/format'
 import BlockIcon from '../block-icon'
 import { BlockEnum } from '../types'
@@ -71,7 +71,7 @@ const FeaturedTools = ({
     setVisibleCount(INITIAL_VISIBLE_COUNT)
   }
 
-  const limitedPlugins = useMemo(() => plugins.slice(0, MAX_RECOMMENDED_COUNT), [plugins])
+  const limitedPlugins = plugins.slice(0, MAX_RECOMMENDED_COUNT)
 
   const { installedProviders, uninstalledPlugins } = useMemo(() => {
     const installed: ToolWithProvider[] = []
@@ -98,10 +98,7 @@ const FeaturedTools = ({
 
   const totalQuota = Math.min(visibleCount, MAX_RECOMMENDED_COUNT)
 
-  const visibleInstalledProviders = useMemo(
-    () => installedProviders.slice(0, totalQuota),
-    [installedProviders, totalQuota],
-  )
+  const visibleInstalledProviders = installedProviders.slice(0, totalQuota)
 
   const remainingSlots = Math.max(totalQuota - visibleInstalledProviders.length, 0)
 

@@ -3,7 +3,7 @@ import type { GenRes } from '@/service/debug'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useAtomValue } from 'jotai'
-import { lazy, memo, Suspense, useCallback, useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getEditorResourceId } from '@/app/components/workflow/editor-resource/resource'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
@@ -26,13 +26,10 @@ type Props = {
 const CodeGenerateBtn = ({ nodeId, currentCode, className, codeLanguages, onGenerated }: Props) => {
   const { t } = useTranslation(['appDebug'])
   const [showAutomatic, setShowAutomatic] = useState(false)
-  const handleAutomaticRes = useCallback(
-    (res: GenRes) => {
-      onGenerated?.(res.modified)
-      setShowAutomatic(false)
-    },
-    [onGenerated],
-  )
+  const handleAutomaticRes = (res: GenRes) => {
+    onGenerated?.(res.modified)
+    setShowAutomatic(false)
+  }
   const resource = useAtomValue(editorResourceAtom)
   const resourceId = getEditorResourceId(resource)
 
@@ -62,4 +59,4 @@ const CodeGenerateBtn = ({ nodeId, currentCode, className, codeLanguages, onGene
     </div>
   )
 }
-export default memo(CodeGenerateBtn)
+export default CodeGenerateBtn

@@ -8,7 +8,7 @@ cross-request server cache nor a general configuration registry.
   still allowing explicit invalidation or refetching.
 - `bootstrap-boundary.tsx` blocks application rendering until the cache has capability data, and owns the loading, error,
   and retry UI.
-- The root route's loader in `web/app/startup-data.ts` requests the capability data next to the page code, so the
+- The root route's loader in `web/app/routes/startup-loaders.ts` requests the capability data next to the page code, so the
   boundary usually finds it in the cache and shows no loading state.
 - `state.ts` exposes narrow derived client atoms backed by the same TanStack Query data.
 

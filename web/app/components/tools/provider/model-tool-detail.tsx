@@ -7,7 +7,7 @@ import {
   modelCredentialDialog,
   preloadModelCredentialDialog,
 } from '@/app/components/header/account-setting/model-provider-page/model-modal/handle'
-import { modelProviderDetailsQueryOptions } from '@/app/components/header/account-setting/model-provider-page/utils'
+import { modelProviderDetailsQueryOptions } from '@/app/components/header/account-setting/model-provider-page/query-options'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { consoleQuery } from '@/service/console'
 import { selectBuiltinProviderTools } from '../utils/query-select'

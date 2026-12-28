@@ -52,16 +52,33 @@ from services.annotation_service import AppAnnotationService
 logger = logging.getLogger(__name__)
 
 
-def _load_tenant_file[ModelT: (ToolFile, UploadFile)](
+def _load_tenant_upload_file(
     session: Session,
-    model: type[ModelT],
     *,
     record_id: str | None,
     tenant_id: str,
-) -> ModelT | None:
+) -> UploadFile | None:
     if record_id is None:
         return None
-    return session.scalar(select(model).where(model.id == record_id, model.tenant_id == tenant_id))
+    return session.scalar(select(UploadFile).where(UploadFile.id == record_id, UploadFile.tenant_id == tenant_id))
+
+
+def _load_tenant_tool_file(
+    session: Session,
+    *,
+    record_id: str | None,
+    tenant_id: str,
+) -> ToolFile | None:
+    """Load one unscoped tenant-owned ToolFile, excluding run-scoped Agent Call files."""
+    if record_id is None:
+        return None
+    return session.scalar(
+        select(ToolFile).where(
+            ToolFile.id == record_id,
+            ToolFile.tenant_id == tenant_id,
+            ToolFile.agent_run_id.is_(None),
+        )
+    )
 
 
 class MessageCycleManager:
@@ -276,17 +293,17 @@ class MessageCycleManager:
 
         Enforces fail-closed tenant scoping: metadata lookups run only when `app_config.tenant_id`
         is a non-empty string and the candidate identifier parses as a valid UUID, always filtering
-        by `tenant_id`. Returned filenames are normalized to safe basenames, and `size` is emitted
-        only when it is a non-negative integer.
+        by `tenant_id` (and `ToolFile.agent_run_id.is_(None)` for tool files so run-scoped Agent
+        Call materials are never exposed). Returned filenames are normalized to safe basenames,
+        and `size` is emitted only when it is a non-negative integer.
         """
         raw_tenant_id = self._application_generate_entity.app_config.tenant_id
         if not isinstance(raw_tenant_id, str) or not raw_tenant_id:
             return None, None, None, message_file.upload_file_id
 
         if message_file.transfer_method == FileTransferMethod.TOOL_FILE:
-            tool_file = _load_tenant_file(
+            tool_file = _load_tenant_tool_file(
                 session,
-                ToolFile,
                 record_id=extract_tool_file_uuid(message_file),
                 tenant_id=raw_tenant_id,
             )
@@ -295,9 +312,8 @@ class MessageCycleManager:
             filename, size = normalize_tool_file_metadata(tool_file, extension=extension)
             return filename, tool_file.mimetype or None, size, tool_file.id
 
-        upload_file = _load_tenant_file(
+        upload_file = _load_tenant_upload_file(
             session,
-            UploadFile,
             record_id=canonical_uuid_or_none(message_file.upload_file_id),
             tenant_id=raw_tenant_id,
         )

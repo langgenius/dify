@@ -256,7 +256,7 @@ function WorkflowGeneratorModal() {
   // (e.g. open the same modal from a different Studio in another tab) we
   // hide the "Apply to current" button so the wrong-mode graph never lands
   // in the wrong Studio. Captured at Generate time, not Apply time.
-  const generatedModeRef = useRef<typeof mode | null>(null)
+  const [generatedMode, setGeneratedMode] = useState<typeof mode | null>(null)
 
   const abortInFlight = useCallback(() => {
     if (abortRef.current) {
@@ -327,7 +327,7 @@ function WorkflowGeneratorModal() {
     // Cancel any previous in-flight request (double-click guard).
     abortInFlight()
 
-    generatedModeRef.current = mode
+    setGeneratedMode(mode)
     setLastInstruction(instruction)
     setGenError(null)
     setPlan(null)
@@ -443,7 +443,6 @@ function WorkflowGeneratorModal() {
   // ran in this same mode — otherwise the user switched tabs mid-flight
   // and we'd be writing a workflow graph into a chatflow draft (or vice
   // versa). Falls back to "Create new app" only.
-  const generatedMode = generatedModeRef.current
   const generatedModeMatches = generatedMode === null || generatedMode === mode
   const canApplyToCurrent = !!currentAppId && currentAppMode === mode && generatedModeMatches
 

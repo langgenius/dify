@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { ORPCError } from '@orpc/client'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import {

@@ -25,7 +25,7 @@ const MetricSection = ({ resourceType, resourceId }: NonPipelineEvaluationResour
   useSyncNodeTitles(resourceType, resourceId, defaultMetricsData?.default_metrics)
 
   return (
-    <section className="py-4 xl:max-w-[700px]">
+    <section className="py-4 xl:max-w-175">
       <InlineSectionHeader
         title={t(($) => $['metrics.title'])}
         tooltip={t(($) => $['metrics.description'])}

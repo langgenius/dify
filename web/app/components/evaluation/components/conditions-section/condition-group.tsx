@@ -143,7 +143,7 @@ const ConditionMetricSelect = ({
         </SelectValue>
         <SelectIcon />
       </SelectTrigger>
-      <SelectContent className="w-[360px]">
+      <SelectContent className="w-90">
         {groupedMetricOptions.map((group) => (
           <SelectGroup key={group.label}>
             {shouldShowConditionGroupLabel(group) && (
@@ -190,7 +190,7 @@ const ConditionOperatorSelect = ({
         </SelectValue>
         <SelectIcon />
       </SelectTrigger>
-      <SelectContent className="w-[160px] bg-components-panel-bg-blur backdrop-blur-[10px]">
+      <SelectContent className="w-40 bg-components-panel-bg-blur backdrop-blur-[10px]">
         {operators.map((nextOperator) => (
           <SelectItem key={nextOperator} value={nextOperator}>
             {getComparisonOperatorLabel(nextOperator, t)}
@@ -293,15 +293,15 @@ const ConditionGroup = ({ resourceType, resourceId }: ConditionGroupProps) => {
 
   return (
     <div>
-      <div className={cn('relative', hasMultipleConditions && 'ps-[48px]')}>
+      <div className={cn('relative', hasMultipleConditions && 'ps-12')}>
         {hasMultipleConditions && (
-          <div className="absolute inset-s-0 top-0 bottom-0 w-[48px]">
-            <div className="absolute inset-s-[34px] top-4 bottom-4 w-2.5 rounded-s-[8px] border border-e-0 border-divider-deep" />
+          <div className="absolute inset-s-0 top-0 bottom-0 w-12">
+            <div className="absolute inset-s-8.5 top-4 bottom-4 w-2.5 rounded-s-lg border border-e-0 border-divider-deep" />
             <div className="absolute inset-e-0 top-1/2 h-[29px] w-4 -translate-y-1/2 bg-background-default" />
             <button
               type="button"
               aria-label={logicalLabels[logicalOperator]}
-              className="absolute inset-e-1 top-1/2 flex h-[21px] -translate-y-1/2 items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1 text-[10px] font-semibold text-text-accent-secondary shadow-xs select-none"
+              className="absolute inset-e-1 top-1/2 flex h-[21px] -translate-y-1/2 items-center rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1 text-2xs font-semibold text-text-accent-secondary shadow-xs select-none"
               onClick={toggleLogicalOperator}
             >
               {logicalLabels[logicalOperator]}

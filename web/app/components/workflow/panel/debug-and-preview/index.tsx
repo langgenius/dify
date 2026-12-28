@@ -3,9 +3,9 @@ import type { PreviewChatState } from './chat-wrapper'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { debounce } from 'es-toolkit/compat'
+import debounce from 'es-toolkit/compat/debounce'
 import { noop } from 'es-toolkit/function'
-import { memo, useCallback, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes } from 'reactflow'
 import ResizeHandle from '@/app/components/base/resize-handle'
@@ -53,13 +53,10 @@ const DebugAndPreview = () => {
   const panelWidth = useStore((s) => s.previewPanelWidth)
   const setPanelWidth = useStore((s) => s.setPreviewPanelWidth)
   const setPanelWidthStorage = useSetDebugPreviewPanelWidth()
-  const handleResize = useCallback(
-    (width: number, source: 'user' | 'system' = 'user') => {
-      if (source === 'user') setPanelWidthStorage(width)
-      setPanelWidth(width)
-    },
-    [setPanelWidth, setPanelWidthStorage],
-  )
+  const handleResize = (width: number, source: 'user' | 'system' = 'user') => {
+    if (source === 'user') setPanelWidthStorage(width)
+    setPanelWidth(width)
+  }
   const maxPanelWidth = getPreviewPanelMaxWidth(workflowCanvasWidth, !!selectedNode, 720)
   const { triggerRef, containerRef } = useResizePanel({
     direction: 'horizontal',
@@ -161,4 +158,4 @@ const DebugAndPreview = () => {
   )
 }
 
-export default memo(DebugAndPreview)
+export default DebugAndPreview

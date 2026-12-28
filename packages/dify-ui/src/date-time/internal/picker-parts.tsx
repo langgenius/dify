@@ -193,28 +193,6 @@ function PickerRoot({
   const formValue = useStableCallback(() => serializedValue)
   useRegisterFieldControl(triggerRef, triggerId, value, formValue, eligible, props.name)
 
-  // Read the native form owner after ancestor refs attach, including the contextual Form's ref.
-  React.useEffect(() => {
-    const input = inputRef.current
-    if (!input) return
-    function updateEligibility() {
-      const form = formElementRef.current
-      setEligible(
-        Boolean(
-          input &&
-          !input.matches(':disabled') &&
-          (!form || input.form === form || (!input.form && !input.hasAttribute('form'))),
-        ),
-      )
-    }
-    updateEligibility()
-    const observer = new (ownerWindow(input).MutationObserver)(updateEligibility)
-    for (let ancestor: Element | null = input; ancestor; ancestor = ancestor.parentElement)
-      observer.observe(ancestor, { attributes: true, attributeFilter: ['disabled', 'form', 'id'] })
-    if (formElementRef.current)
-      observer.observe(formElementRef.current, { attributes: true, attributeFilter: ['id'] })
-    return () => observer.disconnect()
-  }, [disabled, props.form, formElementRef])
   const { registerInput: registerFieldInput } = field.validation
   const { setFilled } = field
   const registerInput = React.useCallback(
@@ -288,9 +266,28 @@ function PickerRoot({
       if (field.validationMode === 'onBlur') void field.validation.commit(value)
     })
   })
-  React.useLayoutEffect(() => {
-    if (disabled || inputRef.current?.matches(':disabled')) releaseFocus()
-  }, [disabled, eligible, releaseFocus])
+
+  // An ancestor fieldset or a form id can change these without rendering the picker.
+  React.useEffect(() => {
+    const input = inputRef.current
+    if (!input) return
+    const syncNativeState = () => {
+      const form = formElementRef.current
+      const nativelyDisabled = input.matches(':disabled')
+      setEligible(
+        !nativelyDisabled &&
+          (!form || input.form === form || (!input.form && !input.hasAttribute('form'))),
+      )
+      if (nativelyDisabled) releaseFocus()
+    }
+    syncNativeState()
+    const observer = new (ownerWindow(input).MutationObserver)(syncNativeState)
+    for (let ancestor: Element | null = input; ancestor; ancestor = ancestor.parentElement)
+      observer.observe(ancestor, { attributes: true, attributeFilter: ['disabled', 'form', 'id'] })
+    if (formElementRef.current)
+      observer.observe(formElementRef.current, { attributes: true, attributeFilter: ['id'] })
+    return () => observer.disconnect()
+  }, [formElementRef, releaseFocus])
 
   const resetTimeout = useTimeout()
   const resetPicker = useStableCallback((event: Event) => {
@@ -321,7 +318,7 @@ function PickerRoot({
   }, [resetVersion, resetFieldFeedback])
   React.useEffect(() => {
     const input = inputRef.current
-    const form = input?.form ?? (!input?.hasAttribute('form') ? formElementRef.current : null)
+    const form = input?.form ?? (props.form == null ? formElementRef.current : null)
     if (!form) return
     function reset(event: Event) {
       // Wait for delegated React onReset handlers to be able to cancel the native reset.
@@ -753,8 +750,8 @@ function PickerContent({
   'aria-labelledby': ariaLabelledBy,
   ...props
 }: PickerContentProps & { children: React.ReactNode; closeLabel: string }) {
-  const { labelId, popupRef, focus, blur } = usePickerContext()
-  const focusRef = usePickerFocusRef(popupRef)
+  const { disabled, labelId, popupRef, focus, blur } = usePickerContext()
+  const focusRef = usePickerFocusRef(popupRef, disabled)
   const mergedRef = useMergedRefs(popupRef, ref, focusRef)
   return (
     <PopoverContent
