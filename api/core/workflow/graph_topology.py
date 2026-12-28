@@ -39,7 +39,7 @@ class WorkflowGraphNode(TypedDict):
 
     id: str
     data: dict[str, JsonValue]
-    parentId: NotRequired[str]  # noqa: N815  # Public graph field name.
+    parentId: NotRequired[str]  # Public graph field name.
 
 
 class WorkflowGraph(TypedDict):
