@@ -61,6 +61,8 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import (
+    AgentKnowledgeMetadataCondition,
+    AgentKnowledgeMetadataConditions,
     AgentSoulConfig,
     AgentSoulModelConfig,
     AgentSoulToolsConfig,
@@ -531,6 +533,59 @@ def test_metadata_filters_resolve_templates_and_lists_preserving_constants(value
         "conditions"
     ]
     assert conditions[0] == {"name": "guide_program_id", "comparison_operator": "=", "value": expected}
+
+
+def test_metadata_filters_build_runtime_conditions_without_model_dump_round_trip(mocker: MockerFixture) -> None:
+    context = _metadata_filter_context()
+    soul = context.snapshot.config_snapshot_dict
+    soul["knowledge"]["sets"][0]["metadata_filtering"]["conditions"]["conditions"] = [
+        {
+            "id": "cond-1",
+            "metadata_id": "meta-1",
+            "name": "guide_program_id",
+            "comparison_operator": "=",
+            "value": "{{#start.guide_program_id#}}",
+        },
+        {
+            "id": "cond-2",
+            "metadata_id": "meta-2",
+            "name": "tags",
+            "comparison_operator": "in",
+            "value": ["alpha", "beta"],
+        },
+        {
+            "id": "cond-3",
+            "metadata_id": "meta-3",
+            "name": "notes",
+            "comparison_operator": "empty",
+            "value": "{{#start.missing_var#}}",
+        },
+    ]
+    context.snapshot.config_snapshot = soul
+    saved_snapshot = context.snapshot.config_snapshot_dict
+
+    pool = VariablePool()
+    pool.add(["start", "guide_program_id"], 123)
+    pool.add(["sys", "query"], "Describe this exhibit")
+
+    conditions_dump = mocker.spy(AgentKnowledgeMetadataConditions, "model_dump")
+    condition_dump = mocker.spy(AgentKnowledgeMetadataCondition, "model_dump")
+
+    result = WorkflowAgentRuntimeRequestBuilder().build(replace(context, variable_pool=pool))
+
+    conditions_dump.assert_not_called()
+    condition_dump.assert_not_called()
+
+    conditions = _request_layers(result)["knowledge"]["config"]["sets"][0]["metadata_filtering"]["conditions"]
+    assert conditions == {
+        "logical_operator": "and",
+        "conditions": [
+            {"name": "guide_program_id", "comparison_operator": "=", "value": 123},
+            {"name": "tags", "comparison_operator": "in", "value": ["alpha", "beta"]},
+            {"name": "notes", "comparison_operator": "empty", "value": "{{#start.missing_var#}}"},
+        ],
+    }
+    assert context.snapshot.config_snapshot_dict == saved_snapshot
 
 
 @pytest.mark.parametrize("mode", ["disabled", "automatic"])
