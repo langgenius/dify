@@ -6,12 +6,13 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Self, override
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import Engine, event
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.file_access import FileAccessControllerProtocol
 from core.memory import token_buffer_memory as memory_module
@@ -291,7 +292,7 @@ class TestGetHistoryPromptMessages:
     def test_returns_empty_when_no_messages(self, database: Database) -> None:
         assert self._make_memory(database).get_history_prompt_messages() == []
 
-    def test_enrolled_web_history_uses_the_shared_session_factory(self, database: Database) -> None:
+    def test_enrolled_web_history_uses_injected_session_maker(self, database: Database) -> None:
         app = _make_app()
         app.tenant_id = "tenant-1"
         app.enable_site = True
@@ -307,17 +308,45 @@ class TestGetHistoryPromptMessages:
         database.session.add_all([app, conversation, end_user])
         database.session.commit()
         _persist_message(database, conversation.id, query="My query", answer="My answer", answer_tokens=10)
+        opened_sessions: list[Session] = []
+
+        class _TrackedSession(Session):
+            @override
+            def __enter__(self) -> Self:
+                opened_sessions.append(self)
+                return super().__enter__()
+
+        session_maker: sessionmaker[Session] = sessionmaker(
+            bind=database.engine,
+            class_=_TrackedSession,
+            expire_on_commit=False,
+        )
+        observed_transaction_states: list[tuple[int, bool | None]] = []
+
+        def count_tokens(_prompt_messages: Sequence[PromptMessage]) -> int:
+            observed_transaction_states.append(
+                (len(opened_sessions), opened_sessions[0].in_transaction() if opened_sessions else None)
+            )
+            return 100
+
+        model_instance = _make_model_instance()
+        assert isinstance(model_instance, MagicMock)
+        model_instance.get_llm_num_tokens.side_effect = count_tokens
         memory = TokenBufferMemory(
             conversation=conversation,
-            model_instance=_make_model_instance(),
+            model_instance=model_instance,
             tenant_id="tenant-1",
             end_user_id="end-user-1",
+            session_maker=session_maker,
         )
 
         result = memory.get_history_prompt_messages()
 
         assert [prompt.content for prompt in result] == ["My query", "My answer"]
-        assert not database.session.in_transaction()
+        assert len(opened_sessions) == 1
+        assert opened_sessions[0] is not database.session
+        assert observed_transaction_states == [(1, False)]
+        assert not opened_sessions[0].in_transaction()
 
     @pytest.mark.usefixtures("bind_wrapper_session")
     def test_missing_app_preserves_text_history(self, database: Database) -> None:

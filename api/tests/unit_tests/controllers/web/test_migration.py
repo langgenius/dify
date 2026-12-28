@@ -1617,6 +1617,7 @@ def test_chatbot_claim_rejects_stale_message_creation_and_history_reads(harness:
         ),
         tenant_id=entity.app_config.tenant_id,
         end_user_id=entity.user_id,
+        session_maker=base.sessions,
     )
     with pytest.raises(ConversationAccessDeniedError):
         memory.get_history_prompt_messages()

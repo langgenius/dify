@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session, load_only, sessionmaker
 
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.file_access import DatabaseFileAccessController
-from core.db.session_factory import session_factory
 from core.model_manager import ModelInstance
 from core.prompt.utils.extract_thread_messages import extract_thread_messages
 from extensions.ext_database import db
@@ -149,19 +148,24 @@ class TokenBufferMemory:
         *,
         tenant_id: str | None = None,
         end_user_id: str | None = None,
+        session_maker: sessionmaker[Session] | None = None,
     ) -> None:
         """Keep explicit original Web identity only for migration-fenced history.
 
-        Supply both tenant_id and end_user_id for fenced reads, or omit both to
-        retain the legacy caller-owned session. An incomplete pair raises before
-        constructing memory; conversation ownership never supplies the caller ID.
+        Supply both tenant_id and end_user_id plus a session_maker for fenced
+        reads, or omit all three to retain the legacy caller-owned session. An
+        incomplete pair or a missing session_maker raises before constructing
+        memory; conversation ownership never supplies the caller ID.
         """
         if (tenant_id is None) != (end_user_id is None):
             raise ValueError("Fenced history requires both tenant_id and end_user_id.")
+        if tenant_id is not None and session_maker is None:
+            raise ValueError("Fenced history requires a session_maker.")
         self.conversation = conversation
         self.model_instance = model_instance
         self._tenant_id = tenant_id
         self._end_user_id = end_user_id
+        self._session_maker = session_maker
 
     @staticmethod
     def _file_config(
@@ -369,7 +373,8 @@ class TokenBufferMemory:
             )
         else:
             assert self._tenant_id is not None
-            with session_factory.create_session() as session:
+            assert self._session_maker is not None
+            with self._session_maker() as session:
                 require_web_message_access(
                     session,
                     tenant_id=self._tenant_id,

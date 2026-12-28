@@ -16,7 +16,7 @@ from core.app.entities.app_invoke_entities import (
 )
 from core.app.entities.queue_entities import QueueAnnotationReplyEvent
 from core.callback_handler.index_tool_callback_handler import DatasetIndexToolCallbackHandler
-from core.db.session_factory import create_session
+from core.db.session_factory import create_session, sessionmaker_for
 from core.memory.token_buffer_memory import TokenBufferMemory
 from core.model_manager import ModelInstance
 from core.moderation.base import ModerationError
@@ -97,6 +97,7 @@ class ChatAppRunner(AppRunner):
                 model_instance=model_instance,
                 tenant_id=app_config.tenant_id if fence_history else None,
                 end_user_id=application_generate_entity.user_id if fence_history else None,
+                session_maker=sessionmaker_for(session) if fence_history else None,
             )
 
         # organize all inputs and template to prompt messages
