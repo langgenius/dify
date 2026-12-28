@@ -504,22 +504,22 @@ class SnippetWorkflowByIdApi(Resource):
     @get_snippet
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
-    def delete(self, snippet: CustomizedSnippet, workflow_id: str):
+    @with_session
+    def delete(self, session: Session, snippet: CustomizedSnippet, workflow_id: str):
         """Delete a published snippet workflow version."""
         snippet_service = _snippet_service()
-        with session_factory.get_session_maker().begin() as session:
-            try:
-                snippet_service.delete_workflow(
-                    session=session,
-                    snippet=snippet,
-                    workflow_id=workflow_id,
-                )
-            except WorkflowInUseError as e:
-                raise BadRequest(str(e)) from e
-            except DraftWorkflowDeletionError as e:
-                raise BadRequest(str(e)) from e
-            except ValueError as e:
-                raise NotFound(str(e)) from e
+        try:
+            snippet_service.delete_workflow(
+                session=session,
+                snippet=snippet,
+                workflow_id=workflow_id,
+            )
+        except WorkflowInUseError as e:
+            raise BadRequest(str(e)) from e
+        except DraftWorkflowDeletionError as e:
+            raise BadRequest(str(e)) from e
+        except ValueError as e:
+            raise NotFound(str(e)) from e
 
         return None, 204
 
