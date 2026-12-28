@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 
 from sqlalchemy import event
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 
 from core.plugin.entities.plugin import (
     PluginCategory,
@@ -110,11 +110,11 @@ def track_active_transactions(engine: Engine) -> Generator[Callable[[], int]]:
     """
     depth = 0
 
-    def _on_begin(_conn: object) -> None:
+    def _on_begin(_conn: Connection) -> None:
         nonlocal depth
         depth += 1
 
-    def _on_end(_conn: object) -> None:
+    def _on_end(_conn: Connection) -> None:
         nonlocal depth
         depth -= 1
 
