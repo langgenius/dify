@@ -1,6 +1,6 @@
-import type { FacePalettePair } from './palette'
+import type { FacePaletteId, FacePalettePair } from './palette'
 import { PACKED_FACE_GRIDS_B64, PACKED_FACE_META } from './faces-packed'
-import { FACE_PALETTES } from './palette'
+import { FACE_PALETTES, resolveFacePalette } from './palette'
 
 const CELL_GRID_SIZE = 20
 const CELL_GRID_COUNT = CELL_GRID_SIZE * CELL_GRID_SIZE
@@ -16,7 +16,9 @@ type FaceTop = (typeof TOP_BY_INDEX)[number]
 export type AgentFaceId = `f${string}`
 
 const AGENT_FACE_PREFIX = 'face:' as const
-export type AgentFaceIcon = `${typeof AGENT_FACE_PREFIX}${AgentFaceId}`
+export type AgentFaceIcon =
+  | `${typeof AGENT_FACE_PREFIX}${AgentFaceId}`
+  | `${typeof AGENT_FACE_PREFIX}${AgentFaceId}:${FacePaletteId}`
 
 type AgentFaceAttrs = {
   readonly eyes: FaceEyes
@@ -165,6 +167,11 @@ function getAgentFaceRegistry(): AgentFaceRegistry {
   return cachedRegistry
 }
 
+export type ParsedAgentFaceIcon = {
+  readonly face: AgentFaceEntry
+  readonly palette?: FacePalettePair
+}
+
 export function isAgentFaceIcon(icon?: string | null): boolean {
   return !!icon?.startsWith(AGENT_FACE_PREFIX)
 }
@@ -177,15 +184,29 @@ export function getAgentFaceById(id: AgentFaceId): AgentFaceEntry | undefined {
   return getAgentFaceRegistry().byId.get(id)
 }
 
-export function parseAgentFaceId(icon?: string | null): AgentFaceId | undefined {
-  return getAgentFaceByIcon(icon)?.id
+export function parseAgentFaceIcon(icon?: string | null): ParsedAgentFaceIcon | undefined {
+  if (!icon?.startsWith(AGENT_FACE_PREFIX)) return undefined
+  const rest = icon.slice(AGENT_FACE_PREFIX.length)
+  const separatorIndex = rest.indexOf(':')
+  if (separatorIndex === -1) {
+    const face = getAgentFaceRegistry().byId.get(rest)
+    return face ? { face } : undefined
+  }
+  const id = rest.slice(0, separatorIndex)
+  const paletteToken = rest.slice(separatorIndex + 1)
+  if (!paletteToken || paletteToken.includes(':')) return undefined
+  const face = getAgentFaceRegistry().byId.get(id)
+  if (!face) return undefined
+  return { face, palette: resolveFacePalette(paletteToken) }
 }
 
 export function getAgentFaceByIcon(icon?: string | null): AgentFaceEntry | undefined {
-  if (!icon?.startsWith(AGENT_FACE_PREFIX)) return undefined
-  return getAgentFaceRegistry().byId.get(icon.slice(AGENT_FACE_PREFIX.length))
+  return parseAgentFaceIcon(icon)?.face
 }
 
-export function formatAgentFaceIcon(id: AgentFaceId): AgentFaceIcon {
-  return `${AGENT_FACE_PREFIX}${id}`
+export function formatAgentFaceIcon(id: AgentFaceId, paletteId?: FacePaletteId): AgentFaceIcon {
+  if (!paletteId) return `${AGENT_FACE_PREFIX}${id}`
+  const face = getAgentFaceById(id)
+  if (face && face.defaultPalette.id === paletteId) return `${AGENT_FACE_PREFIX}${id}`
+  return `${AGENT_FACE_PREFIX}${id}:${paletteId}`
 }

@@ -1,7 +1,6 @@
 import type { WorkflowGenerateResponse } from '@dify/contracts/api/console/workflow-generate/types.gen'
-import type { WorkflowGeneratorMode } from './types'
 import type { CompletionParams, Model } from '@/types/app'
-import { isNumber, isPlainObject, isString } from 'es-toolkit/predicate'
+import { isPlainObject, isString } from 'es-toolkit/predicate'
 import { isStoredModel } from '@/app/components/app/configuration/config/auto-gen-model-storage'
 import { ModelModeType } from '@/types/app'
 import {
@@ -30,30 +29,22 @@ export const workflowGeneratorLastInstructionStorage = createLocalStorageItem(
   { is: isString, defaultValue: '' },
 )
 
-// Cached AI suggestions keyed per mode so Workflow / Chatflow don't clobber each
-// other and reopening with the same mode skips the refetch.
-export const workflowGeneratorSuggestionsStorage = createStorageItemFamily(
-  (mode: WorkflowGeneratorMode) =>
-    createSessionStorageItem(`workflow-gen-suggestions-${mode}`, {
-      is: (stored): stored is string[] => Array.isArray(stored) && stored.every(isString),
-      defaultValue: [],
-    }),
-)
+type GeneratedWorkflowHistory = {
+  versions: WorkflowGenerateResponse[]
+  index: number
+}
 
-const isGeneratedWorkflowList = (stored: unknown): stored is WorkflowGenerateResponse[] =>
-  Array.isArray(stored) &&
-  stored.every((version) => isPlainObject(version) && isPlainObject(version.graph))
+const isGeneratedWorkflowHistory = (stored: unknown): stored is GeneratedWorkflowHistory =>
+  isPlainObject(stored) &&
+  Array.isArray(stored.versions) &&
+  stored.versions.every((version) => isPlainObject(version) && isPlainObject(version.graph)) &&
+  typeof stored.index === 'number' &&
+  Number.isInteger(stored.index) &&
+  stored.index >= 0
 
-export const generatedVersionsStorage = createStorageItemFamily((storageKey: string) =>
-  createSessionStorageItem(`workflow-gen-${storageKey}-versions`, {
-    is: isGeneratedWorkflowList,
-    defaultValue: [],
-  }),
-)
-
-export const generatedVersionIndexStorage = createStorageItemFamily((storageKey: string) =>
-  createSessionStorageItem(`workflow-gen-${storageKey}-version-index`, {
-    is: isNumber,
-    defaultValue: 0,
+export const generatedWorkflowHistoryStorage = createStorageItemFamily((storageKey: string) =>
+  createSessionStorageItem(`workflow-gen-${storageKey}-history`, {
+    is: isGeneratedWorkflowHistory,
+    defaultValue: { versions: [], index: 0 },
   }),
 )
