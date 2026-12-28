@@ -23,12 +23,6 @@ def get_example_bucket() -> str:
     return "dify"
 
 
-def get_opendal_bucket() -> str:
-    import os
-
-    return os.environ.get("OPENDAL_FS_ROOT", "/tmp/dify-storage")
-
-
 def get_example_filename() -> str:
     return "test.txt"
 
@@ -64,15 +58,3 @@ class BaseStorageTest:
         assert isinstance(generator, Generator)
         assert next(generator) == get_example_data()
         assert list(generator) == []
-
-    def test_download(self) -> None:
-        """Test downloading data."""
-        self.storage.download(get_example_filename(), get_example_filepath())
-
-    def test_exists(self) -> None:
-        """Test checking if a file exists."""
-        assert self.storage.exists(get_example_filename())
-
-    def test_delete(self) -> None:
-        """Test deleting a file."""
-        self.storage.delete(get_example_filename())

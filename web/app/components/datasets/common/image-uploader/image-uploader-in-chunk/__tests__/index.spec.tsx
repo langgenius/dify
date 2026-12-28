@@ -1,8 +1,7 @@
 import type { FileEntity } from '../../types'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
-import { mockFixtureImageFetch } from '@/test/image-fetch'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import ImageUploaderInChunk from '../index'
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -34,6 +33,9 @@ it('opens the selected attachment and removes it without activating preview', as
   const user = userEvent.setup()
   const onChange = vi.fn()
   render(<ImageUploaderInChunk value={files} onChange={onChange} />)
+  expect(
+    screen.getByRole('button', { name: 'dataset.imageUploader.browse' }),
+  ).toHaveAccessibleDescription(/dataset\.imageUploader\.tip/)
   await user.click(screen.getAllByRole('img', { name: 'Preview' })[1]!)
   const preview = await screen.findByRole('dialog', { name: 'second.png' })
   await user.click(within(preview).getByRole('button', { name: 'common.operation.close' }))
@@ -51,5 +53,3 @@ it('keeps attachment previews available when uploading and removal are disabled'
   await user.click(screen.getAllByRole('img', { name: 'Preview' })[0]!)
   expect(await screen.findByRole('dialog', { name: 'first.png' })).toBeInTheDocument()
 })
-
-beforeEach(() => mockFixtureImageFetch())

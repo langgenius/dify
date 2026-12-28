@@ -1,6 +1,6 @@
 import { cn } from '@langgenius/dify-ui/cn'
+import { Link } from 'react-router'
 import { useTranslation } from '#i18n'
-import Link from '@/next/link'
 
 export type HomeCatalogTab = 'plugins' | 'templates'
 export type HomeCatalogTabLabels = Record<HomeCatalogTab, string>
@@ -45,11 +45,11 @@ const HomeCatalogTabs = ({
       className={cn('flex h-8 items-center gap-1', className)}
     >
       <Link
-        href={pluginsHref}
+        to={pluginsHref}
         aria-label={pluginsLabel}
         aria-current={isPluginsActive ? 'page' : undefined}
         className={cn(
-          'flex h-8 cursor-pointer items-start rounded-lg px-[9px] pt-2 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+          'flex h-8 items-start rounded-lg px-[9px] pt-2 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           isPluginsActive ? 'body-sm-medium' : 'body-sm-regular',
           isPluginsActive
             ? 'bg-state-base-active text-text-primary'
@@ -59,11 +59,11 @@ const HomeCatalogTabs = ({
         {pluginsLabel}
       </Link>
       <Link
-        href={templatesHref}
+        to={templatesHref}
         aria-label={templatesLabel}
         aria-current={isTemplatesActive ? 'page' : undefined}
         className={cn(
-          'relative flex h-8 cursor-pointer items-center rounded-[10px] p-2 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+          'relative flex h-8 items-center rounded-[10px] p-2 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           isTemplatesActive ? 'body-sm-medium' : 'body-sm-regular',
           isTemplatesActive
             ? 'bg-state-base-active text-text-primary'

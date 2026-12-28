@@ -169,6 +169,7 @@ export const zAccountResponse = z.object({
   avatar_url: z.string().nullable(),
   created_at: z.int().nullish(),
   email: z.string(),
+  first_workspace_created_at: z.int().nullish(),
   id: z.string(),
   interface_language: z.string().nullish(),
   interface_theme: z.string().nullish(),
@@ -266,6 +267,7 @@ export const zEmailCodeAccountDeletionRateLimitExceededError = zErrorResponse.an
  */
 export const zEducationStatusResponse = z.object({
   allow_refresh: z.boolean(),
+  can_redeem_discount: z.boolean(),
   expire_at: z.int().nullable(),
   is_student: z.boolean(),
   result: z.boolean(),
@@ -426,6 +428,14 @@ export const zMissingInvitationCodeError = zErrorResponse.and(
 )
 
 /**
+ * AccountMcpServerResponse
+ */
+export const zAccountMcpServerResponse = z.object({
+  mcp_enabled: z.boolean(),
+  mcp_url: z.string(),
+})
+
+/**
  * AccountPasswordPayload
  */
 export const zAccountPasswordPayload = z.object({
@@ -457,6 +467,47 @@ export const zInvalidAccountPasswordError = zErrorResponse.and(
     status: z.literal(400),
   }),
 )
+
+/**
+ * PersonalAccessTokenCreatedResponse
+ */
+export const zPersonalAccessTokenCreatedResponse = z.object({
+  created_at: z.iso.datetime(),
+  expires_at: z.iso.datetime().nullable(),
+  id: z.string(),
+  last_used_at: z.iso.datetime().nullable(),
+  name: z.string(),
+  resource_count: z.int(),
+  resource_scope_mode: z.enum(['all', 'none', 'selected']),
+  secret: z.string().nullable(),
+  secret_last_four: z.string(),
+  status: z.enum(['access_issue', 'active', 'expired']),
+  unavailable_count: z.int(),
+  version: z.int(),
+  workspace_count: z.int(),
+  workspace_scope_mode: z.enum(['all', 'none', 'selected']),
+})
+
+/**
+ * AccountProfileResponse
+ */
+export const zAccountProfileResponse = z.object({
+  avatar: z.string().nullish(),
+  avatar_url: z.string().nullable(),
+  created_at: z.int().nullish(),
+  email: z.string(),
+  first_workspace_created_at: z.int().nullish(),
+  has_owned_tenant: z.boolean().nullish(),
+  has_tenant: z.boolean().nullish(),
+  id: z.string(),
+  interface_language: z.string().nullish(),
+  interface_theme: z.string().nullish(),
+  is_password_set: z.boolean(),
+  last_login_at: z.int().nullish(),
+  last_login_ip: z.string().nullish(),
+  name: z.string(),
+  timezone: z.string().nullish(),
+})
 
 /**
  * AccountProfilePatchPayload
@@ -514,12 +565,184 @@ export const zAccountIntegrateListResponse = z.object({
 })
 
 /**
+ * AccountMcpConnectionResponse
+ */
+export const zAccountMcpConnectionResponse = z.object({
+  created_at: z.iso.datetime(),
+  expires_at: z.iso.datetime().nullable(),
+  id: z.string(),
+  last_used_at: z.iso.datetime().nullish(),
+  name: z.string(),
+  scopes: z.array(z.string()),
+  workspace_id: z.string().nullable(),
+})
+
+/**
+ * AccountMcpConnectionsResponse
+ */
+export const zAccountMcpConnectionsResponse = z.object({
+  data: z.array(zAccountMcpConnectionResponse),
+  limit: z.int(),
+})
+
+/**
+ * PersonalAccessTokenResourceResponse
+ */
+export const zPersonalAccessTokenResourceResponse = z.object({
+  app_deployments: z.array(z.lazy((): any => zPersonalAccessTokenResourceResponse)).optional(),
+  available: z.boolean(),
+  display_name: z.string(),
+  parent_app_id: z.string().nullish(),
+  reason: z.string().nullable(),
+  resource_id: z.string(),
+  resource_type: z.enum(['app', 'app_deployment', 'dataset']),
+  workspace_id: z.string(),
+  workspace_name: z.string(),
+})
+
+/**
+ * PersonalAccessTokenResourceCandidateResponse
+ */
+export const zPersonalAccessTokenResourceCandidateResponse = z.object({
+  data: z.array(zPersonalAccessTokenResourceResponse),
+  has_more: z.boolean(),
+  next_cursor: z.int().nullable(),
+})
+
+/**
+ * PersonalAccessTokenWorkspaceResponse
+ */
+export const zPersonalAccessTokenWorkspaceResponse = z.object({
+  available: z.boolean(),
+  display_name: z.string(),
+  reason: z.string().nullable(),
+  role: z.string().nullable(),
+  workspace_id: z.string(),
+})
+
+/**
+ * PersonalAccessTokenWorkspaceCandidateResponse
+ */
+export const zPersonalAccessTokenWorkspaceCandidateResponse = z.object({
+  data: z.array(zPersonalAccessTokenWorkspaceResponse),
+  has_more: z.boolean(),
+  next_cursor: z.int().nullable(),
+})
+
+/**
+ * PersonalAccessTokenResponse
+ */
+export const zPersonalAccessTokenResponse = z.object({
+  created_at: z.iso.datetime(),
+  expires_at: z.iso.datetime().nullable(),
+  id: z.string(),
+  last_used_at: z.iso.datetime().nullable(),
+  name: z.string(),
+  resource_count: z.int(),
+  resource_scope_mode: z.enum(['all', 'none', 'selected']),
+  secret_last_four: z.string(),
+  status: z.enum(['access_issue', 'active', 'expired']),
+  unavailable_count: z.int(),
+  version: z.int(),
+  workspace_count: z.int(),
+  workspace_scope_mode: z.enum(['all', 'none', 'selected']),
+})
+
+/**
+ * PersonalAccessTokenListResponse
+ */
+export const zPersonalAccessTokenListResponse = z.object({
+  data: z.array(zPersonalAccessTokenResponse),
+  has_more: z.boolean(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
+})
+
+/**
+ * PersonalAccessTokenDetailResponse
+ */
+export const zPersonalAccessTokenDetailResponse = z.object({
+  resources: z.array(zPersonalAccessTokenResourceResponse),
+  token: zPersonalAccessTokenResponse,
+  workspaces: z.array(zPersonalAccessTokenWorkspaceResponse),
+})
+
+/**
+ * PersonalAccessTokenWorkspaceScopePayload
+ */
+export const zPersonalAccessTokenWorkspaceScopePayload = z.object({
+  mode: z.enum(['all', 'none', 'selected']).optional().default('all'),
+  workspace_ids: z.array(z.uuid()).optional(),
+})
+
+/**
+ * PersonalAccessTokenResourcePayload
+ */
+export const zPersonalAccessTokenResourcePayload = z.object({
+  resource_id: z.uuid(),
+  resource_type: z.enum(['app', 'app_deployment', 'dataset']),
+})
+
+/**
+ * PersonalAccessTokenResourceScopePayload
+ */
+export const zPersonalAccessTokenResourceScopePayload = z.object({
+  mode: z.enum(['all', 'none', 'selected']).optional().default('all'),
+  resources: z.array(zPersonalAccessTokenResourcePayload).optional(),
+})
+
+/**
+ * PersonalAccessTokenCreatePayload
+ */
+export const zPersonalAccessTokenCreatePayload = z.object({
+  expiration: z
+    .enum(['180_days', '30_days', '365_days', '90_days', 'never'])
+    .optional()
+    .default('90_days'),
+  name: z.string().min(1).max(255),
+  resource_scope: zPersonalAccessTokenResourceScopePayload.optional(),
+  workspace_scope: zPersonalAccessTokenWorkspaceScopePayload.optional(),
+})
+
+/**
+ * PersonalAccessTokenUpdatePayload
+ */
+export const zPersonalAccessTokenUpdatePayload = z.object({
+  name: z.string().min(1).max(255),
+  resource_scope: zPersonalAccessTokenResourceScopePayload.nullish(),
+  version: z.int().gte(1),
+  workspace_scope: zPersonalAccessTokenWorkspaceScopePayload.nullish(),
+})
+
+/**
  * AccountResponse
  */
 export const zAccountResponseWritable = z.object({
   avatar: z.string().nullish(),
   created_at: z.int().nullish(),
   email: z.string(),
+  first_workspace_created_at: z.int().nullish(),
+  id: z.string(),
+  interface_language: z.string().nullish(),
+  interface_theme: z.string().nullish(),
+  is_password_set: z.boolean(),
+  last_login_at: z.int().nullish(),
+  last_login_ip: z.string().nullish(),
+  name: z.string(),
+  timezone: z.string().nullish(),
+})
+
+/**
+ * AccountProfileResponse
+ */
+export const zAccountProfileResponseWritable = z.object({
+  avatar: z.string().nullish(),
+  created_at: z.int().nullish(),
+  email: z.string(),
+  first_workspace_created_at: z.int().nullish(),
+  has_owned_tenant: z.boolean().nullish(),
+  has_tenant: z.boolean().nullish(),
   id: z.string(),
   interface_language: z.string().nullish(),
   interface_theme: z.string().nullish(),
@@ -626,6 +849,25 @@ export const zPostAccountInitResponse = zSimpleResultResponse
  */
 export const zGetAccountIntegratesResponse = zAccountIntegrateListResponse
 
+/**
+ * Success
+ */
+export const zGetAccountMcpServerResponse = zAccountMcpServerResponse
+
+/**
+ * Success
+ */
+export const zGetAccountMcpServerConnectionsResponse = zAccountMcpConnectionsResponse
+
+export const zDeleteAccountMcpServerConnectionsByGrantIdPath = z.object({
+  grant_id: z.string(),
+})
+
+/**
+ * Disconnected
+ */
+export const zDeleteAccountMcpServerConnectionsByGrantIdResponse = z.void()
+
 export const zPostAccountPasswordBody = zAccountPasswordPayload
 
 /**
@@ -633,10 +875,85 @@ export const zPostAccountPasswordBody = zAccountPasswordPayload
  */
 export const zPostAccountPasswordResponse = zAccountResponse
 
+export const zGetAccountPersonalAccessTokenResourcesQuery = z.object({
+  cursor: z.int().gte(0).optional().default(0),
+  keyword: z.string().max(100).optional(),
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  resource_type: z.enum(['app', 'dataset']).optional(),
+})
+
+/**
+ * Available resources
+ */
+export const zGetAccountPersonalAccessTokenResourcesResponse =
+  zPersonalAccessTokenResourceCandidateResponse
+
+export const zGetAccountPersonalAccessTokenWorkspacesQuery = z.object({
+  cursor: z.int().gte(0).optional().default(0),
+  keyword: z.string().max(100).optional(),
+  limit: z.int().gte(1).lte(100).optional().default(20),
+})
+
+/**
+ * Available workspaces
+ */
+export const zGetAccountPersonalAccessTokenWorkspacesResponse =
+  zPersonalAccessTokenWorkspaceCandidateResponse
+
+export const zGetAccountPersonalAccessTokensQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  page: z.int().gte(1).optional().default(1),
+})
+
+/**
+ * Personal access tokens
+ */
+export const zGetAccountPersonalAccessTokensResponse = zPersonalAccessTokenListResponse
+
+export const zPostAccountPersonalAccessTokensBody = zPersonalAccessTokenCreatePayload
+
+export const zPostAccountPersonalAccessTokensHeaders = z.object({
+  'Idempotency-Key': z.string().max(128).optional(),
+})
+
+/**
+ * Personal access token created
+ */
+export const zPostAccountPersonalAccessTokensResponse = zPersonalAccessTokenCreatedResponse
+
+export const zDeleteAccountPersonalAccessTokensByTokenIdPath = z.object({
+  token_id: z.uuid(),
+})
+
+/**
+ * Personal access token revoked
+ */
+export const zDeleteAccountPersonalAccessTokensByTokenIdResponse = z.void()
+
+export const zGetAccountPersonalAccessTokensByTokenIdPath = z.object({
+  token_id: z.uuid(),
+})
+
+/**
+ * Saved scopes
+ */
+export const zGetAccountPersonalAccessTokensByTokenIdResponse = zPersonalAccessTokenDetailResponse
+
+export const zPatchAccountPersonalAccessTokensByTokenIdBody = zPersonalAccessTokenUpdatePayload
+
+export const zPatchAccountPersonalAccessTokensByTokenIdPath = z.object({
+  token_id: z.uuid(),
+})
+
+/**
+ * Updated scopes
+ */
+export const zPatchAccountPersonalAccessTokensByTokenIdResponse = zPersonalAccessTokenDetailResponse
+
 /**
  * Success
  */
-export const zGetAccountProfileResponse = zAccountResponse
+export const zGetAccountProfileResponse = zAccountProfileResponse
 
 export const zPatchAccountProfileBody = zAccountProfilePatchPayload
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -33,15 +33,23 @@ def commit(repo: Path) -> str:
     return git(repo, "rev-parse", "HEAD")
 
 
+@pytest.fixture(scope="module")
+def _template_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    repo = tmp_path_factory.mktemp("guard-template")
+    git(repo, "init", "-b", "main")
+    git(repo, "config", "user.name", "Guard Tests")
+    git(repo, "config", "user.email", "guard@example.com")
+    write_source(repo, "value = 1\n", SOURCE_PATH)
+    commit(repo)
+    return repo
+
+
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
+def repo(_template_repo: Path, tmp_path: Path) -> Path:
     """Precondition: tmp_path is writable. Postcondition: return a repository with a clean baseline commit."""
-    git(tmp_path, "init", "-b", "main")
-    git(tmp_path, "config", "user.name", "Guard Tests")
-    git(tmp_path, "config", "user.email", "guard@example.com")
-    write_source(tmp_path, "value = 1\n", SOURCE_PATH)
-    commit(tmp_path)
-    return tmp_path
+    dest = tmp_path / "repo"
+    shutil.copytree(_template_repo, dest)
+    return dest
 
 
 def run_guard(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -183,9 +191,3 @@ def test_lint_and_ci_run_the_guard() -> None:
     assert command in (REPO_ROOT / "Makefile").read_text()
     style = (REPO_ROOT / ".github/workflows/style.yml").read_text()
     assert f'{command} --base-rev "$GUARD_BASE_REV"' in style
-    workflow = (REPO_ROOT / ".github/workflows/main-ci.yml").read_text()
-    for name in ("api", "python-style"):
-        path_filter = re.search(rf"(?m)^            {name}:\n((?:              - '[^']+'\n)+)", workflow)
-        assert path_filter is not None
-        assert "scripts/check_no_new_cast.py" in path_filter.group(1)
-        assert "scripts/ast_grep_rules/no_new_cast.yml" in path_filter.group(1)

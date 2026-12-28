@@ -173,7 +173,7 @@
   "variableConfig.addOption": "เพิ่มตัวเลือก",
   "variableConfig.apiBasedVar": "ตัวแปรที่ใช้ API",
   "variableConfig.both": "ทั้งสอง",
-  "variableConfig.checkbox": "Checkbox",
+  "variableConfig.checkbox": "ช่องทำเครื่องหมาย",
   "variableConfig.content": "เนื้อหา",
   "variableConfig.defaultValue": "ค่าเริ่มต้น",
   "variableConfig.defaultValuePlaceholder": "ป้อนค่าเริ่มต้นเพื่อเติมข้อมูลในฟิลด์ล่วงหน้า",
