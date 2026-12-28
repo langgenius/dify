@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from 'vite-plus/test'
 import { CollectionType } from '@/app/components/tools/types'
 import { getProviderReference, matchesProviderReference } from '../provider-reference'

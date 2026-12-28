@@ -1,4 +1,4 @@
-import type { FC, ReactNode, Ref } from 'react'
+import type { ReactNode, Ref, RefObject } from 'react'
 import type { Theme } from '../embedded-chatbot/theme/theme'
 import type { ChatConfig, ChatItem, OnFeedback, OnRegenerate, OnSend } from '../types'
 import type { HumanInputFormSubmitData } from './answer/human-input-content/type'
@@ -10,8 +10,9 @@ import type { Node } from '@/app/components/workflow/types'
 import type { AppData, ToolIcon } from '@/models/share'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useEffect, useImperativeHandle, useRef } from 'react'
+import { useEffect, useImperativeHandle, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useStableCallback } from '@/hooks/use-stable-callback'
 import Answer from './answer'
 import ChatInputArea from './chat-input-area'
 import { ChatContextProvider } from './context-provider'
@@ -68,6 +69,8 @@ export type ChatProps = {
   onFeatureBarClick?: (state: boolean) => void
   noSpacing?: boolean
   inputDisabled?: boolean
+  disabledInputAction?: ReactNode
+  inputRef?: RefObject<HTMLTextAreaElement | null>
   inputPlaceholder?: string
   inputPlaceholderBotName?: string
   sendButtonLabel?: string
@@ -81,16 +84,20 @@ export type ChatProps = {
   onBeforeSpeechToText?: () => Promise<unknown>
   chatInputDraftKey?: string
   migrateChatInputDraft?: boolean
+  renderMessageFooter?: (item: ChatItem) => ReactNode
+  renderLogAnswer?: (item: ChatItem) => ReactNode
   renderAgentContent?: (props: {
     item: ChatItem
     responding?: boolean
     content?: string
+    showThoughts?: boolean
   }) => ReactNode
+  humanInputFormDisabled?: boolean
   onHumanInputFormSubmit?: (formToken: string, formData: HumanInputFormSubmitData) => Promise<void>
   getHumanInputNodeData?: (nodeID: string) => Node<HumanInputNodeType> | undefined
 }
 
-const Chat: FC<ChatProps> = ({
+const Chat = ({
   answerActionPosition,
   isTryApp,
   readonly = false,
@@ -132,6 +139,8 @@ const Chat: FC<ChatProps> = ({
   onFeatureBarClick,
   noSpacing,
   inputDisabled,
+  disabledInputAction,
+  inputRef,
   inputPlaceholder,
   inputPlaceholderBotName,
   sendButtonLabel,
@@ -146,9 +155,12 @@ const Chat: FC<ChatProps> = ({
   chatInputDraftKey,
   migrateChatInputDraft,
   renderAgentContent,
+  renderLogAnswer,
+  renderMessageFooter,
+  humanInputFormDisabled,
   onHumanInputFormSubmit,
   getHumanInputNodeData,
-}) => {
+}: ChatProps) => {
   const { t } = useTranslation(['agentV2', 'appDebug'])
   const responseStatusRef = useRef<HTMLDivElement>(null)
   const wasRespondingRef = useRef(false)
@@ -158,13 +170,13 @@ const Chat: FC<ChatProps> = ({
   // lifecycle transitions, never the streaming answer or elapsed-time counter.
   useEffect(() => {
     const status = responseStatusRef.current
-    if (!status) {
+    if (!hasAgentContent || !status) {
       wasRespondingRef.current = false
       return
     }
 
     const announcement = isResponding
-      ? t(($) => $['agentDetail.configure.answer.thinking'], { ns: 'agentV2' })
+      ? t(($) => $['agentDetail.configure.answer.responseStarted'], { ns: 'agentV2' })
       : wasRespondingRef.current
         ? t(($) => $['agentDetail.configure.answer.responseEnded'], { ns: 'agentV2' })
         : undefined
@@ -177,21 +189,24 @@ const Chat: FC<ChatProps> = ({
       sidebarCollapseState,
     })
 
+  const stableOnSend = useStableCallback(onSend)
+  const stableSwitchSibling = useStableCallback(switchSibling)
+  const stableOnHumanInputFormSubmit = useStableCallback(onHumanInputFormSubmit)
+
   useImperativeHandle(externalChatContainerRef, () => chatContainerRef.current!, [chatContainerRef])
 
   const hasTryToAsk =
-    config?.suggested_questions_after_answer?.enabled && !!suggestedQuestions?.length && onSend
+    config?.suggested_questions_after_answer?.enabled &&
+    !!suggestedQuestions?.length &&
+    stableOnSend
 
   return (
     <ChatContextProvider
       readonly={readonly}
       config={config}
-      chatList={chatList}
       isResponding={isResponding}
       onOpenLog={onOpenLog}
       canOpenLog={canOpenLog}
-      questionIcon={questionIcon}
-      answerIcon={answerIcon}
       onSend={onSend}
       onRegenerate={onRegenerate}
       showRegenerate={showRegenerate}
@@ -242,10 +257,13 @@ const Chat: FC<ChatProps> = ({
                     chatAnswerContainerInner={chatAnswerContainerInner}
                     hideProcessDetail={hideProcessDetail}
                     noChatInput={noChatInput}
-                    switchSibling={switchSibling}
+                    switchSibling={stableSwitchSibling}
                     hideAvatar={hideAvatar}
                     renderAgentContent={renderAgentContent}
-                    onHumanInputFormSubmit={onHumanInputFormSubmit}
+                    renderLogAnswer={renderLogAnswer}
+                    renderMessageFooter={renderMessageFooter}
+                    humanInputFormDisabled={humanInputFormDisabled}
+                    onHumanInputFormSubmit={stableOnHumanInputFormSubmit}
                   />
                 )
               }
@@ -256,7 +274,7 @@ const Chat: FC<ChatProps> = ({
                   questionIcon={questionIcon}
                   theme={theme}
                   enableEdit={config?.questionEditEnable}
-                  switchSibling={switchSibling}
+                  switchSibling={stableSwitchSibling}
                   hideAvatar={hideAvatar}
                 />
               )
@@ -292,12 +310,16 @@ const Chat: FC<ChatProps> = ({
                 </Button>
               </div>
             )}
-            {hasTryToAsk && <TryToAsk suggestedQuestions={suggestedQuestions} onSend={onSend} />}
+            {hasTryToAsk && (
+              <TryToAsk suggestedQuestions={suggestedQuestions} onSend={stableOnSend} />
+            )}
             {!noChatInput && (
               <ChatInputArea
                 botName={inputPlaceholderBotName || appData?.site?.title || 'Bot'}
                 customPlaceholder={inputPlaceholder ?? appData?.site?.input_placeholder}
                 disabled={inputDisabled}
+                disabledInputAction={disabledInputAction}
+                inputRef={inputRef}
                 showFeatureBar={showFeatureBar}
                 showFileUpload={showFileUpload}
                 featureBarReadonly={featureBarReadonly}
@@ -309,7 +331,7 @@ const Chat: FC<ChatProps> = ({
                 onBeforeSpeechToText={onBeforeSpeechToText}
                 draftKey={chatInputDraftKey}
                 migrateDraft={migrateChatInputDraft}
-                onSend={onSend}
+                onSend={stableOnSend}
                 inputs={inputs}
                 inputsForm={inputsForm}
                 theme={theme}
@@ -329,4 +351,4 @@ const Chat: FC<ChatProps> = ({
   )
 }
 
-export default memo(Chat)
+export default Chat

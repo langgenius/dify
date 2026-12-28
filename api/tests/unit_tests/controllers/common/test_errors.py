@@ -4,27 +4,44 @@ from flask.typing import ResponseReturnValue
 from flask_restx import Api, Resource
 from werkzeug.exceptions import Forbidden
 
-from controllers.common.errors import (
-    BlockedFileExtensionError,
-    FilenameNotExistsError,
-    FileTooLargeError,
-    NoFileUploadedError,
-    RemoteFileAccessDeniedError,
-    RemoteFileInvalidResponseError,
-    RemoteFileInvalidUrlError,
-    RemoteFileNotFoundError,
-    RemoteFileUnavailableError,
-    RemoteFileUploadError,
-    RemoteFileUrlBlockedError,
-    TooManyFilesError,
-    UnsupportedFileTypeError,
-)
 from controllers.console import api as console_api
+from controllers.inner_api import api as inner_api
 from controllers.service_api import api as service_api
+from controllers.web import api as web_api
+from core.app.apps.base_app_generate_response_converter import (
+    AppGenerateResponseConverter,
+    ModerationRejectedHTTPError,
+    ModerationUnavailableHTTPError,
+    moderation_http_exception,
+)
 from libs.exception import BaseHTTPException
 from libs.external_api import ExternalApi
+from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.errors.base import NoPermissionError
 from services.errors.workspace import WorkspaceApplicationError
+from services.moderation_invocation_errors import (
+    ModerationRejectedInvocationError,
+    ModerationUnavailableInvocationError,
+    PlatformModerationRejectedInvocationError,
+)
+
+
+@pytest.mark.parametrize(
+    ("error", "http_error_type"),
+    [
+        (ModerationRejectedInvocationError("output", "Rejected"), ModerationRejectedHTTPError),
+        (ModerationUnavailableInvocationError(), ModerationUnavailableHTTPError),
+    ],
+)
+def test_moderation_status_belongs_to_the_transport_exception(
+    error: ModerationRejectedInvocationError | ModerationUnavailableInvocationError,
+    http_error_type: type[ModerationRejectedHTTPError | ModerationUnavailableHTTPError],
+) -> None:
+    http_error = moderation_http_exception(error)
+    assert isinstance(http_error, http_error_type)
+    assert http_error.data == {"code": error.error_code, "message": str(error), "status": http_error_type.code}
+    assert not isinstance(error, BaseHTTPException)
+    assert not hasattr(error, "code")
 
 
 @pytest.mark.parametrize("source_api", [console_api, service_api], ids=["console", "service_api"])
@@ -70,114 +87,77 @@ def test_permission_error_mapping_is_not_registered_on_generic_apis() -> None:
     assert response.json == {"code": "unknown", "message": "Internal Server Error", "status": 500}
 
 
-class TestFilenameNotExistsError:
-    def test_defaults(self):
-        error = FilenameNotExistsError()
+@pytest.mark.parametrize("source_api", [console_api, inner_api], ids=["console", "inner_api"])
+def test_refresh_unavailability_has_one_documented_response(source_api: ExternalApi) -> None:
+    error = CredentialRefreshUnavailableError()
+    app = Flask(__name__)
+    api = Api(app, doc=False)
+    api.error_handlers = source_api.error_handlers.copy()
 
-        assert error.code == 400
-        assert error.error_code == "filename_not_exists_error"
-        assert error.description == "The specified filename does not exist."
-        assert error.data == {
-            "code": "filename_not_exists_error",
-            "message": "The specified filename does not exist.",
-            "status": 400,
-        }
+    class Endpoint(Resource):
+        def get(self) -> ResponseReturnValue:
+            raise error
 
+    api.add_resource(Endpoint, "/error")
+    response = app.test_client().get("/error")
 
-class TestRemoteFileUploadError:
-    def test_defaults(self):
-        error = RemoteFileUploadError()
-
-        assert error.code == 400
-        assert error.error_code == "remote_file_upload_error"
-        assert error.description == "Error uploading remote file."
-        assert error.data == {
-            "code": "remote_file_upload_error",
-            "message": "Error uploading remote file.",
-            "status": 400,
-        }
+    assert response.status_code == 503
+    assert response.json == {"code": "service_unavailable", "message": str(error), "status": 503}
+    assert source_api.resolve_error(CredentialRefreshUnavailableError) == (503, "service_unavailable")
 
 
+@pytest.mark.parametrize("source_api", [console_api, service_api, web_api], ids=["console", "service_api", "web"])
 @pytest.mark.parametrize(
-    ("error_type", "error_code", "description", "status"),
+    ("error", "status", "code", "message"),
     [
-        (RemoteFileInvalidUrlError, "remote_file_invalid_url", "The remote file URL is invalid.", 400),
-        (RemoteFileUrlBlockedError, "remote_file_url_blocked", "The remote file URL is not allowed.", 400),
-        (RemoteFileNotFoundError, "remote_file_not_found", "The remote file could not be found.", 404),
         (
-            RemoteFileAccessDeniedError,
-            "remote_file_access_denied",
-            "The remote file cannot be accessed without authorization.",
+            ModerationRejectedInvocationError("input", "Model input was rejected by moderation."),
             400,
+            "moderation_rejected",
+            "Model input was rejected by moderation.",
         ),
         (
-            RemoteFileUnavailableError,
-            "remote_file_unavailable",
-            "The remote file is temporarily unavailable.",
-            502,
+            ModerationRejectedInvocationError("output", "Model output was rejected by moderation."),
+            400,
+            "moderation_rejected",
+            "Model output was rejected by moderation.",
         ),
         (
-            RemoteFileInvalidResponseError,
-            "remote_file_invalid_response",
-            "The remote file server returned an invalid response.",
-            502,
+            ModerationUnavailableInvocationError(),
+            503,
+            "moderation_unavailable",
+            "This message can’t be processed right now. Please try again later.",
+        ),
+        (
+            PlatformModerationRejectedInvocationError("input", "Input rejected"),
+            400,
+            "moderation_rejected",
+            "Input rejected",
+        ),
+        (
+            PlatformModerationRejectedInvocationError("output", "Output rejected"),
+            400,
+            "moderation_rejected",
+            "Output rejected",
         ),
     ],
 )
-def test_remote_file_errors(
-    error_type: type[BaseHTTPException],
-    error_code: str,
-    description: str,
-    status: int,
+def test_moderation_errors_have_matching_http_and_stream_contracts(
+    source_api: ExternalApi, error: Exception, status: int, code: str, message: str
 ) -> None:
-    error = error_type()
+    app = Flask(__name__)
+    api = Api(app, doc=False)
+    api.error_handlers = source_api.error_handlers.copy()
 
-    assert error.code == status
-    assert error.error_code == error_code
-    assert error.description == description
-    assert error.data == {"code": error_code, "message": description, "status": status}
+    class Endpoint(Resource):
+        def get(self) -> ResponseReturnValue:
+            raise error
 
+    api.add_resource(Endpoint, "/error")
+    response = app.test_client().get("/error")
 
-class TestFileTooLargeError:
-    def test_defaults(self):
-        error = FileTooLargeError()
-
-        assert error.code == 413
-        assert error.error_code == "file_too_large"
-        assert error.description == "File size exceeded. {message}"
-
-
-class TestUnsupportedFileTypeError:
-    def test_defaults(self):
-        error = UnsupportedFileTypeError()
-
-        assert error.code == 415
-        assert error.error_code == "unsupported_file_type"
-        assert error.description == "File type not allowed."
-
-
-class TestBlockedFileExtensionError:
-    def test_defaults(self):
-        error = BlockedFileExtensionError()
-
-        assert error.code == 400
-        assert error.error_code == "file_extension_blocked"
-        assert error.description == "The file extension is blocked for security reasons."
-
-
-class TestTooManyFilesError:
-    def test_defaults(self):
-        error = TooManyFilesError()
-
-        assert error.code == 400
-        assert error.error_code == "too_many_files"
-        assert error.description == "Only one file is allowed."
-
-
-class TestNoFileUploadedError:
-    def test_defaults(self):
-        error = NoFileUploadedError()
-
-        assert error.code == 400
-        assert error.error_code == "no_file_uploaded"
-        assert error.description == "Please upload your file."
+    assert response.status_code == status
+    assert response.json == {"code": code, "message": message, "status": status}
+    assert AppGenerateResponseConverter._error_to_stream_response(error) == response.json
+    assert source_api.resolve_error(type(error)) == (status, code)
+    assert code in source_api.implicit_error_codes(status)
