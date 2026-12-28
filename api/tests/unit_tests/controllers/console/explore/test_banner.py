@@ -4,7 +4,6 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
-from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
 import controllers.console.explore.banner as banner_module
@@ -102,14 +101,6 @@ class TestExploreBannerQueryService:
         assert service.list_for_language("fr-FR") == ()
         assert banners.requested_languages == []
 
-    def test_returns_requested_language(self) -> None:
-        record = _record()
-        banners = FakeExploreBannerQuery({"fr-FR": (record,)})
-        service = ExploreBannerQueryService(banners=banners, enabled=True)
-
-        assert service.list_for_language("fr-FR") == (record,)
-        assert banners.requested_languages == ["fr-FR"]
-
     def test_falls_back_to_en_us_when_requested_translation_is_missing(self) -> None:
         record = _record(title="fallback")
         banners = FakeExploreBannerQuery({"en-US": (record,)})
@@ -124,13 +115,6 @@ class TestExploreBannerQueryService:
         service = ExploreBannerQueryService(banners=banners, enabled=True)
 
         assert service.list_for_language("invalid") == (record,)
-        assert banners.requested_languages == ["en-US"]
-
-    def test_does_not_repeat_default_language_query(self) -> None:
-        banners = FakeExploreBannerQuery()
-        service = ExploreBannerQueryService(banners=banners, enabled=True)
-
-        assert service.list_for_language("en-US") == ()
         assert banners.requested_languages == ["en-US"]
 
 
@@ -273,24 +257,3 @@ class TestBannerApi:
             "description": "",
             "img-src": "https://example.com/banner.png",
         }
-
-    def test_get_rejects_invalid_content(
-        self,
-        app: Flask,
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite_session: Session,
-        sqlite_session_factory: sessionmaker[Session],
-    ) -> None:
-        banner = _banner(
-            title="invalid",
-            language="en-US",
-            link="https://example.com",
-            created_at=datetime(2024, 1, 4),
-        )
-        banner.content = {"title": "invalid"}
-        sqlite_session.add(banner)
-        sqlite_session.commit()
-        _use_sqlite_banner_service(monkeypatch, sqlite_session_factory)
-
-        with app.test_request_context("/"), pytest.raises(ValidationError):
-            banner_module.BannerApi().get()

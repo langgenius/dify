@@ -1,7 +1,6 @@
 import type { ToolNodeType } from '../types'
 import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/types'
 import type { InputVar } from '@/app/components/workflow/types'
-import { useQueryClient } from '@tanstack/react-query'
 import { capitalize } from 'es-toolkit/string'
 import { produce } from 'immer'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -11,10 +10,8 @@ import {
   getConfiguredValue,
   toolParametersToFormSchemas,
 } from '@/app/components/tools/utils/to-form-schema'
-import { getToolListQueryKey } from '@/app/components/tools/utils/tool-list-query-key'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
-import { useWorkflowStore } from '@/app/components/workflow/store'
-import { updateBuiltInToolCredential } from '@/service/tools'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { useNodesReadOnly } from '../../../hooks/use-workflow'
 import { isToolAuthorizationRequired } from '../auth'
 import { normalizeJsonSchemaType } from '../output-schema-utils'
@@ -41,29 +38,12 @@ const useConfig = (id: string, payload: ToolNodeType) => {
 
   // Auth
   const isShowAuthBtn = isToolAuthorizationRequired(provider_type, currCollection)
-  const [showSetAuth, setShowSetAuth] = useState(false)
 
-  const queryClient = useQueryClient()
-  const handleSaveAuth = useCallback(
-    async (value: any) => {
-      await updateBuiltInToolCredential(currCollection?.name as string, value)
-
-      const toolListQueryKey = getToolListQueryKey(provider_type)
-      if (toolListQueryKey) queryClient.invalidateQueries({ queryKey: toolListQueryKey })
-      setShowSetAuth(false)
-    },
-    [currCollection?.name, provider_type, queryClient],
-  )
-
-  const currTool = useMemo(() => {
-    return currCollection?.tools.find((tool) => tool.name === tool_name)
-  }, [currCollection, tool_name])
+  const currTool = currCollection?.tools.find((tool) => tool.name === tool_name)
   const formSchemas = useMemo(() => {
     return currTool ? toolParametersToFormSchemas(currTool.parameters) : []
   }, [currTool])
-  const toolInputVarSchema = useMemo(() => {
-    return formSchemas.filter((item) => item.form === 'llm')
-  }, [formSchemas])
+  const toolInputVarSchema = formSchemas.filter((item) => item.form === 'llm')
   // use setting
   const toolSettingSchema = useMemo(() => {
     return formSchemas.filter((item) => item.form !== 'llm')
@@ -104,16 +84,13 @@ const useConfig = (id: string, payload: ToolNodeType) => {
     if (notSetDefaultValue) return tool_configurations
     return getConfiguredValue(tool_configurations, toolSettingSchema)
   }, [notSetDefaultValue, toolSettingSchema, tool_configurations])
-  const setToolSettingValue = useCallback(
-    (value: Record<string, any>) => {
-      setNotSetDefaultValue(true)
-      setInputs({
-        ...inputs,
-        tool_configurations: value,
-      })
-    },
-    [inputs, setInputs],
-  )
+  const setToolSettingValue = (value: Record<string, any>) => {
+    setNotSetDefaultValue(true)
+    setInputs({
+      ...inputs,
+      tool_configurations: value,
+    })
+  }
 
   const formattingParameters = useCallback(() => {
     const inputsWithDefaultValue = produce(inputs, (draft) => {
@@ -152,15 +129,12 @@ const useConfig = (id: string, payload: ToolNodeType) => {
   }, [currTool, formattingParameters, inputs, setInputs, workflowStore])
 
   // setting when call
-  const setInputVar = useCallback(
-    (value: ResourceVarInputs) => {
-      setInputs({
-        ...inputs,
-        tool_parameters: value,
-      })
-    },
-    [inputs, setInputs],
-  )
+  const setInputVar = (value: ResourceVarInputs) => {
+    setInputs({
+      ...inputs,
+      tool_parameters: value,
+    })
+  }
 
   const isLoading = currTool && (isBuiltIn ? !currCollection : false)
 
@@ -230,10 +204,6 @@ const useConfig = (id: string, payload: ToolNodeType) => {
     setInputVar,
     currCollection,
     isShowAuthBtn,
-    showSetAuth,
-    showSetAuthModal: () => setShowSetAuth(true),
-    hideSetAuthModal: () => setShowSetAuth(false),
-    handleSaveAuth,
     isLoading,
     outputSchema,
     hasObjectOutput,

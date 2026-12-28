@@ -6,7 +6,6 @@ import asyncio
 import binascii
 import json
 import logging
-import re
 from collections.abc import Mapping
 from contextlib import closing
 from dataclasses import dataclass
@@ -19,7 +18,18 @@ from urllib.parse import quote, urlsplit
 from uuid import UUID
 
 import httpx
-from azure.core.exceptions import ClientAuthenticationError, ServiceRequestTimeoutError, ServiceResponseTimeoutError
+from azure.core.exceptions import (
+    ClientAuthenticationError,
+    DeserializationError,
+    ServiceRequestError,
+    ServiceRequestTimeoutError,
+    ServiceResponseError,
+    ServiceResponseTimeoutError,
+)
+from azure.core.pipeline import PipelineResponse
+from azure.core.pipeline.transport import HttpResponse as AzureLegacyHttpResponse
+from azure.core.rest import HttpRequest as AzureHttpRequest
+from azure.core.rest import HttpResponse as AzureHttpResponse
 from azure.identity import ClientSecretCredential
 from botbuilder.schema import (
     Activity,
@@ -27,20 +37,25 @@ from botbuilder.schema import (
     ChannelAccount,
     ConversationParameters,
     ConversationResourceResponse,
+    ErrorResponse,
     ResourceResponse,
 )
+from botbuilder.schema import Error as BotFrameworkError
 from botframework.connector import ConnectorClient
 from botframework.connector.auth import (
     JwtTokenValidation,
     MicrosoftAppCredentials,
     SimpleCredentialProvider,
 )
-from msrest.exceptions import HttpOperationError
+from msrest.exceptions import ClientRequestError, HttpOperationError, TokenExpiredError
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, ValidationError, field_validator
+from requests import Response as RequestsResponse
+from requests.exceptions import RequestException as RequestsRequestError
 from requests.exceptions import Timeout as RequestsTimeout
 
 from core.human_input import ButtonStyle
 from core.human_input_v2.entities import IMProvider
+from core.human_input_v2.im_integration.adapters._provider_logging import log_provider_failure
 from core.human_input_v2.im_integration.adapters.avatar import AvatarReadError, read_avatars
 from core.human_input_v2.im_integration.adapters.credentials import MSTeamsCredentials
 from core.human_input_v2.im_integration.adapters.entities import (
@@ -49,6 +64,7 @@ from core.human_input_v2.im_integration.adapters.entities import (
     CorrelationToken,
     CredentialTestFailure,
     CredentialTestFailureKind,
+    CredentialTestRejectedError,
     CredentialTestSuccess,
     CredentialTestTimeoutError,
     Directory,
@@ -104,6 +120,30 @@ _EXTENDED_MARKDOWN_TEXT_FORMAT = "extendedmarkdown"
 _TEAMS_BOT_CHANNEL_ID_PREFIX = "28:"
 _BOT_TOKEN_REJECTION_PREFIX = "Failed to get access token with error: "
 _OAUTH_CREDENTIAL_REJECTION_CODES = frozenset(("invalid_client", "invalid_grant", "unauthorized_client"))
+_INVALID_TENANT_DESCRIPTION = (
+    "The Microsoft Teams Tenant ID is invalid. In Azure Bot Configuration, copy App Tenant ID into Tenant ID "
+    "and Microsoft App ID into Client ID."
+)
+
+
+class _OAuthErrorResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True, strict=True)
+
+    error: str
+    error_codes: tuple[int, ...] = ()
+
+
+def _preserve_authentication_response(response: PipelineResponse[AzureHttpRequest, AzureHttpResponse]) -> None:
+    """Preserve a rejected authentication response before MSAL discards its structure."""
+    if response.http_response.status_code == HTTPStatus.BAD_REQUEST:
+        raise ClientAuthenticationError(
+            "Microsoft rejected the authentication request.", response=response.http_response
+        )
+
+
+def _microsoft_request_id(headers: Mapping[str, str]) -> str | None:
+    """Return only an identifier present in Microsoft's response headers."""
+    return headers.get("request-id") or headers.get("x-ms-request-id")
 
 
 class _GraphError(BaseModel):
@@ -178,7 +218,7 @@ class _TeamsInboundActivity(BaseModel):
 
 
 class _MSTeamsLocatorPayload(_Base64JSONLocatorPayload):
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    model_config = ConfigDict(extra="ignore", frozen=True, strict=True)
 
     # version of the locator
     v: Literal[1]
@@ -229,13 +269,8 @@ def _permission_error_is_credential_rejection(error: PermissionError) -> bool:
     return error_code in _OAUTH_CREDENTIAL_REJECTION_CODES
 
 
-def _microsoft_error_code(error: ClientAuthenticationError | PermissionError) -> str | None:
-    # Azure Identity and Bot Framework expose OAuth failures as text. Extract
-    # only the provider's identifier; descriptions may echo submitted secrets.
+def _bot_error_code(error: PermissionError) -> str | None:
     error_text = str(error)
-    aadsts_code = re.search(r"\bAADSTS[0-9]+\b", error_text)
-    if aadsts_code is not None:
-        return aadsts_code.group()
     if error_text.startswith(_BOT_TOKEN_REJECTION_PREFIX):
         oauth_code = error_text.removeprefix(_BOT_TOKEN_REJECTION_PREFIX).split(", error_description:", maxsplit=1)[0]
         return oauth_code if oauth_code != "Unknown error" else None
@@ -327,7 +362,7 @@ class _MSTeamsCardCodec(IMCardEventDecoder):
         aad_object_id: UUID = Field(alias="aadObjectId", strict=False)
 
     class _ButtonMetadata(BaseModel):
-        model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+        model_config = ConfigDict(extra="ignore", frozen=True, strict=True)
 
         version: Literal[1]
         action_id: str = Field(min_length=1)
@@ -427,7 +462,9 @@ class _MSTeamsCardCodec(IMCardEventDecoder):
                     return "Microsoft Teams cards cannot represent file inputs."
                 case ParagraphInput(output_variable_name=input_name):
                     pass
-                case SelectInput(output_variable_name=input_name, options=options, default_value=default_value):
+                case SelectInput(
+                    output_variable_name=input_name, options=options, resolved_default_value=default_value
+                ):
                     if not options or any(not option for option in options):
                         return "Microsoft Teams cannot preserve one select input's options."
                     if len(options) != len(set(options)):
@@ -475,8 +512,8 @@ class _MSTeamsCardCodec(IMCardEventDecoder):
                     "label": block.output_variable_name,
                     "isMultiline": True,
                 }
-                if block.default_value is not None:
-                    text_input["value"] = block.default_value
+                if block.resolved_default_value is not None:
+                    text_input["value"] = block.resolved_default_value
                 body.append(text_input)
                 continue
             if isinstance(block, SelectInput):
@@ -487,8 +524,8 @@ class _MSTeamsCardCodec(IMCardEventDecoder):
                     "choices": [{"title": option, "value": option} for option in block.options],
                     "style": "compact",
                 }
-                if block.default_value is not None:
-                    choice_input["value"] = block.default_value
+                if block.resolved_default_value is not None:
+                    choice_input["value"] = block.resolved_default_value
                 body.append(choice_input)
                 continue
             raise DynamicCardMessagingError("Microsoft Teams cards cannot represent file inputs.")
@@ -534,16 +571,43 @@ class _MSTeamsDirectory(IMDirectory):
 
     @override
     def read_directory(self) -> Directory | DirectoryReadFailure:
+        """Return a complete Graph directory, logging known failures at the provider boundary."""
         try:
             access_token = self._credential.get_token(_GRAPH_SCOPE).token
-            return self._read_all_pages(access_token)
-        except (AvatarReadError, ClientAuthenticationError, httpx.HTTPError, ValidationError, ValueError):
-            return DirectoryReadFailure("Microsoft Teams directory could not be read completely.")
-        except Exception:
-            _log_safe_error("Unexpected Microsoft Teams directory failure")
+        except (ClientAuthenticationError, ServiceRequestError, ServiceResponseError) as error:
+            log_provider_failure(
+                logger,
+                IMProvider.MS_TEAMS,
+                "get_access_token",
+                reason="Microsoft Graph token acquisition failed.",
+                error=error,
+                http_status=error.status_code if isinstance(error, ClientAuthenticationError) else None,
+            )
             return DirectoryReadFailure("Microsoft Teams directory could not be read completely.")
 
-    def _read_all_pages(self, access_token: str) -> Directory:
+        try:
+            return self._read_all_pages(access_token)
+        except httpx.HTTPStatusError as error:
+            log_provider_failure(
+                logger,
+                IMProvider.MS_TEAMS,
+                "read_directory",
+                reason="Microsoft Graph directory HTTP request failed.",
+                error=error,
+                http_status=error.response.status_code,
+            )
+        except (AvatarReadError, httpx.RequestError) as error:
+            log_provider_failure(
+                logger,
+                IMProvider.MS_TEAMS,
+                "read_directory",
+                reason="Microsoft Teams directory could not be read completely.",
+                error=error,
+            )
+        return DirectoryReadFailure("Microsoft Teams directory could not be read completely.")
+
+    def _read_all_pages(self, access_token: str) -> Directory | DirectoryReadFailure:
+        """Read and validate Graph pages using an acquired token before returning a snapshot."""
         entries: list[DirectoryEntry] = []
         next_url: str | None = None
         seen_urls: set[str] = set()
@@ -561,7 +625,18 @@ class _MSTeamsDirectory(IMDirectory):
             else:
                 response = self._client.get(next_url, headers=headers)
             response.raise_for_status()
-            page = _GraphUsersPage.model_validate(response.json())
+            try:
+                page = _GraphUsersPage.model_validate(response.json())
+            except (json.JSONDecodeError, ValidationError) as error:
+                log_provider_failure(
+                    logger,
+                    IMProvider.MS_TEAMS,
+                    "read_directory",
+                    reason="Microsoft Graph returned an invalid directory page.",
+                    error=error,
+                    http_status=response.status_code,
+                )
+                return DirectoryReadFailure("Microsoft Teams directory could not be read completely.")
             avatars = read_avatars(
                 [f"{_GRAPH_USERS_URL}/{quote(user.id, safe='')}/photo/$value" for user in page.users],
                 headers=headers,
@@ -575,12 +650,31 @@ class _MSTeamsDirectory(IMDirectory):
                 )
                 for user, avatar in zip(page.users, avatars, strict=True)
             )
-            if page.next_link is None:
-                return Directory(tuple(entries))
-            if not _trusted_graph_users_url(page.next_link) or page.next_link in seen_urls:
-                raise ValueError("invalid Microsoft Graph pagination")
-            seen_urls.add(page.next_link)
             next_url = page.next_link
+            if next_url is None:
+                return Directory(tuple(entries))
+            try:
+                trusted_next_page = _trusted_graph_users_url(next_url)
+            except ValueError as error:
+                log_provider_failure(
+                    logger,
+                    IMProvider.MS_TEAMS,
+                    "read_directory",
+                    reason="Microsoft Graph returned a malformed pagination URL.",
+                    error=error,
+                    http_status=response.status_code,
+                )
+                return DirectoryReadFailure("Microsoft Teams directory could not be read completely.")
+            if not trusted_next_page or next_url in seen_urls:
+                log_provider_failure(
+                    logger,
+                    IMProvider.MS_TEAMS,
+                    "read_directory",
+                    reason="Microsoft Graph returned an untrusted or repeated pagination URL.",
+                    http_status=response.status_code,
+                )
+                return DirectoryReadFailure("Microsoft Teams directory could not be read completely.")
+            seen_urls.add(next_url)
 
 
 class _MSTeamsMessaging(IMMessaging):
@@ -593,6 +687,7 @@ class _MSTeamsMessaging(IMMessaging):
     def send_text(
         self, provider_user_id: ProviderUserId, body: str, subject: str | None = None
     ) -> MessageSendingResult:
+        """Send the rendered text once and log safe Connector rejection metadata."""
         if subject:
             # Keep subject content literal inside the Markdown heading.
             escaped_subject = "".join(
@@ -603,13 +698,19 @@ class _MSTeamsMessaging(IMMessaging):
         return self._send_activity(
             provider_user_id,
             Activity(type="message", text=body, text_format=_EXTENDED_MARKDOWN_TEXT_FORMAT),
+            operation="send_text",
         )
 
     def _send_activity(
         self,
         provider_user_id: ProviderUserId,
         activity: Activity,
+        *,
+        operation: str,
     ) -> MessageSendingResult:
+        """Send one activity to a resolved user and log safe Connector rejection metadata."""
+        failure = MessageSendingError("Microsoft Teams message acceptance could not be confirmed.")
+        stage = "create_conversation"
         try:
             conversation_client = _mutation_connector(self._credentials, _PUBLIC_TEAMS_SERVICE_URL)
             conversation = conversation_client.conversations.create_conversation(
@@ -620,19 +721,24 @@ class _MSTeamsMessaging(IMMessaging):
                     tenant_id=self._tenant_id,
                 )
             )
-            if not isinstance(conversation, ConversationResourceResponse):
-                return MessageSendingError("Microsoft Teams returned no usable personal conversation reference.")
+            if (
+                not isinstance(conversation, ConversationResourceResponse)
+                or not _non_empty_string(conversation.id)
+                or not _trusted_teams_service_url(conversation.service_url or _PUBLIC_TEAMS_SERVICE_URL)
+            ):
+                rejection = MessageSendingError("Microsoft Teams returned no usable personal conversation reference.")
+                log_provider_failure(logger, IMProvider.MS_TEAMS, f"{operation}.{stage}", reason=rejection.reason)
+                return rejection
             conversation_id = conversation.id
             service_url = conversation.service_url or _PUBLIC_TEAMS_SERVICE_URL
-            if not _non_empty_string(conversation_id) or not _trusted_teams_service_url(service_url):
-                return MessageSendingError("Microsoft Teams returned no usable personal conversation reference.")
+            stage = "send_to_conversation"
             message_client = _mutation_connector(self._credentials, service_url)
             response = message_client.conversations.send_to_conversation(conversation_id, activity)
-            if not isinstance(response, ResourceResponse):
-                return MessageSendingError("Microsoft Teams returned no exact message reference.")
+            if not isinstance(response, ResourceResponse) or not _non_empty_string(response.id):
+                rejection = MessageSendingError("Microsoft Teams returned no exact message reference.")
+                log_provider_failure(logger, IMProvider.MS_TEAMS, f"{operation}.{stage}", reason=rejection.reason)
+                return rejection
             activity_id = response.id
-            if not _non_empty_string(activity_id):
-                return MessageSendingError("Microsoft Teams returned no exact message reference.")
             return MessageAccepted(
                 MessageLocator(
                     _MSTeamsLocatorPayload(
@@ -644,9 +750,40 @@ class _MSTeamsMessaging(IMMessaging):
                     ).encode()
                 )
             )
-        except Exception:
-            _log_safe_error("Unexpected Microsoft Teams message creation failure")
-            return MessageSendingError("Microsoft Teams message acceptance could not be confirmed.")
+        except HttpOperationError as error:
+            response = error.response
+            envelope = error.error
+            detail = envelope.error if isinstance(envelope, ErrorResponse) else None
+            log_provider_failure(
+                logger,
+                IMProvider.MS_TEAMS,
+                f"{operation}.{stage}",
+                reason="Bot Framework Connector rejected the request.",
+                error=error,
+                provider_error_code=detail.code if isinstance(detail, BotFrameworkError) else None,
+                http_status=response.status_code if isinstance(response, RequestsResponse) else None,
+            )
+            return failure
+        except PermissionError as error:
+            if not str(error).startswith(_BOT_TOKEN_REJECTION_PREFIX):
+                raise
+            log_provider_failure(
+                logger,
+                IMProvider.MS_TEAMS,
+                f"{operation}.{stage}",
+                reason="Bot Framework Connector credentials were rejected.",
+                error=error,
+            )
+            return failure
+        except (ClientRequestError, RequestsRequestError, TokenExpiredError, DeserializationError) as error:
+            log_provider_failure(
+                logger,
+                IMProvider.MS_TEAMS,
+                f"{operation}.{stage}",
+                reason="Bot Framework Connector request failed.",
+                error=error,
+            )
+            return failure
 
 
 class _MSTeamsDynamicCardMessaging(_MSTeamsMessaging, IMDynamicCardMessaging):
@@ -671,13 +808,14 @@ class _MSTeamsDynamicCardMessaging(_MSTeamsMessaging, IMDynamicCardMessaging):
         intent: ResolvedForm,
         correlation_token: CorrelationToken,
     ) -> MessageSendingResult:
+        """Send one representable card and log safe Connector rejection metadata."""
         content = self._codec.encode(intent, correlation_token)
         activity = Activity(
             type="message",
             summary=_card_summary(intent),
             attachments=[Attachment(content_type=self._codec._CONTENT_TYPE, content=dict(content))],
         )
-        return self._send_activity(provider_user_id, activity)
+        return self._send_activity(provider_user_id, activity, operation="send_card")
 
     @override
     def replace_with_static(
@@ -869,6 +1007,7 @@ class MSTeamsIMProviderAdapter:
         return IMProvider.MS_TEAMS
 
     def test_credentials(self) -> CredentialTestSuccess | CredentialTestFailure:
+        """Authenticate bound credentials; expose safe rejections and actual diagnostics without saving state."""
         try:
             return self._test_credentials()
         except (
@@ -888,6 +1027,7 @@ class MSTeamsIMProviderAdapter:
                 self._credentials.tenant_id,
                 self._credentials.client_id,
                 self._credentials.client_secret,
+                raw_response_hook=_preserve_authentication_response,
             )
         ) as graph_credential:
             return self._verify_credentials(graph_credential)
@@ -898,15 +1038,41 @@ class MSTeamsIMProviderAdapter:
         try:
             graph_token = graph_credential.get_token(_GRAPH_SCOPE).token
         except ClientAuthenticationError as error:
-            provider_error_code = _microsoft_error_code(error)
-            if provider_error_code is None and error.response is None:
+            provider_response = error.response
+            if not isinstance(provider_response, (AzureHttpResponse, AzureLegacyHttpResponse)):
                 raise
-            return CredentialTestFailure(
-                CredentialTestFailureKind.AUTHENTICATION_REJECTED,
-                "Microsoft rejected the Graph credentials.",
-                provider_error_code=provider_error_code,
-                http_status=error.status_code,
+            request_id = _microsoft_request_id(provider_response.headers)
+            try:
+                rejection = _OAuthErrorResponse.model_validate_json(provider_response.text())
+            except ValidationError:
+                raise CredentialTestRejectedError(
+                    CredentialTestFailure(
+                        CredentialTestFailureKind.UNKNOWN,
+                        "Microsoft returned an unrecognized authentication response.",
+                        http_status=error.status_code,
+                        provider_request_id=request_id,
+                    )
+                ) from error
+            provider_error_code = f"AADSTS{rejection.error_codes[0]}" if rejection.error_codes else rejection.error
+            kind = (
+                CredentialTestFailureKind.AUTHENTICATION_REJECTED
+                if rejection.error in _OAUTH_CREDENTIAL_REJECTION_CODES or rejection.error == "invalid_tenant"
+                else CredentialTestFailureKind.UNKNOWN
             )
+            reason = (
+                _INVALID_TENANT_DESCRIPTION
+                if rejection.error == "invalid_tenant"
+                else "Microsoft rejected the Graph credentials."
+            )
+            raise CredentialTestRejectedError(
+                CredentialTestFailure(
+                    kind,
+                    reason,
+                    provider_error_code=provider_error_code,
+                    http_status=error.status_code,
+                    provider_request_id=request_id,
+                )
+            ) from error
 
         graph_response = self._graph_client.get(
             _GRAPH_USERS_URL,
@@ -930,6 +1096,7 @@ class MSTeamsIMProviderAdapter:
                 "Microsoft Graph rejected the directory access test.",
                 provider_error_code=provider_error_code,
                 http_status=graph_response.status_code,
+                provider_request_id=_microsoft_request_id(graph_response.headers),
             )
         _GraphUsersPage.model_validate(graph_response.json())
         # Teams has no conversation-free Connector read probe. Test its tenant-scoped
@@ -952,7 +1119,7 @@ class MSTeamsIMProviderAdapter:
             return CredentialTestFailure(
                 kind,
                 "Microsoft rejected the Bot Framework credentials.",
-                provider_error_code=_microsoft_error_code(error),
+                provider_error_code=_bot_error_code(error),
             )
 
         if not bot_token:
