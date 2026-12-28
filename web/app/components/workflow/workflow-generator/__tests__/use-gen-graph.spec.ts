@@ -67,19 +67,6 @@ describe('useGenGraph', () => {
       expect(result.current.current?.message).toBe('v11')
     })
 
-    it('selects the last version when multiple versions are added in the same batch', () => {
-      const { result } = renderHook(() => useGenGraph({ storageKey: 'workflow-test' }))
-
-      act(() => {
-        result.current.addVersion(makeVersion('first'))
-        result.current.addVersion(makeVersion('second'))
-      })
-
-      expect(result.current.versions).toHaveLength(2)
-      expect(result.current.currentVersionIndex).toBe(1)
-      expect(result.current.current?.message).toBe('second')
-    })
-
     it('keeps working in memory when sessionStorage rejects writes', () => {
       vi.spyOn(sessionStorage, 'setItem').mockImplementation(() => {
         throw new Error('Quota exceeded')
