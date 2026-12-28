@@ -27,7 +27,7 @@ The Knowledge page SHALL let a member switch between **Classic Knowledge Base** 
 
 ### Requirement: Demonstrate how to create and use an Agent Knowledge Base
 
-The Agent empty state and list toolbar SHALL offer all members a guide, beside the create action when present. The guide SHALL follow the pointer and zoom in on eight steps covering creation, upload, Overview, automatic chunking in Documents, a question, Research, the answer and its source. Members SHALL be able to pause, resume or select any step. Playback SHALL NOT create resources, upload files or run a model.
+The Agent empty state and list toolbar SHALL offer a quick guide beside the create action when present. Only opening the guide SHALL start the demo. Three short scenes SHALL explain how Agent organizes documents, how to add content and how to verify a Research answer. Members SHALL control navigation and playback. The demo SHALL NOT create resources, upload files or run a model.
 
 #### Scenario: Switch lists without an interruption
 
@@ -37,40 +37,37 @@ The Agent empty state and list toolbar SHALL offer all members a guide, beside t
 
 #### Scenario: Reopen the guide from the Agent list
 
-- **WHEN** a member opens the guide from the Agent list toolbar, selects the answer and closes the guide
+- **WHEN** a member opens the guide, advances and closes it
 - **THEN** focus returns to the guide button and the list remains unchanged
-- **AND** reopening the guide starts at the creation form
+- **AND** reopening starts with an explanation of automatic chunking, outlines and summaries compared with Classic
 
 #### Scenario: Match guide captures to the interface language
 
 - **WHEN** the interface language changes while the guide is open
-- **THEN** the guide returns to the creation form and shows explanations in the new interface language
-- **AND** both Chinese locales use the Chinese recording, Japanese uses the Japanese recording and all other languages use the English recording
-- **AND** the guide identifies the sample knowledge base and shows query trends and recent activity in Overview
-- **AND** the document chapter uses the contents to open a section of an illustrated guide, with its summary, diagram and text
-- **AND** the source explanation names the citation shown in that recording
-- **AND** the citation opens the same document revision and chunk shown earlier, using the results of a real Research test in that language
+- **THEN** the guide returns to the first step with the new language
+- **AND** both Chinese locales use the Chinese captures, Japanese uses the Japanese captures and other languages use the English captures
+- **AND** document chunks and Research results use the same real Dify sample in each language
 
 #### Scenario: Explore the guide without changing the workspace
 
-- **GIVEN** the guide always shows its playback control and current explanation
-- **AND** the chapter progress bar and labels appear on hover or keyboard focus and stay visible on devices without hover
-- **WHEN** a member selects any part of the playing guide
-- **THEN** the guide pauses at that part, marks it as selected and shows its explanation
-- **AND** the member stays on the list without creating a knowledge base or uploading files
+- **GIVEN** a member opens the quick guide
+- **WHEN** a short scene finishes
+- **THEN** the guide stays on that step until the member advances, goes back or closes it
+- **AND** the second step shows where to upload files or connect a data source in the creation form
+- **AND** pausing a scene keeps playback paused when moving between steps
 
 #### Scenario: Check the source of a research answer
 
-- **WHEN** a member selects the source while the guide is playing
-- **THEN** playback pauses at the source and the guide explains where to check the citation
-- **AND** the member can return directly to the answer without leaving the guide
+- **WHEN** a member reaches the third step
+- **THEN** the scene shows a Research test, its steps and a citation leading to the same document revision and chunk shown in the first step
+- **AND** members allowed to create can open the creation flow from this step, while other members can finish without creating anything
 
 #### Scenario: Watch the guide with reduced motion
 
 - **GIVEN** a member prefers reduced motion
-- **WHEN** the member opens the empty Agent list
-- **THEN** the recording starts paused at the creation form
-- **AND** the member can select any part, play it and pause it again
+- **WHEN** the member opens the guide
+- **THEN** each step presents a static result until the member chooses to play the demo
+- **AND** the member can play, pause or change steps
 
 ### Requirement: List the knowledge bases a member can read
 
@@ -163,14 +160,13 @@ The list API SHALL limit the number of creators, the number of tags and the leng
 
 ### Requirement: Guide the first knowledge base
 
-An empty, unfiltered Agent list SHALL show the demo inline in place of filters and cards. Playback SHALL start automatically unless the member prefers reduced motion. Creators SHALL have one primary action to start creation at any time and choose how to add content during creation. Other members SHALL be told to ask a workspace editor and SHALL NOT be offered creation. The guide dialog SHALL NOT offer creation.
+An empty, unfiltered Agent list SHALL introduce the feature and offer a quick guide without inline playback. Creators SHALL also have one primary action to open the creation flow. Other members SHALL be told to ask a workspace editor and SHALL NOT be offered creation.
 
 #### Scenario: Member allowed to create in an empty workspace
 
-- **GIVEN** the member has no preference for reduced motion
 - **WHEN** a member allowed to create opens the empty Agent list
-- **THEN** the recording plays from the creation form directly on the page
-- **AND** a single action opens the creation flow without waiting for playback to finish
+- **THEN** the page offers creation and the guide side by side without starting a demo
+- **AND** the member can start creation without opening the guide
 
 #### Scenario: Read-only member in an empty workspace
 

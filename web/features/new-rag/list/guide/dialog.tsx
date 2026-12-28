@@ -1,47 +1,54 @@
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogHeader,
-  DialogHeaderCloseButton,
-  DialogTitle,
-} from '@langgenius/dify-ui/dialog'
-import { Skeleton } from '@langgenius/dify-ui/skeleton'
-import { lazy, Suspense } from 'react'
+import { Dialog } from '@langgenius/dify-ui/dialog'
+import { lazy } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
+import { useLocale } from '#i18n'
+import { QuickGuideDialogContent } from '@/app/components/base/quick-guide/dialog'
+import { newKnowledgeCreatePath } from '../../routes'
 
-const DemoPlayer = lazy(() => import('./scenes'))
-
-export function KnowledgeDemo({ suspended = false }: { suspended?: boolean }) {
-  return (
-    <div className="@container">
-      <Suspense fallback={<Skeleton className="mb-20 aspect-video w-full rounded-xl" />}>
-        <DemoPlayer suspended={suspended} />
-      </Suspense>
-    </div>
-  )
-}
+const Scene = lazy(() => import('./scenes'))
+const steps = ['organize', 'add', 'research'] as const
 
 export function KnowledgeGuide({
   handle,
-  onOpenChange,
+  canCreate,
 }: {
   handle: DialogHandle
-  onOpenChange?: (open: boolean) => void
+  canCreate: boolean
 }) {
-  const { t } = useTranslation(['knowledgeSpace', 'common'])
+  const { t } = useTranslation(['knowledgeSpace', 'knowledgeCreate', 'agentRoster'])
+  const locale = useLocale()
+  const navigate = useNavigate()
+
   return (
-    <Dialog handle={handle} onOpenChange={onOpenChange}>
-      <DialogContent className="w-232">
-        <DialogHeader>
-          <DialogTitle>{t(($) => $['guide.open'])}</DialogTitle>
-          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-        </DialogHeader>
-        <DialogBody className="group/guide">
-          <KnowledgeDemo />
-        </DialogBody>
-      </DialogContent>
+    <Dialog handle={handle}>
+      <QuickGuideDialogContent
+        className="w-196"
+        sessionKey={locale}
+        showOnSmallScreens
+        steps={steps.map((id) => ({
+          id,
+          title: t(($) => $[`guide.${id}.title`]),
+          description: t(($) => $[`guide.${id}.description`]),
+        }))}
+        stepLabel={(current, total) =>
+          t(($) => $['external.guide.step'], { ns: 'agentRoster', current, total })
+        }
+        nextLabel={t(($) => $['external.guide.next'], { ns: 'agentRoster' })}
+        finishLabel={
+          canCreate
+            ? t(($) => $.createTitle, { ns: 'knowledgeCreate' })
+            : t(($) => $['external.guide.gotIt'], { ns: 'agentRoster' })
+        }
+        onClose={() => handle.close()}
+        onFinish={() => {
+          handle.close()
+          if (canCreate) void navigate(newKnowledgeCreatePath)
+        }}
+      >
+        {(step, props) => <Scene step={step} {...props} />}
+      </QuickGuideDialogContent>
     </Dialog>
   )
 }

@@ -120,7 +120,8 @@ export const knowledgeList = () => page.getByRole('list', { name: 'dataset.knowl
 export const agentRegion = () => page.getByRole('region', { name: 'knowledgeSpace.new' })
 export const guideButton = () =>
   agentRegion().getByRole('button', { name: 'knowledgeSpace.guide.open' })
-export const guideDialog = () => page.getByRole('dialog', { name: 'knowledgeSpace.guide.open' })
+export const guideDialog = (step: 'organize' | 'add' | 'research' = 'organize') =>
+  page.getByRole('dialog', { name: `knowledgeSpace.guide.${step}.title` })
 export const upgradeCards = (name: string) =>
   knowledgeList().getByRole('listitem').filter({ hasText: name })
 export const search = () => page.getByRole('searchbox', { name: 'common.operation.search' })

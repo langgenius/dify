@@ -43,18 +43,20 @@ function ClickRipple({ at }: { at: number }) {
 /** Emphasize the current row without covering the original labels or values. */
 export function Highlight({
   start,
-  end,
+  end = Infinity,
   x,
   y,
   width,
   height,
+  radius,
 }: {
   start: number
-  end: number
+  end?: number
   x: number
   y: number
   width: number
   height: number
+  radius?: number
 }) {
   const ref = useRef<HTMLSpanElement>(null)
   useTimelineWrite(({ seconds }) => {
@@ -66,8 +68,8 @@ export function Highlight({
   return (
     <span
       ref={ref}
-      className="absolute rounded-md border border-state-accent-solid bg-state-accent-solid/5 opacity-0"
-      style={{ left: x, top: y, width, height }}
+      className="absolute rounded-md bg-state-accent-solid/5 opacity-0 ring-2 ring-state-accent-solid"
+      style={{ left: x, top: y, width, height, borderRadius: radius }}
     />
   )
 }

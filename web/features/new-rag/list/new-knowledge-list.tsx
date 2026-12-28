@@ -109,7 +109,6 @@ export function NewKnowledgeList() {
     }),
   )
   const [guideDialog] = useState(() => createDialogHandle())
-  const [guideOpen, setGuideOpen] = useState(false)
   const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)
   const [highlightedControlSpaceId, setHighlightedControlSpaceId] = useState<string>()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
@@ -283,7 +282,7 @@ export function NewKnowledgeList() {
       aria-label={t(($) => $.new)}
       className="relative flex grow flex-col overflow-y-auto bg-background-body focus-visible:outline-2 focus-visible:outline-state-accent-solid"
     >
-      <KnowledgeGuide handle={guideDialog} onOpenChange={setGuideOpen} />
+      <KnowledgeGuide handle={guideDialog} canCreate={canCreate} />
       {!firstRun && (
         <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-background-body px-4 pt-3.5 pb-2 sm:px-8">
           <div className="flex min-w-0 grow basis-56 flex-wrap items-center gap-2">
@@ -376,11 +375,7 @@ export function NewKnowledgeList() {
             />
           </div>
         ) : firstRun ? (
-          <NewKnowledgeEmptyState
-            canCreate={canCreate}
-            guideButton={guideButton}
-            guideOpen={guideOpen}
-          />
+          <NewKnowledgeEmptyState canCreate={canCreate} guideButton={guideButton} />
         ) : !hasVisibleKnowledge ? (
           <div className="flex min-h-105 items-center justify-center px-6 text-center text-text-tertiary">
             {tCommon(($) => $['operation.noSearchResults'], {

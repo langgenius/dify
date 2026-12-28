@@ -166,9 +166,7 @@ describe('NewKnowledgeList filters', () => {
         .toBeVisible()
       await expect.element(search()).toBeVisible()
       await expect.element(page.getByText('knowledgeSpace.emptyTitle')).not.toBeInTheDocument()
-      await expect
-        .element(page.getByRole('button', { name: 'knowledgeSpace.guide.ask' }))
-        .not.toBeInTheDocument()
+      await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
       await guideButton().click()
       await expect.element(guideDialog()).toBeVisible()
       await userEvent.keyboard('{Escape}')

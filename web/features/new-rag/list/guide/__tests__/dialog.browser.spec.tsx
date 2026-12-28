@@ -1,9 +1,9 @@
 import { createDialogHandle, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { I18nextProvider } from 'react-i18next'
-import { page, userEvent } from 'vite-plus/test/browser'
+import { page } from 'vite-plus/test/browser'
 import { createClientI18n } from '@/i18n/instance'
+import roster from '@/i18n/locales/en-US/agent-roster.json'
 import common from '@/i18n/locales/en-US/common.json'
-import creation from '@/i18n/locales/en-US/knowledge-create.json'
 import en from '@/i18n/locales/en-US/knowledge-space.json'
 import fr from '@/i18n/locales/fr-FR/knowledge-space.json'
 import ja from '@/i18n/locales/ja-JP/knowledge-space.json'
@@ -16,145 +16,140 @@ import { KnowledgeGuide } from '../dialog'
 // boundary: The open guide must respond to Dify's actual language changes.
 vi.unmock('react-i18next')
 
+const dialog = () => page.getByRole('dialog')
+const button = (name: string) => dialog().getByRole('button', { name })
+const next = () => button(roster['external.guide.next'])
+const play = () => button(common['operation.play'])
+const pause = () => button(common['operation.pause'])
+
 async function openGuide() {
   const i18n = createClientI18n('en-US')
-  await i18n.loadNamespaces(['knowledgeSpace', 'common'])
+  await i18n.loadNamespaces(['knowledgeSpace', 'knowledgeCreate', 'agentRoster', 'common'])
   const handle = createDialogHandle()
   await render(
     <I18nextProvider i18n={i18n}>
       <DialogTrigger handle={handle}>{en['guide.open']}</DialogTrigger>
-      <KnowledgeGuide handle={handle} />
+      <KnowledgeGuide handle={handle} canCreate />
     </I18nextProvider>,
   )
   const trigger = page.getByRole('button', { name: en['guide.open'] })
   await trigger.click()
-  const dialog = page.getByRole('dialog')
-  await expect.element(dialog).toHaveAccessibleName(en['guide.open'])
-  return { dialog, trigger, i18n }
+  await expect.element(dialog()).toHaveAccessibleName(en['guide.organize.title'])
+  return { trigger, i18n }
 }
 
-// spec: knowledge-spaces/reopen-the-guide-from-the-agent-list
-it('returns focus on dismissal and reopens at the recorded creation form', async () => {
-  const { dialog, trigger } = await openGuide()
-  const answer = dialog.getByRole('button', { name: en['guide.answer'] })
-  await answer.click()
-  await expect.element(answer).toHaveAttribute('aria-pressed', 'true')
-  await expect.element(dialog.getByText(en['guide.answerHint'])).toBeVisible()
-  await expect.element(dialog.getByRole('link')).not.toBeInTheDocument()
-  await expect
-    .element(dialog.getByRole('button', { name: creation.createTitle }))
-    .not.toBeInTheDocument()
-  await userEvent.keyboard('{Escape}')
-  await expect.element(dialog).not.toBeInTheDocument()
-  await expect.element(trigger).toHaveFocus()
+const captures = () =>
+  dialog()
+    .getByAltText('')
+    .all()
+    .map((frame) => frame.element() as HTMLImageElement)
 
-  await trigger.click()
+async function expectCaptures(folder: string, names: string[]) {
   await expect
-    .element(dialog.getByRole('button', { name: en['guide.create'] }))
-    .toHaveAttribute('aria-pressed', 'true')
-  await expect.element(dialog.getByText(en['guide.createHint'])).toBeVisible()
-  await dialog.getByRole('button', { name: common['operation.close'] }).click()
-  await expect.element(dialog).not.toBeInTheDocument()
+    .poll(() =>
+      captures()
+        .filter((image) => image.src.includes(`/assets/${folder}/`) && image.naturalWidth > 0)
+        .map((image) => new URL(image.src).pathname.split('/').pop()),
+    )
+    .toEqual(expect.arrayContaining(names))
+}
+
+// spec: knowledge-spaces/explore-the-guide-without-changing-the-workspace
+it('keeps playback paused across steps and returns focus on skip', async () => {
+  await emulateReducedMotion(false)
+  const { trigger } = await openGuide()
+  await expect.element(next()).toHaveFocus()
+  await expect.element(dialog().getByText('Step 1 of 3')).toBeVisible()
+  await expect.element(dialog().getByText(en['guide.organize.description'])).toBeVisible()
+  await expect.element(pause()).toBeVisible()
+  await pause().click()
+  await expect.element(play()).toBeVisible()
+
+  await next().click()
+  await expect.element(dialog()).toHaveAccessibleName(en['guide.add.title'])
+  await expect.element(dialog().getByText('Step 2 of 3')).toBeVisible()
+  await expect.element(dialog().getByText(en['guide.add.description'])).toBeVisible()
+  await expect.element(play()).toBeVisible()
+  await expect.element(next()).toHaveFocus()
+  await button(common['operation.back']).click()
+  await expect.element(dialog()).toHaveAccessibleName(en['guide.organize.title'])
+  await button(common['operation.skip']).click()
+  await expect.element(dialog()).not.toBeInTheDocument()
   await expect.element(trigger).toHaveFocus()
 })
 
 // spec: knowledge-spaces/explore-the-guide-without-changing-the-workspace
-it('reveals chapter progress and labels on player hover or keyboard focus', async () => {
-  await page.viewport(1100, 800)
-  await emulateReducedMotion(false)
-  const { dialog } = await openGuide()
-  const title = dialog.getByRole('heading', { name: en['guide.open'] })
-  const chapter = dialog.getByRole('button', { name: en['guide.create'] })
-  await expect.element(chapter).toBeInTheDocument()
-  const chapterOpacity = () => getComputedStyle(chapter.element().parentElement!).opacity
-
-  await title.hover()
-  await expect.poll(chapterOpacity).toBe('0')
-  await dialog.getByRole('button', { name: common['operation.pause'] }).hover()
-  await expect.poll(chapterOpacity).toBe('1')
-  await title.hover()
-  await expect.poll(chapterOpacity).toBe('0')
-
-  await userEvent.keyboard('{Tab}{Tab}')
-  await expect.element(chapter).toHaveFocus()
-  await expect.poll(chapterOpacity).toBe('1')
+// spec: knowledge-spaces/watch-the-guide-with-reduced-motion
+it('shows a still demo on mobile and waits for Next even after a full playback loop', async () => {
+  await page.viewport(390, 844)
+  await openGuide()
+  await expect.element(play()).toBeVisible()
+  await expectCaptures('en', ['segments.webp'])
+  vi.useFakeTimers({ toFake: ['performance', 'requestAnimationFrame', 'cancelAnimationFrame'] })
+  try {
+    await play().click()
+    await expect.element(pause()).toBeVisible()
+    // Advance beyond the longest scene without waiting for playback in real time.
+    vi.advanceTimersByTime(9_000)
+    await expect.element(dialog()).toHaveAccessibleName(en['guide.organize.title'])
+    await pause().click()
+  } finally {
+    vi.useRealTimers()
+  }
+  await expect.element(play()).toBeVisible()
+  await next().click()
+  await expect.element(dialog()).toHaveAccessibleName(en['guide.add.title'])
+  await expect.element(play()).toBeVisible()
 })
 
 // spec: knowledge-spaces/match-guide-captures-to-the-interface-language
-it('restarts with the matching recording and source citation when the interface language changes', async () => {
-  const { i18n, dialog } = await openGuide()
+// spec: knowledge-spaces/check-the-source-of-a-research-answer
+it('resets on a language change and follows a citation back to the same passage', async () => {
+  const { i18n } = await openGuide()
+  const article = () => captures().find((image) => image.src.includes('/contents.webp'))!
 
-  for (const [locale, messages, folder, citation] of [
-    ['en-US', en, 'en', 3],
-    ['fr-FR', fr, 'en', 3],
-    ['zh-Hans', zh, 'zh', 3],
-    ['ja-JP', ja, 'ja', 1],
-    ['zh-Hant', zhHant, 'zh', 3],
+  for (const [locale, messages, folder] of [
+    ['en-US', en, 'en'],
+    ['fr-FR', fr, 'en'],
+    ['zh-Hans', zh, 'zh'],
+    ['ja-JP', ja, 'ja'],
+    ['zh-Hant', zhHant, 'zh'],
   ] as const) {
     await i18n.changeLanguage(locale)
-    await expect.element(dialog).toHaveAccessibleName(messages['guide.open'])
-    await expect
-      .element(dialog.getByRole('button', { name: messages['guide.create'] }))
-      .toHaveAttribute('aria-pressed', 'true')
-    await expect.element(dialog.getByText(messages['guide.createHint'])).toBeVisible()
+    const t = i18n.getFixedT(locale, 'agentRoster')
+    const advance = button(t(($) => $['external.guide.next']))
+    await expect.element(dialog()).toHaveAccessibleName(messages['guide.organize.title'])
+    await expectCaptures(folder, ['segments.webp', 'contents.webp'])
+    expect(captures().some((image) => /\/(?:upload|log|answer|citation)\./.test(image.src))).toBe(
+      false,
+    )
+    await expect.poll(() => article().style.translate).toContain('-')
+    const original = article()
+    const position = original.style.translate
+    expect(original).toBeVisible()
 
-    await dialog.getByRole('button', { name: messages['guide.overview'] }).click()
-    await expect.element(dialog.getByText(messages['guide.overviewHint'])).toBeVisible()
-    await dialog.getByRole('button', { name: messages['guide.segments'] }).click()
-    await expect.element(dialog.getByText(messages['guide.segmentsHint'])).toBeVisible()
-    const article = () =>
-      dialog
-        .getByAltText('')
-        .all()
-        .map((frame) => frame.element() as HTMLImageElement)
-        .find((image) => image.src.includes('/contents.webp'))!
-    const section = article()
-    const position = section.style.translate
-    expect(section).toBeVisible()
-    expect(position).toContain('-')
-    await dialog.getByRole('button', { name: messages['guide.answer'] }).click()
-    expect(section).not.toBeVisible()
-    // Camera close-ups need at least three source pixels per unscaled stage pixel.
-    await expect
-      .poll(() =>
-        dialog
-          .getByAltText('')
-          .all()
-          .map((frame) => frame.element() as HTMLImageElement)
-          .filter(
-            (image) =>
-              image.src.includes(`/assets/${folder}/`) &&
-              image.naturalWidth >= 3 * image.offsetWidth &&
-              image.offsetWidth > 0,
-          )
-          .map((image) => image.src.split('/').pop()?.split('?')[0]),
-      )
-      .toEqual(
-        expect.arrayContaining([
-          'create.webp',
-          'choose.webp',
-          'upload.webp',
-          'overview.webp',
-          'documents.webp',
-          'contents.webp',
-          'selection.webp',
-          'flow.webp',
-          'filters.webp',
-          'segments.webp',
-          'answer.webp',
-          'citation.webp',
-          'log.webp',
-          'quick.webp',
-          'research.webp',
-        ]),
-      )
-    await dialog.getByRole('button', { name: messages['guide.source'] }).click()
-    const hint = messages['guide.sourceHint'].replace('{{citation}}', String(citation))
-    await expect.element(dialog.getByText(hint)).toBeVisible()
-    // Following a citation must return to the same illustrated section, even when
-    // the result rank differs from the chunk number in the source document.
+    await advance.click()
+    await expect.element(dialog()).toHaveAccessibleName(messages['guide.add.title'])
+    await expectCaptures(folder, ['form.jpg', 'choose.webp', 'upload.webp'])
+    expect(original).not.toBeInTheDocument()
+    expect(captures().some((image) => /\/(?:log|answer|citation)\./.test(image.src))).toBe(false)
+
+    await advance.click()
+    await expect.element(dialog()).toHaveAccessibleName(messages['guide.research.title'])
+    await expect.element(dialog().getByText(messages['guide.research.description'])).toBeVisible()
+    await expectCaptures(folder, [
+      'research.jpg',
+      'log.jpg',
+      'answer.webp',
+      'citation.webp',
+      'contents.webp',
+    ])
+    await expect.poll(() => article().style.translate).toBe(position)
     expect(article()).toBeVisible()
-    expect(article().src).toBe(section.src)
-    expect(article().style.translate).toBe(position)
+    expect(article().src).toBe(original.src)
+    const step = t(($) => $['external.guide.step'], { current: 3, total: 3 })
+    const create = i18n.getFixedT(locale, 'knowledgeCreate')(($) => $.createTitle)
+    await expect.element(dialog().getByText(step)).toBeVisible()
+    await expect.element(button(create)).toBeVisible()
   }
 })
