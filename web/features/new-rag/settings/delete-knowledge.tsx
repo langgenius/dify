@@ -1,52 +1,27 @@
-'use client'
-
-import { AlertDialog, AlertDialogContent } from '@langgenius/dify-ui/alert-dialog'
+import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
+import type { ReactNode } from 'react'
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogTrigger,
+} from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Skeleton } from '@langgenius/dify-ui/skeleton'
+import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from '@/app/notifications'
-import { useRouter } from '@/next/navigation'
+import { useNavigate } from 'react-router'
 import { consoleQuery } from '@/service/console'
-import { DeleteKnowledgeForm } from '../components/delete-knowledge-form'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { DeleteKnowledgeForm } from '../delete-knowledge-form'
 import { newKnowledgeListPath } from '../routes'
+import { settingsAccess } from './model'
 import { knowledgeSettingsSpaceAtom } from './state/queries'
 import { knowledgeSettingsHasPendingSaveAtom } from './state/workflow'
 
-export function DeleteKnowledgeAction() {
+function DangerZoneLayout({ action }: { action: ReactNode }) {
   const { t } = useTranslation(['knowledgeSettings'])
-  const { t: tCommon } = useTranslation(['common'])
-  const router = useRouter()
-  const queryClient = useQueryClient()
-  const space = useAtomValue(knowledgeSettingsSpaceAtom)
-  const hasPendingSave = useAtomValue(knowledgeSettingsHasPendingSaveAtom)
-  const [open, setOpen] = useState(false)
-  const confirmationRef = useRef<HTMLInputElement>(null)
-  const mutation = useMutation(
-    consoleQuery.knowledgeFs.spaces.byControlSpaceId.delete.mutationOptions(),
-  )
-
-  if (!space) return null
-  const canDelete = space.permission_keys.includes('knowledge_space_delete')
-  if (!canDelete) return null
-  const name = space.technical_summary?.name ?? ''
-
-  const deleteKnowledge = async () => {
-    if (mutation.isPending) return
-    try {
-      await mutation.mutateAsync({
-        params: { control_space_id: space.control_space_id },
-      })
-      setOpen(false)
-      void queryClient.invalidateQueries({
-        queryKey: consoleQuery.knowledgeFs.spaces.get.key(),
-      })
-      router.replace(newKnowledgeListPath)
-    } catch {
-      toast.error(tCommon(($) => $['api.actionFailed']))
-    }
-  }
 
   return (
     <>
@@ -64,34 +39,83 @@ export function DeleteKnowledgeAction() {
               {t(($) => $['settings.deleteDescription'], { ns: 'knowledgeSettings' })}
             </p>
           </div>
-          <Button
-            type="button"
-            tone="destructive"
-            disabled={hasPendingSave}
-            onClick={() => setOpen(true)}
-          >
-            {tCommon(($) => $['operation.delete'])}
-          </Button>
+          {action}
         </div>
       </div>
-
-      <AlertDialog
-        open={open}
-        onOpenChange={(nextOpen) => {
-          // The pending deletion redirects when it settles; keep it modal until then.
-          if (!nextOpen && mutation.isPending) return
-          setOpen(nextOpen)
-        }}
-      >
-        <AlertDialogContent initialFocus={confirmationRef}>
-          <DeleteKnowledgeForm
-            confirmationRef={confirmationRef}
-            knowledgeName={name}
-            isPending={mutation.isPending}
-            onSubmit={() => void deleteKnowledge()}
-          />
-        </AlertDialogContent>
-      </AlertDialog>
     </>
+  )
+}
+
+export function DeleteKnowledgeSkeleton() {
+  return <DangerZoneLayout action={<Skeleton className="h-8 w-16 rounded-lg" />} />
+}
+
+export function DeleteKnowledgeAction() {
+  const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
+  const navigate = useNavigate()
+  const space = useAtomValue(knowledgeSettingsSpaceAtom)
+  const hasPendingSave = useAtomValue(knowledgeSettingsHasPendingSaveAtom)
+  const deleteActionsRef = useRef<AlertDialogActions>(null)
+  const mutation = useMutation(
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+
+  if (!space) return null
+  if (!settingsAccess(space.permission_keys).canDelete) return null
+  const name = space.technical_summary?.name ?? ''
+
+  const deleteKnowledge = () => {
+    if (mutation.isPending) return
+    mutation.mutate(
+      { params: { control_space_id: space.control_space_id } },
+      {
+        onSuccess: () => {
+          deleteActionsRef.current?.close()
+          void navigate(newKnowledgeListPath, { replace: true })
+        },
+      },
+    )
+  }
+
+  return (
+    <AlertDialog
+      actionsRef={deleteActionsRef}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && mutation.isPending && details.reason !== 'imperative-action')
+          details.cancel()
+      }}
+      onOpenChangeComplete={(open) => {
+        if (!open) mutation.reset()
+      }}
+    >
+      <DangerZoneLayout
+        action={
+          <AlertDialogTrigger
+            render={<Button type="button" tone="destructive" disabled={hasPendingSave} />}
+          >
+            {tCommon(($) => $['operation.delete'])}
+          </AlertDialogTrigger>
+        }
+      />
+
+      <AlertDialogContent>
+        <DeleteKnowledgeForm
+          knowledgeName={name}
+          isPending={mutation.isPending}
+          error={
+            mutation.isError
+              ? describeRequestError(
+                  mutation.error,
+                  tCommon(($) => $['api.actionFailed']),
+                )
+              : undefined
+          }
+          onSubmit={deleteKnowledge}
+        />
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }

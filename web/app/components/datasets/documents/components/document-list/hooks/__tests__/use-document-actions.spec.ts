@@ -1,7 +1,7 @@
 import { act, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { DocumentActionType } from '@/models/datasets'
-import { renderHookWithConsoleQuery as renderHook } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHook } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { useDocumentActions } from '../use-document-actions'
 
@@ -47,6 +47,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       }) => statusMocks[input.params.action]!(input),
       'datasets.byDatasetId.documents.generateSummary.post': (input) => mockSummary(input),
       'datasets.byDatasetId.documents.delete': (input) => mockDelete(input),
+      'datasets.byDatasetId.documents.downloadZip.post': (input) => mockDownloadZip(input),
       'datasets.byDatasetId.retry.post': (input) => mockRetryIndex(input),
     }),
   }
@@ -205,8 +206,8 @@ describe('useDocumentActions', () => {
       })
 
       expect(mockDownloadZip).toHaveBeenCalledWith({
-        datasetId: 'ds-1',
-        documentIds: ['doc-1'],
+        params: { dataset_id: 'ds-1' },
+        body: { document_ids: ['doc-1'] },
       })
       expect(mockDownloadBlob).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -228,8 +229,3 @@ describe('useDocumentActions', () => {
     })
   })
 })
-
-vi.mock('@/service/datasets', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/datasets')>()),
-  downloadDocumentsZip: (...args: unknown[]) => mockDownloadZip(...args),
-}))

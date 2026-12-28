@@ -2,13 +2,9 @@ import type {
   WorkflowGeneratePayload,
   WorkflowGeneratePlanEventResponse,
   WorkflowGenerateResponse,
-  WorkflowInstructionSuggestionsPayload,
 } from '@dify/contracts/api/console/workflow-generate/types.gen'
-// The generated client handles JSON endpoints. Streaming remains on the
-// generator-specific SSE adapter until oRPC supports this event framing.
-import { consoleClient } from '@/service/console'
-// oxlint-disable-next-line no-restricted-imports
-import { sseGeneratorPost } from './base'
+import { consoleClient } from './console'
+import { streamGeneratorEvents } from './event-stream'
 
 export type GenerateWorkflowOptions = {
   getAbortController?: (controller: AbortController) => void
@@ -32,20 +28,8 @@ export function generateWorkflowStream(
   body: WorkflowGeneratePayload,
   callbacks: GenerateWorkflowStreamCallbacks,
 ) {
-  return sseGeneratorPost('/workflow-generate/stream', body, {
-    onPlan: (data) => callbacks.onPlan?.(data as WorkflowGeneratePlanEventResponse),
-    onResult: (data) => callbacks.onResult?.(data as WorkflowGenerateResponse),
-    onError: callbacks.onError,
-    onCompleted: callbacks.onCompleted,
-    getAbortController: callbacks.getAbortController,
-  })
-}
-
-export function fetchWorkflowInstructionSuggestions(
-  body: WorkflowInstructionSuggestionsPayload,
-  options?: GenerateWorkflowOptions,
-) {
-  const controller = new AbortController()
-  options?.getAbortController?.(controller)
-  return consoleClient.workflowGenerate.suggestions.post({ body }, { signal: controller.signal })
+  return streamGeneratorEvents<WorkflowGeneratePlanEventResponse, WorkflowGenerateResponse>(
+    (options) => consoleClient.workflowGenerate.stream.post({ body }, options),
+    callbacks,
+  )
 }
