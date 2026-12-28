@@ -77,7 +77,9 @@ const toInspectFile = (value: unknown): FileResponse | undefined => {
   }
 }
 
-export const formatInspectFileValue = (currentVar: VarInInspect) => {
+export const formatInspectFileValue = (
+  currentVar: Pick<VarInInspect, 'name' | 'type' | 'value' | 'value_type'>,
+) => {
   const values =
     currentVar.value_type === 'file'
       ? [currentVar.value]

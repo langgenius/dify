@@ -1,4 +1,4 @@
-from pydantic import Field, NonNegativeFloat, NonNegativeInt, PositiveFloat
+from pydantic import Field, NonNegativeFloat, NonNegativeInt, PositiveFloat, PositiveInt
 from pydantic_settings import BaseSettings
 
 
@@ -17,6 +17,23 @@ class AgentBackendConfig(BaseSettings):
     AGENT_SANDBOX_METERING_INTERVAL_SECONDS: int | str = Field(
         default=60,
         description="Celery Beat interval in seconds; validated only when registering optional usage collection.",
+    )
+
+    AGENT_CALL_CONCURRENT_LIMIT: PositiveInt = Field(
+        default=4, description="Maximum primary Agent Call slots in one self-hosted workspace."
+    )
+    AGENT_CALL_SAAS_CONCURRENT_LIMITS: dict[str, PositiveInt] = Field(
+        default_factory=lambda: {"sandbox": 2, "professional": 4, "team": 8},
+        description="Agent Call workspace slots per Cloud subscription plan.",
+    )
+    AGENT_CALL_EXECUTION_TIMEOUT_SECONDS: PositiveInt = Field(
+        default=900, description="Maximum Agent Call time including its wait for a worker slot."
+    )
+    AGENT_CALL_DISPATCH_LEASE_SECONDS: PositiveInt = Field(
+        default=120, description="How long an unbound Agent Call submit remains recoverable as in progress."
+    )
+    AGENT_CALL_RECOVERY_INTERVAL_SECONDS: PositiveInt = Field(
+        default=5, description="How often the workers recover missed dispatch and observation wakeups."
     )
 
     AGENT_BACKEND_BASE_URL: str | None = Field(

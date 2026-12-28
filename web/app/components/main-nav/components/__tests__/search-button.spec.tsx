@@ -1,7 +1,6 @@
-import { act, waitFor, within } from '@testing-library/react'
-import { hydrateRoot } from 'react-dom/client'
-import { renderToString } from 'react-dom/server'
-import { getPlatformFromUserAgent } from '../../shortcut-platform'
+import { render, screen } from '@testing-library/react'
+import { getHotkeyPlatform } from '@/app/hotkey-platform'
+import { HotkeysProvider } from '@/app/hotkeys-provider'
 import { MainNavSearchButton } from '../search-button'
 
 describe('MainNavSearchButton', () => {
@@ -9,77 +8,49 @@ describe('MainNavSearchButton', () => {
     vi.restoreAllMocks()
   })
 
+  function renderSearchButton(platform: string, userAgent: string | null) {
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform)
+    render(
+      <HotkeysProvider platform={getHotkeyPlatform(userAgent)}>
+        <MainNavSearchButton />
+      </HotkeysProvider>,
+    )
+    return screen.getByRole('button', { name: 'app.gotoAnything.searchTitle' })
+  }
+
   it.each([
     {
       platform: 'MacIntel',
       userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
-      initialLabel: '⌘K',
-      initialShortcut: 'Meta+K',
-      label: '⌘K',
       shortcut: 'Meta+K',
+      label: '⌘K',
     },
     {
       platform: 'Win32',
       userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-      initialLabel: 'CtrlK',
-      initialShortcut: 'Control+K',
-      label: 'CtrlK',
       shortcut: 'Control+K',
-    },
-    {
-      platform: 'MacIntel',
-      userAgent: null,
-      initialLabel: '',
-      initialShortcut: undefined,
-      label: '⌘K',
-      shortcut: 'Meta+K',
-    },
-    {
-      platform: 'Win32',
-      userAgent: null,
-      initialLabel: '',
-      initialShortcut: undefined,
       label: 'CtrlK',
-      shortcut: 'Control+K',
-    },
-    {
-      platform: 'MacIntel',
-      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-      initialLabel: 'CtrlK',
-      initialShortcut: 'Control+K',
-      label: '⌘K',
-      shortcut: 'Meta+K',
     },
   ])(
-    'hydrates $userAgent on $platform without a mismatch',
-    async ({ platform, userAgent, initialLabel, initialShortcut, label, shortcut }) => {
-      vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform)
-      const app = <MainNavSearchButton initialPlatform={getPlatformFromUserAgent(userAgent)} />
-      const container = document.createElement('div')
-      container.innerHTML = renderToString(app)
-      const getSearchButton = () =>
-        within(container).getByRole('button', { name: 'app.gotoAnything.searchTitle' })
+    'shows $label with aria-keyshortcuts $shortcut on $platform',
+    ({ platform, userAgent, shortcut, label }) => {
+      const button = renderSearchButton(platform, userAgent)
 
-      expect(getSearchButton().textContent).toBe(initialLabel)
-      if (initialShortcut)
-        expect(getSearchButton()).toHaveAttribute('aria-keyshortcuts', initialShortcut)
-      else expect(getSearchButton()).not.toHaveAttribute('aria-keyshortcuts')
-      expect(container.querySelector('kbd')).toHaveAttribute('aria-hidden', 'true')
+      expect(button.textContent).toBe(label)
+      expect(button).toHaveAttribute('aria-keyshortcuts', shortcut)
+    },
+  )
 
-      const onRecoverableError = vi.fn()
-      const root = await act(async () =>
-        hydrateRoot(container, app, {
-          onRecoverableError,
-        }),
-      )
+  it.each([
+    { platform: 'MacIntel', label: '⌘K' },
+    { platform: 'Win32', label: 'CtrlK' },
+  ])(
+    'shows $label without aria-keyshortcuts on $platform when the user agent is unknown',
+    ({ platform, label }) => {
+      const button = renderSearchButton(platform, null)
 
-      try {
-        await waitFor(() => expect(getSearchButton()).toHaveTextContent(label))
-        expect(getSearchButton()).toHaveAttribute('aria-keyshortcuts', shortcut)
-        expect(onRecoverableError).not.toHaveBeenCalled()
-      } finally {
-        act(() => root.unmount())
-      }
+      expect(button.textContent).toBe(label)
+      expect(button).not.toHaveAttribute('aria-keyshortcuts')
     },
   )
 })

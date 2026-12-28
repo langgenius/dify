@@ -3,13 +3,16 @@
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
+from functools import cache
 from http import HTTPStatus
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 import pytest
+from Crypto.PublicKey import RSA
 from flask import Blueprint, Flask, Response
 from flask.testing import FlaskClient
+from flask.typing import RouteCallable
 from redis import Redis
 from sqlalchemy import Connection, Engine, event, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
@@ -44,7 +47,6 @@ from core.helper.encrypter import decrypt_token
 from core.plugin.entities.oauth import OAuthSchema
 from core.tools.entities.common_entities import I18nObject
 from core.trigger.entities.entities import SubscriptionConstructor, TriggerProviderEntity, TriggerProviderIdentity
-from core.trigger.provider import PluginTriggerProviderController
 from enums import DeploymentEdition
 from extensions.ext_application_services import application_services, build_application_services
 from extensions.ext_key_provider import key_provider_manager
@@ -62,6 +64,7 @@ from models.provider_ids import TriggerProviderID
 from models.trigger import TriggerOAuthSystemClient, TriggerOAuthTenantClient
 from repositories.trigger.oauth_client_repository import TriggerOAuthClientRepository
 from services.trigger.oauth_client_service import TriggerOAuthClientService, TriggerOAuthProviderMetadata
+from services.trigger.plugin_provider import PluginTriggerProvider
 from tests.helpers.unit.config_override import config_overrides_context
 
 _PROVIDER = "langgenius/github/github"
@@ -76,7 +79,7 @@ _SCHEMA = [
 class _PluginMetadata:
     """Only plugin-daemon metadata is supplied locally; credential logic is real."""
 
-    provider: PluginTriggerProviderController
+    provider: PluginTriggerProvider
     sessions: list[Session]
     verified: bool = True
     provider_requests: int = 0
@@ -157,14 +160,124 @@ def application_redis() -> Iterator[RedisClientWrapper]:
         yield redis
 
 
+@cache
+def _cached_rsa_keypair() -> tuple[bytes, str]:
+    private_key = RSA.generate(2048)
+    return private_key.export_key(), private_key.publickey().export_key().decode()
+
+
+@cache
+def _shared_trigger_oauth_app(_module_name: str) -> Flask:
+    app = Flask(__name__)
+    app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:")
+    db.init_app(app)
+    login_manager = DifyLoginManager()
+    login_manager.request_loader(load_user_from_request)
+    login_manager.unauthorized_handler(unauthorized_handler)
+    login_manager.init_app(app)
+    blueprint = Blueprint("console", __name__, url_prefix="/console/api")
+    api = ExternalApi(blueprint)
+    api.add_resource(PluginFetchDynamicSelectOptionsApi, "/workspaces/current/plugin/parameters/dynamic-options")
+    api.add_resource(
+        PluginFetchDynamicSelectOptionsWithCredentialsApi,
+        "/workspaces/current/plugin/parameters/dynamic-options-with-credentials",
+    )
+    api.add_resource(TriggerProviderListApi, "/workspaces/current/triggers")
+    api.add_resource(TriggerProviderInfoApi, "/workspaces/current/trigger-provider/<path:provider>/info")
+    api.add_resource(TriggerProviderIconApi, "/workspaces/current/trigger-provider/<path:provider>/icon")
+    api.add_resource(
+        TriggerSubscriptionListApi, "/workspaces/current/trigger-provider/<path:provider>/subscriptions/list"
+    )
+    api.add_resource(TriggerOAuthClientManageApi, "/workspaces/current/trigger-provider/<path:provider>/oauth/client")
+    api.add_resource(
+        TriggerOAuthAuthorizeApi,
+        "/workspaces/current/trigger-provider/<path:provider>/subscriptions/oauth/authorize",
+    )
+    api.add_resource(TriggerOAuthCallbackApi, "/oauth/plugin/<path:provider>/trigger/callback")
+    builder_path = "/workspaces/current/trigger-provider/<path:provider>/subscriptions/builder"
+    api.add_resource(TriggerSubscriptionBuilderCreateApi, f"{builder_path}/create")
+    api.add_resource(TriggerSubscriptionBuilderGetApi, f"{builder_path}/<path:subscription_builder_id>")
+    api.add_resource(TriggerSubscriptionBuilderUpdateApi, f"{builder_path}/update/<path:subscription_builder_id>")
+    api.add_resource(
+        TriggerSubscriptionBuilderVerifyApi, f"{builder_path}/verify-and-update/<path:subscription_builder_id>"
+    )
+    api.add_resource(TriggerSubscriptionBuilderLogsApi, f"{builder_path}/logs/<path:subscription_builder_id>")
+    api.add_resource(TriggerSubscriptionBuilderBuildApi, f"{builder_path}/build/<path:subscription_builder_id>")
+    api.add_resource(
+        TriggerSubscriptionUpdateApi,
+        "/workspaces/current/trigger-provider/<path:subscription_id>/subscriptions/update",
+    )
+    api.add_resource(
+        TriggerSubscriptionDeleteApi,
+        "/workspaces/current/trigger-provider/<path:subscription_id>/subscriptions/delete",
+    )
+    api.add_resource(
+        TriggerSubscriptionVerifyApi,
+        "/workspaces/current/trigger-provider/<path:provider>/subscriptions/verify/<path:subscription_id>",
+    )
+    app.register_blueprint(blueprint)
+
+    @app.after_request
+    def assert_repository_sessions_closed(response: Response) -> Response:
+        observed = app.extensions.get("_observed_sessions", ())
+        assert all(not session.in_transaction() and not session.identity_map for session in observed)
+        return response
+
+    orig_add_url_rule = app.add_url_rule
+    orig_register_blueprint = app.register_blueprint
+
+    def _idempotent_add_url_rule(
+        rule: str,
+        endpoint: str | None = None,
+        view_func: RouteCallable | None = None,
+        provide_automatic_options: bool | None = None,
+        **options: object,
+    ) -> None:
+        resolved_endpoint = endpoint or (view_func.__name__ if view_func is not None else None)
+        if resolved_endpoint is not None and resolved_endpoint in app.view_functions:
+            if view_func is not None:
+                app.view_functions[resolved_endpoint] = view_func
+            return
+        was_started = app._got_first_request
+        app._got_first_request = False
+        try:
+            orig_add_url_rule(
+                rule,
+                endpoint=endpoint,
+                view_func=view_func,
+                provide_automatic_options=provide_automatic_options,
+                **options,
+            )
+        finally:
+            app._got_first_request = was_started
+
+    def _idempotent_register_blueprint(bp: Blueprint, **options: object) -> None:
+        if bp.name in app.blueprints:
+            return
+        was_started = app._got_first_request
+        app._got_first_request = False
+        try:
+            orig_register_blueprint(bp, **options)
+        finally:
+            app._got_first_request = was_started
+
+    app.add_url_rule = _idempotent_add_url_rule  # type: ignore[method-assign]
+    app.register_blueprint = _idempotent_register_blueprint  # type: ignore[method-assign]
+
+    return app
+
+
 @pytest.fixture
 def harness(
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     application_redis: RedisClientWrapper,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> Iterator[_Harness]:
     previous_storage = storage.__dict__.copy()
     previous_key_provider = key_provider_manager._provider
+    app = _shared_trigger_oauth_app(request.module.__name__)
     with (
         TemporaryDirectory(prefix="trigger-oauth-keys-") as storage_path,
         config_overrides_context(
@@ -180,11 +293,12 @@ def harness(
             STORAGE_LOCAL_PATH=storage_path,
         ),
     ):
-        app = Flask(__name__)
-        app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
-        db.init_app(app)
+        monkeypatch.setitem(app.config, "SQLALCHEMY_DATABASE_URI", str(sqlite_engine.url))
+        monkeypatch.setitem(app.config, "MAX_CONTENT_LENGTH", None)
+        monkeypatch.setitem(db._app_engines, app, {None: sqlite_engine})
         storage.init_app(app)
         key_provider_manager.init_app(app)
+        pem_private, pem_public = _cached_rsa_keypair()
         now = naive_utc_now()
         with sqlite_session_factory.begin() as session:
             account = Account(
@@ -194,7 +308,8 @@ def harness(
             tenant = Tenant(name="OAuth workspace")
             session.add_all([account, tenant, DifySetup(version="test")])
             session.flush()
-            tenant.encrypt_public_key = key_provider_manager.provider.generate_key_pair(tenant.id)
+            storage.save(f"privkeys/{tenant.id}/private.pem", pem_private)
+            tenant.encrypt_public_key = pem_public
             session.add(
                 TenantAccountJoin(
                     tenant_id=tenant.id,
@@ -206,7 +321,7 @@ def harness(
             account_id, tenant_id = account.id, tenant.id
 
         sessions: list[Session] = []
-        provider = PluginTriggerProviderController(
+        provider = PluginTriggerProvider(
             entity=TriggerProviderEntity(
                 identity=TriggerProviderIdentity(
                     author="Dify",
@@ -232,56 +347,10 @@ def harness(
             clients=TriggerOAuthClientRepository(session_factory=sqlite_session_factory),
             providers=metadata,
         )
-        services = replace(services, workspaces=replace(services.workspaces, trigger_oauth_clients=oauth_clients))
-        app.extensions["application_services"] = services
+        services = replace(services, triggers=replace(services.triggers, oauth_clients=oauth_clients))
+        monkeypatch.setitem(app.extensions, "application_services", services)
+        monkeypatch.setitem(app.extensions, "_observed_sessions", sessions)
         bind_account_loader(app, services.accounts.identity.load_user)
-        login_manager = DifyLoginManager()
-        login_manager.request_loader(load_user_from_request)
-        login_manager.unauthorized_handler(unauthorized_handler)
-        login_manager.init_app(app)
-        blueprint = Blueprint("console", __name__, url_prefix="/console/api")
-        api = ExternalApi(blueprint)
-        api.add_resource(PluginFetchDynamicSelectOptionsApi, "/workspaces/current/plugin/parameters/dynamic-options")
-        api.add_resource(
-            PluginFetchDynamicSelectOptionsWithCredentialsApi,
-            "/workspaces/current/plugin/parameters/dynamic-options-with-credentials",
-        )
-        api.add_resource(TriggerProviderListApi, "/workspaces/current/triggers")
-        api.add_resource(TriggerProviderInfoApi, "/workspaces/current/trigger-provider/<path:provider>/info")
-        api.add_resource(TriggerProviderIconApi, "/workspaces/current/trigger-provider/<path:provider>/icon")
-        api.add_resource(
-            TriggerSubscriptionListApi, "/workspaces/current/trigger-provider/<path:provider>/subscriptions/list"
-        )
-        api.add_resource(
-            TriggerOAuthClientManageApi, "/workspaces/current/trigger-provider/<path:provider>/oauth/client"
-        )
-        api.add_resource(
-            TriggerOAuthAuthorizeApi,
-            "/workspaces/current/trigger-provider/<path:provider>/subscriptions/oauth/authorize",
-        )
-        api.add_resource(TriggerOAuthCallbackApi, "/oauth/plugin/<path:provider>/trigger/callback")
-        builder_path = "/workspaces/current/trigger-provider/<path:provider>/subscriptions/builder"
-        api.add_resource(TriggerSubscriptionBuilderCreateApi, f"{builder_path}/create")
-        api.add_resource(TriggerSubscriptionBuilderGetApi, f"{builder_path}/<path:subscription_builder_id>")
-        api.add_resource(TriggerSubscriptionBuilderUpdateApi, f"{builder_path}/update/<path:subscription_builder_id>")
-        api.add_resource(
-            TriggerSubscriptionBuilderVerifyApi, f"{builder_path}/verify-and-update/<path:subscription_builder_id>"
-        )
-        api.add_resource(TriggerSubscriptionBuilderLogsApi, f"{builder_path}/logs/<path:subscription_builder_id>")
-        api.add_resource(TriggerSubscriptionBuilderBuildApi, f"{builder_path}/build/<path:subscription_builder_id>")
-        api.add_resource(
-            TriggerSubscriptionUpdateApi,
-            "/workspaces/current/trigger-provider/<path:subscription_id>/subscriptions/update",
-        )
-        api.add_resource(
-            TriggerSubscriptionDeleteApi,
-            "/workspaces/current/trigger-provider/<path:subscription_id>/subscriptions/delete",
-        )
-        api.add_resource(
-            TriggerSubscriptionVerifyApi,
-            "/workspaces/current/trigger-provider/<path:provider>/subscriptions/verify/<path:subscription_id>",
-        )
-        app.register_blueprint(blueprint)
 
         with app.app_context():
             _is_setup_completed.reset_success()
@@ -298,11 +367,6 @@ def harness(
         def observe_session(session: Session, _transaction: SessionTransaction, _connection: Connection) -> None:
             sessions.append(session)
 
-        @app.after_request
-        def assert_repository_sessions_closed(response: Response) -> Response:
-            assert all(not session.in_transaction() and not session.identity_map for session in sessions)
-            return response
-
         # The existing RSA provider uses Flask's scoped session for its tenant
         # key lookup. Observe the injected repository factory independently.
         event.listen(sqlite_session_factory.class_, "after_begin", observe_session)
@@ -313,7 +377,6 @@ def harness(
             _is_setup_completed.reset_success()
             with app.app_context():
                 db.session.remove()
-                db.engine.dispose()
             storage.__dict__.clear()
             storage.__dict__.update(previous_storage)
             key_provider_manager._provider = previous_key_provider
@@ -426,7 +489,7 @@ def test_concurrent_save_preserves_winning_secret(harness: _Harness, existing: b
         assert response.status_code == HTTPStatus.OK
 
     def save_during_provider_lookup() -> None:
-        application_services().workspaces.trigger_oauth_clients.save(
+        application_services().triggers.oauth_clients.save(
             tenant_id=harness.tenant_id,
             provider_id=TriggerProviderID(_PROVIDER),
             client_params={"client_id": "winning-client", "client_secret": winning_secret},

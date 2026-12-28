@@ -8,7 +8,7 @@ const { mockClient, mockConsent } = vi.hoisted(() => ({
     setOptOut: vi.fn(),
   },
   mockConsent: {
-    value: 'unknown' as 'unknown' | 'denied' | 'granted',
+    value: 'unknown',
   },
 }))
 

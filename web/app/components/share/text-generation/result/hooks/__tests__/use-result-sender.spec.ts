@@ -1,19 +1,18 @@
 import type { TextGenerationTranslate } from '../../../types'
 import type { ResultInputValue } from '../../result-request'
 import type { PromptConfig } from '@/models/debug'
-// oxlint-disable-next-line no-restricted-imports -- This fixture uses the existing SSE transport callback contract without issuing HTTP requests.
-import type { IOtherOptions } from '@/service/base'
+import type { StreamCallbacks } from '@/service/event-stream'
 import type { VisionSettings } from '@/types/app'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { captureAppAccessScope, handleAppAccessError } from '@/features/app-access-error/state'
 import { AppSourceType } from '@/service/share'
 import { withSelectorKey } from '@/test/i18n-mock'
 import { Resolution, TransferMethod } from '@/types/app'
-import { useResultRunState } from '../use-result-run-state'
+import { useResultRun } from '../use-result-run-state'
 import { useResultSender } from '../use-result-sender'
 
 type CompletionHandlers = {
-  onData: NonNullable<IOtherOptions['onData']>
+  onData: NonNullable<StreamCallbacks['onData']>
   onCompleted: () => void
   onError: () => void
   onMessageReplace: (message: { answer: string }) => void
@@ -68,7 +67,7 @@ function renderSender(
   const isWorkflow = options.isWorkflow ?? false
   const hook = renderHook(
     ({ controlSend, controlRetry }) => {
-      const state = useResultRunState({ appId: 'app-1', appSourceType, isWorkflow, notify })
+      const state = useResultRun({ appId: 'app-1', appSourceType, isWorkflow, notify })
       const sender = useResultSender({
         appId: 'app-1',
         appSourceType,
@@ -139,16 +138,16 @@ describe('result sending', () => {
 
     const callbacks = mocks.completion.mock.calls[0]![1] as CompletionHandlers
     act(() => {
-      callbacks.onData!('Hello', false, { messageId: 'message-1', taskId: 'task-1' })
-      callbacks.onData!(' world', false, { messageId: 'message-1', taskId: 'task-1' })
+      callbacks.onData('Hello', false, { messageId: 'message-1', taskId: 'task-1' })
+      callbacks.onData(' world', false, { messageId: 'message-1', taskId: 'task-1' })
     })
     expect(result.current.state.completionRes).toBe('Hello world')
     expect(result.current.state.currentTaskId).toBe('task-1')
     act(() => {
-      callbacks.onMessageReplace!({ answer: 'Replaced' })
+      callbacks.onMessageReplace({ answer: 'Replaced' })
     })
     act(() => {
-      callbacks.onCompleted!()
+      callbacks.onCompleted()
     })
     expect(result.current.state.completionRes).toBe('Replaced')
     expect(result.current.state.messageId).toBe('message-1')
@@ -204,7 +203,7 @@ describe('result sending', () => {
       expect(onCompleted).toHaveBeenCalledExactlyOnceWith('', 7, false)
       const callbacks = mocks.completion.mock.calls[0]![1] as CompletionHandlers
       act(() => {
-        callbacks[callback]!()
+        callbacks[callback]()
       })
       expect(notify).toHaveBeenCalledWith({
         type: 'warning',
@@ -230,11 +229,11 @@ describe('result sending', () => {
       })
       const callbacks = mocks.completion.mock.calls[0]![1] as CompletionHandlers
       act(() => {
-        callbacks.onData!('Partial answer', false, { messageId: 'message-1', taskId: '   ' })
+        callbacks.onData('Partial answer', false, { messageId: 'message-1', taskId: '   ' })
       })
       expect(result.current.state.currentTaskId).toBeNull()
       act(() => {
-        callbacks[callback]!()
+        callbacks[callback]()
       })
       await act(async () => {
         timeout()
