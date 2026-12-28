@@ -4,10 +4,12 @@ import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { DetailSidebarFrame } from '@/app/components/detail-sidebar'
 import { ThemeProvider } from '@/features/theme/provider'
+import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
 import { seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
+import { createStepByStepTourService } from '@/test/fixtures/onboarding'
 import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import MainNavLayout from '../main-nav-layout'
@@ -32,6 +34,10 @@ it.each([
   seedCurrentWorkspaceQuery(queryClient)
   seedSystemFeatures(queryClient, { deployment_edition: 'CLOUD' })
   seedFeatures(queryClient, { billing: { subscription: { plan: 'team' } } })
+  queryClient.setQueryData(
+    consoleQuery.onboarding.stepByStepTour.state.get.queryKey(),
+    createStepByStepTourService().state,
+  )
 
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
@@ -71,6 +77,10 @@ it('skips navigation into main via fragment navigation without capturing pointer
   seedCurrentWorkspaceQuery(queryClient)
   seedSystemFeatures(queryClient)
   seedFeatures(queryClient, { billing: { subscription: { plan: 'team' } } })
+  queryClient.setQueryData(
+    consoleQuery.onboarding.stepByStepTour.state.get.queryKey(),
+    createStepByStepTourService().state,
+  )
 
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
