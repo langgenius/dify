@@ -27,6 +27,7 @@ import { useEdgesInteractions } from '@/app/components/workflow/hooks/use-edges-
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
 import { useNodesReadOnly, useWorkflow } from '@/app/components/workflow/hooks/use-workflow'
 import { useStore } from '@/app/components/workflow/store/workflow'
+import { WorkflowVersion } from '@/app/components/workflow/types'
 import { AgentRosterConfigurationPanel } from '@/features/agent-v2/agent-editor/roster-panel'
 import { WorkflowInlineAgentEditor } from '@/features/agent-v2/agent-editor/workflow-panel'
 import { createExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/defaults'
@@ -78,6 +79,11 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
   const { removeBranchEdges } = useEdgesInteractions()
   const { removeUsedVarInNodes } = useWorkflow()
   const { nodesReadOnly, getNodesReadOnly } = useNodesReadOnly()
+  const viewingHistory = useStore(
+    (state) =>
+      !!state.historyWorkflowData ||
+      (state.isRestoring && state.currentVersion?.version !== WorkflowVersion.Draft),
+  )
   const [rosterDetailDialogHandle] = useState(() => createDialogHandle())
   const inlineCloseGuardRef = useRef<(close: () => void) => boolean>(null)
   const [inlineConfigureDialogHandle] = useState(() => createDialogHandle())
@@ -621,6 +627,11 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
             <AgentRosterConfigurationPanel
               agentId={rosterAgentId}
               appId={resource.kind === 'app' ? resource.appId : undefined}
+              history={
+                resource.kind === 'app' && viewingHistory
+                  ? { permissionKeys: rosterAgent.permission_keys }
+                  : undefined
+              }
               nodeId={id}
               open
             />

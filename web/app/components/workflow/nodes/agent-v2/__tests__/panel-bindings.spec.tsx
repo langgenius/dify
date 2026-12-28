@@ -291,6 +291,87 @@ describe('Agent panel bindings', () => {
     )
   })
 
+  it.each([
+    { view: 'a previous version', state: { isRestoring: true } },
+    { view: 'run history', state: { historyWorkflowData: { id: 'run-1', status: 'succeeded' } } },
+  ])(
+    'inspects the linked agent in $view independently of the current workflow draft',
+    async ({ state }) => {
+      const user = userEvent.setup()
+      const env = environment()
+      const { store } = env.render()
+      act(() => store.setState(state))
+      await user.click(trigger())
+      const dialog = within(await screen.findByRole('dialog', { name: 'Nadia' }))
+      expect(await dialog.findByText('Read-only roster instructions')).toBeVisible()
+      expect(dialog.getByRole('textbox')).toHaveAttribute('contenteditable', 'false')
+      expect(dialog.getByRole('button', { name: `${rosterPrefix}.makeCopy` })).toBeDisabled()
+      expect(api.loadComposer).not.toHaveBeenCalled()
+    },
+  )
+
+  it('shows published instructions and calls without exposing pending edits in history', async () => {
+    const user = userEvent.setup()
+    const env = environment()
+    const snapshot = { id: 'version-1', version: 1 }
+    const input = { params: { agent_id: TEST_AGENT_ID } }
+    env.queryClient.setQueryData(consoleQuery.agent.byAgentId.composer.get.queryKey({ input }), {
+      ...rosterComposer,
+      active_config_is_published: false,
+      active_config_snapshot: snapshot,
+    })
+    env.queryClient.setQueryData(
+      consoleQuery.agent.byAgentId.versions.byVersionId.get.queryKey({
+        input: { params: { ...input.params, version_id: snapshot.id } },
+      }),
+      { ...snapshot, config_snapshot: published.agent_soul },
+    )
+    env.queryClient.setQueryData(
+      consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryKey({ input }),
+      {
+        items: [
+          {
+            target: { kind: child.kind, id: child.agent_id },
+            name: 'Researcher',
+            state: 'available',
+          },
+        ],
+      },
+    )
+    const { store } = env.render()
+    act(() => store.setState({ isRestoring: true }))
+    await user.click(trigger())
+    const dialog = within(await screen.findByRole('dialog', { name: 'Nadia' }))
+    expect(await dialog.findByText('Published instructions')).toBeVisible()
+    expect(dialog.queryByText('Read-only roster instructions')).not.toBeInTheDocument()
+    expect(await dialog.findByRole('button', { name: /Researcher/ })).toBeVisible()
+    expect(dialog.queryByRole('button', { name: `${calls}.add` })).not.toBeInTheDocument()
+    expect(api.loadComposer).not.toHaveBeenCalled()
+    expect(api.references).not.toHaveBeenCalled()
+  })
+
+  it('does not fall back to an unpublished draft when a historical version is inaccessible', async () => {
+    const user = userEvent.setup()
+    const env = environment()
+    const input = { params: { agent_id: TEST_AGENT_ID } }
+    env.queryClient.setQueryData(
+      consoleQuery.agent.byAgentId.get.queryKey({ input }),
+      createAgentFixture({ name: 'Nadia', permission_keys: ['agent.acl.preview'] }),
+    )
+    env.queryClient.setQueryData(consoleQuery.agent.byAgentId.composer.get.queryKey({ input }), {
+      ...rosterComposer,
+      active_config_is_published: false,
+      active_config_snapshot: { id: 'version-1', version: 1 },
+    })
+    const { store } = env.render()
+    act(() => store.setState({ isRestoring: true }))
+    await user.click(trigger())
+    const dialog = within(await screen.findByRole('dialog', { name: 'Nadia' }))
+    expect(await dialog.findByRole('alert')).toHaveTextContent(`${rosterPrefix}.unavailable`)
+    expect(dialog.queryByText('Read-only roster instructions')).not.toBeInTheDocument()
+    expect(api.loadComposer).not.toHaveBeenCalled()
+  })
+
   it('keeps inline Agent details and Retry readable without node editing controls in a read-only workflow', async () => {
     const user = userEvent.setup()
     const copy = createComposer({ agent_soul: published.agent_soul })
