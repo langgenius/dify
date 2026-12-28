@@ -18,10 +18,10 @@ class WorkflowToolConfigurationUtils:
         get workflow graph variables
         """
         parsed = WorkflowToolGraph.model_validate(graph)
-        start_node = next((node for node in parsed.nodes if isinstance(node.data, WorkflowToolStartNodeData)), None)
-        if start_node is None:
-            return []
-        return start_node.data.variables
+        for node in parsed.nodes:
+            if isinstance(node.data, WorkflowToolStartNodeData):
+                return node.data.variables
+        return []
 
     @classmethod
     def get_workflow_graph_output(cls, graph: Mapping[str, Any]) -> Sequence[OutputVariableEntity]:

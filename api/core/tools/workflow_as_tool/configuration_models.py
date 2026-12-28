@@ -19,12 +19,16 @@ class WorkflowToolGraphNodeData(BaseModel):
     type: str | None = None
 
 
-class WorkflowToolStartNodeData(WorkflowToolGraphNodeData):
+class WorkflowToolStartNodeData(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     type: Literal["start"] = "start"
     variables: list[VariableEntity] = Field(default_factory=list)
 
 
-class WorkflowToolEndNodeData(WorkflowToolGraphNodeData):
+class WorkflowToolEndNodeData(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     type: Literal["end"] = "end"
     outputs: list[OutputVariableEntity] = Field(default_factory=list)
 
