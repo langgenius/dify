@@ -33,7 +33,7 @@ export const getOperationItems = (
         value: type,
         name: type,
       })),
-      { value: 'divider', name: 'divider' } as Item,
+      { value: 'divider', name: 'divider' },
       ...writeModeTypesNum.map((type) => ({
         value: type,
         name: type,

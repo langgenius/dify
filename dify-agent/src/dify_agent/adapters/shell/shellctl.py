@@ -14,7 +14,7 @@ from typing import Protocol, TypeVar, cast, override
 
 import httpx2 as httpx
 from shellctl.client import ShellctlClientError
-from shellctl.shared import HealthResponse, JobMode
+from shellctl.shared import CreateTunnelResponse, HealthResponse, JobMode
 
 from dify_agent.adapters.shell.protocols import (
     ShellCommandProtocol,
@@ -54,6 +54,10 @@ class ShellctlJobStatus(Protocol):
 class ShellctlClientProtocol(Protocol):
     async def health(self) -> HealthResponse: ...
 
+    async def create_tunnel(self) -> CreateTunnelResponse: ...
+
+    async def delete_tunnel(self, tunnel_id: str) -> None: ...
+
     async def run(
         self,
         script: str,
@@ -62,6 +66,7 @@ class ShellctlClientProtocol(Protocol):
         env: dict[str, str] | None = None,
         timeout: float = _DEFAULT_TIMEOUT_SECONDS,
         mode: JobMode = JobMode.PTY,
+        tunnel_id: str | None = None,
     ) -> ShellctlJobResult: ...
 
     async def wait(
@@ -118,6 +123,7 @@ class ShellctlCommands(ShellCommandProtocol):
         env: dict[str, str] | None = None,
         timeout: float,
         mode: ShellExecutionMode = "pty",
+        tunnel_id: str | None = None,
     ) -> ShellCommandResult:
         resolved_cwd = _resolve_lease_cwd(
             cwd,
@@ -133,6 +139,7 @@ class ShellctlCommands(ShellCommandProtocol):
                     env=resolved_env,
                     timeout=timeout,
                     mode=JobMode(mode),
+                    tunnel_id=tunnel_id,
                 )
             )
         )

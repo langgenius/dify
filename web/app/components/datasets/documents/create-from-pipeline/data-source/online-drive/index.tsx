@@ -4,19 +4,19 @@ import type { DataSourceNodeCompletedResponse, DataSourceNodeErrorResponse } fro
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useQueryState } from 'nuqs'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { useDocLink } from '@/context/i18n'
 import { DatasourceType, OnlineDriveFileType } from '@/models/pipeline'
-import { ssePost } from '@/service/base'
 import { consoleQuery } from '@/service/console'
 import Header from '../base/header'
+import { runDatasourceNode } from '../run-datasource-node'
 import { useDataSourceStore, useDataSourceStoreWithSelector } from '../store'
 import FileList from './file-list'
 import { convertOnlineDriveData } from './utils'
@@ -29,6 +29,13 @@ type OnlineDriveProps = {
   supportBatchUpload?: boolean
 }
 
+type OnlineDriveRequest = {
+  nextPageParameters: Record<string, unknown>
+  prefix: string[]
+  bucket: string
+  currentCredentialId: string
+}
+
 const OnlineDrive = ({
   nodeId,
   nodeData,
@@ -37,8 +44,9 @@ const OnlineDrive = ({
   onCredentialChange,
 }: OnlineDriveProps) => {
   const docLink = useDocLink()
-  const [isInitialMount, setIsInitialMount] = useState(true)
-  const pipelineId = useDatasetDetailContextWithSelector((s) => s.dataset?.pipeline_id)
+  const lastHandledRequestRef = useRef<OnlineDriveRequest | null>(null)
+  const { dataset } = useDatasetDetailContext()
+  const pipelineId = dataset?.pipeline_id
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const {
     nextPageParameters,
@@ -65,35 +73,29 @@ const OnlineDrive = ({
   const [isLoading, setIsLoading] = useState(false)
   const isLoadingRef = useRef(false)
 
-  const { data: dataSourceAuth } = useQuery(
+  const { data: dataSourceAuth, isPending: isLoadingCredentials } = useQuery(
     consoleQuery.auth.plugin.datasource.byProviderId.get.queryOptions({
       input: { params: { provider_id: `${nodeData.plugin_id}/${nodeData.provider_name}` } },
     }),
   )
 
-  const datasourceNodeRunURL = !isInPipeline
-    ? `/rag/pipelines/${pipelineId}/workflows/published/datasource/nodes/${nodeId}/run`
-    : `/rag/pipelines/${pipelineId}/workflows/draft/datasource/nodes/${nodeId}/run`
-
-  const getOnlineDriveFiles = useCallback(async () => {
+  const getOnlineDriveFiles = async () => {
     if (isLoadingRef.current) return
     const { nextPageParameters, prefix, bucket, onlineDriveFileList, currentCredentialId } =
       dataSourceStore.getState()
     setIsLoading(true)
     isLoadingRef.current = true
-    ssePost(
-      datasourceNodeRunURL,
+    runDatasourceNode(
+      { pipelineId, nodeId, isInPipeline },
       {
-        body: {
-          inputs: {
-            prefix: prefix[prefix.length - 1],
-            bucket,
-            next_page_parameters: nextPageParameters,
-            max_keys: 30,
-          },
-          datasource_type: DatasourceType.onlineDrive,
-          credential_id: currentCredentialId,
+        inputs: {
+          prefix: prefix[prefix.length - 1],
+          bucket,
+          next_page_parameters: nextPageParameters,
+          max_keys: 30,
         },
+        datasource_type: DatasourceType.onlineDrive,
+        credential_id: currentCredentialId,
       },
       {
         onDataSourceNodeCompleted: (documentsData: DataSourceNodeCompletedResponse) => {
@@ -121,19 +123,35 @@ const OnlineDrive = ({
           setIsLoading(false)
           isLoadingRef.current = false
         },
+        onError: () => {
+          setIsLoading(false)
+          isLoadingRef.current = false
+        },
       },
     )
-  }, [dataSourceStore, datasourceNodeRunURL, breadcrumbs])
+  }
+
+  const loadOnlineDriveFiles = useEffectEvent((request: OnlineDriveRequest) => {
+    const prev = lastHandledRequestRef.current
+    if (
+      prev &&
+      prev.nextPageParameters === request.nextPageParameters &&
+      prev.prefix === request.prefix &&
+      prev.bucket === request.bucket &&
+      prev.currentCredentialId === request.currentCredentialId
+    )
+      return
+
+    const isInitialLoad = prev === null
+    lastHandledRequestRef.current = request
+    // Only fetch files on initial mount if fileList is empty
+    if (isInitialLoad && onlineDriveFileList.length > 0) return
+    void getOnlineDriveFiles()
+  })
 
   useEffect(() => {
     if (!currentCredentialId) return
-    if (isInitialMount) {
-      // Only fetch files on initial mount if fileList is empty
-      if (onlineDriveFileList.length === 0) getOnlineDriveFiles()
-      setIsInitialMount(false)
-    } else {
-      getOnlineDriveFiles()
-    }
+    loadOnlineDriveFiles({ nextPageParameters, prefix, bucket, currentCredentialId })
   }, [nextPageParameters, prefix, bucket, currentCredentialId])
 
   const filteredOnlineDriveFileList = useMemo(() => {
@@ -144,71 +162,70 @@ const OnlineDrive = ({
     return onlineDriveFileList
   }, [onlineDriveFileList, keywords])
 
-  const updateKeywords = useCallback(
-    (keywords: string) => {
-      const { setKeywords } = dataSourceStore.getState()
-      setKeywords(keywords)
-    },
-    [dataSourceStore],
-  )
+  const updateKeywords = (keywords: string) => {
+    const { setKeywords } = dataSourceStore.getState()
+    setKeywords(keywords)
+  }
 
-  const resetKeywords = useCallback(() => {
+  const resetKeywords = () => {
     const { setKeywords } = dataSourceStore.getState()
 
     setKeywords('')
-  }, [dataSourceStore])
+  }
 
-  const handleSelectFile = useCallback(
-    (file: OnlineDriveFile) => {
-      const { selectedFileIds, setSelectedFileIds } = dataSourceStore.getState()
-      if (file.type === OnlineDriveFileType.bucket) return
-      const newSelectedFileList = produce(selectedFileIds, (draft) => {
-        if (draft.includes(file.id)) {
-          const index = draft.indexOf(file.id)
-          draft.splice(index, 1)
-        } else {
-          if (!supportBatchUpload && draft.length >= 1) return
-          draft.push(file.id)
-        }
-      })
-      setSelectedFileIds(newSelectedFileList)
-    },
-    [dataSourceStore, supportBatchUpload],
-  )
-
-  const handleOpenFolder = useCallback(
-    (file: OnlineDriveFile) => {
-      const {
-        breadcrumbs,
-        prefix,
-        setBreadcrumbs,
-        setPrefix,
-        setBucket,
-        setOnlineDriveFileList,
-        setSelectedFileIds,
-      } = dataSourceStore.getState()
-      if (file.type === OnlineDriveFileType.file) return
-      setOnlineDriveFileList([])
-      if (file.type === OnlineDriveFileType.bucket) {
-        setBucket(file.name)
+  const handleSelectFile = (file: OnlineDriveFile) => {
+    const { selectedFileIds, setSelectedFileIds } = dataSourceStore.getState()
+    if (file.type === OnlineDriveFileType.bucket) return
+    if (!supportBatchUpload) {
+      setSelectedFileIds([file.id])
+      return
+    }
+    const newSelectedFileList = produce(selectedFileIds, (draft) => {
+      if (draft.includes(file.id)) {
+        const index = draft.indexOf(file.id)
+        draft.splice(index, 1)
       } else {
-        setSelectedFileIds([])
-        const newBreadcrumbs = produce(breadcrumbs, (draft) => {
-          draft.push(file.name)
-        })
-        const newPrefix = produce(prefix, (draft) => {
-          draft.push(file.id)
-        })
-        setBreadcrumbs(newBreadcrumbs)
-        setPrefix(newPrefix)
+        draft.push(file.id)
       }
-    },
-    [dataSourceStore],
-  )
+    })
+    setSelectedFileIds(newSelectedFileList)
+  }
 
-  const handleSetting = useCallback(() => {
+  const handleOpenFolder = (file: OnlineDriveFile) => {
+    const {
+      breadcrumbs,
+      prefix,
+      setBreadcrumbs,
+      setPrefix,
+      setBucket,
+      setOnlineDriveFileList,
+      setSelectedFileIds,
+    } = dataSourceStore.getState()
+    if (file.type === OnlineDriveFileType.file) return
+    setOnlineDriveFileList([])
+    if (file.type === OnlineDriveFileType.bucket) {
+      setBucket(file.name)
+    } else {
+      setSelectedFileIds([])
+      const newBreadcrumbs = produce(breadcrumbs, (draft) => {
+        draft.push(file.name)
+      })
+      const newPrefix = produce(prefix, (draft) => {
+        draft.push(file.id)
+      })
+      setBreadcrumbs(newBreadcrumbs)
+      setPrefix(newPrefix)
+    }
+  }
+
+  const handleSetting = () => {
     setSettingsDestination('data-source')
-  }, [setSettingsDestination])
+  }
+
+  const credentials = dataSourceAuth?.result ?? []
+  // The first credential is selected once they arrive.
+  const isAwaitingCredential =
+    !currentCredentialId && (isLoadingCredentials || credentials.length > 0)
 
   return (
     <div className="flex flex-col gap-y-2">
@@ -219,7 +236,7 @@ const OnlineDrive = ({
         pluginName={nodeData.datasource_label}
         currentCredentialId={currentCredentialId}
         onCredentialChange={onCredentialChange}
-        credentials={dataSourceAuth?.result || []}
+        credentials={credentials}
       />
       <FileList
         fileList={filteredOnlineDriveFileList}
@@ -233,7 +250,7 @@ const OnlineDrive = ({
         handleSelectFile={handleSelectFile}
         handleOpenFolder={handleOpenFolder}
         isInPipeline={isInPipeline}
-        isLoading={isLoading}
+        isLoading={isLoading || isAwaitingCredential}
         supportBatchUpload={supportBatchUpload}
       />
     </div>

@@ -8,11 +8,19 @@ import type { ReactNode } from 'react'
 import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { detectPlatform } from '@tanstack/react-hotkeys'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render as renderWithoutRouter, screen, within } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { afterEach, vi } from 'vite-plus/test'
+import { consoleQuery } from '@/service/console'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
+import { seedSystemFeatures } from '@/test/console/query-data'
+import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { SkillDetailPage } from '../detail/page'
+
+export const detailNavigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, detailNavigation)
 
 export const primaryModifier = detectPlatform() === 'mac' ? { metaKey: true } : { ctrlKey: true }
 
@@ -28,8 +36,7 @@ const mocks = vi.hoisted(() => ({
   checkDraftFilesMutationFn: vi.fn(),
   publishSkillMutationFn: vi.fn(),
   publishSkillMutationOptions: vi.fn(),
-  routerPush: vi.fn(),
-  routeSkillId: 'skill-1',
+  supportPlan: 'sandbox' as 'sandbox' | 'team',
   saveDraftFileMutationFn: vi.fn(),
   sendSkillAssistMessage: vi.fn(),
   modelParameterRulesFetch: vi.fn<typeof fetch>(),
@@ -155,29 +162,16 @@ vi.mock('@/hooks/use-timestamp', () => ({
   }),
 }))
 
-vi.mock('@/features/tag-management/components/tag-management-modal', () => ({
-  TagManagementModal: ({ show }: { show: boolean }) =>
-    show ? <div role="dialog">common.tag.manageTags</div> : null,
-}))
-
-vi.mock('@/next/link', () => ({
-  default: ({ children, href, ...props }: { children: ReactNode; href: string }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}))
+vi.mock('@/features/tag-management/tag-management-dialog', async () => {
+  const { DialogContent } = await import('@langgenius/dify-ui/dialog')
+  return {
+    TagManagementDialogContent: () => <DialogContent>common.tag.manageTags</DialogContent>,
+  }
+})
 
 vi.mock('@/service/base', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/base')>()),
   request: mocks.request,
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ skillId: mocks.routeSkillId }),
-  useRouter: () => ({
-    push: mocks.routerPush,
-  }),
 }))
 
 vi.mock('@/utils/download', () => ({
@@ -219,6 +213,8 @@ vi.mock('@/service/console', async (importOriginal) => {
       },
     },
     consoleQuery: {
+      features: actual.consoleQuery.features,
+      systemFeatures: actual.consoleQuery.systemFeatures,
       workspaces: {
         current: {
           models: modelQuery.workspaces.current.models,
@@ -256,7 +252,12 @@ vi.mock('@/service/console', async (importOriginal) => {
                 queryOptions: query.workspaces.current.skills.bySkillId.get.queryOptions,
               },
               patch: {
-                mutationOptions: () => ({ mutationFn: mocks.skillMetadataMutationFn }),
+                // Keep the real cache policy: it writes the returned detail.
+                mutationOptions: (options?: object) =>
+                  actual.consoleQuery.workspaces.current.skills.bySkillId.patch.mutationOptions({
+                    ...options,
+                    mutationFn: mocks.skillMetadataMutationFn,
+                  }),
               },
               publish: {
                 post: {
@@ -295,7 +296,12 @@ vi.mock('@/service/console', async (importOriginal) => {
                         .queryOptions,
                   },
                   patch: {
-                    mutationOptions: () => ({ mutationFn: mocks.versionPatchMutationFn }),
+                    mutationOptions: () =>
+                      actual.consoleQuery.workspaces.current.skills.bySkillId.versions.byVersionId.patch.mutationOptions(
+                        {
+                          mutationFn: mocks.versionPatchMutationFn,
+                        },
+                      ),
                   },
                   delete:
                     actual.consoleQuery.workspaces.current.skills.bySkillId.versions.byVersionId
@@ -319,6 +325,11 @@ vi.mock('../client', () => ({
   fetchSkillFileBlob: mocks.fetchSkillFileBlob,
   sendSkillAssistMessage: mocks.sendSkillAssistMessage,
   uploadSkillFile: mocks.uploadSkillFile,
+}))
+
+// boundary: decorative 4,608-cell dot grid rendered twice per panel has no interactive contract and dominates happy-dom render cost.
+vi.mock('../detail/builder/grid-texture', () => ({
+  SkillBuilderGridTexture: () => null,
 }))
 
 export function createSkillDetail(
@@ -517,6 +528,8 @@ export function renderSkillDetailPage({
   strict?: boolean
 } = {}) {
   const { wrapper, onUrlUpdate } = createNuqsTestWrapper({ searchParams })
+  if (!queryClient.getQueryData(consoleQuery.systemFeatures.get.queryKey()))
+    seedSystemFeatures(queryClient)
 
   return {
     ...render(
@@ -572,7 +585,7 @@ export function placeCaretAtEnd(element: HTMLElement) {
 export function getFileTreeItem(path: string) {
   const fileButton = document.querySelector(`[title="${path}"]`)
   const treeItem = fileButton?.closest('[data-skill-file-tree-item]')
-  if (!(treeItem instanceof HTMLElement)) throw new Error(`file tree item not found: ${path}`)
+  if (!(treeItem instanceof HTMLElement)) throw new TypeError(`file tree item not found: ${path}`)
 
   return treeItem
 }
@@ -615,14 +628,15 @@ export function preserveDraftFilesOnSave() {
 
 export function getFileTreeButton(path: string) {
   const fileButton = document.querySelector(`[title="${path}"]`)
-  if (!(fileButton instanceof HTMLButtonElement)) throw new Error(`file button not found: ${path}`)
+  if (!(fileButton instanceof HTMLButtonElement))
+    throw new TypeError(`file button not found: ${path}`)
 
   return fileButton
 }
 
 export function getFileTreeContextRegion() {
   const region = document.querySelector('[data-skill-file-tree-context-region]')
-  if (!(region instanceof HTMLElement)) throw new Error('file tree context region not found')
+  if (!(region instanceof HTMLElement)) throw new TypeError('file tree context region not found')
 
   return region
 }
@@ -680,7 +694,8 @@ export async function openVersionRowActions(
 ) {
   const versionText = await screen.findByText(versionName)
   const versionRow = versionText.closest('li')
-  if (!(versionRow instanceof HTMLElement)) throw new Error(`version row not found: ${versionName}`)
+  if (!(versionRow instanceof HTMLElement))
+    throw new TypeError(`version row not found: ${versionName}`)
   const buttons = within(versionRow).getAllByRole('button')
   const actionButton = buttons.at(-1)
   if (!actionButton) throw new Error(`version row action not found: ${versionName}`)
@@ -698,8 +713,13 @@ export function resetDetailPageFixture() {
   mocks.request.mockImplementation(async (_url, _init, options) => {
     const req = options.request
     const pathname = new URL(req.url).pathname
-    // Model parameter rules go through the console client and land on the fetch mock.
-    if (pathname.endsWith('/models/parameter-rules')) return mocks.modelParameterRulesFetch(req)
+    // Console requests that read from the shared fetch mock land here once `@/service/base` is mocked.
+    if (
+      pathname.endsWith('/models/parameter-rules') ||
+      pathname.endsWith('/system-features') ||
+      pathname.endsWith('/features')
+    )
+      return mocks.modelParameterRulesFetch(req)
     if (req.method === 'POST' && /\/skills\/[^/]+\/restore$/.test(pathname))
       return Response.json(mocks.skillDetail)
     if (req.method === 'DELETE' && /\/skills\/[^/]+\/versions\/[^/]+$/.test(pathname))
@@ -708,12 +728,20 @@ export function resetDetailPageFixture() {
   })
   mocks.modelParameterRulesFetch.mockImplementation(async (input) => {
     const url = input instanceof Request ? input.url : String(input)
+    if (url.endsWith('/system-features')) return Response.json(createSystemFeaturesFixture())
+    if (url.endsWith('/features'))
+      return Response.json(
+        createFeaturesFixture({
+          billing: { subscription: { plan: mocks.supportPlan } },
+        }),
+      )
     if (!url.includes('/models/parameter-rules'))
       throw new Error(`Unexpected Skill detail request: ${url}`)
     return Response.json({ data: [] })
   })
   vi.stubGlobal('fetch', mocks.modelParameterRulesFetch)
-  mocks.routeSkillId = 'skill-1'
+  detailNavigation.navigate('/skills/skill-1', { params: { skillId: 'skill-1' } })
+  mocks.supportPlan = 'sandbox'
   mocks.defaultTextGenerationModel = {
     provider: {
       provider: 'langgenius/openai/openai',
@@ -813,7 +841,9 @@ export function resetDetailPageFixture() {
         ...nextDetail,
         files: mocks.skillDetail?.files ?? nextDetail.files,
       }
-      return nextDetail
+      // Like the API, a metadata write returns the skill without its files.
+      const { files: _files, ...skill } = nextDetail
+      return skill
     },
   )
   mocks.publishSkillMutationFn.mockImplementation(async () => {
