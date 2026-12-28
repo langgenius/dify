@@ -6,16 +6,17 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from enums import DeploymentEdition
 from models.account import Account, Tenant
 from models.model import App, AppMode
-from models.trigger import AppTrigger, WorkflowPluginTrigger
+from models.trigger import AppTrigger, WorkflowPluginTrigger, WorkflowSchedulePlan
 from models.workflow import Workflow
 from services.workflow_service import WorkflowService
+from tests.helpers.db_containers import set_statement_timeout
 
 
 @pytest.fixture
@@ -61,7 +62,17 @@ def test_publish_signal_shares_workflow_and_binding_transaction(
                     "event_name": "issues",
                     "subscription_id": next_subscription_id,
                 },
-            }
+            },
+            {
+                "id": "schedule-event",
+                "data": {
+                    "type": "trigger-schedule",
+                    "title": "Daily schedule",
+                    "mode": "cron",
+                    "cron_expression": "0 9 * * *",
+                    "timezone": "UTC",
+                },
+            },
         ],
         "edges": [],
     }
@@ -106,7 +117,7 @@ def test_publish_signal_shares_workflow_and_binding_transaction(
     # just as the controller does, while the plugin listener borrows that transaction.
     sessions = sessionmaker(bind=db_session_with_containers.get_bind(), expire_on_commit=False)
     with sessions() as publisher:
-        publisher.execute(text("SET LOCAL statement_timeout = '5s'"))
+        set_statement_timeout(publisher, seconds=5)
         published_app = publisher.get(App, app_id)
         publishing_account = publisher.get(Account, account_id)
         assert published_app is not None
@@ -137,3 +148,6 @@ def test_publish_signal_shares_workflow_and_binding_transaction(
         assert saved_binding.event_name == ("issues" if commit else "push")
         assert (reader.get(Workflow, new_workflow_id) is not None) == commit
         assert (reader.scalar(select(AppTrigger.id).where(AppTrigger.app_id == app_id)) is not None) == commit
+        assert (
+            reader.scalar(select(WorkflowSchedulePlan.id).where(WorkflowSchedulePlan.app_id == app_id)) is not None
+        ) == commit

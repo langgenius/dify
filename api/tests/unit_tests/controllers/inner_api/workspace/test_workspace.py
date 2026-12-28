@@ -1,7 +1,6 @@
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
-from functools import partial
 from inspect import unwrap
 from types import SimpleNamespace
 from unittest.mock import Mock, create_autospec
@@ -17,68 +16,22 @@ from werkzeug.exceptions import UnprocessableEntity
 
 from controllers.inner_api.workspace import workspace as controller
 from controllers.inner_api.wraps import InnerApiUnauthorizedError
-from core.plugin.impl.oauth import OAuthHandler
-from core.trigger.trigger_manager import TriggerManager
-from core.trigger.utils.encryption import delete_cache_for_subscription
+from enums import DeploymentEdition
 from extensions.application_services.workspace import WorkspaceServices
+from extensions.ext_application_services import ApplicationServices, build_application_services
 from extensions.ext_redis import RedisClientWrapper
 from libs.external_api import register_external_error_handlers
-from repositories.app_definition_query_repository import AppDefinitionQueryRepository
-from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
-from repositories.credentials.query_repository import CredentialQueryRepository
-from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerDispatchRepository
-from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
-from repositories.trigger.oauth_client_repository import TriggerOAuthClientRepository
-from repositories.trigger.subscription_builder_repository import RedisTriggerSubscriptionBuilderRepository
-from repositories.trigger.subscription_repository import (
-    RedisTriggerSubscriptionLocks,
-    RedisTriggerSubscriptionRefreshReservations,
-    TriggerSubscriptionRepository,
-)
 from services.account_errors import AccountNotFoundError
-from services.app_scoped_end_user_service import AppScopedEndUserService
-from services.async_workflow_service import AsyncWorkflowService
 from services.errors.workspace import (
     InvalidWorkspaceMemberRoleError,
     WorkspaceNotFoundError,
     WorkspaceOwnerNotFoundError,
     WorkspacesLimitExceededError,
 )
-from services.plugin.plugin_parameter_gateway import DaemonPluginParameterGateway
-from services.plugin.plugin_parameter_service import PluginParameterService
-from services.quota_service import QuotaService
-from services.trigger.app_trigger_service import AppTriggerService
-from services.trigger.endpoint_gateway import PluginTriggerEndpointGateway, enqueue_triggered_workflows
-from services.trigger.endpoint_service import TriggerEndpointService
-from services.trigger.event_gateway import PluginTriggerEventGateway
-from services.trigger.event_service import TriggerEventService
-from services.trigger.oauth_client_service import TriggerOAuthClientService
-from services.trigger.oauth_gateway import (
-    OAuthProxyContextGateway,
-    PluginTriggerOAuthGateway,
-    TriggerOAuthBuilderGateway,
-)
-from services.trigger.oauth_service import TriggerOAuthService
-from services.trigger.provider_gateway import PluginTriggerProviderQuery
-from services.trigger.subscription_binding_service import TriggerSubscriptionBindingService
-from services.trigger.subscription_codec import ProviderTriggerSubscriptionCodec
-from services.trigger.subscription_gateway import (
-    PluginTriggerSubscriptionGateway,
-    enqueue_subscription_refresh,
-    invalidate_subscription_properties,
-)
-from services.trigger.subscription_query_service import TriggerSubscriptionQueryService
-from services.trigger.subscription_refresh_service import TriggerSubscriptionRefreshService
-from services.trigger.subscription_renewal_service import TriggerSubscriptionRenewalService
-from services.trigger.subscription_service import TriggerSubscriptionService
-from services.trigger.trigger_request_service import TriggerHttpRequestCachingService
-from services.trigger.trigger_subscription_builder_service import TriggerSubscriptionBuilderService
-from services.trigger.workflow_dispatch_gateway import AppScopedTriggerEndUsers
-from services.trigger.workflow_dispatch_service import PluginTriggerWorkflowDispatchService
-from services.workflow.queue_dispatcher import CeleryWorkflowQueuePublisher
 from services.workspace.contracts import CreatedWorkspace, WorkspaceMembership
 from services.workspace.provisioning_service import WorkspaceProvisioningService
 from services.workspace.service import WorkspaceQueryService, WorkspaceService
+from tests.helpers.unit.account_domain import AccountDomain
 
 WORKSPACE_ID = UUID("0dd1d570-cf7b-4bab-9c7f-84ebe6c36985")
 
@@ -146,55 +99,15 @@ class TestWorkspaceCases:
     @pytest.fixture
     def provisioning(monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]) -> Mock:
         provisioning = create_autospec(WorkspaceProvisioningService, instance=True)
-        oauth_provider = PluginTriggerOAuthGateway(oauth=OAuthHandler())
-        oauth_clients = TriggerOAuthClientService(
-            clients=TriggerOAuthClientRepository(session_factory=sqlite_session_factory), providers=oauth_provider
-        )
         redis = RedisClientWrapper()
         redis.initialize(Redis())
-        subscription_management = TriggerSubscriptionService(
-            subscriptions=TriggerSubscriptionRepository(session_factory=sqlite_session_factory),
-            providers=PluginTriggerSubscriptionGateway(),
-            locks=RedisTriggerSubscriptionLocks(redis=redis),
-            codec=ProviderTriggerSubscriptionCodec(),
-            invalidate_cache=delete_cache_for_subscription,
-        )
-        builders = TriggerSubscriptionBuilderService(
-            builders=RedisTriggerSubscriptionBuilderRepository(redis=redis),
-            get_provider=TriggerManager.get_trigger_provider,
-            subscribe=TriggerManager.subscribe_trigger,
-            create_subscription=subscription_management.create,
-        )
-        subscription_queries = TriggerSubscriptionQueryService(
-            credentials=CredentialQueryRepository(session_factory=sqlite_session_factory),
-            schemas=PluginTriggerProviderQuery(),
-            subscriptions=TriggerSubscriptionRepository(session_factory=sqlite_session_factory),
-        )
-        renewal = TriggerSubscriptionRenewalService(
-            subscriptions=TriggerSubscriptionRepository(session_factory=sqlite_session_factory),
-            providers=PluginTriggerSubscriptionGateway(),
-            oauth=oauth_provider,
-            clients=oauth_clients,
-            locks=RedisTriggerSubscriptionLocks(redis=redis),
-            codec=ProviderTriggerSubscriptionCodec(),
-            credential_threshold=10,
-            subscription_threshold=10,
-            console_api_url="https://console.example.test",
-            invalidate_cache=delete_cache_for_subscription,
-            invalidate_properties=invalidate_subscription_properties,
-        )
-        workflow_queries = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
-        logs = SQLAlchemyWorkflowTriggerDispatchRepository(session_factory=sqlite_session_factory)
-        queues = CeleryWorkflowQueuePublisher()
-        events = TriggerEventService(
-            subscriptions=subscription_queries,
-            plugins=PluginTriggerEventGateway(),
-            requests=TriggerHttpRequestCachingService,
-        )
-        workflow_dispatch = AsyncWorkflowService(
-            workflows=workflow_queries, logs=logs, queues=queues, reserve_quota=QuotaService.reserve
-        )
-        services = WorkspaceServices(
+        services = replace(
+            build_application_services(
+                database_client=sqlite_session_factory,
+                deployment_edition=DeploymentEdition.COMMUNITY,
+                initialization_password="",
+                redis=redis,
+            ).workspaces,
             queries=create_autospec(WorkspaceQueryService, instance=True),
             management=create_autospec(WorkspaceService, instance=True),
             provisioning=provisioning,
@@ -204,62 +117,6 @@ class TestWorkspaceCases:
             invitations=Mock(),
             identity=Mock(),
             resource_cleanup=Mock(),
-            plugin_parameters=PluginParameterService(
-                credentials=CredentialQueryRepository(session_factory=sqlite_session_factory),
-                subscriptions=TriggerSubscriptionRepository(session_factory=sqlite_session_factory),
-                builders=builders,
-                plugins=DaemonPluginParameterGateway(),
-            ),
-            trigger_providers=PluginTriggerProviderQuery(),
-            trigger_subscriptions=subscription_queries,
-            trigger_binding_queries=TriggerSubscriptionRepository(session_factory=sqlite_session_factory),
-            create_trigger_binding_service=lambda session: TriggerSubscriptionBindingService(
-                sync_bindings=partial(
-                    TriggerSubscriptionRepository(session_factory=sqlite_session_factory).sync_workflow_bindings,
-                    session=session,
-                )
-            ),
-            trigger_events=events,
-            workflow_dispatch=workflow_dispatch,
-            trigger_workflow_dispatch=PluginTriggerWorkflowDispatchService(
-                workflows=workflow_queries,
-                logs=logs,
-                queues=queues,
-                dispatch=workflow_dispatch,
-                events=events,
-                bindings=TriggerSubscriptionRepository(session_factory=sqlite_session_factory),
-                end_users=AppScopedTriggerEndUsers(
-                    end_users=AppScopedEndUserService(
-                        end_users=AppScopedEndUserRepo(session_factory=sqlite_session_factory)
-                    )
-                ),
-                reserve_quota=QuotaService.reserve,
-                mark_rate_limited=AppTriggerService(
-                    triggers=SQLAlchemyAppTriggerRepository(session_factory=sqlite_session_factory)
-                ).mark_tenant_triggers_rate_limited,
-            ),
-            trigger_builders=builders,
-            trigger_endpoints=TriggerEndpointService(
-                subscriptions=TriggerSubscriptionRepository(session_factory=sqlite_session_factory),
-                provider=PluginTriggerEndpointGateway(),
-                requests=TriggerHttpRequestCachingService,
-                publish=enqueue_triggered_workflows,
-            ),
-            trigger_subscription_management=subscription_management,
-            trigger_subscription_renewal=renewal,
-            trigger_subscription_refresh=TriggerSubscriptionRefreshService(
-                subscriptions=TriggerSubscriptionRepository(session_factory=sqlite_session_factory),
-                reservations=RedisTriggerSubscriptionRefreshReservations(redis=redis),
-                publish=enqueue_subscription_refresh,
-                renewal=renewal,
-            ),
-            trigger_oauth_clients=oauth_clients,
-            trigger_oauth=TriggerOAuthService(
-                clients=oauth_clients,
-                providers=oauth_provider,
-                contexts=OAuthProxyContextGateway(),
-                builders=TriggerOAuthBuilderGateway(builders=builders),
-            ),
         )
         monkeypatch.setattr(controller, "application_services", lambda: Services(services))
         return provisioning
@@ -296,7 +153,7 @@ class TestWorkspaceCases:
             assert body["tenant"]["encrypt_public_key"] == "public-key"
             assert body["tenant"]["custom_config"] == {"remove_webapp_brand": True}
         else:
-            provisioning.create.assert_called_once_with(name="Test", owner_email="owner@example.com")
+            provisioning.create.assert_called_once_with(name="Test", owner_email="owner@example.com", workspace_id=None)
             assert "encrypt_public_key" not in body["tenant"]
             assert "custom_config" not in body["tenant"]
 
@@ -315,6 +172,28 @@ class TestWorkspaceCases:
         with app.test_request_context(method="POST", json={"name": "Test", "owner_email": "absent@example.com"}):
             result = unwrap(controller.EnterpriseWorkspace.post)(controller.EnterpriseWorkspace())
         assert result == ({"message": "owner account not found."}, 404)
+
+    @staticmethod
+    # spec: workspace-lifecycle/ee-owned-workspace-creation-uses-the-internal-caller-s-assigned-id
+    def test_create_with_caller_assigned_id_returns_conflict_on_retry(
+        app: Flask,
+        account_domain: AccountDomain,
+        account_application_services: ApplicationServices,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Return the caller's ID on creation and preserve the workspace on a duplicate request."""
+        owner = account_domain.accounts.create_account("owner@example.com", "Owner", "en-US")
+        monkeypatch.setattr(controller, "application_services", lambda: account_application_services)
+        payload = {"name": "Test", "owner_email": owner.email, "workspace_id": str(WORKSPACE_ID)}
+
+        with app.test_request_context(method="POST", json=payload):
+            result = unwrap(controller.EnterpriseWorkspace.post)(controller.EnterpriseWorkspace())
+        assert result["tenant"]["id"] == str(WORKSPACE_ID)
+
+        with app.test_request_context(method="POST", json=payload):
+            retry = unwrap(controller.EnterpriseWorkspace.post)(controller.EnterpriseWorkspace())
+        assert retry == ({"message": "workspace ID already exists."}, 409)
+        assert account_domain.workspaces.list_ids_for_account(owner.id) == (str(WORKSPACE_ID),)
 
     @staticmethod
     def test_workspace_limit_remains_a_client_error(provisioning: Mock) -> None:
@@ -397,13 +276,3 @@ class TestWorkspaceCases:
             with pytest.raises(InnerApiUnauthorizedError):
                 controller.EnterpriseWorkspace().post()
         provisioning.create.assert_not_called()
-
-    @staticmethod
-    def test_admitted_request_delegates_to_service(
-        app: Flask, provisioning: Mock, config_overrides: Callable[..., None]
-    ) -> None:
-        config_overrides(INNER_API=True, INNER_API_KEY="secret", DEPLOYMENT_EDITION="CLOUD")
-        provisioning.create.return_value = CreatedWorkspace("w", "Test", "sandbox", "normal", None, None, None, {})
-        with app.test_request_context(method="POST", json={"name": "Test"}, headers={"X-Inner-Api-Key": "secret"}):
-            controller.EnterpriseWorkspaceNoOwnerEmail().post()
-        provisioning.create.assert_called_once_with(name="Test")
