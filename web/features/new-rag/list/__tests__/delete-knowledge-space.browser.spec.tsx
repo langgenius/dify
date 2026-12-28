@@ -5,6 +5,7 @@ import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { apiError, hold, installFakeApi } from '@/test/fake-api'
+import { createTestNavigation } from '@/test/next-navigation'
 import { NewKnowledgeList } from '../new-knowledge-list'
 
 type KnowledgeFsSpaceListItemResponse = Awaited<
@@ -78,10 +79,13 @@ async function setup(ids: string[]) {
   })
   onTestFinished(fake)
   const { queryClient } = createConsoleQueryWrapper({ systemFeatures: { rbac_enabled: true } })
+  const { NavigationProvider } = createTestNavigation()
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
       <NuqsTestingAdapter>
-        <NewKnowledgeList />
+        <NavigationProvider>
+          <NewKnowledgeList />
+        </NavigationProvider>
       </NuqsTestingAdapter>
     </QueryClientTestProvider>,
   )

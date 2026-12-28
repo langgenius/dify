@@ -28,20 +28,22 @@ const fake = setupFakeApi(() => ({
 }))
 
 const create = () => agentRegion().getByRole('link', { name: 'knowledgeCreate.createTitle' })
-const play = () => page.getByRole('button', { name: 'common.operation.play' })
-const pause = () => page.getByRole('button', { name: 'common.operation.pause' })
-const chapters = [
-  'create',
-  'upload',
-  'overview',
-  'segments',
-  'ask',
-  'analyze',
-  'answer',
-  'source',
-] as const
-const chapter = (name: (typeof chapters)[number]) =>
-  page.getByRole('button', { name: `knowledgeSpace.guide.${name}` })
+const createAction = () =>
+  guideDialog('research').getByRole('button', { name: 'knowledgeCreate.createTitle' })
+
+async function reachResearch() {
+  await expect.element(agentRegion().getByText('knowledgeSpace.emptyTitle')).toBeVisible()
+  await guideButton().click()
+  for (const step of ['organize', 'add'] as const) {
+    const dialog = guideDialog(step)
+    await expect.element(dialog).toBeVisible()
+    await expect
+      .element(dialog.getByRole('button', { name: 'knowledgeCreate.createTitle' }))
+      .not.toBeInTheDocument()
+    await dialog.getByRole('button', { name: 'agentRoster.external.guide.next' }).click()
+  }
+  await expect.element(guideDialog('research')).toBeVisible()
+}
 
 describe('NewKnowledgeList empty workspace', () => {
   beforeEach(async () => {
@@ -49,15 +51,17 @@ describe('NewKnowledgeList empty workspace', () => {
   })
 
   // spec: knowledge-spaces/member-allowed-to-create-in-an-empty-workspace
-  it('plays the guide inline and lets a creator start immediately with one link', async () => {
+  it('offers the guide beside Create without starting a demo or blocking direct creation', async () => {
     await emulateReducedMotion(false)
     const { router } = await setup({ knowledgeFsFeatures: { upload_enabled: false } })
 
-    await expect.element(pause()).toBeVisible()
-    await expect.element(chapter('create')).toHaveAttribute('aria-pressed', 'true')
-    await expect.element(page.getByText('knowledgeSpace.guide.createHint')).toBeVisible()
-    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+    await expect.element(agentRegion().getByText('knowledgeSpace.emptyTitle')).toBeVisible()
+    await expect.element(agentRegion().getByText('knowledgeSpace.emptyDescription')).toBeVisible()
     await expect.element(search()).not.toBeInTheDocument()
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+    await expect
+      .element(agentRegion().getByRole('button', { name: /^common\.operation\.(play|pause)$/ }))
+      .not.toBeInTheDocument()
     await expect.element(create()).toBeVisible()
     await expect.element(create()).toHaveAttribute('href', '/datasets/new/create')
     await expect.element(guideButton()).toBeVisible()
@@ -66,87 +70,35 @@ describe('NewKnowledgeList empty workspace', () => {
   })
 
   // spec: knowledge-spaces/reopen-the-guide-from-the-agent-list
-  it('opens the full guide next to Create without losing the inline chapter', async () => {
+  it('returns focus after dismissal and starts a new guide at the first step', async () => {
     await setup()
-    await expect.element(page.getByText('knowledgeSpace.emptyTitle')).toBeVisible()
-    await chapter('answer').click()
-    await expect.element(chapter('answer')).toHaveAttribute('aria-pressed', 'true')
-
-    await guideButton().click()
-    await expect.element(guideDialog().getByText('knowledgeSpace.guide.createHint')).toBeVisible()
-    await expect.element(guideDialog().getByRole('link')).not.toBeInTheDocument()
-    await userEvent.keyboard('{Escape}')
-    await expect.element(guideDialog()).not.toBeInTheDocument()
+    await reachResearch()
+    await guideDialog('research').getByRole('button', { name: 'common.operation.close' }).click()
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
     await expect.element(guideButton()).toHaveFocus()
-    await expect.element(chapter('answer')).toHaveAttribute('aria-pressed', 'true')
     await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
     await expect.element(create()).toHaveFocus()
-  })
 
-  // spec: knowledge-spaces/watch-the-guide-with-reduced-motion
-  it('starts paused with reduced motion and allows seeking, playback and pausing', async () => {
-    await setup()
-    await expect.element(play()).toBeVisible()
-    await expect.element(chapter('create')).toHaveAttribute('aria-pressed', 'true')
-    await expect.element(page.getByText('knowledgeSpace.guide.createHint')).toBeVisible()
-
-    await chapter('analyze').click()
-    await expect.element(chapter('analyze')).toHaveAttribute('aria-pressed', 'true')
-    await expect.element(chapter('create')).toHaveAttribute('aria-pressed', 'false')
-    await expect.element(page.getByText('knowledgeSpace.guide.analyzeHint')).toBeVisible()
-    await play().click()
-    await pause().click()
-    await expect.element(play()).toBeVisible()
-
-    await chapter('create').click()
-    await expect.element(chapter('create')).toHaveAttribute('aria-pressed', 'true')
-    await expect.element(chapter('analyze')).toHaveAttribute('aria-pressed', 'false')
-    await expect.element(page.getByText('knowledgeSpace.guide.createHint')).toBeVisible()
-  })
-
-  // spec: knowledge-spaces/explore-the-guide-without-changing-the-workspace
-  it('jumps to each part and pauses without creating or uploading anything', async () => {
-    await page.viewport(390, 844)
-    const { router } = await setup()
-
-    // Seek backwards to exercise direct navigation, including a jump from the form to the source.
-    for (const name of [...chapters].reverse()) {
-      await play().click()
-      await expect.element(pause()).toBeVisible()
-      await chapter(name).click()
-      await expect.element(chapter(name)).toHaveAttribute('aria-pressed', 'true')
-      await expect.element(play()).toBeVisible()
-      const hint =
-        name === 'source'
-          ? /^knowledgeSpace\.guide\.sourceHint/
-          : `knowledgeSpace.guide.${name}Hint`
-      await expect.element(page.getByText(hint)).toBeVisible()
-    }
-
-    expect(fake.console.knowledgeFs.spaces.post).not.toHaveBeenCalled()
-    expect(fake.console.knowledgeFs.uploads.post).not.toHaveBeenCalled()
-    expect(fake.console.knowledgeFs.spaces.byControlSpaceId.documents.post).not.toHaveBeenCalled()
-    expect(router.push).not.toHaveBeenCalled()
+    await guideButton().click()
+    await expect.element(guideDialog()).toBeVisible()
+    await guideDialog().getByRole('button', { name: 'common.operation.skip' }).click()
     await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+    await expect.element(guideButton()).toHaveFocus()
   })
 
   // spec: knowledge-spaces/check-the-source-of-a-research-answer
-  it('pauses at the selected source and lets the reader return directly to the answer', async () => {
+  // spec: knowledge-spaces/explore-the-guide-without-changing-the-workspace
+  it('only navigates on the final Create action and never submits the example', async () => {
     const { router } = await setup()
-    await play().click()
-    await expect.element(pause()).toBeVisible()
-    await chapter('source').click()
-    await expect.element(chapter('source')).toHaveAttribute('aria-pressed', 'true')
-    await expect.element(page.getByText(/^knowledgeSpace\.guide\.sourceHint/)).toBeVisible()
-    await expect.element(play()).toBeVisible()
-
-    await chapter('answer').click()
-    await expect.element(chapter('answer')).toHaveAttribute('aria-pressed', 'true')
-    await expect.element(chapter('source')).toHaveAttribute('aria-pressed', 'false')
-    await expect.element(page.getByText('knowledgeSpace.guide.answerHint')).toBeVisible()
-    await expect.element(play()).toBeVisible()
-    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+    await reachResearch()
+    await expect.element(createAction()).toBeVisible()
     expect(router.push).not.toHaveBeenCalled()
+
+    await createAction().click()
+    expect(router.push).toHaveBeenCalledExactlyOnceWith('/datasets/new/create')
+    expect(fake.console.knowledgeFs.spaces.post).not.toHaveBeenCalled()
+    expect(fake.console.knowledgeFs.uploads.post).not.toHaveBeenCalled()
+    expect(fake.console.knowledgeFs.spaces.byControlSpaceId.documents.post).not.toHaveBeenCalled()
   })
 
   // spec: knowledge-spaces/read-only-member-in-an-empty-workspace
@@ -154,17 +106,21 @@ describe('NewKnowledgeList empty workspace', () => {
     ['external-connect only', ['dataset.external.connect']],
     ['read-only', []],
   ])(
-    'lets %s members inspect the inline guide without offering creation',
+    'lets %s members finish the guide without offering creation',
     async (_, workspacePermissionKeys) => {
       await page.viewport(390, 844)
       const { router } = await setup({ workspacePermissionKeys })
       await expect.element(page.getByText('knowledgeSpace.readOnlyEmpty')).toBeVisible()
       await expect.element(create()).not.toBeInTheDocument()
-      await expect.element(guideButton()).toBeVisible()
 
-      await chapter('answer').click()
-      await expect.element(page.getByText('knowledgeSpace.guide.answerHint')).toBeVisible()
+      await reachResearch()
+      await expect.element(createAction()).not.toBeInTheDocument()
+      await expect.element(guideDialog('research').getByRole('link')).not.toBeInTheDocument()
+      await guideDialog('research')
+        .getByRole('button', { name: 'agentRoster.external.guide.gotIt' })
+        .click()
       await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+      await expect.element(guideButton()).toHaveFocus()
       await expect.element(create()).not.toBeInTheDocument()
       expect(router.push).not.toHaveBeenCalled()
     },

@@ -490,7 +490,9 @@ describe('KnowledgeFS view', () => {
     const trigger = agent.getByRole('button', guideButton)
     expect(screen.getByRole('button', guideButton)).toBe(trigger)
     await user.click(trigger)
-    expect(await screen.findByRole('dialog', guideButton)).toBeInTheDocument()
+    expect(
+      await screen.findByRole('dialog', { name: 'knowledgeSpace.guide.organize.title' }),
+    ).toBeInTheDocument()
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(screen.getByRole('tab', { ...agentView, selected: true })).toBeInTheDocument()

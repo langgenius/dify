@@ -32,6 +32,7 @@ const cursorScreenScale = 0.75
 /** What every guide scene takes from the dialog: the session's playback choice. */
 export type GuideSceneProps = {
   playback: GuidePlayback
+  showOnSmallScreens?: boolean
   playLabel: string
   pauseLabel: string
   onPlaybackChange: (playback: GuidePlayback) => void
@@ -40,8 +41,6 @@ export type GuideSceneProps = {
 type GuideSceneFrameProps<Beat extends string, Target extends string> = GuideSceneProps & {
   script: SceneScript<Beat, Target>
   children: ReactNode
-  /** Optional chapter navigation shares the session clock and sits outside the inert stage. */
-  controls?: ReactNode
 }
 
 /**
@@ -57,12 +56,11 @@ export function GuideSceneFrame<Beat extends string, Target extends string>({
   pauseLabel,
   onPlaybackChange,
   children,
-  controls,
+  showOnSmallScreens,
 }: GuideSceneFrameProps<Beat, Target>) {
   const [timeline] = useState(() => {
     const created = createTimeline(script.duration, { loop: true })
-    // A chaptered guide can be explored manually from the first capture.
-    if (!controls && playback === 'paused') created.skip()
+    if (playback === 'paused') created.skip()
     return created
   })
   const [scene] = useState<SceneContextValue>(() => ({ script, targets: new Map() }))
@@ -71,7 +69,6 @@ export function GuideSceneFrame<Beat extends string, Target extends string>({
   const stageRef = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(0)
   const visible = scale > 0
-  const hasChapters = !!controls
   const shouldPlay = playback === 'playing' || (playback === 'auto' && !reducedMotion)
 
   useEffect(() => {
@@ -90,16 +87,16 @@ export function GuideSceneFrame<Beat extends string, Target extends string>({
       const { seconds, duration } = timeline.getState()
       if (seconds >= duration) timeline.seek(duration - loopFadeOut)
       timeline.play()
-    } else if (playback === 'auto' && !hasChapters) {
+    } else if (playback === 'auto') {
       timeline.skip()
     }
     return () => timeline.pause()
-  }, [timeline, visible, playback, shouldPlay, hasChapters])
+  }, [timeline, visible, playback, shouldPlay])
 
   return (
     <TimelineContext value={timeline}>
       <SceneContext value={scene}>
-        <div className={cn('relative', !controls && '@max-[480px]:hidden')}>
+        <div className={cn('relative', !showOnSmallScreens && '@max-[480px]:hidden')}>
           <div
             ref={frameRef}
             aria-hidden
@@ -114,19 +111,17 @@ export function GuideSceneFrame<Beat extends string, Target extends string>({
                 className="absolute inset-s-0 top-0 origin-top-left rtl:origin-top-right"
               >
                 <SceneCamera>{children}</SceneCamera>
-                {(!hasChapters || shouldPlay) && <SceneCursor stageScale={scale} />}
+                <SceneCursor stageScale={scale} />
                 <LoopFade stageRef={stageRef} />
               </div>
             )}
           </div>
-          <div className={controls ? 'mt-2 flex items-start gap-2' : 'absolute inset-s-2 bottom-2'}>
+          <div className="absolute inset-s-2 bottom-2">
             <PlaybackControl
-              coverStage={hasChapters}
               playLabel={playLabel}
               pauseLabel={pauseLabel}
               onPlaybackChange={onPlaybackChange}
             />
-            {controls}
           </div>
         </div>
       </SceneContext>
@@ -212,13 +207,10 @@ function LoopFade({ stageRef }: { stageRef: RefObject<HTMLDivElement | null> }) 
 }
 
 function PlaybackControl({
-  coverStage,
   playLabel,
   pauseLabel,
   onPlaybackChange,
-}: Pick<GuideSceneProps, 'playLabel' | 'pauseLabel' | 'onPlaybackChange'> & {
-  coverStage: boolean
-}) {
+}: Pick<GuideSceneProps, 'playLabel' | 'pauseLabel' | 'onPlaybackChange'>) {
   const playing = useTimeline(isPlaying)
   const label = playing ? pauseLabel : playLabel
 
@@ -229,12 +221,7 @@ function PlaybackControl({
           <IconButton
             aria-label={label}
             size="lg"
-            variant={coverStage ? 'tertiary' : 'secondary'}
-            className={
-              coverStage
-                ? 'after:absolute after:inset-x-0 after:top-0 after:aspect-video after:cursor-pointer'
-                : undefined
-            }
+            variant="secondary"
             onClick={() => onPlaybackChange(playing ? 'paused' : 'playing')}
           >
             <span

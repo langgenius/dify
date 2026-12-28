@@ -8,7 +8,6 @@ import { KnowledgeCardSkeleton } from '@/app/components/base/knowledge-card'
 import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
 import Link from '@/next/link'
 import { newKnowledgeCreatePath } from '../routes'
-import { KnowledgeDemo } from './guide/dialog'
 
 export function NewKnowledgeLoadingState() {
   const { t } = useTranslation(['common'])
@@ -48,54 +47,50 @@ export function NewKnowledgePageState({
 export function NewKnowledgeEmptyState({
   canCreate,
   guideButton,
-  guideOpen,
 }: {
   canCreate: boolean
   guideButton: ReactNode
-  guideOpen: boolean
 }) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeCreate'])
 
   return (
-    <div className="@container flex flex-1 items-center justify-center px-5 py-8">
-      <div className="flex w-full max-w-280 flex-col items-center justify-center gap-8 @4xl:flex-row @5xl:gap-10">
-        <div className="flex w-full max-w-168 min-w-0 flex-col items-start @4xl:w-96 @4xl:shrink-0">
-          <span aria-hidden className="mb-4 i-ri-book-open-line size-10 text-text-accent" />
-          <h2 className="title-4xl-semi-bold text-balance text-text-primary">
-            {t(($) => $.emptyTitle)}
-          </h2>
-          <p className="mt-3 max-w-[32em] body-lg-regular leading-6 text-pretty text-text-secondary">
-            {t(($) => $.emptyDescription)}
-          </p>
-          {!canCreate && (
-            <p className="mt-4 body-sm-regular text-text-secondary">{t(($) => $.readOnlyEmpty)}</p>
-          )}
-          <div className="mt-6 flex max-w-full flex-wrap items-center gap-2">
-            {canCreate && (
-              <Link
-                href={newKnowledgeCreatePath}
-                className={cn(
-                  buttonVariants({ variant: 'primary', size: 'lg' }),
-                  'max-w-full gap-1 @max-sm:px-2 @max-sm:text-[13px]',
-                )}
-              >
-                <span aria-hidden className="i-ri-add-line size-4 shrink-0" />
-                {t(($) => $.createTitle, { ns: 'knowledgeCreate' })}
-              </Link>
-            )}
-            {guideButton}
+    <div className="@container relative flex flex-1 items-center justify-center px-5 pt-10 pb-24 text-center">
+      <div className="flex w-full max-w-120 flex-col items-center">
+        <div aria-hidden className="relative mb-5 flex h-20 w-44 items-center justify-center">
+          <div className="absolute inset-x-0 top-2 h-16 bg-linear-to-r from-transparent via-state-accent-solid/10 to-transparent blur-xl" />
+          <div className="absolute start-6 flex size-12 -rotate-12 items-center justify-center rounded-xl border border-components-card-border bg-components-card-bg text-text-tertiary shadow-xs">
+            <span className="i-ri-file-text-line size-6" />
+          </div>
+          <div className="absolute end-6 flex size-12 rotate-12 items-center justify-center rounded-xl border border-components-card-border bg-components-card-bg text-text-tertiary shadow-xs">
+            <span className="i-ri-list-check-2 size-6" />
+          </div>
+          <div className="relative flex size-16 items-center justify-center rounded-2xl border border-components-panel-border bg-components-panel-bg text-text-accent shadow-md">
+            <span className="i-ri-book-open-line size-8" />
           </div>
         </div>
-        <div className="group/guide relative isolate w-full max-w-174 min-w-0 p-2 @4xl:flex-1">
-          {/* Extend only the card background so the centered recording never moves on hover. */}
-          <div
-            aria-hidden
-            className={cn(
-              'absolute inset-x-0 top-0 bottom-9 -z-10 rounded-2xl border border-components-panel-border bg-components-panel-bg shadow-sm',
-              'transition-[bottom] group-hover/guide:bottom-0 group-has-focus-visible/guide:bottom-0 motion-reduce:transition-none [@media(hover:none)]:bottom-0',
-            )}
-          />
-          <KnowledgeDemo suspended={guideOpen} />
+        <h2 className="title-4xl-semi-bold text-balance text-text-primary">
+          {t(($) => $.emptyTitle)}
+        </h2>
+        <p className="mt-2 max-w-104 body-lg-regular leading-6 text-balance text-text-secondary">
+          {t(($) => $.emptyDescription)}
+        </p>
+        {!canCreate && (
+          <p className="mt-3 body-sm-regular text-text-secondary">{t(($) => $.readOnlyEmpty)}</p>
+        )}
+        <div className="mt-6 flex max-w-full flex-wrap items-center justify-center gap-2">
+          {canCreate && (
+            <Link
+              href={newKnowledgeCreatePath}
+              className={cn(
+                buttonVariants({ variant: 'primary', size: 'lg' }),
+                'max-w-full gap-1 @max-sm:px-2 @max-sm:text-[13px]',
+              )}
+            >
+              <span aria-hidden className="i-ri-add-line size-4 shrink-0" />
+              {t(($) => $.createTitle, { ns: 'knowledgeCreate' })}
+            </Link>
+          )}
+          {guideButton}
         </div>
       </div>
     </div>
