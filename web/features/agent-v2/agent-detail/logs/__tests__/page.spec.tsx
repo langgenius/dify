@@ -569,6 +569,46 @@ describe('AgentLogsPage', () => {
       return { row, drawer, user }
     }
 
+    it.each(['list', 'messages'])(
+      'reconciles the unread marker for a bookmarked conversation when %s arrive first',
+      async (first) => {
+        const agentId = '019a0000-0000-7000-8000-000000000100'
+        const conversation_id = '019a0000-0000-7000-8000-000000000101'
+        const message_id = '019a0000-0000-7000-8000-000000000102'
+        const log = { ...populatedLogsResponse.data[0]!, conversation_id }
+        const list = createDeferred<AgentLogListResponse>()
+        const messages = createDeferred<AgentLogMessageListResponse>()
+        mocks.logsQueryFn
+          .mockReturnValueOnce(list.promise)
+          .mockResolvedValue({ ...populatedLogsResponse, data: [log] })
+        mocks.messagesQueryFn.mockReturnValue(messages.promise)
+        renderPage(
+          agentId,
+          `?conversation_id=${conversation_id}&message_id=${message_id}&surface=agent_app`,
+        )
+        const drawer = within(await screen.findByRole('dialog'))
+        const receiveList = () =>
+          list.resolve({ ...populatedLogsResponse, data: [{ ...log, unread: true }] })
+        const table = within(screen.getByRole('table', { hidden: true }))
+        const unread = () => table.queryAllByText('appLog.table.unread')
+        if (first === 'list') {
+          receiveList()
+          await table.findByText('Previous conversation')
+        }
+        expect(unread()).toHaveLength(first === 'list' ? 2 : 1)
+        messages.resolve({
+          ...messagesResponse,
+          data: [{ ...messagesResponse.data[0]!, id: message_id, conversation_id, message_id }],
+        })
+        expect(await drawer.findByText('Translated chapter summary')).toBeVisible()
+        if (first === 'messages') receiveList()
+        await table.findByText('Previous conversation')
+        // The column heading remains, but the unread marker disappears.
+        await waitFor(() => expect(unread()).toHaveLength(1))
+        expect(mocks.logsQueryFn).toHaveBeenCalledTimes(2)
+      },
+    )
+
     it('clears the unread marker once messages load while the drawer is open', async () => {
       const messages = createDeferred<AgentLogMessageListResponse>()
       mocks.messagesQueryFn.mockReturnValue(messages.promise)

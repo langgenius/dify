@@ -38,7 +38,17 @@ function logQueries(client: QueryClient, kind: LogKind, id: string) {
           )
         }
         const pages = client.getQueriesData<AgentLogListResponse>({ queryKey: list })
-        return pages.filter(([, page]) => page?.data.some(matches))
+        // A bookmark can finish reading the WebApp conversation before the list
+        // returns its pre-read snapshot. Restart that pending list in this case.
+        const linked = partialMatchKey(
+          key,
+          messages.key({ input: { query: { sources: ['webapp'] } } }),
+        )
+        return pages.filter(([pageKey, page]) =>
+          page
+            ? page.data.some(matches)
+            : linked && client.getQueryState(pageKey)?.fetchStatus === 'fetching',
+        )
       },
     }
   }
