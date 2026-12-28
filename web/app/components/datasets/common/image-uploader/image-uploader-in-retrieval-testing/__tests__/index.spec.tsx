@@ -1,13 +1,12 @@
 import type { FileEntity } from '../../types'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import ImageUploader from '../index'
 
 const upload = vi.hoisted(() => vi.fn())
 // boundary: fileUpload sends the image over XHR
-vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),
+vi.mock('@/app/components/base/file-uploader/file-upload', () => ({
   fileUpload: (options: unknown) => upload(options),
 }))
 vi.mock('@/service/console', async (importOriginal) => {

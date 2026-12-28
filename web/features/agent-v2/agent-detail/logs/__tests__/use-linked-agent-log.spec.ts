@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { linkedLogRange } from '../use-linked-agent-log'
 
 describe('linkedLogRange', () => {

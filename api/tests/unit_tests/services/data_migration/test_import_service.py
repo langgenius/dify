@@ -4,7 +4,7 @@ from typing import override
 
 import pytest
 import yaml
-from sqlalchemy import Engine, Executable, Select, event
+from sqlalchemy import Executable, Select, event
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration
@@ -36,17 +36,14 @@ from tests.helpers.unit.config_override import apply_config_overrides
 
 @dataclass(frozen=True)
 class Database:
-    """Typed database binding used by import code that still reads ``db.engine``."""
+    """Typed session binding shared by the import service tests."""
 
-    engine: Engine
     session: Session
 
 
 @pytest.fixture
-def database(sqlite_engine: Engine, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> Database:
-    database = Database(engine=sqlite_engine, session=sqlite_session)
-    monkeypatch.setattr(import_service, "db", database)
-    return database
+def database(sqlite_session: Session) -> Database:
+    return Database(session=sqlite_session)
 
 
 def _persist_tenant_account(
@@ -631,6 +628,50 @@ def test_ensure_workflow_app_is_published_updates_current_workflow(
     assert published_workflow is not None
     assert published_workflow.version != Workflow.VERSION_DRAFT
     assert published_workflow.marked_name == "Migration import"
+
+
+def test_ensure_workflow_app_is_published_defaults_to_the_shared_session_factory(database: Database) -> None:
+    _, account = _persist_tenant_account(database.session)
+    app_id = "00000000-0000-0000-0000-000000000002"
+    _persist_app(database.session, app_id=app_id)
+    draft_workflow = Workflow.new(
+        tenant_id="tenant-1",
+        app_id=app_id,
+        type=WorkflowType.WORKFLOW.value,
+        version=Workflow.VERSION_DRAFT,
+        graph=json.dumps(
+            {
+                "nodes": [
+                    {"id": "start", "data": {"type": "start", "title": "Start"}},
+                    {"id": "end", "data": {"type": "end", "title": "End", "outputs": []}},
+                ],
+                "edges": [{"source": "start", "target": "end"}],
+            }
+        ),
+        features=json.dumps({}),
+        created_by=account.id,
+        environment_variables=[],
+        conversation_variables=[],
+        rag_pipeline_variables=[],
+    )
+    database.session.add(draft_workflow)
+    database.session.commit()
+
+    with app_published_workflow_was_updated.muted():
+        MigrationImportService()._ensure_workflow_app_is_published(
+            ImportTarget("tenant-1", "target", "account-1", "owner@example.com"),
+            account,
+            app_id,
+            session=database.session,
+        )
+
+    database.session.expire_all()
+    updated_app = database.session.get(App, app_id)
+    assert updated_app is not None
+    assert updated_app.workflow_id is not None
+    published_workflow = database.session.get(Workflow, updated_app.workflow_id)
+    assert published_workflow is not None
+    assert published_workflow.version != Workflow.VERSION_DRAFT
 
 
 @pytest.mark.parametrize("id_strategy", [IdStrategy.PRESERVE_ID, IdStrategy.GENERATE_NEW_ID])

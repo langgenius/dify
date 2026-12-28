@@ -6,6 +6,7 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { toast } from '@/app/notifications'
+import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
@@ -16,7 +17,7 @@ import { MembersPage } from '../index'
 
 let fake: ReturnType<typeof installFakeApi>
 
-const setup = (
+const setup = async (
   inviteResults: MemberInviteResponse['invitation_results'],
   acceptedMeanwhile?: string,
   isEmailSetup = true,
@@ -127,6 +128,21 @@ const setup = (
     },
   })
   onTestFinished(fake)
+  const language = getAccessControlTemplateLanguage('en-US')
+  await Promise.all([
+    queryClient.query(
+      consoleQuery.workspaces.current.members.get.queryOptions({
+        input: { query: { language, page: 1, limit: 50 } },
+        staleTime: 0,
+      }),
+    ),
+    queryClient.query(
+      consoleQuery.workspaces.byWorkspaceId.members.pendingInvitations.get.queryOptions({
+        input: { params: { workspace_id: TEST_WORKSPACE_ID } },
+        staleTime: 0,
+      }),
+    ),
+  ])
   return queryClient
 }
 
@@ -140,7 +156,7 @@ const sendInvite = async (screen: Awaited<ReturnType<typeof render>>, emails: st
 
 it('lists everyone who has not joined yet as invited in the members table', async () => {
   const email = 'invited@example.com'
-  const queryClient = setup([{ status: 'success', email, url: 'https://example.com/invite' }])
+  const queryClient = await setup([{ status: 'success', email, url: 'https://example.com/invite' }])
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
       <NuqsTestingAdapter>
@@ -164,7 +180,7 @@ it('lists everyone who has not joined yet as invited in the members table', asyn
 })
 
 it('keeps unsent recipients in the invite dialog with their reasons', async () => {
-  const queryClient = setup([
+  const queryClient = await setup([
     { status: 'success', email: 'sent@example.com', url: 'https://example.com/invite' },
     { status: 'failed', email: 'failed@example.com', message: 'Rate limited.' },
     { status: 'already_member', email: 'new@example.com', message: 'Already in workspace.' },
@@ -194,7 +210,7 @@ it('keeps unsent recipients in the invite dialog with their reasons', async () =
 
 it('revokes both kinds of invited people through the same row menu', async () => {
   const email = 'invited@example.com'
-  const queryClient = setup([{ status: 'success', email, url: 'https://example.com/invite' }])
+  const queryClient = await setup([{ status: 'success', email, url: 'https://example.com/invite' }])
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
       <NuqsTestingAdapter>
@@ -221,7 +237,7 @@ it('revokes both kinds of invited people through the same row menu', async () =>
 
 it('closes the revoke dialog and refreshes when the invitation was accepted meanwhile', async () => {
   const email = 'invited@example.com'
-  const queryClient = setup(
+  const queryClient = await setup(
     [{ status: 'success', email, url: 'https://example.com/invite' }],
     email,
   )
@@ -250,7 +266,7 @@ it('closes the revoke dialog and refreshes when the invitation was accepted mean
 
 it('keeps the revoke dialog open with the action failure when revoking fails', async () => {
   const email = 'invited@example.com'
-  const queryClient = setup([{ status: 'success', email, url: 'https://example.com/invite' }])
+  const queryClient = await setup([{ status: 'success', email, url: 'https://example.com/invite' }])
   fake.console.workspaces.byWorkspaceId.members.pendingInvitations.revoke.post.mockRejectedValueOnce(
     apiError({ status: 503, code: 'service_unavailable', message: 'Server says why' }),
   )
@@ -276,7 +292,7 @@ it('keeps the revoke dialog open with the action failure when revoking fails', a
 
 it('shows the new invitation link after a resend without email delivery', async () => {
   const email = 'invited@example.com'
-  const queryClient = setup(
+  const queryClient = await setup(
     [{ status: 'success', email, url: 'https://example.com/invite' }],
     undefined,
     false,
@@ -305,7 +321,7 @@ it('reports the action failure when a resend fails', async () => {
   const toastError = vi.spyOn(toast, 'error')
   onTestFinished(() => toastError.mockRestore())
   const email = 'invited@example.com'
-  const queryClient = setup(
+  const queryClient = await setup(
     [{ status: 'success', email, url: 'https://example.com/invite' }],
     undefined,
     false,

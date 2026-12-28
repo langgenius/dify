@@ -8,7 +8,6 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackWebAppEvent } from '@/app/components/base/amplitude/web-app-event'
-import AnswerIcon from '@/app/components/base/answer-icon'
 import AppIcon from '@/app/components/base/app-icon'
 import SuggestedQuestions from '@/app/components/base/chat/chat/answer/suggested-questions'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -24,6 +23,7 @@ import { WebAppConnectionDialogContent } from '@/app/components/share/connection
 import WebAppConnectionSetup from '@/app/components/share/connections/webapp-connection-setup'
 import { useWebAppEntry } from '@/app/components/share/webapp-entry'
 import { InputVarType } from '@/app/components/workflow/types'
+import { appDefaultIconBackground } from '@/config'
 import {
   AppSourceType,
   chatMessagesSender,
@@ -460,11 +460,12 @@ const ChatWrapper = () => {
 
   const answerIcon =
     appData?.site && appData.site.use_icon_as_answer_icon ? (
-      <AnswerIcon
-        iconType={appData.site.icon_type}
-        icon={appData.site.icon}
-        background={appData.site.icon_background}
-        imageUrl={appData.site.icon_url}
+      <AppIcon
+        icon={appData.site}
+        size="large"
+        shape="circle"
+        className="text-xl"
+        fallback={{ content: '🤖', background: appDefaultIconBackground }}
       />
     ) : null
   const speechToTextTarget: SpeechToTextTarget | undefined =

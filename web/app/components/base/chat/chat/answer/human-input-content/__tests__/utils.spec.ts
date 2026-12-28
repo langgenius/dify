@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
 import { InputVarType, SupportUploadFileTypes } from '@/app/components/workflow/types'

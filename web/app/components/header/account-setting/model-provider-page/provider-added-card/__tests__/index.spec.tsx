@@ -13,7 +13,8 @@ import {
   createProviderSummaryFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { useSetModelProviderListExpanded } from '../../atoms'
 import { ConfigurationMethodEnum } from '../../declarations'

@@ -91,11 +91,30 @@ it('keeps the sections in place when the emoji catalog arrives', async () => {
   await expect.element(recommended).toBeVisible()
   await expect.element(page.getByText('common.loading')).toHaveAttribute('role', 'status')
   expect(grid.getByRole('gridcell').all()).toHaveLength(0)
-  const lastSection = () =>
-    recommended.element().parentElement!.nextElementSibling!.getBoundingClientRect().top
-  const before = [recommended.element().getBoundingClientRect().top, lastSection()]
+  const top = (element: Element) => element.getBoundingClientRect().top
+  const before = [
+    top(recommended.element()),
+    top(recommended.element().parentElement!.nextElementSibling!),
+  ]
 
   catalog.release()
   await expect.element(grid.getByRole('gridcell').first()).toBeVisible()
-  expect([recommended.element().getBoundingClientRect().top, lastSection()]).toEqual(before)
+  const category = grid.getByText('Smileys')
+  await expect.element(category).toBeInTheDocument()
+  expect([top(recommended.element()), top(category.element())]).toEqual(before)
+})
+
+it('keeps the scroll position when the emoji catalog arrives', async () => {
+  const catalog = hold(fake.route('GET', 'origin', `${catalogPath}/data.json`))
+  await renderPicker()
+
+  await trigger.click()
+  await catalog.arrived
+  await expect.element(grid.getByText('app.iconPicker.recommend')).toBeVisible()
+  grid.element().scrollTo({ top: 40 })
+  expect(grid.element().scrollTop).toBe(40)
+
+  catalog.release()
+  await expect.element(grid.getByRole('gridcell').first()).toBeInTheDocument()
+  expect(grid.element().scrollTop).toBe(40)
 })

@@ -1,6 +1,6 @@
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { renderI18nObject } from '@/i18n/metadata'
 import PluginIcon from './plugin-icon'
 

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { MutationFunctionContext, QueryKey } from '@tanstack/react-query'
 import { zWorkspaceAccessMatrix } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { QueryClient, QueryObserver } from '@tanstack/react-query'

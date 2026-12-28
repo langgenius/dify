@@ -3,25 +3,16 @@ import type { UseLastRun } from './last-run/use-last-run'
 import type { SimpleSubscription } from '@/app/components/plugins/plugin-detail-panel/subscription-list/types'
 import type { TracingPanelProps } from '@/app/components/workflow/run/tracing-panel'
 import type { Node } from '@/app/components/workflow/types'
+import type { PanelProps } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { debounce } from 'es-toolkit/compat'
+import debounce from 'es-toolkit/compat/debounce'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
-import {
-  cloneElement,
-  memo,
-  Suspense,
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { memo, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import ResizeHandle from '@/app/components/base/resize-handle'
@@ -112,13 +103,13 @@ import { TabType } from './types'
 const renderTracingPanel = (props: TracingPanelProps) => <TracingPanel {...props} />
 
 type BasePanelProps = {
-  children: ReactNode
+  children: (panelProps: PanelProps) => ReactNode
   id: Node['id']
   data: Node['data']
 }
 
 const createBasePanel = (useLastRun: UseLastRun) =>
-  memo(({ id, data, children }: BasePanelProps) => {
+  memo(({ id, data, children: renderPanel }: BasePanelProps) => {
     const { t } = useTranslation(['common', 'workflow', 'workflowDebug', 'agentRoster'])
     const panelId = useId()
     const language = useLanguage()
@@ -567,16 +558,12 @@ const createBasePanel = (useLastRun: UseLastRun) =>
 
     const nodePanelRightOffset = !messageLogItem ? '4px' : `${otherPanelWidth + 8}px`
     const isStartPlaceholderPanel = data.type === BlockEnum.StartPlaceholder
-    const panelChildren = cloneElement(children as any, {
-      id,
-      data,
-      panelProps: {
-        getInputVars,
-        toVarInputs,
-        runInputData,
-        setRunInputData,
-        runResult,
-      },
+    const panelChildren = renderPanel({
+      getInputVars,
+      toVarInputs,
+      runInputData,
+      setRunInputData,
+      runResult,
     })
 
     const panelTabs = (
