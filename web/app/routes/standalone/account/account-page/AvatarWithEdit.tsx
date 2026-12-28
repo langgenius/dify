@@ -1,6 +1,7 @@
 import type { AvatarProps } from '@langgenius/dify-ui/avatar'
 import type { ImageIconInputValue } from '@/app/components/base/icon-picker/image-input'
 import type { ImageFile } from '@/types/app'
+import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -162,9 +163,9 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
           <Separator decorative className="m-0 h-[0.5px]" />
 
           {cropError && (
-            <p role="alert" className="px-3 pt-3 system-xs-regular text-text-destructive">
-              {cropError}
-            </p>
+            <Alert type="error" className="mx-3 mt-3">
+              <AlertTitle>{cropError}</AlertTitle>
+            </Alert>
           )}
 
           <div className="flex w-full items-center justify-center gap-2 p-3">

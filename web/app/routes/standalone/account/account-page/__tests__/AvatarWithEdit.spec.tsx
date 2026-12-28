@@ -193,7 +193,11 @@ describe('AvatarWithEdit', () => {
     await user.click(confirm)
 
     await waitFor(() => expect(mockedCreateCroppedAvatarImage).toHaveBeenCalledTimes(1))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not create a blob')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Could not create a blob')
+    // The picker owns a persistent, non-field failure, so it uses the shared Alert
+    // (which brings the error role, tone and icon) rather than a styled paragraph.
+    expect(alert).toHaveAttribute('data-type', 'error')
     expect(mocks.toastError).not.toHaveBeenCalled()
     expect(mockedImageUpload).not.toHaveBeenCalled()
     // A failed crop must not leave the confirm button in its loading state, or the
