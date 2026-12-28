@@ -23,6 +23,7 @@ from dify_agent.protocol import (
     CancelRunResponse,
     CreateRunRequest,
     CreateRunResponse,
+    RunCancelledEvent,
     RunEvent,
     RunStatusResponse,
 )
@@ -33,6 +34,8 @@ from clients.agent_backend.errors import (
     AgentBackendStreamError,
     AgentBackendTransportError,
     AgentBackendValidationError,
+    backend_error_detail,
+    backend_reported_failure,
 )
 
 
@@ -44,6 +47,15 @@ class AgentBackendRunClient(Protocol):
 
     def cancel_run(self, run_id: str, request: CancelRunRequest | None = None) -> CancelRunResponse:
         """Request explicit cancellation for one Agent backend run."""
+
+    def cancel_run_and_wait(
+        self,
+        run_id: str,
+        request: CancelRunRequest | None = None,
+        *,
+        after: str | None = None,
+    ) -> RunCancelledEvent:
+        """Request cancellation and wait for runner cleanup to finish."""
 
     def stream_events(
         self,
@@ -66,6 +78,15 @@ class _DifyAgentSyncClient(Protocol):
 
     def cancel_run_sync(self, run_id: str, request: CancelRunRequest | None = None) -> CancelRunResponse:
         """Cancel one run synchronously."""
+
+    def cancel_run_and_wait_sync(
+        self,
+        run_id: str,
+        request: CancelRunRequest | None = None,
+        *,
+        after: str | None = None,
+    ) -> RunCancelledEvent:
+        """Cancel one run and wait for its terminal event synchronously."""
 
     def stream_events_sync(
         self,
@@ -110,6 +131,19 @@ class DifyAgentBackendRunClient:
         except Exception as exc:
             raise _normalize_dify_agent_error(exc) from exc
 
+    def cancel_run_and_wait(
+        self,
+        run_id: str,
+        request: CancelRunRequest | None = None,
+        *,
+        after: str | None = None,
+    ) -> RunCancelledEvent:
+        """Cancel one run, then wait for the cleanup-complete terminal event."""
+        try:
+            return self.client.cancel_run_and_wait_sync(run_id, request=request, after=after)
+        except Exception as exc:
+            raise _normalize_dify_agent_error(exc) from exc
+
     def stream_events(
         self,
         run_id: str,
@@ -144,8 +178,13 @@ def _normalize_dify_agent_error(exc: Exception) -> AgentBackendError:
                 "Agent backend request or response validation failed", detail=error.detail
             )
         case DifyAgentHTTPError() as error:
+            message = f"Agent backend HTTP {error.status_code}"
+            if backend_reported_failure(error):
+                _, backend_message = backend_error_detail(error)
+                if backend_message and backend_message != str(error):
+                    message += f": {backend_message}"
             return AgentBackendHTTPError(
-                f"Agent backend HTTP {error.status_code}",
+                message,
                 status_code=error.status_code,
                 detail=error.detail,
             )

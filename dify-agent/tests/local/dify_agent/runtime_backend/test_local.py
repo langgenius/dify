@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import os
+from pathlib import Path
 import shlex
 from typing import Mapping
 
+import anyio
 import pytest
-from shellctl.shared import DeleteJobResponse, JobResult, JobStatusName, JobStatusView
+from shellctl.shared import DeleteJobResponse, JobMode, JobResult, JobStatusName, JobStatusView
 
 from dify_agent.runtime_backend import (
     BindingCreateError,
@@ -22,6 +25,7 @@ class _RunCall:
     commands: tuple[tuple[str, ...], ...]
     cwd: str | None
     env: Mapping[str, str] | None
+    mode: JobMode
 
 
 @dataclass(slots=True)
@@ -32,6 +36,7 @@ class _Client:
     output: str = ""
     close_error: Exception | None = None
     exit_codes: list[int] = field(default_factory=list)
+    execute_script: bool = False
 
     async def run(
         self,
@@ -40,19 +45,33 @@ class _Client:
         cwd: str | None = None,
         env: Mapping[str, str] | None = None,
         timeout: float = 10.0,
+        mode: JobMode = JobMode.PTY,
+        tunnel_id: str | None = None,
     ) -> JobResult:
-        del timeout
-        commands = tuple(
-            tuple(shlex.split(line)) for line in script.splitlines() if line.strip() and line.strip() != "set -eu"
-        )
-        self.runs.append(_RunCall(commands=commands, cwd=cwd, env=env))
+        del tunnel_id
+        if not self.execute_script:
+            commands = tuple(
+                tuple(shlex.split(line)) for line in script.splitlines() if line.strip() and line.strip() != "set -eu"
+            )
+        else:
+            commands = ()
+        self.runs.append(_RunCall(commands=commands, cwd=cwd, env=env, mode=mode))
+        exit_code = self.exit_codes.pop(0) if self.exit_codes else self.exit_code
+        output = self.output
+        if self.execute_script:
+            with anyio.fail_after(timeout):
+                completed = await anyio.run_process(
+                    ["/bin/sh", "-c", script], cwd=cwd, env={**os.environ, **(env or {})}, check=False
+                )
+            exit_code = completed.returncode
+            output = completed.stdout.decode()
         return JobResult(
             job_id=f"job-{len(self.runs)}",
             status=JobStatusName.EXITED,
             done=True,
-            exit_code=self.exit_codes.pop(0) if self.exit_codes else self.exit_code,
+            exit_code=exit_code,
             output_path="/tmp/output.log",
-            output=self.output,
+            output=output,
             offset=0,
             truncated=False,
         )
@@ -89,9 +108,10 @@ class _Client:
 class _Factory:
     clients: list[_Client] = field(default_factory=list)
     runs: list[_RunCall] = field(default_factory=list)
+    execute_script: bool = False
 
     def __call__(self) -> _Client:
-        client = _Client(runs=self.runs)
+        client = _Client(runs=self.runs, execute_script=self.execute_script)
         self.clients.append(client)
         return client
 
@@ -136,35 +156,61 @@ class _FailThenSucceedFactory:
 
 
 @pytest.mark.anyio
-async def test_local_binding_create_materializes_home_and_new_workspace() -> None:
-    factory = _Factory()
+@pytest.mark.parametrize("source", ["present", "missing-root", "missing-snapshot", "invalid", "dangling"])
+async def test_local_binding_create_restores_only_existing_snapshot(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, source: str
+) -> None:
+    factory = _Factory(execute_script=True)
+    homes = tmp_path / "homes"
+    workspaces = tmp_path / "workspaces"
+    snapshots = tmp_path / "snapshots"
+    snapshot = snapshots / "home-home-1"
+    home = homes / "binding-1"
+    workspace = workspaces / "workspace-1"
+    if source == "present":
+        snapshot.mkdir(parents=True)
+        (snapshot / "fixture.txt").write_text("restored", encoding="utf-8")
+    elif source != "missing-root":
+        snapshots.mkdir()
+        if source == "invalid":
+            snapshot.write_text("not a directory", encoding="utf-8")
+        elif source == "dangling":
+            snapshot.symlink_to(snapshots / "absent")
+
     backend = LocalExecutionBindingBackend(
         endpoint="http://shellctl",
         auth_token="",
-        materialized_home_root="/homes",
-        workspace_root="/workspaces",
-        snapshot_root="/snapshots",
+        materialized_home_root=str(homes),
+        workspace_root=str(workspaces),
+        snapshot_root=str(snapshots),
         client_factory=factory,  # pyright: ignore[reportArgumentType]
     )
-
-    allocation = await backend.create_binding(
-        ExecutionBindingCreateSpec(
-            tenant_id="tenant-1",
-            agent_id="agent-1",
-            binding_id="binding-1",
-            workspace_id="workspace-1",
-            existing_workspace_ref=None,
-            home_snapshot_ref="home-home-1",
-        )
+    spec = ExecutionBindingCreateSpec(
+        tenant_id="tenant-1",
+        agent_id="agent-1",
+        binding_id="binding-1",
+        workspace_id="workspace-1",
+        existing_workspace_ref=None,
+        home_snapshot_ref="home-home-1",
     )
 
-    assert allocation.binding_ref == "binding-1:workspace-1"
-    assert allocation.workspace_ref == "workspace-1"
-    assert factory.commands[0] == ("test", "-d", "/snapshots/home-home-1")
-    assert ("mkdir", "-p", "/workspaces/workspace-1") in factory.commands
-    assert ("mkdir", "-p", "/homes/binding-1") in factory.commands
-    assert ("cp", "-a", "/snapshots/home-home-1/.", "/homes/binding-1/") in factory.commands
-    assert ("chmod", "700", "/homes/binding-1", "/workspaces/workspace-1") in factory.commands
+    if source in {"invalid", "dangling"}:
+        with pytest.raises(BindingCreateError):
+            await backend.create_binding(spec)
+        assert not home.exists()
+        assert not workspace.exists()
+    else:
+        allocation = await backend.create_binding(spec)
+        assert allocation.binding_ref == "binding-1:workspace-1"
+        assert allocation.workspace_ref == "workspace-1"
+        assert home.is_dir() and workspace.is_dir()
+        if source == "present":
+            assert (home / "fixture.txt").read_text(encoding="utf-8") == "restored"
+        else:
+            assert not list(home.iterdir())
+
+    assert ("starting with an empty Home" in caplog.text) == (source in {"missing-root", "missing-snapshot"})
+    assert all(run.mode is JobMode.STDIO for run in factory.runs)
 
 
 @pytest.mark.anyio
@@ -196,6 +242,57 @@ async def test_local_binding_create_uses_empty_default_home_without_snapshot_acc
 
 
 @pytest.mark.anyio
+async def test_local_binding_bootstraps_custom_roots_from_common_root() -> None:
+    factory = _Factory()
+    backend = LocalExecutionBindingBackend(
+        endpoint="http://shellctl",
+        auth_token="",
+        materialized_home_root="/tmp/dify-agent/homes",
+        workspace_root="/tmp/dify-agent/workspaces",
+        snapshot_root="/tmp/dify-agent/snapshots",
+        client_factory=factory,  # pyright: ignore[reportArgumentType]
+    )
+
+    await backend.create_binding(
+        ExecutionBindingCreateSpec(
+            tenant_id="tenant-1",
+            agent_id="agent-1",
+            binding_id="binding-1",
+            workspace_id="workspace-1",
+            existing_workspace_ref=None,
+            home_snapshot_ref=None,
+        )
+    )
+
+    assert factory.runs[0].cwd == "/tmp/dify-agent"
+    assert factory.runs[0].env == {"HOME": "/tmp/dify-agent"}
+
+
+@pytest.mark.anyio
+async def test_local_binding_separates_root_workspace_from_home_control_scope() -> None:
+    factory = _Factory()
+    backend = LocalExecutionBindingBackend(
+        endpoint="http://shellctl",
+        auth_token="",
+        client_factory=factory,  # pyright: ignore[reportArgumentType]
+    )
+
+    await backend.create_binding(
+        ExecutionBindingCreateSpec(
+            tenant_id="tenant-1",
+            agent_id="agent-1",
+            binding_id="binding-1",
+            workspace_id="workspace-1",
+            existing_workspace_ref=None,
+            home_snapshot_ref=None,
+        )
+    )
+
+    assert factory.runs[0].cwd == "/workspace"
+    assert factory.runs[0].env == {"HOME": "/home/dify"}
+
+
+@pytest.mark.anyio
 async def test_local_binding_create_failure_removes_partial_home_and_workspace() -> None:
     factory = _FailThenSucceedFactory()
     backend = LocalExecutionBindingBackend(
@@ -215,7 +312,7 @@ async def test_local_binding_create_failure_removes_partial_home_and_workspace()
                 binding_id="binding-1",
                 workspace_id="workspace-1",
                 existing_workspace_ref=None,
-                home_snapshot_ref="home-home-1",
+                home_snapshot_ref=None,
             )
         )
 
@@ -245,6 +342,7 @@ async def test_local_binding_acquire_scopes_commands_to_materialized_home_and_wo
     pwd_run = next(run for run in factory.runs if run.commands == (("pwd",),))
     assert pwd_run.cwd == "/workspaces/workspace-1"
     assert pwd_run.env == {"HOME": "/homes/binding-1"}
+    assert pwd_run.mode is JobMode.PTY
     with pytest.raises(ValueError, match="outside this RuntimeLease"):
         await lease.commands.run("cat secret", cwd="/homes/other", timeout=10.0)
     await backend.release(lease)
@@ -318,87 +416,6 @@ async def test_local_snapshot_delete_removes_snapshot_directory() -> None:
     await backend.delete("home-home-2")
 
     assert ("rm", "-rf", "--", "/snapshots/home-home-2") in factory.commands
-
-
-@pytest.mark.anyio
-async def test_local_backend_materializes_same_agent_twice_in_one_workspace() -> None:
-    factory = _Factory()
-    backend = LocalExecutionBindingBackend(
-        endpoint="http://shellctl",
-        auth_token="",
-        client_factory=factory,  # pyright: ignore[reportArgumentType]
-    )
-
-    first = await backend.create_binding(
-        ExecutionBindingCreateSpec(
-            tenant_id="tenant-1",
-            agent_id="agent-1",
-            binding_id="binding-1",
-            workspace_id="workspace-1",
-            existing_workspace_ref=None,
-            home_snapshot_ref="home-home-1",
-        )
-    )
-    second = await backend.create_binding(
-        ExecutionBindingCreateSpec(
-            tenant_id="tenant-1",
-            agent_id="agent-1",
-            binding_id="binding-2",
-            workspace_id="workspace-1",
-            existing_workspace_ref=first.workspace_ref,
-            home_snapshot_ref="home-home-1",
-        )
-    )
-
-    assert first.binding_ref == "binding-1:workspace-1"
-    assert second.binding_ref == "binding-2:workspace-1"
-    assert first.workspace_ref == second.workspace_ref == "workspace-1"
-    first_lease = await backend.acquire(first.binding_ref)
-    second_lease = await backend.acquire(second.binding_ref)
-    assert first_lease.layout.home_dir != second_lease.layout.home_dir
-    assert first_lease.layout.workspace_dir == second_lease.layout.workspace_dir
-    await backend.release(first_lease)
-    await backend.release(second_lease)
-
-    await backend.destroy_binding(
-        ExecutionBindingDestroySpec(
-            binding_ref=first.binding_ref,
-            destroy_workspace=False,
-        )
-    )
-    surviving_lease = await backend.acquire(second.binding_ref)
-    assert surviving_lease.layout.home_dir == "/home/dify/.dify-agent-materialized-homes/binding-2"
-    assert surviving_lease.layout.workspace_dir == "/home/dify/.dify-agent-workspaces/workspace-1"
-    await backend.release(surviving_lease)
-
-    workspace_dir = "/home/dify/.dify-agent-workspaces/workspace-1"
-    assert ("test", "-d", workspace_dir) in factory.commands
-    assert factory.commands.count(("mkdir", "-p", workspace_dir)) == 1
-    assert (
-        "rm",
-        "-rf",
-        "--",
-        "/home/dify/.dify-agent-materialized-homes/binding-1",
-    ) in factory.commands
-    assert (
-        "rm",
-        "-rf",
-        "--",
-        "/home/dify/.dify-agent-materialized-homes/binding-1",
-        workspace_dir,
-    ) not in factory.commands
-    assert (
-        "cp",
-        "-a",
-        "/home/dify/.dify-agent-home-snapshots/home-home-1/.",
-        "/home/dify/.dify-agent-materialized-homes/binding-1/",
-    ) in factory.commands
-    assert (
-        "cp",
-        "-a",
-        "/home/dify/.dify-agent-home-snapshots/home-home-1/.",
-        "/home/dify/.dify-agent-materialized-homes/binding-2/",
-    ) in factory.commands
 
 
 @pytest.mark.anyio

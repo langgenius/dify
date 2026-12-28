@@ -3,13 +3,17 @@ from collections.abc import Callable
 from functools import wraps
 from hashlib import sha1
 from hmac import new as hmac_new
+from typing import Concatenate
 
 from flask import abort, request
 
 from configs import dify_config
 from core.db.session_factory import session_factory
+from core.logging.context import get_request_id, get_trace_id
 from libs.exception import BaseHTTPException
+from machinery.context import RequestContext
 from models.model import EndUser
+from services.knowledge_fs.feature_service import get_knowledge_fs_features
 
 
 class InnerApiUnauthorizedError(BaseHTTPException):
@@ -33,10 +37,6 @@ def inner_api_only[**P, R](view: Callable[P, R]) -> Callable[P, R]:
         return view(*args, **kwargs)
 
     return decorated
-
-
-def billing_inner_api_only[**P, R](view: Callable[P, R]) -> Callable[P, R]:
-    return inner_api_only(view)
 
 
 def enterprise_inner_api_only[**P, R](view: Callable[P, R]) -> Callable[P, R]:
@@ -97,6 +97,25 @@ def plugin_inner_api_only[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     return decorated
 
 
+def plugin_inner_api_admission[T, **P, R](
+    view: Callable[Concatenate[T, RequestContext, P], R],
+) -> Callable[Concatenate[T, P], R]:
+    """Authenticate the plugin bridge and inject stable request metadata."""
+
+    @wraps(view)
+    def admitted(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R:
+        context = RequestContext(
+            request_id=get_request_id(),
+            trace_id=get_trace_id() or request.headers.get("X-Trace-Id"),
+            account_id="",
+            active_workspace_id="",
+            remote_ip=request.remote_addr,
+        )
+        return view(self, context, *args, **kwargs)
+
+    return plugin_inner_api_only(admitted)
+
+
 def agent_inner_api_only[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     """Temporary alias for agent-backend inner API callers.
 
@@ -107,3 +126,15 @@ def agent_inner_api_only[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     """
 
     return plugin_inner_api_only(view)
+
+
+def knowledge_fs_inner_api_only[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    """Authenticate the trusted KnowledgeFS process while the product is available."""
+
+    @wraps(view)
+    def enabled_view(*args: P.args, **kwargs: P.kwargs) -> R:
+        if not get_knowledge_fs_features().enabled:
+            abort(404)
+        return view(*args, **kwargs)
+
+    return plugin_inner_api_only(enabled_view)
