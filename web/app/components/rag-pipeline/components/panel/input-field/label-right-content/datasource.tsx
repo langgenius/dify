@@ -1,5 +1,5 @@
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
-import * as React from 'react'
+import { memo } from 'react'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { useToolIcon } from '@/app/components/workflow/hooks/use-tool-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
@@ -21,4 +21,4 @@ const Datasource = ({ nodeData }: DatasourceProps) => {
   )
 }
 
-export default React.memo(Datasource)
+export default memo(Datasource)

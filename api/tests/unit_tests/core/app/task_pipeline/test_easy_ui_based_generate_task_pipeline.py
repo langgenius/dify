@@ -1,463 +1,1671 @@
-from collections.abc import Generator, Iterator
+"""Run the EasyUI pipeline from queued events to client events and committed rows.
+
+The queue, message cycle manager, moderation rules, URL signing and SQLite sessions are real.
+Only speech synthesis and the model plugin daemon are replaced.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from unittest.mock import Mock, patch
+from decimal import Decimal
+from threading import Timer
+from typing import Protocol, override
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from sqlalchemy import Engine, event
+from blinker import Signal
+from dify_agent.protocol.tool_call_limits import AGENT_TOOL_ACTIVITY_META_KEY, AgentToolActivity, ToolCallLimitMetadata
+from dify_trace_sdk.emitter import TraceScope
+from dify_trace_sdk.events import MessageCompleted, TraceCorrelation, TraceEvent
+from sqlalchemy import Connection, Engine, event
+from sqlalchemy.engine.interfaces import DBAPICursor, ExecutionContext
 from sqlalchemy.orm import Session
 
 from core.app.app_config.entities import (
+    AppAdditionalFeatures,
     EasyUIBasedAppConfig,
     EasyUIBasedAppModelConfigFrom,
     ModelConfigEntity,
     PromptTemplateEntity,
+    SensitiveWordAvoidanceEntity,
 )
-from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
-from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, InvokeFrom
+from core.app.apps.base_app_queue_manager import PublishFrom
+from core.app.apps.execution_coordinator import AppExecutionState
+from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
+from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, CompletionAppGenerateEntity, InvokeFrom
 from core.app.entities.queue_entities import (
     AppQueueEvent,
     MessageQueueMessage,
     QueueAgentMessageEvent,
+    QueueAgentThoughtEvent,
+    QueueAnnotationReplyEvent,
     QueueErrorEvent,
     QueueLLMChunkEvent,
     QueueMessageEndEvent,
     QueueMessageFileEvent,
+    QueueMessageReplaceEvent,
     QueuePingEvent,
+    QueueRetrieverResourcesEvent,
+    QueueStopEvent,
+    QueueTextChunkEvent,
     WorkflowQueueMessage,
 )
 from core.app.entities.task_entities import (
-    EasyUITaskState,
+    AgentMessageStreamResponse,
+    AgentThoughtStreamResponse,
+    ChatbotAppBlockingResponse,
+    ChatbotAppStreamResponse,
+    CompletionAppBlockingResponse,
+    CompletionAppStreamResponse,
     ErrorStreamResponse,
+    MessageAudioEndStreamResponse,
+    MessageAudioStreamResponse,
     MessageEndStreamResponse,
     MessageFileStreamResponse,
     MessageReplaceStreamResponse,
     MessageStreamResponse,
     PingStreamResponse,
-    StreamEvent,
+    StreamResponse,
 )
-from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
-from core.base.tts import AppGeneratorTTSPublisher
-from core.ops.ops_trace_manager import TraceQueueManager
-from graphon.model_runtime.entities.llm_entities import LLMResult as RuntimeLLMResult
-from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta, LLMUsage
-from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, TextPromptMessageContent
-from models.enums import ConversationFromSource
-from models.model import AppMode, Conversation, Message
-from tests.unit_tests.core.model_fixtures import make_model_config
+from core.app.task_pipeline import easy_ui_based_generate_task_pipeline as pipeline_module
+from core.app.task_pipeline import message_cycle_manager as message_cycle_manager_module
+from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import (
+    EasyUIAppGenerateEntity,
+    EasyUIBasedGenerateTaskPipeline,
+)
+from core.base.tts import AppGeneratorTTSPublisher, AudioTrunk
+from core.credit_usage import CreditUsageAppType
+from core.entities.provider_entities import CustomConfiguration, CustomProviderConfiguration
+from core.moderation.output_moderation import ModerationRule, OutputModeration
+from core.plugin.impl.model_runtime import PluginModelRuntime
+from core.workflow.file_reference import build_file_reference
+from extensions.ext_code_based_extension import code_based_extension
+from fields.conversation_fields import AgentThought
+from graphon.file import FileTransferMethod, FileType
+from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
+from graphon.model_runtime.entities.message_entities import (
+    AssistantPromptMessage,
+    PromptMessage,
+    PromptMessageContentUnionTypes,
+    PromptMessageTool,
+    TextPromptMessageContent,
+    UserPromptMessage,
+)
+from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelType, PriceConfig
+from models.account import Account
+from models.enums import ConversationFromSource, CreatorUserRole, MessageFileBelongsTo, MessageStatus
+from models.model import AppMode, Message, MessageAgentThought, MessageAnnotation, MessageFile
+from repositories.conversation_access import ConversationAccessDeniedError
+from repositories.file.upload_file_repository import UploadFileReferenceNotFoundError
+from repositories.message_projection import snapshot_agent_thought
+from services.knowledge.entities.citation import RetrievalSourceMetadata
+from services.moderation_invocation_errors import ModerationUnavailableInvocationError
+from tests.helpers.unit.core.model_fixtures import make_model_config
+from tests.helpers.unit.model_factories import (
+    make_app,
+    make_conversation,
+    make_end_user,
+    make_message,
+    make_upload_file,
+)
+
+_CREATED_AT = datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC)
+_CREATED_TIMESTAMP = 1704164645
+_USAGE = LLMUsage(
+    prompt_tokens=3,
+    prompt_unit_price=Decimal("0.25"),
+    prompt_price_unit=Decimal("0.01"),
+    prompt_price=Decimal("0.0075"),
+    completion_tokens=5,
+    completion_unit_price=Decimal("0.5"),
+    completion_price_unit=Decimal("0.02"),
+    completion_price=Decimal("0.05"),
+    total_tokens=8,
+    total_price=Decimal("0.0575"),
+    currency="EUR",
+    latency=0.0,
+)
 
 
-class _QueueManager(AppQueueManager):
-    """Finite in-memory event source for stream dispatch tests."""
-
-    def __init__(self) -> None:
-        self.messages: list[MessageQueueMessage] = []
-
-    def listen(self) -> Generator[MessageQueueMessage]:
-        yield from self.messages
-
-    def _publish(self, event: AppQueueEvent, pub_from: PublishFrom) -> None:
-        raise AssertionError("Stream dispatch must not publish queue events")
-
-
-class _Publisher(AppGeneratorTTSPublisher):
-    """Record speech input without starting synthesis or a worker thread."""
-
-    def __init__(self) -> None:
-        self.messages: list[WorkflowQueueMessage | MessageQueueMessage | None] = []
-
-    def publish(self, message: WorkflowQueueMessage | MessageQueueMessage | None, /) -> None:
-        self.messages.append(message)
-
-
-def queue_message(event: AppQueueEvent) -> MessageQueueMessage:
-    return MessageQueueMessage(
-        task_id="test-task-id",
-        app_mode=AppMode.CHAT,
-        message_id="test-message-id",
-        conversation_id="test-conversation-id",
-        event=event,
+def _make_entity[EntityT: (ChatAppGenerateEntity, CompletionAppGenerateEntity)](
+    entity_cls: type[EntityT],
+    app_mode: AppMode,
+    *,
+    app_model_config_dict: dict[str, object] | None = None,
+    sensitive_word_avoidance: SensitiveWordAvoidanceEntity | None = None,
+) -> EntityT:
+    return entity_cls(
+        task_id="task",
+        app_config=EasyUIBasedAppConfig(
+            tenant_id="tenant",
+            app_id="app",
+            app_mode=app_mode,
+            app_model_config_from=EasyUIBasedAppModelConfigFrom.APP_LATEST_CONFIG,
+            app_model_config_dict=app_model_config_dict or {},
+            model=ModelConfigEntity(provider="test-provider", model="test-model"),
+            prompt_template=PromptTemplateEntity(prompt_type=PromptTemplateEntity.PromptType.SIMPLE),
+            additional_features=AppAdditionalFeatures(show_retrieve_source=True),
+            sensitive_word_avoidance=sensitive_word_avoidance,
+        ),
+        model_conf=make_model_config(provider="test-provider", model="test-model", mode="chat"),
+        inputs={},
+        query="hello",
+        files=[],
+        user_id="user",
+        stream=True,
+        invoke_from=InvokeFrom.WEB_APP,
     )
 
 
-def llm_chunk(content: str) -> LLMResultChunk:
+def _make_pipeline(
+    entity: ChatAppGenerateEntity | CompletionAppGenerateEntity | None = None, *, stream: bool = True
+) -> EasyUIBasedGenerateTaskPipeline:
+    entity = entity or _make_entity(ChatAppGenerateEntity, AppMode.CHAT)
+    app_mode = entity.app_config.app_mode
+    return EasyUIBasedGenerateTaskPipeline(
+        application_generate_entity=entity,
+        queue_manager=MessageBasedAppQueueManager(
+            task_id="task",
+            user_id="user",
+            invoke_from=entity.invoke_from,
+            conversation_id="conv",
+            app_mode=app_mode,
+            message_id="msg",
+        ),
+        conversation=make_conversation(conversation_id="conv", app_id="app", mode=app_mode),
+        message=make_message(message_id="msg", created_at=_CREATED_AT),
+        stream=stream,
+    )
+
+
+def _message_row(
+    *,
+    answer: str = "",
+    message_tokens: int | None = None,
+    answer_tokens: int | None = None,
+    total_price: Decimal | None = None,
+    currency: str | None = None,
+    provider_response_latency: float | None = None,
+    message_metadata: str | None = None,
+) -> Message:
+    message = make_message(
+        message_id="msg",
+        app_id="app",
+        conversation_id="conv",
+        query="hello",
+        message={},
+        answer=answer,
+        message_tokens=message_tokens,
+        answer_tokens=answer_tokens,
+        total_price=total_price,
+        currency=currency,
+        provider_response_latency=provider_response_latency,
+        from_source=ConversationFromSource.API,
+        from_end_user_id="user",
+        created_at=datetime(2024, 1, 2, 3, 4, 5),
+    )
+    message.message_metadata = message_metadata
+    return message
+
+
+class _StoreMessage(Protocol):
+    def __call__(self, message: Message | None = None, *, owner_id: str = "user") -> None: ...
+
+
+@pytest.fixture
+def stored_message(sqlite_session: Session) -> _StoreMessage:
+    """Commit the pipeline's conversation and its message, which is unanswered unless one is given."""
+
+    def store(message: Message | None = None, *, owner_id: str = "user") -> None:
+        sqlite_session.add_all(
+            [
+                make_conversation(
+                    conversation_id="conv",
+                    app_id="app",
+                    from_source=ConversationFromSource.API,
+                    from_end_user_id=owner_id,
+                ),
+                message or _message_row(),
+            ]
+        )
+        sqlite_session.commit()
+
+    return store
+
+
+@dataclass(frozen=True)
+class _SQLiteDb:
+    """Stand in for the Flask-SQLAlchemy extension, which unit tests do not register."""
+
+    engine: Engine
+
+
+@pytest.fixture(autouse=True)
+def created_messages(monkeypatch: pytest.MonkeyPatch) -> Signal:
+    """Replace the message-created signal so the application's billing subscribers do not run."""
+    signal = Signal()
+    monkeypatch.setattr(pipeline_module, "message_was_created", signal)
+    return signal
+
+
+@pytest.fixture
+def statements(sqlite_engine: Engine) -> Iterator[list[str]]:
+    """Record SQL sent to the test database; tests clear it after their setup."""
+    recorded: list[str] = []
+
+    def record(
+        _connection: Connection,
+        _cursor: DBAPICursor,
+        statement: str,
+        _parameters: Sequence[object] | Mapping[str, object],
+        _context: ExecutionContext | None,
+        _executemany: bool,
+    ) -> None:
+        recorded.append(statement)
+
+    event.listen(sqlite_engine, "before_cursor_execute", record)
+    yield recorded
+    event.remove(sqlite_engine, "before_cursor_execute", record)
+
+
+def _saved(session: Session) -> Message:
+    """Read the committed message, ignoring anything cached or left uncommitted."""
+    session.rollback()
+    session.expire_all()
+    message = session.get(Message, "msg")
+    assert message is not None
+    return message
+
+
+def _metadata(message: Message) -> dict[str, object]:
+    assert message.message_metadata is not None
+    return json.loads(message.message_metadata)
+
+
+def _publish(pipeline: EasyUIBasedGenerateTaskPipeline, *events: AppQueueEvent) -> None:
+    for item in events:
+        pipeline.queue_manager.publish(item, PublishFrom.APPLICATION_MANAGER)
+
+
+def _stream(pipeline: EasyUIBasedGenerateTaskPipeline, *events: AppQueueEvent) -> list[StreamResponse]:
+    """Publish the events and return what the client receives, without the per-app envelope."""
+    _publish(pipeline, *events)
+    responses = pipeline.process()
+    assert isinstance(responses, Generator)
+    return [response.stream_response for response in responses]
+
+
+def _chunk(content: str | None, *, prompt: Sequence[PromptMessage] = ()) -> LLMResultChunk:
     return LLMResultChunk(
         model="test-model",
+        prompt_messages=prompt,
         delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content=content)),
     )
 
 
-def llm_result(content: str) -> RuntimeLLMResult:
-    return RuntimeLLMResult(
-        model="test-model", message=AssistantPromptMessage(content=content), usage=LLMUsage.empty_usage()
+def _llm(content: str | None) -> QueueLLMChunkEvent:
+    return QueueLLMChunkEvent(chunk=_chunk(content))
+
+
+def _end(content: str = "done", *, usage: LLMUsage | None = None) -> QueueMessageEndEvent:
+    return QueueMessageEndEvent(
+        llm_result=LLMResult(
+            model="test-model",
+            prompt_messages=[UserPromptMessage(content="question")],
+            message=AssistantPromptMessage(content=content),
+            usage=usage or LLMUsage.empty_usage(),
+        )
     )
 
 
+def _message(answer: str) -> MessageStreamResponse:
+    return MessageStreamResponse(task_id="task", id="msg", answer=answer)
+
+
+def _replacement(answer: str) -> MessageReplaceStreamResponse:
+    return MessageReplaceStreamResponse(task_id="task", answer=answer, reason="")
+
+
+class _TimelineRecorder:
+    """Order commits, message signals and trace events on one timeline."""
+
+    def __init__(self) -> None:
+        self.timeline: list[str] = []
+        self.trace_events: list[TraceEvent] = []
+
+    def emit(self, event: TraceEvent) -> None:
+        self.trace_events.append(event)
+        self.timeline.append("trace")
+
+    def scope(self) -> TraceScope:
+        return TraceScope(
+            emitter=self,
+            tenant_id="tenant",
+            app_id="app",
+            user_id="user",
+            correlation=TraceCorrelation(
+                external_trace_id=None, session_id=None, parent_workflow_run_id=None, parent_node_execution_id=None
+            ),
+        )
+
+
 @pytest.fixture
-def committed_sessions(sqlite_engine: Engine) -> Iterator[list[Session]]:
-    sessions: list[Session] = []
+def recorder(created_messages: Signal) -> Iterator[_TimelineRecorder]:
+    recorder = _TimelineRecorder()
 
-    def record_commit(session: Session) -> None:
-        if session.get_bind() is sqlite_engine:
-            sessions.append(session)
+    def record_commit(_session: Session) -> None:
+        recorder.timeline.append("commit")
 
+    def record_message(sender: Message, *, application_generate_entity: EasyUIAppGenerateEntity) -> None:
+        assert sender.id == "msg"
+        assert isinstance(application_generate_entity, ChatAppGenerateEntity)
+        recorder.timeline.append("message_created")
+
+    created_messages.connect(record_message, weak=False)
     event.listen(Session, "after_commit", record_commit)
-    yield sessions
+    yield recorder
     event.remove(Session, "after_commit", record_commit)
 
 
-class TestEasyUIBasedGenerateTaskPipelineProcessStreamResponse:
-    """Test cases for EasyUIBasedGenerateTaskPipeline._process_stream_response method."""
+def _run_with_timeline(
+    pipeline: EasyUIBasedGenerateTaskPipeline, recorder: _TimelineRecorder, *events: AppQueueEvent
+) -> list[str]:
+    """Run the pipeline and place each client event on the recorder's timeline."""
+    pipeline._application_generate_entity.trace_scope = recorder.scope()
+    _publish(pipeline, *events)
+    responses = pipeline.process()
+    assert isinstance(responses, Generator)
+    for response in responses:
+        recorder.timeline.append(response.stream_response.event.value)
+    return recorder.timeline
 
-    @pytest.fixture
-    def application_generate_entity(self):
-        """Create a validated application request with real model configuration."""
-        return ChatAppGenerateEntity(
-            task_id="test-task-id",
-            app_config=EasyUIBasedAppConfig(
-                tenant_id="test-tenant-id",
-                app_id="test-app-id",
-                app_mode=AppMode.CHAT,
-                app_model_config_from=EasyUIBasedAppModelConfigFrom.APP_LATEST_CONFIG,
-                app_model_config_dict={},
-                model=ModelConfigEntity(provider="test-provider", model="test-model"),
-                prompt_template=PromptTemplateEntity(prompt_type=PromptTemplateEntity.PromptType.SIMPLE),
+
+@pytest.fixture
+def priced_model(monkeypatch: pytest.MonkeyPatch) -> Callable[[EasyUIBasedGenerateTaskPipeline], None]:
+    """Count one token per prompt character and price input at 2 and output at 4 per 1000 tokens."""
+
+    def count_tokens(
+        _runtime: PluginModelRuntime,
+        *,
+        provider: str,
+        model_type: ModelType,
+        model: str,
+        credentials: dict[str, object],
+        prompt_messages: Sequence[PromptMessage],
+        tools: Sequence[PromptMessageTool] | None,
+    ) -> int:
+        return sum(len(message.get_text_content()) for message in prompt_messages)
+
+    def apply(pipeline: EasyUIBasedGenerateTaskPipeline) -> None:
+        model_config = pipeline._model_config
+        model_config.provider_model_bundle.configuration.custom_configuration = CustomConfiguration(
+            provider=CustomProviderConfiguration(credentials={"api_key": "test"})
+        )
+        schema = model_config.model_schema.model_copy(
+            update={"pricing": PriceConfig(input=Decimal(2), output=Decimal(4), unit=Decimal("0.001"), currency="EUR")}
+        )
+
+        def get_schema(
+            _runtime: PluginModelRuntime,
+            *,
+            provider: str,
+            model_type: ModelType,
+            model: str,
+            credentials: dict[str, object],
+        ) -> AIModelEntity:
+            return schema
+
+        monkeypatch.setattr(PluginModelRuntime, "get_model_schema", get_schema)
+
+    monkeypatch.setattr(PluginModelRuntime, "get_llm_num_tokens", count_tokens)
+    return apply
+
+
+@pytest.mark.parametrize(
+    ("app_mode", "invoke_from", "enabled", "expected"),
+    [
+        (AppMode.CHAT, InvokeFrom.WEB_APP, True, True),
+        (AppMode.CHAT, InvokeFrom.WEB_APP, False, False),
+        (AppMode.CHAT, InvokeFrom.SERVICE_API, True, False),
+        (AppMode.CHAT, InvokeFrom.DEBUGGER, True, False),
+        (AppMode.CHAT, InvokeFrom.EXPLORE, True, False),
+        (AppMode.AGENT, InvokeFrom.WEB_APP, True, False),
+        (AppMode.AGENT_CHAT, InvokeFrom.WEB_APP, True, False),
+        (AppMode.COMPLETION, InvokeFrom.WEB_APP, True, False),
+    ],
+)
+def test_web_chat_ownership_check_uses_original_execution_metadata(
+    app_mode: AppMode,
+    invoke_from: InvokeFrom,
+    enabled: bool,
+    expected: bool,
+    config_overrides: Callable[..., None],
+) -> None:
+    config_overrides(WEBAPP_ACCOUNT_PASSPORT_ENABLED=enabled)
+    entity = _make_entity(ChatAppGenerateEntity, app_mode)
+    entity.invoke_from = invoke_from
+
+    assert _make_pipeline(entity)._requires_web_chat_ownership_check() is expected
+
+
+class TestStreamEvents:
+    def test_queue_events_become_client_events_in_order(
+        self,
+        sqlite_session: Session,
+        sqlite_engine: Engine,
+        stored_message: _StoreMessage,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(message_cycle_manager_module, "db", _SQLiteDb(sqlite_engine))
+        stored_message()
+        generated_file = MessageFile(
+            message_id="msg",
+            type=FileType.IMAGE,
+            transfer_method=FileTransferMethod.TOOL_FILE,
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by="user",
+            belongs_to=MessageFileBelongsTo.ASSISTANT,
+            url="https://example.com/image.png",
+        )
+        generated_file.id = "file"
+        thought = _agent_thought()
+        sqlite_session.add_all([generated_file, thought])
+        sqlite_session.commit()
+        source = RetrievalSourceMetadata(dataset_id="dataset", document_id="document")
+
+        responses = _stream(
+            _make_pipeline(),
+            _llm("Hel"),
+            QueuePingEvent(),
+            # The message now has a generated file, but its text must stay plain message events.
+            QueueMessageFileEvent(message_file_id="file"),
+            _llm("lo"),
+            _llm(None),
+            QueueAgentMessageEvent(chunk=_chunk("thinking")),
+            QueueAgentMessageEvent(chunk=_chunk(None)),
+            QueueAgentThoughtEvent(agent_thought_id="thought"),
+            QueueAgentThoughtEvent(agent_thought_id="missing"),
+            QueueMessageFileEvent(message_file_id="missing"),
+            QueueTextChunkEvent(text="workflow only"),
+            QueueRetrieverResourcesEvent(retriever_resources=[source]),
+            QueueMessageReplaceEvent(text="replaced", reason="output_moderation"),
+            QueueMessageEndEvent(),
+        )
+
+        end = responses.pop()
+        assert responses == [
+            _message("Hel"),
+            PingStreamResponse(task_id="task"),
+            MessageFileStreamResponse(
+                task_id="task", id="file", type="image", belongs_to="assistant", url="https://example.com/image.png"
             ),
-            model_conf=make_model_config(provider="test-provider", model="test-model", mode="chat"),
-            inputs={},
-            files=[],
-            user_id="test-user-id",
-            stream=True,
-            invoke_from=InvokeFrom.WEB_APP,
+            _message("lo"),
+            AgentMessageStreamResponse(task_id="task", id="msg", answer="thinking"),
+            AgentThoughtStreamResponse(
+                task_id="task",
+                id="thought",
+                position=1,
+                thought="t",
+                observation="o",
+                tool="tool",
+                tool_labels={},
+                tool_input="input",
+                message_files=[],
+            ),
+            _replacement("replaced"),
+        ]
+        assert isinstance(end, MessageEndStreamResponse)
+        assert (end.task_id, end.id) == ("task", "msg")
+        assert [file["related_id"] for file in end.files] == ["file"]
+        assert end.metadata["retriever_resources"] == [
+            {"position": 1, "dataset_id": "dataset", "document_id": "document"}
+        ]
+        assert _saved(sqlite_session).answer == "Hello"
+
+    def test_text_chunks_do_not_look_up_message_files(
+        self, stored_message: _StoreMessage, statements: list[str]
+    ) -> None:
+        stored_message()
+        pipeline = _make_pipeline()
+        _publish(
+            pipeline, _llm("Hel"), _llm("lo"), QueueAgentMessageEvent(chunk=_chunk("thinking")), QueueMessageEndEvent()
+        )
+        statements.clear()
+        responses = pipeline.process()
+        assert isinstance(responses, Generator)
+
+        # Read the SQL after each chunk, because the end of the message does list its files.
+        for expected in [
+            _message("Hel"),
+            _message("lo"),
+            AgentMessageStreamResponse(task_id="task", id="msg", answer="thinking"),
+        ]:
+            assert next(responses).stream_response == expected
+            assert [statement for statement in statements if "message_files" in statement] == []
+
+        [end] = responses
+        assert isinstance(end.stream_response, MessageEndStreamResponse)
+        assert [statement for statement in statements if "message_files" in statement] != []
+
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            pytest.param(
+                [TextPromptMessageContent(data="hi"), TextPromptMessageContent(data="yo")], "hiyo", id="text-parts"
+            ),
+            pytest.param([TextPromptMessageContent(data="Hello"), " world!"], "Hello world!", id="plain-string-part"),
+            pytest.param([object(), "ok"], "ok", id="unsupported-part"),
+        ],
+    )
+    def test_structured_chunk_streams_and_saves_its_text(
+        self,
+        sqlite_session: Session,
+        stored_message: _StoreMessage,
+        content: list[PromptMessageContentUnionTypes],
+        expected: str,
+    ) -> None:
+        stored_message()
+        chunk = _chunk("")
+        # Plugins may send plain strings or unknown parts that the validated message type does not accept.
+        chunk.delta.message = AssistantPromptMessage.model_construct(content=content)
+
+        responses = _stream(_make_pipeline(), QueueLLMChunkEvent(chunk=chunk), QueueMessageEndEvent())
+
+        assert responses[:-1] == [_message(expected)]
+        assert _saved(sqlite_session).answer == expected
+
+    @pytest.mark.parametrize("app_mode", [AppMode.CHAT, AppMode.COMPLETION])
+    def test_stream_envelope(self, app_mode: AppMode) -> None:
+        entity = (
+            _make_entity(ChatAppGenerateEntity, app_mode)
+            if app_mode == AppMode.CHAT
+            else _make_entity(CompletionAppGenerateEntity, app_mode)
+        )
+        pipeline = _make_pipeline(entity)
+        _publish(pipeline, QueuePingEvent())
+        pipeline.queue_manager.stop_listen(execution_state=AppExecutionState.TERMINAL)
+
+        responses = pipeline.process()
+
+        assert isinstance(responses, Generator)
+        ping = PingStreamResponse(task_id="task")
+        assert list(responses) == [
+            ChatbotAppStreamResponse(
+                conversation_id="conv", message_id="msg", created_at=_CREATED_TIMESTAMP, stream_response=ping
+            )
+            if app_mode == AppMode.CHAT
+            else CompletionAppStreamResponse(message_id="msg", created_at=_CREATED_TIMESTAMP, stream_response=ping)
+        ]
+
+    def test_new_conversation_is_named_from_its_first_query(self) -> None:
+        entity = _make_entity(ChatAppGenerateEntity, AppMode.CHAT)
+        entity.is_new_conversation = True
+        pipeline = _make_pipeline(entity)
+
+        pipeline.process()
+
+        timer = pipeline._conversation_name_generate_thread
+        assert isinstance(timer, Timer)
+        timer.cancel()
+        assert timer.kwargs["conversation_id"] == "conv"
+        assert timer.kwargs["query"] == "hello"
+        assert timer.kwargs["message_id"] == "msg"
+
+
+class TestBlockingResponse:
+    @pytest.mark.parametrize("app_mode", [AppMode.CHAT, AppMode.COMPLETION])
+    def test_returns_the_finished_answer(self, stored_message: _StoreMessage, app_mode: AppMode) -> None:
+        stored_message()
+        entity = (
+            _make_entity(ChatAppGenerateEntity, app_mode)
+            if app_mode == AppMode.CHAT
+            else _make_entity(CompletionAppGenerateEntity, app_mode)
+        )
+        pipeline = _make_pipeline(entity, stream=False)
+        _publish(pipeline, _llm("partial"), _end("answer", usage=_USAGE))
+
+        response = pipeline.process()
+
+        assert isinstance(response, ChatbotAppBlockingResponse | CompletionAppBlockingResponse)
+        usage = response.data.metadata["usage"]
+        assert isinstance(usage, dict)
+        metadata: dict[str, object] = {
+            "annotation_reply": None,
+            "retriever_resources": [],
+            "usage": usage,
+            "reasoning": {},
+        }
+        assert usage == {**_USAGE.model_dump(), "latency": usage["latency"]}
+        data = {
+            "id": "msg",
+            "mode": app_mode.value,
+            "message_id": "msg",
+            "answer": "answer",
+            "created_at": _CREATED_TIMESTAMP,
+            "metadata": metadata,
+        }
+        if app_mode == AppMode.CHAT:
+            assert response == ChatbotAppBlockingResponse(
+                task_id="task", data=ChatbotAppBlockingResponse.Data(conversation_id="conv", **data)
+            )
+        else:
+            assert response == CompletionAppBlockingResponse(
+                task_id="task", data=CompletionAppBlockingResponse.Data(**data)
+            )
+
+    def test_raises_the_generation_error(self) -> None:
+        pipeline = _make_pipeline(stream=False)
+        error = ValueError("generation failed")
+        _publish(pipeline, _llm("partial"), QueueErrorEvent(error=error))
+
+        with pytest.raises(ValueError, match="generation failed") as raised:
+            pipeline.process()
+
+        assert raised.value is error
+
+    def test_raises_when_the_queue_closes_without_a_result(self) -> None:
+        pipeline = _make_pipeline(stream=False)
+        _publish(pipeline, QueuePingEvent())
+        pipeline.queue_manager.stop_listen(execution_state=AppExecutionState.TERMINAL)
+
+        with pytest.raises(RuntimeError, match="queue listening stopped unexpectedly"):
+            pipeline.process()
+
+
+class TestTransactionOrder:
+    """Subscribers and clients must not hear about a message before its row is committed."""
+
+    @pytest.mark.parametrize(
+        ("app_mode", "stopped", "expected"),
+        [
+            (AppMode.CHAT, False, ["message_created", "commit", "trace", "message_end"]),
+            (AppMode.CHAT, True, ["message_created", "commit", "trace", "message_end"]),
+            (AppMode.AGENT, False, ["message_created", "commit", "trace", "message_end"]),
+            # The Agent worker reports a stopped Agent run's terminal itself.
+            (AppMode.AGENT, True, ["commit", "message_created", "message_end"]),
+        ],
+    )
+    def test_finished_message(
+        self,
+        stored_message: _StoreMessage,
+        recorder: _TimelineRecorder,
+        priced_model: Callable[[EasyUIBasedGenerateTaskPipeline], None],
+        app_mode: AppMode,
+        stopped: bool,
+        expected: list[str],
+    ) -> None:
+        stored_message()
+        recorder.timeline.clear()
+        pipeline = _make_pipeline(_make_entity(ChatAppGenerateEntity, app_mode))
+        priced_model(pipeline)
+        terminal = QueueStopEvent(stopped_by=QueueStopEvent.StopBy.USER_MANUAL) if stopped else _end()
+
+        assert _run_with_timeline(pipeline, recorder, terminal) == expected
+        assert [item.payload for item in recorder.trace_events] == (
+            [MessageCompleted(message_id="msg", conversation_id="conv")] if "trace" in expected else []
         )
 
-    @pytest.fixture
-    def queue_manager(self):
-        return _QueueManager()
+    def test_failed_message(
+        self, sqlite_session: Session, stored_message: _StoreMessage, recorder: _TimelineRecorder
+    ) -> None:
+        stored_message()
+        recorder.timeline.clear()
 
-    @pytest.fixture
-    def mock_message_cycle_manager(self):
-        """Create a mock message cycle manager."""
-        manager = Mock()
-        manager.get_message_event_type.return_value = StreamEvent.MESSAGE
-        manager.message_to_stream_response.return_value = MessageStreamResponse(
-            task_id="test-task-id", id="test-message-id", answer="response"
-        )
-        manager.message_file_to_stream_response.return_value = MessageFileStreamResponse(
-            task_id="test-task-id",
-            id="file-id",
-            type="image",
-            belongs_to="assistant",
-            url="https://example.com/file.png",
-        )
-        manager.message_replace_to_stream_response.return_value = MessageReplaceStreamResponse(
-            task_id="test-task-id", answer="replacement", reason="moderation"
-        )
-        manager.handle_retriever_resources = Mock()
-        manager.handle_annotation_reply.return_value = None
-        return manager
+        timeline = _run_with_timeline(_make_pipeline(), recorder, QueueErrorEvent(error=ValueError("boom")))
 
-    @pytest.fixture
-    def conversation(self):
-        """Create a transient mapped conversation."""
-        return Conversation(
-            id="test-conversation-id",
-            app_id="test-app-id",
-            mode=AppMode.CHAT,
-            name="Test Conversation",
-            status="normal",
-            from_source=ConversationFromSource.API,
-            inputs={},
+        assert timeline == ["commit", "trace", "error"]
+        assert [item.payload for item in recorder.trace_events] == [
+            MessageCompleted(message_id="msg", conversation_id="conv")
+        ]
+        saved = _saved(sqlite_session)
+        assert (saved.status, saved.error) == (MessageStatus.ERROR, "boom")
+
+    def test_failure_raised_while_translating_events_is_persisted(
+        self, sqlite_session: Session, stored_message: _StoreMessage
+    ) -> None:
+        stored_message()
+        error = ModerationUnavailableInvocationError()
+
+        def unavailable(_text: str) -> None:
+            raise error
+
+        pipeline = _make_pipeline()
+        pipeline.output_moderation_handler = OutputModeration(
+            tenant_id="tenant",
+            app_id="app",
+            rule=ModerationRule(type="openai_moderation", config={}),
+            output_evaluator=unavailable,
         )
 
-    @pytest.fixture
-    def message(self):
-        """Create a transient mapped message."""
-        return Message(
-            id="test-message-id",
-            created_at=datetime.fromtimestamp(1234567890, tz=UTC),
+        assert _stream(pipeline, _end("unchecked")) == [ErrorStreamResponse(task_id="task", err=error)]
+        saved = _saved(sqlite_session)
+        assert (saved.status, saved.error, saved.answer) == (MessageStatus.ERROR, str(error), "")
+
+    def test_web_chat_owner_is_released_before_subscribers_run(
+        self,
+        sqlite_session: Session,
+        stored_message: _StoreMessage,
+        recorder: _TimelineRecorder,
+        config_overrides: Callable[..., None],
+    ) -> None:
+        config_overrides(WEBAPP_ACCOUNT_PASSPORT_ENABLED=True)
+        sqlite_session.add_all(
+            [
+                make_app(app_id="app", tenant_id="tenant"),
+                make_end_user(end_user_id="user", tenant_id="tenant", app_id="app"),
+            ]
+        )
+        stored_message()
+        recorder.timeline.clear()
+
+        timeline = _run_with_timeline(_make_pipeline(), recorder, _end("answer"))
+
+        assert timeline == ["commit", "message_created", "trace", "message_end"]
+        assert _saved(sqlite_session).answer == "answer"
+
+    @pytest.mark.parametrize("terminal", [_end("late"), QueueErrorEvent(error=ValueError("late"))])
+    def test_web_chat_is_not_changed_after_its_owner_changed(
+        self,
+        sqlite_session: Session,
+        stored_message: _StoreMessage,
+        recorder: _TimelineRecorder,
+        config_overrides: Callable[..., None],
+        terminal: AppQueueEvent,
+    ) -> None:
+        config_overrides(WEBAPP_ACCOUNT_PASSPORT_ENABLED=True)
+        sqlite_session.add_all(
+            [
+                make_app(app_id="app", tenant_id="tenant"),
+                make_end_user(end_user_id="user", tenant_id="tenant", app_id="app"),
+            ]
+        )
+        stored_message(owner_id="other-user")
+        recorder.timeline.clear()
+        pipeline = _make_pipeline()
+
+        responses = _stream(pipeline, terminal)
+
+        assert len(responses) == 1
+        assert isinstance(responses[0], ErrorStreamResponse)
+        assert isinstance(responses[0].err, ConversationAccessDeniedError)
+        assert recorder.timeline == []
+        saved = _saved(sqlite_session)
+        assert (saved.answer, saved.status, saved.error) == ("", MessageStatus.NORMAL, None)
+
+
+class TestSaveMessage:
+    def test_finished_message_is_persisted_with_its_usage(
+        self, sqlite_session: Session, stored_message: _StoreMessage
+    ) -> None:
+        # Usage left by an earlier attempt must not survive a normal completion.
+        stored_message(_message_row(message_tokens=100, answer_tokens=100, total_price=Decimal(9)))
+        pipeline = _make_pipeline()
+        pipeline.start_at -= 5
+
+        shortest_latency = time.perf_counter() - pipeline.start_at
+        responses = _stream(pipeline, _llm("draft"), _end("  {{name}} hello  ", usage=_USAGE.model_copy()))
+        longest_latency = time.perf_counter() - pipeline.start_at
+
+        saved = _saved(sqlite_session)
+        assert saved.message == [{"role": "user", "text": "question", "files": []}]
+        assert saved.answer == "{name} hello"
+        assert saved.message_tokens == 3
+        assert saved.message_unit_price == Decimal("0.25")
+        assert saved.message_price_unit == Decimal("0.01")
+        assert saved.answer_tokens == 5
+        assert saved.answer_unit_price == Decimal("0.5")
+        assert saved.answer_price_unit == Decimal("0.02")
+        assert saved.total_price == Decimal("0.0575")
+        assert saved.currency == "EUR"
+        assert shortest_latency <= saved.provider_response_latency <= longest_latency
+        usage = _USAGE.model_copy(update={"latency": saved.provider_response_latency})
+        assert _metadata(saved) == {
+            "annotation_reply": None,
+            "retriever_resources": [],
+            "usage": usage.model_dump(mode="json"),
+            "reasoning": {},
+        }
+        assert isinstance(responses[-1], MessageEndStreamResponse)
+        assert responses[-1].metadata == {
+            "retriever_resources": [],
+            "usage": usage.model_dump(exclude_none=True),
+            "reasoning": {},
+        }
+        assert responses[-1].files == []
+
+    @pytest.mark.parametrize(
+        ("stopped_by", "prompt_tokens", "answer_tokens", "total_price"),
+        [
+            # The prompt has 8 characters and the partial answer 6.
+            (QueueStopEvent.StopBy.USER_MANUAL, 8, 6, Decimal("0.04")),
+            (QueueStopEvent.StopBy.OUTPUT_MODERATION, 8, 0, Decimal("0.016")),
+            (QueueStopEvent.StopBy.INPUT_MODERATION, 8, 0, Decimal("0.016")),
+            (QueueStopEvent.StopBy.ANNOTATION_REPLY, 0, 0, Decimal(0)),
+        ],
+    )
+    def test_stop_charges_only_for_work_the_model_did(
+        self,
+        sqlite_session: Session,
+        stored_message: _StoreMessage,
+        priced_model: Callable[[EasyUIBasedGenerateTaskPipeline], None],
+        stopped_by: QueueStopEvent.StopBy,
+        prompt_tokens: int,
+        answer_tokens: int,
+        total_price: Decimal,
+    ) -> None:
+        stored_message()
+        pipeline = _make_pipeline()
+        priced_model(pipeline)
+        first_prompt = [UserPromptMessage(content="question")]
+
+        _stream(
+            pipeline,
+            QueueLLMChunkEvent(chunk=_chunk("par", prompt=first_prompt)),
+            QueueLLMChunkEvent(chunk=_chunk("tly", prompt=[UserPromptMessage(content="a later prompt")])),
+            QueueStopEvent(stopped_by=stopped_by),
         )
 
-    @pytest.fixture
-    def task_state(self):
-        """Create real mutable state for the stream response pipeline."""
-        return EasyUITaskState(llm_result=llm_result(""))
+        saved = _saved(sqlite_session)
+        assert saved.answer == "partly"
+        assert saved.message == [{"role": "user", "text": "question", "files": []}]
+        assert (saved.message_tokens, saved.answer_tokens) == (prompt_tokens, answer_tokens)
+        assert (saved.message_unit_price, saved.answer_unit_price) == (Decimal(2), Decimal(4))
+        assert (saved.total_price, saved.currency) == (total_price, "EUR")
+        assert "agent_stop_requested" not in _metadata(saved)
+
+    @pytest.mark.parametrize("app_mode", [AppMode.CHAT, AppMode.AGENT])
+    @pytest.mark.parametrize(
+        ("message_tokens", "answer_tokens", "total_price"),
+        [(13, 8, Decimal("0.21")), (0, 1, Decimal(0)), (0, 0, Decimal("0.21"))],
+        ids=["tokens-and-price", "single-token", "price-only"],
+    )
+    def test_stop_keeps_usage_the_backend_already_reported(
+        self,
+        sqlite_session: Session,
+        stored_message: _StoreMessage,
+        priced_model: Callable[[EasyUIBasedGenerateTaskPipeline], None],
+        app_mode: AppMode,
+        message_tokens: int,
+        answer_tokens: int,
+        total_price: Decimal,
+    ) -> None:
+        stored_message(
+            _message_row(
+                message_tokens=message_tokens,
+                answer_tokens=answer_tokens,
+                total_price=total_price,
+                currency="GBP",
+                provider_response_latency=7,
+                message_metadata=json.dumps({"usage": {"total_tokens": 21}}),
+            )
+        )
+        pipeline = _make_pipeline(_make_entity(ChatAppGenerateEntity, app_mode))
+        priced_model(pipeline)
+
+        _stream(pipeline, _llm("partly"), QueueStopEvent(stopped_by=QueueStopEvent.StopBy.USER_MANUAL))
+
+        saved = _saved(sqlite_session)
+        assert saved.answer == "partly"
+        assert (saved.message_tokens, saved.answer_tokens, saved.total_price) == (
+            message_tokens,
+            answer_tokens,
+            total_price,
+        )
+        assert (saved.currency, saved.provider_response_latency) == ("GBP", 7)
+        assert _metadata(saved) == {
+            "annotation_reply": None,
+            "retriever_resources": [],
+            "usage": {"total_tokens": 21},
+            "reasoning": {},
+            **({"agent_stop_requested": True} if app_mode == AppMode.AGENT else {}),
+        }
+
+    @pytest.mark.parametrize("metadata", ["{", "[]"])
+    def test_stop_recovers_invalid_existing_metadata(
+        self,
+        sqlite_session: Session,
+        stored_message: _StoreMessage,
+        priced_model: Callable[[EasyUIBasedGenerateTaskPipeline], None],
+        metadata: str,
+    ) -> None:
+        stored_message(
+            _message_row(message_tokens=13, answer_tokens=8, total_price=Decimal("0.21"), message_metadata=metadata)
+        )
+        pipeline = _make_pipeline()
+        priced_model(pipeline)
+
+        _stream(pipeline, _llm("partly"), QueueStopEvent(stopped_by=QueueStopEvent.StopBy.USER_MANUAL))
+
+        saved = _saved(sqlite_session)
+        assert (saved.message_tokens, saved.answer_tokens, saved.total_price) == (13, 8, Decimal("0.21"))
+        assert _metadata(saved) == {
+            "annotation_reply": None,
+            "retriever_resources": [],
+            "usage": None,
+            "reasoning": {},
+        }
+
+    def test_annotation_reply_replaces_the_answer(
+        self,
+        sqlite_session: Session,
+        stored_message: _StoreMessage,
+        priced_model: Callable[[EasyUIBasedGenerateTaskPipeline], None],
+    ) -> None:
+        annotation = MessageAnnotation(app_id="app", question="q", content="annotated", account_id="author")
+        annotation.id = "annotation"
+        author = Account(name="作者", email="author@example.com")
+        author.id = "author"
+        sqlite_session.add_all([annotation, author])
+        stored_message()
+        pipeline = _make_pipeline()
+        priced_model(pipeline)
+
+        _stream(
+            pipeline,
+            QueueAnnotationReplyEvent(message_annotation_id="annotation"),
+            QueueAnnotationReplyEvent(message_annotation_id="missing"),
+            QueueStopEvent(stopped_by=QueueStopEvent.StopBy.ANNOTATION_REPLY),
+        )
+
+        saved = _saved(sqlite_session)
+        assert saved.answer == "annotated"
+        assert _metadata(saved)["annotation_reply"] == {
+            "id": "annotation",
+            "account": {"id": "author", "name": "作者"},
+        }
+        assert saved.message_metadata is not None
+        assert "作者" in saved.message_metadata
+
+    @pytest.mark.parametrize(
+        ("owner", "already_referenced", "accepted"),
+        [("tenant", False, True), ("other-tenant", False, False), ("other-tenant", True, True)],
+    )
+    def test_answer_cannot_introduce_another_tenants_file(
+        self,
+        sqlite_session: Session,
+        stored_message: _StoreMessage,
+        owner: str,
+        already_referenced: bool,
+        accepted: bool,
+    ) -> None:
+        reference = build_file_reference(record_id="upload")
+        original = f"Earlier: {reference}" if already_referenced else ""
+        sqlite_session.add(make_upload_file(file_id="upload", tenant_id=owner))
+        stored_message(_message_row(answer=original))
+        pipeline = _make_pipeline()
+
+        if accepted:
+            _stream(pipeline, _end(f"See {reference}"))
+            assert _saved(sqlite_session).answer == f"See {reference}"
+        else:
+            with pytest.raises(UploadFileReferenceNotFoundError):
+                _stream(pipeline, _end(f"See {reference}"))
+            assert _saved(sqlite_session).answer == original
+
+    def test_missing_message_is_an_error(self) -> None:
+        with pytest.raises(ValueError, match="message msg not found"):
+            _stream(_make_pipeline(), _end())
+
+    def test_missing_conversation_is_an_error(self, sqlite_session: Session) -> None:
+        sqlite_session.add(_message_row())
+        sqlite_session.commit()
+
+        with pytest.raises(ValueError, match="Conversation conv not found"):
+            _stream(_make_pipeline(), _end("lost"))
+
+        assert _saved(sqlite_session).answer == ""
+
+
+class TestOutputModeration:
+    """Check streamed answers with the real keyword rule in segments of five characters."""
+
+    @pytest.fixture(autouse=True)
+    def five_character_segments(self, config_overrides: Callable[..., None]) -> None:
+        code_based_extension.init()
+        config_overrides(MODERATION_BUFFER_SIZE=5)
 
     @pytest.fixture
     def pipeline(
         self,
-        application_generate_entity,
-        queue_manager,
-        conversation,
-        message,
-        mock_message_cycle_manager,
-        task_state,
-    ):
-        """Create an EasyUIBasedGenerateTaskPipeline instance with mocked dependencies."""
-        pipeline = EasyUIBasedGenerateTaskPipeline(
-            application_generate_entity=application_generate_entity,
-            queue_manager=queue_manager,
-            conversation=conversation,
-            message=message,
-            stream=True,
+        stored_message: _StoreMessage,
+        priced_model: Callable[[EasyUIBasedGenerateTaskPipeline], None],
+    ) -> EasyUIBasedGenerateTaskPipeline:
+        stored_message()
+        rule = SensitiveWordAvoidanceEntity(
+            type="keywords",
+            config={
+                "keywords": "secret",
+                "inputs_config": {"enabled": False},
+                "outputs_config": {"enabled": True, "preset_response": "Blocked."},
+            },
         )
-        pipeline._message_cycle_manager = mock_message_cycle_manager
-        pipeline._task_state = task_state
+        pipeline = _make_pipeline(_make_entity(ChatAppGenerateEntity, AppMode.CHAT, sensitive_word_avoidance=rule))
+        priced_model(pipeline)
         return pipeline
 
-    def test_get_message_event_type_called_once_when_first_llm_chunk_arrives(
-        self, pipeline, mock_message_cycle_manager
-    ):
-        """Expect get_message_event_type to be called when processing the first LLM chunk event."""
-        # Setup a minimal LLM chunk event
-        chunk = llm_chunk("hi")
-        llm_chunk_event = QueueLLMChunkEvent(chunk=chunk)
-        message = queue_message(llm_chunk_event)
-        pipeline.queue_manager.messages = [message]
+    @pytest.mark.parametrize(
+        ("chunks", "final", "expected", "saved_answer"),
+        [
+            pytest.param(
+                ["safe", " text", " end"],
+                "safe text end",
+                [_message("safe text"), _message(" end")],
+                "safe text end",
+                id="checked-segments-then-tail",
+            ),
+            pytest.param([], "never streamed", [_message("never streamed")], "never streamed", id="only-final"),
+            pytest.param(
+                ["safe!", "sec"],
+                "safe!secret",
+                [_message("safe!"), _replacement("Blocked.")],
+                "Blocked.",
+                id="flagged-tail",
+            ),
+            pytest.param(["sec"], "secret", [_message("Blocked.")], "Blocked.", id="flagged-before-any-output"),
+        ],
+    )
+    def test_finished_stream(
+        self,
+        sqlite_session: Session,
+        pipeline: EasyUIBasedGenerateTaskPipeline,
+        chunks: list[str],
+        final: str,
+        expected: list[StreamResponse],
+        saved_answer: str,
+    ) -> None:
+        responses = _stream(pipeline, *(_llm(chunk) for chunk in chunks), _end(final))
 
-        # Execute
-        list(pipeline._process_stream_response(publisher=None, trace_manager=None))
+        assert responses[:-1] == expected
+        assert isinstance(responses[-1], MessageEndStreamResponse)
+        assert _saved(sqlite_session).answer == saved_answer
 
-        # Assert
-        mock_message_cycle_manager.get_message_event_type.assert_called_once_with(message_id="test-message-id")
+    @pytest.mark.parametrize(
+        ("tail", "expected", "saved_answer"),
+        [
+            (" bye", _message(" bye"), "all safe bye"),
+            (" secret", _replacement("Blocked."), "Blocked."),
+        ],
+    )
+    def test_user_stop_checks_the_unsent_tail(
+        self,
+        sqlite_session: Session,
+        pipeline: EasyUIBasedGenerateTaskPipeline,
+        config_overrides: Callable[..., None],
+        tail: str,
+        expected: StreamResponse,
+        saved_answer: str,
+    ) -> None:
+        # The first chunk fills a segment; the tail is still unchecked when the user stops.
+        config_overrides(MODERATION_BUFFER_SIZE=8)
 
-    def test_llm_chunk_event_with_text_content(self, pipeline, mock_message_cycle_manager, task_state):
-        """Test handling of LLM chunk events with text content."""
-        # Setup
-        chunk = llm_chunk("Hello, world!")
-
-        llm_chunk_event = QueueLLMChunkEvent(chunk=chunk)
-
-        message = queue_message(llm_chunk_event)
-        pipeline.queue_manager.messages = [message]
-
-        mock_message_cycle_manager.get_message_event_type.return_value = StreamEvent.MESSAGE
-
-        # Execute
-        responses = list(pipeline._process_stream_response(publisher=None, trace_manager=None))
-
-        # Assert
-        assert len(responses) == 1
-        mock_message_cycle_manager.message_to_stream_response.assert_called_once_with(
-            answer="Hello, world!", message_id="test-message-id", event_type=StreamEvent.MESSAGE
-        )
-        assert task_state.llm_result.message.content == "Hello, world!"
-
-    def test_llm_chunk_event_with_list_content(self, pipeline, mock_message_cycle_manager, task_state):
-        """Test handling of LLM chunk events with list content."""
-        # Setup
-        text_content = TextPromptMessageContent(data="Hello")
-        chunk = llm_chunk("")
-        # Preserve the legacy mixed-list payload handled by _chunk_delta_text.
-        chunk.delta.message = AssistantPromptMessage.model_construct(content=[text_content, " world!"])
-
-        llm_chunk_event = QueueLLMChunkEvent(chunk=chunk)
-
-        message = queue_message(llm_chunk_event)
-        pipeline.queue_manager.messages = [message]
-
-        mock_message_cycle_manager.get_message_event_type.return_value = StreamEvent.MESSAGE
-
-        # Execute
-        responses = list(pipeline._process_stream_response(publisher=None, trace_manager=None))
-
-        # Assert
-        assert len(responses) == 1
-        mock_message_cycle_manager.message_to_stream_response.assert_called_once_with(
-            answer="Hello world!", message_id="test-message-id", event_type=StreamEvent.MESSAGE
-        )
-        assert task_state.llm_result.message.content == "Hello world!"
-
-    def test_agent_message_event(self, pipeline, mock_message_cycle_manager, task_state):
-        """Test handling of agent message events."""
-        # Setup
-        chunk = llm_chunk("Agent response")
-
-        agent_message_event = QueueAgentMessageEvent(chunk=chunk)
-
-        message = queue_message(agent_message_event)
-        pipeline.queue_manager.messages = [message]
-
-        # Ensure method under assertion is a mock to track calls
-        pipeline._agent_message_to_stream_response = Mock(return_value=Mock())
-
-        # Execute
-        responses = list(pipeline._process_stream_response(publisher=None, trace_manager=None))
-
-        # Assert
-        assert len(responses) == 1
-        # Agent messages should use _agent_message_to_stream_response
-        pipeline._agent_message_to_stream_response.assert_called_once_with(
-            answer="Agent response", message_id="test-message-id"
+        responses = _stream(
+            pipeline,
+            _llm("all safe"),
+            _llm(tail),
+            QueueStopEvent(stopped_by=QueueStopEvent.StopBy.USER_MANUAL),
         )
 
-    def test_message_end_event(self, pipeline, mock_message_cycle_manager, task_state, committed_sessions):
-        """Test handling of message end events."""
-        # Setup
-        result = llm_result("Final response")
-        message_end_event = QueueMessageEndEvent(llm_result=result)
+        assert responses[:-1] == [_message("all safe"), expected]
+        assert isinstance(responses[-1], MessageEndStreamResponse)
+        assert _saved(sqlite_session).answer == saved_answer
 
-        message = queue_message(message_end_event)
-        pipeline.queue_manager.messages = [message]
+    @pytest.mark.parametrize(
+        ("chunks", "expected"),
+        [
+            (["secret"], [_message("Blocked.")]),
+            (["safe!", "secret"], [_message("safe!"), _replacement("Blocked.")]),
+        ],
+    )
+    def test_flagged_segment_stops_generation(
+        self,
+        sqlite_session: Session,
+        pipeline: EasyUIBasedGenerateTaskPipeline,
+        chunks: list[str],
+        expected: list[StreamResponse],
+    ) -> None:
+        prompt = [UserPromptMessage(content="question")]
 
-        pipeline._save_message = Mock()
-        pipeline._message_end_to_stream_response = Mock(
-            return_value=MessageEndStreamResponse(task_id="test-task-id", id="test-message-id")
+        # No terminal event is queued: the pipeline itself must stop the run.
+        responses = _stream(
+            pipeline,
+            *(QueueLLMChunkEvent(chunk=_chunk(chunk, prompt=prompt)) for chunk in chunks),
+            _llm("ignored after the block"),
         )
 
-        responses = list(pipeline._process_stream_response(publisher=None, trace_manager=None))
+        assert responses[:-1] == expected
+        assert isinstance(responses[-1], MessageEndStreamResponse)
+        saved = _saved(sqlite_session)
+        assert saved.answer == "Blocked."
+        # Output moderation stops charge the prompt, not the withheld answer.
+        assert (saved.message_tokens, saved.answer_tokens) == (8, 0)
+        # Text that arrives after the block must not queue a second stop.
+        assert pipeline.queue_manager._q.empty()
 
-        # Assert
-        assert len(responses) == 1
-        assert task_state.llm_result == result
-        session = pipeline._save_message.call_args.kwargs["session"]
-        assert isinstance(session, Session)
-        assert committed_sessions == [session]
-        pipeline._message_end_to_stream_response.assert_called_once()
 
-    def test_error_event(self, pipeline, committed_sessions):
-        """Test handling of error events."""
-        # Setup
-        error_event = QueueErrorEvent(error=Exception("Test error"))
+class _ScriptedPublisher(AppGeneratorTTSPublisher):
+    """Replay synthesized audio and record what the pipeline sends to speech synthesis."""
 
-        message = queue_message(error_event)
-        pipeline.queue_manager.messages = [message]
+    def __init__(self) -> None:
+        self.arguments: tuple[str, str, str | None, CreditUsageAppType] | None = None
+        self.inline: list[AudioTrunk | None] = []
+        self.final: list[AudioTrunk] = [AudioTrunk("finish", b"")]
+        self.published: list[AppQueueEvent | None] = []
+        self.cancelled = False
 
-        pipeline.handle_error = Mock(return_value=Exception("Test error"))
-        pipeline.error_to_stream_response = Mock(
-            return_value=ErrorStreamResponse(task_id="test-task-id", err=Exception("Test error"))
+    @override
+    def publish(self, message: WorkflowQueueMessage | MessageQueueMessage | None, /) -> None:
+        self.published.append(message.event if message is not None else None)
+
+    @override
+    def cancel(self) -> None:
+        self.cancelled = True
+
+    @override
+    def check_and_get_audio(self, *, block: bool = False) -> AudioTrunk | None:
+        if block:
+            return self.final.pop(0)
+        return self.inline.pop(0) if self.inline else None
+
+
+class TestSpeech:
+    @pytest.fixture(autouse=True)
+    def publisher(self, monkeypatch: pytest.MonkeyPatch) -> _ScriptedPublisher:
+        """Provide the publisher the pipeline will use; it has no arguments until it is requested."""
+        publisher = _ScriptedPublisher()
+
+        def create(
+            tenant_id: str, voice: str, language: str | None, app_type: CreditUsageAppType
+        ) -> _ScriptedPublisher:
+            assert publisher.arguments is None
+            publisher.arguments = (tenant_id, voice, language, app_type)
+            return publisher
+
+        monkeypatch.setattr(pipeline_module, "AppGeneratorTTSPublisher", create)
+        return publisher
+
+    @staticmethod
+    def _pipeline(
+        text_to_speech: Mapping[str, object] | None = None, *, stream: bool = True
+    ) -> EasyUIBasedGenerateTaskPipeline:
+        settings = {"autoPlay": "enabled", "enabled": True, "voice": "alloy", "language": "en"}
+        return _make_pipeline(
+            _make_entity(
+                ChatAppGenerateEntity,
+                AppMode.CHAT,
+                app_model_config_dict={"text_to_speech": {**settings, **(text_to_speech or {})}},
+            ),
+            stream=stream,
         )
 
-        responses = list(pipeline._process_stream_response(publisher=None, trace_manager=None))
+    @staticmethod
+    def _audio(audio: str) -> MessageAudioStreamResponse:
+        return MessageAudioStreamResponse(task_id="task", audio=audio, audio_type="audio/wav")
 
-        # Assert
-        assert len(responses) == 1
-        session = pipeline.handle_error.call_args.kwargs["session"]
-        assert isinstance(session, Session)
-        assert committed_sessions == [session]
-        pipeline.handle_error.assert_called_once_with(event=error_event, session=session, message_id="test-message-id")
-        pipeline.error_to_stream_response.assert_called_once()
-
-    def test_ping_event(self, pipeline):
-        """Test handling of ping events."""
-        # Setup
-        ping_event = QueuePingEvent()
-
-        message = queue_message(ping_event)
-        pipeline.queue_manager.messages = [message]
-
-        pipeline.ping_stream_response = Mock(return_value=PingStreamResponse(task_id="test-task-id"))
-
-        # Execute
-        responses = list(pipeline._process_stream_response(publisher=None, trace_manager=None))
-
-        # Assert
-        assert len(responses) == 1
-        pipeline.ping_stream_response.assert_called_once()
-
-    def test_file_event(self, pipeline, mock_message_cycle_manager):
-        """Test handling of file events."""
-        # Setup
-        file_event = QueueMessageFileEvent(message_file_id="file-id")
-
-        message = queue_message(file_event)
-        pipeline.queue_manager.messages = [message]
-
-        file_response = MessageFileStreamResponse(
-            task_id="test-task-id",
-            id="file-id",
-            type="image",
-            belongs_to="assistant",
-            url="https://example.com/file.png",
-        )
-        mock_message_cycle_manager.message_file_to_stream_response.return_value = file_response
-
-        # Execute
-        responses = list(pipeline._process_stream_response(publisher=None, trace_manager=None))
-
-        # Assert
-        assert len(responses) == 1
-        assert responses[0] == file_response
-        mock_message_cycle_manager.message_file_to_stream_response.assert_called_once_with(file_event)
-
-    def test_publisher_is_called_with_messages(self, pipeline):
-        """Test that publisher publishes messages when provided."""
-        # Setup
-        publisher = _Publisher()
-
-        ping_event = QueuePingEvent()
-        message = queue_message(ping_event)
-        pipeline.queue_manager.messages = [message]
-
-        pipeline.ping_stream_response = Mock(return_value=PingStreamResponse(task_id="test-task-id"))
-
-        # Execute
-        list(pipeline._process_stream_response(publisher=publisher, trace_manager=None))
-
-        # Assert
-        assert publisher.messages == [message]
-
-    def test_trace_manager_passed_to_save_message(self, pipeline, committed_sessions):
-        """Test that trace manager is passed to _save_message."""
-        # Setup
-        with (
-            patch("core.ops.ops_trace_manager.OpsTraceManager.get_ops_trace_instance", return_value=None),
-            patch.object(TraceQueueManager, "start_timer"),
-        ):
-            trace_manager = TraceQueueManager(app_id="test-app-id")
-
-        message_end_event = QueueMessageEndEvent(llm_result=None)
-
-        message = queue_message(message_end_event)
-        pipeline.queue_manager.messages = [message]
-
-        pipeline._save_message = Mock()
-        pipeline._message_end_to_stream_response = Mock(
-            return_value=MessageEndStreamResponse(task_id="test-task-id", id="test-message-id")
-        )
-
-        list(pipeline._process_stream_response(publisher=None, trace_manager=trace_manager))
-
-        # Assert
-        session = pipeline._save_message.call_args.kwargs["session"]
-        assert isinstance(session, Session)
-        assert committed_sessions == [session]
-        pipeline._save_message.assert_called_once_with(session=session, trace_manager=trace_manager)
-
-    def test_multiple_events_sequence(self, pipeline, mock_message_cycle_manager, task_state):
-        """Test handling multiple events in sequence."""
-        # Setup
-        chunk1 = llm_chunk("Hello")
-
-        chunk2 = llm_chunk(" world!")
-
-        llm_chunk_event1 = QueueLLMChunkEvent(chunk=chunk1)
-
-        ping_event = QueuePingEvent()
-
-        llm_chunk_event2 = QueueLLMChunkEvent(chunk=chunk2)
-
-        mock_queue_messages = [
-            queue_message(llm_chunk_event1),
-            queue_message(ping_event),
-            queue_message(llm_chunk_event2),
+    def test_audio_is_interleaved_and_ends_after_synthesis(
+        self, stored_message: _StoreMessage, publisher: _ScriptedPublisher
+    ) -> None:
+        stored_message()
+        # Audio on a finish frame is never sent.
+        publisher.inline = [
+            AudioTrunk("responding", "one", "audio/wav"),
+            AudioTrunk("responding", "two", "audio/wav"),
+            None,
+            AudioTrunk("finish", "unsent"),
         ]
-        pipeline.queue_manager.messages = mock_queue_messages
+        publisher.final = [AudioTrunk("responding", "three", "audio/wav"), AudioTrunk("finish", "unsent")]
+        chunk, end = _llm("Hi"), _end("Hi")
 
-        mock_message_cycle_manager.get_message_event_type.return_value = StreamEvent.MESSAGE
-        pipeline.ping_stream_response = Mock(return_value=PingStreamResponse(task_id="test-task-id"))
+        responses = _stream(self._pipeline(), chunk, end)
 
-        # Execute
-        responses = list(pipeline._process_stream_response(publisher=None, trace_manager=None))
+        assert isinstance(responses[3], MessageEndStreamResponse)
+        assert [*responses[:3], *responses[4:]] == [
+            self._audio("one"),
+            self._audio("two"),
+            _message("Hi"),
+            self._audio("three"),
+            MessageAudioEndStreamResponse(task_id="task", audio=""),
+        ]
+        assert "audio_type" not in responses[-1].model_dump()
+        assert publisher.published == [chunk, end, None]
+        assert publisher.cancelled
+        # Synthesis is billed to the app type that requested it.
+        assert publisher.arguments == ("tenant", "alloy", "en", CreditUsageAppType.CHATBOT)
 
-        # Assert
-        assert len(responses) == 3
-        assert task_state.llm_result.message.content == "Hello world!"
+    def test_synthesis_failure_is_reported_after_the_audio_ends(
+        self, stored_message: _StoreMessage, publisher: _ScriptedPublisher
+    ) -> None:
+        stored_message()
+        error = RuntimeError("tts failed")
+        publisher.final = [AudioTrunk("error", b"", error=error)]
 
-        # Verify calls to message_to_stream_response
-        assert mock_message_cycle_manager.message_to_stream_response.call_count == 2
-        mock_message_cycle_manager.message_to_stream_response.assert_any_call(
-            answer="Hello", message_id="test-message-id", event_type=StreamEvent.MESSAGE
+        responses = _stream(self._pipeline(), _end())
+
+        assert responses[1:] == [
+            MessageAudioEndStreamResponse(task_id="task", audio=""),
+            ErrorStreamResponse(task_id="task", err=error),
+        ]
+        assert publisher.cancelled
+
+    def test_generation_failure_ends_the_audio_first(
+        self, stored_message: _StoreMessage, publisher: _ScriptedPublisher
+    ) -> None:
+        stored_message()
+        error = ValueError("generation failed")
+        failure = QueueErrorEvent(error=error)
+
+        assert _stream(self._pipeline(), failure) == [
+            MessageAudioEndStreamResponse(task_id="task", audio=""),
+            ErrorStreamResponse(task_id="task", err=error),
+        ]
+        assert publisher.cancelled
+        # Nothing asks for the remaining speech.
+        assert publisher.published == [failure]
+
+    @pytest.mark.parametrize(
+        ("inline", "final", "message"),
+        [
+            ([AudioTrunk("paused", "")], [], "TTS publisher returned an unknown status: paused"),
+            ([], [AudioTrunk("paused", "")], "TTS publisher returned an unknown status: paused"),
+            ([], [AudioTrunk("error", b"")], "TTS publisher returned an error terminal without an exception"),
+        ],
+    )
+    def test_invalid_publisher_result_is_an_error(
+        self,
+        stored_message: _StoreMessage,
+        publisher: _ScriptedPublisher,
+        inline: list[AudioTrunk | None],
+        final: list[AudioTrunk],
+        message: str,
+    ) -> None:
+        stored_message()
+        publisher.inline, publisher.final = [*inline], [*final]
+
+        with pytest.raises(RuntimeError, match=message):
+            _stream(self._pipeline(), _end())
+
+        assert publisher.cancelled
+
+    @pytest.mark.parametrize("text_to_speech", [{"autoPlay": "disabled"}, {"enabled": False}])
+    def test_speech_must_be_enabled_and_automatic(
+        self,
+        stored_message: _StoreMessage,
+        publisher: _ScriptedPublisher,
+        text_to_speech: dict[str, object],
+    ) -> None:
+        stored_message()
+
+        responses = _stream(self._pipeline(text_to_speech), _end())
+
+        assert [type(response) for response in responses] == [MessageEndStreamResponse]
+        assert publisher.arguments is None
+
+    def test_blocking_response_is_not_spoken(
+        self, stored_message: _StoreMessage, publisher: _ScriptedPublisher
+    ) -> None:
+        stored_message()
+        pipeline = self._pipeline(stream=False)
+        _publish(pipeline, _end())
+
+        pipeline.process()
+
+        assert publisher.arguments is None
+
+    def test_only_moderated_text_is_spoken(
+        self,
+        stored_message: _StoreMessage,
+        publisher: _ScriptedPublisher,
+        config_overrides: Callable[..., None],
+    ) -> None:
+        config_overrides(MODERATION_BUFFER_SIZE=5)
+        stored_message()
+        pipeline = self._pipeline()
+        pipeline.output_moderation_handler = OutputModeration(
+            tenant_id="tenant",
+            app_id="app",
+            rule=ModerationRule(type="keywords", config={}),
+            output_evaluator=lambda _text: None,
         )
-        mock_message_cycle_manager.message_to_stream_response.assert_any_call(
-            answer=" world!", message_id="test-message-id", event_type=StreamEvent.MESSAGE
+        ping, end = QueuePingEvent(), _end("safe text end")
+
+        _stream(pipeline, _llm("safe"), ping, _llm(" text"), _llm(" end"), end)
+
+        assert publisher.published == [
+            ping,
+            QueueTextChunkEvent(text="safe text"),
+            end,
+            QueueTextChunkEvent(text=" end"),
+            None,
+        ]
+
+
+def _agent_thought() -> MessageAgentThought:
+    thought = MessageAgentThought(
+        message_id="msg",
+        position=1,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="user",
+        thought="t",
+        observation="o",
+        tool="tool",
+        tool_labels_str="{}",
+        tool_meta_str="{}",
+        tool_input="input",
+        answer="answer",
+        message_files="[]",
+    )
+    thought.id = "thought"
+    return thought
+
+
+class TestAgentThought:
+    @staticmethod
+    def _response(session: Session, thought: MessageAgentThought) -> AgentThoughtStreamResponse:
+        session.add(thought)
+        session.commit()
+        response = _make_pipeline()._agent_thought_to_stream_response(
+            QueueAgentThoughtEvent(agent_thought_id="thought")
         )
+        assert response is not None
+        return response
+
+    @pytest.mark.parametrize("repeated", [False, True])
+    def test_classic_thought_keeps_public_json_projections(self, sqlite_session: Session, repeated: bool) -> None:
+        thought = _agent_thought()
+        thought.tool = "search;search" if repeated else "search"
+        thought.tool_input = '{"search": {"query": ["JS"]}}'
+        thought.observation = '{"search": "result"}'
+        thought.tool_labels_str = '{"search": {"en_US": "Search"}}'
+        thought.tool_meta_str = '{"search": {"time_cost": 1}}'
+        if repeated:
+            thought.tool_process_data = json.dumps(
+                {
+                    "fc_tool_calls_v1": [
+                        {
+                            "tool_name": "search",
+                            "tool_call_id": call_id,
+                            "input": {"query": [query]},
+                            "output": output,
+                            "meta": {"time_cost": 1},
+                        }
+                        for call_id, query, output in [("one", "Python", "first"), ("two", "JS", "result")]
+                    ]
+                }
+            )
+        response = self._response(sqlite_session, thought)
+        for payload in (
+            response.model_dump(mode="json"),
+            AgentThought.model_validate(thought).model_dump(mode="json"),
+            AgentThought.model_validate(snapshot_agent_thought(thought)).model_dump(mode="json"),
+        ):
+            assert payload["tool"] == thought.tool
+            assert payload["tool_input"] == '{"search": {"query": ["JS"]}}'
+            assert payload["observation"] == '{"search": "result"}'
+            assert payload["tool_labels"] == {"search": {"en_US": "Search"}}
+            assert {"tool_process_data", "tool_meta", "ordered_tool_calls", "tool_activity"}.isdisjoint(payload)
+            assert "fc_tool_calls_v1" not in json.dumps(payload)
+
+    @pytest.mark.parametrize("valid", [True, False])
+    def test_only_validated_tool_activity_is_exposed(self, sqlite_session: Session, valid: bool) -> None:
+        activity = AgentToolActivity(
+            id="run:call",
+            run_id="run",
+            tool_call_id="call",
+            tool_name="search",
+            status="not_executed",
+            call_limit=ToolCallLimitMetadata(
+                tool_identity="operation",
+                limit=3,
+                used=3,
+                execution_status="not_executed",
+                reason="call_limit_reached",
+            ),
+        )
+        thought = _agent_thought()
+        thought.message_files = '["file"]'
+        thought.tool_meta_str = json.dumps(
+            {
+                AGENT_TOOL_ACTIVITY_META_KEY: activity.model_dump(mode="json") if valid else {"status": "success"},
+                "legacy_config": {"credential": "must-not-be-exposed"},
+            }
+        )
+
+        payload = self._response(sqlite_session, thought).model_dump(mode="json")
+
+        assert payload == {
+            "event": "agent_thought",
+            "task_id": "task",
+            "id": "thought",
+            "position": 1,
+            "thought": "t",
+            "observation": "o",
+            "tool": "tool",
+            "tool_labels": {},
+            "tool_input": "input",
+            "message_files": ["file"],
+            **({"tool_activity": activity.model_dump(mode="json")} if valid else {}),
+        }
+
+    def test_null_display_fields_become_empty(self, sqlite_session: Session) -> None:
+        thought = _agent_thought()
+        thought.thought = None
+        thought.observation = None
+        thought.tool = None
+        thought.tool_input = None
+        thought.answer = None
+        thought.message_files = None
+
+        assert self._response(sqlite_session, thought) == AgentThoughtStreamResponse(
+            task_id="task",
+            id="thought",
+            position=1,
+            thought="",
+            observation="",
+            tool="",
+            tool_input="",
+            message_files=[],
+        )
+
+
+class TestMessageEndFiles:
+    @pytest.fixture(autouse=True)
+    def files_url(self, config_overrides: Callable[..., None]) -> None:
+        config_overrides(FILES_URL="https://files.example.com")
+
+    @staticmethod
+    def _file(
+        file_id: str,
+        transfer_method: FileTransferMethod,
+        *,
+        message_id: str = "msg",
+        file_type: FileType = FileType.IMAGE,
+        url: str | None = None,
+        upload_file_id: str | None = None,
+    ) -> MessageFile:
+        message_file = MessageFile(
+            message_id=message_id,
+            type=file_type,
+            transfer_method=transfer_method,
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by="user",
+            url=url,
+            upload_file_id=upload_file_id,
+        )
+        message_file.id = file_id
+        return message_file
+
+    @pytest.mark.parametrize(
+        ("transfer_method", "file_type", "url", "upload_file_id", "signed", "expected"),
+        [
+            pytest.param(
+                FileTransferMethod.LOCAL_FILE,
+                FileType.DOCUMENT,
+                None,
+                "upload",
+                True,
+                {
+                    "url": "https://files.example.com/files/upload/file-preview",
+                    "filename": "report.pdf",
+                    "extension": ".pdf",
+                    "mime_type": "application/pdf",
+                    "size": 1024,
+                    "upload_file_id": "upload",
+                },
+                id="local",
+            ),
+            pytest.param(
+                FileTransferMethod.LOCAL_FILE,
+                FileType.CUSTOM,
+                None,
+                "upload-lost",
+                True,
+                {
+                    "url": "https://files.example.com/files/upload-lost/file-preview",
+                    "filename": "file",
+                    "extension": "",
+                    "upload_file_id": "upload-lost",
+                },
+                id="local-without-upload-row",
+            ),
+            pytest.param(
+                FileTransferMethod.REMOTE_URL,
+                FileType.IMAGE,
+                "http://example.com/image.jpg",
+                None,
+                False,
+                {
+                    "url": "http://example.com/image.jpg",
+                    "remote_url": "http://example.com/image.jpg",
+                    "filename": "image.jpg",
+                    "extension": ".jpg",
+                },
+                id="remote",
+            ),
+            pytest.param(
+                FileTransferMethod.TOOL_FILE,
+                FileType.CUSTOM,
+                "http://cdn.example.com/file.txt?x=1",
+                None,
+                False,
+                {"url": "http://cdn.example.com/file.txt?x=1", "filename": "file.txt", "extension": ".txt"},
+                id="external-tool-file",
+            ),
+            pytest.param(
+                FileTransferMethod.TOOL_FILE,
+                FileType.IMAGE,
+                "tool/chart.png",
+                None,
+                True,
+                {
+                    "url": "https://files.example.com/files/tools/chart.png",
+                    "filename": "chart.png",
+                    "extension": ".png",
+                },
+                id="stored-tool-file",
+            ),
+            pytest.param(
+                FileTransferMethod.TOOL_FILE,
+                FileType.CUSTOM,
+                "tool/path/toolid",
+                None,
+                True,
+                {"url": "https://files.example.com/files/tools/toolid.bin", "filename": "toolid", "extension": ".bin"},
+                id="stored-tool-file-without-extension",
+            ),
+            pytest.param(
+                FileTransferMethod.TOOL_FILE,
+                FileType.IMAGE,
+                "tool.verylongextension",
+                None,
+                True,
+                {
+                    "url": "https://files.example.com/files/tools/tool.bin",
+                    "filename": "tool.verylongextension",
+                    "extension": ".bin",
+                },
+                id="stored-tool-file-with-overlong-extension",
+            ),
+        ],
+    )
+    def test_file_payload(
+        self,
+        sqlite_session: Session,
+        transfer_method: FileTransferMethod,
+        file_type: FileType,
+        url: str | None,
+        upload_file_id: str | None,
+        signed: bool,
+        expected: dict[str, str | int],
+    ) -> None:
+        sqlite_session.add_all(
+            [
+                self._file("file", transfer_method, file_type=file_type, url=url, upload_file_id=upload_file_id),
+                make_upload_file(
+                    file_id="upload", name="report.pdf", size=1024, extension="pdf", mime_type="application/pdf"
+                ),
+            ]
+        )
+        sqlite_session.commit()
+
+        files = _make_pipeline()._message_end_to_stream_response().files
+
+        assert len(files) == 1
+        payload = dict(files[0])
+        if signed:
+            signed_url = urlsplit(str(payload["url"]))
+            assert set(parse_qs(signed_url.query)) == {"timestamp", "nonce", "sign"}
+            payload["url"] = signed_url._replace(query="").geturl()
+        assert payload == {
+            "related_id": "file",
+            "type": file_type.value,
+            "transfer_method": transfer_method.value,
+            "mime_type": "application/octet-stream",
+            "size": 0,
+            "upload_file_id": "file",
+            "remote_url": "",
+            **expected,
+        }
+
+    def test_lists_only_this_messages_files_and_loads_uploads_once(
+        self, sqlite_session: Session, statements: list[str]
+    ) -> None:
+        sqlite_session.add_all(
+            [
+                self._file("local-1", FileTransferMethod.LOCAL_FILE, upload_file_id="upload-1"),
+                self._file("local-2", FileTransferMethod.LOCAL_FILE, upload_file_id="upload-2"),
+                self._file("local-lost", FileTransferMethod.LOCAL_FILE, upload_file_id="upload-lost"),
+                self._file("remote", FileTransferMethod.REMOTE_URL, url="https://example.com/remote.jpg"),
+                self._file("tool", FileTransferMethod.TOOL_FILE, url="tool/chart.png"),
+                self._file("other", FileTransferMethod.REMOTE_URL, message_id="other", url="https://example.com/x.png"),
+                make_upload_file(
+                    file_id="upload-1", name="one.pdf", size=123, extension="pdf", mime_type="application/pdf"
+                ),
+                make_upload_file(file_id="upload-2", name="two.png", size=456, extension="png", mime_type="image/png"),
+            ]
+        )
+        sqlite_session.commit()
+        statements.clear()
+
+        response = _make_pipeline()._message_end_to_stream_response()
+
+        listed = {file["related_id"]: (file["filename"], file["mime_type"], file["size"]) for file in response.files}
+        assert listed == {
+            "local-1": ("one.pdf", "application/pdf", 123),
+            "local-2": ("two.png", "image/png", 456),
+            "local-lost": ("file", "application/octet-stream", 0),
+            "remote": ("remote.jpg", "application/octet-stream", 0),
+            "tool": ("chart.png", "application/octet-stream", 0),
+        }
+        assert len(response.files) == 5
+        assert len(statements) == 2
+
+    def test_message_without_files(self, sqlite_session: Session) -> None:
+        sqlite_session.add(
+            self._file("other", FileTransferMethod.REMOTE_URL, message_id="other", url="https://example.com/x.png")
+        )
+        sqlite_session.commit()
+
+        assert _make_pipeline()._message_end_to_stream_response().files == []
