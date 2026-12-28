@@ -51,7 +51,7 @@ def admitted(
     sqlite_session.add_all([model, tenant, token])
     sqlite_session.commit()
 
-    def scope() -> tuple[str, str, ServiceApiCredential]:
+    def scope(**_kwargs: object) -> tuple[str, str, ServiceApiCredential]:
         return "owner", "app-1", ServiceApiCredential(token_id=token.id, is_resource_token=False)
 
     def resolve(*, tenant_id: str, app_id: str, user_id: str | None) -> EndUser:

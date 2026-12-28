@@ -133,7 +133,7 @@ def authenticated_controller(app_db: AppDatabase, monkeypatch: pytest.MonkeyPatc
     """Patch only token validation and Flask login signaling around real ORM auth."""
 
     token = ApiToken(app_id=app_db.app_id, tenant_id=app_db.tenant_id, type=ApiTokenType.APP, token="app-test")
-    monkeypatch.setattr("controllers.service_api.wraps.validate_and_get_api_token", lambda _scope: token)
+    monkeypatch.setattr("controllers.service_api.wraps.validate_and_get_api_token", lambda _scope, **_kwargs: token)
     current_app = Mock()
     current_app.login_manager = Mock()
     current_app._get_current_object.return_value = Mock()

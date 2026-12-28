@@ -101,7 +101,7 @@ def client(
             ]
         )
 
-    def authenticate(scope: str) -> ApiToken:
+    def authenticate(scope: str, **_kwargs: object) -> ApiToken:
         assert scope == "dataset"
         assert flask_admission.peek_service_api_bearer_token() == "dataset-token"
         return token

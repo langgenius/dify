@@ -9,6 +9,7 @@ from flask import current_app, request
 from flask_login import user_logged_in
 from flask_restx import Resource
 from flask_restx.utils import merge
+from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, NotFound, ServiceUnavailable, Unauthorized
 
 from configs import dify_config
@@ -27,6 +28,7 @@ from controllers.service_api.wraps import (
 )
 from core.logging.context import get_request_id, get_trace_id, set_identity_context
 from extensions.ext_application_services import application_services
+from extensions.ext_database import db
 from extensions.otel.runtime import set_identity_span_attributes
 from libs.external_api import document_errors
 from libs.login import current_user
@@ -109,7 +111,9 @@ def _admit_dataset_request[R](view: Callable[..., R]) -> Callable[..., R]:
             api_key_id = None
             resource_dataset_ids = grant.dataset_ids
         else:
-            key = validate_and_get_api_token("dataset")
+            key = validate_and_get_api_token(
+                "dataset", session_factory=lambda: Session(db.engine, expire_on_commit=False)
+            )
             services = application_services()
             workspace_id, api_key_id = key.tenant_id, key.id
             resource_dataset_ids = None
@@ -298,7 +302,7 @@ def _admit_service_api_app() -> ServiceApiAppRecord:
 
 def _service_api_app_scope() -> tuple[str | None, str | None, ServiceApiCredential]:
     try:
-        return resolve_service_api_app_token()
+        return resolve_service_api_app_token(session_factory=lambda: Session(db.engine, expire_on_commit=False))
     except ResourceAccessTokenInputError as error:
         raise InvalidArgumentError(str(error)) from error
     except ResourceAccessTokenForbiddenError as error:

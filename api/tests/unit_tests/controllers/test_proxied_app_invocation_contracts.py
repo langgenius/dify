@@ -402,7 +402,9 @@ def test_service_api_resource_token_uses_x_dify_app_id_selector_header(
         method="POST",
         headers={"Authorization": f"Bearer {secret}", "X-Dify-App-ID": second_app_id},
     ):
-        resolved_tenant_id, resolved_app_id, credential = service_api_wraps.resolve_service_api_app_token()
+        resolved_tenant_id, resolved_app_id, credential = service_api_wraps.resolve_service_api_app_token(
+            session_factory=Session
+        )
 
     assert resolved_tenant_id == tenant_id
     assert resolved_app_id == second_app_id

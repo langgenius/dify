@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from enum import StrEnum, auto
 from functools import wraps
 from typing import Protocol, cast, overload
@@ -9,6 +10,7 @@ from flask_login import user_logged_in
 from flask_restx.utils import merge
 from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, Unauthorized
 
 from controllers.common.access_response import MISSING_BEARER_MESSAGE
@@ -21,7 +23,6 @@ from controllers.service_api.schema import (
     USER_QUERY_PARAM,
     USER_REQUIRED_ATTR,
 )
-from core.db.session_factory import get_session_maker
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from libs.login import current_user
@@ -100,7 +101,9 @@ def document_app_token_contract(view_func: Callable[..., object], fetch_user_arg
     )
 
 
-def resolve_service_api_app_token() -> tuple[str | None, str | None, ServiceApiCredential]:
+def resolve_service_api_app_token(
+    *, session_factory: Callable[[], AbstractContextManager[Session]]
+) -> tuple[str | None, str | None, ServiceApiCredential]:
     """Resolve one app scope for either token family, including older keys without a tenant."""
     auth_token = peek_service_api_bearer_token()
     if auth_token and is_resource_access_token(auth_token):
@@ -113,7 +116,7 @@ def resolve_service_api_app_token() -> tuple[str | None, str | None, ServiceApiC
             next(iter(grant.app_ids)),
             ServiceApiCredential(token_id=grant.token_id, is_resource_token=True),
         )
-    token = validate_and_get_api_token("app")
+    token = validate_and_get_api_token("app", session_factory=session_factory)
     return token.tenant_id, token.app_id, ServiceApiCredential(token_id=token.id, is_resource_token=False)
 
 
@@ -134,7 +137,9 @@ def validate_app_token[**P, R](
         @wraps(view_func)
         def decorated_view(*args: P.args, **kwargs: P.kwargs) -> R:
             with resource_access_token_errors():
-                tenant_id, app_id, credential = resolve_service_api_app_token()
+                tenant_id, app_id, credential = resolve_service_api_app_token(
+                    session_factory=lambda: Session(db.engine, expire_on_commit=False)
+                )
             session = db.session()
             with session.no_autoflush:
                 try:
@@ -317,7 +322,9 @@ def check_knowledge_rate_limit(api_token: ApiToken | CachedApiToken) -> None:
         raise Forbidden(str(error)) from error
 
 
-def validate_and_get_api_token(scope: str | None = None) -> ApiToken | CachedApiToken:
+def validate_and_get_api_token(
+    scope: str | None = None, *, session_factory: Callable[[], AbstractContextManager[Session]]
+) -> ApiToken | CachedApiToken:
     """
     Validate and get API token with Redis caching.
 
@@ -342,7 +349,8 @@ def validate_and_get_api_token(scope: str | None = None) -> ApiToken | CachedApi
     # Cache miss - use Redis lock for single-flight mode
     # This ensures only one request queries DB for the same token concurrently
     try:
-        return fetch_token_with_single_flight(auth_token, scope, session_maker=get_session_maker())
+        with session_factory() as session:
+            return fetch_token_with_single_flight(auth_token, scope, session=session)
     except ApiTokenInvalidError as error:
         raise UnauthorizedError(str(error)) from error
 

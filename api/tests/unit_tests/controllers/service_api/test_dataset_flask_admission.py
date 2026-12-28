@@ -45,7 +45,7 @@ class _RecordingTokenValidator:
         self.result = result
         self.scopes: list[str | None] = []
 
-    def __call__(self, scope: str | None = None) -> _ApiKey:
+    def __call__(self, scope: str | None = None, **_kwargs: object) -> _ApiKey:
         self.scopes.append(scope)
         return self.result
 

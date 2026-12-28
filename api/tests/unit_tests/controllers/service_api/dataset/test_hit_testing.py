@@ -171,7 +171,7 @@ def runtime(
 
     monkeypatch.setattr(flask_admission, "get_trace_id", record_current_trace_id)
 
-    def validate_token(scope: str | None = None) -> ApiToken:
+    def validate_token(scope: str | None = None, **_kwargs: object) -> ApiToken:
         if scope != "dataset" or request.headers.get("Authorization") != "Bearer test-token":
             raise Unauthorized()
         return token

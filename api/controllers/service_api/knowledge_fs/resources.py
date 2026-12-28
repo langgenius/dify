@@ -10,6 +10,7 @@ from typing import Literal
 from flask import Response, request
 from flask_restx import Resource
 from pydantic import BaseModel, JsonValue, ValidationError
+from sqlalchemy.orm import Session
 from werkzeug.exceptions import NotFound
 
 from configs import dify_config
@@ -34,6 +35,7 @@ from controllers.service_api.knowledge_fs.error import (
 )
 from controllers.service_api.wraps import check_knowledge_rate_limit, validate_and_get_api_token
 from core.db.session_factory import session_factory
+from extensions.ext_database import db
 from fields.knowledge_fs.documents import (
     KnowledgeFSBackgroundTaskListQuery,
     KnowledgeFSBulkDocumentDeletePayload,
@@ -393,7 +395,9 @@ def _profile(
         product_operation_action(operation_id)
     except KeyError as exc:
         raise KnowledgeFSOperationUnavailableError(f"KnowledgeFS operation is unavailable: {operation_id}") from exc
-    api_token = validate_and_get_api_token("dataset")
+    api_token = validate_and_get_api_token(
+        "dataset", session_factory=lambda: Session(db.engine, expire_on_commit=False)
+    )
     if api_token.tenant_id is None:
         raise KnowledgeFSServiceApiAuthorizationError("Dataset API key is not workspace-scoped")
     # Same per-workspace knowledge request rate limit as every legacy dataset service route.

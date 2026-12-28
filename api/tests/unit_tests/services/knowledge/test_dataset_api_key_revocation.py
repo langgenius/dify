@@ -165,7 +165,7 @@ def _http_client(
     app.login_manager = _LoginManager()  # type: ignore[attr-defined]
 
     monkeypatch.setattr(flask_admission, "application_services", lambda: services)
-    monkeypatch.setattr(flask_admission, "validate_and_get_api_token", lambda _scope=None: cached_identity)
+    monkeypatch.setattr(flask_admission, "validate_and_get_api_token", lambda _scope=None, **_kwargs: cached_identity)
     monkeypatch.setattr(flask_admission, "get_request_id", lambda: "request-id")
     monkeypatch.setattr(flask_admission, "get_trace_id", lambda: "")
     monkeypatch.setattr(flask_admission, "current_user", account)
