@@ -4,6 +4,7 @@ import base64
 import hashlib
 import shutil
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -37,7 +38,7 @@ from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage, ToolProviderType
 from core.tools.errors import ToolInvokeError
-from core.tools.mcp_tool.tool import MCPTool
+from core.tools.mcp_tool.tool import MCPTool, _PreparedRemoteMCPToolInvocation
 from enums import DeploymentEdition
 from extensions.ext_key_provider import key_provider_manager
 from extensions.ext_storage import storage
@@ -316,22 +317,53 @@ class TestMcpToolCases:
             "required": list[object](),
         }
         tool.entity.parameters = ToolTransformService.convert_mcp_schema_to_parameter(schema)
-        result = CallToolResult(content=[TextContent(type="text", text="ok")])
+        prepared_provider = MCPProviderEntity(
+            id="provider-id",
+            server_identifier="mcp_server",
+            name="provider",
+            tenant_id="test_tenant",
+            user_id="user-1",
+            server_url="https://server.invalid",
+            headers={},
+            timeout=30,
+            sse_read_timeout=60,
+            authed=False,
+            credentials={},
+            tools=[],
+            icon="",
+            created_at=datetime.now(UTC),
+            updated_at=datetime.now(UTC),
+        )
 
         domains: tuple[list[str] | str, ...] = (["light", "cover"], "light")
         for domain in domains:
-            with (
-                patch.object(MCPTool, "_prepare_remote_mcp_tool", return_value=None) as prepare_remote,
-                patch.object(MCPTool, "_execute_remote_mcp_tool", return_value=result),
-            ):
+            fake_factory = _FakeMCPClientFactory()
+            tool._mcp_client_factory = fake_factory
+
+            def prepare(
+                tool_parameters: MCPToolArguments,
+                user_id: str | None = None,
+                app_id: str | None = None,
+                *,
+                session: Session,
+            ) -> _PreparedRemoteMCPToolInvocation:
+                return _PreparedRemoteMCPToolInvocation(
+                    server_url="https://server.invalid",
+                    headers={},
+                    provider_entity=prepared_provider,
+                    session_factory=sessionmaker(bind=session.get_bind()),
+                    tool_parameters=tool_parameters,
+                    user_id=user_id,
+                    app_id=app_id,
+                    forward_identity_active=False,
+                )
+
+            with patch.object(tool, "_prepare_remote_mcp_tool", side_effect=prepare):
                 list(
                     tool.invoke(session=sqlite_session, user_id="user-1", tool_parameters={"domain": domain, "name": 1})
                 )
 
-            sent = prepare_remote.call_args.args[0]
-            assert sent["domain"] == domain
-            # Parameters with a single declared type keep the existing cast.
-            assert sent["name"] == "1"
+            assert fake_factory.invoked_tool_args == [{"domain": domain, "name": "1"}]
 
     @staticmethod
     def test_inject_forwarded_identity_stamps_custom_header() -> None:

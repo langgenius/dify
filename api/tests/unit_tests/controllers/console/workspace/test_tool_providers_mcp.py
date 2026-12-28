@@ -12,6 +12,7 @@ from typing import override
 
 import pytest
 from flask import Flask
+from pydantic import TypeAdapter
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -241,7 +242,8 @@ def test_tool_mcp_update_refreshes_tools_outside_caller_transaction(
     with sqlite_session_factory() as verify_session:
         persisted = verify_session.get(MCPToolProvider, PROVIDER_ID)
     assert persisted is not None
-    assert json.loads(persisted.tools)[0]["name"] == "search_docs"
+    persisted_tools = TypeAdapter(list[Tool]).validate_json(persisted.tools)
+    assert [tool.name for tool in persisted_tools] == ["search_docs"]
 
 
 def test_tool_provider_mcp_put_updates_provider_in_two_short_sessions(

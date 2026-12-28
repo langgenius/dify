@@ -461,7 +461,7 @@ class MCPTool(Tool):
 
     def invoke_remote_mcp_tool(
         self,
-        tool_parameters: dict[str, Any],
+        tool_parameters: MCPToolArguments,
         user_id: str | None = None,
         app_id: str | None = None,
         *,
