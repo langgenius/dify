@@ -108,15 +108,6 @@ DatasourceInfoList = Annotated[
 ]
 
 
-class DatasourceNodeRunApiEntity(BaseModel):
-    pipeline_id: str
-    node_id: str
-    inputs: dict[str, Any]
-    datasource_type: DatasourceType
-    credential_id: str | None = None
-    is_published: bool
-
-
 class PipelineRunApiEntity(BaseModel):
     inputs: Mapping[str, Any] = Field(
         description=(
@@ -138,5 +129,8 @@ class PipelineRunApiEntity(BaseModel):
         )
     )
     response_mode: PipelineResponseMode = Field(
-        description="Response mode. Use `streaming` for SSE or `blocking` for JSON."
+        description=(
+            "Response mode for draft runs. Use `streaming` for SSE or `blocking` for JSON. Published runs are queued "
+            "and always return batch metadata as JSON."
+        )
     )

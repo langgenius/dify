@@ -8,7 +8,6 @@ from collections.abc import Generator
 from flask import Response, request
 from flask_restx import Resource
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import sessionmaker
 from werkzeug.exceptions import NotFound
 
 from controllers.common.fields import EventStreamResponse
@@ -23,11 +22,12 @@ from core.app.apps.common.workflow_response_converter import WorkflowResponseCon
 from core.app.apps.message_generator import MessageGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.task_entities import StreamEvent
+from core.db.session_factory import session_factory
 from core.workflow.human_input_policy import HumanInputSurface
-from extensions.ext_database import db
-from models.enums import CreatorUserRole
+from enums.creator import CreatorUserRole
+from libs.external_api import error_responses
 from models.model import App, AppMode, EndUser
-from repositories.factory import DifyAPIRepositoryFactory
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.workflow_event_snapshot_service import build_workflow_event_stream
 
 
@@ -57,10 +57,11 @@ register_schema_models(service_api_ns, WorkflowEventsQuery)
 register_response_schema_model(service_api_ns, EventStreamResponse)
 
 
-@service_api_ns.route("/workflow/<string:task_id>/events")
+@service_api_ns.route("/workflow/<string:workflow_run_id>/events")
 class WorkflowEventsApi(Resource):
     """Service API for getting workflow execution events after resume."""
 
+    @error_responses(NotWorkflowAppError)
     @service_api_ns.doc(
         summary="Stream Workflow Events",
         description=(
@@ -81,7 +82,7 @@ class WorkflowEventsApi(Resource):
     @event_stream_response(service_api_ns)
     @service_api_ns.doc("get_workflow_events")
     @service_api_ns.doc(description="Get workflow execution events stream after resume")
-    @service_api_ns.doc(params={"task_id": "Workflow run ID returned by the original workflow run request."})
+    @service_api_ns.doc(params={"workflow_run_id": "Workflow run ID returned by the original workflow run request."})
     @service_api_ns.doc(params=query_params_from_model(WorkflowEventsQuery))
     @service_api_ns.doc(
         responses={
@@ -92,16 +93,16 @@ class WorkflowEventsApi(Resource):
     )
     @service_api_ns.response(200, "SSE event stream", service_api_ns.models[EventStreamResponse.__name__])
     @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.QUERY, required=True))
-    def get(self, app_model: App, end_user: EndUser, task_id: str):
+    def get(self, app_model: App, end_user: EndUser, workflow_run_id: str):
         app_mode = AppMode.value_of(app_model.mode)
         if app_mode not in {AppMode.WORKFLOW, AppMode.ADVANCED_CHAT}:
             raise NotWorkflowAppError()
 
-        session_maker = sessionmaker(db.engine)
-        repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
+        session_maker = session_factory.get_session_maker()
+        repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
         workflow_run = repo.get_workflow_run_by_id_and_tenant_id(
             tenant_id=app_model.tenant_id,
-            run_id=task_id,
+            run_id=workflow_run_id,
         )
 
         if workflow_run is None:
@@ -128,17 +129,17 @@ class WorkflowEventsApi(Resource):
             payload = response.model_dump(mode="json")
             payload["event"] = response.event.value
 
-            def _generate_finished_events() -> Generator[str, None, None]:
+            def _generate_finished_events() -> Generator[str]:
                 yield f"data: {json.dumps(payload)}\n\n"
 
             event_generator = _generate_finished_events
         else:
             msg_generator = MessageGenerator()
-            generator: BaseAppGenerator
+            generator: type[BaseAppGenerator]
             if app_mode == AppMode.ADVANCED_CHAT:
-                generator = AdvancedChatAppGenerator()
+                generator = AdvancedChatAppGenerator
             elif app_mode == AppMode.WORKFLOW:
-                generator = WorkflowAppGenerator()
+                generator = WorkflowAppGenerator
             else:
                 raise NotWorkflowAppError()
 

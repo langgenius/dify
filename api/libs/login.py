@@ -13,6 +13,7 @@ from configs import dify_config
 from dify_app import DifyApp
 from extensions.ext_login import DifyLoginManager
 from libs.token import check_csrf_token
+from machinery.errors import ActiveWorkspaceRequiredError
 from models import Account
 
 if TYPE_CHECKING:
@@ -37,6 +38,16 @@ def _resolve_current_user() -> EndUser | Account | None:
     return get_current_object() if callable(get_current_object) else user_proxy  # type: ignore
 
 
+def current_request_actor_id() -> str:
+    """Return the signed-in Console account or end-user ID for a runtime credential refresh."""
+    from models.model import EndUser
+
+    user = _resolve_current_user()
+    if not isinstance(user, (Account, EndUser)):
+        raise TypeError(f"current_user must be Account or EndUser, got {type(user).__name__}")
+    return user.id
+
+
 def _get_login_manager() -> DifyLoginManager:
     """Return the project login manager with Dify's narrowed unauthorized contract."""
     app = cast(DifyApp, current_app)
@@ -52,8 +63,10 @@ def current_account_with_tenant() -> AccountWithTenant:
 
     if not isinstance(user, Account):
         raise ValueError("current_user must be an Account instance")
-    assert user.current_tenant_id is not None, "The tenant information should be loaded."
-    return AccountWithTenant(account=user, tenant_id=user.current_tenant_id)
+    tenant_id = user.current_tenant_id
+    if tenant_id is None:
+        raise ActiveWorkspaceRequiredError()
+    return AccountWithTenant(account=user, tenant_id=tenant_id)
 
 
 def current_account_with_tenant_optional() -> tuple[Account | None, str | None]:

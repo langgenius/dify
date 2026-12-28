@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Generator
-from typing import Any
+from typing import Any, override
 from unittest.mock import patch
 
 import pytest
+from sqlalchemy.orm import Session
 
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.helper.tool_parameter_cache import ToolParameterCache
@@ -31,16 +32,19 @@ class _DummyTool(Tool):
     def tool_provider_type(self) -> ToolProviderType:
         return ToolProviderType.BUILT_IN
 
+    @override
     def _invoke(
         self,
+        session: Session,
         user_id: str,
         tool_parameters: dict[str, Any],
         conversation_id: str | None = None,
         app_id: str | None = None,
         message_id: str | None = None,
-    ) -> Generator[ToolInvokeMessage, None, None]:
+    ) -> Generator[ToolInvokeMessage]:
         yield self.create_text_message("ok")
 
+    @override
     def get_runtime_parameters(
         self,
         conversation_id: str | None = None,
@@ -93,7 +97,7 @@ def _build_manager() -> ToolParameterConfigurationManager:
     )
 
 
-def test_merge_and_mask_parameters():
+def test_merge_and_mask_parameters() -> None:
     manager = _build_manager()
 
     masked = manager.mask_tool_parameters({"secret": "abcdefghi", "plain": "x", "runtime_only": "y"})
@@ -102,7 +106,7 @@ def test_merge_and_mask_parameters():
     assert masked["runtime_only"] == "y"
 
 
-def test_encrypt_tool_parameters():
+def test_encrypt_tool_parameters() -> None:
     manager = _build_manager()
 
     with patch("core.tools.utils.configuration.encrypter.encrypt_token", return_value="enc"):
@@ -112,7 +116,7 @@ def test_encrypt_tool_parameters():
     assert encrypted["plain"] == "x"
 
 
-def test_decrypt_tool_parameters_cache_hit_and_miss(monkeypatch: pytest.MonkeyPatch):
+def test_decrypt_tool_parameters_cache_hit_and_miss(monkeypatch: pytest.MonkeyPatch) -> None:
     manager = _build_manager()
     fingerprint = manager._secret_input_fingerprint({"secret": "enc"}, manager._merge_parameters())
 
@@ -133,7 +137,7 @@ def test_decrypt_tool_parameters_cache_hit_and_miss(monkeypatch: pytest.MonkeyPa
         mock_set.assert_called_once()
 
 
-def test_decrypt_tool_parameters_ignores_stale_cache_for_different_secret_input():
+def test_decrypt_tool_parameters_ignores_stale_cache_for_different_secret_input() -> None:
     """A cached decrypt keyed only by node identity must not leak across different
     secret-input values, e.g. successive loop/iteration executions of the same node."""
     manager = _build_manager()
@@ -149,7 +153,7 @@ def test_decrypt_tool_parameters_ignores_stale_cache_for_different_secret_input(
     mock_set.assert_called_once()
 
 
-def test_decrypt_tool_parameters_cache_hit_never_stales_non_secret_form_param():
+def test_decrypt_tool_parameters_cache_hit_never_stales_non_secret_form_param() -> None:
     """A cache hit must only ever supply the decrypted secret field(s); a non-secret FORM
     parameter that varies per call (e.g. a loop-bound recipient) alongside a secret that
     stays constant must always come from the current call's own inputs, never from the
@@ -172,16 +176,7 @@ def test_decrypt_tool_parameters_cache_hit_never_stales_non_secret_form_param():
     mock_set.assert_not_called()
 
 
-def test_delete_tool_parameters_cache():
-    manager = _build_manager()
-
-    with patch.object(ToolParameterCache, "delete") as mock_delete:
-        manager.delete_tool_parameters_cache()
-
-    mock_delete.assert_called_once()
-
-
-def test_configuration_manager_decrypt_suppresses_errors(monkeypatch: pytest.MonkeyPatch):
+def test_configuration_manager_decrypt_suppresses_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     manager = _build_manager()
     with (
         patch.object(ToolParameterCache, "get", return_value=None),

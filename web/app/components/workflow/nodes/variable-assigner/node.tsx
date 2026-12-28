@@ -1,14 +1,13 @@
-import type { FC } from 'react'
 import type { NodeProps } from 'reactflow'
 import type { VariableAssignerNodeType } from './types'
-import { memo, useMemo, useRef } from 'react'
+import { useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import NodeGroupItem from './components/node-group-item'
 
 const i18nPrefix = 'nodes.variableAssigner'
 
-const Node: FC<NodeProps<VariableAssignerNodeType>> = (props) => {
-  const { t } = useTranslation()
+const Node = (props: NodeProps<VariableAssignerNodeType>) => {
+  const { t } = useTranslation(['workflow'])
   const ref = useRef<HTMLDivElement>(null)
   const { id, data } = props
   const { advanced_settings } = data
@@ -49,4 +48,4 @@ const Node: FC<NodeProps<VariableAssignerNodeType>> = (props) => {
   )
 }
 
-export default memo(Node)
+export default Node

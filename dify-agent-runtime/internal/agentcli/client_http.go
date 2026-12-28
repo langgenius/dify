@@ -127,45 +127,6 @@ func (c *httpStubClient) CreateFileDownloadURL(_ context.Context, transferMethod
 	return &resp, nil
 }
 
-func (c *httpStubClient) GetDriveManifest(_ context.Context, prefix string, includeDownloadURL bool) (*DriveManifestResponse, error) {
-	params := map[string]string{
-		"prefix": prefix,
-	}
-	if includeDownloadURL {
-		params["include_download_url"] = "true"
-	} else {
-		params["include_download_url"] = "false"
-	}
-
-	body, statusCode, err := c.http.getJSON("/drive/manifest", params)
-	if err != nil {
-		return nil, err
-	}
-	if err := checkHTTPError(body, statusCode, "drive manifest"); err != nil {
-		return nil, err
-	}
-
-	var manifest DriveManifestResponse
-	if err := json.Unmarshal(body, &manifest); err != nil {
-		return nil, fmt.Errorf("parse drive manifest: %w", err)
-	}
-	return &manifest, nil
-}
-
-func (c *httpStubClient) CommitDrive(_ context.Context, items []DriveCommitItem) ([]byte, error) {
-	payload := map[string]any{
-		"items": items,
-	}
-	body, statusCode, err := c.http.postJSON("/drive/commit", payload)
-	if err != nil {
-		return nil, err
-	}
-	if err := checkHTTPError(body, statusCode, "drive commit"); err != nil {
-		return nil, err
-	}
-	return body, nil
-}
-
 func (c *httpStubClient) GetConfigManifest(_ context.Context) ([]byte, error) {
 	body, statusCode, err := c.http.getJSON("/config/manifest", nil)
 	if err != nil {
@@ -241,10 +202,36 @@ func (c *httpStubClient) PutConfigNote(_ context.Context, note string) ([]byte, 
 	return body, nil
 }
 
+func (c *httpStubClient) GetConfigPrompt(_ context.Context) ([]byte, error) {
+	body, statusCode, err := c.http.getJSON("/config/prompt", nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkAgentStubHTTPError(body, statusCode); err != nil {
+		return nil, fmt.Errorf("agent stub config prompt read failed: %w", err)
+	}
+	return body, nil
+}
+
+func (c *httpStubClient) PutConfigPrompt(_ context.Context, prompt string) ([]byte, error) {
+	body, statusCode, err := c.http.putJSON("/config/prompt", map[string]string{"prompt": prompt})
+	if err != nil {
+		return nil, err
+	}
+	if err := checkAgentStubHTTPError(body, statusCode); err != nil {
+		return nil, fmt.Errorf("agent stub config prompt update failed: %w", err)
+	}
+	return body, nil
+}
+
 func (c *httpStubClient) UploadFileToURL(uploadURL, filePath, filename, mimetype string) ([]byte, error) {
 	return c.http.uploadFile(uploadURL, filePath, filename, mimetype)
 }
 
 func (c *httpStubClient) DownloadFromURL(downloadURL string) ([]byte, error) {
-	return c.http.downloadFromURL(downloadURL)
+	return c.http.downloadFromURL(downloadURL, nil)
+}
+
+func (c *httpStubClient) DownloadConfigFile(download *FileDownloadResponse) ([]byte, error) {
+	return c.http.downloadFromURL(download.DownloadURL, download)
 }
