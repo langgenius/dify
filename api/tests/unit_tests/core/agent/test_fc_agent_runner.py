@@ -316,16 +316,14 @@ class TestExtractToolCalls:
 
         assert calls == [("1", "block", {})]
 
-    def test_parse_tool_call_arguments_handles_deep_nesting(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        def _raise_recursion_error(_raw: str) -> object:
-            raise RecursionError("maximum recursion depth exceeded")
+    def test_parse_tool_call_arguments_handles_deep_nesting(self) -> None:
+        parsed = FunctionCallAgentRunner._parse_tool_call_arguments("[" * 300 + "]" * 300)
 
-        monkeypatch.setattr("core.agent.fc_agent_runner.json.loads", _raise_recursion_error)
-
-        args, parse_error = FunctionCallAgentRunner._parse_tool_call_arguments("{}")
-
-        assert args == {}
-        assert parse_error == "invalid tool arguments JSON: nesting too deep"
+        assert parsed.arguments == {}
+        assert parsed.raw_arguments == {}
+        assert parsed.parse_error is not None
+        assert "invalid tool arguments JSON" in parsed.parse_error
+        assert "recursion limit exceeded" in parsed.parse_error
 
 
 # ==============================
@@ -1069,6 +1067,36 @@ class TestRunMethod:
         assert thought.tool_inputs_dict == {"search": expected_input}
         assert thought.tool_outputs_dict == {"search": expected_error}
         assert thought.tool_meta["search"] == ToolInvokeMeta.error_instance(expected_error).to_dict()
+        assert final.answer == "done"
+
+    @pytest.mark.usefixtures("agent_runtime_app")
+    def test_run_preserves_decoded_non_object_arguments_for_unknown_tool(
+        self, real_runner: FunctionCallAgentRunner, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        message = real_runner.message
+        replies = iter(
+            [
+                AssistantPromptMessage(content="", tool_calls=[_tool_call("call-1", "missing", "[1, 2]")]),
+                AssistantPromptMessage(content="done"),
+            ]
+        )
+
+        def invoke_model(
+            _client: PluginModelClient, *, prompt_messages: list[PromptMessage], **_kwargs: object
+        ) -> Generator[LLMResultChunk]:
+            del prompt_messages
+            yield _chunk(next(replies))
+
+        monkeypatch.setattr(PluginModelClient, "invoke_llm", invoke_model)
+        monkeypatch.setattr(real_runner, "_init_prompt_tools", lambda: ({}, []))
+
+        list(real_runner.run(sqlite_session, message, "query"))
+
+        expected_error = "there is not a tool named missing"
+        thought, final = message.agent_thoughts_with_session(session=sqlite_session)
+        assert thought.tool_inputs_dict == {"missing": [1, 2]}
+        assert thought.tool_outputs_dict == {"missing": expected_error}
+        assert thought.tool_meta["missing"] == ToolInvokeMeta.error_instance(expected_error).to_dict()
         assert final.answer == "done"
 
     @pytest.mark.usefixtures("agent_runtime_app")
