@@ -41,7 +41,7 @@ export function CheckboxHeroDemo() {
           </FieldDescription>
         </Field>
       </div>
-      <Button type="submit" size="small">
+      <Button type="submit" size="sm">
         Export DSL
       </Button>
       <p role="status" className={exported ? 'system-xs-regular text-text-tertiary' : 'sr-only'}>

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { KnowledgeRetrievalV2NodeType } from '../types'
 import { MetadataFilteringModeEnum } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import { BlockEnum } from '@/app/components/workflow/types'

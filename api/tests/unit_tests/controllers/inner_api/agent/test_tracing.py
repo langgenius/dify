@@ -32,13 +32,18 @@ BATCHES_URL = "/inner/api/agent/tracing/batches"
 INNER_API_HEADERS = {"X-Inner-Api-Key": "inner"}
 
 
-@pytest.fixture
-def inner_app() -> Iterator[Flask]:
+@pytest.fixture(scope="module")
+def _inner_tracing_app() -> Flask:
     app = Flask(__name__)
     app.config["TESTING"] = True
     app.register_blueprint(bp)
+    return app
+
+
+@pytest.fixture
+def inner_app(_inner_tracing_app: Flask) -> Iterator[Flask]:
     with config_overrides_context(PLUGIN_DAEMON_KEY="daemon", INNER_API_KEY_FOR_PLUGIN="inner"):
-        yield app
+        yield _inner_tracing_app
 
 
 def bind_collector(

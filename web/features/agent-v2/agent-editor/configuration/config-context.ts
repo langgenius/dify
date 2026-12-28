@@ -1,5 +1,3 @@
-'use client'
-
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { createContext, use } from 'react'
@@ -21,6 +19,8 @@ export type AgentConfigApiContext = {
 const AgentConfigApiContext = createContext<AgentConfigApiContext | null>(null)
 
 export const AgentConfigApiContextProvider = AgentConfigApiContext.Provider
+
+export const useWorkflowConfig = () => use(AgentConfigApiContext)?.workflow
 
 export const useAgentConfigApiContext = () => {
   const context = use(AgentConfigApiContext)

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { AgentV2NodeType } from '../types'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { withSelectorKey } from '@/test/i18n-mock'

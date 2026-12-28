@@ -8,13 +8,13 @@ import { resolveClassName } from '../internal/resolve-class-name'
 const progressCircleRootVariants = cva('inline-flex shrink-0 items-center justify-center', {
   variants: {
     size: {
-      small: 'size-3',
-      medium: 'size-4',
-      large: 'size-5',
+      sm: 'size-3',
+      md: 'size-4',
+      lg: 'size-5',
     },
   },
   defaultVariants: {
-    size: 'small',
+    size: 'sm',
   },
 })
 
@@ -52,9 +52,9 @@ type ProgressCircleSize = NonNullable<
 type ProgressCircleColor = keyof typeof progressCircleColorClasses
 
 const progressCircleSizeValues = {
-  small: 12,
-  medium: 16,
-  large: 20,
+  sm: 12,
+  md: 16,
+  lg: 20,
 } as const satisfies Record<ProgressCircleSize, number>
 
 type ProgressCircleProps = Omit<
@@ -69,7 +69,7 @@ type ProgressCircleProps = Omit<
     color?: ProgressCircleColor
     /**
      * The diameter of the indicator.
-     * @default 'small'
+     * @default 'sm'
      */
     size?: ProgressCircleSize
     /**
@@ -124,7 +124,7 @@ function getSectorPath(size: number, percentage: number | null) {
 function ProgressCircle({
   className,
   color = 'blue',
-  size = 'small',
+  size = 'sm',
   circleStrokeWidth = 1,
   value,
   min = 0,

@@ -14,7 +14,7 @@ from controllers.common.rbac import AgentId, PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.agent.tracing import TraceProviderSupportResponse
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import LOG_READER_ROLES, console_account_admission
 from controllers.console.wraps import RBACPermission
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -188,7 +188,9 @@ class AgentTraceRunApi(Resource):
     @console_ns.response(
         200, "Frozen trace destination and export state", console_ns.models[TraceRunStatusResponse.__name__]
     )
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())])
+    @console_account_admission(
+        allowed_roles=LOG_READER_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID, message_id: UUID):
         return _status(context, _agent_app_id(context, agent_id), "message", str(message_id))
 
@@ -219,7 +221,9 @@ class AppTraceRunApi(Resource):
     @console_ns.response(
         200, "Frozen trace destination and export state", console_ns.models[TraceRunStatusResponse.__name__]
     )
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp())])
+    @console_account_admission(
+        allowed_roles=LOG_READER_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp())]
+    )
     def get(self, context: RequestContext, app_id: UUID, source_kind: str, source_id: UUID):
         return _status(context, str(app_id), _source_kind_adapter.validate_python(source_kind), str(source_id))
 

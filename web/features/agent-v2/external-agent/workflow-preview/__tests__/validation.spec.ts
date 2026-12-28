@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { ExternalAgentWorkflowPreviewNodeData } from '../types'
 import { ORPCError } from '@orpc/client'
 import { describe, expect, it } from 'vite-plus/test'

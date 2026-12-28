@@ -1,4 +1,4 @@
-'use client'
+import type { IconButtonProps } from '@langgenius/dify-ui/icon-button'
 import type { MenuContentProps } from '@langgenius/dify-ui/menu'
 import type { MarketplacePluginRef } from '@/features/marketplace/links'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -26,13 +26,12 @@ type OperationMenuProps = Pick<MenuContentProps, 'side' | 'align'> & {
   onCheckVersion: () => void
   onRemove: () => void
   onViewReadme?: () => void
-  popupClassName?: string
-  triggerSize?: 'm' | 'xs'
+  triggerSize?: IconButtonProps['size']
   triggerAriaLabel?: string
   destructiveRemove?: boolean
-  showCheckVersion?: boolean
+  showCheckVersion: boolean
   requiresUpgrade?: boolean
-  showRemove?: boolean
+  showRemove: boolean
 }
 
 export function OperationMenu({
@@ -45,13 +44,12 @@ export function OperationMenu({
   onViewReadme,
   side,
   align,
-  popupClassName,
-  triggerSize = 'm',
+  triggerSize = 'md',
   triggerAriaLabel,
   destructiveRemove = false,
-  showCheckVersion = true,
+  showCheckVersion,
   requiresUpgrade = false,
-  showRemove = true,
+  showRemove,
 }: OperationMenuProps) {
   const { t } = useTranslation(['plugin'])
   const marketplace = useMarketplace()
@@ -80,7 +78,7 @@ export function OperationMenu({
             aria-label={
               triggerAriaLabel ?? t(($) => $['detailPanel.operation.moreActions'], { ns: 'plugin' })
             }
-            size={triggerSize === 'xs' ? 'xs' : 'md'}
+            size={triggerSize}
             className="data-popup-open:bg-state-base-hover"
           >
             <span aria-hidden className="i-ri-more-fill size-4" />
@@ -90,11 +88,7 @@ export function OperationMenu({
       <MenuContent
         side={side}
         align={align}
-        className={cn(
-          'w-48 py-1',
-          showCheckVersionAction && requiresUpgrade && 'w-max max-w-(--available-width) min-w-48',
-          popupClassName,
-        )}
+        className={cn('py-1', showCheckVersionAction && requiresUpgrade ? 'min-w-48' : 'w-48')}
       >
         {showInfo && (
           <MenuItem className="px-2 py-1 system-md-regular text-text-secondary" onClick={onInfo}>
