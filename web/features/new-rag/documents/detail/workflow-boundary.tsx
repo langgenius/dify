@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useHydrateAtoms } from 'jotai/utils'
@@ -8,7 +6,7 @@ import { useKnowledgeSpace } from '../../space/context'
 import {
   documentHasEditPermissionAtom,
   documentLatestTaskAtom,
-  documentSubmissionPendingAtom,
+  documentRecoverableReindexAtom,
   documentSubmittedJobMissingAtom,
   documentSubmittedJobTerminalAtom,
   documentWorkflowInitializedAtom,
@@ -27,7 +25,7 @@ export function DocumentWorkflowBoundary({ children }: { children: ReactNode }) 
 
   const initialized = useAtomValueRawSync(documentWorkflowInitializedAtom)
   const latestTask = useAtomValueRawSync(documentLatestTaskAtom)
-  const submissionPending = useAtomValueRawSync(documentSubmissionPendingAtom)
+  const recoverableReindex = useAtomValueRawSync(documentRecoverableReindexAtom)
   const submittedJobTerminal = useAtomValueRawSync(documentSubmittedJobTerminalAtom)
   const submittedJobMissing = useAtomValueRawSync(documentSubmittedJobMissingAtom)
   const initializeWorkflow = useSetAtom(initializeDocumentWorkflowAtom)
@@ -40,11 +38,11 @@ export function DocumentWorkflowBoundary({ children }: { children: ReactNode }) 
   }, [initializeWorkflow])
 
   useEffect(() => {
-    if (initialized) persistWorkflow()
-  }, [initialized, latestTask, persistWorkflow, submissionPending])
+    if (initialized) persistWorkflow(recoverableReindex)
+  }, [initialized, persistWorkflow, recoverableReindex])
 
   useEffect(() => {
-    if (initialized) void reconcileTask()
+    if (initialized) void reconcileTask(latestTask)
   }, [initialized, latestTask, reconcileTask])
 
   useEffect(() => {

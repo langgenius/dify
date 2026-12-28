@@ -6,10 +6,7 @@ type NewKnowledgeSyncPolicy = 'custom' | 'daily' | 'manual'
 type NewKnowledgeWebsiteProvider = string
 type NewKnowledgeOnlineDocumentsProvider = string
 type NewKnowledgeOnlineDriveProvider = string
-export type NewKnowledgeSourceProvider =
-  | NewKnowledgeOnlineDocumentsProvider
-  | NewKnowledgeOnlineDriveProvider
-  | NewKnowledgeWebsiteProvider
+export type NewKnowledgeSourceProvider = string
 
 type NewKnowledgeSourceDraftBase = {
   customIntervalSeconds?: number
