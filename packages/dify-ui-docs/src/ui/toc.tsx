@@ -183,8 +183,8 @@ function TocLink({ id, nested = false, children }: TocLinkProps) {
         'docs-small relative block rounded-xs py-1 ps-3 wrap-break-word text-text-tertiary hover:text-text-primary active:text-text-primary',
         'aria-[current=location]:font-medium aria-[current=location]:text-text-primary aria-[current=location]:before:absolute aria-[current=location]:before:inset-y-1 aria-[current=location]:before:w-0.5 aria-[current=location]:before:bg-state-accent-solid forced-colors:aria-[current=location]:before:border-s-2 forced-colors:aria-[current=location]:before:border-[Highlight]',
         nested
-          ? 'aria-[current=location]:before:-start-[calc(0.75rem+1px)]'
-          : 'aria-[current=location]:before:-start-px',
+          ? 'aria-[current=location]:before:-inset-s-3.25'
+          : 'aria-[current=location]:before:-inset-s-px',
         insetFocusRingClassName,
       )}
     >

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { getEnvironmentTabLayout } from '../layout-calculations'
 
 const environmentTabWidths = {

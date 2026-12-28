@@ -1,5 +1,3 @@
-'use client'
-
 import type { ExternalTracingConfigurationResponse } from '@dify/contracts/api/console/external-agents/types.gen'
 import type { ConfigurableTracingProvider } from './providers'
 import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
@@ -75,7 +73,7 @@ export function ProviderConfigurationDialog({
         <Alert type="error" role="alert">
           <AlertTitle>{error}</AlertTitle>
           <AlertActions>
-            <Button size="small" disabled={pending} onClick={onRefresh}>
+            <Button size="sm" disabled={pending} onClick={onRefresh}>
               {t(($) => $['external.api.loadLatest'], { ns: 'agentRoster' })}
             </Button>
           </AlertActions>

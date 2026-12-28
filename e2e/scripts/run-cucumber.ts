@@ -11,6 +11,8 @@ import { e2eDir, isMainModule, runCommand } from './common.ts'
 import { parseRunOptions, shouldStartManagedAgentBackend } from './run-options.ts'
 import { runSeed } from './seed-runner.ts'
 import {
+  captureMiddlewareLogs,
+  getManagedAgentBackendEnvironment,
   getManagedSandboxEnvironment,
   resetState,
   startMiddleware,
@@ -83,6 +85,7 @@ export const runCucumber = async (argv: string[]) => {
   const { downloadWebBuild, forwardArgs, full, headed, seed, seedOnly } = parseRunOptions(argv)
   const startAgentBackendForRun = shouldStartManagedAgentBackend()
   const sandboxEnvironment = startAgentBackendForRun ? getManagedSandboxEnvironment() : {}
+  const agentBackendEnvironment = startAgentBackendForRun ? getManagedAgentBackendEnvironment() : {}
   const cucumberReportDir = path.join(e2eDir, 'cucumber-report')
   const logDir = path.join(e2eDir, '.logs')
   let apiProcess: ManagedProcess | undefined
@@ -103,7 +106,15 @@ export const runCucumber = async (argv: string[]) => {
           { label: 'Stop API server', run: () => stopManagedProcess(apiProcess) },
           { label: 'Stop agent backend', run: () => stopManagedProcess(difyAgentProcess) },
           { label: 'Stop shellctl sandbox', run: () => stopManagedProcess(shellctlProcess) },
-          ...(middlewareStarted ? [{ label: 'Stop middleware', run: stopMiddleware }] : []),
+          ...(middlewareStarted
+            ? [
+                {
+                  label: 'Capture middleware logs',
+                  run: () => captureMiddlewareLogs(path.join(logDir, 'cucumber-middleware.log')),
+                },
+                { label: 'Stop middleware', run: stopMiddleware },
+              ]
+            : []),
         ])
 
         if (cleanupErrors.length > 0)
@@ -168,7 +179,7 @@ export const runCucumber = async (argv: string[]) => {
         command: process.execPath,
         args: ['./scripts/setup.ts', 'agent-backend'],
         cwd: e2eDir,
-        env: { ...sandboxEnvironment, E2E_START_AGENT_BACKEND: '1' },
+        env: { ...sandboxEnvironment, ...agentBackendEnvironment, E2E_START_AGENT_BACKEND: '1' },
         label: 'agent backend',
         logFilePath: path.join(logDir, 'cucumber-agent-backend.log'),
       })
@@ -184,7 +195,9 @@ export const runCucumber = async (argv: string[]) => {
       command: process.execPath,
       args: ['./scripts/setup.ts', 'api'],
       cwd: e2eDir,
-      env: startAgentBackendForRun ? { E2E_START_AGENT_BACKEND: '1' } : undefined,
+      env: startAgentBackendForRun
+        ? { ...agentBackendEnvironment, E2E_START_AGENT_BACKEND: '1' }
+        : undefined,
       label: 'api server',
       logFilePath: path.join(logDir, 'cucumber-api.log'),
     })
@@ -198,6 +211,9 @@ export const runCucumber = async (argv: string[]) => {
       command: process.execPath,
       args: ['./scripts/setup.ts', 'celery', ...(seed ? ['--queues', seedCeleryQueues] : [])],
       cwd: e2eDir,
+      env: startAgentBackendForRun
+        ? { ...agentBackendEnvironment, E2E_START_AGENT_BACKEND: '1' }
+        : undefined,
       label: 'celery worker',
       logFilePath: path.join(logDir, 'cucumber-celery.log'),
     })

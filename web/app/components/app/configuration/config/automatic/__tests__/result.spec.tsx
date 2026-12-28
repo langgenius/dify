@@ -1,13 +1,13 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { toast } from '@/app/components/app/configuration/toast'
+import { toast } from '@/app/notifications'
 import Result from '../result'
 import { GeneratorType } from '../types'
 
 const mockCopy = vi.fn()
 vi.mock('copy-to-clipboard', () => ({ default: (text: string) => mockCopy(text) }))
-vi.mock('@/app/components/app/configuration/toast', () => ({ toast: { success: vi.fn() } }))
+vi.mock('@/app/notifications', () => ({ toast: { success: vi.fn() } }))
 vi.mock('@/app/components/workflow/nodes/_base/hooks/use-available-var-list', () => ({
   default: () => ({ availableVars: [], availableNodes: [] }),
 }))

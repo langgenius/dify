@@ -13,7 +13,6 @@ from configs import dify_config
 from dify_app import DifyApp
 from enums import DeploymentEdition
 from extensions.redis_names import normalize_redis_key_prefix
-from extensions.workflow_warm_shutdown import setup_workflow_warm_shutdown_handler
 
 logger = logging.getLogger(__name__)
 
@@ -176,11 +175,22 @@ def get_celery_redis_global_keyprefix() -> str | None:
     return f"{normalized_prefix}:"
 
 
-def init_app(app: DifyApp) -> Celery:
+def setup_workflow_warm_shutdown_handler() -> None:
+    """Keep the ordinary shutdown hook available without loading workflow code in BYOA."""
+    from extensions.workflow_warm_shutdown import (
+        setup_workflow_warm_shutdown_handler as _setup_workflow_warm_shutdown_handler,
+    )
+
+    _setup_workflow_warm_shutdown_handler()
+
+
+def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
     """Register Celery routes and the periodic tasks enabled by deployment settings.
 
     External Agent workers can consume previously published work in any mode.
     Beat publishes periodic work only during admission or an explicit drain.
+    The dedicated consumer registers only its own tasks; ordinary applications
+    retain the complete task catalog, Beat schedule and workflow shutdown hooks.
     """
     global _celery_application_created
 
@@ -214,8 +224,8 @@ def init_app(app: DifyApp) -> Celery:
         task_ignore_result=True,
         task_annotations=dify_config.CELERY_TASK_ANNOTATIONS,
         task_routes={
-            "tasks.external_agent_task.drain_external_commands": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE},
-            "tasks.external_agent_task.maintain_external_agents": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE},
+            "tasks.external_agent_task.drain_external_commands": {"queue": dify_config.external_agents_control_queue},
+            "tasks.external_agent_task.maintain_external_agents": {"queue": dify_config.external_agents_control_queue},
             "tasks.external_agent_task.execute_external_trace_delivery": {"queue": dify_config.OPS_TRACE_QUEUE},
             "tasks.external_agent_task.*": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE},
             "tasks.trace_delivery_task.*": {"queue": dify_config.OPS_TRACE_QUEUE},
@@ -253,10 +263,16 @@ def init_app(app: DifyApp) -> Celery:
 
     celery_app.set_default()
     app.extensions["celery"] = celery_app
+    if external_agent_worker:
+        celery_app.conf.update(imports=("tasks.external_agent_task",), beat_schedule={})
+        return celery_app
+
     setup_workflow_warm_shutdown_handler()
 
     imports = [
         "tasks.external_agent_task",
+        "tasks.external_agent_call_task",
+        "tasks.native_agent_call_task",
         "schedule.collect_agent_sandbox_usage",  # optional background provider accounting
         "tasks.async_workflow_tasks",  # trigger workers
         "tasks.collect_agent_resources_task",  # retired Agent resource collection
@@ -274,7 +290,6 @@ def init_app(app: DifyApp) -> Celery:
         "tasks.install_default_plugins_task",  # tenant default plugin installation
         "tasks.refresh_billing_vector_space_task",  # billing vector-space cache refresh
         "tasks.workflow_run_archive_download_tasks",  # workflow-run archive download preparation
-        "tasks.dify_builder_advance_task",  # Dify Builder session advance
         "tasks.log_export_tasks",  # CSV log export preparation
         "tasks.mail_log_export_task",  # CSV log export email
         "tasks.im_message_inbox_tasks",  # durable IM callback processing
@@ -295,6 +310,22 @@ def init_app(app: DifyApp) -> Celery:
 
     # if you add a new task, please add the switch to CeleryScheduleTasksConfig
     beat_schedule: dict[str, CeleryBeatScheduleEntry] = {}
+    if (
+        dify_config.ENABLE_AGENT_CALL_RECOVERY_TASK
+        and dify_config.AGENT_BACKEND_BASE_URL
+        and not dify_config.AGENT_BACKEND_USE_FAKE
+    ):
+        call_interval = dify_config.AGENT_CALL_RECOVERY_INTERVAL_SECONDS
+        beat_schedule["cleanup-retired-agent-call-files"] = {
+            "task": "tasks.native_agent_call_task.cleanup_retired_agent_call_files",
+            "schedule": timedelta(minutes=1),
+            "options": {"queue": "conversation", "expires": 55},
+        }
+        beat_schedule["native-agent-call-recovery"] = {
+            "task": "tasks.native_agent_call_task.recover_native_agent_calls",
+            "schedule": timedelta(seconds=call_interval),
+            "options": {"queue": "conversation", "expires": max(30, call_interval * 2)},
+        }
     if dify_config.ENABLE_LOG_EXPORT_QUEUE_RECOVERY_TASK:
         beat_schedule["log-export-queue-recovery"] = {
             "task": "tasks.log_export_tasks.recover_log_export_queues",
@@ -302,15 +333,22 @@ def init_app(app: DifyApp) -> Celery:
             "options": {"expires": 240},
         }
     if dify_config.EXTERNAL_AGENTS_ENABLED or dify_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED:
+        if dify_config.ENABLE_AGENT_CALL_RECOVERY_TASK:
+            interval = dify_config.AGENT_CALL_RECOVERY_INTERVAL_SECONDS
+            beat_schedule["external-agent-call-recovery"] = {
+                "task": "tasks.external_agent_call_task.recover_external_agent_calls",
+                "schedule": timedelta(seconds=interval),
+                "options": {"queue": "conversation", "expires": max(30, interval * 2)},
+            }
         beat_schedule["external_agent_commands"] = {
             "task": "tasks.external_agent_task.drain_external_commands",
             "schedule": timedelta(seconds=1 if dify_config.EXTERNAL_AGENTS_ENABLED else 5),
-            "options": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE, "expires": 30},
+            "options": {"queue": dify_config.external_agents_control_queue, "expires": 30},
         }
         beat_schedule["external_agent_maintenance"] = {
             "task": "tasks.external_agent_task.maintain_external_agents",
             "schedule": timedelta(seconds=dify_config.EXTERNAL_AGENTS_SWEEP_SECONDS),
-            "options": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE, "expires": 60},
+            "options": {"queue": dify_config.external_agents_control_queue, "expires": 60},
         }
     if dify_config.ENABLE_EVALUATION_RUN_RECONCILER:
         beat_schedule["evaluation-run-reconciler"] = {
@@ -444,12 +482,6 @@ def init_app(app: DifyApp) -> Celery:
         beat_schedule["human_input_form_timeout"] = {
             "task": "human_input_form_timeout.check_and_resume",
             "schedule": timedelta(minutes=dify_config.HUMAN_INPUT_TIMEOUT_TASK_INTERVAL),
-        }
-    if dify_config.ENABLE_DIFY_BUILDER_RECONCILER:
-        imports.append("schedule.dify_builder_reconcile_task")
-        beat_schedule["dify_builder_reconcile"] = {
-            "task": "schedule.dify_builder_reconcile_task.reconcile_interrupted_sessions",
-            "schedule": timedelta(minutes=dify_config.DIFY_BUILDER_RECONCILE_INTERVAL),
         }
     if dify_config.ENABLE_CHECK_UPGRADABLE_PLUGIN_TASK and dify_config.MARKETPLACE_ENABLED:
         imports.extend(("schedule.check_upgradable_plugin_task", "tasks.process_tenant_plugin_autoupgrade_check_task"))

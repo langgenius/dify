@@ -7,7 +7,9 @@ export function FileDropFormDemo() {
   const [file, setFile] = React.useState<File | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const [status, setStatus] = React.useState<'idle' | 'installing' | 'installed'>('idle')
+  const promptId = React.useId()
   const errorId = React.useId()
+  const describedBy = error ? `${promptId} ${errorId}` : promptId
   const installTimeout = useTimeout()
 
   function install(selected: File) {
@@ -46,16 +48,12 @@ export function FileDropFormDemo() {
           setStatus('idle')
         }}
         onFilesReject={() => setError('Plugins are installed from a single .difypkg file.')}
-        render={<section aria-label="Plugin package upload" />}
         className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg px-5 py-6 text-center transition-colors data-disabled:cursor-not-allowed data-disabled:border-divider-regular data-disabled:bg-background-section data-dragging:border-components-dropzone-border-accent data-dragging:bg-components-dropzone-bg-accent"
       >
-        <p className="w-full truncate system-sm-regular text-text-secondary">
+        <p id={promptId} className="w-full truncate system-sm-regular text-text-secondary">
           {file ? file.name : 'Drop a .difypkg plugin package here'}
         </p>
-        <FileDropTrigger
-          render={<Button size="small" />}
-          aria-describedby={error ? errorId : undefined}
-        >
+        <FileDropTrigger render={<Button size="sm" />} aria-describedby={describedBy}>
           {file ? 'Choose another package' : 'Choose package'}
         </FileDropTrigger>
       </FileDrop>

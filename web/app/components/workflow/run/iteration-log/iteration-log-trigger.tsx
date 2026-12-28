@@ -1,4 +1,5 @@
 import type { IterationDurationMap, NodeTracing } from '@/types/workflow'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { useTranslation } from 'react-i18next'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 import { LogSubItemTrigger } from '../log-sub-item-trigger'
@@ -75,18 +76,15 @@ const IterationLogTrigger = ({
   return (
     <LogSubItemTrigger
       icon="i-custom-vender-workflow-iteration"
+      meta={
+        errorCount > 0
+          ? t(($) => $['tracing.errorCount'], { ns: 'workflow', count: errorCount })
+          : undefined
+      }
       onClick={handleOnShowIterationDetail}
     >
-      {t(($) => $['nodes.iteration.iteration'], {
-        ns: 'workflowLogic',
-        count: displayIterationCount,
-      })}
-      {errorCount > 0 && (
-        <>
-          {t(($) => $['nodes.iteration.comma'], { ns: 'workflowLogic' })}
-          {t(($) => $['nodes.iteration.error'], { ns: 'workflowLogic', count: errorCount })}
-        </>
-      )}
+      {t(($) => $['nodes.iteration.iterations'], { ns: 'workflowLogic' })}
+      <Badge size="xs">{displayIterationCount}</Badge>
     </LogSubItemTrigger>
   )
 }
