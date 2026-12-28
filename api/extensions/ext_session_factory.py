@@ -17,15 +17,8 @@ def init_app(app: Flask):
 
 
 def get_app_session_maker() -> sessionmaker[Session] | None:
-    """Return the session maker bound to the active Flask app's configured engine."""
+    """Return the session maker registered for the active Flask app by ``init_app``."""
     if not has_app_context():
         return None
     app = current_app._get_current_object()  # type: ignore
-    maker = _app_session_makers.get(app)
-    if maker is not None:
-        return maker
-    try:
-        engine = db.engines[None]
-    except RuntimeError:
-        return None
-    return sessionmaker(bind=engine, expire_on_commit=False)
+    return _app_session_makers.get(app)
