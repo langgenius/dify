@@ -54,7 +54,7 @@ export function mergeCallStatus<T extends CallLogSummary>(
   }
 }
 
-export function* previewTraces(tracing?: NodeTracing[]): Generator<NodeTracing> {
+function* previewTraces(tracing?: NodeTracing[]): Generator<NodeTracing> {
   for (const trace of tracing ?? []) {
     yield trace
     for (const group of trace.details ?? []) yield* previewTraces(group)

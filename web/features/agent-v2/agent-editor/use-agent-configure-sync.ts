@@ -4,8 +4,8 @@ import type {
   AgentPublishResponse,
   AgentSoulConfig,
   CallTargetIdentity,
-  ComposerSavePayloadWritable,
 } from '@dify/contracts/api/console/agent/types.gen'
+import type { CallChange } from './use-call-agent-change'
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { mutationOptions, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -15,7 +15,6 @@ import isEqual from 'fast-deep-equal'
 import { atom, useAtomValue, useSetAtom, useStore } from 'jotai'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { v4 as uuid } from 'uuid'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { toast } from '@/app/notifications'
 import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
@@ -46,16 +45,11 @@ import {
   getCallAgentPublishIssues,
   showCallAgentPublishError,
 } from './configuration/call-agents/publish-validation'
+import { getPromptAgentReferences } from './configuration/prompt-editor/agent-references'
+import { useCallAgentChange } from './use-call-agent-change'
 import { useToolPreflight } from './use-tool-preflight'
 
 const DRAFT_AUTOSAVE_WAIT = 5000
-
-type AgentCallCommand =
-  | { type: 'add'; target: CallTargetIdentity }
-  | { type: 'remove'; target: AgentCallCandidateRef }
-  | { type: 'replace'; previous: AgentCallCandidateRef; target: CallTargetIdentity }
-
-type SetAllowTemporaryAgents = { type: 'set-allow-temporary-agents'; enabled: boolean }
 
 type ComposerDraftBaseline = Pick<AgentAppComposerResponse, 'agent_soul' | 'config_revision'>
 
@@ -67,7 +61,7 @@ type DraftSave = {
   silent?: boolean
 }
 
-type ComposerSaveCommand = DraftSave | AgentCallCommand | SetAllowTemporaryAgents
+type ComposerSaveCommand = DraftSave | CallChange
 
 function useComposerSaveQueue<Result>(write: (command: ComposerSaveCommand) => Promise<Result>) {
   const pendingWritesRef = useRef(0)
@@ -82,11 +76,6 @@ function useComposerSaveQueue<Result>(write: (command: ComposerSaveCommand) => P
     [enqueue],
   )
   return { saveComposer, pendingWritesRef }
-}
-
-function isUncertainComposerSave(status: number | undefined) {
-  // A missing response or a server failure can follow a committed mutation.
-  return status === undefined || status >= 500 || status === 408
 }
 
 export type AgentConfigurePublishResult = {
@@ -144,9 +133,7 @@ export function useAgentConfigureSync({
   const observedComposerRef = useRefWithInit<ComposerDraftBaseline | undefined>(() =>
     queryClient.getQueryData(composerOptions.queryKey),
   )
-  const pendingCallAdditionsRef = useRefWithInit(
-    () => new Map<string, ComposerSavePayloadWritable>(),
-  )
+  const saveCallChange = useCallAgentChange()
   const baseConfigRef = useRef(baseConfig)
   const enabledRef = useRef(enabled)
   const publishEnabledRef = useRef(publishEnabled)
@@ -315,153 +302,32 @@ export function useAgentConfigureSync({
     [observedComposerRef, setSavedDraft],
   )
 
-  const saveAgentCall = async (command: AgentCallCommand) => {
+  const saveAgentCall = async (command: CallChange, baseline?: ComposerDraftBaseline) => {
     if (!enabledRef.current || !getCurrentPermissions().canEdit) return false
-
     const composer =
-      (command.type === 'replace'
+      baseline ??
+      (command.type === 'replace' || command.type === 'temporary'
         ? undefined
-        : queryClient.getQueryData(composerOptions.queryKey)) ?? (await readLatestComposer())
-    const { target } = command
-    const candidateId = command.type === 'remove' ? command.target.agent_id : command.target.id
-    const candidateKey = `${target.kind}:${candidateId}`
-    const candidates = composer.agent_soul.call_agents ?? []
-    const previous =
-      command.type === 'replace' ? command.previous : { kind: target.kind, agent_id: candidateId }
-    const previousIndex = candidates.findIndex(
-      (candidate) => candidate.kind === previous.kind && candidate.agent_id === previous.agent_id,
-    )
-    const pendingAddition = pendingCallAdditionsRef.current.get(candidateKey)
-    const revision = composer.config_revision ?? '0'
-    let body: ComposerSavePayloadWritable
-    let replacedCandidates: AgentCallCandidateRef[] | undefined
-    if (command.type === 'add') {
-      if (previousIndex >= 0 && !pendingAddition) return false
-
-      body = pendingAddition ?? {
-        variant: 'agent_app',
-        save_strategy: 'add_call_agent',
-        candidate_agent_id: candidateId,
-        candidate_kind: target.kind,
-        expected_config_revision: revision,
-        idempotency_key: uuid(),
-      }
-      pendingCallAdditionsRef.current.set(candidateKey, body)
-    } else {
-      if (previousIndex < 0) return false
-
-      if (command.type === 'replace') {
-        if (candidates.some((candidate) => candidate.agent_id === candidateId)) return false
-
-        // Check current catalog visibility before adding a new target via the full-save entry point.
-        await queryClient.query(
-          consoleQuery.agent.byAgentId.composer.callAgents.byKind.byTargetId.card.get.queryOptions({
-            input: { params: { agent_id: agentId, kind: target.kind, target_id: candidateId } },
-            meta: { errorToast: false },
-            staleTime: 0,
-          }),
-        )
-        if (!enabledRef.current || !getCurrentPermissions().canEdit) return false
-
-        replacedCandidates = candidates.map((candidate, index) =>
-          index === previousIndex ? { kind: target.kind, agent_id: candidateId } : candidate,
-        )
-      }
-
-      body = {
+        : queryClient.getQueryData(composerOptions.queryKey)) ??
+      (await readLatestComposer())
+    const updated = await saveCallChange(command, composer, {
+      parent: agentId,
+      canEdit: () => enabledRef.current && getCurrentPermissions().canEdit,
+      update: (state, soul) => ({
         variant: 'agent_app',
         save_strategy: 'save_to_current_version',
-        expected_config_revision: revision,
-        agent_soul: {
-          ...omit(composer.agent_soul, ['config_files', 'allow_temporary_agents']),
-          call_agents:
-            replacedCandidates ?? candidates.filter((_, index) => index !== previousIndex),
-        },
-      }
-    }
-
-    try {
-      const updated = await saveComposerDraft({
-        params: { agent_id: agentId },
-        body,
-      })
-      pendingCallAdditionsRef.current.delete(candidateKey)
-      advanceComposerBaseline(updated, getAgentSoulDraft())
-      // A replay returns the current draft, even if another editor removed the original addition.
-      return (
-        command.type !== 'add' ||
-        !!updated.agent_soul.call_agents?.some(
-          (candidate) => candidate.kind === target.kind && candidate.agent_id === candidateId,
-        )
-      )
-    } catch (error) {
-      const status = getHttpErrorStatus(error)
-      const uncertain = isUncertainComposerSave(status)
-      if (command.type === 'add' && !uncertain) pendingCallAdditionsRef.current.delete(candidateKey)
-      if (status === 409 || (uncertain && replacedCandidates)) {
-        const latest = await readLatestComposer().catch(() => undefined)
-        if (uncertain && latest && isEqual(latest.agent_soul.call_agents, replacedCandidates)) {
-          pendingCallAdditionsRef.current.delete(candidateKey)
-          advanceComposerBaseline(latest, getAgentSoulDraft())
-          return true
-        }
-      }
-      throw error
-    }
+        expected_config_revision: state.config_revision ?? '0',
+        agent_soul: soul,
+      }),
+      save: (body) => saveComposerDraft({ params: { agent_id: agentId }, body }),
+      refresh: readLatestComposer,
+    })
+    if (!updated) return false
+    advanceComposerBaseline(updated, getAgentSoulDraft())
+    return true
   }
 
-  const saveAllowTemporaryAgents = async (allowTemporaryAgents: boolean) => {
-    if (!enabledRef.current || !getCurrentPermissions().canEdit) return false
-
-    const composer = await readLatestComposer()
-    if (!enabledRef.current || !getCurrentPermissions().canEdit) return false
-    if ((composer.agent_soul.allow_temporary_agents ?? false) === allowTemporaryAgents) return true
-
-    try {
-      const updated = await saveComposerDraft({
-        params: { agent_id: agentId },
-        body: {
-          variant: 'agent_app',
-          save_strategy: 'save_to_current_version',
-          expected_config_revision: composer.config_revision ?? '0',
-          agent_soul: {
-            ...omit(composer.agent_soul, SERVER_OWNED_DRAFT_FIELDS),
-            allow_temporary_agents: allowTemporaryAgents,
-          },
-        },
-      })
-      advanceComposerBaseline(updated, getAgentSoulDraft())
-      return true
-    } catch (error) {
-      const status = getHttpErrorStatus(error)
-      const uncertain = isUncertainComposerSave(status)
-      if (status === 409 || uncertain) {
-        const latest = await readLatestComposer().catch(() => undefined)
-        if (
-          uncertain &&
-          latest &&
-          (latest.agent_soul.allow_temporary_agents ?? false) === allowTemporaryAgents
-        ) {
-          advanceComposerBaseline(latest, getAgentSoulDraft())
-          return true
-        }
-      }
-      throw error
-    }
-  }
-
-  const writeComposer = async (command: ComposerSaveCommand) => {
-    const conflict = store.get(draftConflictAtom)
-    if (conflict) {
-      if ('type' in command || command.silent === false) throw conflict
-      return false
-    }
-    if ('type' in command) {
-      return command.type === 'set-allow-temporary-agents'
-        ? saveAllowTemporaryAgents(command.enabled)
-        : saveAgentCall(command)
-    }
-
+  const writeDraft = async (command: DraftSave) => {
     const { configSnapshot, draftBaseline, keepalive, publish = false, silent = true } = command
     let permissions = getCurrentPermissions()
     if (publish) {
@@ -548,6 +414,33 @@ export function useAgentConfigureSync({
     return true
   }
 
+  const writeComposer = async (command: ComposerSaveCommand) => {
+    const conflict = store.get(draftConflictAtom)
+    if (conflict) {
+      if ('type' in command || command.silent === false) throw conflict
+      return false
+    }
+    if (!('type' in command)) return writeDraft(command)
+    if (command.type === 'remove' || command.type === 'replace') {
+      const draft = store.get(agentComposerDraftAtom)
+      if (
+        draft.prompt !== store.get(agentComposerSavedDraftAtom)?.prompt &&
+        getPromptAgentReferences(draft.prompt).has(command.previous.agent_id.toLowerCase())
+      ) {
+        // Saving a new mention can add its target. Persist it before removing the
+        // target, without releasing the queue slot or replaying unrelated drafts.
+        const saved = await writeDraft({
+          configSnapshot: getAgentSoulDraft(),
+          draftBaseline: draft,
+          silent: false,
+        })
+        if (!saved) return false
+        return saveAgentCall(command, observedComposerRef.current)
+      }
+    }
+    return saveAgentCall(command)
+  }
+
   const { saveComposer, pendingWritesRef } = useComposerSaveQueue(writeComposer)
 
   const { isPending: isPublishing, mutateAsync: runPublishTransaction } = useMutation(
@@ -572,7 +465,7 @@ export function useAgentConfigureSync({
   )
 
   const autosaveDraft = useStableCallback(() => {
-    if (!enabledRef.current) return
+    if (!enabledRef.current || !store.get(isAgentComposerDirtyAtom)) return
     void saveComposer({
       configSnapshot: getAgentSoulDraft(),
       draftBaseline: store.get(agentComposerDraftAtom),
@@ -731,7 +624,7 @@ export function useAgentConfigureSync({
       })
       return { kind: published.publication_kind, draft }
     } catch (error) {
-      const issues = getCallAgentPublishIssues(error, draft.prompt)
+      const issues = await getCallAgentPublishIssues(error, draft.prompt)
       if (issues.length) showCallAgentPublishError(issues, tAgent)
       else toast.error(getErrorMessage(error) ?? tCommon(($) => $['api.actionFailed']))
       throw error
@@ -762,11 +655,12 @@ export function useAgentConfigureSync({
 
   return {
     addCallAgent: (target: CallTargetIdentity) => saveComposer({ type: 'add', target }),
-    removeCallAgent: (target: AgentCallCandidateRef) => saveComposer({ type: 'remove', target }),
+    removeCallAgent: (target: AgentCallCandidateRef) =>
+      saveComposer({ type: 'remove', previous: target }),
     replaceCallAgent: (previous: AgentCallCandidateRef, target: CallTargetIdentity) =>
       saveComposer({ type: 'replace', previous, target }),
     setAllowTemporaryAgents: async (enabled: boolean) =>
-      (await saveComposer({ type: 'set-allow-temporary-agents', enabled })) === true,
+      (await saveComposer({ type: 'temporary', enabled })) === true,
     preparePreview,
     hasDraftConflict,
     isPublishing,

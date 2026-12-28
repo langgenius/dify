@@ -18,11 +18,12 @@ import {
   useSuspenseQuery,
 } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import TextGeneration from '@/app/components/app/text-generate/item'
 import AgentLogModal from '@/app/components/base/agent-log-modal'
 import Chat from '@/app/components/base/chat/chat'
+import BasicContent from '@/app/components/base/chat/chat/answer/basic-content'
 import CopyIcon from '@/app/components/base/copy-icon'
 import ErrorBoundary from '@/app/components/base/error-boundary'
 import MessageLogModal from '@/app/components/base/message-log-modal'
@@ -33,7 +34,6 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { AppSourceType } from '@/service/share'
-import { ChatflowAgentLog } from './chatflow-agent-log'
 import {
   applyAnnotationAdded,
   applyAnnotationEdited,
@@ -53,6 +53,10 @@ import {
 import { ConversationSkeleton } from './loading'
 import ModelInfo from './model-info'
 import VarPanel from './var-panel'
+
+const ChatflowAgentLog = lazy(async () => ({
+  default: (await import('./chatflow-agent-log')).ChatflowAgentLog,
+}))
 
 type Messages = Awaited<ReturnType<typeof consoleClient.apps.byAppId.chatMessages.get>>
 
@@ -207,7 +211,9 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
   const renderLogAnswer = useCallback(
     (item: ChatItem) =>
       item.workflow_run_id ? (
-        <ChatflowAgentLog key={item.workflow_run_id} appId={appDetail.id} item={item} />
+        <Suspense key={item.workflow_run_id} fallback={<BasicContent item={item} />}>
+          <ChatflowAgentLog appId={appDetail.id} item={item} />
+        </Suspense>
       ) : null,
     [appDetail.id],
   )

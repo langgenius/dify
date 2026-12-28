@@ -725,6 +725,44 @@ it('retires the pending replay when the preview closes without leaving the edito
   expect(mocks.inspect).not.toHaveBeenCalled()
 })
 
+it('cancels an in-flight status request when closing the preview without leaving the editor', async () => {
+  const pending = createDeferred<Awaited<ReturnType<typeof getCallStatuses>>>()
+  getCallStatuses.mockReturnValueOnce(pending.promise)
+  const { store, original } = await stopPreview(callFrame('delivery', 'running'))
+  await original.close()
+  act(() => store.getState().debugPreviewController.abort())
+  expect(getCallStatuses.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
+  pending.resolve({ workflow_run_id: 'first', items: [], next_call_id: null })
+  await advance(3000)
+  expect(getCallStatuses).toHaveBeenCalledOnce()
+})
+
+it('discards status pages for a different workflow run and stops polling', async () => {
+  getCallStatuses.mockResolvedValue({ workflow_run_id: 'other', items: [], next_call_id: null })
+  const { original } = await stopPreview(callFrame('delivery', 'running'))
+  await original.close()
+  await advance(3000)
+  expect(getCallStatuses).toHaveBeenCalledOnce()
+})
+
+it('abandons a cyclic cursor chain and retries from the beginning on the next poll', async () => {
+  const page = { workflow_run_id: 'first', items: [] }
+  getCallStatuses
+    .mockResolvedValueOnce({ ...page, next_call_id: 'one' })
+    .mockResolvedValueOnce({ ...page, next_call_id: 'two' })
+    .mockResolvedValueOnce({ ...page, next_call_id: 'one' })
+  const { original } = await stopPreview(callFrame('delivery', 'running'))
+  await original.close()
+  expect(getCallStatuses).toHaveBeenCalledTimes(3)
+  await advance(1000)
+  expect(getCallStatuses.mock.calls.map(([input]) => input.query?.after_call_id)).toEqual([
+    undefined,
+    'one',
+    'two',
+    undefined,
+  ])
+})
+
 it('retires both streams and pending child confirmation before the next preview', async () => {
   const pending = createDeferred<Awaited<ReturnType<typeof getCallStatuses>>>()
   getCallStatuses.mockReturnValueOnce(pending.promise)

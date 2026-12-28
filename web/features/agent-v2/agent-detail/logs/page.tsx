@@ -265,7 +265,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
                   is_sub_agent: location.surface !== 'agent_app',
                 }}
                 targetMessageId={location.message_id ?? ''}
-                linkedPage={currentLogs ? { log: linkedLog, timezone } : undefined}
+                linkedPage={{ log: linkedLog, timezone, ready: !!currentLogs }}
               />
             ) : (
               payload && <AgentLogDetailPanel agentId={agentId} log={payload} />

@@ -2,7 +2,7 @@ import functools
 from collections.abc import Callable
 from typing import cast
 
-from opentelemetry.trace import get_tracer
+from opentelemetry.trace import NoOpTracer, get_tracer
 
 from configs import dify_config
 from extensions.otel.decorators.handler import SpanHandler
@@ -31,11 +31,13 @@ def trace_span[**P, R](handler_class: type[SpanHandler] | None = None) -> Callab
     def decorator(func: Callable[P, R]) -> Callable[P, R]:
         @functools.wraps(func)
         def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            if not (dify_config.ENABLE_OTEL or is_instrument_flag_enabled()):
+            """Keep opted-in logging scopes without creating recording spans when tracing is disabled."""
+            enabled = dify_config.ENABLE_OTEL or is_instrument_flag_enabled()
+            if not enabled and not (handler_class and handler_class.wrap_when_disabled):
                 return func(*args, **kwargs)
 
             handler = _get_handler_instance(handler_class or SpanHandler)
-            tracer = get_tracer(__name__)
+            tracer = get_tracer(__name__) if enabled else NoOpTracer()
 
             return handler.wrapper(tracer, func, *args, **kwargs)
 
