@@ -12,7 +12,7 @@ import type {
 import type { StreamRequest } from '@/service/event-stream'
 import type { NodeTracing } from '@/types/workflow'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { unionBy } from 'es-toolkit/compat'
+import unionBy from 'es-toolkit/compat/unionBy'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
@@ -22,10 +22,8 @@ import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { getInputVars as doGetInputVars } from '@/app/components/base/prompt-editor/constants'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { getEditorResourceId, isChatflow } from '@/app/components/workflow/editor-resource/resource'
-import {
-  getNodeInfoById,
-  toNodeOutputVars,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import { getNodeInfoById } from '@/app/components/workflow/nodes/_base/components/variable/node-used-vars'
+import { toNodeOutputVars } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import {
   isConversationVar,
   isENV,
@@ -1246,8 +1244,8 @@ const useOneStepRun = <T>({
 
       return {
         label: {
-          nodeType: varInfo?.type,
-          nodeName: varInfo?.title || availableNodesIncludeParent[0]?.data.title, // default start node title
+          nodeType: varInfo?.type as BlockEnum,
+          nodeName: varInfo?.title || availableNodesIncludeParent[0]?.data.title || '', // default start node title
           variable: isSystemVar(item) ? item.join('.') : item[item.length - 1]!,
           isChatVar: isConversationVar(item),
         },

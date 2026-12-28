@@ -3,7 +3,6 @@ import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useDatasetDetailContext } from '@/context/dataset-detail'
@@ -85,4 +84,4 @@ const Card = ({ apiEnabled }: CardProps) => {
   )
 }
 
-export default memo(Card)
+export default Card

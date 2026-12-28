@@ -4,7 +4,6 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import PremiumBadge from '@/app/components/base/premium-badge'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
@@ -195,4 +194,4 @@ function ActionMenu(props: ActionMenuProps) {
   )
 }
 
-export default memo(ActionMenu)
+export default ActionMenu

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 /**
  * Test suite for app redirection utility functions
  * Tests navigation path generation based on user permissions and app modes

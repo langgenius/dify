@@ -6,7 +6,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { SheetClose, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { noop } from 'es-toolkit/function'
-import { memo, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { formatNumber } from '@/utils/format'
@@ -184,4 +184,4 @@ const ChildSegmentDetail = ({
   )
 }
 
-export default memo(ChildSegmentDetail)
+export default ChildSegmentDetail

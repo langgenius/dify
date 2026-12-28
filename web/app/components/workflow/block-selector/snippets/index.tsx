@@ -16,7 +16,7 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { memo, useDeferredValue, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { snippetListInfiniteOptions } from '@/service/snippet-queries'
@@ -197,4 +197,4 @@ const Snippets = ({ searchText, onSearchTextChange, insertPayload, onInserted }:
   )
 }
 
-export default memo(Snippets)
+export default Snippets

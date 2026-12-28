@@ -1,7 +1,7 @@
 import type { DebugWithMultipleModelContextType } from './context'
 import type { InputForm } from '@/app/components/base/chat/chat/type'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import ChatInputArea from '@/app/components/base/chat/chat/chat-input-area'
 import { useFeatures } from '@/app/components/base/features/hooks'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
@@ -138,8 +138,6 @@ const DebugWithMultipleModel = () => {
   )
 }
 
-const DebugWithMultipleModelMemoed = memo(DebugWithMultipleModel)
-
 const DebugWithMultipleModelWrapper = ({
   onMultipleModelConfigsChange,
   multipleModelConfigs,
@@ -155,9 +153,9 @@ const DebugWithMultipleModelWrapper = ({
       checkCanSend={checkCanSend}
       onOpenLog={onOpenLog}
     >
-      <DebugWithMultipleModelMemoed />
+      <DebugWithMultipleModel />
     </DebugWithMultipleModelContextProvider>
   )
 }
 
-export default memo(DebugWithMultipleModelWrapper)
+export default DebugWithMultipleModelWrapper

@@ -1,7 +1,6 @@
 import type { KeyValue } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { produce } from 'immer'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import KeyValueItem from './item'
 
@@ -101,4 +100,4 @@ const KeyValueList = ({
     </div>
   )
 }
-export default memo(KeyValueList)
+export default KeyValueList

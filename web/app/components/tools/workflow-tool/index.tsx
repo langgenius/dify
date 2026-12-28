@@ -24,12 +24,7 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 import { produce } from 'immer'
 import { memo, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  IconPicker,
-  IconPickerContent,
-  IconPickerIcon,
-  IconPickerTrigger,
-} from '@/app/components/base/icon-picker'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import LabelSelector from '@/app/components/tools/labels/selector'
 import { normalizeWorkflowOutputName } from '@/app/components/workflow/utils/variable'
 import { toast } from '@/app/notifications'
@@ -309,11 +304,9 @@ export function WorkflowToolForm({
               </FieldLabel>
               <div className="flex items-center justify-between gap-3">
                 <IconPickerTrigger
+                  size="xl"
                   aria-label={t(($) => $['createTool.changeIcon'], { ns: 'tools' })}
-                  className="shrink-0 rounded-[10px]"
-                >
-                  <IconPickerIcon size="large" />
-                </IconPickerTrigger>
+                />
                 <Input
                   size="lg"
                   className="min-w-0 flex-1"

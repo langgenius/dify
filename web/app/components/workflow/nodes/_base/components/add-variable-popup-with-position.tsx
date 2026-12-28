@@ -6,7 +6,7 @@ import {
   PopoverPositioner,
 } from '@langgenius/dify-ui/popover'
 import { useAtomValue } from 'jotai'
-import { memo, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useStore as useReactFlowStore } from 'reactflow'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { useNodeDataUpdate } from '../../../hooks/use-node-data-update'
@@ -149,4 +149,4 @@ const AddVariablePopupWithPosition = ({ nodeId }: AddVariablePopupWithPositionPr
   )
 }
 
-export default memo(AddVariablePopupWithPosition)
+export default AddVariablePopupWithPosition

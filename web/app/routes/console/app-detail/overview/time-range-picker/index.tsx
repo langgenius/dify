@@ -5,7 +5,7 @@ import type {
 } from '@/app/components/app/overview/app-chart'
 import type { I18nKeysByPrefix } from '@/types/i18n'
 import dayjs from 'dayjs'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useLocale } from '#i18n'
 import { MonitoringDateRangePicker } from '@/app/components/app/monitoring/date-range-picker'
 import { formatToLocalTime } from '@/utils/format'
@@ -77,4 +77,4 @@ const TimeRangePicker = ({ ranges, onSelect, queryDateFormat }: Props) => {
     </div>
   )
 }
-export default memo(TimeRangePicker)
+export default TimeRangePicker

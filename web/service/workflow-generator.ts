@@ -2,7 +2,6 @@ import type {
   WorkflowGeneratePayload,
   WorkflowGeneratePlanEventResponse,
   WorkflowGenerateResponse,
-  WorkflowInstructionSuggestionsPayload,
 } from '@dify/contracts/api/console/workflow-generate/types.gen'
 import { consoleClient } from './console'
 import { streamGeneratorEvents } from './event-stream'
@@ -33,13 +32,4 @@ export function generateWorkflowStream(
     (options) => consoleClient.workflowGenerate.stream.post({ body }, options),
     callbacks,
   )
-}
-
-export function fetchWorkflowInstructionSuggestions(
-  body: WorkflowInstructionSuggestionsPayload,
-  options?: GenerateWorkflowOptions,
-) {
-  const controller = new AbortController()
-  options?.getAbortController?.(controller)
-  return consoleClient.workflowGenerate.suggestions.post({ body }, { signal: controller.signal })
 }

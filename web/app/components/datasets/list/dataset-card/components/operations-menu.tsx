@@ -2,7 +2,7 @@ import type { DatasetCardItem } from '../types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useAtomValue } from 'jotai'
-import { memo, useRef } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ResourceCardActions } from '@/app/components/base/resource-card'
 import {
@@ -123,4 +123,4 @@ const OperationsMenu = ({
   )
 }
 
-export default memo(OperationsMenu)
+export default OperationsMenu

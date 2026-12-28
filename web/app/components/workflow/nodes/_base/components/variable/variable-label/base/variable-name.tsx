@@ -1,5 +1,4 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
 import { useVarName } from '../hooks'
 
 type VariableNameProps = {
@@ -17,4 +16,4 @@ const VariableName = ({ variables, className, notShowFullPath }: VariableNamePro
   )
 }
 
-export default memo(VariableName)
+export default VariableName

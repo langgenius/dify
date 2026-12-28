@@ -5,9 +5,9 @@ import type {
   TriggerLogEntity,
   TriggerSubscriptionBuilder,
 } from '@/app/components/workflow/block-selector/types'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { debounce } from 'es-toolkit/compat'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'
 import { TriggerCredentialType } from '@/app/components/workflow/block-selector/types'
@@ -155,28 +155,7 @@ export const useCommonModalState = ({
     refetchInterval: 3000,
   })
 
-  // Debounced update for manual properties
-  const debouncedUpdate = debounce(
-    (provider: string, builderId: string, properties: Record<string, unknown>) => {
-      updateBuilder(
-        {
-          provider,
-          subscriptionBuilderId: builderId,
-          properties,
-        },
-        {
-          onError: (error: unknown) => {
-            const errorMessage =
-              parsePluginErrorMessage(error) ||
-              t(($) => $['modal.errors.updateFailed'], { ns: 'pluginTrigger' })
-            console.error('Failed to update subscription builder:', error)
-            toast.error(errorMessage)
-          },
-        },
-      )
-    },
-    500,
-  )
+  const updateTimeout = useTimeout()
 
   useInitializeSubscriptionBuilder({
     createBuilder,
@@ -186,13 +165,6 @@ export const useCommonModalState = ({
     setSubscriptionBuilder,
     t,
   })
-
-  // Cleanup debounced function
-  useEffect(() => {
-    return () => {
-      debouncedUpdate.cancel()
-    }
-  }, [debouncedUpdate])
 
   useSyncSubscriptionEndpoint({
     endpoint: subscriptionBuilder?.endpoint,
@@ -209,7 +181,24 @@ export const useCommonModalState = ({
       needCheckValidatedValues: false,
     }) || { values: {}, isCheckValidated: true }
 
-    debouncedUpdate(provider, subscriptionBuilder.id, formValues.values)
+    updateTimeout.start(500, () => {
+      updateBuilder(
+        {
+          provider,
+          subscriptionBuilderId: subscriptionBuilder.id,
+          properties: formValues.values,
+        },
+        {
+          onError: (error: unknown) => {
+            const errorMessage =
+              parsePluginErrorMessage(error) ||
+              t(($) => $['modal.errors.updateFailed'], { ns: 'pluginTrigger' })
+            console.error('Failed to update subscription builder:', error)
+            toast.error(errorMessage)
+          },
+        },
+      )
+    })
   }
 
   // Handle API key credentials change

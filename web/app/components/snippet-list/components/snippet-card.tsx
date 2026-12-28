@@ -54,12 +54,12 @@ export function SnippetCardSkeleton() {
   return (
     <div className="relative col-span-1 h-40 rounded-xl border border-solid border-components-card-border bg-components-card-bg shadow-sm">
       <SnippetCardContent
-        name={<SkeletonText className="w-2/5 text-sm/5" />}
-        updated={<SkeletonText className="w-3/5 text-2xs leading-4.5" />}
+        name={<SkeletonText className="w-2/5" />}
+        updated={<SkeletonText className="w-3/5" />}
         description={
           <>
-            <SkeletonText className="w-full text-xs leading-normal" />
-            <SkeletonText className="w-3/4 text-xs leading-normal" />
+            <SkeletonText className="w-full" />
+            <SkeletonText className="w-3/4" />
           </>
         }
       />

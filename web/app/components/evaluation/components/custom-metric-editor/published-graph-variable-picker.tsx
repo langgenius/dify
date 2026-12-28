@@ -7,7 +7,7 @@ import type {
   Node,
   ValueSelector,
 } from '@/app/components/workflow/types'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import ReactFlow, { ReactFlowProvider } from 'reactflow'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
 import { createHooksStore, HooksStoreContext } from '@/app/components/workflow/hooks-store/store'
@@ -68,7 +68,7 @@ const PublishedGraphVariablePicker = ({
     return store
   }, [conversationVariables, environmentVariables])
 
-  const hooksStore = createHooksStore({})
+  const [hooksStore] = useState(() => createHooksStore({}))
 
   const pickerNodes = [...nodes, createPickerNode()]
 

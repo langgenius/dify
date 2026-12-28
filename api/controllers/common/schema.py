@@ -9,6 +9,7 @@ These helpers keep that translation centralized so models registered through
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
+from functools import lru_cache
 from typing import Any, Literal, NotRequired, Protocol, TypedDict, override
 from weakref import WeakKeyDictionary
 
@@ -193,9 +194,14 @@ def _register_json_schema(namespace: Namespace, name: str, schema: dict, sources
 JsonSchemaMode = Literal["validation", "serialization"]
 
 
+@lru_cache(maxsize=2048)
+def _type_adapter(source_type: type) -> TypeAdapter[Any]:
+    return TypeAdapter(source_type)
+
+
 def _register_type_schema(namespace: Namespace, source_type: type, *, mode: JsonSchemaMode) -> None:
     generator = _OpenApiJsonSchemaGenerator(ref_template=DEFAULT_REF_TEMPLATE_OPENAPI_3_0)
-    schema = generator.generate(TypeAdapter(source_type).core_schema, mode=mode)
+    schema = generator.generate(_type_adapter(source_type).core_schema, mode=mode)
     _register_json_schema(
         namespace,
         source_type.__name__,

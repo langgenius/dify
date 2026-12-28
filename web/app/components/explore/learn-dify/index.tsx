@@ -3,19 +3,15 @@ import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { useStorageValue } from '@/utils/storage'
 import LearnDifyItem, { LearnDifyItemSkeleton } from './item'
 import { learnDifyQueryOptions } from './queries'
-import {
-  useLearnDifyCountValue,
-  useLearnDifyHiddenValue,
-  useSetLearnDifyCount,
-  useSetLearnDifyHidden,
-} from './storage'
+import { learnDifyCountStorage, learnDifyHiddenStorage } from './storage'
 
 type LearnDifyProps = {
   canCreate?: boolean
@@ -79,7 +75,7 @@ function LearnDifySection({
 
 /** Renders nothing when the last visit had no lessons, which many self-hosted workspaces never do. */
 export function LearnDifySkeleton({ className }: { className?: string }) {
-  const count = useLearnDifyCountValue()
+  const count = useStorageValue(learnDifyCountStorage)
   if (!count) return null
 
   return (
@@ -116,11 +112,10 @@ const LearnDifyContent = ({
   })
   const learnDifyItems = data ?? []
   const loadedCount = data?.length
-  const setLearnDifyCount = useSetLearnDifyCount()
 
   useEffect(() => {
-    if (loadedCount !== undefined) setLearnDifyCount(loadedCount)
-  }, [loadedCount, setLearnDifyCount])
+    if (loadedCount !== undefined) learnDifyCountStorage.set(loadedCount)
+  }, [loadedCount])
 
   const handleHide = () => {
     const sectionRect = sectionRef.current?.getBoundingClientRect()
@@ -193,12 +188,11 @@ const LearnDifyContent = ({
 }
 
 const DismissibleLearnDify = (props: LearnDifyProps) => {
-  const hidden = useLearnDifyHiddenValue()
-  const setHidden = useSetLearnDifyHidden()
+  const hidden = useStorageValue(learnDifyHiddenStorage)
 
   if (hidden) return null
 
-  return <LearnDifyContent {...props} onHide={() => setHidden(true)} />
+  return <LearnDifyContent {...props} onHide={() => learnDifyHiddenStorage.set(true)} />
 }
 
 const LearnDify = (props: LearnDifyProps) => {
@@ -211,4 +205,4 @@ const LearnDify = (props: LearnDifyProps) => {
   return <DismissibleLearnDify {...props} />
 }
 
-export default memo(LearnDify)
+export default LearnDify

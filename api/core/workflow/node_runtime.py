@@ -46,7 +46,6 @@ from core.workflow.nodes.human_input.entities import (
     FormInputConfig,
     HumanInputNodeData,
 )
-from extensions.ext_database import db
 from factories import file_factory
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities import LLMMode
@@ -489,7 +488,7 @@ class DifyRetrieverAttachmentLoader(RetrieverAttachmentLoaderProtocol):
         if self._segment_access_checker is not None and not self._segment_access_checker(segment_id):
             return []
 
-        with Session(db.engine, expire_on_commit=False) as session:
+        with session_factory.create_session() as session:
             attachments_with_bindings = session.execute(
                 select(SegmentAttachmentBinding, UploadFile)
                 .join(UploadFile, UploadFile.id == SegmentAttachmentBinding.attachment_id)

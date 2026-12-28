@@ -14,7 +14,7 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useMutation } from '@tanstack/react-query'
 import { produce } from 'immer'
-import { memo, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -210,4 +210,4 @@ function EditMetadataBatchModalContent({
     </>
   )
 }
-export default memo(EditMetadataBatchModal)
+export default EditMetadataBatchModal

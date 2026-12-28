@@ -2,7 +2,7 @@ import type {
   BlockDefaultValue,
   TriggerDefaultValue,
 } from '@/app/components/workflow/block-selector/types'
-import { lazy, memo, Suspense } from 'react'
+import { lazy, Suspense } from 'react'
 import { START_INITIAL_POSITION } from '@/app/components/workflow/constants'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { useAutoGenerateWebhookUrl } from '@/app/components/workflow/hooks/use-auto-generate-webhook-url'
@@ -146,4 +146,4 @@ const WorkflowChildren = () => {
   )
 }
 
-export default memo(WorkflowChildren)
+export default WorkflowChildren

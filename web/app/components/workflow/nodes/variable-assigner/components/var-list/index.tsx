@@ -1,7 +1,6 @@
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
@@ -70,4 +69,4 @@ const VarList = ({ readonly, nodeId, list, onChange, onOpen = noop, filterVar }:
     </div>
   )
 }
-export default memo(VarList)
+export default VarList

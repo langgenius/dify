@@ -7,7 +7,7 @@ import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/t
 import { toast } from '@/app/notifications'
 import { captureAppAccessScope, handleAppAccessError } from '@/features/app-access-error/state'
 import { createHttpError } from '@/service/http-error'
-import { renderHookWithConsoleQuery as renderHookWithoutRouter } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHookWithoutRouter } from '@/test/console/render'
 import {
   createHumanInputFormFixture,
   createWorkflowProcessFixture,

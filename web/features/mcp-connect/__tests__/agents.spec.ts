@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { AGENTS, DIFY_MCP_SERVER, KNOWLEDGE_MCP_SERVER, recogniseAgent } from '../agents'
 
 const MCP_URL = 'https://api.dify.test/mcp/knowledge'

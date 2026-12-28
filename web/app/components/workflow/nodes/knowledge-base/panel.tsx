@@ -1,7 +1,7 @@
 import type { KnowledgeBaseNodeType } from './types'
 import type { NodePanelProps, Var } from '@/app/components/workflow/types'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import SummaryIndexSetting from '@/app/components/datasets/settings/summary-index-setting'
 import { checkShowMultiModalTip } from '@/app/components/datasets/settings/utils'
@@ -294,4 +294,4 @@ const Panel = ({ id, data }: NodePanelProps<KnowledgeBaseNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

@@ -1,5 +1,4 @@
 import { useMutation } from '@tanstack/react-query'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
@@ -61,4 +60,4 @@ const CreateCard = () => {
   )
 }
 
-export default memo(CreateCard)
+export default CreateCard

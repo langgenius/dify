@@ -1,7 +1,6 @@
 import type { ProcessRuleResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { RETRIEVE_METHOD } from '@/types/app'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { IndexingType, ProcessMode } from '@/models/datasets'
 import { indexMethodIcon, retrievalIcon } from '../../../../create/icons'
@@ -19,7 +18,7 @@ const getRetrievalIcon = (method?: RETRIEVE_METHOD) => {
   return retrievalIcon.vector
 }
 
-const RuleDetail = memo(({ sourceData, indexingType, retrievalMethod }: RuleDetailProps) => {
+const RuleDetail = ({ sourceData, indexingType, retrievalMethod }: RuleDetailProps) => {
   const { t } = useTranslation([
     'dataset',
     'datasetCreation',
@@ -122,7 +121,7 @@ const RuleDetail = memo(({ sourceData, indexingType, retrievalMethod }: RuleDeta
       />
     </div>
   )
-})
+}
 
 RuleDetail.displayName = 'RuleDetail'
 

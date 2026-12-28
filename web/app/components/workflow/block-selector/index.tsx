@@ -21,7 +21,7 @@ import {
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
 import { useAtomValue } from 'jotai'
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   editorAppIdAtom,
@@ -336,4 +336,4 @@ export function BlockSelectorContent({
   )
 }
 
-export default memo(BlockSelector)
+export default BlockSelector

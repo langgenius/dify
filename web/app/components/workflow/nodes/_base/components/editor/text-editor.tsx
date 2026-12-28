@@ -1,5 +1,5 @@
 import type { JSX } from 'react'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import Base from './base'
 
 type Props = {
@@ -55,4 +55,4 @@ const TextEditor = ({
     </div>
   )
 }
-export default memo(TextEditor)
+export default TextEditor

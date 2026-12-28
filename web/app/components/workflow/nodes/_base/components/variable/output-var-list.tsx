@@ -3,7 +3,7 @@ import type { OutputVar } from '../../../code/types'
 import { Field, FieldError } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { produce } from 'immer'
-import { memo, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '@/app/components/workflow/types'
 import { checkKey, replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
@@ -130,4 +130,4 @@ const OutputVarList = ({ readonly, outputs, outputKeyOrders, onChange, onRemove 
     </div>
   )
 }
-export default memo(OutputVarList)
+export default OutputVarList

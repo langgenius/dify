@@ -1,5 +1,4 @@
 import type { ChangeEvent } from 'react'
-import { memo } from 'react'
 
 type Props = {
   value: string | number
@@ -46,4 +45,4 @@ const Input = ({ value, onChange, placeholder = '', isNumber = false }: Props) =
     />
   )
 }
-export default memo(Input)
+export default Input

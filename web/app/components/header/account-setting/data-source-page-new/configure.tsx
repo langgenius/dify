@@ -5,7 +5,7 @@ import type { AddOAuthButtonProps } from '@/app/components/plugins/plugin-auth/a
 import type { PluginPayload } from '@/app/components/plugins/plugin-auth/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AddApiKeyButton from '@/app/components/plugins/plugin-auth/authorize/add-api-key-button'
 import AddOAuthButton from '@/app/components/plugins/plugin-auth/authorize/add-oauth-button'
@@ -104,4 +104,4 @@ const Configure = ({ item, pluginPayload, onOAuthUpdate, disabled }: ConfigurePr
   )
 }
 
-export default memo(Configure)
+export default Configure

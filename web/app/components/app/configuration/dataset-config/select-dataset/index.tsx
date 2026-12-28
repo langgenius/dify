@@ -15,7 +15,7 @@ import {
 import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
@@ -217,4 +217,4 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
     </Dialog>
   )
 }
-export default memo(SelectDataSet)
+export default SelectDataSet

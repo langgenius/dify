@@ -20,7 +20,7 @@ import {
   useSuspenseQuery,
 } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CollaboratorAvatarStack } from '@/app/components/workflow/collaboration/components/collaborator-avatar'
 import { prefetchCommentThread } from '@/app/components/workflow/comment/comment-prefetch'
@@ -239,4 +239,4 @@ const CommentsPanel = () => {
   )
 }
 
-export default memo(CommentsPanel)
+export default CommentsPanel

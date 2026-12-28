@@ -34,12 +34,12 @@ import { createDocumentRowActionFactsAtom, createDocumentRowCanEditAtom } from '
 import { documentCanDownloadAtom } from './state/runtime'
 
 function useDocumentActionFacts(documentId: string) {
-  const factsAtom = createDocumentRowActionFactsAtom(documentId)
+  const [factsAtom] = useState(() => createDocumentRowActionFactsAtom(documentId))
   return useAtomValueRawSync(factsAtom)
 }
 
 function useDocumentCanEdit(documentId: string) {
-  const canEditAtom = createDocumentRowCanEditAtom(documentId)
+  const [canEditAtom] = useState(() => createDocumentRowCanEditAtom(documentId))
   return useAtomValueRawSync(canEditAtom)
 }
 

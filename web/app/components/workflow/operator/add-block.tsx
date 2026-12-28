@@ -3,7 +3,7 @@ import type { BlockSelectorProps } from '@/app/components/workflow/block-selecto
 import type { Node, OnSelectBlock } from '@/app/components/workflow/types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useAtomValue } from 'jotai'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStoreApi } from 'reactflow'
 import BlockSelector from '@/app/components/workflow/block-selector'
@@ -120,4 +120,4 @@ const AddBlock = ({
   )
 }
 
-export default memo(AddBlock)
+export default AddBlock

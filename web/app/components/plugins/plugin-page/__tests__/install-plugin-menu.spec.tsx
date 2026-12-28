@@ -2,7 +2,7 @@ import type { ComponentProps } from 'react'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import InstallPluginMenu from '../install-plugin-menu'
 

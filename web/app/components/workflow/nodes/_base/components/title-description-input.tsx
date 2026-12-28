@@ -1,5 +1,5 @@
 import type { Ref } from 'react'
-import { memo, useEffect, useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isImeComposing } from '@/utils/ime'
 
@@ -8,7 +8,7 @@ type TitleInputProps = {
   onBlur: (value: string) => void
 }
 
-export const TitleInput = memo(({ value, onBlur }: TitleInputProps) => {
+export const TitleInput = ({ value, onBlur }: TitleInputProps) => {
   const { t } = useTranslation(['workflow'])
   const inputId = useId()
   const [localValue, setLocalValue] = useState(value)
@@ -57,7 +57,7 @@ export const TitleInput = memo(({ value, onBlur }: TitleInputProps) => {
       />
     </div>
   )
-})
+}
 TitleInput.displayName = 'TitleInput'
 
 type DescriptionInputProps = {
@@ -65,7 +65,7 @@ type DescriptionInputProps = {
   onChange: (value: string) => void
   inputRef?: Ref<HTMLTextAreaElement>
 }
-export const DescriptionInput = memo(({ value, onChange, inputRef }: DescriptionInputProps) => {
+export const DescriptionInput = ({ value, onChange, inputRef }: DescriptionInputProps) => {
   const { t } = useTranslation(['workflow'])
   const inputId = useId()
   const [focus, setFocus] = useState(false)
@@ -98,5 +98,5 @@ export const DescriptionInput = memo(({ value, onChange, inputRef }: Description
       </div>
     </div>
   )
-})
+}
 DescriptionInput.displayName = 'DescriptionInput'

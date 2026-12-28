@@ -29,7 +29,7 @@ export function MembersTable({ canManage, roleHeader, children }: MembersTablePr
           </th>
           <th className="px-3 py-1.75 system-xs-medium-uppercase text-text-tertiary">
             {roleHeader === 'loading' ? (
-              <SkeletonText className="w-12 system-xs-medium-uppercase" />
+              <SkeletonText className="w-12" />
             ) : roleHeader === 'multiple' ? (
               t(($) => $['members.roles'], { ns: 'workspaceMembers' })
             ) : (

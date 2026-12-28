@@ -1,7 +1,7 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { permissionContextAtom } from '@/context/permission-state'
 import { getDatasetACLCapabilities } from '@/utils/permission'
@@ -68,4 +68,4 @@ const DatasetList = ({ list, onChange, readonly }: Props) => {
     </div>
   )
 }
-export default memo(DatasetList)
+export default DatasetList

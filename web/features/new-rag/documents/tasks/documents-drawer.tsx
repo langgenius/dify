@@ -174,14 +174,25 @@ function DocumentsTaskQueryRecovery() {
 
 function useDocumentsTaskRowTitle(task: BackgroundTask) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeTasks'])
-  const rowLabelsAtom = createTaskDrawerRowLabelsAtom(task)
-  const {
-    documentTitle: resolvedDocumentTitle,
-    documentTitlePending,
-    sourceTitle,
-  } = useAtomValueRawSync(rowLabelsAtom)
+  const { documentId, sourceId } = task
+  const [rowLabels, setRowLabels] = useState(() => ({
+    documentId,
+    sourceId,
+    labelsAtom: createTaskDrawerRowLabelsAtom(documentId, sourceId),
+  }))
+  if (rowLabels.documentId !== documentId || rowLabels.sourceId !== sourceId) {
+    setRowLabels({
+      documentId,
+      sourceId,
+      labelsAtom: createTaskDrawerRowLabelsAtom(documentId, sourceId),
+    })
+  }
+  const labels = useAtomValueRawSync(rowLabels.labelsAtom)
+  const { documentTitlePending } = labels
+  const sourceTitle = task.sourceTitle ?? labels.sourceTitle
   const documentTitle =
-    resolvedDocumentTitle ??
+    task.documentTitle ??
+    labels.documentTitle ??
     (task.documentId
       ? documentTitlePending
         ? t(($) => $.documentColumn)

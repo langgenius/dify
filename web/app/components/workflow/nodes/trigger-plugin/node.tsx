@@ -1,6 +1,5 @@
 import type { PluginTriggerNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import NodeStatus from '@/app/components/base/node-status'
 import { NodeStatusEnum } from '@/app/components/base/node-status/types'
@@ -96,4 +95,4 @@ const Node = ({ id, data }: NodeProps<PluginTriggerNodeType>) => {
   )
 }
 
-export default memo(Node)
+export default Node

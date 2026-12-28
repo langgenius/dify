@@ -2,7 +2,7 @@ import type { ComponentProps } from 'react'
 import type { Credential } from '../../types'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { CredentialTypeEnum } from '../../types'
 import Item from '../item'
 

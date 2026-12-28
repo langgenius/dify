@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { toast } from '@/app/notifications'
 import { createBrowserRouterWrapper } from '@/test/browser-router'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import SignInPage from '../sign-in-page'
 

@@ -1,5 +1,4 @@
 import type { MouseEvent } from 'react'
-import { memo } from 'react'
 
 type MoreProps = {
   count: number
@@ -38,4 +37,4 @@ const More = ({ count, onClick }: MoreProps) => {
   )
 }
 
-export default memo(More)
+export default More

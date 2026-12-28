@@ -4,7 +4,7 @@ import type { Credential, PluginPayload } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Authorize from './authorize'
 import Authorized from './authorized'
@@ -115,4 +115,4 @@ const PluginAuthInAgent = ({
   )
 }
 
-export default memo(PluginAuthInAgent)
+export default PluginAuthInAgent

@@ -13,7 +13,7 @@ import {
 } from '@langgenius/dify-ui/slider'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { produce } from 'immer'
-import { memo, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MemoryRole } from '../../../types'
 import Field from './field'
@@ -207,4 +207,4 @@ const MemoryConfig = ({
     </div>
   )
 }
-export default memo(MemoryConfig)
+export default MemoryConfig

@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
@@ -35,4 +34,4 @@ const BoolInput = ({ value, onChange, name, required, readonly }: Props) => {
     </label>
   )
 }
-export default memo(BoolInput)
+export default BoolInput

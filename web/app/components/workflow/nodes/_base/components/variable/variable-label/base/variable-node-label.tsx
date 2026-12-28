@@ -1,5 +1,4 @@
 import type { BlockEnum } from '@/app/components/workflow/types'
-import { memo } from 'react'
 import { VarBlockIcon } from '@/app/components/workflow/var-block-icon'
 
 type VariableNodeLabelProps = {
@@ -22,4 +21,4 @@ const VariableNodeLabel = ({ nodeType, nodeTitle }: VariableNodeLabelProps) => {
   )
 }
 
-export default memo(VariableNodeLabel)
+export default VariableNodeLabel

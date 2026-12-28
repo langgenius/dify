@@ -1,7 +1,7 @@
 import type { Field as FieldType, StructuredOutput } from '../../../../../llm/types'
 import type { ValueSelector } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useId } from 'react'
+import { useId } from 'react'
 import Field from './field'
 
 type Props = {
@@ -92,4 +92,4 @@ const PickerPanel = ({ className, ...props }: Props) => {
     </div>
   )
 }
-export default memo(PickerPanel)
+export default PickerPanel

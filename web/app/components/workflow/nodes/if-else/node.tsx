@@ -1,6 +1,5 @@
 import type { NodeProps } from 'reactflow'
 import type { Condition, IfElseNodeType } from './types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '../../types'
 import { NodeSourceHandle } from '../_base/components/node-handle'
@@ -106,4 +105,4 @@ const IfElseNode = (props: NodeProps<IfElseNodeType>) => {
   )
 }
 
-export default memo(IfElseNode)
+export default IfElseNode

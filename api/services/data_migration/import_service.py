@@ -19,9 +19,9 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
+from core.db.session_factory import get_session_maker
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration
 from core.tools.entities.tool_entities import ApiProviderSchemaType, WorkflowToolParameterConfiguration
-from extensions.ext_database import db
 from libs.datetime_utils import naive_utc_now
 from models import Account, ApiToken, Tenant, TenantAccountJoin, TenantAccountRole
 from models.enums import ApiTokenType
@@ -715,8 +715,8 @@ class MigrationImportService:
             raise MigrationDataError(f"Referenced workflow app was not found in target tenant: {app_id}")
         if app.workflow_id:
             return
-        publish_session_factory = self._session_factory or sessionmaker(db.engine)
-        workflow_service = WorkflowService(self._session_factory)
+        publish_session_factory = self._session_factory or get_session_maker()
+        workflow_service = WorkflowService(publish_session_factory)
         with publish_session_factory.begin() as publish_session:
             app_in_session = publish_session.get(App, app_id)
             account_in_session = publish_session.get(Account, account.id)

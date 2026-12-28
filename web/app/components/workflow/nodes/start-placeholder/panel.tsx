@@ -3,7 +3,7 @@ import type {
   TriggerDefaultValue,
 } from '@/app/components/workflow/block-selector/types'
 import type { CommonNodeType, NodePanelProps } from '@/app/components/workflow/types'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PluginSearchInput } from '@/app/components/plugins/plugin-search-input'
 import AllStartBlocks from '@/app/components/workflow/block-selector/all-start-blocks'
@@ -151,4 +151,4 @@ const Panel = ({ id }: NodePanelProps<CommonNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

@@ -1,7 +1,6 @@
 import type { Limit } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import InputNumberWithSlider from '../../_base/components/input-number-with-slider'
@@ -69,4 +68,4 @@ const LimitConfig = ({ className, readonly, config = LIMIT_DEFAULT, onChange }: 
     </div>
   )
 }
-export default memo(LimitConfig)
+export default LimitConfig

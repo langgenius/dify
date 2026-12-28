@@ -34,7 +34,7 @@ import {
   SheetTitle,
 } from '@langgenius/dify-ui/sheet'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { memo, useCallback, useId, useRef, useState } from 'react'
+import { useCallback, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { getIconClassName } from '../utils/get-icon'
@@ -361,4 +361,4 @@ function DatasetMetadataDrawerContent({
     </>
   )
 }
-export default memo(DatasetMetadataDrawer)
+export default DatasetMetadataDrawer

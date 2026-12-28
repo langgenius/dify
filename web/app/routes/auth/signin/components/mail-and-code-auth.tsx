@@ -8,7 +8,7 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useLocale } from '#i18n'
-import { COUNT_DOWN_TIME_MS, useSetCountdownLeftTime } from '@/app/components/signin/storage'
+import { startVerificationCodeCountdown } from '@/app/components/signin/storage'
 import { emailRegex, TURNSTILE_SITE_KEY } from '@/config'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
@@ -32,7 +32,6 @@ export default function MailAndCodeAuth({ email, onEmailChange, isInvite }: Mail
   const [turnstileToken, setTurnstileToken] = useState('')
   const turnstileActionsRef = useRef<TurnstileActions>(null)
   const locale = useLocale()
-  const setCountdownLeftTime = useSetCountdownLeftTime()
   const turnstileSiteKey = TURNSTILE_SITE_KEY.trim()
   const isTurnstileRequired = systemFeatures.deployment_edition === 'CLOUD'
   const shouldRenderTurnstile = isTurnstileRequired && Boolean(turnstileSiteKey)
@@ -51,7 +50,7 @@ export default function MailAndCodeAuth({ email, onEmailChange, isInvite }: Mail
         },
       })
       if (ret.result === 'success') {
-        setCountdownLeftTime(`${COUNT_DOWN_TIME_MS}`)
+        startVerificationCodeCountdown()
         const params = new URLSearchParams(searchParams)
         params.set('email', encodeURIComponent(email))
         params.set('token', encodeURIComponent(ret.data))

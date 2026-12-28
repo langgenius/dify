@@ -4,7 +4,6 @@ import type { PermissionContext } from '@/utils/permission'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useLocation } from 'react-router'
 import { BlankLoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -139,4 +138,4 @@ const AppDetailLayout = (props: IAppDetailLayoutProps) => {
     </div>
   )
 }
-export default memo(AppDetailLayout)
+export default AppDetailLayout

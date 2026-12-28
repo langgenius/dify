@@ -14,7 +14,7 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { useMutation } from '@tanstack/react-query'
-import { memo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
@@ -365,4 +365,4 @@ function ImportForm({
   )
 }
 
-export default memo(UpdateDSLModal)
+export default UpdateDSLModal

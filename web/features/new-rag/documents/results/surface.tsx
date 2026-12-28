@@ -361,6 +361,7 @@ export function DocumentResultsSurface() {
           <DialogContent>
             {payload && (
               <RenameDocumentDialogContent
+                key={payload.id}
                 document={payload}
                 onPendingChange={(pending) => {
                   renamePendingRef.current = pending
@@ -376,6 +377,7 @@ export function DocumentResultsSurface() {
           <DialogContent>
             {payload && (
               <ReindexDocumentDialogContent
+                key={payload.id}
                 document={payload}
                 onClose={() => reindexDialog.close()}
               />

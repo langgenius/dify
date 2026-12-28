@@ -7,7 +7,7 @@ import {
   PopoverPositioner,
 } from '@langgenius/dify-ui/popover'
 import { escape } from 'es-toolkit/string'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore } from '../../store'
 import { useLink } from './hooks'
@@ -155,4 +155,4 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
   )
 }
 
-export default memo(LinkEditorComponent)
+export default LinkEditorComponent
