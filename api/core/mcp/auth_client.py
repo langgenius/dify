@@ -9,6 +9,7 @@ import logging
 from collections.abc import Callable
 from typing import Any, override
 
+from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.db.session_factory import session_has_checked_out_connection
@@ -94,17 +95,21 @@ class MCPClientWithAuthRetry(MCPClient):
         self._has_retried = True
 
         try:
-            if self._auth_session is not None and session_has_checked_out_connection(self._auth_session):
-                # The caller owns a live transaction; refresh inside it without
-                # committing or replacing the caller's connection.
+            if self._db_session_factory is not None:
+                try:
+                    with self._db_session_factory() as session, session.begin():
+                        self._refresh_provider_entity(session, error)
+                except SQLAlchemyTimeoutError:
+                    if self._auth_session is not None and session_has_checked_out_connection(self._auth_session):
+                        self._refresh_provider_entity(self._auth_session, error)
+                    else:
+                        raise
+            elif self._auth_session is not None:
+                # Without a factory, refresh inside the caller's existing session
+                # without committing or replacing its connection.
                 self._refresh_provider_entity(self._auth_session, error)
             else:
-                if self._db_session_factory is None:
-                    raise MCPAuthError("session_factory is required for authentication retry")
-                # Create a temporary session only for auth retry
-                # This session is short-lived and only exists during the auth operation
-                with self._db_session_factory() as session, session.begin():
-                    self._refresh_provider_entity(session, error)
+                raise MCPAuthError("session_factory is required for authentication retry")
 
             # Session is released here, before we update headers
             token = self.provider_entity.retrieve_tokens()

@@ -387,9 +387,15 @@ class MCPToolManageService:
 
     def list_provider_tools(self, *, tenant_id: str, provider_id: str) -> ToolProviderApiEntity:
         """List tools from remote MCP server."""
-        if session_has_checked_out_connection(self._session):
-            # The caller owns a live transaction and connection; refresh through
-            # that same transaction without committing or ending it.
+        if (
+            session_has_checked_out_connection(self._session)
+            or self._session.in_transaction()
+            or self._session.new
+            or self._session.dirty
+            or self._session.deleted
+        ):
+            # The caller owns a live transaction or pending changes; refresh
+            # through that same transaction without committing or ending it.
             return self._list_provider_tools_in_transaction(tenant_id=tenant_id, provider_id=provider_id)
 
         session_factory = sessionmaker_for(self._session)
@@ -401,11 +407,9 @@ class MCPToolManageService:
             db_provider = read_service.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
             provider_entity = db_provider.to_entity()
 
-            # Verify authentication
             if not provider_entity.authed:
                 raise ValueError("Please auth the tool first")
 
-            # Prepare headers with auth token
             headers = self._prepare_auth_headers(provider_entity)
             server_url = provider_entity.decrypt_server_url()
 

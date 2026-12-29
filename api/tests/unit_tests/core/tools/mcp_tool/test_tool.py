@@ -580,7 +580,7 @@ class TestMcpToolCases:
 
                     assert any("tool_mcp_providers" in statement for statement in provider_statements)
                     assert fake_client_factory.server_urls == []
-                    assert caller_pool.checkedout() == 1
+                    assert caller_pool.checkedout() == (1 if active_caller else 0)
 
                 assert caller_pool.checkedout() == 0
                 assert fake_client_factory.server_urls == []

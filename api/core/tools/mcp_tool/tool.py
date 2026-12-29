@@ -12,7 +12,7 @@ from typing import Any, Protocol, Self, cast, override
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.db.session_factory import sessionmaker_for
+from core.db.session_factory import session_has_checked_out_connection, sessionmaker_for
 from core.entities.mcp_provider import IdentityMode, MCPProviderEntity
 from core.mcp.auth_client import MCPClientWithAuthRetry
 from core.mcp.error import MCPConnectionError
@@ -420,14 +420,20 @@ class MCPTool(Tool):
                     loaded_headers["Authorization"] = f"{tokens.token_type.capitalize()} {tokens.access_token}"
             return provider_entity, provider_entity.decrypt_server_url(), loaded_headers
 
-        provider_entity, server_url, headers = load_provider_credentials(session)
+        if session_has_checked_out_connection(session):
+            provider_entity, server_url, headers = load_provider_credentials(session)
+            auth_session: Session | None = session
+        else:
+            with session_factory() as read_session:
+                provider_entity, server_url, headers = load_provider_credentials(read_session)
+            auth_session = None
 
         return _PreparedRemoteMCPToolInvocation(
             server_url=server_url,
             headers=headers,
             provider_entity=provider_entity,
             session_factory=session_factory,
-            auth_session=session,
+            auth_session=auth_session,
             tool_parameters=cleaned_parameters,
             user_id=user_id,
             app_id=app_id,
