@@ -92,7 +92,7 @@ def with_credit_usage_created_by(
                         try:
                             value = advance("send", sent)
                         except StopIteration as stop:
-                            return stop.value
+                            return stop.value  # noqa: B901 - preserve generator StopIteration.value
 
             return generator_wrapper
 

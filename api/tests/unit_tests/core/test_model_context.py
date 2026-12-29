@@ -138,7 +138,7 @@ def test_credit_usage_created_by_decorator_preserves_generator_return_value() ->
     @with_credit_usage_created_by(CreditUsageCreatedBy.AUDIO)
     def generate() -> Generator[object, None, str]:
         yield "only"
-        return "return-value"
+        return "return-value"  # noqa: B901 - asserts StopIteration.value preservation
 
     generator = generate()
     assert next(generator) == "only"
