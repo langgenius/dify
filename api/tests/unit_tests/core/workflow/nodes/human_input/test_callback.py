@@ -466,7 +466,9 @@ def test_dify_hitl_callback_keeps_execution_scoped_lookup_without_a_paused_form(
     persisted = sqlite_session.get(HumanInputForm, decision.session_id)
     assert persisted is not None
     assert persisted.node_id == "node-1"
-    assert sqlite_session.get(HumanInputForm, "root-form").status == HumanInputFormStatus.SUBMITTED.value
+    legacy_persisted = sqlite_session.get(HumanInputForm, "root-form")
+    assert legacy_persisted is not None
+    assert legacy_persisted.status == HumanInputFormStatus.SUBMITTED.value
     assert sqlite_session.query(HumanInputForm).count() == 2
 
 
