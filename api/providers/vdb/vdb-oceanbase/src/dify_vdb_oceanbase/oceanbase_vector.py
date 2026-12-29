@@ -93,7 +93,7 @@ class CollectionCache(Protocol):
 @runtime_checkable
 class OceanBaseMappedRow(Protocol):
     @property
-    def _mapping(self) -> Mapping[str, str | int]: ...
+    def _mapping(self) -> Mapping[str, str | int] | None: ...
 
 
 class OceanBaseRawSqlResult(Protocol):
@@ -287,9 +287,13 @@ class OceanBaseVector(BaseVector):
                 # SHOW PARAMETERS (SeekDB drops svr_ip/svr_port), so resolve the
                 # value column by name instead of relying on a fixed position.
                 raw_value: str | int | None = None
-                if isinstance(row, OceanBaseMappedRow):
-                    raw_value = next((v for k, v in row._mapping.items() if k.lower() == "value"), None)
-                elif len(row) > 6:
+                try:
+                    mapping = row._mapping if isinstance(row, OceanBaseMappedRow) else None
+                except AttributeError:
+                    mapping = None
+                if mapping is not None:
+                    raw_value = next((v for k, v in mapping.items() if str(k).lower() == "value"), None)
+                elif isinstance(row, Sequence) and len(row) > 6:
                     # Fallback for plain sequence rows (e.g. test doubles).
                     raw_value = row[6]
                 if raw_value is None:

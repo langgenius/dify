@@ -2,6 +2,7 @@ import enum
 import importlib
 import json
 import sys
+from collections import UserList
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
@@ -589,6 +590,26 @@ def test_create_collection_resolves_parameter_value_by_column_name(oceanbase_mod
     vector, client = _build([[_seekdb_param_row("0"), _seekdb_param_row("30")]])
     vector._create_collection()
     assert client.executed_raw_sql[1] == "ALTER SYSTEM SET ob_vector_memory_limit_percentage = 30"
+
+
+@pytest.mark.parametrize("mapping_raises", [False, True])
+def test_create_collection_falls_back_when_row_mapping_is_unavailable(
+    oceanbase_module: ModuleType, mapping_raises: bool
+) -> None:
+    class SequenceRow(UserList[str | int | None]):
+        @property
+        def _mapping(self) -> None:
+            if mapping_raises:
+                raise AttributeError("mapping unavailable")
+
+    row = SequenceRow([None, None, None, None, None, None, "30"])
+    client = _FakeObVecClient(raw_sql_responses=[_FakeRawSqlResult([row])])
+    vector, _ = _build_vector(oceanbase_module, client=client, cache=_InMemoryCache())
+    vector._vec_dim = 2
+
+    vector._create_collection()
+
+    assert len(client.created_tables) == 1
 
 
 def test_create_collection_error_paths(oceanbase_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
