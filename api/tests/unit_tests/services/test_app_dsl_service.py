@@ -38,7 +38,7 @@ from models.workflow import Workflow, WorkflowDraftVariable
 from services.agent.dsl_entities import AgentAppDsl
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.agent.roster_package_entities import PackageIcon
-from services.app_dsl_service import AppDslService, PendingData
+from services.app_dsl_service import AppDslService, DslDependencySource, PendingData
 from services.app_package_service import PreparedAppPackage
 from services.entities.app_list_entities import AppListMode
 from services.entities.dsl_entities import OLDER_DSL_VERSION_WARNING_CODE, DslImportWarning, ImportStatus
@@ -2231,3 +2231,45 @@ def test_confirm_import_rejects_malformed_dependencies_without_creating_app_or_c
     assert result.status == ImportStatus.FAILED
     assert redis_key in redis_store
     assert sqlite_session.scalars(select(App)).all() == []
+
+
+def test_confirm_import_resolves_legacy_dependencies_outside_a_transaction(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    """Marketplace resolution must not run while the overwrite target's transaction is open."""
+    _persist_overwrite_target(sqlite_session)
+    pending = PendingData(
+        tenant_id=_TENANT_ID,
+        account_id=_CALLER_ID,
+        import_mode="yaml-content",
+        yaml_content=yaml.safe_dump(
+            {
+                "version": "0.1.5",
+                "kind": "app",
+                "app": {"name": "Imported", "mode": "workflow"},
+                "workflow": {"graph": {"nodes": [], "edges": []}, "features": {}},
+            }
+        ),
+        app_id=_OVERWRITE_APP_ID,
+    )
+    monkeypatch.setattr("services.app_dsl_service.redis_client.get", lambda _: pending.model_dump_json())
+    open_transaction: list[bool] = []
+
+    def resolve(_dependencies: list[str]) -> list[PluginDependency]:
+        open_transaction.append(sqlite_session.in_transaction())
+        raise RuntimeError("stop after resolution")
+
+    monkeypatch.setattr("services.app_dsl_service.DependenciesAnalysisService.generate_latest_dependencies", resolve)
+
+    result = AppDslService(sqlite_session).confirm_import(
+        import_id="pending", account=_account(account_id=_CALLER_ID, tenant_id=_TENANT_ID)
+    )
+
+    assert result.error == "stop after resolution"
+    assert open_transaction == [False]
+
+
+@pytest.mark.parametrize("dependencies", [{}, ""], ids=["mapping", "string"])
+def test_dsl_dependency_source_rejects_falsy_non_lists(dependencies: object) -> None:
+    with pytest.raises(ValidationError):
+        DslDependencySource.model_validate({"dependencies": dependencies})

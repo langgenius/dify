@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import yaml
 from packaging.version import parse as parse_version
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -187,6 +187,40 @@ class PendingData(PendingImportOwner):
 class CheckDependenciesPendingData(BaseModel):
     dependencies: list[PluginDependency]
     app_id: str | None = None
+
+
+class _DslWorkflowSection(BaseModel):
+    graph: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("graph", mode="before")
+    @classmethod
+    def _null_graph(cls, value: object) -> object:
+        return {} if value is None else value
+
+
+class DslDependencySource(BaseModel):
+    """The parts of a parsed DSL document that plugin dependencies are read from."""
+
+    version: str = UNVERSIONED_DSL_VERSION
+    dependencies: list[PluginDependency] = Field(default_factory=list)
+    workflow: _DslWorkflowSection | None = None
+    app_model_config: dict[str, Any] = Field(default_factory=dict, alias="model_config")
+
+    @field_validator("version", mode="before")
+    @classmethod
+    def _default_version(cls, value: object) -> object:
+        return value or UNVERSIONED_DSL_VERSION
+
+    # Only an explicit null means "empty"; other falsy values such as {} stay invalid.
+    @field_validator("dependencies", mode="before")
+    @classmethod
+    def _null_dependencies(cls, value: object) -> object:
+        return [] if value is None else value
+
+    @field_validator("app_model_config", mode="before")
+    @classmethod
+    def _null_model_config(cls, value: object) -> object:
+        return {} if value is None else value
 
 
 class AppDslService:
@@ -485,8 +519,7 @@ class AppDslService:
 
             # Extract dependencies
             check_dependencies_pending_data = self._extract_import_dependencies(
-                data=data,
-                imported_version=imported_version,
+                DslDependencySource.model_validate(data)
             )
 
             # Create or update app
@@ -538,24 +571,18 @@ class AppDslService:
                 error=str(e),
             )
 
-    def _extract_import_dependencies(
-        self, *, data: Mapping[str, Any], imported_version: str
-    ) -> list[PluginDependency] | None:
-        """Extract plugin dependencies from a parsed DSL mapping for post-import checks.
+    def _extract_import_dependencies(self, source: DslDependencySource) -> list[PluginDependency] | None:
+        """Return the declared plugin dependencies, or infer them for legacy DSLs (``<= 0.1.5``).
 
-        Preconditions: ``data`` is a parsed DSL mapping and ``imported_version`` is a valid version string.
-        Postconditions: returns validated ``PluginDependency`` entries when declared or inferred for legacy
-        DSLs (``<= 0.1.5``), or ``None`` when no dependencies apply; ``data`` is not mutated.
+        Inference may call the marketplace, so callers should not hold a database transaction.
         """
-        dependencies = data.get("dependencies", [])
-        if dependencies:
-            return [PluginDependency.model_validate(d) for d in dependencies]
-        if parse_version(imported_version) <= parse_version("0.1.5"):
-            if "workflow" in data:
-                graph = data.get("workflow", {}).get("graph", {})
-                dependencies_list = self._extract_dependencies_from_workflow_graph(graph)
+        if source.dependencies:
+            return source.dependencies
+        if parse_version(source.version) <= parse_version("0.1.5"):
+            if source.workflow is not None:
+                dependencies_list = self._extract_dependencies_from_workflow_graph(source.workflow.graph)
             else:
-                dependencies_list = self._extract_dependencies_from_model_config(data.get("model_config", {}))
+                dependencies_list = self._extract_dependencies_from_model_config(source.app_model_config)
             return DependenciesAnalysisService.generate_latest_dependencies(dependencies_list)
         return None
 
@@ -598,9 +625,8 @@ class AppDslService:
                 # Workspace usage may have changed since the pending import was staged.
                 self._check_app_quota(account)
             data = yaml.safe_load(pending_data.yaml_content)
-            imported_version = data.get("version") or UNVERSIONED_DSL_VERSION
-            if not isinstance(imported_version, str):
-                raise ValueError(f"Invalid version type, expected str, got {type(imported_version)}")
+            dependency_source = DslDependencySource.model_validate(data)
+            imported_version = dependency_source.version
             self._warnings = list(pending_data.warnings)
 
             allow_premium_site_settings = True
@@ -609,6 +635,10 @@ class AppDslService:
                 if tenant_id is None:
                     raise ValueError("Current tenant is not set")
                 allow_premium_site_settings = FeatureService.can_import_premium_site_settings(tenant_id)
+
+            # Resolve before loading the overwrite target: that query opens a transaction,
+            # and legacy inference can wait on the marketplace.
+            check_dependencies_pending_data = self._extract_import_dependencies(dependency_source)
 
             app = None
             if pending_data.app_id:
@@ -622,11 +652,6 @@ class AppDslService:
 
             if app is not None:
                 self._validate_workflow_overwrite(app, data)
-
-            check_dependencies_pending_data = self._extract_import_dependencies(
-                data=data,
-                imported_version=imported_version,
-            )
 
             # Create or update app
             app_created = app is None
