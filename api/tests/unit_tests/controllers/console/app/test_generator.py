@@ -21,7 +21,6 @@ from controllers.console.app.generator import (
     RuleStructuredOutputPayload,
     WorkflowGeneratePayload,
     WorkflowGeneratePlanEventResponse,
-    WorkflowGenerateResponse,
     WorkflowGenerateResultEventResponse,
     WorkflowGraph,
     WorkflowInstructionSuggestionsPayload,
