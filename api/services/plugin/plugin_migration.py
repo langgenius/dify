@@ -86,7 +86,7 @@ class PluginMigration:
                     plugins = cls.extract_installed_plugin_ids(tenant_id)
                     # Use lock when writing to file
                     with file_lock:
-                        with open(filepath, "a") as f:
+                        with open(filepath, "a", encoding="utf-8") as f:
                             f.write(json.dumps({"tenant_id": tenant_id, "plugins": plugins}) + "\n")
 
                     # Use lock when updating counter
@@ -326,7 +326,10 @@ class PluginMigration:
         """
         Extract unique plugins.
         """
-        Path(output_file).write_text(json.dumps(cls.extract_unique_plugins(extracted_plugins)))
+        Path(output_file).write_text(
+            json.dumps(cls.extract_unique_plugins(extracted_plugins)),
+            encoding="utf-8",
+        )
 
     @classmethod
     def extract_unique_plugins(cls, extracted_plugins: str) -> ExtractedPluginsDict:
@@ -334,7 +337,7 @@ class PluginMigration:
         plugin_ids = []
         plugin_not_exist = []
         logger.info("Extracting unique plugins from %s", extracted_plugins)
-        with open(extracted_plugins) as f:
+        with open(extracted_plugins, encoding="utf-8") as f:
             for line in f:
                 data = _tenant_plugin_adapter.validate_json(line)
                 for plugin_id in data["plugins"]:
@@ -410,7 +413,7 @@ class PluginMigration:
                     )
                     PluginService.invalidate_plugin_model_providers_cache(tenant_id)
 
-        with open(extracted_plugins) as f:
+        with open(extracted_plugins, encoding="utf-8") as f:
             """
             Read line by line, and install plugins for each tenant.
             """
@@ -453,7 +456,8 @@ class PluginMigration:
                     "not_installed": not_installed,
                     "plugin_install_failed": plugin_install_failed,
                 }
-            )
+            ),
+            encoding="utf-8",
         )
 
     @classmethod
@@ -553,7 +557,8 @@ class PluginMigration:
                     "total_failed_tenant": total_failed_tenant,
                     "plugin_install_failed": plugin_install_failed,
                 }
-            )
+            ),
+            encoding="utf-8",
         )
 
     @classmethod
