@@ -693,6 +693,7 @@ class TestMCPClientWithAuthRetry:
         )
         mock_service = mock_service_class.return_value
         mock_service.get_provider_entity_by_server_identifier.return_value = new_provider
+        sqlite_session.execute(text("SELECT 1"))
         auth_client = MCPClientWithAuthRetry(
             server_url="http://test.example.com",
             headers={"Authorization": "Bearer old-token"},
@@ -701,12 +702,15 @@ class TestMCPClientWithAuthRetry:
             auth_session=sqlite_session,
         )
 
-        auth_client._handle_auth_error(MCPAuthError("Auth failed"))
+        with patch.object(sqlite_session, "commit") as commit:
+            auth_client._handle_auth_error(MCPAuthError("Auth failed"))
+            commit.assert_not_called()
 
         assert mock_service_class.call_args.kwargs["session"] is sqlite_session
-        assert sqlite_session.in_transaction() is False
+        assert sqlite_session.in_transaction() is True
         assert auth_client.headers["Authorization"] == "Bearer new-access-token"
         assert auth_client.provider_entity == new_provider
+        sqlite_session.rollback()
 
     def test_handle_auth_error_no_provider(self, auth_client: MCPClientWithAuthRetry) -> None:
         """Test auth error handling when no provider entity is set."""

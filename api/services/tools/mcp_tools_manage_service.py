@@ -13,7 +13,7 @@ from sqlalchemy import Select, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from core.db.session_factory import sessionmaker_for
+from core.db.session_factory import session_has_checked_out_connection, sessionmaker_for
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration, MCPProviderEntity
 from core.helper import encrypter
 from core.helper.provider_cache import NoOpProviderCredentialCache
@@ -387,20 +387,51 @@ class MCPToolManageService:
 
     def list_provider_tools(self, *, tenant_id: str, provider_id: str) -> ToolProviderApiEntity:
         """List tools from remote MCP server."""
+        if session_has_checked_out_connection(self._session):
+            # The caller owns a live transaction and connection; refresh through
+            # that same transaction without committing or ending it.
+            return self._list_provider_tools_in_transaction(tenant_id=tenant_id, provider_id=provider_id)
+
+        session_factory = sessionmaker_for(self._session)
+
+        # Read the provider in a short session so the idle caller session stays
+        # untouched and holds no transaction across remote I/O.
+        with session_factory() as read_session, read_session.begin():
+            read_service = MCPToolManageService(session=read_session)
+            db_provider = read_service.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
+            provider_entity = db_provider.to_entity()
+
+            # Verify authentication
+            if not provider_entity.authed:
+                raise ValueError("Please auth the tool first")
+
+            # Prepare headers with auth token
+            headers = self._prepare_auth_headers(provider_entity)
+            server_url = provider_entity.decrypt_server_url()
+
+        try:
+            tools = self._retrieve_remote_mcp_tools(server_url, headers, provider_entity)
+        except MCPError as e:
+            raise ValueError(f"Failed to connect to MCP server: {e}") from e
+
+        with session_factory() as write_session, write_session.begin():
+            write_service = MCPToolManageService(session=write_session)
+            return write_service._store_and_build_tool_response(
+                provider_id=provider_id,
+                tenant_id=tenant_id,
+                provider_entity=provider_entity,
+                tools=tools,
+            )
+
+    def _list_provider_tools_in_transaction(self, *, tenant_id: str, provider_id: str) -> ToolProviderApiEntity:
         db_provider = self.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
         provider_entity = db_provider.to_entity()
 
-        # Verify authentication
         if not provider_entity.authed:
             raise ValueError("Please auth the tool first")
 
-        # Prepare headers with auth token
         headers = self._prepare_auth_headers(provider_entity)
         server_url = provider_entity.decrypt_server_url()
-
-        # End the read transaction so no connection is held across remote I/O.
-        self._session.commit()
-
         try:
             tools = self._retrieve_remote_mcp_tools(server_url, headers, provider_entity)
         except MCPError as e:

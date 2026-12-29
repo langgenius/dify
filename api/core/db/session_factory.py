@@ -20,6 +20,14 @@ def create_session() -> Session:
     return get_session_maker()()
 
 
+def session_has_checked_out_connection(session: Session) -> bool:
+    """Return whether ``session`` currently holds a checked-out connection."""
+    transaction = session.get_transaction()
+    if transaction is None:
+        return False
+    return bool(transaction._connections)
+
+
 def sessionmaker_for(session: Session) -> sessionmaker[Session]:
     """A maker for new sessions on the same bind as ``session``.
 

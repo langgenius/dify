@@ -580,11 +580,11 @@ class TestMcpToolCases:
 
                     assert any("tool_mcp_providers" in statement for statement in provider_statements)
                     assert fake_client_factory.server_urls == []
-                    assert caller_pool.checkedout() == 0
+                    assert caller_pool.checkedout() == 1
 
-                    messages = list(messages_generator)
-                    assert caller_pool.checkedout() == 0
-
+                assert caller_pool.checkedout() == 0
+                assert fake_client_factory.server_urls == []
+                messages = list(messages_generator)
                 assert caller_pool.checkedout() == 0
                 event.remove(caller_engine, "before_cursor_execute", record_statement)
 

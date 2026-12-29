@@ -421,9 +421,6 @@ class MCPTool(Tool):
             return provider_entity, provider_entity.decrypt_server_url(), loaded_headers
 
         provider_entity, server_url, headers = load_provider_credentials(session)
-        # End the read transaction so no caller connection stays checked out
-        # while the remote MCP server is called.
-        session.commit()
 
         return _PreparedRemoteMCPToolInvocation(
             server_url=server_url,
