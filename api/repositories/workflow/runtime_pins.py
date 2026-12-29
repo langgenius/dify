@@ -22,6 +22,7 @@ from services.app_runtime import (
     MissingPublicationError,
     Publication,
     Revision,
+    RuntimePolicy,
     ToolAllowlist,
     ToolTemplate,
     UnsupportedWorkflowError,
@@ -299,24 +300,35 @@ def load_publication(
     session: Session,
     root: Workflow,
     *,
-    allow_tools: bool,
-    allowed: ToolAllowlist,
+    policy: RuntimePolicy | None = None,
+    allow_tools: bool = False,
+    allowed: ToolAllowlist = frozenset(),
     allow_sandbox: bool = False,
     allow_http: bool = False,
 ) -> Publication:
     """Given an authorized root, recheck pinned sources and revocations without following new versions."""
+    effective = (
+        policy
+        if policy is not None
+        else RuntimePolicy(
+            allow_tools=allow_tools,
+            read_only_tools=allowed,
+            allow_sandbox=allow_sandbox,
+            allow_http=allow_http,
+        )
+    )
     if any(
         n["data"].get("type") == "tool" and n["data"].get("provider_type") in ("builtin", "plugin")
         for n in json.loads(root.graph)["nodes"]
     ):
-        return Publication(_tool_dsl(root, allowed), {})
-    if not allow_tools or not _has_tool(root):
-        return Publication(published_dsl(root.graph, allow_sandbox=allow_sandbox, allow_http=allow_http), {})
+        return Publication(_tool_dsl(root, effective.read_only_tools), {})
+    if not effective.allow_tools or not _has_tool(root):
+        return Publication(published_dsl(root.graph, policy=effective), {})
     sources = pinned_sources(session, root.tenant_id, root.id)
     return Publication(
-        _tool_dsl(root, allowed),
+        _tool_dsl(root, effective.read_only_tools),
         {
-            provider: ToolTemplate(child.app_id, child.id, child.version, _tool_dsl(child, allowed))
+            provider: ToolTemplate(child.app_id, child.id, child.version, _tool_dsl(child, effective.read_only_tools))
             for provider, child in sources.items()
         },
     )

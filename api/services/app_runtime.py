@@ -7,10 +7,11 @@ from enum import StrEnum
 from typing import Literal, Protocol, Self, cast
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+from dify_runner_core.capabilities import LOCAL_NODES
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError, model_validator
 
 _object = TypeAdapter(dict[str, JsonValue])
-_local_nodes = frozenset({"start", "end", "if-else", "variable-aggregator", "list-operator"})
+_local_nodes = LOCAL_NODES
 _code_languages = frozenset({"python3", "javascript"})
 _http_methods = frozenset({"get", "head", "post", "put", "delete", "patch"})
 
@@ -635,8 +636,29 @@ def http_node_spec(graph: str, node_id: str) -> HttpNodeSpec:
     return _validate_http_config(node_id, _find_node_config(graph, node_id, "http-request"))
 
 
-def published_dsl(graph: str, *, allow_sandbox: bool = False, allow_http: bool = False) -> bytes:
+@dataclass(frozen=True)
+class RuntimePolicy:
+    """Single admission policy shared by backend selection, publication loading, and RuntimeHost."""
+
+    allow_tools: bool = False
+    allow_uploads: bool = False
+    read_only_tools: frozenset[tuple[str, str, str]] = frozenset()
+    allow_knowledge: bool = False
+    allow_human_input: bool = False
+    allow_sandbox: bool = False
+    allow_http: bool = False
+
+
+def published_dsl(
+    graph: str,
+    *,
+    policy: RuntimePolicy | None = None,
+    allow_sandbox: bool = False,
+    allow_http: bool = False,
+) -> bytes:
     """Export admitted workflow nodes and edges, excluding host variables and provider secrets."""
+    effective_sandbox = policy.allow_sandbox if policy is not None else allow_sandbox
+    effective_http = policy.allow_http if policy is not None else allow_http
     try:
         data = _object.validate_json(graph)
     except ValidationError:
@@ -651,11 +673,13 @@ def published_dsl(graph: str, *, allow_sandbox: bool = False, allow_http: bool =
         if kind == "llm" and isinstance(config, dict):
             model = chat_model(config)
             config["model"] = {"name": model.name, "provider": model.provider, "mode": model.mode}
-        elif kind == "code" and allow_sandbox and isinstance(config, dict) and isinstance(node_id, str):
+        elif kind == "code" and effective_sandbox and isinstance(config, dict) and isinstance(node_id, str):
             _validate_code_config(node_id, config)
-        elif kind == "template-transform" and allow_sandbox and isinstance(config, dict) and isinstance(node_id, str):
+        elif (
+            kind == "template-transform" and effective_sandbox and isinstance(config, dict) and isinstance(node_id, str)
+        ):
             _validate_template_config(node_id, config)
-        elif kind == "http-request" and allow_http and isinstance(config, dict) and isinstance(node_id, str):
+        elif kind == "http-request" and effective_http and isinstance(config, dict) and isinstance(node_id, str):
             _validate_http_config(node_id, config)
         elif not isinstance(kind, str) or kind not in _local_nodes:
             raise UnsupportedWorkflowError("Unsupported node")

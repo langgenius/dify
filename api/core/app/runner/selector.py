@@ -10,6 +10,7 @@ from dify_app_proto.routing.v1 import routing_pb2 as routing
 from configs import dify_config
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.runner.embedded import workflow_request
+from core.app.runner.policy import runtime_policy_from_config
 from models.enums import EndUserType
 from models.model import App, EndUser
 from models.workflow import Workflow
@@ -36,11 +37,7 @@ def select_backend(
     ):
         return routing.BACKEND_KIND_EMBEDDED
     try:
-        published_dsl(
-            workflow.graph,
-            allow_sandbox=dify_config.APP_RUNTIME_SANDBOX_ENABLED,
-            allow_http=dify_config.APP_RUNTIME_HTTP_ENABLED,
-        )
+        published_dsl(workflow.graph, policy=runtime_policy_from_config())
     except UnsupportedWorkflowError:
         return routing.BACKEND_KIND_EMBEDDED
     starts = [n["data"] for n in workflow.graph_dict["nodes"] if n["data"]["type"] == "start"]

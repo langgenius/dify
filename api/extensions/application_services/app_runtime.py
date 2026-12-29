@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from controllers.app_runtime import RuntimeHost
+from core.app.runner.policy import runtime_policy_from_config
 from core.human_input_v2.shared.values import TenantId
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from extensions.ext_storage import storage
@@ -41,11 +42,17 @@ def build_runtime_server(
     http_proxy: HttpProxy | None = None,
 ) -> grpc.Server:
     """Wire scoped persistence and transport. Missing adapters or an empty allowlist disable tool dispatch."""
-    allowed = dify_config.APP_RUNTIME_READ_ONLY_TOOLS if stream_tool else frozenset()
-    search = retrieve if dify_config.APP_RUNTIME_KNOWLEDGE_ENABLED else None
-    code_fn = execute_code if dify_config.APP_RUNTIME_SANDBOX_ENABLED else None
-    template_fn = render_template if dify_config.APP_RUNTIME_SANDBOX_ENABLED else None
-    http_fn = http_proxy if dify_config.APP_RUNTIME_HTTP_ENABLED else None
+    policy = runtime_policy_from_config(
+        has_stream_tool=stream_tool is not None,
+        has_retrieve=retrieve is not None,
+        has_sandbox=execute_code is not None or render_template is not None,
+        has_http=http_proxy is not None,
+    )
+    allowed = policy.read_only_tools
+    search = retrieve if policy.allow_knowledge else None
+    code_fn = execute_code if policy.allow_sandbox else None
+    template_fn = render_template if policy.allow_sandbox else None
+    http_fn = http_proxy if policy.allow_http else None
 
     def create_approval(run: Run, created: datetime, execution_id: str, data: HumanInputNodeData) -> str:
         """Create an initiator-only grant for an admitted run. Its plaintext token never reaches the worker."""
@@ -71,13 +78,8 @@ def build_runtime_server(
     host = RuntimeHost(  # pyrefly: ignore[bad-instantiation]
         SQLRuntimeStore(
             sessions,
-            allow_tools=dify_config.APP_RUNTIME_WORKFLOW_TOOLS_ENABLED,
-            allow_uploads=dify_config.APP_RUNTIME_UPLOADS_ENABLED,
-            read_only_tools=allowed,
-            allow_knowledge=search is not None,
-            create_approval=create_approval if dify_config.APP_RUNTIME_HUMAN_INPUT_ENABLED else None,
-            allow_sandbox=code_fn is not None or template_fn is not None,
-            allow_http=http_fn is not None,
+            policy=policy,
+            create_approval=create_approval if policy.allow_human_input else None,
         ),
         key,
         stream_model,
@@ -85,7 +87,7 @@ def build_runtime_server(
         dify_config.WORKFLOW_CALL_MAX_DEPTH,
         stream_tool if allowed else None,
         search,
-        dify_config.APP_RUNTIME_HUMAN_INPUT_ENABLED,
+        policy.allow_human_input,
         execute_code=code_fn,
         render_template=template_fn,
         http_proxy=http_fn,

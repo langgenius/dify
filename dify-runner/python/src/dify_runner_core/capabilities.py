@@ -1,0 +1,63 @@
+"""Shared standalone node allowlist and bundled host callback capabilities. No API imports."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+
+from dify_app_proto.runtime.v1 import runtime_pb2 as rt
+
+from .host_compute import (
+    ExecuteCodeCallback,
+    HttpProxyCallback,
+    RenderTemplateCallback,
+)
+from .host_tool import ToolStream
+
+ModelStream = Callable[[rt.InvokeModelRequest], Iterable[rt.ModelChunk]]
+KnowledgeRetrieve = Callable[[rt.KnowledgeQuery], rt.KnowledgeResult]
+ReadTextFile = Callable[[tuple[str, ...], str, str], str]
+
+# Pure Graphon node types that require no host callback or external adapter.
+# Shared between the API publisher/selector and the standalone runner worker so
+# adding a self-contained Graphon node requires updating only one allowlist.
+LOCAL_NODES: frozenset[str] = frozenset(
+    {"start", "end", "if-else", "variable-aggregator", "list-operator"}
+)
+
+
+@dataclass(frozen=True)
+class HostCapabilities:
+    """Bundled host RPC callbacks passed once from worker job -> execution -> node factory."""
+
+    invoke: ModelStream | None = None
+    tool_stream: ToolStream | None = None
+    retrieve: KnowledgeRetrieve | None = None
+    execute_code: ExecuteCodeCallback | None = None
+    render_template: RenderTemplateCallback | None = None
+    http_proxy: HttpProxyCallback | None = None
+    read_text: ReadTextFile | None = None
+    approval: rt.FormOutcome | None = None
+
+    def hosted_node_types(
+        self, *, has_revision: bool, has_bundle: bool, allow_form: bool
+    ) -> set[str]:
+        """Return node types backed by installed host callbacks for the current run."""
+        hosted: set[str] = set()
+        if self.invoke is not None and has_revision:
+            hosted.add("llm")
+        if allow_form:
+            hosted.add("human-input")
+        if not (has_revision and has_bundle):
+            return hosted
+        if self.tool_stream is not None:
+            hosted.add("tool")
+        if self.retrieve is not None:
+            hosted.add("knowledge-retrieval")
+        if self.execute_code is not None:
+            hosted.add("code")
+        if self.render_template is not None:
+            hosted.add("template-transform")
+        if self.http_proxy is not None:
+            hosted.add("http-request")
+        return hosted

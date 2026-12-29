@@ -67,6 +67,7 @@ from services.app_runtime import (
     Run,
     RunConflictError,
     RunnerOwner,
+    RuntimePolicy,
     StandaloneResume,
     TextTool,
     ToolAllowlist,
@@ -194,23 +195,37 @@ class SQLRuntimeStore:
         self,
         sessions: sessionmaker[Session],
         *,
-        allow_tools: bool,
-        allow_uploads: bool,
-        read_only_tools: ToolAllowlist,
-        allow_knowledge: bool,
+        policy: RuntimePolicy | None = None,
+        allow_tools: bool = False,
+        allow_uploads: bool = False,
+        read_only_tools: ToolAllowlist = frozenset(),
+        allow_knowledge: bool = False,
         create_approval: CreateApproval | None = None,
         allow_sandbox: bool = False,
         allow_http: bool = False,
     ) -> None:
         """Bind an independent session factory; each RPC owns its transaction."""
         self._sessions = sessions
-        self._allow_tools = allow_tools
-        self._allow_uploads = allow_uploads
-        self._read_only_tools = read_only_tools
-        self._allow_knowledge = allow_knowledge
+        self._policy = (
+            policy
+            if policy is not None
+            else RuntimePolicy(
+                allow_tools=allow_tools,
+                allow_uploads=allow_uploads,
+                read_only_tools=read_only_tools,
+                allow_knowledge=allow_knowledge,
+                allow_human_input=create_approval is not None,
+                allow_sandbox=allow_sandbox,
+                allow_http=allow_http,
+            )
+        )
+        self._allow_tools = self._policy.allow_tools
+        self._allow_uploads = self._policy.allow_uploads
+        self._read_only_tools = self._policy.read_only_tools
+        self._allow_knowledge = self._policy.allow_knowledge
         self._create_approval = create_approval
-        self._allow_sandbox = allow_sandbox
-        self._allow_http = allow_http
+        self._allow_sandbox = self._policy.allow_sandbox
+        self._allow_http = self._policy.allow_http
 
     def _check_search(self, session: Session, tenant: str, app_id: str, graph: str) -> tuple[KnowledgeSearch, bytes]:
         """Require every published dataset to remain internal, tenant-owned and bound to the application."""
@@ -255,14 +270,7 @@ class SQLRuntimeStore:
             if inputs is not None:
                 spec.query(inputs)
             return Publication(dsl, {})
-        return load_publication(
-            session,
-            workflow,
-            allow_tools=self._allow_tools,
-            allowed=self._read_only_tools,
-            allow_sandbox=self._allow_sandbox,
-            allow_http=self._allow_http,
-        )
+        return load_publication(session, workflow, policy=self._policy)
 
     def _scheduling_graph(self, session: Session, run: Run) -> Publication:
         """Require the original enabled owner and a self-contained root graph, even after republishing."""

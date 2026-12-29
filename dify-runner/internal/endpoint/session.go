@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -37,6 +38,46 @@ type session struct {
 }
 
 func (r *session) appendLocked(kind string, payload []byte) {
+	if kind == "app_event" {
+		var envelope struct {
+			PB []byte `json:"pb"`
+		}
+		if json.Unmarshal(payload, &envelope) != nil || len(envelope.PB) == 0 {
+			return
+		}
+		var decoded app.ApplicationEvent
+		if proto.Unmarshal(envelope.PB, &decoded) != nil || decoded.Event == nil {
+			return
+		}
+		r.state.LastSeq++
+		decoded.RunId = r.state.RunId
+		decoded.Seq = r.state.LastSeq
+		decoded.TimestampMs = time.Now().UnixMilli()
+		decoded.TaskId = r.state.TaskId
+		decoded.ConversationId = r.state.ConversationId
+		decoded.MessageId = r.state.MessageId
+		switch body := decoded.Event.(type) {
+		case *app.ApplicationEvent_NodeStarted:
+			r.state.ActiveNodeIds = append(r.state.ActiveNodeIds, body.NodeStarted.GetNodeId())
+		case *app.ApplicationEvent_NodeFinished:
+			if i := slices.Index(r.state.ActiveNodeIds, body.NodeFinished.GetNodeId()); i >= 0 {
+				r.state.ActiveNodeIds = slices.Delete(r.state.ActiveNodeIds, i, i+1)
+			}
+		}
+		if raw, err := protojson.Marshal(&decoded); err == nil {
+			decoded.PayloadJson = raw
+		}
+		r.events = append(r.events, &decoded)
+		r.replayBytes += proto.Size(&decoded)
+		for len(r.events) > 512 || r.replayBytes > 4<<20 && len(r.events) > 1 {
+			r.replayBytes -= proto.Size(r.events[0])
+			r.events[0] = nil
+			r.events = r.events[1:]
+		}
+		close(r.changed)
+		r.changed = make(chan struct{})
+		return
+	}
 	r.state.LastSeq++
 	event := &app.ApplicationEvent{
 		RunId: r.state.RunId, Seq: r.state.LastSeq, EventType: kind,

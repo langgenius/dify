@@ -1,8 +1,8 @@
 """Shared node construction and the standalone Graphon factory. No API imports."""
 
 import time
-from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
 
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
@@ -37,6 +37,7 @@ from graphon.nodes.tool.tool_node import ToolNode
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.runtime.init_params import InitParams
 
+from .capabilities import HostCapabilities, ModelStream
 from .host_chat import HostChat
 from .host_compute import (
     ExecuteCodeCallback,
@@ -50,7 +51,6 @@ from .host_tool import HostTool, ToolStream
 from .nodes.llm import DifyLLMNode
 from .triggers import TRIGGER_NODE_TYPES
 
-ModelStream = Callable[[rt.InvokeModelRequest], Iterable[rt.ModelChunk]]
 _START_TYPES = frozenset(
     (BuiltinNodeTypes.START, BuiltinNodeTypes.DATASOURCE, *TRIGGER_NODE_TYPES)
 )
@@ -160,7 +160,8 @@ def create_node(
 
 @dataclass(kw_only=True)
 class RunnerNodeFactory(SlimDslNodeFactory):
-    invoke: ModelStream
+    capabilities: HostCapabilities = field(default_factory=HostCapabilities)
+    invoke: ModelStream | None = None
     tool_stream: ToolStream | None = None
     path: tuple[str, ...] = ()
     retrieve: Callable[[rt.KnowledgeQuery], rt.KnowledgeResult] | None = None
@@ -168,6 +169,23 @@ class RunnerNodeFactory(SlimDslNodeFactory):
     execute_code: ExecuteCodeCallback | None = None
     render_template: RenderTemplateCallback | None = None
     http_proxy: HttpProxyCallback | None = None
+
+    def __post_init__(self) -> None:
+        caps = self.capabilities
+        if self.invoke is None:
+            self.invoke = caps.invoke
+        if self.tool_stream is None:
+            self.tool_stream = caps.tool_stream
+        if self.retrieve is None:
+            self.retrieve = caps.retrieve
+        if self.approval is None:
+            self.approval = caps.approval
+        if self.execute_code is None:
+            self.execute_code = caps.execute_code
+        if self.render_template is None:
+            self.render_template = caps.render_template
+        if self.http_proxy is None:
+            self.http_proxy = caps.http_proxy
 
     def _text_tool(self, payload):
         data = ToolNodeData.model_validate(payload)
@@ -328,6 +346,8 @@ class RunnerNodeFactory(SlimDslNodeFactory):
         if req.node_type != "llm":
             return super().create_node(node_config)
         data = LLMNodeData.model_validate(req.data_payload)
+        if self.invoke is None:
+            raise ValueError("Missing host model stream")
         return create_node(
             node_class=DifyLLMNode,
             node_id=req.node_id,
@@ -383,13 +403,24 @@ def chat_engine(
     graph,
     workflow_id,
     inputs,
-    invoke,
+    capabilities_or_invoke: HostCapabilities | ModelStream | None = None,
     tool_stream=None,
     retrieve=None,
     execute_code=None,
     render_template=None,
     http_proxy=None,
 ):
+    if isinstance(capabilities_or_invoke, HostCapabilities):
+        capabilities = capabilities_or_invoke
+    else:
+        capabilities = HostCapabilities(
+            invoke=capabilities_or_invoke,
+            tool_stream=tool_stream,
+            retrieve=retrieve,
+            execute_code=execute_code,
+            render_template=render_template,
+            http_proxy=http_proxy,
+        )
     (root,) = [node["id"] for node in graph["nodes"] if node["data"]["type"] == "start"]
     pool = VariablePool()
     for key, value in inputs.items():
@@ -405,12 +436,7 @@ def chat_engine(
         runtime_state=state,
         credentials=DslCredentials(),
         dependencies=[],
-        invoke=invoke,
-        tool_stream=tool_stream,
-        retrieve=retrieve,
-        execute_code=execute_code,
-        render_template=render_template,
-        http_proxy=http_proxy,
+        capabilities=capabilities,
     )
     return Engine(
         graph=Graph.init(graph_config=graph, node_factory=factory, root_node_id=root),

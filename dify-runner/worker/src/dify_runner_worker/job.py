@@ -1,5 +1,6 @@
 """One private connection, one authenticated run, one terminal decision."""
 
+import base64
 import hashlib
 import json
 import os
@@ -10,8 +11,12 @@ import threading
 from contextlib import ExitStack
 from multiprocessing.connection import Connection
 
-from dify_app_proto.application.v1.application_pb2 import InvokeRequest
+from dify_app_proto.application.v1.application_pb2 import (
+    ApplicationEvent,
+    InvokeRequest,
+)
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
+from dify_runner_core.capabilities import HostCapabilities
 
 from .execution import execute
 
@@ -29,17 +34,10 @@ def run_graph(
     conn: socket.socket,
     request: InvokeRequest,
     context: rt.StartRunContext,
-    invoke=None,
+    capabilities: HostCapabilities | None = None,
     save_nodes=None,
     bundle=None,
-    read_text=None,
-    tool_stream=None,
-    retrieve=None,
-    checkpoint=b"",
-    approval=None,
-    execute_code=None,
-    render_template=None,
-    http_proxy=None,
+    checkpoint: bytes = b"",
 ) -> tuple[str, dict]:
     # The control thread remains responsive even if Graphon is blocked in a node.
     events = queue.Queue(maxsize=32)
@@ -53,16 +51,9 @@ def run_graph(
                 request,
                 context,
                 emit,
-                invoke,
-                bundle,
-                read_text,
-                tool_stream,
-                retrieve,
-                checkpoint,
-                approval,
-                execute_code,
-                render_template,
-                http_proxy,
+                capabilities=capabilities,
+                bundle=bundle,
+                checkpoint=checkpoint,
             )
         except Exception:  # noqa: BLE001 - Graphon errors can contain user inputs and env values.
             events.put(("workflow_failed", {"error": "invalid workflow or inputs"}))
@@ -98,6 +89,33 @@ def run_graph(
             return kind, payload
         if kind == "workflow_started":
             offset = payload.pop("previous_steps", 0)
+        if kind == "app_event":
+            event_pb: ApplicationEvent = payload["event_pb"]
+            variant = event_pb.WhichOneof("event")
+            if save_nodes and variant == "node_started":
+                indices[event_pb.node_started.id] = offset + len(indices) + 1
+            elif save_nodes and variant == "node_finished":
+                node = event_pb.node_finished
+                stage(
+                    rt.NodeExecution(
+                        execution_id=node.id,
+                        node_id=node.node_id,
+                        index=indices[node.id],
+                        status=node.status or "succeeded",
+                    )
+                )
+            public_events += 1
+            conn.sendall(
+                encode(
+                    "app_event",
+                    {
+                        "pb": base64.b64encode(event_pb.SerializeToString()).decode(
+                            "ascii"
+                        )
+                    },
+                )
+            )
+            continue
         if save_nodes and kind == "node_started":
             indices[payload["id"]] = offset + len(indices) + 1
         if save_nodes and kind in ("node_finished", "node_failed"):
@@ -325,24 +343,30 @@ def handle(
                         timeout=5,
                     )
 
+                capabilities = HostCapabilities(
+                    invoke=invoke if client else None,
+                    tool_stream=tool_stream if client else None,
+                    retrieve=retrieve if client else None,
+                    execute_code=execute_code if client else None,
+                    render_template=render_template if client else None,
+                    http_proxy=http_proxy if client else None,
+                    read_text=read_text if client else None,
+                    approval=resume.form
+                    if resume and resume.HasField("form")
+                    else None,
+                )
+
                 try:
                     kind, payload = run_graph(
                         conn,
                         request,
                         context,
-                        invoke if client else None,
-                        save_nodes
+                        capabilities=capabilities,
+                        save_nodes=save_nodes
                         if client and context.persist_node_executions
                         else None,
-                        bundle,
-                        read_text if client else None,
-                        tool_stream if client else None,
-                        retrieve if client else None,
-                        resume.checkpoint if resume else b"",
-                        resume.form if resume and resume.HasField("form") else None,
-                        execute_code if client else None,
-                        render_template if client else None,
-                        http_proxy if client else None,
+                        bundle=bundle,
+                        checkpoint=resume.checkpoint if resume else b"",
                     )
                 except (KeyError, ValueError, RuntimeError):
                     kind, payload = (

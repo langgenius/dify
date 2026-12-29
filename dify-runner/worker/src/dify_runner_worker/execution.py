@@ -5,6 +5,8 @@ from collections.abc import Callable
 
 from dify_app_proto.application.v1.application_pb2 import InvokeRequest
 from dify_app_proto.runtime.v1.runtime_pb2 import StartRunContext
+from dify_runner_core.capabilities import LOCAL_NODES, HostCapabilities
+from dify_runner_core.graphon_events import graphon_event_to_application_event
 from graphon import dsl
 from graphon.engine_events import (
     GraphRunPausedEvent,
@@ -12,14 +14,10 @@ from graphon.engine_events import (
     GraphRunSucceededEvent,
     NodeRunFailedEvent,
     NodeRunStartedEvent,
-    NodeRunStreamChunkEvent,
     NodeRunSucceededEvent,
 )
 from graphon.runtime.execution import ROOT_FRAME_ID
 
-# The default DSL factory also has direct infrastructure adapters. Never
-# construct those nodes until the corresponding host adapters are installed.
-LOCAL_NODES = {"start", "end", "if-else", "variable-aggregator", "list-operator"}
 NODE_EVENTS = {
     NodeRunStartedEvent: "node_started",
     NodeRunSucceededEvent: "node_finished",
@@ -31,17 +29,11 @@ def execute(
     request: InvokeRequest,
     context: StartRunContext,
     emit: Callable[..., None],
-    invoke=None,
+    capabilities: HostCapabilities | None = None,
     bundle=None,
-    read_text=None,
-    tool_stream=None,
-    retrieve=None,
     checkpoint: bytes = b"",
-    approval=None,
-    execute_code=None,
-    render_template=None,
-    http_proxy=None,
 ) -> None:
+    caps = capabilities if capabilities is not None else HostCapabilities()
     inputs = json.loads(request.inputs_json or b"{}")
     if not isinstance(inputs, dict):
         raise TypeError("expected input object")
@@ -80,13 +72,13 @@ def execute(
             request.run_id,
             inputs,
             context.workflow_call_max_depth,
-            invoke,
+            caps.invoke,
             child_listener
             if context.persist_node_executions and context.persist_workflow_tool_nodes
             else None,
             {grant.file_id: grant.size_bytes for grant in context.files.grants},
-            read_text,
-            tool_stream,
+            caps.read_text,
+            caps.tool_stream,
         )
     else:
         source = request.inline_dsl.decode()
@@ -101,15 +93,15 @@ def execute(
         # Only the verified three-node projection uses our factory instead.
         form_graph = (
             kinds == {"start", "human-input", "end"}
-            and request.revision_id
-            and context.bundle_sha256
-            and (approval is not None if checkpoint else request.allow_pause)
+            and bool(request.revision_id)
+            and bool(context.bundle_sha256)
+            and (caps.approval is not None if checkpoint else request.allow_pause)
         )
         if (
             not plan.loadable
             and not form_graph
             and not (
-                retrieve
+                caps.retrieve
                 and request.revision_id
                 and context.bundle_sha256
                 and len(graph["nodes"]) == 3
@@ -117,19 +109,11 @@ def execute(
             )
         ):
             raise ValueError("invalid workflow")
-        hosted = {"llm"} if invoke and request.revision_id else set()
-        if form_graph:
-            hosted.add("human-input")
-        if tool_stream and request.revision_id and context.bundle_sha256:
-            hosted.add("tool")
-        if retrieve and request.revision_id and context.bundle_sha256:
-            hosted.add("knowledge-retrieval")
-        if execute_code and request.revision_id and context.bundle_sha256:
-            hosted.add("code")
-        if render_template and request.revision_id and context.bundle_sha256:
-            hosted.add("template-transform")
-        if http_proxy and request.revision_id and context.bundle_sha256:
-            hosted.add("http-request")
+        hosted = caps.hosted_node_types(
+            has_revision=bool(request.revision_id),
+            has_bundle=bool(context.bundle_sha256),
+            allow_form=form_graph,
+        )
         if kinds - LOCAL_NODES - hosted:
             emit("workflow_failed", error="unsupported node type")
             return
@@ -140,22 +124,12 @@ def execute(
             if kinds - LOCAL_NODES and not form_graph:
                 raise ValueError("Unsupported resume graph")
             engine = restore_engine(
-                graph, request.revision_id, request.run_id, checkpoint, approval
+                graph, request.revision_id, request.run_id, checkpoint, caps.approval
             )
         elif kinds & hosted:
             from dify_runner_core.node_factory import chat_engine
 
-            engine = chat_engine(
-                graph,
-                request.revision_id,
-                inputs,
-                invoke,
-                tool_stream,
-                retrieve,
-                execute_code,
-                render_template,
-                http_proxy,
-            )
+            engine = chat_engine(graph, request.revision_id, inputs, caps)
         else:
             engine = dsl.loads(
                 source,
@@ -193,7 +167,7 @@ def execute(
         emit("workflow_paused", checkpoint=state.dumps().encode())
         return
     previous_steps = engine.runtime_state.node_run_steps if checkpoint else 0
-    if approval is not None:
+    if caps.approval is not None:
         # Reentry completes the same node execution already counted before the wait.
         previous_steps -= 1
     paused_node = None
@@ -208,30 +182,15 @@ def execute(
             (paused_node,) = [
                 n["id"] for n in graph["nodes"] if n["data"]["type"] == "human-input"
             ]
-        elif isinstance(
-            event, (NodeRunStartedEvent, NodeRunSucceededEvent, NodeRunFailedEvent)
-        ):
-            emit(
-                NODE_EVENTS[type(event)],
-                id=event.id,
-                node_id=event.node_id,
-                node_type=event.node_type,
-            )
-        elif (
-            isinstance(event, NodeRunStreamChunkEvent)
-            and stream_text
-            and event.node_type == "llm"
-            and event.frame_id == ROOT_FRAME_ID
-        ):
-            emit(
-                "text_chunk",
-                node_id=event.node_id,
-                text=event.chunk,
-                from_variable_selector=list(event.selector),
-            )
         elif isinstance(event, GraphRunSucceededEvent):
             emit("workflow_finished", outputs=event.outputs)
             return
+        elif (
+            app_event := graphon_event_to_application_event(
+                event, stream_text=stream_text, root_frame_id=ROOT_FRAME_ID
+            )
+        ) is not None:
+            emit("app_event", event_pb=app_event)
     if paused_node:
         # Graphon releases its snapshot lock only after the engine iterator drains.
         emit(

@@ -2,12 +2,16 @@ package endpoint
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"testing"
 	"time"
 
 	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 type blocked struct{ release chan struct{} }
@@ -108,5 +112,77 @@ func TestDeadlineAndCapacityRecovery(t *testing.T) {
 		if err != nil || response.Status != "FAILED" || response.Error != "execution deadline exceeded" {
 			t.Fatal(response, err)
 		}
+	}
+}
+
+type protoEventExecutor struct {
+	events []*app.ApplicationEvent
+}
+
+func (protoEventExecutor) Hosted() bool            { return false }
+func (protoEventExecutor) RuntimeEndpoint() string { return "" }
+
+func (p protoEventExecutor) Run(_ context.Context, _ *app.InvokeRequest, _ []byte, emit func(string, []byte), seal func() error) ([]byte, error) {
+	emit("workflow_started", []byte(`{}`))
+	for _, ev := range p.events {
+		raw, err := proto.Marshal(ev)
+		if err != nil {
+			return nil, err
+		}
+		payload, _ := json.Marshal(map[string]string{"pb": base64.StdEncoding.EncodeToString(raw)})
+		emit("app_event", payload)
+	}
+	seal()
+	return []byte(`{"ok":true}`), nil
+}
+
+func TestAppEventProtobufPassthrough(t *testing.T) {
+	// IterationStarted is not in Go's legacy event switch; verify it passes through
+	// intact via "app_event" alongside NodeStarted/NodeFinished active-node tracking.
+	exec := protoEventExecutor{
+		events: []*app.ApplicationEvent{
+			{
+				EventType: "node_started",
+				Event: &app.ApplicationEvent_NodeStarted{
+					NodeStarted: &app.NodeEvent{Id: proto.String("e1"), NodeId: proto.String("iter-1"), NodeType: proto.String("iteration")},
+				},
+			},
+			{
+				EventType: "iteration_started",
+				Event: &app.ApplicationEvent_IterationStarted{
+					IterationStarted: &app.NodeEvent{Id: proto.String("e1"), NodeId: proto.String("iter-1"), NodeType: proto.String("iteration")},
+				},
+			},
+			{
+				EventType: "node_finished",
+				Event: &app.ApplicationEvent_NodeFinished{
+					NodeFinished: &app.NodeEvent{Id: proto.String("e1"), NodeId: proto.String("iter-1"), NodeType: proto.String("iteration"), Status: proto.String("succeeded")},
+				},
+			},
+		},
+	}
+	s := New("local", 42, exec, 1, time.Second)
+	r, err := s.admit(request("proto-pass"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Wait()
+	typedCtx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("x-dify-event-format", "typed"))
+	obs := &observer{ctx: typedCtx}
+	if err := r.stream(0, obs); err != nil {
+		t.Fatal(err)
+	}
+	if len(obs.events) != 5 {
+		t.Fatalf("expected 5 events, got %d", len(obs.events))
+	}
+	iterEv := obs.events[2]
+	if iterEv.Seq != 3 || iterEv.RunId != "proto-pass" || iterEv.EventType != "iteration_started" {
+		t.Fatalf("unexpected stamped header: %+v", iterEv)
+	}
+	if iterEv.GetIterationStarted().GetNodeId() != "iter-1" {
+		t.Fatalf("iteration_started payload lost: %+v", iterEv)
+	}
+	if len(r.snapshot().ActiveNodeIds) != 0 {
+		t.Fatalf("expected active nodes cleared, got %v", r.snapshot().ActiveNodeIds)
 	}
 }
