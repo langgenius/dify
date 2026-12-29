@@ -19,7 +19,7 @@ from typing import Final, Protocol, overload
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from graphon.file import FileTransferMethod
+from graphon.file import FileTransferMethod, FileType
 from graphon.file import helpers as file_helpers
 from graphon.file.constants import DEFAULT_EXTENSION, FILE_MODEL_IDENTITY
 
@@ -126,7 +126,9 @@ def _sign_file_url(file_payload: SerializedFilePayload, *, signer: FileUrlSigner
 
     The HMAC signature is the only credential the ``/files`` delivery endpoints
     check, so refreshing it only needs the backing record id — no tenant or
-    session context.
+    session context. Tool-file videos are excluded here because their preview
+    refresh requires caller, tenant, and owner checks performed by
+    ``ToolFileDownloadService.refresh_video_previews``.
     """
     record_id = _resolve_record_id(file_payload)
     if not record_id:
@@ -136,6 +138,8 @@ def _sign_file_url(file_payload: SerializedFilePayload, *, signer: FileUrlSigner
         case FileTransferMethod.LOCAL_FILE:
             return signer.sign_upload_file_url(record_id)
         case FileTransferMethod.TOOL_FILE:
+            if file_payload.type == FileType.VIDEO:
+                return None
             return signer.sign_tool_file_url(
                 record_id,
                 _normalize_extension(file_payload.extension),

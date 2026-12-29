@@ -9,7 +9,7 @@ from enum import Enum
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from graphon.file import FileTransferMethod
+from graphon.file import FileTransferMethod, FileType
 from graphon.file.constants import FILE_MODEL_IDENTITY
 from libs.file_url_refresh import FileUrlPayloadValue, SerializedFilePayload, refresh_file_urls
 
@@ -314,3 +314,46 @@ class TestRefreshFileUrls:
             "url": "http://files.example/files/eeeeffff-0000-0000-0000-000000000006/file-preview?timestamp=1&sign=fresh-eeeeffff-0000-0000-0000-000000000006",
         }
         assert signer.signed == {"eeeeffff-0000-0000-0000-000000000006": "upload"}
+
+    def test_tool_file_videos_are_left_untouched_for_ownership_scoped_refresh(self) -> None:
+        signer = _RecordingFileUrlSigner()
+        video_id = "11112222-3333-4444-5555-666677778888"
+        encoded = base64.urlsafe_b64encode(json.dumps({"record_id": video_id}).encode()).decode()
+        payloads: list[dict[str, FileUrlPayloadValue]] = [
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "video",
+                "transfer_method": FileTransferMethod.TOOL_FILE.value,
+                "mime_type": "video/mp4",
+                "related_id": video_id,
+                "url": "/files/tools/expired.mp4",
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": FileType.VIDEO.value,
+                "transfer_method": FileTransferMethod.TOOL_FILE.value,
+                "mime_type": "video/mp4",
+                "related_id": None,
+                "reference": f"dify-file-ref:{encoded}",
+                "url": "/files/tools/expired.mp4",
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "video",
+                "transfer_method": FileTransferMethod.TOOL_FILE.value,
+                "mime_type": "video/mp4",
+                "related_id": "invalid",
+                "url": "/files/tools/expired.mp4",
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "video",
+                "transfer_method": FileTransferMethod.TOOL_FILE.value,
+                "mime_type": "video/mp4",
+                "related_id": video_id,
+                "url": None,
+            },
+        ]
+
+        assert refresh_file_urls(payloads, signer=signer) == payloads
+        assert signer.signed == {}
