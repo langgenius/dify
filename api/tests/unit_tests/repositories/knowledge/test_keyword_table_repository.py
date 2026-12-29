@@ -1,9 +1,11 @@
 import json
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from typing import override
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import event, select, text
 from sqlalchemy.orm import Session
 
 from models.dataset import Dataset, DatasetKeywordTable, DocumentSegment
@@ -241,6 +243,97 @@ def test_load_dataset_keyword_table_preserves_caller_pending_writes(sqlite_sessi
     persisted = sqlite_session.get(Dataset, "dataset-1")
     assert persisted is not None
     assert persisted.name == "Test"
+
+
+@contextmanager
+def _active_database_transactions() -> Generator[Callable[[], int]]:
+    depths: dict[int, int] = {}
+
+    def after_begin(session: Session, _transaction: object, _connection: object) -> None:
+        depths[id(session)] = depths.get(id(session), 0) + 1
+
+    def after_transaction_end(session: Session, _transaction: object) -> None:
+        depths[id(session)] = max(0, depths.get(id(session), 0) - 1)
+
+    event.listen(Session, "after_begin", after_begin)
+    event.listen(Session, "after_transaction_end", after_transaction_end)
+    try:
+        yield lambda: sum(1 for depth in depths.values() if depth > 0)
+    finally:
+        event.remove(Session, "after_begin", after_begin)
+        event.remove(Session, "after_transaction_end", after_transaction_end)
+
+
+def test_load_dataset_keyword_table_reads_pending_keyword_row_without_database_transaction(
+    sqlite_session: Session,
+) -> None:
+    dataset = Dataset(id="dataset-1", tenant_id="tenant-1", name="Test", created_by="author")
+    sqlite_session.add(dataset)
+    sqlite_session.commit()
+    pending_row = DatasetKeywordTable(
+        dataset_id="dataset-1",
+        data_source_type="file",
+        keyword_table="pending-pointer",
+    )
+    sqlite_session.add(pending_row)
+    key = keyword_file_key("tenant-1", "dataset-1")
+
+    with _active_database_transactions() as active_transactions:
+        observed_active: list[int] = []
+
+        class ObservingStorage(KeywordStorage):
+            @override
+            def load_once(self, key: str) -> bytes:
+                observed_active.append(active_transactions())
+                return super().load_once(key)
+
+        storage = ObservingStorage({key: b'{"__data__":{"table":{"pending":["node-1"]}}}'})
+        with patch.object(sqlite_session, "commit") as commit, patch.object(sqlite_session, "rollback") as rollback:
+            payload = load_dataset_keyword_table(dataset, storage=storage, session=sqlite_session)
+            commit.assert_not_called()
+            rollback.assert_not_called()
+
+    assert observed_active == [0]
+    assert payload == {"__data__": {"table": {"pending": ["node-1"]}}}
+    assert pending_row in sqlite_session.new
+    sqlite_session.rollback()
+    assert sqlite_session.scalar(select(DatasetKeywordTable)) is None
+
+
+def test_load_dataset_keyword_table_reads_pending_row_rename_immediately_and_rolls_back(
+    sqlite_session: Session,
+) -> None:
+    dataset = Dataset(id="dataset-1", tenant_id="tenant-1", name="Test", created_by="author")
+    row = DatasetKeywordTable(
+        dataset_id="dataset-1",
+        data_source_type="database",
+        keyword_table='{"__data__":{"table":{"original":["node-1"]}}}',
+    )
+    sqlite_session.add_all([dataset, row])
+    sqlite_session.commit()
+    row.data_source_type = "file"
+    key = keyword_file_key("tenant-1", "dataset-1")
+
+    with _active_database_transactions() as active_transactions:
+        observed_active: list[int] = []
+
+        class ObservingStorage(KeywordStorage):
+            @override
+            def load_once(self, key: str) -> bytes:
+                observed_active.append(active_transactions())
+                return super().load_once(key)
+
+        storage = ObservingStorage({key: b'{"__data__":{"table":{"renamed":["node-2"]}}}'})
+        with patch.object(sqlite_session, "commit") as commit, patch.object(sqlite_session, "rollback") as rollback:
+            payload = load_dataset_keyword_table(dataset, storage=storage, session=sqlite_session)
+            commit.assert_not_called()
+            rollback.assert_not_called()
+
+    assert observed_active == [0]
+    assert payload == {"__data__": {"table": {"renamed": ["node-2"]}}}
+    assert row.data_source_type == "file"
+    sqlite_session.rollback()
+    assert row.data_source_type == "database"
 
 
 def test_load_dataset_keyword_table_payload_rejects_missing_table() -> None:

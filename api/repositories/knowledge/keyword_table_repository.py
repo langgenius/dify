@@ -165,12 +165,67 @@ def load_dataset_keyword_table_payload(
         raise
 
 
+def _dataset_id(dataset: Dataset) -> str:
+    identity = sa_inspect(dataset).identity
+    return str(identity[0]) if identity is not None else str(dataset.id)
+
+
+def _pending_keyword_location(
+    dataset: Dataset,
+    *,
+    session: Session,
+) -> tuple[bool, DatasetKeywordTableLocation | None]:
+    """Resolve uncommitted caller keyword-row state without flushing the caller.
+
+    Returns ``(found, location)`` where ``found`` distinguishes a pending delete
+    or pending row from the absence of pending keyword-row changes.
+    """
+
+    dataset_id = _dataset_id(dataset)
+    for candidate in session.deleted:
+        if isinstance(candidate, DatasetKeywordTable) and str(candidate.dataset_id) == dataset_id:
+            return True, None
+
+    pending_row: DatasetKeywordTable | None = None
+    for candidate in session.new:
+        if isinstance(candidate, DatasetKeywordTable) and str(candidate.dataset_id) == dataset_id:
+            pending_row = candidate
+            break
+    if pending_row is None:
+        for candidate in session.identity_map.values():
+            if (
+                isinstance(candidate, DatasetKeywordTable)
+                and str(candidate.dataset_id) == dataset_id
+                and sa_inspect(candidate).modified
+            ):
+                pending_row = candidate
+                break
+    if pending_row is None:
+        return False, None
+
+    tenant_id = sa_inspect(dataset).dict.get("tenant_id")
+    if tenant_id is None:
+        with sessionmaker_for(session)() as read_session:
+            tenant_id = read_session.scalar(select(Dataset.tenant_id).where(Dataset.id == dataset_id))
+    if tenant_id is None:
+        tenant_id = dataset.tenant_id
+    return True, DatasetKeywordTableLocation(
+        tenant_id=str(tenant_id),
+        dataset_id=dataset_id,
+        storage_type=pending_row.data_source_type,
+        data=pending_row.keyword_table,
+    )
+
+
 def _read_location(
     dataset: Dataset,
     *,
     session: Session,
     current: bool,
 ) -> DatasetKeywordTableLocation | None:
+    pending, location = _pending_keyword_location(dataset, session=session)
+    if pending:
+        return location
     if session_has_checked_out_connection(session):
         return read_dataset_keyword_table_location(dataset, session=session, current=current)
     with sessionmaker_for(session)() as read_session:
