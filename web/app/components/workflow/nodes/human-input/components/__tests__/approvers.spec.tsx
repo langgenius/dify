@@ -2,11 +2,9 @@ import type { ApproverConfig, Recipient } from '../../types'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import { consoleQueryKey } from '@/test/console/operation-hooks'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import Approvers from '../approvers'
-
-vi.mock('@/service/use-common', () => ({
-  useMembers: () => ({ data: { accounts: [] } }),
-}))
 
 vi.mock('../delivery-method/recipient/email-input', () => ({
   default: ({
@@ -17,7 +15,7 @@ vi.mock('../delivery-method/recipient/email-input', () => ({
   }: {
     onAdd: (email: string) => void
     onSelect: (id: string) => void
-    onDelete: (recipient: Recipient) => void
+    onDelete: (recipients: Recipient[]) => void
     value: Recipient[]
   }) => (
     <div>
@@ -29,7 +27,7 @@ vi.mock('../delivery-method/recipient/email-input', () => ({
       </button>
       <button
         type="button"
-        onClick={() => onDelete({ type: 'external', email: 'reviewer@example.com' })}
+        onClick={() => onDelete([{ type: 'external', email: 'reviewer@example.com' }])}
       >
         remove-email
       </button>
@@ -52,7 +50,11 @@ const Harness = () => {
 describe('human-input/approvers', () => {
   it('updates members, external email addresses, and roles', async () => {
     const user = userEvent.setup()
-    render(<Harness />)
+    const { queryClient, wrapper } = createConsoleQueryWrapper()
+    queryClient.setQueryData(consoleQueryKey('workspaces.current.members.get', {}), {
+      accounts: [],
+    })
+    render(<Harness />, { wrapper })
 
     await user.click(screen.getByRole('switch'))
     await user.click(screen.getByRole('button', { name: 'add-member' }))

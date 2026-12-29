@@ -1,63 +1,46 @@
-'use client'
-
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
-import { useTheme } from 'next-themes'
-import { useCallback } from 'react'
 import { useLocale, useTranslation } from '#i18n'
-import MarketplaceDetailDialogFrame from '../detail-dialog/frame'
-import { getTemplateLinkInMarketplace } from '../utils'
+import { marketplaceLinks } from '@/features/marketplace/links'
+import { useResolvedTheme } from '@/features/theme/hooks'
+import { MarketplaceDetailDialogSurface, MarketplaceDetailFrame } from '../detail-dialog/frame'
 
 const MARKETPLACE_INSTALL_MESSAGE_TYPE = 'dify-marketplace:install-template'
 
-type TemplateDetailDialogProps = {
-  open: boolean
-  template: MarketplaceTemplate
-  onInstall: () => void
-  onOpenChange: (open: boolean) => void
-}
+const isInstallRequest = (data: unknown, templateId: string) =>
+  typeof data === 'object' &&
+  data !== null &&
+  'type' in data &&
+  'templateId' in data &&
+  data.type === MARKETPLACE_INSTALL_MESSAGE_TYPE &&
+  data.templateId === templateId
 
-export default function TemplateDetailDialog({
-  open,
+export function TemplateDetailDialogContent({
   template,
   onInstall,
-  onOpenChange,
-}: TemplateDetailDialogProps) {
+}: {
+  template: MarketplaceTemplate
+  onInstall: () => void
+}) {
   const { t } = useTranslation(['plugin'])
   const locale = useLocale()
-  // resolvedTheme maps the "system" preference to the concrete light/dark
-  // value the marketplace page expects.
-  const { resolvedTheme } = useTheme()
+  const theme = useResolvedTheme()
   const detailLabel = t(($) => $['detailPanel.operation.detail'], { ns: 'plugin' })
-  const detailURL = getTemplateLinkInMarketplace(template, {
-    language: locale,
-    source: globalThis.location?.origin,
-    theme: resolvedTheme,
-    view: 'modal',
-  })
-  const handleMessage = useCallback(
-    (data: unknown) => {
-      if (
-        typeof data !== 'object' ||
-        data === null ||
-        !('type' in data) ||
-        !('templateId' in data) ||
-        data.type !== MARKETPLACE_INSTALL_MESSAGE_TYPE ||
-        data.templateId !== template.id
-      )
-        return
-
-      onInstall()
-    },
-    [onInstall, template.id],
-  )
 
   return (
-    <MarketplaceDetailDialogFrame
-      open={open}
-      src={detailURL}
-      title={`${template.template_name} · ${detailLabel}`}
-      onMessage={handleMessage}
-      onOpenChange={onOpenChange}
-    />
+    <MarketplaceDetailDialogSurface>
+      <MarketplaceDetailFrame
+        key={template.id}
+        src={marketplaceLinks.template(template, {
+          language: locale,
+          source: globalThis.location?.origin,
+          theme,
+          view: 'modal',
+        })}
+        title={`${template.template_name} · ${detailLabel}`}
+        onMessage={(data) => {
+          if (isInstallRequest(data, template.id)) onInstall()
+        }}
+      />
+    </MarketplaceDetailDialogSurface>
   )
 }

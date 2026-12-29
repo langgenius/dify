@@ -1,8 +1,9 @@
 import type { ApproverConfig, ApproverRole, Recipient } from '../types'
 import { Switch } from '@langgenius/dify-ui/switch'
+import { useQuery } from '@tanstack/react-query'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMembers } from '@/service/use-common'
+import { consoleQuery } from '@/service/console'
 import EmailInput from './delivery-method/recipient/email-input'
 
 const roles: ApproverRole[] = ['owner', 'admin', 'editor', 'normal', 'dataset_operator']
@@ -17,7 +18,10 @@ type Props = Readonly<{
 const Approvers = ({ value, onChange, readOnly }: Props) => {
   const { t } = useTranslation(['workflowHumanInput'])
   const enabledId = useId()
-  const { data: members } = useMembers()
+  const { data: members } = useQuery({
+    ...consoleQuery.workspaces.current.members.get.queryOptions({ input: {} }),
+    enabled: !!value,
+  })
   const accounts = members?.accounts || []
   const selected: Recipient[] = value
     ? [
@@ -78,12 +82,15 @@ const Approvers = ({ value, onChange, readOnly }: Props) => {
               if (!value.emails.includes(email))
                 updateRecipients([...selected, { type: 'external', email }])
             }}
-            onDelete={(recipient) =>
+            onDelete={(recipients) =>
               updateRecipients(
-                selected.filter((item) =>
-                  recipient.type === 'member'
-                    ? item.user_id !== recipient.user_id
-                    : item.email !== recipient.email,
+                selected.filter(
+                  (item) =>
+                    !recipients.some((recipient) =>
+                      recipient.type === 'member'
+                        ? item.user_id === recipient.user_id
+                        : item.email === recipient.email,
+                    ),
                 ),
               )
             }

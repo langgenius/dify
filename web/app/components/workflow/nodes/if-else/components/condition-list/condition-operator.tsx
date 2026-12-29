@@ -3,13 +3,12 @@ import type { VarType } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from '@langgenius/dify-ui/dropdown-menu'
-import { RiArrowDownSLine } from '@remixicon/react'
+  Menu,
+  MenuContent,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getOperators, isComparisonOperatorNeedTranslate } from '../../utils'
@@ -48,12 +47,12 @@ const ConditionOperator = ({
     Array.isArray(value) ? o.value === value[0] : o.value === value,
   )
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
+    <Menu>
+      <MenuTrigger
         render={
           <Button
             className={cn('shrink-0', !selectedOption && 'opacity-50', className)}
-            size="small"
+            size="sm"
             variant="ghost"
             disabled={disabled}
           />
@@ -62,27 +61,23 @@ const ConditionOperator = ({
         {selectedOption
           ? selectedOption.label
           : t(($) => $[`${i18nPrefix}.select`], { ns: 'workflowLogic' })}
-        <RiArrowDownSLine className="size-3.5" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        placement="bottom-end"
-        sideOffset={4}
-        className="rounded-xl border-[0.5px] bg-components-panel-bg-blur p-1"
-      >
-        <DropdownMenuRadioGroup value={selectedOption?.value} onValueChange={onSelect}>
+        <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3.5" />
+      </MenuTrigger>
+      <MenuContent>
+        <MenuRadioGroup value={selectedOption?.value} onValueChange={onSelect}>
           {options.map((option) => (
-            <DropdownMenuRadioItem
+            <MenuRadioItem
               key={option.value}
               value={option.value}
               closeOnClick
               className="h-7 rounded-lg px-3 py-1.5 text-[13px] font-medium text-text-secondary"
             >
               {option.label}
-            </DropdownMenuRadioItem>
+            </MenuRadioItem>
           ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
   )
 }
 

@@ -1,10 +1,12 @@
+from typing import Literal
+
 from pydantic import Field
 from pydantic_settings import BaseSettings
 
 
 class ArchiveStorageConfig(BaseSettings):
     """
-    Configuration settings for workflow run logs archiving storage.
+    Storage settings for archived workflow logs and temporary log exports.
     """
 
     ARCHIVE_STORAGE_ENABLED: bool = Field(
@@ -23,7 +25,7 @@ class ArchiveStorageConfig(BaseSettings):
     )
 
     ARCHIVE_STORAGE_EXPORT_BUCKET: str | None = Field(
-        description="Name of the bucket to store exported workflow runs",
+        description="Name of the bucket for workflow archive ZIPs and Cloud log export CSVs",
         default=None,
     )
 
@@ -40,4 +42,9 @@ class ArchiveStorageConfig(BaseSettings):
     ARCHIVE_STORAGE_REGION: str = Field(
         description="Region for storage (use 'auto' if the provider supports it)",
         default="auto",
+    )
+
+    ARCHIVE_STORAGE_ADDRESS_STYLE: Literal["path", "virtual", "auto"] = Field(
+        description="S3 addressing style for archive storage: 'path' (default), 'virtual' (virtual-hosted), or 'auto'",
+        default="path",
     )

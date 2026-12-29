@@ -1,9 +1,7 @@
-import type { FC } from 'react'
 import type { VariableAssignerNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Switch } from '@langgenius/dify-ui/switch'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import AddButton from '@/app/components/workflow/nodes/_base/components/add-button'
 import OutputVars, { VarItem } from '@/app/components/workflow/nodes/_base/components/output-vars'
@@ -14,7 +12,7 @@ import VarGroupItem from './components/var-group-item'
 import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.variableAssigner'
-const Panel: FC<NodePanelProps<VariableAssignerNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<VariableAssignerNodeType>) => {
   const { t } = useTranslation(['workflowLogic'])
 
   const {
@@ -76,11 +74,13 @@ const Panel: FC<NodePanelProps<VariableAssignerNodeType>> = ({ id, data }) => {
                 </div>
               ))}
             </div>
-            <AddButton
-              className="mt-2"
-              text={t(($) => $[`${i18nPrefix}.addGroup`], { ns: 'workflowLogic' })}
-              onClick={handleAddGroup}
-            />
+            {!readOnly && (
+              <AddButton
+                className="mt-2"
+                text={t(($) => $[`${i18nPrefix}.addGroup`], { ns: 'workflowLogic' })}
+                onClick={handleAddGroup}
+              />
+            )}
           </div>
         )}
       </div>
@@ -88,7 +88,7 @@ const Panel: FC<NodePanelProps<VariableAssignerNodeType>> = ({ id, data }) => {
       <div className={cn('px-4 pt-4', isEnableGroup ? 'pb-4' : 'pb-2')}>
         <Field
           title={t(($) => $[`${i18nPrefix}.aggregationGroup`], { ns: 'workflowLogic' })}
-          tooltip={t(($) => $[`${i18nPrefix}.aggregationGroupTip`], { ns: 'workflowLogic' })!}
+          tooltip={t(($) => $[`${i18nPrefix}.aggregationGroupTip`], { ns: 'workflowLogic' })}
           operations={
             <Switch
               checked={isEnableGroup}
@@ -128,4 +128,4 @@ const Panel: FC<NodePanelProps<VariableAssignerNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default Panel
