@@ -3732,3 +3732,19 @@ forbidden_modules =
     services.enterprise
     sqlalchemy
     werkzeug
+
+[importlinter:contract:app-runtime-service-boundary]
+name = App runtime service rules and ports are framework, persistence and transport neutral
+type = forbidden
+source_modules =
+    services.app_runtime
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    grpc
+    models
+    repositories
+    sqlalchemy
+    werkzeug

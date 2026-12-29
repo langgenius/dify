@@ -26,6 +26,20 @@ def _credentials(endpoint: str) -> grpc.ChannelCredentials:
     return grpc.local_channel_credentials() if address.hostname == "127.0.0.1" else grpc.ssl_channel_credentials()
 
 
+@contextmanager
+def _runner_channel(endpoint: str) -> Generator[grpc.Channel]:
+    """Open an Application channel; plaintext outside loopback requires explicit private-network opt-in."""
+    address = urlsplit("//" + endpoint)
+    if not address.hostname or not address.port or address.netloc != endpoint or "@" in endpoint:
+        raise ValueError("Invalid runtime endpoint")
+    if address.hostname != "127.0.0.1" and dify_config.APP_RUNNER_ALLOW_INSECURE_CHANNEL:
+        with grpc.insecure_channel(endpoint) as channel:
+            yield channel
+        return
+    with grpc.secure_channel(endpoint, _credentials(endpoint)) as channel:
+        yield channel
+
+
 def _client(endpoint: str, key: str) -> GrpcRuntimeClient:
     """Open an authenticated channel to the configured host. Non-loopback connections require TLS."""
     return GrpcRuntimeClient(endpoint, _credentials(endpoint), key)
@@ -34,7 +48,7 @@ def _client(endpoint: str, key: str) -> GrpcRuntimeClient:
 @contextmanager
 def runner_application(endpoint: str, key: str) -> Generator[GrpcApplication]:
     """Open a trusted Application channel for one call or stream; close it on errors and observer exit."""
-    with grpc.secure_channel(endpoint, _credentials(endpoint)) as channel:
+    with _runner_channel(endpoint) as channel:
         yield GrpcApplication(channel, key=key)
 
 
@@ -79,7 +93,7 @@ def resume_approval(
             invoke_from=InvokeFrom.SERVICE_API,
         ),
     )
-    with grpc.secure_channel(endpoint, _credentials(endpoint)) as channel:
+    with _runner_channel(endpoint) as channel:
         application = GrpcApplication(channel, key=key, timeout=5)
         # The first event confirms admission. The runner owns execution after the observer detaches.
         with closing(application.resume_run(request)) as events:

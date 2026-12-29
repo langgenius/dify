@@ -85,6 +85,7 @@ from repositories.types import (
     DailyTokenCostStats,
 )
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
+from services.app_runtime import is_standalone_pause_key
 from services.external_agents.runtime_contracts import LocalState
 from services.retention.workflow_run.tenant_prefix import tenant_prefix_condition
 
@@ -1717,7 +1718,7 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
             if pause_model is None:
                 raise _WorkflowRunError(f"No pause state found for workflow run: {workflow_run_id}")
 
-            if pause_model.standalone:
+            if is_standalone_pause_key(pause_model.state_object_key):
                 raise WorkflowRunNotPausedError("Standalone pauses require a RuntimeHost claim")
             if pause_model.id != pause_entity.id:
                 raise _WorkflowRunError(
@@ -2122,7 +2123,7 @@ class _PrivateWorkflowPauseEntity(WorkflowPauseEntity):
     @override
     def standalone(self) -> bool:
         """Use the persisted checkpoint namespace to route resume without opening the object."""
-        return self._pause_model.standalone
+        return is_standalone_pause_key(self._pause_model.state_object_key)
 
     @property
     @override

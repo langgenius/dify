@@ -17,11 +17,15 @@ import (
 	"github.com/langgenius/dify/dify-runner/internal/revision"
 	"github.com/langgenius/dify/dify-runner/internal/worker"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/local"
 )
 
 func main() {
-	port := flag.Int("port", 50051, "loopback gRPC port")
+	listen := flag.String("listen", "127.0.0.1", "bind host for the Application gRPC listener")
+	port := flag.Int("port", 50051, "gRPC port")
+	tlsCert := flag.String("tls-cert", "", "optional TLS certificate file for non-loopback listeners")
+	tlsKey := flag.String("tls-key", "", "optional TLS private key file for non-loopback listeners")
 	runnerID := flag.String("runner-id", "local", "stable identifier for this runner instance")
 	advertise := flag.String("advertise", "", "advertised host:port for persisted run ownership (defaults to listen address)")
 	limit := flag.Int("workers", 2, "maximum simultaneous Graphon processes")
@@ -30,14 +34,25 @@ func main() {
 	runtimePort := flag.Int("runtime-port", 0, "local RuntimeInterface gRPC port (0 for standalone)")
 	flag.Parse()
 	key := os.Getenv("INNER_API_KEY")
-	server, err := endpoint.NewGRPCServer(key)
+	var serverOpts []grpc.ServerOption
+	if *tlsCert != "" || *tlsKey != "" {
+		if *tlsCert == "" || *tlsKey == "" {
+			log.Fatal("both -tls-cert and -tls-key must be set together")
+		}
+		creds, err := credentials.NewServerTLSFromFile(*tlsCert, *tlsKey)
+		if err != nil {
+			log.Fatal(err)
+		}
+		serverOpts = append(serverOpts, grpc.Creds(creds))
+	}
+	server, err := endpoint.NewGRPCServer(key, serverOpts...)
 	if err != nil {
 		log.Fatal(err)
 	}
 	if *limit < 1 || *timeout <= 0 {
 		log.Fatal("workers and timeout must be positive")
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(*port))
+	listener, err := net.Listen("tcp", net.JoinHostPort(*listen, strconv.Itoa(*port)))
 	if err != nil {
 		log.Fatal(err)
 	}

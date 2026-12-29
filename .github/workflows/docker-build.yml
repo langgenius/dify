@@ -9,6 +9,16 @@ on:
       - api/Dockerfile.dockerignore
       - api/pyproject.toml
       - api/uv.lock
+      - dify-app-proto/go/**
+      - dify-app-proto/python/**
+      - dify-runner/Dockerfile
+      - dify-runner/Dockerfile.dockerignore
+      - dify-runner/go.mod
+      - dify-runner/go.sum
+      - dify-runner/cmd/**
+      - dify-runner/internal/**
+      - dify-runner/python/**
+      - dify-runner/worker/**
       - dify-agent/pyproject.toml
       - dify-agent/README.md
       - dify-agent/src/**
@@ -55,9 +65,23 @@ jobs:
               - 'api/Dockerfile.dockerignore'
               - 'api/pyproject.toml'
               - 'api/uv.lock'
+              - 'dify-app-proto/python/**'
+              - 'dify-runner/python/**'
               - 'dify-agent/pyproject.toml'
               - 'dify-agent/README.md'
               - 'dify-agent/src/**'
+            app-runner:
+              - *workflow
+              - 'dify-runner/Dockerfile'
+              - 'dify-runner/Dockerfile.dockerignore'
+              - 'dify-runner/go.mod'
+              - 'dify-runner/go.sum'
+              - 'dify-runner/cmd/**'
+              - 'dify-runner/internal/**'
+              - 'dify-runner/python/**'
+              - 'dify-runner/worker/**'
+              - 'dify-app-proto/go/**'
+              - 'dify-app-proto/python/**'
             web:
               - *workflow
               - 'web/Dockerfile'
@@ -84,6 +108,7 @@ jobs:
           images=$(jq -cn --argjson changes "$CHANGES" '
             {
               "api": "api/Dockerfile",
+              "app-runner": "dify-runner/Dockerfile",
               "web": "web/Dockerfile",
               "local-sandbox": "dify-agent-runtime/docker/Dockerfile"
             } | to_entries | map(select(.key | IN($changes[])) | {name: .key, file: .value})')

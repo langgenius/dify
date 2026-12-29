@@ -18,6 +18,7 @@ from core.app.scheduler.protocol import Scheduler
 from extensions.ext_storage import storage
 from graphon.enums import WorkflowExecutionStatus
 from models.workflow import WorkflowRun
+from services.app_runtime import is_standalone_pause_key
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +39,7 @@ class StandaloneApproval:
     def from_locked_run(cls, run: WorkflowRun) -> "StandaloneApproval | None":
         """Return the locked standalone target, or None for the embedded path. Reject stale standalone waits."""
         pause = run.pause
-        if pause is None or not pause.standalone:
+        if pause is None or not is_standalone_pause_key(pause.state_object_key):
             return None
         if (
             run.status != WorkflowExecutionStatus.PAUSED

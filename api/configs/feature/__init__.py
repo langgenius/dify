@@ -886,6 +886,10 @@ class InnerAPIConfig(BaseSettings):
     APP_RUNNER_ENDPOINT: str | None = Field(
         default=None, description="Stable Application gRPC host:port for CE invocation, stop and replay"
     )
+    APP_RUNNER_ALLOW_INSECURE_CHANNEL: bool = Field(
+        default=False,
+        description="Allow plaintext gRPC to APP_RUNNER_ENDPOINT on trusted private container networks",
+    )
     APP_RUNNER_ROUTES: frozenset[tuple[str, str, str]] = Field(
         default=frozenset(), description="Exact tenant, app and published workflow ID triples for standalone dispatch"
     )

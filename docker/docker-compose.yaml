@@ -475,6 +475,8 @@ services:
       INNER_API_KEY: ${INNER_API_KEY:-}
       APP_RUNNER_PORT: ${APP_RUNNER_PORT:-50051}
     command:
+      - "-listen"
+      - "${APP_RUNNER_LISTEN_ADDR:-0.0.0.0}"
       - "-port"
       - "${APP_RUNNER_PORT:-50051}"
       - "-runtime-port"
@@ -482,7 +484,7 @@ services:
       - "-runner-id"
       - "${APP_RUNNER_ID:-docker-local}"
       - "-advertise"
-      - "127.0.0.1:${APP_RUNNER_PORT:-50051}"
+      - "${APP_RUNNER_ADVERTISE_ADDR:-api:${APP_RUNNER_PORT:-50051}}"
       - "-workers"
       - "${APP_RUNNER_WORKERS:-4}"
       - "-timeout"

@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, Protocol, Self, cast
+from typing import Literal, Protocol, Self
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from dify_runner_core.capabilities import LOCAL_NODES
@@ -40,6 +40,30 @@ class Terminal(StrEnum):
     SUCCEEDED = "SUCCEEDED"
     FAILED = "FAILED"
     STOPPED = "STOPPED"
+
+
+class ChatMessageRole(StrEnum):
+    USER = "user"
+    ASSISTANT = "assistant"
+    SYSTEM = "system"
+
+
+class CodeLanguageName(StrEnum):
+    PYTHON3 = "python3"
+    JAVASCRIPT = "javascript"
+
+
+class NodeExecutionOutcome(StrEnum):
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+STANDALONE_PAUSE_KEY_PREFIX = "runner-pause/"
+
+
+def is_standalone_pause_key(state_object_key: str) -> bool:
+    """Only RuntimeHost can claim objects stored under the standalone checkpoint namespace."""
+    return state_object_key.startswith(STANDALONE_PAUSE_KEY_PREFIX)
 
 
 @dataclass(frozen=True)
@@ -90,7 +114,7 @@ class ChatModel(BaseModel):
 
 class Message(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    role: Literal["user", "assistant", "system"]
+    role: ChatMessageRole
     content: str
 
 
@@ -105,7 +129,7 @@ class CodeNodeSpec:
     """Host-validated Code node definition from an admitted workflow snapshot."""
 
     node_id: str
-    language: Literal["python3", "javascript"]
+    language: CodeLanguageName
     code: str
     variable_names: frozenset[str]
 
@@ -150,7 +174,7 @@ class HttpProxyResponseData:
     body: bytes
 
 
-type ExecuteCode = Callable[[Run, Literal["python3", "javascript"], str, dict[str, JsonValue]], dict[str, JsonValue]]
+type ExecuteCode = Callable[[Run, CodeLanguageName, str, dict[str, JsonValue]], dict[str, JsonValue]]
 type RenderTemplate = Callable[[Run, str, dict[str, JsonValue]], str]
 type HttpProxy = Callable[[Run, HttpProxyRequestData], HttpProxyResponseData]
 
@@ -403,7 +427,7 @@ class NodeResult(BaseModel):
 
     execution_id: str = Field(min_length=1, max_length=255)
     node_id: str = Field(min_length=1, max_length=255)
-    status: Literal["succeeded", "failed"]
+    status: NodeExecutionOutcome
     index: int = Field(ge=1, le=2**31 - 1)
     parent_execution_id: str = Field(default="", max_length=255)
     source_workflow_id: str = Field(default="", max_length=36)
@@ -575,7 +599,7 @@ def _validate_code_config(node_id: str, config: dict[str, JsonValue]) -> CodeNod
         raise UnsupportedWorkflowError("Unsupported code node")
     return CodeNodeSpec(
         node_id=node_id,
-        language=cast(Literal["python3", "javascript"], language),
+        language=CodeLanguageName(language),
         code=code,
         variable_names=_declared_variable_names(config.get("variables")),
     )

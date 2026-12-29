@@ -13,7 +13,7 @@ import (
 )
 
 // NewGRPCServer authenticates every RPC, including status, health and replay.
-func NewGRPCServer(key string) (*grpc.Server, error) {
+func NewGRPCServer(key string, extraOpts ...grpc.ServerOption) (*grpc.Server, error) {
 	if key == "" || strings.IndexFunc(key, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
 		return nil, errors.New("INNER_API_KEY must be nonempty printable ASCII without whitespace")
 	}
@@ -24,7 +24,7 @@ func NewGRPCServer(key string) (*grpc.Server, error) {
 		}
 		return nil
 	}
-	return grpc.NewServer(
+	opts := []grpc.ServerOption{
 		grpc.UnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
 			if err := check(ctx); err != nil {
 				return nil, err
@@ -37,5 +37,7 @@ func NewGRPCServer(key string) (*grpc.Server, error) {
 			}
 			return next(srv, stream)
 		}),
-	), nil
+	}
+	opts = append(opts, extraOpts...)
+	return grpc.NewServer(opts...), nil
 }

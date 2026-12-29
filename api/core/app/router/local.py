@@ -13,7 +13,7 @@ from core.app.router.protocol import Router, RouteSink
 from core.db.session_factory import get_session_maker
 from libs.datetime_utils import naive_utc_now, to_utc_timestamp
 from models.workflow import WorkflowPause, WorkflowRun, WorkflowRunRoute
-from services.app_runtime import Revision, Run
+from services.app_runtime import Revision, Run, is_standalone_pause_key
 
 
 def resolve_endpoint() -> str:
@@ -181,7 +181,7 @@ class LocalRouter(Router, RouteSink):
         if request.pause_id and (pause is None or pause.id != request.pause_id):
             return routing.ResolveResumeResponse(found=False)
         standalone = (
-            (pause is not None and pause.standalone)
+            (pause is not None and is_standalone_pause_key(pause.state_object_key))
             or (route is not None and route.backend == "standalone")
             or owns_initial_run(run)
         )

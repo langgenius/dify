@@ -59,6 +59,7 @@ from repositories.workflow.runtime_pins import (
     resolve_tool_graph,
 )
 from services.app_runtime import (
+    STANDALONE_PAUSE_KEY_PREFIX,
     KnowledgeSearch,
     LocalPause,
     MissingPublicationError,
@@ -75,6 +76,7 @@ from services.app_runtime import (
     ToolAllowlist,
     UnsupportedWorkflowError,
     Upload,
+    is_standalone_pause_key,
     knowledge_graph,
     published_dsl,
     text_tool,
@@ -189,7 +191,7 @@ def _encode_pause(run: Run, checkpoint: bytes, last_seq: int) -> _ScheduledState
 
 def _checkpoint_key(pause_id: str, data: bytes) -> str:
     """Bind the stored envelope to its pause row and exact bytes."""
-    return f"runner-pause/{pause_id}/{hashlib.sha256(data).hexdigest()}.json"
+    return f"{STANDALONE_PAUSE_KEY_PREFIX}{pause_id}/{hashlib.sha256(data).hexdigest()}.json"
 
 
 class SQLRuntimeStore:
@@ -396,7 +398,7 @@ class SQLRuntimeStore:
                 self._transition(session, run, WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED)
                 previous = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run.run_id))
                 if previous:
-                    if not previous.standalone or previous.resumed_at is None:
+                    if not is_standalone_pause_key(previous.state_object_key) or previous.resumed_at is None:
                         raise RunConflictError("Previous pause remains active")
                     previous_key = previous.state_object_key
                     session.delete(previous)
@@ -450,7 +452,7 @@ class SQLRuntimeStore:
                 WorkflowPause.resumed_at.is_(None),
             )
         )
-        if not pause or not pause.standalone:
+        if not pause or not is_standalone_pause_key(pause.state_object_key):
             raise MissingPublicationError("Scheduling pause unavailable")
         return pause
 

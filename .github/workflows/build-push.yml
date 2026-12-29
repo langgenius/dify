@@ -18,6 +18,7 @@ concurrency:
 env:
   DIFY_WEB_IMAGE_NAME: ${{ vars.DIFY_WEB_IMAGE_NAME || 'langgenius/dify-web' }}
   DIFY_API_IMAGE_NAME: ${{ vars.DIFY_API_IMAGE_NAME || 'langgenius/dify-api' }}
+  DIFY_APP_RUNNER_IMAGE_NAME: ${{ vars.DIFY_APP_RUNNER_IMAGE_NAME || 'langgenius/dify-app-runner' }}
   DIFY_AGENT_IMAGE_NAME: ${{ vars.DIFY_AGENT_IMAGE_NAME || 'langgenius/dify-agent-backend' }}
   DIFY_AGENT_LOCAL_SANDBOX_IMAGE_NAME: ${{ vars.DIFY_AGENT_LOCAL_SANDBOX_IMAGE_NAME || 'langgenius/dify-agent-local-sandbox' }}
 
@@ -43,6 +44,20 @@ jobs:
             artifact_context: 'api'
             build_context: '{{defaultContext}}'
             file: 'api/Dockerfile'
+            platform: linux/arm64
+            runs_on: depot-ubuntu-24.04-4
+          - service_name: 'build-app-runner-amd64'
+            image_name_env: 'DIFY_APP_RUNNER_IMAGE_NAME'
+            artifact_context: 'app-runner'
+            build_context: '{{defaultContext}}'
+            file: 'dify-runner/Dockerfile'
+            platform: linux/amd64
+            runs_on: depot-ubuntu-24.04-4
+          - service_name: 'build-app-runner-arm64'
+            image_name_env: 'DIFY_APP_RUNNER_IMAGE_NAME'
+            artifact_context: 'app-runner'
+            build_context: '{{defaultContext}}'
+            file: 'dify-runner/Dockerfile'
             platform: linux/arm64
             runs_on: depot-ubuntu-24.04-4
           - service_name: 'build-web-amd64'
@@ -146,6 +161,9 @@ jobs:
           - service_name: 'validate-api-amd64'
             build_context: '{{defaultContext}}'
             file: 'api/Dockerfile'
+          - service_name: 'validate-app-runner-amd64'
+            build_context: '{{defaultContext}}'
+            file: 'dify-runner/Dockerfile'
           - service_name: 'validate-web-amd64'
             build_context: '{{defaultContext}}'
             file: 'web/Dockerfile'
@@ -177,6 +195,9 @@ jobs:
           - service_name: 'merge-api-images'
             image_name_env: 'DIFY_API_IMAGE_NAME'
             context: 'api'
+          - service_name: 'merge-app-runner-images'
+            image_name_env: 'DIFY_APP_RUNNER_IMAGE_NAME'
+            context: 'app-runner'
           - service_name: 'merge-web-images'
             image_name_env: 'DIFY_WEB_IMAGE_NAME'
             context: 'web'
