@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/reflection"
 )
 
 type serveConfig struct {
@@ -28,6 +29,7 @@ type serveConfig struct {
 	workers         int
 	runtimeEndpoint string
 	runtimeCA       string
+	reflection      bool
 }
 
 func main() {
@@ -38,7 +40,7 @@ func main() {
 		SilenceUsage: true,
 	}
 	root.CompletionOptions.DisableDefaultCmd = true
-	root.AddCommand(serveCommand(), &cobra.Command{
+	root.AddCommand(serveCommand(), healthCommand(), invokeCommand(), &cobra.Command{
 		Use:   "version",
 		Short: "Print the runner version",
 		Args:  cobra.NoArgs,
@@ -91,7 +93,19 @@ func serveCommand() *cobra.Command {
 	flags.IntVar(&cfg.workers, "workers", 2, "Number of one-shot workers")
 	flags.StringVar(&cfg.runtimeEndpoint, "runtime-endpoint", "", "TLS host:port for published workflows")
 	flags.StringVar(&cfg.runtimeCA, "runtime-ca", "", "PEM root certificate (default: system roots)")
+	flags.BoolVar(&cfg.reflection, "reflection", false, "Enable authenticated gRPC reflection for trusted development environments")
 	return cmd
+}
+
+func (cfg serveConfig) newServer(pool *worker.Pool, key string, store *revision.Store) (*endpoint.Server, error) {
+	server, err := endpoint.New(pool, cfg.workers, key, cfg.runtimeEndpoint, store)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.reflection {
+		reflection.Register(server.Server)
+	}
+	return server, nil
 }
 
 func serve(parent context.Context, cfg serveConfig, key string) error {
@@ -131,7 +145,7 @@ func serve(parent context.Context, cfg serveConfig, key string) error {
 		return err
 	}
 	defer pool.Close()
-	server, err := endpoint.New(pool, cfg.workers, key, cfg.runtimeEndpoint, store)
+	server, err := cfg.newServer(pool, key, store)
 	if err != nil {
 		return err
 	}

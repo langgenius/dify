@@ -78,10 +78,62 @@ dify-app-runner/dist/dify-app-runner serve \
 | `--workers` | `2` | Number of concurrent one-shot workers (must be positive) |
 | `--runtime-endpoint` | unset | Outbound TLS `host:port` for the host `RuntimeInterface` server |
 | `--runtime-ca` | system roots | PEM CA certificate for `--runtime-endpoint` |
+| `--reflection` | `false` | Enable authenticated gRPC reflection for trusted development environments only |
 
 - **Authentication**: `INNER_API_KEY` is an internal service-to-service credential checked on every inbound RPC (including `HealthCheck`) and attached as `x-inner-api-key` on outbound host RPCs. Provider API keys, database passwords, and storage credentials stay on the host and never enter the runner.
 - **Transport**: Inbound `ApplicationService` is plaintext gRPC; bind to loopback or a trusted internal network, or terminate TLS upstream. Outbound `RuntimeInterface` always requires TLS 1.2+.
 - **Shutdown**: On `SIGINT`/`SIGTERM`, Go stops admitting new runs, marks `HealthCheck` as `serving=false`, drains in-flight runs (including background `Start` sessions) for up to 10 seconds, then shuts down the forkserver group and removes the socket directory.
+
+## Send a real gRPC request
+
+With `serve` running, use a second shell with the same `INNER_API_KEY`. Neither client command needs reflection. Both send the key as gRPC metadata over plaintext, so `--addr` accepts only a literal loopback IP and port (default `127.0.0.1:50051`). For a remote pod, use a trusted port forward.
+
+```sh
+runner=dify-app-runner/dist/dify-app-runner
+"$runner" health
+cat > graph.json <<'EOF'
+{"kind":"graph","graph":{"nodes":[
+  {"id":"input","data":{"type":"start","title":"Input","variables":[]}},
+  {"id":"output","data":{"type":"end","title":"Output","outputs":[{"variable":"answer","value_selector":["input","name"]}]}}
+],"edges":[{"source":"input","target":"output"}]}}
+EOF
+"$runner" invoke --dsl graph.json --inputs '{"name":"Ada"}'
+echo '{"name":"Ada"}' > inputs.json
+"$runner" invoke --dsl graph.json --inputs @inputs.json --stream --detail
+```
+
+`invoke` runs inline DSL only. It writes a fresh `run_id` to stderr and `{"answer":"Ada"}` to stdout for this example. `--inputs` defaults to `{}`. `--stream` emits one JSON line per event with text chunks and final outputs; `--detail` adds node IDs and statuses on completion. RPC errors, unsuccessful runs and streams missing `workflow_finished` exit nonzero. The client timeout (`--timeout 70s`) stops waiting, not the run.
+
+`health` calls the custom `ApplicationService.HealthCheck` and exits zero only for `serving=true`. It prints `runner_id` and `runner_epoch` without checking the host or model providers. Use an `exec` readiness probe with a timeout longer than the RPC deadline (default `2s`):
+
+```yaml
+readinessProbe:
+  exec:
+    command: [/usr/local/bin/dify-app-runner, health, --timeout, 2s]
+  timeoutSeconds: 3
+```
+
+### Inspect other RPCs
+
+Start `serve` with `--reflection` only in trusted development environments. Reflection can expose globally linked descriptors. Use `grpcurl -H` to authenticate both discovery and RPCs; `-expand-headers` keeps the key out of process arguments. Protobuf JSON encodes `bytes` as base64:
+
+```sh
+grpcurl -plaintext -expand-headers -H 'x-inner-api-key: ${INNER_API_KEY}' 127.0.0.1:50051 list
+jq -n --rawfile dsl graph.json --rawfile inputs inputs.json --arg id "$(openssl rand -hex 16)" \
+  '{appId:"inline",runId:$id,inlineDsl:($dsl|@base64),inputsJson:($inputs|@base64)}' |
+  grpcurl -plaintext -expand-headers -H 'x-inner-api-key: ${INNER_API_KEY}' -d @ \
+    127.0.0.1:50051 dify.application.v1.ApplicationService/Invoke |
+  jq -r '.outputsJson | @base64d'
+```
+
+Without reflection, import the single [application.proto](../dify-app-proto/proto/dify_app_proto/application/v1/application.proto) file in Postman or Apifox and set `x-inner-api-key` in request metadata.
+
+For hosted calls and cross-instance resume, build first, then run the focused tests against the local TLS test host:
+
+```sh
+uv run --directory dify-app-runner/worker --locked pytest -s ../tests/test_hosted.py -k test_published
+uv run --directory dify-app-runner/worker --locked pytest -s ../tests/test_resume.py -k test_handoff
+```
 
 ## Testing and verification
 

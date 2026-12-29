@@ -71,6 +71,45 @@ def workflow(run_id: str, name: str = "Ada") -> app.InvokeRequest:
     )
 
 
+def test_cli(tmp_path: Path, runner_service: tuple[subprocess.Popen[bytes], ApplicationServiceStub]) -> None:
+    runner, stub = runner_service
+    assert isinstance(runner.args, list)
+    address = runner.args[runner.args.index("--listen") + 1]
+
+    def cli(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [RUNNER, *args, "--addr", address],
+            env={**os.environ, "INNER_API_KEY": "test-key"},
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+
+    health = stub.HealthCheck(app.HealthCheckRequest(), metadata=AUTH, timeout=5)
+    assert json.loads(cli("health").stdout) == {
+        "serving": True,
+        "runner_id": health.runner_id,
+        "runner_epoch": str(health.runner_epoch),
+    }
+    dsl = tmp_path / "graph.json"
+    dsl.write_bytes(workflow("fixture").inline_dsl)
+    unary = cli("invoke", "--dsl", str(dsl), "--inputs", '{"name":"Ada"}')
+    assert json.loads(unary.stdout) == {"answer": "Ada"}
+    inputs = tmp_path / "inputs.json"
+    inputs.write_text(json.dumps({"name": "你好\nAda"}))
+    stream = cli("invoke", "--dsl", str(dsl), "--inputs", f"@{inputs}", "--stream", "--detail")
+    assert (
+        unary.stderr.startswith("run_id: ") and stream.stderr.startswith("run_id: ") and unary.stderr != stream.stderr
+    )
+    events = [json.loads(line) for line in stream.stdout.splitlines()]
+    assert [event["seq"] for event in events] == list(range(1, len(events) + 1))
+    assert "".join(event["text"] for event in events if event["event_type"] == "text_chunk") == "你好\nAda"
+    assert any(event.get("node_id") == "input" for event in events)
+    assert events[-1]["event_type"] == "workflow_finished" and events[-1]["status"] == "succeeded"
+    assert events[-1]["outputs"] == {"answer": "你好\nAda"}
+
+
 def test_inline_workflow(runner_service: tuple[subprocess.Popen[bytes], ApplicationServiceStub]) -> None:
     runner, stub = runner_service
     response = stub.Invoke(workflow("unary"), metadata=AUTH, timeout=10)
