@@ -35,16 +35,17 @@ from models.dataset import Embedding
 
 PROVIDER = "openai"
 MODEL = "text-embedding-ada-002"
+TENANT_ID = "tenant-id"
 LOGGER = "core.rag.embedding.cached_embedding"
 NAN_WARNING = (LOGGER, logging.WARNING, "Normalized embedding is nan: [nan, nan]")
 
 
 def _text_key(text: str) -> tuple[str, str, str]:
-    return PROVIDER, MODEL, helper.generate_text_hash(text)
+    return PROVIDER, MODEL, CacheEmbedding._document_cache_hash(TENANT_ID, text)
 
 
 def _file_key(file_id: str) -> tuple[str, str, str]:
-    return PROVIDER, MODEL, file_id
+    return PROVIDER, MODEL, CacheEmbedding._document_cache_hash(TENANT_ID, file_id, image=True)
 
 
 def _save_row(session: Session, key: tuple[str, str, str], vector: list[float]) -> None:
@@ -84,9 +85,10 @@ def _result(*vectors: list[float]) -> EmbeddingResult:
     )
 
 
-def _build_model_instance(provider: str = PROVIDER, model: str = MODEL) -> Mock:
+def _build_model_instance(provider: str = PROVIDER, model: str = MODEL, tenant_id: str = TENANT_ID) -> Mock:
     """Build a model that rejects every provider call until a test serves vectors."""
     instance = Mock()
+    instance.provider_model_bundle.configuration.tenant_id = tenant_id
     instance.model_name = model
     instance.provider = provider
     instance.credentials = {"api_key": "test-key"}
@@ -199,6 +201,86 @@ def query_cache(monkeypatch: pytest.MonkeyPatch) -> _QueryCache:
     cache = _QueryCache()
     monkeypatch.setattr("core.rag.embedding.cached_embedding.redis_client", cache)
     return cache
+
+
+# Workspaces can share a provider and model name even when the underlying vector spaces differ.
+_WORKSPACE_VECTORS = (
+    ("workspace-a", [1.0, 0.0], [0.0, 1.0]),
+    ("workspace-b", [0.0, 1.0], [1.0, 0.0]),
+    ("workspace-c", [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
+)
+
+
+def test_document_cache_isolates_workspaces_and_modalities(sqlite_session: Session) -> None:
+    """Identical text and file IDs must hit only their own workspace and modality on a second read."""
+    text = "shared-input"
+    image = {"file_id": text}
+    caches = []
+    for tenant_id, text_vector, image_vector in _WORKSPACE_VECTORS:
+        instance = _build_model_instance(tenant_id=tenant_id)
+        _serve_texts(instance, {text: text_vector})
+        _serve_files(instance, [image], [image_vector])
+        caches.append((CacheEmbedding(instance), text_vector, image_vector))
+
+    # Each provider serves its input once. Revisit A after B and C populated their caches.
+    for _ in range(2):
+        for cache, text_vector, image_vector in caches:
+            assert cache.embed_documents([text]) == [text_vector]
+            assert cache.embed_multimodal_documents([image]) == [image_vector]
+    assert len(_saved_rows(sqlite_session)) == 2 * len(caches)
+
+
+def test_query_cache_isolates_workspaces_and_modalities(query_cache: _QueryCache) -> None:
+    """An image ID matching the text hash must not reuse the text vector, even within one workspace."""
+    text = "shared query"
+    image = {"file_id": helper.generate_text_hash(text)}
+    caches = []
+    for tenant_id, text_vector, image_vector in _WORKSPACE_VECTORS:
+        instance = _build_model_instance(tenant_id=tenant_id)
+        _serve_query(instance, text, text_vector)
+        _serve_file_query(instance, image, image_vector)
+        caches.append((CacheEmbedding(instance), text_vector, image_vector))
+
+    for _ in range(2):
+        for cache, text_vector, image_vector in caches:
+            assert cache.embed_query(text) == text_vector
+            assert cache.embed_multimodal_query(image) == image_vector
+    assert len(query_cache.entries) == 2 * len(caches)
+
+
+def test_unscoped_document_rows_are_not_adopted_by_a_workspace(sqlite_session: Session, model_instance: Mock) -> None:
+    """Ignore legacy text and image rows whose original workspace is unknown."""
+    text = "old document"
+    image = {"file_id": "old-image"}
+    legacy_keys = [(PROVIDER, MODEL, helper.generate_text_hash(text)), (PROVIDER, MODEL, image["file_id"])]
+    for key in legacy_keys:
+        _save_row(sqlite_session, key, [-1.0, 0.0])
+    _serve_texts(model_instance, {text: [1.0, 0.0]})
+    _serve_files(model_instance, [image], [[0.0, 1.0]])
+    cache = CacheEmbedding(model_instance)
+
+    assert cache.embed_documents([text]) == [[1.0, 0.0]]
+    assert cache.embed_multimodal_documents([image]) == [[0.0, 1.0]]
+    rows = _saved_rows(sqlite_session)
+    assert len(rows) == 4
+    assert all(rows[key] == [-1.0, 0.0] for key in legacy_keys)
+
+
+def test_unscoped_query_entries_are_not_adopted_by_a_workspace(query_cache: _QueryCache, model_instance: Mock) -> None:
+    """Ignore legacy query entries without refreshing their TTL or overwriting their contents."""
+    text = "old query"
+    image = {"file_id": "old-image"}
+    legacy_keys = [f"{PROVIDER}_{MODEL}_{helper.generate_text_hash(text)}", f"{PROVIDER}_{MODEL}_old-image"]
+    legacy = (_redis_value([-1.0, 0.0]), 30)
+    for key in legacy_keys:
+        query_cache.entries[key] = legacy
+    _serve_query(model_instance, text, [1.0, 0.0])
+    _serve_file_query(model_instance, image, [0.0, 1.0])
+    cache = CacheEmbedding(model_instance)
+
+    assert cache.embed_query(text) == [1.0, 0.0]
+    assert cache.embed_multimodal_query(image) == [0.0, 1.0]
+    assert all(query_cache.entries[key] == legacy for key in legacy_keys)
 
 
 class TestEmbedDocuments:
@@ -383,7 +465,7 @@ class TestEmbedDocuments:
         assert other_result == [[0.8, 0.6]]
         assert _saved_rows(sqlite_session) == {
             _text_key("same text"): [0.6, 0.8],
-            (other_provider, other_model, helper.generate_text_hash("same text")): [0.8, 0.6],
+            (other_provider, other_model, CacheEmbedding._document_cache_hash(TENANT_ID, "same text")): [0.8, 0.6],
         }
 
     def test_empty_input_does_not_touch_provider(self, model_instance: Mock) -> None:
@@ -520,18 +602,21 @@ class TestEmbedMultimodalDocuments:
         assert other_result == [[0.8, 0.6]]
         assert _saved_rows(sqlite_session) == {
             _file_key("file-1"): [0.6, 0.8],
-            (other_provider, other_model, "file-1"): [0.8, 0.6],
+            (other_provider, other_model, CacheEmbedding._document_cache_hash(TENANT_ID, "file-1", image=True)): [
+                0.8,
+                0.6,
+            ],
         }
 
 
 class TestEmbedQuery:
     QUERY = "a longer query"
-    CACHE_KEY = f"{PROVIDER}_{MODEL}_{helper.generate_text_hash(QUERY)}"
+    CACHE_KEY = CacheEmbedding._query_cache_key(PROVIDER, MODEL, helper.generate_text_hash(QUERY), tenant_id=TENANT_ID)
 
     def test_cached_query_can_be_read_without_model_instance(self, query_cache: _QueryCache) -> None:
         query_cache.entries[self.CACHE_KEY] = (_redis_value([-0.123456789, 0.987654321]), 30)
 
-        result = CacheEmbedding.get_cached_query_embedding(PROVIDER, MODEL, self.QUERY)
+        result = CacheEmbedding.get_cached_query_embedding(PROVIDER, MODEL, self.QUERY, tenant_id=TENANT_ID)
 
         assert result == [-0.123456789, 0.987654321]
         assert query_cache.entries == {self.CACHE_KEY: (_redis_value([-0.123456789, 0.987654321]), 600)}
@@ -544,7 +629,9 @@ class TestEmbedQuery:
         result = CacheEmbedding(model_instance).embed_query(self.QUERY)
 
         assert result == [-33 / 65, 56 / 65]
-        cache_key = f"{provider}_{model}_{helper.generate_text_hash(self.QUERY)}"
+        cache_key = CacheEmbedding._query_cache_key(
+            provider, model, helper.generate_text_hash(self.QUERY), tenant_id=TENANT_ID
+        )
         assert query_cache.entries == {cache_key: (_redis_value([-33 / 65, 56 / 65]), 600)}
 
     def test_cache_hit_refreshes_ttl(self, query_cache: _QueryCache, model_instance: Mock) -> None:
@@ -622,11 +709,20 @@ class TestEmbedQuery:
 
 class TestEmbedMultimodalQuery:
     DOCUMENT = {"file_id": "file-1"}
-    CACHE_KEY = "openai_text-embedding-ada-002_file-1"
+    CACHE_KEY = CacheEmbedding._query_cache_key(PROVIDER, MODEL, "file-1", tenant_id=TENANT_ID, image=True)
 
     @pytest.mark.parametrize(
         ("provider", "model", "cache_key"),
-        [(PROVIDER, MODEL, CACHE_KEY), ("other-provider", "other-model", "other-provider_other-model_file-1")],
+        [
+            (PROVIDER, MODEL, CACHE_KEY),
+            (
+                "other-provider",
+                "other-model",
+                CacheEmbedding._query_cache_key(
+                    "other-provider", "other-model", "file-1", tenant_id=TENANT_ID, image=True
+                ),
+            ),
+        ],
     )
     def test_cache_miss_normalizes_and_stores(
         self, query_cache: _QueryCache, provider: str, model: str, cache_key: str
