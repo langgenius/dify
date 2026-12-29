@@ -27,13 +27,14 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 from uuid import uuid4
 
 import grpc
 import pytest
 from dify_app_proto.application.v1 import application_pb2 as app
 from flask import Flask
+from pydantic import JsonValue
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -50,12 +51,15 @@ from core.app.runner.events import stream_response
 from core.app.runner.remote import get_run_status
 from core.app.scheduler.local import LocalScheduler
 from core.helper import encrypter
+from core.helper.code_executor.code_executor import CodeExecutionError, CodeExecutor
+from core.helper.ssrf_proxy import graphon_ssrf_proxy
 from core.human_input_v2.shared.values import TenantId
 from core.workflow.human_input_policy import HumanInputSurface
 from enums.creator import CreatorUserRole
 from extensions.application_services.app_runtime import build_runtime_server
 from extensions.ext_storage import storage
 from graphon.enums import WorkflowExecutionStatus
+from graphon.http.response import HttpResponse
 from libs.datetime_utils import naive_utc_now
 from models.dataset import AppDatasetJoin
 from models.enums import EndUserType
@@ -74,7 +78,19 @@ from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchem
 from repositories.workflow.runtime_pins import pin_workflow_tools
 from services import app_task_service
 from services.app_generate_service import AppGenerateService
-from services.app_runtime import ChatModel, Message, RetrieveKnowledge, Run, StreamModel, StreamTool
+from services.app_runtime import (
+    ChatModel,
+    ExecuteCode,
+    HttpProxy,
+    HttpProxyRequestData,
+    HttpProxyResponseData,
+    Message,
+    RenderTemplate,
+    RetrieveKnowledge,
+    Run,
+    StreamModel,
+    StreamTool,
+)
 from services.human_input_v2.form_service import handle_form_timeouts
 from services.human_input_v2.submission_service import HumanInputSubmissionService, ServiceAPIFormActor
 from services.knowledge.entities.retrieval import Source, SourceMetadata
@@ -362,11 +378,23 @@ def _standalone_runner(
     stream_model: StreamModel = _default_chat,
     stream_tool: StreamTool | None = None,
     retrieve: RetrieveKnowledge | None = None,
+    execute_code: ExecuteCode | None = None,
+    render_template: RenderTemplate | None = None,
+    http_proxy: HttpProxy | None = None,
     monkeypatch: pytest.MonkeyPatch | None = None,
     delegate_embedded_model: bool = False,
 ) -> Generator[tuple[GrpcApplication, str, int]]:
     runner_dir = Path(__file__).resolve().parents[6] / "dify-runner"
-    server = build_runtime_server(sessions, _KEY, stream_model, stream_tool, retrieve)
+    server = build_runtime_server(
+        sessions,
+        _KEY,
+        stream_model,
+        stream_tool,
+        retrieve,
+        execute_code=execute_code,
+        render_template=render_template,
+        http_proxy=http_proxy,
+    )
     host_port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
     server.start()
     process = subprocess.Popen(
@@ -1340,3 +1368,199 @@ def test_differential_rollback_preserves_owner_and_matches_new_embedded_run(
         assert _normalize_persisted_run(sqlite_session_factory, emb_id) == _normalize_persisted_run(
             sqlite_session_factory, remote_run_id
         )
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_differential_code_and_template_transform(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Code (python3) and Template Transform nodes match across EmbeddedApplication and GrpcApplication."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_SANDBOX_ENABLED", True)
+
+    def controlled_sandbox(*, language: object, code: str, inputs: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
+        _ = code
+        lang = getattr(language, "value", str(language))
+        if lang == "jinja2":
+            return {"result": f"Rendered: {inputs['summary']}"}
+        if inputs.get("value") == "boom":
+            raise CodeExecutionError("sandbox error")
+        return {"summary": f"{inputs['value']}-computed", "count": len(str(inputs["value"]))}
+
+    monkeypatch.setattr(CodeExecutor, "execute_workflow_code_template", staticmethod(controlled_sandbox))
+
+    def host_code(
+        _run: Run, lang: Literal["python3", "javascript"], code: str, inputs: dict[str, JsonValue]
+    ) -> dict[str, JsonValue]:
+        return controlled_sandbox(language=lang, code=code, inputs=inputs)
+
+    def host_template(_run: Run, template: str, inputs: dict[str, JsonValue]) -> str:
+        return str(controlled_sandbox(language="jinja2", code=template, inputs=inputs)["result"])
+
+    ids = _Ids.fresh()
+    graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"type": "text-input", "variable": "value", "label": "Value", "required": True}],
+                },
+            },
+            {
+                "id": "c",
+                "data": {
+                    "type": "code",
+                    "title": "Compute",
+                    "code_language": "python3",
+                    "code": "def main(value): return {'summary': value, 'count': len(value)}",
+                    "variables": [{"variable": "value", "value_selector": ["s", "value"]}],
+                    "outputs": {"summary": {"type": "string"}, "count": {"type": "number"}},
+                },
+            },
+            {
+                "id": "t",
+                "data": {
+                    "type": "template-transform",
+                    "title": "Format",
+                    "template": "Rendered: {{ summary }}",
+                    "variables": [{"variable": "summary", "value_selector": ["c", "summary"]}],
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [
+                        {"variable": "text", "value_selector": ["t", "output"]},
+                        {"variable": "count", "value_selector": ["c", "count"]},
+                    ],
+                },
+            },
+        ],
+        "edges": [
+            {"source": "s", "target": "c"},
+            {"source": "c", "target": "t"},
+            {"source": "t", "target": "e"},
+        ],
+    }
+    _seed_graph(sqlite_session_factory, ids, graph)
+    with _standalone_runner(
+        sqlite_session_factory,
+        execute_code=host_code,
+        render_template=host_template,
+        monkeypatch=monkeypatch,
+    ) as (remote, _, _):
+        _assert_blocking_and_streaming_parity(sqlite_session_factory, ids, remote, {"value": "parity"})
+
+        # Failure parity when sandbox rejects execution
+        emb_fail_id, rem_fail_id = str(uuid4()), str(uuid4())
+        emb_fail = _embedded(sqlite_session_factory, ids, emb_fail_id, {"value": "boom"})
+        rem_fail_req = _embedded(sqlite_session_factory, ids, rem_fail_id, {"value": "boom"}).request()
+        emb_norm = _normalize_events(list(emb_fail.invoke_stream(emb_fail.request())), expected_run_id=emb_fail_id)
+        rem_norm = _normalize_events(list(remote.invoke_stream(rem_fail_req)), expected_run_id=rem_fail_id)
+        assert emb_norm.lifecycle == rem_norm.lifecycle
+        assert emb_norm.terminal_status == rem_norm.terminal_status == "failed"
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+@pytest.mark.parametrize("method", ["get", "post"])
+def test_differential_http_request(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
+    """No-auth HTTP Request (GET and POST JSON) matches across EmbeddedApplication and GrpcApplication."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_HTTP_ENABLED", True)
+
+    def handle_http(
+        req_method: str, url: str, headers: Mapping[str, str], body: bytes
+    ) -> tuple[int, dict[str, str], bytes]:
+        payload = json.dumps(
+            {
+                "method": req_method.lower(),
+                "url": url,
+                "x_trace": headers.get("X-Trace", headers.get("x-trace", "")),
+                "body": body.decode("utf-8"),
+            },
+            sort_keys=True,
+        ).encode()
+        return 200, {"content-type": "application/json"}, payload
+
+    def fake_get(url: str, max_retries: int = 0, **kwargs: object) -> HttpResponse:
+        _ = max_retries
+        headers = cast(Mapping[str, str], kwargs.get("headers") or {})
+        status, resp_headers, content = handle_http("get", url, headers, b"")
+        return HttpResponse(status_code=status, headers=resp_headers, content=content, url=url)
+
+    def fake_post(url: str, max_retries: int = 0, **kwargs: object) -> HttpResponse:
+        _ = max_retries
+        raw_content = kwargs.get("content")
+        raw_json = kwargs.get("json")
+        if raw_json is not None:
+            body = json.dumps(raw_json, ensure_ascii=False).encode()
+        elif isinstance(raw_content, (bytes, bytearray)):
+            body = bytes(raw_content)
+        elif isinstance(raw_content, str):
+            body = raw_content.encode("utf-8")
+        else:
+            body = b""
+        status, resp_headers, content = handle_http(
+            "post", url, cast(Mapping[str, str], kwargs.get("headers") or {}), body
+        )
+        return HttpResponse(status_code=status, headers=resp_headers, content=content, url=url)
+
+    monkeypatch.setattr(graphon_ssrf_proxy, "get", fake_get)
+    monkeypatch.setattr(graphon_ssrf_proxy, "post", fake_post)
+
+    def host_proxy(_run: Run, request: HttpProxyRequestData) -> HttpProxyResponseData:
+        status, resp_headers, content = handle_http(request.method, request.url, dict(request.headers), request.body)
+        return HttpProxyResponseData(status_code=status, headers=tuple(resp_headers.items()), body=content)
+
+    ids = _Ids.fresh()
+    body_cfg: dict[str, object] = (
+        {"type": "json", "data": [{"type": "text", "value": '{"msg":"{{#s.msg#}}"}'}]}
+        if method == "post"
+        else {"type": "none"}
+    )
+    graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"type": "text-input", "variable": "msg", "label": "Msg", "required": True}],
+                },
+            },
+            {
+                "id": "h",
+                "data": {
+                    "type": "http-request",
+                    "title": "CallAPI",
+                    "method": method,
+                    "url": "https://example.test/api",
+                    "authorization": {"type": "no-auth"},
+                    "headers": "X-Trace:{{#s.msg#}}",
+                    "params": "",
+                    "body": body_cfg,
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [
+                        {"variable": "status", "value_selector": ["h", "status_code"]},
+                        {"variable": "body", "value_selector": ["h", "body"]},
+                    ],
+                },
+            },
+        ],
+        "edges": [{"source": "s", "target": "h"}, {"source": "h", "target": "e"}],
+    }
+    _seed_graph(sqlite_session_factory, ids, graph)
+    with _standalone_runner(sqlite_session_factory, http_proxy=host_proxy, monkeypatch=monkeypatch) as (remote, _, _):
+        _assert_blocking_and_streaming_parity(sqlite_session_factory, ids, remote, {"msg": "hello"})

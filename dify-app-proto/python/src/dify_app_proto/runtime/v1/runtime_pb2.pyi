@@ -1764,17 +1764,28 @@ class ExecuteCodeRequest(google.protobuf.message.Message):
     LANGUAGE_FIELD_NUMBER: builtins.int
     CODE_FIELD_NUMBER: builtins.int
     INPUTS_JSON_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
+    NODE_ID_FIELD_NUMBER: builtins.int
     language: builtins.str
     code: builtins.str
     inputs_json: builtins.bytes
+    run_id: builtins.str
+    node_id: builtins.str
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
         language: builtins.str = ...,
         code: builtins.str = ...,
         inputs_json: builtins.bytes = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
+        node_id: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["code", b"code", "inputs_json", b"inputs_json", "language", b"language"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["code", b"code", "identity", b"identity", "inputs_json", b"inputs_json", "language", b"language", "node_id", b"node_id", "run_id", b"run_id"]) -> None: ...
 
 global___ExecuteCodeRequest = ExecuteCodeRequest
 
@@ -1799,15 +1810,26 @@ class RenderTemplateRequest(google.protobuf.message.Message):
 
     TEMPLATE_FIELD_NUMBER: builtins.int
     INPUTS_JSON_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
+    NODE_ID_FIELD_NUMBER: builtins.int
     template: builtins.str
     inputs_json: builtins.bytes
+    run_id: builtins.str
+    node_id: builtins.str
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
         template: builtins.str = ...,
         inputs_json: builtins.bytes = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
+        node_id: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["inputs_json", b"inputs_json", "template", b"template"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["identity", b"identity", "inputs_json", b"inputs_json", "node_id", b"node_id", "run_id", b"run_id", "template", b"template"]) -> None: ...
 
 global___RenderTemplateRequest = RenderTemplateRequest
 
@@ -1854,11 +1876,28 @@ class HttpProxyReq(google.protobuf.message.Message):
     URL_FIELD_NUMBER: builtins.int
     HEADERS_FIELD_NUMBER: builtins.int
     BODY_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
+    NODE_ID_FIELD_NUMBER: builtins.int
+    CONNECT_TIMEOUT_SECONDS_FIELD_NUMBER: builtins.int
+    READ_TIMEOUT_SECONDS_FIELD_NUMBER: builtins.int
+    WRITE_TIMEOUT_SECONDS_FIELD_NUMBER: builtins.int
+    SSL_VERIFY_FIELD_NUMBER: builtins.int
+    MAX_RETRIES_FIELD_NUMBER: builtins.int
     method: builtins.str
     url: builtins.str
     body: builtins.bytes
+    run_id: builtins.str
+    node_id: builtins.str
+    connect_timeout_seconds: builtins.int
+    read_timeout_seconds: builtins.int
+    write_timeout_seconds: builtins.int
+    ssl_verify: builtins.bool
+    max_retries: builtins.int
     @property
     def headers(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___HttpHeader]: ...
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
@@ -1866,8 +1905,17 @@ class HttpProxyReq(google.protobuf.message.Message):
         url: builtins.str = ...,
         headers: collections.abc.Iterable[global___HttpHeader] | None = ...,
         body: builtins.bytes = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
+        node_id: builtins.str = ...,
+        connect_timeout_seconds: builtins.int = ...,
+        read_timeout_seconds: builtins.int = ...,
+        write_timeout_seconds: builtins.int = ...,
+        ssl_verify: builtins.bool = ...,
+        max_retries: builtins.int = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["body", b"body", "headers", b"headers", "method", b"method", "url", b"url"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["body", b"body", "connect_timeout_seconds", b"connect_timeout_seconds", "headers", b"headers", "identity", b"identity", "max_retries", b"max_retries", "method", b"method", "node_id", b"node_id", "read_timeout_seconds", b"read_timeout_seconds", "run_id", b"run_id", "ssl_verify", b"ssl_verify", "url", b"url", "write_timeout_seconds", b"write_timeout_seconds"]) -> None: ...
 
 global___HttpProxyReq = HttpProxyReq
 

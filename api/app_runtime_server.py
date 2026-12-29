@@ -5,17 +5,20 @@ from collections.abc import Iterator
 
 import grpc
 from flask import Flask
-from pydantic import TypeAdapter
+from pydantic import JsonValue, TypeAdapter
 from sqlalchemy.orm import Session, sessionmaker
 
 from app_factory import create_app
 from configs import dify_config
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
+from core.helper.code_executor.code_executor import CodeExecutor
+from core.helper.ssrf_proxy import graphon_ssrf_proxy
 from core.model_manager import ModelManager
 from core.tools.entities.tool_entities import ToolInvokeFrom, ToolInvokeMessage, ToolProviderType
 from core.tools.tool_engine import ToolEngine
 from core.tools.tool_manager import ToolManager
+from core.workflow.template_rendering import CodeExecutorJinja2TemplateRenderer
 from extensions import ext_database
 from extensions.application_services.app_runtime import build_runtime_server
 from extensions.ext_application_services import application_services
@@ -25,11 +28,17 @@ from graphon.model_runtime.entities.message_entities import (
     UserPromptMessage,
 )
 from graphon.model_runtime.entities.model_entities import ModelType
+from graphon.nodes.code.entities import CodeLanguage
 from services.app_runtime import (
     ChatModel,
+    ExecuteCode,
+    HttpProxy,
+    HttpProxyRequestData,
+    HttpProxyResponseData,
     KnowledgeHit,
     KnowledgeSearch,
     Message,
+    RenderTemplate,
     RetrieveKnowledge,
     Run,
     StreamTool,
@@ -77,7 +86,14 @@ def main() -> None:
                     yield content
 
     server = build_runtime_server(
-        sessions, dify_config.INNER_API_KEY or "", stream_model, build_tool_stream(app, sessions), retrieve
+        sessions,
+        dify_config.INNER_API_KEY or "",
+        stream_model,
+        build_tool_stream(app, sessions),
+        retrieve,
+        execute_code=build_code_executor() if dify_config.APP_RUNTIME_SANDBOX_ENABLED else None,
+        render_template=build_template_renderer() if dify_config.APP_RUNTIME_SANDBOX_ENABLED else None,
+        http_proxy=build_http_proxy() if dify_config.APP_RUNTIME_HTTP_ENABLED else None,
     )
     server.add_secure_port(f"127.0.0.1:{args.port}", grpc.local_server_credentials())
     server.start()
@@ -165,6 +181,53 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
                 yield message.message.text
 
     return stream_tool
+
+
+def build_code_executor() -> ExecuteCode:
+    """Delegate validated Code nodes to the API's configured sandbox CodeExecutor."""
+
+    def execute(_run: Run, language: str, code: str, inputs: dict[str, JsonValue]) -> dict[str, JsonValue]:
+        result = CodeExecutor.execute_workflow_code_template(
+            language=CodeLanguage(language),
+            code=code,
+            inputs=inputs,
+        )
+        return dict(result)
+
+    return execute
+
+
+def build_template_renderer() -> RenderTemplate:
+    """Delegate validated Template Transform nodes to the API's sandbox Jinja2 renderer."""
+    renderer = CodeExecutorJinja2TemplateRenderer()
+
+    def render(_run: Run, template: str, inputs: dict[str, JsonValue]) -> str:
+        return renderer.render_template(template, inputs)
+
+    return render
+
+
+def build_http_proxy() -> HttpProxy:
+    """Delegate validated HTTP Request nodes to the API's SSRF-protected proxy client."""
+
+    def proxy(_run: Run, request: HttpProxyRequestData) -> HttpProxyResponseData:
+        method_fn = getattr(graphon_ssrf_proxy, request.method)
+        response = method_fn(
+            url=request.url,
+            headers=dict(request.headers),
+            content=request.body or None,
+            timeout=request.timeout,
+            ssl_verify=request.ssl_verify,
+            follow_redirects=True,
+            max_retries=request.max_retries,
+        )
+        return HttpProxyResponseData(
+            status_code=response.status_code,
+            headers=tuple(response.headers.items()),
+            body=response.content,
+        )
+
+    return proxy
 
 
 if __name__ == "__main__":

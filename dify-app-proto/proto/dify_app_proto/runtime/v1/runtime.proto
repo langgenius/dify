@@ -531,6 +531,9 @@ message ExecuteCodeRequest {
   string language = 1;
   string code = 2;
   bytes inputs_json = 3;
+  string run_id = 4;
+  RunIdentity identity = 5;
+  string node_id = 6;
 }
 
 message ExecuteCodeResponse {
@@ -540,6 +543,9 @@ message ExecuteCodeResponse {
 message RenderTemplateRequest {
   string template = 1;
   bytes inputs_json = 2;
+  string run_id = 3;
+  RunIdentity identity = 4;
+  string node_id = 5;
 }
 
 message RenderTemplateResponse {
@@ -557,6 +563,14 @@ message HttpProxyReq {
   string url = 2;
   repeated HttpHeader headers = 3;
   bytes body = 4;
+  string run_id = 5;
+  RunIdentity identity = 6;
+  string node_id = 7;
+  uint32 connect_timeout_seconds = 8;
+  uint32 read_timeout_seconds = 9;
+  uint32 write_timeout_seconds = 10;
+  bool ssl_verify = 11;
+  uint32 max_retries = 12;
 }
 
 message HttpProxyResp {

@@ -4,13 +4,15 @@ import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, Protocol, Self
+from typing import Literal, Protocol, Self, cast
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError, model_validator
 
 _object = TypeAdapter(dict[str, JsonValue])
 _local_nodes = frozenset({"start", "end", "if-else", "variable-aggregator", "list-operator"})
+_code_languages = frozenset({"python3", "javascript"})
+_http_methods = frozenset({"get", "head", "post", "put", "delete", "patch"})
 
 
 class AppRuntimeError(Exception):
@@ -91,6 +93,61 @@ StreamModel = Callable[[Run, ChatModel, list[Message]], Iterator[str]]
 ReadStorage = Callable[[str], Iterator[bytes]]
 
 type ToolAllowlist = frozenset[tuple[str, str, str]]
+
+
+@dataclass(frozen=True)
+class CodeNodeSpec:
+    """Host-validated Code node definition from an admitted workflow snapshot."""
+
+    node_id: str
+    language: Literal["python3", "javascript"]
+    code: str
+    variable_names: frozenset[str]
+
+
+@dataclass(frozen=True)
+class TemplateNodeSpec:
+    """Host-validated Template Transform node definition from an admitted workflow snapshot."""
+
+    node_id: str
+    template: str
+    variable_names: frozenset[str]
+
+
+@dataclass(frozen=True)
+class HttpNodeSpec:
+    """Host-validated HTTP Request node definition from an admitted workflow snapshot."""
+
+    node_id: str
+    method: str
+    ssl_verify: bool
+
+
+@dataclass(frozen=True)
+class HttpProxyRequestData:
+    """Bounded outbound HTTP request executed through the host SSRF policy."""
+
+    method: str
+    url: str
+    headers: tuple[tuple[str, str], ...]
+    body: bytes
+    timeout: tuple[float, float, float]
+    ssl_verify: bool
+    max_retries: int
+
+
+@dataclass(frozen=True)
+class HttpProxyResponseData:
+    """Bounded HTTP response returned to the standalone worker."""
+
+    status_code: int
+    headers: tuple[tuple[str, str], ...]
+    body: bytes
+
+
+type ExecuteCode = Callable[[Run, Literal["python3", "javascript"], str, dict[str, JsonValue]], dict[str, JsonValue]]
+type RenderTemplate = Callable[[Run, str, dict[str, JsonValue]], str]
+type HttpProxy = Callable[[Run, HttpProxyRequestData], HttpProxyResponseData]
 
 
 class RetrievalSettings(BaseModel):
@@ -493,8 +550,93 @@ def selected_model(graph: str, node_id: str) -> ChatModel:
     raise MissingPublicationError("Model node unavailable")
 
 
-def published_dsl(graph: str) -> bytes:
-    """Export only local workflow nodes and edges, excluding host variables and provider settings."""
+def _declared_variable_names(raw: object) -> frozenset[str]:
+    if raw is None:
+        return frozenset()
+    if not isinstance(raw, list):
+        raise UnsupportedWorkflowError("Invalid node variables")
+    names: set[str] = set()
+    for entry in raw:
+        if not isinstance(entry, dict) or not isinstance(entry.get("variable"), str) or not entry["variable"]:
+            raise UnsupportedWorkflowError("Invalid node variable selector")
+        names.add(entry["variable"])
+    return frozenset(names)
+
+
+def _validate_code_config(node_id: str, config: dict[str, JsonValue]) -> CodeNodeSpec:
+    language = config.get("code_language")
+    code = config.get("code")
+    if not isinstance(language, str) or language not in _code_languages or not isinstance(code, str) or not code:
+        raise UnsupportedWorkflowError("Unsupported code node")
+    return CodeNodeSpec(
+        node_id=node_id,
+        language=cast(Literal["python3", "javascript"], language),
+        code=code,
+        variable_names=_declared_variable_names(config.get("variables")),
+    )
+
+
+def _validate_template_config(node_id: str, config: dict[str, JsonValue]) -> TemplateNodeSpec:
+    template = config.get("template")
+    if not isinstance(template, str):
+        raise UnsupportedWorkflowError("Unsupported template node")
+    return TemplateNodeSpec(
+        node_id=node_id,
+        template=template,
+        variable_names=_declared_variable_names(config.get("variables")),
+    )
+
+
+def _validate_http_config(node_id: str, config: dict[str, JsonValue]) -> HttpNodeSpec:
+    method = config.get("method")
+    auth = config.get("authorization")
+    body = config.get("body")
+    ssl_verify = config.get("ssl_verify", True)
+    if not isinstance(method, str) or method.lower() not in _http_methods:
+        raise UnsupportedWorkflowError("Unsupported HTTP method")
+    if isinstance(auth, dict) and auth.get("type", "no-auth") != "no-auth":
+        raise UnsupportedWorkflowError("Authenticated HTTP nodes require host secret resolution")
+    if isinstance(body, dict):
+        body_type = body.get("type", "none")
+        if body_type == "binary":
+            raise UnsupportedWorkflowError("Binary HTTP request bodies are unsupported")
+        if body_type == "form-data":
+            items = body.get("data")
+            if isinstance(items, list) and any(isinstance(i, dict) and i.get("type") == "file" for i in items):
+                raise UnsupportedWorkflowError("File HTTP request bodies are unsupported")
+    if not isinstance(ssl_verify, bool):
+        raise UnsupportedWorkflowError("Invalid HTTP SSL verify flag")
+    return HttpNodeSpec(node_id=node_id, method=method.lower(), ssl_verify=ssl_verify)
+
+
+def _find_node_config(graph: str, node_id: str, expected_type: str) -> dict[str, JsonValue]:
+    nodes = _object.validate_json(graph).get("nodes")
+    if isinstance(nodes, list):
+        for node in nodes:
+            if isinstance(node, dict) and node.get("id") == node_id:
+                config = node.get("data")
+                if isinstance(config, dict) and config.get("type") == expected_type:
+                    return config
+    raise MissingPublicationError(f"Node unavailable: {expected_type}")
+
+
+def code_node_spec(graph: str, node_id: str) -> CodeNodeSpec:
+    """Resolve one Code node from the active run's saved graph."""
+    return _validate_code_config(node_id, _find_node_config(graph, node_id, "code"))
+
+
+def template_node_spec(graph: str, node_id: str) -> TemplateNodeSpec:
+    """Resolve one Template Transform node from the active run's saved graph."""
+    return _validate_template_config(node_id, _find_node_config(graph, node_id, "template-transform"))
+
+
+def http_node_spec(graph: str, node_id: str) -> HttpNodeSpec:
+    """Resolve one HTTP Request node from the active run's saved graph."""
+    return _validate_http_config(node_id, _find_node_config(graph, node_id, "http-request"))
+
+
+def published_dsl(graph: str, *, allow_sandbox: bool = False, allow_http: bool = False) -> bytes:
+    """Export admitted workflow nodes and edges, excluding host variables and provider secrets."""
     try:
         data = _object.validate_json(graph)
     except ValidationError:
@@ -503,11 +645,18 @@ def published_dsl(graph: str) -> bytes:
     if not isinstance(nodes, list) or not nodes:
         raise UnsupportedWorkflowError("Missing nodes")
     for node in nodes:
+        node_id = node.get("id") if isinstance(node, dict) else None
         config = node.get("data") if isinstance(node, dict) else None
         kind = config.get("type") if isinstance(config, dict) else None
         if kind == "llm" and isinstance(config, dict):
             model = chat_model(config)
             config["model"] = {"name": model.name, "provider": model.provider, "mode": model.mode}
+        elif kind == "code" and allow_sandbox and isinstance(config, dict) and isinstance(node_id, str):
+            _validate_code_config(node_id, config)
+        elif kind == "template-transform" and allow_sandbox and isinstance(config, dict) and isinstance(node_id, str):
+            _validate_template_config(node_id, config)
+        elif kind == "http-request" and allow_http and isinstance(config, dict) and isinstance(node_id, str):
+            _validate_http_config(node_id, config)
         elif not isinstance(kind, str) or kind not in _local_nodes:
             raise UnsupportedWorkflowError("Unsupported node")
     return json.dumps({"kind": "graph", "graph": {"nodes": nodes, "edges": data.get("edges", [])}}).encode()

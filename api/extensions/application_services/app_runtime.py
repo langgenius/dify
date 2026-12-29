@@ -15,7 +15,16 @@ from extensions.ext_storage import storage
 from graphon.runtime import VariablePool
 from libs.datetime_utils import ensure_naive_utc
 from repositories.app_runtime import SQLRuntimeStore
-from services.app_runtime import RetrieveKnowledge, Run, StreamModel, StreamTool, UnsupportedWorkflowError
+from services.app_runtime import (
+    ExecuteCode,
+    HttpProxy,
+    RenderTemplate,
+    RetrieveKnowledge,
+    Run,
+    StreamModel,
+    StreamTool,
+    UnsupportedWorkflowError,
+)
 from services.human_input_v2.delivery_service import HumanInputDeliveryService
 from services.human_input_v2.form_service import EndUserInitiator, FormExecutionContext, HumanInputFormService
 from services.human_input_v2.runtime import DifyHumanInputRuntime
@@ -27,10 +36,16 @@ def build_runtime_server(
     stream_model: StreamModel,
     stream_tool: StreamTool | None = None,
     retrieve: RetrieveKnowledge | None = None,
+    execute_code: ExecuteCode | None = None,
+    render_template: RenderTemplate | None = None,
+    http_proxy: HttpProxy | None = None,
 ) -> grpc.Server:
     """Wire scoped persistence and transport. Missing adapters or an empty allowlist disable tool dispatch."""
     allowed = dify_config.APP_RUNTIME_READ_ONLY_TOOLS if stream_tool else frozenset()
     search = retrieve if dify_config.APP_RUNTIME_KNOWLEDGE_ENABLED else None
+    code_fn = execute_code if dify_config.APP_RUNTIME_SANDBOX_ENABLED else None
+    template_fn = render_template if dify_config.APP_RUNTIME_SANDBOX_ENABLED else None
+    http_fn = http_proxy if dify_config.APP_RUNTIME_HTTP_ENABLED else None
 
     def create_approval(run: Run, created: datetime, execution_id: str, data: HumanInputNodeData) -> str:
         """Create an initiator-only grant for an admitted run. Its plaintext token never reaches the worker."""
@@ -61,6 +76,8 @@ def build_runtime_server(
             read_only_tools=allowed,
             allow_knowledge=search is not None,
             create_approval=create_approval if dify_config.APP_RUNTIME_HUMAN_INPUT_ENABLED else None,
+            allow_sandbox=code_fn is not None or template_fn is not None,
+            allow_http=http_fn is not None,
         ),
         key,
         stream_model,
@@ -69,6 +86,9 @@ def build_runtime_server(
         stream_tool if allowed else None,
         search,
         dify_config.APP_RUNTIME_HUMAN_INPUT_ENABLED,
+        execute_code=code_fn,
+        render_template=template_fn,
+        http_proxy=http_fn,
     )
     server = grpc.server(ThreadPoolExecutor(max_workers=8), maximum_concurrent_rpcs=32)
     rpc.add_RuntimeDiscoveryServiceServicer_to_server(host, server)

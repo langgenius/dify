@@ -258,6 +258,19 @@ memory, polling, structured output and usage settlement are unsupported.
 Other node types still use their existing adapters. Leave both settings
 unset for the original local execution path.
 
+### Standalone Code, Template Transform, and HTTP Request (opt-in)
+
+Set `APP_RUNTIME_SANDBOX_ENABLED=true` on the Runtime host to admit `code` (`python3` or
+`javascript`) and `template-transform` (Jinja2) nodes via `ExecuteSandboxCode` and
+`RenderSandboxTemplate`. The host verifies the active `RUNNING` run, compares `language`,
+`code` / `template`, and declared variable names against the saved graph snapshot, and
+executes through the API's configured sandbox.
+
+Set `APP_RUNTIME_HTTP_ENABLED=true` on the Runtime host to admit `no-auth` `http-request`
+nodes (excluding binary and file form-data bodies) via `HttpProxyRequest`. The host checks
+the active run, matches the node's HTTP method, validates URL scheme/bounds/headers, and
+executes outbound requests through Dify's SSRF-protected proxy with redirect validation.
+
 ### Standalone knowledge retrieval
 
 Set `APP_RUNTIME_KNOWLEDGE_ENABLED=true` on the Runtime host to admit a
@@ -409,9 +422,10 @@ Run `make -C dify-runner test-diff` (also included in `make -C dify-runner test-
 to execute the [differential parity suite](../api/tests/unit_tests/core/app/runner/test_differential_parity.py)
 against both `EmbeddedApplication` and `GrpcApplication` with controlled dependencies on SQLite.
 The suite covers every currently migrated node (`start`, `end`, `if-else`, `variable-aggregator`,
-`list-operator`, static text `llm`, builtin read-only `tool`, `knowledge-retrieval` v1,
-pinned workflow `tool` with `document-extractor`, and `human-input` v2) plus blocking/streaming
-calls, failures, cancellation, reconnect/replay, pause/resume, and rollback.
+`list-operator`, static text `llm`, `code`, `template-transform`, `http-request`, builtin read-only
+`tool`, `knowledge-retrieval` v1, pinned workflow `tool` with `document-extractor`, and
+`human-input` v2) plus blocking/streaming calls, failures, cancellation, reconnect/replay,
+pause/resume, and rollback.
 
 Documented intentional differences normalized by the harness:
 

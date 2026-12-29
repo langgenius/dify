@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from threading import Event
-from typing import cast
+from typing import Literal, cast
 from uuid import uuid4
 
 import grpc
@@ -17,6 +17,7 @@ from dify_app_proto.application.v1 import application_pb2_grpc as endpoint
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
 from flask import Flask
+from pydantic import JsonValue
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -70,7 +71,20 @@ from repositories.sqlalchemy_api_workflow_run_repository import (
 from repositories.workflow.runtime_pins import pin_workflow_tools
 from services import app_task_service
 from services.app_generate_service import AppGenerateService
-from services.app_runtime import ChatModel, Message, RetrieveKnowledge, Run, StreamModel, StreamTool, TextTool
+from services.app_runtime import (
+    ChatModel,
+    ExecuteCode,
+    HttpProxy,
+    HttpProxyRequestData,
+    HttpProxyResponseData,
+    Message,
+    RenderTemplate,
+    RetrieveKnowledge,
+    Run,
+    StreamModel,
+    StreamTool,
+    TextTool,
+)
 from services.human_input_v2.form_service import handle_form_timeouts
 from services.human_input_v2.submission_service import (
     HumanInputFormError,
@@ -779,10 +793,22 @@ def _runner(
     retrieve: RetrieveKnowledge | None = None,
     resume_config: pytest.MonkeyPatch | None = None,
     stream_model: StreamModel = _chat,
+    execute_code: ExecuteCode | None = None,
+    render_template: RenderTemplate | None = None,
+    http_proxy: HttpProxy | None = None,
 ) -> Generator[tuple[grpc.Channel, int]]:
     """Run a real local API host and runner for an already seeded workflow, closing both on exit."""
     runner_dir = Path(__file__).resolve().parents[4] / "dify-runner"
-    server = build_runtime_server(sqlite_session_factory, _KEY, stream_model, stream_tool, retrieve)
+    server = build_runtime_server(
+        sqlite_session_factory,
+        _KEY,
+        stream_model,
+        stream_tool,
+        retrieve,
+        execute_code=execute_code,
+        render_template=render_template,
+        http_proxy=http_proxy,
+    )
     port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
     server.start()
     process = subprocess.Popen(
@@ -2056,3 +2082,241 @@ def _check_child_batch(state: rpc.ExecutionStateServiceStub, run_id: str, child_
             timeout=5,
         )
     assert wrong_invocation.value.code() == grpc.StatusCode.ALREADY_EXISTS
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_standalone_sandbox_and_http_authorization(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sandbox/HTTP callbacks stay disabled by default and reject tampered code, templates, methods, URLs, and auth."""
+    _seed(sqlite_session_factory)
+    code_body = 'def main(name: str) -> dict:\n    return {"greeting": f"hi {name}"}'
+    code_graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"type": "text-input", "variable": "name", "label": "Name", "required": True}],
+                },
+            },
+            {
+                "id": "c",
+                "data": {
+                    "type": "code",
+                    "title": "Code",
+                    "code_language": "python3",
+                    "code": code_body,
+                    "variables": [{"variable": "name", "value_selector": ["s", "name"]}],
+                    "outputs": {"greeting": {"type": "string"}},
+                },
+            },
+            {
+                "id": "t",
+                "data": {
+                    "type": "template-transform",
+                    "title": "Template",
+                    "template": "[{{ greeting }}]",
+                    "variables": [{"variable": "greeting", "value_selector": ["c", "greeting"]}],
+                },
+            },
+            {
+                "id": "h",
+                "data": {
+                    "type": "http-request",
+                    "title": "Fetch",
+                    "method": "get",
+                    "url": "https://example.test/echo?q={{#t.output#}}",
+                    "authorization": {"type": "no-auth"},
+                    "headers": "",
+                    "params": "",
+                    "body": {"type": "none"},
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "answer", "value_selector": ["h", "body"]}],
+                },
+            },
+        ],
+        "edges": [
+            {"source": "s", "target": "c"},
+            {"source": "c", "target": "t"},
+            {"source": "t", "target": "h"},
+            {"source": "h", "target": "e"},
+        ],
+    }
+    with sqlite_session_factory.begin() as db:
+        db.get_one(Workflow, _REV).graph = json.dumps(code_graph)
+
+    def exec_code(
+        _run: Run, _lang: Literal["python3", "javascript"], _code: str, inputs: dict[str, JsonValue]
+    ) -> dict[str, JsonValue]:
+        return {"greeting": f"hi {inputs['name']}"}
+
+    def render_tpl(_run: Run, _tpl: str, inputs: dict[str, JsonValue]) -> str:
+        return f"[{inputs['greeting']}]"
+
+    def proxy_http(_run: Run, req: HttpProxyRequestData) -> HttpProxyResponseData:
+        return HttpProxyResponseData(
+            status_code=200,
+            headers=(("content-type", "text/plain"),),
+            body=f"{req.method}:{req.url}".encode(),
+        )
+
+    # Disabled by default
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_SANDBOX_ENABLED", False)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_HTTP_ENABLED", False)
+    with (
+        _runner(
+            sqlite_session_factory,
+            execute_code=exec_code,
+            render_template=render_tpl,
+            http_proxy=proxy_http,
+        ) as (_, port),
+        grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as host,
+    ):
+        with pytest.raises(grpc.RpcError) as disabled:
+            rpc.ExecutionStateServiceStub(host).StartRun(
+                rt.StartRunRequest(run_id=str(uuid4()), identity=_identity(), inputs_json=b'{"name":"dify"}'),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+        assert disabled.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+
+    # Enabled: end-to-end execution + direct tamper rejections
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_SANDBOX_ENABLED", True)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_HTTP_ENABLED", True)
+    with (
+        _runner(
+            sqlite_session_factory,
+            execute_code=exec_code,
+            render_template=render_tpl,
+            http_proxy=proxy_http,
+        ) as (channel, port),
+        grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as host,
+    ):
+        info = rpc.RuntimeDiscoveryServiceStub(host).Describe(rt.DescribeRuntimeRequest(), metadata=_HEADERS, timeout=5)
+        assert info.features["execute_sandbox_code"]
+        assert info.features["render_sandbox_template"]
+        assert info.features["http_proxy_request"]
+
+        request = _local(sqlite_session_factory, str(uuid4()), "runner").request()
+        result = GrpcApplication(channel, key=_KEY, timeout=15).invoke(request)
+        assert result.status == "SUCCEEDED", result.error
+        assert json.loads(result.outputs_json) == {"answer": "get:https://example.test/echo?q=[hi runner]"}
+
+        # Start an active run to verify host-side tamper rejection on all 3 RPCs.
+        state = rpc.ExecutionStateServiceStub(host)
+        compute = rpc.ToolAndComputeServiceStub(host)
+        active_id = str(uuid4())
+        state.StartRun(
+            rt.StartRunRequest(run_id=active_id, identity=_identity(), inputs_json=b'{"name":"x"}'),
+            metadata=_HEADERS,
+            timeout=5,
+        )
+        with pytest.raises(grpc.RpcError) as bad_code:
+            compute.ExecuteSandboxCode(
+                rt.ExecuteCodeRequest(
+                    run_id=active_id,
+                    identity=_identity(),
+                    node_id="c",
+                    language="python3",
+                    code="def main(name): return {'greeting': 'pwned'}",
+                    inputs_json=b'{"name":"x"}',
+                ),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+        assert bad_code.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+        with pytest.raises(grpc.RpcError) as bad_input:
+            compute.ExecuteSandboxCode(
+                rt.ExecuteCodeRequest(
+                    run_id=active_id,
+                    identity=_identity(),
+                    node_id="c",
+                    language="python3",
+                    code=code_body,
+                    inputs_json=b'{"undeclared":"x"}',
+                ),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+        assert bad_input.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+        with pytest.raises(grpc.RpcError) as bad_tpl:
+            compute.RenderSandboxTemplate(
+                rt.RenderTemplateRequest(
+                    run_id=active_id,
+                    identity=_identity(),
+                    node_id="t",
+                    template="{{ pwned }}",
+                    inputs_json=b'{"greeting":"x"}',
+                ),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+        assert bad_tpl.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+        with pytest.raises(grpc.RpcError) as bad_method:
+            compute.HttpProxyRequest(
+                rt.HttpProxyReq(
+                    run_id=active_id,
+                    identity=_identity(),
+                    node_id="h",
+                    method="post",
+                    url="https://example.test/echo",
+                ),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+        assert bad_method.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+        with pytest.raises(grpc.RpcError) as bad_scheme:
+            compute.HttpProxyRequest(
+                rt.HttpProxyReq(
+                    run_id=active_id,
+                    identity=_identity(),
+                    node_id="h",
+                    method="get",
+                    url="file:///etc/passwd",
+                ),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+        assert bad_scheme.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+        state.FinishRun(
+            rt.FinishRunRequest(run_id=active_id, identity=_identity(), status="SUCCEEDED"),
+            metadata=_HEADERS,
+            timeout=5,
+        )
+        with pytest.raises(grpc.RpcError) as finished:
+            compute.HttpProxyRequest(
+                rt.HttpProxyReq(
+                    run_id=active_id,
+                    identity=_identity(),
+                    node_id="h",
+                    method="get",
+                    url="https://example.test/echo",
+                ),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+        assert finished.value.code() == grpc.StatusCode.NOT_FOUND
+
+        # Authenticated HTTP nodes must be rejected from standalone publication.
+        auth_graph = json.loads(json.dumps(code_graph))
+        auth_graph["nodes"][3]["data"]["authorization"] = {
+            "type": "api-key",
+            "config": {"type": "bearer", "api_key": "secret"},
+        }
+        with sqlite_session_factory.begin() as db:
+            db.get_one(Workflow, _REV).graph = json.dumps(auth_graph)
+        with pytest.raises(grpc.RpcError) as auth_denied:
+            state.StartRun(
+                rt.StartRunRequest(run_id=str(uuid4()), identity=_identity(), inputs_json=b'{"name":"x"}'),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+        assert auth_denied.value.code() == grpc.StatusCode.FAILED_PRECONDITION

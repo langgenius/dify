@@ -38,6 +38,9 @@ def execute(
     retrieve=None,
     checkpoint: bytes = b"",
     approval=None,
+    execute_code=None,
+    render_template=None,
+    http_proxy=None,
 ) -> None:
     inputs = json.loads(request.inputs_json or b"{}")
     if not isinstance(inputs, dict):
@@ -121,6 +124,12 @@ def execute(
             hosted.add("tool")
         if retrieve and request.revision_id and context.bundle_sha256:
             hosted.add("knowledge-retrieval")
+        if execute_code and request.revision_id and context.bundle_sha256:
+            hosted.add("code")
+        if render_template and request.revision_id and context.bundle_sha256:
+            hosted.add("template-transform")
+        if http_proxy and request.revision_id and context.bundle_sha256:
+            hosted.add("http-request")
         if kinds - LOCAL_NODES - hosted:
             emit("workflow_failed", error="unsupported node type")
             return
@@ -137,7 +146,15 @@ def execute(
             from dify_runner_core.node_factory import chat_engine
 
             engine = chat_engine(
-                graph, request.revision_id, inputs, invoke, tool_stream, retrieve
+                graph,
+                request.revision_id,
+                inputs,
+                invoke,
+                tool_stream,
+                retrieve,
+                execute_code,
+                render_template,
+                http_proxy,
             )
         else:
             engine = dsl.loads(

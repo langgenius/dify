@@ -295,7 +295,15 @@ def resolve_text_inputs(
     return graph, app_id, json.dumps(values)
 
 
-def load_publication(session: Session, root: Workflow, *, allow_tools: bool, allowed: ToolAllowlist) -> Publication:
+def load_publication(
+    session: Session,
+    root: Workflow,
+    *,
+    allow_tools: bool,
+    allowed: ToolAllowlist,
+    allow_sandbox: bool = False,
+    allow_http: bool = False,
+) -> Publication:
     """Given an authorized root, recheck pinned sources and revocations without following new versions."""
     if any(
         n["data"].get("type") == "tool" and n["data"].get("provider_type") in ("builtin", "plugin")
@@ -303,7 +311,7 @@ def load_publication(session: Session, root: Workflow, *, allow_tools: bool, all
     ):
         return Publication(_tool_dsl(root, allowed), {})
     if not allow_tools or not _has_tool(root):
-        return Publication(published_dsl(root.graph), {})
+        return Publication(published_dsl(root.graph, allow_sandbox=allow_sandbox, allow_http=allow_http), {})
     sources = pinned_sources(session, root.tenant_id, root.id)
     return Publication(
         _tool_dsl(root, allowed),

@@ -892,6 +892,12 @@ class InnerAPIConfig(BaseSettings):
     APP_RUNTIME_KNOWLEDGE_ENABLED: bool = Field(
         default=False, description="Allow standalone text retrieval from published workflow dataset bindings"
     )
+    APP_RUNTIME_SANDBOX_ENABLED: bool = Field(
+        default=False, description="Allow standalone Code and Template Transform execution via RuntimeHost sandbox"
+    )
+    APP_RUNTIME_HTTP_ENABLED: bool = Field(
+        default=False, description="Allow standalone no-auth HTTP Request execution via RuntimeHost SSRF proxy"
+    )
     APP_RUNTIME_READ_ONLY_TOOLS: frozenset[tuple[str, str, str]] = Field(
         default=frozenset(),
         description="Reviewed read-only text tools: JSON triples [provider_type, provider_id, tool_name]",

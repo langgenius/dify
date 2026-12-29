@@ -15,11 +15,15 @@ from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter
 
 from services.app_runtime import (
+    ExecuteCode,
+    HttpProxy,
+    HttpProxyRequestData,
     Message,
     MissingPublicationError,
     NodeResult,
     Publication,
     ReadStorage,
+    RenderTemplate,
     Result,
     RetrieveKnowledge,
     Revision,
@@ -32,7 +36,10 @@ from services.app_runtime import (
     Terminal,
     UnsupportedWorkflowError,
     Upload,
+    code_node_spec,
+    http_node_spec,
     selected_model,
+    template_node_spec,
 )
 
 
@@ -123,6 +130,9 @@ class RuntimeHost(
         stream_tool: StreamTool | None,
         retrieve: RetrieveKnowledge | None,
         allow_approval: bool,
+        execute_code: ExecuteCode | None = None,
+        render_template: RenderTemplate | None = None,
+        http_proxy: HttpProxy | None = None,
     ) -> None:
         """Fail closed on a missing key or characters invalid for gRPC metadata."""
         if not key or not key.isascii() or not key.isprintable() or " " in key:
@@ -133,6 +143,9 @@ class RuntimeHost(
         self._stream_tool = stream_tool
         self._retrieve = retrieve
         self._allow_approval = allow_approval
+        self._execute_code = execute_code
+        self._render_template = render_template
+        self._http_proxy = http_proxy
         self._read_storage = read_storage
         self._max_depth = max_depth
 
@@ -277,6 +290,119 @@ class RuntimeHost(
                 yield rt.ToolEvent(event_type="text", text=text)
 
     @override
+    def ExecuteSandboxCode(
+        self, request: rt.ExecuteCodeRequest, context: grpc.ServicerContext
+    ) -> rt.ExecuteCodeResponse:
+        """Execute only the exact Code node from an active standalone run's saved graph."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            if self._execute_code is None:
+                raise UnsupportedWorkflowError("Sandbox code execution disabled")
+            if not request.node_id or len(request.node_id) > 255 or len(request.inputs_json) > 1 << 20:
+                raise ValueError("Invalid code execution request")
+            graph = self._store.active_graph(run, local_task_id=None, tool_path=())
+            spec = code_node_spec(graph, request.node_id)
+            if request.language != spec.language or request.code != spec.code:
+                raise UnsupportedWorkflowError("Code node mismatch")
+            inputs = _object.validate_json(request.inputs_json or b"{}")
+            if not inputs.keys() <= spec.variable_names:
+                raise UnsupportedWorkflowError("Undeclared code input")
+            outputs = _object.validate_python(self._execute_code(run, spec.language, spec.code, inputs))
+            encoded = json.dumps(outputs, ensure_ascii=False, allow_nan=False).encode()
+            if len(encoded) > 2 << 20:
+                raise UnsupportedWorkflowError("Code output too large")
+            return rt.ExecuteCodeResponse(outputs_json=encoded)
+
+    @override
+    def RenderSandboxTemplate(
+        self, request: rt.RenderTemplateRequest, context: grpc.ServicerContext
+    ) -> rt.RenderTemplateResponse:
+        """Render only the exact Template Transform node from an active standalone run's saved graph."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            if self._render_template is None:
+                raise UnsupportedWorkflowError("Sandbox template rendering disabled")
+            if not request.node_id or len(request.node_id) > 255 or len(request.inputs_json) > 1 << 20:
+                raise ValueError("Invalid template request")
+            graph = self._store.active_graph(run, local_task_id=None, tool_path=())
+            spec = template_node_spec(graph, request.node_id)
+            if request.template != spec.template:
+                raise UnsupportedWorkflowError("Template node mismatch")
+            inputs = _object.validate_json(request.inputs_json or b"{}")
+            if not inputs.keys() <= spec.variable_names:
+                raise UnsupportedWorkflowError("Undeclared template input")
+            output = self._render_template(run, spec.template, inputs)
+            if not isinstance(output, str) or len(output.encode()) > 1 << 20:
+                raise UnsupportedWorkflowError("Template output too large")
+            return rt.RenderTemplateResponse(output=output)
+
+    @override
+    def HttpProxyRequest(self, request: rt.HttpProxyReq, context: grpc.ServicerContext) -> rt.HttpProxyResp:
+        """Forward an active HTTP Request node through the host's SSRF-protected HTTP proxy."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            if self._http_proxy is None:
+                raise UnsupportedWorkflowError("HTTP proxy disabled")
+            if (
+                not request.node_id
+                or len(request.node_id) > 255
+                or not request.url
+                or len(request.url) > 8192
+                or "\r" in request.url
+                or "\n" in request.url
+                or len(request.headers) > 64
+                or len(request.body) > 1 << 20
+            ):
+                raise ValueError("Invalid HTTP proxy request")
+            parsed = urlsplit(request.url)
+            if parsed.scheme not in ("http", "https") or not parsed.hostname:
+                raise ValueError("Invalid HTTP URL")
+            graph = self._store.active_graph(run, local_task_id=None, tool_path=())
+            spec = http_node_spec(graph, request.node_id)
+            method = request.method.lower()
+            if method != spec.method:
+                raise UnsupportedWorkflowError("HTTP method mismatch")
+            header_bytes = 0
+            headers: list[tuple[str, str]] = []
+            for header in request.headers:
+                if (
+                    not header.name
+                    or not header.name.isascii()
+                    or any(ch in header.name for ch in "\r\n:")
+                    or any(ch in header.value for ch in "\r\n")
+                ):
+                    raise ValueError("Invalid HTTP header")
+                header_bytes += len(header.name) + len(header.value)
+                if header_bytes > 32768:
+                    raise ValueError("HTTP headers too large")
+                headers.append((header.name, header.value))
+            timeout = (
+                float(min(max(request.connect_timeout_seconds or 10, 1), 60)),
+                float(min(max(request.read_timeout_seconds or 60, 1), 120)),
+                float(min(max(request.write_timeout_seconds or 20, 1), 60)),
+            )
+            ssl_verify = True if spec.ssl_verify else request.ssl_verify
+            response = self._http_proxy(
+                run,
+                HttpProxyRequestData(
+                    method=method,
+                    url=request.url,
+                    headers=tuple(headers),
+                    body=request.body,
+                    timeout=timeout,
+                    ssl_verify=ssl_verify,
+                    max_retries=min(request.max_retries, 3),
+                ),
+            )
+            if not 100 <= response.status_code <= 599 or len(response.body) > 2 << 20:
+                raise UnsupportedWorkflowError("Invalid HTTP proxy response")
+            return rt.HttpProxyResp(
+                status_code=response.status_code,
+                headers=[rt.HttpHeader(name=name, value=value) for name, value in response.headers],
+                body=response.body,
+            )
+
+    @override
     def RetrieveKnowledge(self, request: rt.KnowledgeQuery, context: grpc.ServicerContext) -> rt.KnowledgeResult:
         """Require an exact saved query; never accept dataset overrides, attachments or provider configuration."""
         with _boundary(context):
@@ -349,6 +475,9 @@ class RuntimeHost(
                 "human_input_v2_approval": self._allow_approval,
                 "invoke_tool": self._stream_tool is not None,
                 "retrieve_knowledge": self._retrieve is not None,
+                "execute_sandbox_code": self._execute_code is not None,
+                "render_sandbox_template": self._render_template is not None,
+                "http_proxy_request": self._http_proxy is not None,
                 "finish_run": True,
                 "invoke_model_stream": True,
                 "node_execution_metadata": True,

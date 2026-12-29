@@ -11,6 +11,9 @@ from graphon.dsl.node_factory import (
     SlimDslNodeFactory,
     _PassthroughPromptMessageSerializer,
     _TextOnlyFileSaver,
+    _TextOnlyHttpResponseFileManager,
+    _UnsupportedHttpFileReferenceFactory,
+    _UnsupportedHttpRequestFileManager,
 )
 from graphon.engine import Engine
 from graphon.entities.base_node_data import BaseNodeData
@@ -18,13 +21,31 @@ from graphon.entities.graph_config import NodeConfigDict, NodeConfigDictAdapter
 from graphon.enums import BuiltinNodeTypes, NodeType
 from graphon.graph.graph import Graph
 from graphon.nodes.base.node import Node
+from graphon.nodes.code.code_node import CodeNode
+from graphon.nodes.code.entities import CodeNodeData
+from graphon.nodes.code.limits import CodeNodeLimits
+from graphon.nodes.http_request import build_http_request_config
+from graphon.nodes.http_request.entities import HttpRequestNodeData
+from graphon.nodes.http_request.node import HttpRequestNode, HttpRequestNodeDependencies
 from graphon.nodes.llm import LLMNodeData
+from graphon.nodes.template_transform.entities import TemplateTransformNodeData
+from graphon.nodes.template_transform.template_transform_node import (
+    TemplateTransformNode,
+)
 from graphon.nodes.tool.entities import ToolNodeData, ToolProviderType
 from graphon.nodes.tool.tool_node import ToolNode
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.runtime.init_params import InitParams
 
 from .host_chat import HostChat
+from .host_compute import (
+    ExecuteCodeCallback,
+    HostCodeExecutor,
+    HostHttpClient,
+    HostTemplateRenderer,
+    HttpProxyCallback,
+    RenderTemplateCallback,
+)
 from .host_tool import HostTool, ToolStream
 from .nodes.llm import DifyLLMNode
 from .triggers import TRIGGER_NODE_TYPES
@@ -144,6 +165,9 @@ class RunnerNodeFactory(SlimDslNodeFactory):
     path: tuple[str, ...] = ()
     retrieve: Callable[[rt.KnowledgeQuery], rt.KnowledgeResult] | None = None
     approval: rt.FormOutcome | None = None
+    execute_code: ExecuteCodeCallback | None = None
+    render_template: RenderTemplateCallback | None = None
+    http_proxy: HttpProxyCallback | None = None
 
     def _text_tool(self, payload):
         data = ToolNodeData.model_validate(payload)
@@ -159,6 +183,21 @@ class RunnerNodeFactory(SlimDslNodeFactory):
 
     def validate_node(self, node_config):
         req = self._node_request(node_config)
+        if req.node_type == "code":
+            if self.execute_code is None:
+                raise ValueError("Missing host code executor")
+            CodeNodeData.model_validate(req.data_payload)
+            return CodeNode.execution_type
+        if req.node_type == "template-transform":
+            if self.render_template is None:
+                raise ValueError("Missing host template renderer")
+            TemplateTransformNodeData.model_validate(req.data_payload)
+            return TemplateTransformNode.execution_type
+        if req.node_type == "http-request":
+            if self.http_proxy is None:
+                raise ValueError("Missing host HTTP proxy")
+            HttpRequestNodeData.model_validate(req.data_payload)
+            return HttpRequestNode.execution_type
         if req.node_type == "human-input":
             from .nodes.host_form import ApprovalData, HostApproval
 
@@ -181,6 +220,72 @@ class RunnerNodeFactory(SlimDslNodeFactory):
 
     def create_node(self, node_config):
         req = self._node_request(node_config)
+        if req.node_type == "code":
+            if self.execute_code is None:
+                raise ValueError("Missing host code executor")
+            return create_node(
+                node_class=CodeNode,
+                node_id=req.node_id,
+                data=CodeNodeData.model_validate(req.data_payload),
+                init_params=self.init_params,
+                runtime_state=self.runtime_state,
+                dependencies={
+                    "code_executor": HostCodeExecutor(req.node_id, self.execute_code),
+                    "code_limits": CodeNodeLimits(
+                        max_string_length=80000,
+                        max_number=9223372036854775807,
+                        min_number=-9223372036854775808,
+                        max_precision=20,
+                        max_depth=5,
+                        max_number_array_length=1000,
+                        max_string_array_length=30,
+                        max_object_array_length=30,
+                    ),
+                },
+            )
+        if req.node_type == "template-transform":
+            if self.render_template is None:
+                raise ValueError("Missing host template renderer")
+            return create_node(
+                node_class=TemplateTransformNode,
+                node_id=req.node_id,
+                data=TemplateTransformNodeData.model_validate(req.data_payload),
+                init_params=self.init_params,
+                runtime_state=self.runtime_state,
+                dependencies={
+                    "jinja2_template_renderer": HostTemplateRenderer(
+                        req.node_id, self.render_template
+                    ),
+                    "max_output_length": 80000,
+                },
+            )
+        if req.node_type == "http-request":
+            if self.http_proxy is None:
+                raise ValueError("Missing host HTTP proxy")
+            return create_node(
+                node_class=HttpRequestNode,
+                node_id=req.node_id,
+                data=HttpRequestNodeData.model_validate(req.data_payload),
+                init_params=self.init_params,
+                runtime_state=self.runtime_state,
+                dependencies={
+                    "http_request_config": build_http_request_config(
+                        max_connect_timeout=60,
+                        max_read_timeout=120,
+                        max_write_timeout=60,
+                        max_binary_size=2 << 20,
+                        max_text_size=1 << 20,
+                        ssl_verify=True,
+                        ssrf_default_max_retries=3,
+                    ),
+                    "dependencies": HttpRequestNodeDependencies(
+                        http_client=HostHttpClient(req.node_id, self.http_proxy),
+                        tool_file_manager_factory=_TextOnlyHttpResponseFileManager,
+                        file_manager=_UnsupportedHttpRequestFileManager(),
+                        file_reference_factory=_UnsupportedHttpFileReferenceFactory(),
+                    ),
+                },
+            )
         if req.node_type == "human-input":
             from .nodes.host_form import ApprovalData, HostApproval
 
@@ -274,7 +379,17 @@ def restore_engine(
     )
 
 
-def chat_engine(graph, workflow_id, inputs, invoke, tool_stream=None, retrieve=None):
+def chat_engine(
+    graph,
+    workflow_id,
+    inputs,
+    invoke,
+    tool_stream=None,
+    retrieve=None,
+    execute_code=None,
+    render_template=None,
+    http_proxy=None,
+):
     (root,) = [node["id"] for node in graph["nodes"] if node["data"]["type"] == "start"]
     pool = VariablePool()
     for key, value in inputs.items():
@@ -293,6 +408,9 @@ def chat_engine(graph, workflow_id, inputs, invoke, tool_stream=None, retrieve=N
         invoke=invoke,
         tool_stream=tool_stream,
         retrieve=retrieve,
+        execute_code=execute_code,
+        render_template=render_template,
+        http_proxy=http_proxy,
     )
     return Engine(
         graph=Graph.init(graph_config=graph, node_factory=factory, root_node_id=root),

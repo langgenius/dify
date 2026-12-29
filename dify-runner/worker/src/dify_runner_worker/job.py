@@ -37,6 +37,9 @@ def run_graph(
     retrieve=None,
     checkpoint=b"",
     approval=None,
+    execute_code=None,
+    render_template=None,
+    http_proxy=None,
 ) -> tuple[str, dict]:
     # The control thread remains responsive even if Graphon is blocked in a node.
     events = queue.Queue(maxsize=32)
@@ -57,6 +60,9 @@ def run_graph(
                 retrieve,
                 checkpoint,
                 approval,
+                execute_code,
+                render_template,
+                http_proxy,
             )
         except Exception:  # noqa: BLE001 - Graphon errors can contain user inputs and env values.
             events.put(("workflow_failed", {"error": "invalid workflow or inputs"}))
@@ -258,6 +264,30 @@ def handle(
                     except grpc.RpcError:
                         raise ValueError("Hosted retrieval failed") from None
 
+                def execute_code(call):
+                    call.identity.CopyFrom(identity)
+                    call.run_id = request.run_id
+                    try:
+                        return client.compute.ExecuteSandboxCode(call, timeout=60)
+                    except grpc.RpcError:
+                        raise ValueError("Hosted code execution failed") from None
+
+                def render_template(call):
+                    call.identity.CopyFrom(identity)
+                    call.run_id = request.run_id
+                    try:
+                        return client.compute.RenderSandboxTemplate(call, timeout=30)
+                    except grpc.RpcError:
+                        raise ValueError("Hosted template rendering failed") from None
+
+                def http_proxy(call):
+                    call.identity.CopyFrom(identity)
+                    call.run_id = request.run_id
+                    try:
+                        return client.compute.HttpProxyRequest(call, timeout=90)
+                    except grpc.RpcError:
+                        raise ValueError("Hosted HTTP proxy failed") from None
+
                 def read_text(path, node_id, file_id):
                     """Use the admitted byte count and reauthorize every read against its caller path."""
                     from dify_runner_core.tool_files import MAX_TEXT_BYTES
@@ -310,6 +340,9 @@ def handle(
                         retrieve if client else None,
                         resume.checkpoint if resume else b"",
                         resume.form if resume and resume.HasField("form") else None,
+                        execute_code if client else None,
+                        render_template if client else None,
+                        http_proxy if client else None,
                     )
                 except (KeyError, ValueError, RuntimeError):
                     kind, payload = (
