@@ -243,17 +243,17 @@ def test_get_ids_and_search_helpers(vikingdb_module: ModuleType) -> None:
 def test_search_by_vector_applies_document_filter_before_top_k(vikingdb_module: ModuleType) -> None:
     """Closer chunks from excluded documents must not use up the top_k slots."""
     vector = vikingdb_module.VikingDBVector("collection_1", "group-1", _config(vikingdb_module))
-    ranked = [
-        SimpleNamespace(
-            id=f"{document_id}-{score}",
-            score=score,
-            fields={
+    ranked = []
+    for document_id, score in [("other", 0.9), ("other", 0.8), ("wanted", 0.7), ("wanted", 0.6), ("wanted", 0.5)]:
+        chunk = vikingdb_module.Data(
+            {
                 vikingdb_module.vdb_Field.CONTENT_KEY: f"{document_id}-{score}",
                 vikingdb_module.vdb_Field.METADATA_KEY: json.dumps({"document_id": document_id}),
-            },
+            }
         )
-        for document_id, score in [("other", 0.9), ("other", 0.8), ("wanted", 0.7), ("wanted", 0.6), ("wanted", 0.5)]
-    ]
+        chunk.id = f"{document_id}-{score}"
+        chunk.score = score
+        ranked.append(chunk)
     search = vector._client.get_index.return_value.search_by_vector
     search.side_effect = lambda _query_vector, limit: ranked[:limit]
 
