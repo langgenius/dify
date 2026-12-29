@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import BadRequest, HTTPException, NotFound, ServiceUnavailable, UnprocessableEntity
 
 from controllers.common.errors import InvalidArgumentError
+from controllers.common.rbac import RBAC_CHECKS_ATTR
 from controllers.console.app import workflow as workflow_module
 from controllers.console.app.error import DraftWorkflowNotExist, DraftWorkflowNotSync, TriggerNodeLimitExceededError
 from controllers.console.app.workflow import (
@@ -32,6 +34,7 @@ from controllers.console.app.workflow import (
 )
 from controllers.console.wraps import validate_request
 from core.helper import encrypter
+from core.workflow.human_input_adapter import EmailDeliveryConfig, EmailDeliveryMethod, EmailRecipients
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from extensions.ext_application_services import ApplicationServices
 from graphon.file import File, FileTransferMethod, FileType
@@ -52,7 +55,8 @@ from repositories.workflow_collaboration_repository import WorkflowOnlineUsersHa
 from services import workflow_variable_reference_validator as variable_reference_validator
 from services.app.access import AppAccessFilter
 from services.errors.app import TriggerNodeLimitExceededError as TriggerNodeLimitExceededServiceError
-from services.workflow_service import WorkflowService
+from services.human_input_delivery_test_service import DeliveryTestContext
+from services.workflow_service import PreparedHumanInputDeliveryTest, WorkflowService
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.controllers.error_body import raised_error
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant
@@ -476,7 +480,13 @@ class TestWorkflowCases:
 
         sync_draft_workflow = Mock(return_value=workflow)
         service = SimpleNamespace(sync_draft_workflow=sync_draft_workflow)
-        monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
+        captured_session_makers: list[sessionmaker[Session]] = []
+
+        def build_service(*, session_maker: sessionmaker[Session]) -> SimpleNamespace:
+            captured_session_makers.append(session_maker)
+            return service
+
+        monkeypatch.setattr(workflow_module, "WorkflowService", build_service)
 
         api = workflow_module.DraftWorkflowApi()
         handler = inspect.unwrap(api.post)
@@ -489,6 +499,8 @@ class TestWorkflowCases:
             response = handler(api, _account(), sqlite_session, app_model=_workflow_app())
 
         assert response["result"] == "success"
+        assert len(captured_session_makers) == 1
+        assert captured_session_makers[0].kw["bind"] is sqlite_session.get_bind()
         assert sync_draft_workflow.call_args.kwargs["environment_variables"] == []
         assert sync_draft_workflow.call_args.kwargs["preserve_environment_variables"] is True
         assert sync_draft_workflow.call_args.kwargs["serialize_creation"] is True
@@ -545,7 +557,7 @@ class TestWorkflowCases:
         monkeypatch.setattr(
             workflow_module,
             "WorkflowService",
-            lambda: SimpleNamespace(sync_draft_workflow=sync_draft_workflow),
+            lambda *, session_maker: SimpleNamespace(sync_draft_workflow=sync_draft_workflow),
         )
         api = workflow_module.DraftWorkflowApi()
         handler = inspect.unwrap(api.post)
@@ -576,7 +588,7 @@ class TestWorkflowCases:
         monkeypatch.setattr(
             workflow_module,
             "WorkflowService",
-            lambda: SimpleNamespace(sync_draft_workflow=sync_draft_workflow),
+            lambda *, session_maker: SimpleNamespace(sync_draft_workflow=sync_draft_workflow),
         )
         api = workflow_module.DraftWorkflowApi()
         handler = inspect.unwrap(api.post)
@@ -1794,6 +1806,8 @@ class _RecordingHumanInputService(WorkflowService):
         self.preview_calls: list[_PreviewCall] = []
         self.submit_calls: list[_SubmitCall] = []
         self.delivery_calls: list[_DeliveryCall] = []
+        self.sent_delivery_tests: list[PreparedHumanInputDeliveryTest] = []
+        self.send_session_in_transaction: list[bool] = []
         self.preview_result: Mapping[str, object] = {}
         self.submit_result: Mapping[str, object] = {}
         self.delivery_error: Exception | None = None
@@ -1839,7 +1853,7 @@ class _RecordingHumanInputService(WorkflowService):
         return self.submit_result
 
     @override
-    def test_human_input_delivery(
+    def prepare_human_input_delivery_test(
         self,
         *,
         app_model: _workflow_human_input_debug_api_App,
@@ -1848,7 +1862,7 @@ class _RecordingHumanInputService(WorkflowService):
         delivery_method_id: str,
         inputs: Mapping[str, object] | None = None,
         session: Session,
-    ) -> None:
+    ) -> PreparedHumanInputDeliveryTest:
         self.delivery_calls.append(
             _DeliveryCall(
                 app_model=app_model,
@@ -1861,6 +1875,29 @@ class _RecordingHumanInputService(WorkflowService):
         )
         if self.delivery_error is not None:
             raise self.delivery_error
+        return PreparedHumanInputDeliveryTest(
+            delivery_method=EmailDeliveryMethod(
+                id=uuid.UUID(int=0),
+                enabled=True,
+                config=EmailDeliveryConfig(
+                    recipients=EmailRecipients(include_bound_group=False, items=[]),
+                    subject="subject",
+                    body="body",
+                ),
+            ),
+            context=DeliveryTestContext(
+                tenant_id=app_model.tenant_id,
+                app_id=app_model.id,
+                node_id=node_id,
+                node_title=None,
+                rendered_content="",
+            ),
+        )
+
+    @override
+    def send_human_input_delivery_test(self, prepared: PreparedHumanInputDeliveryTest) -> None:
+        self.sent_delivery_tests.append(prepared)
+        self.send_session_in_transaction.append(self.delivery_calls[-1].session.in_transaction())
 
 
 @dataclass
@@ -2076,6 +2113,8 @@ class TestWorkflowHumanInputDebugApiCases:
                 session=sqlite_session,
             )
         ]
+        assert len(service.sent_delivery_tests) == 1
+        assert service.send_session_in_transaction == [False]
 
     @staticmethod
     def test_human_input_delivery_test_maps_validation_error(app: Flask, sqlite_session: Session) -> None:
@@ -2115,3 +2154,34 @@ class TestWorkflowHumanInputDebugApiCases:
         ):
             with pytest.raises(UnprocessableEntity):
                 validate_request(HumanInputFormPreviewPayload)
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        "resource_cls",
+        [
+            workflow_module.DraftWorkflowApi,
+            workflow_module.AdvancedChatDraftHumanInputFormPreviewApi,
+            workflow_module.WorkflowDraftHumanInputFormPreviewApi,
+            workflow_module.WorkflowDraftHumanInputDeliveryTestApi,
+        ],
+    )
+    def test_rbac_guard_wraps_outside_with_session(resource_cls: type) -> None:
+        layer = resource_cls.post
+        rbac_depth: int | None = None
+        session_depth: int | None = None
+        depth = 0
+        while True:
+            if rbac_depth is None and RBAC_CHECKS_ATTR in layer.__dict__:
+                rbac_depth = depth
+            code = layer.__code__
+            if session_depth is None and code.co_filename.replace("\\", "/").endswith("controllers/common/session.py"):
+                session_depth = depth
+            wrapped = layer.__dict__.get("__wrapped__")
+            if wrapped is None:
+                break
+            layer = wrapped
+            depth += 1
+
+        assert rbac_depth is not None
+        assert session_depth is not None
+        assert rbac_depth < session_depth

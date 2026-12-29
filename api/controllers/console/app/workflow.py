@@ -503,6 +503,7 @@ class DraftWorkflowApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
+    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
     @with_session
     @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
     @console_ns.doc("sync_draft_workflow")
@@ -517,7 +518,6 @@ class DraftWorkflowApi(Resource):
     @console_ns.response(403, "Permission denied")
     @with_current_user
     @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
     def post(
         self,
         current_user: Account,
@@ -549,7 +549,11 @@ class DraftWorkflowApi(Resource):
         if args_model.graph.get("nodes") == [] and args_model.graph.get("edges") == [] and not args_model.force:
             raise InvalidArgumentError(description="Saving an empty workflow requires force=true.")
 
-        workflow_service = workflow_service if workflow_service is not None else WorkflowService()
+        workflow_service = (
+            workflow_service
+            if workflow_service is not None
+            else WorkflowService(session_maker=sessionmaker_for(session))
+        )
 
         try:
             environment_variable_patch = args_model.environment_variable_patch
@@ -893,11 +897,11 @@ class AdvancedChatDraftHumanInputFormPreviewApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
+    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
     @with_session(write=False)
     @get_app_model(mode=[AppMode.ADVANCED_CHAT])
     @with_current_user
     @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
     @model_validate(HumanInputFormPreviewPayload)
     def post(
         self,
@@ -917,7 +921,11 @@ class AdvancedChatDraftHumanInputFormPreviewApi(Resource):
         """
         inputs = args.inputs
 
-        workflow_service = workflow_service if workflow_service is not None else WorkflowService()
+        workflow_service = (
+            workflow_service
+            if workflow_service is not None
+            else WorkflowService(session_maker=sessionmaker_for(session))
+        )
         preview = workflow_service.get_human_input_form_preview(
             app_model=app_model,
             account=current_user,
@@ -964,7 +972,11 @@ class AdvancedChatDraftHumanInputFormRunApi(Resource):
         ``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
         (including tests) can supply a service instance instead of constructing a fresh one.
         """
-        workflow_service = workflow_service if workflow_service is not None else WorkflowService()
+        workflow_service = (
+            workflow_service
+            if workflow_service is not None
+            else WorkflowService(session_maker=sessionmaker_for(session))
+        )
         result = workflow_service.submit_human_input_form_preview(
             app_model=app_model,
             account=current_user,
@@ -987,11 +999,11 @@ class WorkflowDraftHumanInputFormPreviewApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
+    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
     @with_session(write=False)
     @get_app_model(mode=[AppMode.WORKFLOW])
     @with_current_user
     @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
     @model_validate(HumanInputFormPreviewPayload)
     def post(
         self,
@@ -1011,7 +1023,11 @@ class WorkflowDraftHumanInputFormPreviewApi(Resource):
         """
         inputs = args.inputs
 
-        workflow_service = workflow_service if workflow_service is not None else WorkflowService()
+        workflow_service = (
+            workflow_service
+            if workflow_service is not None
+            else WorkflowService(session_maker=sessionmaker_for(session))
+        )
         preview = workflow_service.get_human_input_form_preview(
             app_model=app_model,
             account=current_user,
@@ -1058,7 +1074,11 @@ class WorkflowDraftHumanInputFormRunApi(Resource):
         ``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
         (including tests) can supply a service instance instead of constructing a fresh one.
         """
-        workflow_service = workflow_service if workflow_service is not None else WorkflowService()
+        workflow_service = (
+            workflow_service
+            if workflow_service is not None
+            else WorkflowService(session_maker=sessionmaker_for(session))
+        )
         result = workflow_service.submit_human_input_form_preview(
             app_model=app_model,
             account=current_user,
@@ -1081,11 +1101,11 @@ class WorkflowDraftHumanInputDeliveryTestApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
+    @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
     @with_session(write=False)
     @get_app_model(mode=[AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
     @with_current_user
     @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
     @model_validate(HumanInputDeliveryTestPayload)
     def post(
         self,
@@ -1100,11 +1120,16 @@ class WorkflowDraftHumanInputDeliveryTestApi(Resource):
         """
         Test human input delivery.
 
-        ``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
-        (including tests) can supply a service instance instead of constructing a fresh one.
+        ``session`` is injected by ``@with_session`` and closed before delivery transport runs;
+        ``workflow_service`` is injectable so callers (including tests) can supply a service instance
+        instead of constructing a fresh one.
         """
-        workflow_service = workflow_service if workflow_service is not None else WorkflowService()
-        workflow_service.test_human_input_delivery(
+        workflow_service = (
+            workflow_service
+            if workflow_service is not None
+            else WorkflowService(session_maker=sessionmaker_for(session))
+        )
+        prepared = workflow_service.prepare_human_input_delivery_test(
             app_model=app_model,
             account=current_user,
             node_id=node_id,
@@ -1112,6 +1137,8 @@ class WorkflowDraftHumanInputDeliveryTestApi(Resource):
             inputs=args.inputs,
             session=session,
         )
+        session.close()
+        workflow_service.send_human_input_delivery_test(prepared)
         return jsonable_encoder({})
 
 
