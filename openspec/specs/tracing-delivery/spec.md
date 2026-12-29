@@ -24,7 +24,7 @@ The system SHALL create a trace scope for an execution only when the application
 
 ### Requirement: Publish trace events without blocking execution
 
-Emitted trace events SHALL be snapshotted at emission time and published asynchronously through a bounded per-process buffer (capacity 256 pending events); when the buffer is full, new events SHALL be dropped with a warning rather than blocking callers. Graceful process shutdown SHALL drain accepted events. Workflow run completion events SHALL delay briefly (5 seconds) before delivery so asynchronously persisted node executions can commit.
+Emitted trace events SHALL be snapshotted at emission time and published asynchronously through a bounded per-process buffer (capacity 256 pending events). When the buffer is full, new events SHALL be dropped with a warning without blocking callers. Graceful process shutdown SHALL drain accepted events. Workflow run completion events SHALL delay delivery briefly (5 seconds) to allow asynchronous node writes to commit. This delay does not guarantee that all node records are visible.
 
 #### Scenario: Full emission buffer drops new events without blocking execution
 
@@ -34,14 +34,20 @@ Emitted trace events SHALL be snapshotted at emission time and published asynchr
 
 ### Requirement: Reassemble source records with bounded redelivery
 
-During asynchronous delivery, the system SHALL reload execution records scoped to the event's workspace and application. Unreadable events or missing source records SHALL be dropped; source records not yet committed or finished SHALL be redelivered with exponential backoff up to 10 redeliveries before being dropped. Chatflow message events associated with a workflow run SHALL NOT be exported separately to the app's provider because their workflow trace already includes the message root.
+Delivery SHALL reload records within the event's workspace and application, drop unreadable events and sources reported as not found, and retry unready sources with exponential backoff up to 10 times. A visible workflow run with terminal status and a finish time SHALL use the currently visible node executions, even if none are available. A Chatflow message included in a workflow trace SHALL NOT be exported separately to the app provider.
 
 #### Scenario: Unready source record is redelivered up to the redelivery limit
 
-- **GIVEN** a delivered trace event whose underlying workflow run or node executions are not yet committed
+- **GIVEN** a workflow completion event whose run is not yet visible, has a nonterminal status, or lacks a finish time
 - **WHEN** record assembly reports the source is not ready
 - **THEN** the event is redelivered with exponential backoff up to 10 redeliveries
 - **AND** if the source still is not ready after 10 redeliveries, the event is dropped
+
+#### Scenario: Late node records do not trigger workflow redelivery
+
+- **GIVEN** a workflow run with a terminal status and a finish time while some or all of its node executions are still awaiting commit
+- **WHEN** delivery assembles the workflow trace
+- **THEN** it uses only the visible node executions and does not redeliver the event solely because other nodes are missing
 
 #### Scenario: Chatflow message event is not exported twice to the app provider
 

@@ -107,13 +107,13 @@ When `capture_content` is `false`, inputs, outputs, and span events SHALL be omi
 
 ### Requirement: Assemble export traces from terminal and invocation spans
 
-Export SHALL merge the business terminal trace with each invocation's normalized spans under an `Agent attempt` span (dropping synthetic message LLM spans), stamp trusted tenant, app, session, and run attributes, order spans parent-first, reject malformed or cyclic trees, and remain compatible with pre-upgrade outer-trace envelopes.
+Export SHALL merge the business terminal with runtime spans under `Agent attempt` for required invocations or `Agent Call` for delegated ones. An unfinished or empty delegated call and its descendants SHALL be omitted. Export SHALL drop synthetic message LLM spans, stamp trusted tenant, app, session, and run attributes, order spans parent-first, reject malformed or cyclic trees, and support pre-upgrade outer-trace envelopes.
 
 #### Scenario: Invalid span tree fails export without retrying
 
-- **GIVEN** a run whose stored batches produce an empty invocation, a missing invocation root, an invalid parent reference, a cycle, or conflicting span definitions
+- **GIVEN** a run whose included batches produce an empty required invocation, a missing invocation root, an invalid parent reference, a cycle, or conflicting span definitions
 - **WHEN** the run is prepared for export
-- **THEN** export fails with a permanent payload error rather than retrying against the provider
+- **THEN** export fails with a permanent payload error without retrying against the provider
 
 ### Requirement: Capture the first business terminal as immutable
 
@@ -127,7 +127,7 @@ The first persisted business terminal for a run SHALL be immutable and own the e
 
 ### Requirement: Recover dropped terminals from committed business records
 
-When an in-memory terminal event is dropped for a message or workflow run, bounded terminal recovery SHALL reconstruct it from committed business records after a 5-second settle window without inventing answers, usage, or success states: workflows recover once in a terminal status (`succeeded`, `partial-succeeded`, `failed`, or `stopped`) and settled; messages wait for finalized invocations and require an explicit error or a committed final answer (never an early usage-only flush).
+Recovery SHALL rebuild a dropped terminal from committed business records after a 5-second settle window. A workflow needs a terminal status and a finish time. A message needs an explicit error or committed final answer and all required (non-delegated) invocations finalized. An early usage flush is insufficient. Pending delegated Agent Calls SHALL NOT block message terminal recovery.
 
 #### Scenario: Settled finished workflow recovers its dropped terminal
 
@@ -143,24 +143,33 @@ When an in-memory terminal event is dropped for a message or workflow run, bound
 
 ### Requirement: Fail terminal recovery deterministically on timeout or pending races
 
-Recovery SHALL keep paused non-stopped messages pending, fail with `agent_trace_collection_incomplete` if an errored or stop-requested message with unfinalized invocations exceeds the collection timeout (default 180 seconds), and fail with `business_terminal_not_persisted` if the timeout elapses after finalization or a pending stop race without a persisted terminal. Transient persistence unavailability during recovery SHALL leave the run intact for later reconciliation.
+Paused messages SHALL wait unless a stop was requested. On timeout (default 180 seconds), an errored or stop-requested message with an unfinished required invocation SHALL fail with `agent_trace_collection_incomplete`. Once required invocations finalize, a missing outcome or unresolved stop at the deadline SHALL fail with `business_terminal_not_persisted`. Transient storage errors SHALL leave the run intact for later reconciliation.
 
 #### Scenario: Timed-out message without a persisted terminal fails closed
 
-- **GIVEN** an Agent app message run whose invocations finalized but no committed final answer or explicit error exists when the collection timeout elapses
+- **GIVEN** an Agent app message run whose required invocations finalized but no committed final answer or explicit error exists when the collection timeout elapses
 - **WHEN** terminal recovery evaluates the run after the timeout (default 180 seconds)
 - **THEN** the run transitions to `failed` with `business_terminal_not_persisted`
-- **AND** an errored or stop-requested message with unfinalized invocations that exceeds the timeout fails with `agent_trace_collection_incomplete`, while a stop-requested message fails with `business_terminal_not_persisted` once its invocations have finalized
+- **AND** an errored or stop-requested message with an unfinished required invocation fails at its deadline with `agent_trace_collection_incomplete`, while a stop request still awaiting worker handoff after all required invocations finalized fails with `business_terminal_not_persisted`
 
-### Requirement: Gate export claims on terminal capture and finalized invocations
+### Requirement: Gate export claims on terminal capture and required invocations
 
-A run SHALL be claimable for export only once its business terminal is captured and all invocations are finalized; runs whose owner app no longer exists SHALL fail with `tracing_owner_not_found`, and runs with unfinalized invocations past the collection timeout (default 180 seconds) SHALL fail with `agent_trace_collection_incomplete`. Claiming a run SHALL assign a unique fencing token and renew its export lease periodically during provider I/O.
+Export SHALL require a captured business terminal and an existing owner app. While any invocation remains pending, a worker SHALL wait up to the collection timeout (default 180 seconds) from terminal capture. After that timeout, an unfinished required invocation SHALL fail the run, but an unfinished delegated Agent Call SHALL NOT prevent export. Each export attempt SHALL have a unique fencing token and renew its lease periodically during provider I/O.
 
-#### Scenario: Orphaned or unfinalized run fails at claim time
+#### Scenario: Missing owner or unfinished required invocation prevents export
 
-- **GIVEN** a run whose owner app was deleted, or a run with invocations still unfinalized past the collection timeout
+- **GIVEN** a run with a captured terminal whose owner app was deleted, or a run with a required invocation still unfinished past the collection timeout
 - **WHEN** an export worker attempts to claim the run
-- **THEN** the orphaned run fails with `tracing_owner_not_found` and the unfinalized run fails with `agent_trace_collection_incomplete`
+- **THEN** the orphaned run fails with `tracing_owner_not_found` and the run with an unfinished required invocation fails with `agent_trace_collection_incomplete`
+
+#### Scenario: Timed-out delegated call preserves the root and completed siblings on export and retry
+
+- **GIVEN** a captured terminal, all required invocations finalized, and two delegated calls, one complete and one unfinished with a completed descendant
+- **WHEN** a worker attempts to claim the run before the collection timeout
+- **THEN** the run remains pending
+- **WHEN** the worker claims the run after the timeout
+- **THEN** the export includes the root and the completed sibling but omits the unfinished call, its partial spans, and its descendants
+- **AND** an eligible manual retry after a failed or uncertain attempt exports the same trace
 
 ### Requirement: Reconcile expired export leases with late acceptances
 
@@ -168,7 +177,7 @@ If an export lease expires without a heartbeat (default 120 seconds), the run SH
 
 #### Scenario: Expired export lease becomes uncertain and reconciles a late matching acceptance
 
-- **GIVEN** a run in state `exporting` whose export lease expires after 120 seconds without a heartbeat
+- **GIVEN** a run in state `exporting` whose configured export lease expires without a heartbeat
 - **WHEN** another worker evaluates the run
 - **THEN** the run transitions to `uncertain` with error code `export_lease_expired`
 - **AND** if the original export attempt later receives provider acceptance with the same fencing token before any manual retry replaces it, the run transitions to `accepted` with the provider's trace ID and links
@@ -180,7 +189,7 @@ Retryable export failures SHALL back off exponentially in state `retrying` up to
 #### Scenario: Retryable export failure exhausts attempts and fails
 
 - **GIVEN** a run whose provider keeps returning retryable failures
-- **WHEN** export retries exceed the configured maximum attempts (default 8)
+- **WHEN** export attempts reach the configured maximum (default 8)
 - **THEN** the run transitions to `failed` with `provider_retry_exhausted`
 
 ### Requirement: Report run status from the frozen destination
@@ -196,15 +205,21 @@ Status queries SHALL resolve `message`, `workflow`, and `node` sources (mapping 
 
 ### Requirement: Release failed or uncertain runs via guarded manual retry
 
-Manual retry SHALL release `failed` or `uncertain` runs to `ready` against the same frozen destination, refusing `not_collected`, `accepted`, in-progress, unfinalized, or internal `tracing_*` error runs, and requiring `acknowledge_possible_duplicates` set to `true` for `uncertain` runs.
+Only `failed` or `uncertain` runs with a captured business terminal (outer trace), all required invocations finalized, and no internal `tracing_*` error SHALL be eligible for manual retry. An unfinished delegated Agent Call alone SHALL NOT block retry. An `uncertain` run SHALL additionally require `acknowledge_possible_duplicates` set to `true`. A successful retry request SHALL return the run to `ready` for the same frozen destination.
 
-#### Scenario: Manual retry requires duplicate acknowledgement for uncertain runs and refuses accepted or internal-error runs
+#### Scenario: Manual retry checks run eligibility and duplicate acknowledgement
 
-- **GIVEN** a run in state `uncertain`
+- **GIVEN** an otherwise eligible run in state `uncertain`
 - **WHEN** an editor requests a manual retry without `acknowledge_possible_duplicates` set to `true`
 - **THEN** the retry is rejected because duplicate acknowledgement is required
 - **AND** submitting `acknowledge_possible_duplicates` set to `true` transitions the run to `ready` and schedules export to the same frozen destination
-- **AND** requesting a manual retry on an `accepted` run, a `not_collected` run, or a `failed` run with an internal `tracing_*` error code is rejected
+- **AND** requesting a manual retry on an `accepted`, `not_collected`, or in-progress run, or a `failed` run with an unfinished required invocation or internal `tracing_*` error, is rejected
+
+#### Scenario: Missing business terminal prevents manual retry
+
+- **GIVEN** a run whose required invocations finalized but recovery failed with `business_terminal_not_persisted` and no outer trace was captured
+- **WHEN** an editor requests a manual retry
+- **THEN** the request is rejected and the run remains `failed` without scheduling export
 
 ### Requirement: Reconcile pending runs and enforce retention
 
