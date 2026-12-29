@@ -248,6 +248,30 @@ it('directs foxact storage imports to the Web storage module without blocking ot
   }
 })
 
+it('directs jotai storage imports to the Web storage module without blocking other jotai utils', () => {
+  const test = fixture()
+  try {
+    for (const file of ['web/app/components/feature.ts', 'web/service/feature.ts']) {
+      const result = test.lint(
+        [
+          "import { atomWithStorage } from 'jotai/utils'",
+          "import { createJSONStorage, unstable_withStorageValidator } from 'jotai/utils'",
+          "import { atomWithStorage as vanillaAtomWithStorage } from 'jotai/vanilla/utils'",
+          "import { createJSONStorage as vanillaCreateJSONStorage } from 'jotai/vanilla/utils'",
+          "import { atomWithLazy, selectAtom, useHydrateAtoms } from 'jotai/utils'",
+          "import { atomWithLazy as vanillaAtomWithLazy } from 'jotai/vanilla/utils'",
+        ].join('\n'),
+        file,
+      )
+      expect(result.diagnostics.map((d) => d.labels[0]!.span.line).sort((a, b) => a - b)).toEqual([
+        1, 2, 2, 3, 4,
+      ])
+    }
+  } finally {
+    test.close()
+  }
+})
+
 it('disallows next-themes in web/features/theme while scoping rawHttpImports away from theme tests', () => {
   const test = fixture()
   try {
