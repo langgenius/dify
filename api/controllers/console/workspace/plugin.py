@@ -1181,9 +1181,6 @@ class PluginFetchPermissionApi(Resource):
 def _dynamic_options_response(
     args: PluginDynamicTreeOptionsQuery,
     context: RequestContext,
-    *,
-    provider_type: Literal["tool", "trigger"],
-    parameter_values: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Dispatch admitted option reads without changing the plugin's error or response contract."""
     try:
@@ -1195,8 +1192,8 @@ def _dynamic_options_response(
             action=args.action,
             parameter=args.parameter,
             credential_id=args.credential_id,
-            provider_type=provider_type,
-            parameter_values=parameter_values,
+            provider_type=args.provider_type if isinstance(args, ParserDynamicOptions) else "tool",
+            parameter_values=args.parameter_values if isinstance(args, PluginToolDynamicOptionsPayload) else None,
         )
     except PluginDaemonClientSideError as e:
         raise PluginOperationError(e.description) from e
@@ -1219,7 +1216,7 @@ class _ToolDynamicOptionsApi(Resource):
     @model_validate(PluginToolDynamicOptionsPayload)
     def post(self, args: PluginToolDynamicOptionsPayload, context: RequestContext) -> dict[str, Any]:
         """Read tool options with potentially large sibling values in the JSON body."""
-        return _dynamic_options_response(args, context, provider_type="tool", parameter_values=args.parameter_values)
+        return _dynamic_options_response(args, context)
 
 
 @console_ns.route("/workspaces/current/plugin/parameters/dynamic-options")
@@ -1233,7 +1230,7 @@ class PluginFetchDynamicSelectOptionsApi(_ToolDynamicOptionsApi):
     )
     @model_validate(ParserDynamicOptions)
     def get(self, req_data: ParserDynamicOptions, context: RequestContext) -> dict[str, Any]:
-        return _dynamic_options_response(req_data, context, provider_type=req_data.provider_type)
+        return _dynamic_options_response(req_data, context)
 
 
 @console_ns.route("/workspaces/current/plugin/parameters/dynamic-options-with-credentials")
@@ -1278,7 +1275,7 @@ class PluginFetchDynamicTreeSelectOptionsApi(_ToolDynamicOptionsApi):
     )
     @model_validate(PluginDynamicTreeOptionsQuery)
     def get(self, args: PluginDynamicTreeOptionsQuery, context: RequestContext) -> dict[str, Any]:
-        return _dynamic_options_response(args, context, provider_type="tool")
+        return _dynamic_options_response(args, context)
 
 
 @console_ns.route("/workspaces/current/plugin/auto-upgrade/change")
