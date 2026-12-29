@@ -201,7 +201,7 @@ def test_local_router_persisted_ownership_and_cas_sink(
         routing.ResolveRunRequest(tenant_id=str(uuid4()), app_id=run.app_id, run_id=run.id)
     ).found
 
-    # Without APP_RUNNER_RESUME_ENDPOINT, standalone resume returns an empty endpoint for explicit ResumeRun.
+    # Without APP_RUNNER_RESUME_ENDPOINT, standalone resume falls back to persisted route endpoint.
     res = router.resolve_resume(
         routing.ResolveResumeRequest(
             scope=routing.RoutingScope(tenant_id=run.tenant_id, app_id=run.app_id, revision_id=run.workflow_id),
@@ -211,7 +211,7 @@ def test_local_router_persisted_ownership_and_cas_sink(
     )
     assert res.found
     assert res.route.backend == routing.BACKEND_KIND_STANDALONE
-    assert res.route.target.endpoint == ""
+    assert res.route.target.endpoint == "127.0.0.1:50062"
 
     # RouteSink CAS rejects stale epoch and stale previous_task_id, then applies matching transition.
     next_task = str(uuid4())
@@ -571,3 +571,128 @@ def test_select_backend_honors_sandbox_and_http_feature_flags(monkeypatch: pytes
         select_backend(app=app_record, workflow=workflow, user=user, args={"inputs": {"name": "a"}})
         == routing.BACKEND_KIND_STANDALONE
     )
+
+    # Canvas custom-note and non-secret env vars are admitted; secret env vars fall back to embedded.
+    with_note = json.loads(graph)
+    with_note["nodes"].append({"id": "note-1", "type": "custom-note", "data": {"type": "", "title": ""}})
+    workflow_note = cast(
+        Workflow,
+        type(
+            "WorkflowStub",
+            (),
+            {
+                "id": workflow_id,
+                "version": "2026-12-29 10:00:00",
+                "graph": json.dumps(with_note),
+                "graph_dict": with_note,
+                "features_dict": {},
+                "_environment_variables": json.dumps(
+                    [{"id": "e1", "name": "env_a", "value": "ok", "value_type": "string"}]
+                ),
+            },
+        )(),
+    )
+    assert (
+        select_backend(app=app_record, workflow=workflow_note, user=user, args={"inputs": {"name": "a"}})
+        == routing.BACKEND_KIND_STANDALONE
+    )
+    workflow_secret = cast(
+        Workflow,
+        type(
+            "WorkflowStub",
+            (),
+            {
+                "id": workflow_id,
+                "version": "2026-12-29 10:00:00",
+                "graph": json.dumps(with_note),
+                "graph_dict": with_note,
+                "features_dict": {},
+                "_environment_variables": json.dumps(
+                    [{"id": "e1", "name": "sec", "value": "enc", "value_type": "secret"}]
+                ),
+            },
+        )(),
+    )
+    assert (
+        select_backend(app=app_record, workflow=workflow_secret, user=user, args={"inputs": {"name": "a"}})
+        == routing.BACKEND_KIND_EMBEDDED
+    )
+
+
+def test_m1c_inactive_approval_error_and_out_of_range_replay_recovery(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Inactive standalone approval raises WORKFLOW_NOT_ACTIVE; live replay recovers from OUT_OF_RANGE."""
+    import grpc
+
+    from sqlalchemy import select
+    from sqlalchemy.orm import selectinload
+
+    from libs.datetime_utils import naive_utc_now
+    from services.human_input_v2.resume import StandaloneApproval
+    from services.human_input_v2.submission_service import HumanInputFormError, HumanInputFormErrorCode
+
+    run, _ = _seed_run(
+        sqlite_session_factory,
+        status=WorkflowExecutionStatus.PAUSED,
+        task_id=str(uuid4()),
+        pause_key="runner-pause/stopped/abc.json",
+    )
+    with sqlite_session_factory.begin() as db:
+        loaded = db.scalar(select(WorkflowRun).options(selectinload(WorkflowRun.pause)).where(WorkflowRun.id == run.id))
+        assert loaded is not None
+        loaded.stop_requested_at = naive_utc_now()
+        with pytest.raises(HumanInputFormError) as err:
+            StandaloneApproval.from_locked_run(loaded)
+        assert err.value.code is HumanInputFormErrorCode.WORKFLOW_NOT_ACTIVE
+
+    class _OutOfRangeRpcError(grpc.RpcError):
+        def code(self) -> grpc.StatusCode:
+            return grpc.StatusCode.OUT_OF_RANGE
+
+    run_live, _ = _seed_run(
+        sqlite_session_factory,
+        status=WorkflowExecutionStatus.RUNNING,
+        task_id=str(uuid4()),
+        route={"endpoint": "127.0.0.1:50051", "runner_id": "r1", "runner_epoch": 1},
+    )
+    seen_after: list[int] = []
+
+    class _ReplayApp:
+        def get_run_status(self, _req: app.GetRunStatusRequest) -> app.RunStatusResponse:
+            return app.RunStatusResponse(
+                run_id=run_live.id,
+                workflow_id=run_live.workflow_id,
+                task_id=run_live.task_id or "",
+                status="RUNNING",
+                last_seq=7,
+            )
+
+        def attach_event_stream(self, req: app.AttachStreamRequest):
+            seen_after.append(req.after_seq)
+            if req.after_seq == 0:
+                raise _OutOfRangeRpcError()
+            yield app.ApplicationEvent(run_id=run_live.id, seq=8, event_type="workflow_finished")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc: object):
+            return None
+
+    class _StubScheduler:
+        def check_runner(self, _req: routing.CheckRunnerRequest) -> routing.CheckRunnerResponse:
+            return routing.CheckRunnerResponse()
+
+    router = LocalRouter(session_factory=sqlite_session_factory)
+    remote = RemoteApplication(
+        scheduler=_StubScheduler(),  # type: ignore[arg-type]
+        router=router,
+        tenant_id=run_live.tenant_id,
+        key="k",
+        session_factory=sqlite_session_factory,
+        application_factory=lambda _ep, _k: _ReplayApp(),  # type: ignore[arg-type,return-value]
+    )
+    events = list(remote.attach_for_run(run_live, after_seq=None))
+    assert seen_after == [0, 7]
+    assert [e.seq for e in events] == [8]

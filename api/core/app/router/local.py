@@ -186,7 +186,11 @@ class LocalRouter(Router, RouteSink):
             or owns_initial_run(run)
         )
         if standalone:
-            endpoint = self._resume_endpoint_resolver() or ""
+            endpoint = (
+                self._resume_endpoint_resolver()
+                or (route.runner_endpoint if route is not None else "")
+                or (dify_config.APP_RUNNER_ENDPOINT or "")
+            )
             return routing.ResolveResumeResponse(
                 found=True,
                 route=routing.RunRoute(

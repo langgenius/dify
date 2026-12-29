@@ -921,6 +921,7 @@ def test_runner_approval(
     with _runner(sessions, resume_config=monkeypatch) as (channel, _):
         if outcome == "unconfigured":
             monkeypatch.setattr(dify_config, "APP_RUNNER_RESUME_ENDPOINT", None)
+            monkeypatch.setattr(dify_config, "APP_RUNNER_ENDPOINT", None)
         if outcome == "rpc_denied":
             monkeypatch.setattr(dify_config, "INNER_API_KEY", "wrong-key")
         if timeout:

@@ -256,7 +256,12 @@ class SQLRuntimeStore:
 
     def _publication_data(self, session: Session, workflow: Workflow, inputs: str | None = None) -> Publication:
         """Project an owned publication under the same policy at fetch and admission."""
-        if any(n["data"]["type"] == "human-input" for n in json.loads(workflow.graph)["nodes"]):
+        nodes = [
+            n
+            for n in json.loads(workflow.graph).get("nodes", [])
+            if isinstance(n, dict) and n.get("type") != "custom-note"
+        ]
+        if any(n.get("data", {}).get("type") == "human-input" for n in nodes):
             if (
                 not self._create_approval
                 or workflow.resolved_kind != WorkflowKind.STANDARD
@@ -265,7 +270,7 @@ class SQLRuntimeStore:
             ):
                 raise UnsupportedWorkflowError("Unsupported approval context")
             return approval_graph(workflow.graph)[0]
-        if any(n["data"]["type"] == "knowledge-retrieval" for n in json.loads(workflow.graph)["nodes"]):
+        if any(n.get("data", {}).get("type") == "knowledge-retrieval" for n in nodes):
             if workflow.resolved_kind != WorkflowKind.STANDARD or json.loads(workflow._environment_variables or "{}"):
                 raise UnsupportedWorkflowError("Knowledge environment unsupported")
             spec, dsl = self._check_search(session, workflow.tenant_id, workflow.app_id, workflow.graph)
@@ -304,9 +309,12 @@ class SQLRuntimeStore:
             raise RunConflictError("Published graph changed")
         if workflow.resolved_kind != WorkflowKind.STANDARD or json.loads(workflow._environment_variables or "{}"):
             raise UnsupportedWorkflowError("Unsupported scheduling context")
-        if any(n["data"]["type"] == "human-input" for n in json.loads(graph)["nodes"]):
+        nodes = [
+            n for n in json.loads(graph).get("nodes", []) if isinstance(n, dict) and n.get("type") != "custom-note"
+        ]
+        if any(n.get("data", {}).get("type") == "human-input" for n in nodes):
             return self._publication_data(session, workflow)
-        dsl = published_dsl(graph)
+        dsl = published_dsl(graph, policy=self._policy)
         if len(dsl) > 1 << 20 or any(n["data"]["type"] == "llm" for n in json.loads(dsl)["graph"]["nodes"]):
             raise UnsupportedWorkflowError("Unsupported scheduling graph")
         return Publication(dsl, {})
@@ -350,7 +358,12 @@ class SQLRuntimeStore:
         with self._sessions() as session:
             row = self._active_snapshot(session, run)
             self._scheduling_graph(session, run)
-            has_form = any(n["data"]["type"] == "human-input" for n in json.loads(row.graph)["nodes"])
+            has_form = any(
+                isinstance(n, dict)
+                and n.get("type") != "custom-note"
+                and n.get("data", {}).get("type") == "human-input"
+                for n in json.loads(row.graph).get("nodes", [])
+            )
             if has_form != bool(node_id):
                 raise UnsupportedWorkflowError("Mismatched pause type")
             created = session.scalar(select(WorkflowRun.created_at).where(*self._owner(run)))

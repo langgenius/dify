@@ -252,7 +252,7 @@ class RemoteApplication(Application, Stopper, Replay, Resumer):
         accepted = self.stop_for_run(run, expected_runner_epoch=request.expected_runner_epoch, reason=request.reason)
         return pb.StopResponse(accepted=accepted)
 
-    def attach_for_run(self, run: WorkflowRun, *, after_seq: int = 0) -> Generator[pb.ApplicationEvent]:
+    def attach_for_run(self, run: WorkflowRun, *, after_seq: int | None = 0) -> Generator[pb.ApplicationEvent]:
         """Attach to the persisted owning runner without issuing a second invocation."""
         resolved = self._router.resolve_run(
             routing.ResolveRunRequest(
@@ -280,11 +280,31 @@ class RemoteApplication(Application, Stopper, Replay, Resumer):
                 )
                 if status.task_id != (run.task_id or "") or status.workflow_id != run.workflow_id:
                     raise ValueError("Runner attempt mismatch")
-                yield from application.attach_event_stream(
-                    pb.AttachStreamRequest(
-                        app_id=run.app_id, run_id=run.id, after_seq=after_seq, tenant_id=run.tenant_id
+                if after_seq is not None:
+                    yield from application.attach_event_stream(
+                        pb.AttachStreamRequest(
+                            app_id=run.app_id, run_id=run.id, after_seq=after_seq, tenant_id=run.tenant_id
+                        )
                     )
-                )
+                    return
+                try:
+                    yield from application.attach_event_stream(
+                        pb.AttachStreamRequest(app_id=run.app_id, run_id=run.id, after_seq=0, tenant_id=run.tenant_id)
+                    )
+                except grpc.RpcError as exc:
+                    if exc.code() != grpc.StatusCode.OUT_OF_RANGE:
+                        raise
+                    refreshed = application.get_run_status(
+                        pb.GetRunStatusRequest(app_id=run.app_id, run_id=run.id, tenant_id=run.tenant_id)
+                    )
+                    yield from application.attach_event_stream(
+                        pb.AttachStreamRequest(
+                            app_id=run.app_id,
+                            run_id=run.id,
+                            after_seq=refreshed.last_seq,
+                            tenant_id=run.tenant_id,
+                        )
+                    )
 
         return stream()
 
@@ -369,7 +389,7 @@ def stop_remote(
 def replay_remote(
     run: WorkflowRun,
     *,
-    after_seq: int = 0,
+    after_seq: int | None = 0,
     scheduler: Scheduler | None = None,
     router: Router | None = None,
     session_factory: sessionmaker[Session] | Callable[[], sessionmaker[Session]] | None = None,

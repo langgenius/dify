@@ -1,9 +1,11 @@
 """Choose the approval's execution owner under the run lock; contact it only after commit."""
 
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import grpc
 from dify_app_proto.routing.v1 import routing_pb2 as routing
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -44,7 +46,9 @@ class StandaloneApproval:
             or pause.resumed_at is not None
             or pause.workflow_id != run.workflow_id
         ):
-            raise ValueError("Inactive standalone approval")
+            from services.human_input_v2.submission_service import HumanInputFormError, HumanInputFormErrorCode
+
+            raise HumanInputFormError(HumanInputFormErrorCode.WORKFLOW_NOT_ACTIVE)
         return cls(run.tenant_id, run.app_id, run.workflow_id, run.id, pause.id, run.created_by, pause.state_object_key)
 
     def dispatch(
@@ -81,25 +85,50 @@ class StandaloneApproval:
         ):
             return
         endpoint = resolved.route.target.endpoint
-        try:
-            effective_scheduler.check_runner(routing.CheckRunnerRequest(endpoint=endpoint))
-            resume_approval(
-                endpoint=endpoint,
-                key=dify_config.INNER_API_KEY or "",
-                checkpoint=storage.load(self.checkpoint_key),
-                form_ids=form_ids,
-                tenant_id=self.tenant_id,
-                app_id=self.app_id,
-                revision_id=self.revision_id,
-                run_id=self.run_id,
-                pause_id=self.pause_id,
-                end_user_id=self.end_user_id,
-            )
-        except Exception as exc:
-            # Transport and validation exceptions can include private checkpoint data.
-            logger.warning(
-                "Standalone approval resume unconfirmed run_id=%s pause_id=%s error=%s",
-                self.run_id,
-                self.pause_id,
-                type(exc).__name__,
-            )
+        checkpoint_bytes = storage.load(self.checkpoint_key)
+        retry_delays = (0.0, 0.1, 0.3)
+        for attempt, delay in enumerate(retry_delays):
+            if delay > 0:
+                time.sleep(delay)
+            try:
+                effective_scheduler.check_runner(routing.CheckRunnerRequest(endpoint=endpoint))
+                resume_approval(
+                    endpoint=endpoint,
+                    key=dify_config.INNER_API_KEY or "",
+                    checkpoint=checkpoint_bytes,
+                    form_ids=form_ids,
+                    tenant_id=self.tenant_id,
+                    app_id=self.app_id,
+                    revision_id=self.revision_id,
+                    run_id=self.run_id,
+                    pause_id=self.pause_id,
+                    end_user_id=self.end_user_id,
+                )
+                return
+            except grpc.RpcError as exc:
+                if (
+                    exc.code()
+                    in (
+                        grpc.StatusCode.UNAVAILABLE,
+                        grpc.StatusCode.DEADLINE_EXCEEDED,
+                        grpc.StatusCode.RESOURCE_EXHAUSTED,
+                    )
+                    and attempt < len(retry_delays) - 1
+                ):
+                    continue
+                logger.warning(
+                    "Standalone approval resume unconfirmed run_id=%s pause_id=%s error=%s",
+                    self.run_id,
+                    self.pause_id,
+                    type(exc).__name__,
+                )
+                return
+            except Exception as exc:
+                # Transport and validation exceptions can include private checkpoint data.
+                logger.warning(
+                    "Standalone approval resume unconfirmed run_id=%s pause_id=%s error=%s",
+                    self.run_id,
+                    self.pause_id,
+                    type(exc).__name__,
+                )
+                return

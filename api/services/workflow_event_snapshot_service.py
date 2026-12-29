@@ -106,10 +106,11 @@ def build_workflow_event_stream(
     are restricted by the current endpoint's surface, regardless of run origin;
     building the snapshot never changes form recipients or their tokens.
     """
+    standalone_route = False
     if (
         app_mode == AppMode.WORKFLOW
         and human_input_surface == HumanInputSurface.SERVICE_API
-        and workflow_run.status == WorkflowExecutionStatus.RUNNING
+        and workflow_run.status in (WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED)
         and workflow_run.tenant_id == tenant_id
         and workflow_run.app_id == app_id
     ):
@@ -129,12 +130,15 @@ def build_workflow_event_stream(
             )
         )
         if resolved.found and resolved.route.backend == routing.BACKEND_KIND_STANDALONE:
-            return replay_remote(
-                workflow_run,
-                router=router,
-                scheduler=LocalScheduler(router=router),
-                session_factory=session_maker,
-            )
+            if workflow_run.status == WorkflowExecutionStatus.RUNNING:
+                return replay_remote(
+                    workflow_run,
+                    after_seq=None,
+                    router=router,
+                    scheduler=LocalScheduler(router=router),
+                    session_factory=session_maker,
+                )
+            standalone_route = True
     topic = MessageGenerator.get_response_topic(app_mode, workflow_run.id)
     workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
     node_execution_repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(session_maker)
@@ -228,6 +232,90 @@ def build_workflow_event_stream(
 
         last_msg_time = time.time()
         last_ping_time = last_msg_time
+
+        if standalone_route and workflow_run.status == WorkflowExecutionStatus.PAUSED:
+            task_id = _resolve_task_id(resumption_context, None, workflow_run.task_id or workflow_run.id)
+            if pause_entity is not None:
+                snapshot_events = _build_paused_snapshot_events(
+                    workflow_run=workflow_run,
+                    node_snapshots=node_snapshots,
+                    task_id=task_id,
+                    message_context=message_context,
+                    node_executions=node_executions,
+                    pause_entity=pause_entity,
+                    resumption_context=resumption_context,
+                    session_maker=session_maker,
+                    human_input_surface=human_input_surface,
+                )
+            else:
+                snapshot_events = _build_snapshot_events(
+                    workflow_run=workflow_run,
+                    node_snapshots=node_snapshots,
+                    task_id=task_id,
+                    message_context=message_context,
+                    node_executions=node_executions,
+                )
+            for event in snapshot_events:
+                last_msg_time = time.time()
+                last_ping_time = last_msg_time
+                yield event
+                if _is_terminal_event(event, close_on_pause=close_on_pause):
+                    return
+            # Standalone runners do not publish to Redis PubSub; poll persisted state until resumed or terminal.
+            from core.app.router.local import LocalRouter
+            from core.app.runner.remote import replay_remote
+            from core.app.scheduler.local import LocalScheduler
+
+            router = LocalRouter(session_factory=session_maker)
+            while True:
+                time.sleep(0.5)
+                with session_maker() as db:
+                    current = db.get(WorkflowRun, workflow_run.id)
+                if current is None:
+                    return
+                if current.status == WorkflowExecutionStatus.RUNNING:
+                    yield from replay_remote(
+                        current,
+                        after_seq=None,
+                        router=router,
+                        scheduler=LocalScheduler(router=router),
+                        session_factory=session_maker,
+                    )
+                    return
+                if current.status != WorkflowExecutionStatus.PAUSED:
+                    from core.app.entities.task_entities import WorkflowFinishStreamResponse
+
+                    finish = WorkflowFinishStreamResponse(
+                        task_id=current.task_id or task_id,
+                        workflow_run_id=current.id,
+                        data=WorkflowFinishStreamResponse.Data(
+                            id=current.id,
+                            workflow_id=current.workflow_id,
+                            status=current.status,
+                            outputs=current.outputs_dict,
+                            error=current.error,
+                            elapsed_time=current.elapsed_time,
+                            total_tokens=current.total_tokens,
+                            total_steps=current.total_steps,
+                            created_by={},
+                            created_at=int(to_utc_timestamp(current.created_at)),
+                            finished_at=int(to_utc_timestamp(current.finished_at))
+                            if current.finished_at is not None
+                            else None,
+                            exceptions_count=current.exceptions_count,
+                            files=[],
+                        ),
+                    )
+                    payload = finish.model_dump(mode="json")
+                    payload["event"] = finish.event.value
+                    yield payload
+                    return
+                now = time.time()
+                if now - last_msg_time > idle_timeout:
+                    return
+                if now - last_ping_time >= ping_interval:
+                    yield StreamEvent.PING.value
+                    last_ping_time = now
 
         with topic.subscribe() as sub:
             buffer_state = _start_buffering(sub)

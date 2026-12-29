@@ -473,8 +473,15 @@ def handle_form_timeouts(
             node_timeouts = tuple(form for form in batch.forms if form.expiration_time <= batch.now)
             resume = _handle_node_timeouts(repository, run, node_timeouts)
             if resume:
-                target = StandaloneApproval.from_locked_run(run)
-                due_ids = frozenset(form.id for form in node_timeouts)
+                from services.human_input_v2.submission_service import HumanInputFormError
+
+                try:
+                    target = StandaloneApproval.from_locked_run(run)
+                except HumanInputFormError:
+                    resume = False
+                    target = None
+                else:
+                    due_ids = frozenset(form.id for form in node_timeouts)
     if target is not None:
         target.dispatch(due_ids, session_factory=session_factory)
     elif resume:
@@ -503,7 +510,11 @@ def _handle_node_timeouts(repository: SQLAlchemyFormRepository, run: WorkflowRun
         assert settled is not None
         if settled.status == HumanInputFormStatus.TIMEOUT:
             timed_out = True
-    return timed_out and run.status in (WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED)
+    return (
+        timed_out
+        and run.status in (WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED)
+        and run.stop_requested_at is None
+    )
 
 
 def _enqueue_resume(workflow_run_id: str) -> None:

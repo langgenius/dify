@@ -11,10 +11,68 @@ from configs import dify_config
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.runner.embedded import workflow_request
 from core.app.runner.policy import runtime_policy_from_config
+from enums import WorkflowKind
 from models.enums import EndUserType
 from models.model import App, EndUser
 from models.workflow import Workflow
-from services.app_runtime import UnsupportedWorkflowError, published_dsl
+from repositories.workflow.runtime_forms import approval_graph
+from services.app_runtime import RuntimePolicy, UnsupportedWorkflowError, knowledge_graph, published_dsl, text_tool
+
+
+def _has_unsupported_env_vars(workflow: Workflow) -> bool:
+    """Reject secret and LLM environment variables; allow plain non-secret env vars matching SQLRuntimeStore."""
+    raw = json.loads(workflow._environment_variables or "{}")
+    if not raw:
+        return False
+    entries = raw.values() if isinstance(raw, dict) else raw if isinstance(raw, list) else ()
+    for item in entries:
+        if not isinstance(item, dict):
+            return True
+        if item.get("value_type") in ("secret", "llm"):
+            return True
+    return False
+
+
+def _admitted_graph(app: App, workflow: Workflow, args: Mapping[str, Any], policy: RuntimePolicy) -> bool:
+    """Mirror SQLRuntimeStore._publication_data admission rules across standard, HITL, knowledge, and tool graphs."""
+    nodes = [n for n in workflow.graph_dict.get("nodes", []) if isinstance(n, dict) and n.get("type") != "custom-note"]
+    node_types = {n.get("data", {}).get("type") for n in nodes if isinstance(n.get("data"), dict)}
+    has_env = bool(json.loads(workflow._environment_variables or "{}"))
+    inputs = args.get("inputs")
+    if "human-input" in node_types:
+        if not policy.allow_human_input or workflow.resolved_kind != WorkflowKind.STANDARD or has_env or bool(inputs):
+            return False
+        try:
+            approval_graph(workflow.graph)
+            return True
+        except UnsupportedWorkflowError:
+            return False
+    if "knowledge-retrieval" in node_types:
+        if not policy.allow_knowledge or workflow.resolved_kind != WorkflowKind.STANDARD or has_env:
+            return False
+        try:
+            knowledge_graph(workflow.graph)
+            return True
+        except UnsupportedWorkflowError:
+            return False
+    if "tool" in node_types:
+        if policy.read_only_tools:
+            try:
+                text_tool(workflow.graph, policy.read_only_tools, app.id)
+                return True
+            except UnsupportedWorkflowError:
+                pass
+        if policy.allow_tools:
+            # Workflow tool graphs contain tool nodes with provider_type == "workflow" alongside admitted nodes.
+            tool_nodes = [n for n in nodes if isinstance(n.get("data"), dict) and n["data"].get("type") == "tool"]
+            if tool_nodes and all(n["data"].get("provider_type") == "workflow" for n in tool_nodes):
+                return True
+        return False
+    try:
+        published_dsl(workflow.graph, policy=policy)
+        return True
+    except UnsupportedWorkflowError:
+        return False
 
 
 def select_backend(
@@ -33,18 +91,24 @@ def select_backend(
         or user.type != EndUserType.SERVICE_API
         or args.get("files")
         or (workflow.features_dict.get("sensitive_word_avoidance") or {}).get("enabled")
-        or json.loads(workflow._environment_variables or "{}")
+        or _has_unsupported_env_vars(workflow)
     ):
         return routing.BACKEND_KIND_EMBEDDED
-    try:
-        published_dsl(workflow.graph, policy=runtime_policy_from_config())
-    except UnsupportedWorkflowError:
+    policy = runtime_policy_from_config()
+    if not _admitted_graph(app, workflow, args, policy):
         return routing.BACKEND_KIND_EMBEDDED
-    starts = [n["data"] for n in workflow.graph_dict["nodes"] if n["data"]["type"] == "start"]
-    if len(starts) != 1 or any(
-        v.get("type") not in {"text-input", "paragraph", "number", "select", "checkbox"}
-        for v in starts[0].get("variables", [])
-    ):
+    starts = [
+        n["data"]
+        for n in workflow.graph_dict.get("nodes", [])
+        if isinstance(n, dict)
+        and n.get("type") != "custom-note"
+        and isinstance(n.get("data"), dict)
+        and n["data"].get("type") == "start"
+    ]
+    allowed_var_types = {"text-input", "paragraph", "number", "select", "checkbox"}
+    if policy.allow_uploads and policy.allow_tools:
+        allowed_var_types.add("file")
+    if len(starts) != 1 or any(v.get("type") not in allowed_var_types for v in starts[0].get("variables", [])):
         return routing.BACKEND_KIND_EMBEDDED
     return routing.BACKEND_KIND_STANDALONE
 

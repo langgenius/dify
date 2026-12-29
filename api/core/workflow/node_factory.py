@@ -23,6 +23,7 @@ from constants.trigger import TRIGGER_WEBHOOK_NODE_TYPE
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, UserFrom
 from core.app.llm.model_access import build_dify_model_access, fetch_model_config
 from core.app.runner.runtime import model_runtime
+from services.app_runtime import UnsupportedWorkflowError, chat_model
 from core.credit_usage import created_by_from_app_type
 from core.db.session_factory import get_session_maker, session_factory
 from core.file import remote_fetcher
@@ -95,6 +96,7 @@ from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeDat
 from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment
 from models.model import Conversation
+from services.app_runtime import UnsupportedWorkflowError, chat_model
 from services.file_service import UploadFileCreator
 from services.human_input_v2.composition import WorkflowHumanInputRuntime
 from services.knowledge_fs.knowledge_retrieval_v2.automatic_metadata_filter import (
@@ -563,8 +565,20 @@ class DifyNodeFactory(NodeFactory):
                     raise format_node_validation_error(node_id=node_id, raw_data=raw_data, error=exc) from exc
                 typed_node_config["data"] = node_data
         node_type = node_data.type
+        use_host_chat = False
         if node_type == BuiltinNodeTypes.LLM:
-            resolved_node_data = self._resolve_llm_model_reference(cast(LLMNodeData, resolved_node_data))
+            raw_llm_data = adapted_node_config.get("data")
+            use_host_chat = self._can_use_host_chat(
+                cast(LLMNodeData, resolved_node_data),
+                raw_llm_data if isinstance(raw_llm_data, Mapping) else {},
+            )
+            if use_host_chat:
+                llm_data = cast(LLMNodeData, resolved_node_data)
+                resolved_node_data = llm_data.model_copy(
+                    update={"model": llm_data.model.model_copy(update={"completion_params": {}})}
+                )
+            else:
+                resolved_node_data = self._resolve_llm_model_reference(cast(LLMNodeData, resolved_node_data))
         node: Node | None = None
         node_init_kwargs_factories: Mapping[NodeType, Callable[[], dict[str, object]]] = {
             TRIGGER_WEBHOOK_NODE_TYPE: lambda: {"file_reference_factory": self._file_reference_factory},
@@ -612,6 +626,7 @@ class DifyNodeFactory(NodeFactory):
                 include_prompt_message_serializer=True,
                 include_retriever_attachment_loader=True,
                 include_jinja2_template_renderer=True,
+                use_host_chat=use_host_chat,
             ),
             BuiltinNodeTypes.DOCUMENT_EXTRACTOR: lambda: {
                 "unstructured_api_config": self._document_extractor_unstructured_api_config,
@@ -664,7 +679,7 @@ class DifyNodeFactory(NodeFactory):
             init_params=self.init_params,
             runtime_state=self.runtime_state,
             dependencies=node_init_kwargs,
-            invoke=self._model_runtime.invoke if self._model_runtime and node_type == BuiltinNodeTypes.LLM else None,
+            invoke=self._model_runtime.invoke if use_host_chat and self._model_runtime is not None else None,
         )
         return node
 
@@ -861,6 +876,35 @@ class DifyNodeFactory(NodeFactory):
             execution_id_getter=execution_id_getter,
         )
 
+    def _can_use_host_chat(self, node_data: LLMNodeData, raw_data: Mapping[str, Any]) -> bool:
+        """Delegate only static, root-scoped text LLM nodes to HostChat; fall back for all others."""
+        runtime = self._model_runtime
+        if runtime is None:
+            return False
+        scope = runtime.identity.scope
+        if (
+            scope.revision_id != self.init_params.workflow_id
+            or scope.app_id != self._dify_context.app_id
+            or scope.tenant_id != self._dify_context.tenant_id
+            or runtime.identity.end_user_id != self._dify_context.user_id
+            or runtime.run_id
+            != get_system_text(self.runtime_state.variable_pool, SystemVariableKey.WORKFLOW_EXECUTION_ID)
+        ):
+            return False
+        if should_resolve_llm_model_selector((node_data.model_extra or {}).get("model_selector")):
+            return False
+        if (
+            node_data.vision.enabled
+            or node_data.memory is not None
+            or getattr(node_data, "structured_output_enabled", False)
+        ):
+            return False
+        try:
+            chat_model(dict(raw_data))
+        except UnsupportedWorkflowError:
+            return False
+        return True
+
     def _build_llm_compatible_node_init_kwargs(
         self,
         *,
@@ -873,21 +917,11 @@ class DifyNodeFactory(NodeFactory):
         include_retriever_attachment_loader: bool,
         include_jinja2_template_renderer: bool,
         node_id: str | None = None,
+        use_host_chat: bool = False,
     ) -> dict[str, object]:
-        """Use the bound host for matching text LLM nodes; other node kinds retain their native model access."""
+        """Use the bound host for eligible text LLM nodes; other node kinds retain their native model access."""
         validated_node_data = cast(LLMCompatibleNodeData, node_data)
-        runtime = self._model_runtime
-        if runtime is not None and node_id is not None:
-            scope = runtime.identity.scope
-            if (
-                scope.revision_id != self.init_params.workflow_id
-                or scope.app_id != self._dify_context.app_id
-                or scope.tenant_id != self._dify_context.tenant_id
-                or runtime.identity.end_user_id != self._dify_context.user_id
-                or runtime.run_id
-                != get_system_text(self.runtime_state.variable_pool, SystemVariableKey.WORKFLOW_EXECUTION_ID)
-            ):
-                raise ValueError("Model runtime scope mismatch")
+        if use_host_chat and self._model_runtime is not None and node_id is not None:
             return {
                 "llm_file_saver": self._llm_file_saver,
                 "prompt_message_serializer": self._prompt_message_serializer,

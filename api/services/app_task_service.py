@@ -12,7 +12,7 @@ from enum import StrEnum
 from uuid import UUID
 
 from dify_app_proto.application.v1 import application_pb2 as pb
-from sqlalchemy import select
+from sqlalchemy import CursorResult, select, update
 
 from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.apps.execution_coordinator import send_abort_command, set_app_task_stop_flag
@@ -25,7 +25,7 @@ from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLA
 from enums.creator import CreatorUserRole
 from extensions.ext_redis import RedisClientWrapper, redis_client
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus, WorkflowType
-from libs.datetime_utils import to_utc_timestamp
+from libs.datetime_utils import naive_utc_now, to_utc_timestamp
 from models import Account, EndUser, WorkflowRun
 from models.model import AppMode
 from models.workflow import WorkflowNodeExecutionModel
@@ -311,12 +311,17 @@ class AppTaskService:
     ) -> bool:
         if run is None:
             return False
-        if run.status == WorkflowExecutionStatus.RUNNING and app_mode == AppMode.WORKFLOW:
+        if app_mode == AppMode.WORKFLOW and run.status in (
+            WorkflowExecutionStatus.RUNNING,
+            WorkflowExecutionStatus.STOPPED,
+        ):
+            import grpc
             from dify_app_proto.routing.v1 import routing_pb2 as routing
 
             from core.app.router.local import LocalRouter
             from core.app.runner.remote import stop_remote
             from core.app.scheduler.local import LocalScheduler
+            from core.app.scheduler.protocol import StaleRunnerEpochError
 
             router = LocalRouter(session_factory=get_session_maker)
             resolved = router.resolve_run(
@@ -328,12 +333,49 @@ class AppTaskService:
                 )
             )
             if resolved.found and resolved.route.backend == routing.BACKEND_KIND_STANDALONE:
-                return stop_remote(
-                    run,
-                    router=router,
-                    scheduler=LocalScheduler(router=router),
-                    session_factory=get_session_maker,
-                )
+                if run.status == WorkflowExecutionStatus.RUNNING:
+                    try:
+                        return stop_remote(
+                            run,
+                            router=router,
+                            scheduler=LocalScheduler(router=router),
+                            session_factory=get_session_maker,
+                        )
+                    except (StaleRunnerEpochError, grpc.RpcError, RuntimeError, ValueError) as exc:
+                        logger.warning(
+                            "Standalone stop transport failed; settling orphaned RUNNING run_id=%s error=%s",
+                            run.id,
+                            type(exc).__name__,
+                        )
+                        with get_session_maker().begin() as session:
+                            settled = session.execute(
+                                update(WorkflowRun)
+                                .where(
+                                    WorkflowRun.id == run.id,
+                                    WorkflowRun.tenant_id == tenant_id,
+                                    WorkflowRun.app_id == app_id,
+                                    WorkflowRun.task_id == task_id,
+                                    WorkflowRun.status == WorkflowExecutionStatus.RUNNING,
+                                    WorkflowRun.stop_requested_at.is_not(None),
+                                )
+                                .values(
+                                    status=WorkflowExecutionStatus.STOPPED,
+                                    error="User requested stop",
+                                    finished_at=naive_utc_now(),
+                                )
+                            )
+                            return isinstance(settled, CursorResult) and settled.rowcount == 1
+                else:
+                    # PAUSED standalone run was transitioned to STOPPED in SQL; notify runner best-effort.
+                    try:
+                        stop_remote(
+                            run,
+                            router=router,
+                            scheduler=LocalScheduler(router=router),
+                            session_factory=get_session_maker,
+                        )
+                    except (StaleRunnerEpochError, grpc.RpcError, RuntimeError, ValueError, LookupError):
+                        logger.debug("Best-effort runner notification skipped for stopped run_id=%s", run.id)
         # The durable Workflow stop already verified app and caller. Close the
         # exact run's delegate tree even if the graph worker is paused or gone.
         from extensions.ext_application_services import application_agent_call_launch

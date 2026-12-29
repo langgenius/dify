@@ -671,7 +671,10 @@ def published_dsl(
     nodes = data.get("nodes")
     if not isinstance(nodes, list) or not nodes:
         raise UnsupportedWorkflowError("Missing nodes")
+    exported_nodes: list[JsonValue] = []
     for node in nodes:
+        if isinstance(node, dict) and node.get("type") == "custom-note":
+            continue
         node_id = node.get("id") if isinstance(node, dict) else None
         config = node.get("data") if isinstance(node, dict) else None
         kind = config.get("type") if isinstance(config, dict) else None
@@ -688,4 +691,7 @@ def published_dsl(
             _validate_http_config(node_id, config)
         elif not isinstance(kind, str) or kind not in _local_nodes:
             raise UnsupportedWorkflowError("Unsupported node")
-    return json.dumps({"kind": "graph", "graph": {"nodes": nodes, "edges": data.get("edges", [])}}).encode()
+        exported_nodes.append(node)
+    if not exported_nodes:
+        raise UnsupportedWorkflowError("Missing nodes")
+    return json.dumps({"kind": "graph", "graph": {"nodes": exported_nodes, "edges": data.get("edges", [])}}).encode()
