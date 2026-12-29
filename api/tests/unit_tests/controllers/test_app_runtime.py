@@ -959,7 +959,9 @@ def test_runner_approval(
             resumed = list(application.resume_run(resume))
         else:
             resumed = list(
-                application.attach_event_stream(app.AttachStreamRequest(app_id=_APP, run_id=run_id, after_seq=5))
+                application.attach_event_stream(
+                    app.AttachStreamRequest(app_id=_APP, run_id=run_id, after_seq=5, tenant_id=_TENANT)
+                )
             )
         assert resumed[0].seq == 6
         assert resumed[1].node_started.id == events[-2].node_started.id
@@ -986,7 +988,7 @@ def test_scheduling_handoff_to_another_runner(
         pause_id = events[-1].workflow_paused.pause_id
         assert pause_id
         assert events[-1].seq == 2
-        status = application.get_run_status(app.GetRunStatusRequest(app_id=_APP, run_id=run_id))
+        status = application.get_run_status(app.GetRunStatusRequest(app_id=_APP, run_id=run_id, tenant_id=_TENANT))
         assert status.status == "PAUSED"
         assert json.loads(status.pause_reasons[0].payload_json)["pause_id"] == pause_id
         rendered = stream_response(events[-1], chat=False)
@@ -1115,7 +1117,7 @@ def test_cross_replica_resume_reconciles_stale_status_and_enforces_epoch_fence(
             )
             assert resumed[-1].event_type == "workflow_finished"
             # Replica-1 still reports stale PAUSED for task0.
-            stale_r1 = app1.get_run_status(app.GetRunStatusRequest(app_id=_APP, run_id=run_id))
+            stale_r1 = app1.get_run_status(app.GetRunStatusRequest(app_id=_APP, run_id=run_id, tenant_id=_TENANT))
             assert stale_r1.status == "PAUSED"
             assert stale_r1.task_id == task0
 
@@ -1325,11 +1327,13 @@ def test_published_workflow_through_runner(sqlite_session_factory: sessionmaker[
             request.runtime_endpoint = f"127.0.0.1:{port}"
             result = application.invoke(request)
             assert result.status == "SUCCEEDED", result.error
-            status = application.get_run_status(app.GetRunStatusRequest(app_id=_APP, run_id=run_id))
+            status = application.get_run_status(app.GetRunStatusRequest(app_id=_APP, run_id=run_id, tenant_id=_TENANT))
             assert status.state == result.state == app.RUN_STATE_SUCCEEDED
             assert status.workflow_id == result.workflow_id == _REV
             assert status.outputs_json == result.outputs_json
-            events = list(application.attach_event_stream(app.AttachStreamRequest(app_id=_APP, run_id=run_id)))
+            events = list(
+                application.attach_event_stream(app.AttachStreamRequest(app_id=_APP, run_id=run_id, tenant_id=_TENANT))
+            )
             assert all(event.WhichOneof("event") and not event.payload_json for event in events)
             assert events[0].workflow_started.workflow_id == _REV
             terminal = stream_response(events[-1], chat=False)
@@ -1354,11 +1358,13 @@ def test_published_workflow_through_runner(sqlite_session_factory: sessionmaker[
         started = application.start(request)
         assert started.accepted
         assert started.run_id == request.run_id
-        stop = app.StopRequest(app_id=_APP, run_id=request.run_id, expected_runner_epoch=started.runner_epoch + 1)
+        stop = app.StopRequest(
+            app_id=_APP, run_id=request.run_id, expected_runner_epoch=started.runner_epoch + 1, tenant_id=_TENANT
+        )
         with pytest.raises(grpc.RpcError) as stale:
             application.stop(stop)
         assert stale.value.code() == grpc.StatusCode.FAILED_PRECONDITION
-        cursor = app.AttachStreamRequest(app_id=_APP, run_id=request.run_id)
+        cursor = app.AttachStreamRequest(app_id=_APP, run_id=request.run_id, tenant_id=_TENANT)
         events = list(application.attach_event_stream(cursor))
         assert events[-1].workflow_finished.status == "succeeded"
         cursor.after_seq = events[0].seq
@@ -1814,7 +1820,11 @@ def test_pinned_plugin_binding(sqlite_session_factory: sessionmaker[Session], mo
         result = application.invoke(request)
         assert result.status == "SUCCEEDED", result.error
         assert json.loads(result.outputs_json) == {"answer": "nested bound"}
-        events = list(application.attach_event_stream(app.AttachStreamRequest(app_id=_APP, run_id=request.run_id)))
+        events = list(
+            application.attach_event_stream(
+                app.AttachStreamRequest(app_id=_APP, run_id=request.run_id, tenant_id=_TENANT)
+            )
+        )
         assert sum(e.WhichOneof("event") == "node_started" for e in events) == 3
         state = rpc.ExecutionStateServiceStub(host)
         compute = rpc.ToolAndComputeServiceStub(host)
@@ -2009,7 +2019,11 @@ def test_pinned_tool_survives_republish_but_not_revocation(
             result = application.invoke(request)
             assert result.status == "SUCCEEDED", result.error
             assert json.loads(result.outputs_json) == {"answer": "Hello " + name}
-            events = list(application.attach_event_stream(app.AttachStreamRequest(app_id=_APP, run_id=request.run_id)))
+            events = list(
+                application.attach_event_stream(
+                    app.AttachStreamRequest(app_id=_APP, run_id=request.run_id, tenant_id=_TENANT)
+                )
+            )
             assert not any(event.WhichOneof("event") == "text_chunk" for event in events)
             assert sum(event.WhichOneof("event") == "node_started" for event in events) == 3
             with sqlite_session_factory() as db:

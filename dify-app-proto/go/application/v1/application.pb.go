@@ -2895,7 +2895,8 @@ type AttachStreamRequest struct {
 	AfterSeq             uint64                 `protobuf:"varint,2,opt,name=after_seq,json=afterSeq,proto3" json:"after_seq,omitempty"` // Exclusive cursor within this run.
 	IncludeStateSnapshot bool                   `protobuf:"varint,3,opt,name=include_state_snapshot,json=includeStateSnapshot,proto3" json:"include_state_snapshot,omitempty"`
 	ContinueOnPause      bool                   `protobuf:"varint,4,opt,name=continue_on_pause,json=continueOnPause,proto3" json:"continue_on_pause,omitempty"`
-	AppId                string                 `protobuf:"bytes,5,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"` // Required by new clients. Older v1 callers only supplied run_id.
+	AppId                string                 `protobuf:"bytes,5,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`          // Required by hosted callers.
+	TenantId             string                 `protobuf:"bytes,6,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"` // Enforces tenant isolation alongside app_id and run_id.
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -2965,10 +2966,18 @@ func (x *AttachStreamRequest) GetAppId() string {
 	return ""
 }
 
+func (x *AttachStreamRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
 type GetRunStatusRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
 	RunId         string                 `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	TenantId      string                 `protobuf:"bytes,3,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3017,6 +3026,13 @@ func (x *GetRunStatusRequest) GetRunId() string {
 	return ""
 }
 
+func (x *GetRunStatusRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
 type RunStatusResponse struct {
 	state                protoimpl.MessageState `protogen:"open.v1"`
 	RunId                string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
@@ -3033,6 +3049,7 @@ type RunStatusResponse struct {
 	TaskId               string                 `protobuf:"bytes,12,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
 	WorkflowId           string                 `protobuf:"bytes,13,opt,name=workflow_id,json=workflowId,proto3" json:"workflow_id,omitempty"`
 	State                RunState               `protobuf:"varint,14,opt,name=state,proto3,enum=dify.application.v1.RunState" json:"state,omitempty"`
+	PausedNodes          []string               `protobuf:"bytes,15,rep,name=paused_nodes,json=pausedNodes,proto3" json:"paused_nodes,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -3163,6 +3180,13 @@ func (x *RunStatusResponse) GetState() RunState {
 		return x.State
 	}
 	return RunState_RUN_STATE_UNSPECIFIED
+}
+
+func (x *RunStatusResponse) GetPausedNodes() []string {
+	if x != nil {
+		return x.PausedNodes
+	}
+	return nil
 }
 
 type PauseReason struct {
@@ -3387,6 +3411,7 @@ type StopRequest struct {
 	RunId               string                 `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	ExpectedRunnerEpoch int64                  `protobuf:"varint,3,opt,name=expected_runner_epoch,json=expectedRunnerEpoch,proto3" json:"expected_runner_epoch,omitempty"`
 	Reason              string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	TenantId            string                 `protobuf:"bytes,5,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -3445,6 +3470,13 @@ func (x *StopRequest) GetExpectedRunnerEpoch() int64 {
 func (x *StopRequest) GetReason() string {
 	if x != nil {
 		return x.Reason
+	}
+	return ""
+}
+
+func (x *StopRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
 	}
 	return ""
 }
@@ -4349,16 +4381,18 @@ const file_dify_app_proto_application_v1_application_proto_rawDesc = "" +
 	"\a_statusB\n" +
 	"\n" +
 	"\b_message\"\x06\n" +
-	"\x04Ping\"\xc2\x01\n" +
+	"\x04Ping\"\xdf\x01\n" +
 	"\x13AttachStreamRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1b\n" +
 	"\tafter_seq\x18\x02 \x01(\x04R\bafterSeq\x124\n" +
 	"\x16include_state_snapshot\x18\x03 \x01(\bR\x14includeStateSnapshot\x12*\n" +
 	"\x11continue_on_pause\x18\x04 \x01(\bR\x0fcontinueOnPause\x12\x15\n" +
-	"\x06app_id\x18\x05 \x01(\tR\x05appId\"C\n" +
+	"\x06app_id\x18\x05 \x01(\tR\x05appId\x12\x1b\n" +
+	"\ttenant_id\x18\x06 \x01(\tR\btenantId\"`\n" +
 	"\x13GetRunStatusRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x15\n" +
-	"\x06run_id\x18\x02 \x01(\tR\x05runId\"\xa0\x04\n" +
+	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x1b\n" +
+	"\ttenant_id\x18\x03 \x01(\tR\btenantId\"\xc3\x04\n" +
 	"\x11RunStatusResponse\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12'\n" +
 	"\x0fconversation_id\x18\x02 \x01(\tR\x0econversationId\x12\x1d\n" +
@@ -4376,7 +4410,8 @@ const file_dify_app_proto_application_v1_application_proto_rawDesc = "" +
 	"\atask_id\x18\f \x01(\tR\x06taskId\x12\x1f\n" +
 	"\vworkflow_id\x18\r \x01(\tR\n" +
 	"workflowId\x123\n" +
-	"\x05state\x18\x0e \x01(\x0e2\x1d.dify.application.v1.RunStateR\x05state\"\x8e\x01\n" +
+	"\x05state\x18\x0e \x01(\x0e2\x1d.dify.application.v1.RunStateR\x05state\x12!\n" +
+	"\fpaused_nodes\x18\x0f \x03(\tR\vpausedNodes\"\x8e\x01\n" +
 	"\vPauseReason\x12\x1d\n" +
 	"\n" +
 	"pause_type\x18\x01 \x01(\tR\tpauseType\x12\x17\n" +
@@ -4407,12 +4442,13 @@ const file_dify_app_proto_application_v1_application_proto_rawDesc = "" +
 	"\r_total_tokensB\x0e\n" +
 	"\f_total_stepsB\r\n" +
 	"\v_created_atB\x0e\n" +
-	"\f_finished_at\"\x87\x01\n" +
+	"\f_finished_at\"\xa4\x01\n" +
 	"\vStopRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x122\n" +
 	"\x15expected_runner_epoch\x18\x03 \x01(\x03R\x13expectedRunnerEpoch\x12\x16\n" +
-	"\x06reason\x18\x04 \x01(\tR\x06reason\"\x99\x04\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x1b\n" +
+	"\ttenant_id\x18\x05 \x01(\tR\btenantId\"\x99\x04\n" +
 	"\x10ResumeRunRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x1d\n" +

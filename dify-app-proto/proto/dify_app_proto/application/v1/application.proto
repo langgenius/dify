@@ -318,12 +318,14 @@ message AttachStreamRequest {
   uint64 after_seq = 2; // Exclusive cursor within this run.
   bool include_state_snapshot = 3;
   bool continue_on_pause = 4;
-  string app_id = 5; // Required by new clients. Older v1 callers only supplied run_id.
+  string app_id = 5; // Required by hosted callers.
+  string tenant_id = 6; // Enforces tenant isolation alongside app_id and run_id.
 }
 
 message GetRunStatusRequest {
   string app_id = 1;
   string run_id = 2;
+  string tenant_id = 3;
 }
 
 message RunStatusResponse {
@@ -341,6 +343,7 @@ message RunStatusResponse {
   string task_id = 12;
   string workflow_id = 13;
   RunState state = 14;
+  repeated string paused_nodes = 15;
 }
 
 message PauseReason {
@@ -385,6 +388,7 @@ message StopRequest {
   string run_id = 2;
   int64 expected_runner_epoch = 3;
   string reason = 4;
+  string tenant_id = 5;
 }
 
 message ResumeRunRequest {

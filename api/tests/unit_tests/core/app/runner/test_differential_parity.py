@@ -500,10 +500,14 @@ def _assert_blocking_and_streaming_parity(
 
     # Reconnect / replay parity from seq=1 on both backends
     emb_replay = list(
-        emb_stream.attach_event_stream(app.AttachStreamRequest(app_id=ids.app, run_id=emb_stream_id, after_seq=1))
+        emb_stream.attach_event_stream(
+            app.AttachStreamRequest(app_id=ids.app, run_id=emb_stream_id, after_seq=1, tenant_id=ids.tenant)
+        )
     )
     rem_replay = list(
-        remote.attach_event_stream(app.AttachStreamRequest(app_id=ids.app, run_id=rem_stream_id, after_seq=1))
+        remote.attach_event_stream(
+            app.AttachStreamRequest(app_id=ids.app, run_id=rem_stream_id, after_seq=1, tenant_id=ids.tenant)
+        )
     )
     assert [e.seq for e in emb_replay] == list(range(2, len(emb_events) + 1))
     assert [e.seq for e in rem_replay] == list(range(2, len(rem_events) + 1))
@@ -512,8 +516,12 @@ def _assert_blocking_and_streaming_parity(
     ]
 
     # Run status parity
-    emb_status = emb_stream.get_run_status(app.GetRunStatusRequest(app_id=ids.app, run_id=emb_stream_id))
-    rem_status = remote.get_run_status(app.GetRunStatusRequest(app_id=ids.app, run_id=rem_stream_id))
+    emb_status = emb_stream.get_run_status(
+        app.GetRunStatusRequest(app_id=ids.app, run_id=emb_stream_id, tenant_id=ids.tenant)
+    )
+    rem_status = remote.get_run_status(
+        app.GetRunStatusRequest(app_id=ids.app, run_id=rem_stream_id, tenant_id=ids.tenant)
+    )
     assert (emb_status.state, emb_status.status, emb_status.workflow_id) == (
         rem_status.state,
         rem_status.status,
@@ -1278,7 +1286,9 @@ def test_differential_human_input_v2_pause_and_resume(
                 )
             if is_remote:
                 resumed = list(
-                    remote.attach_event_stream(app.AttachStreamRequest(app_id=ids.app, run_id=run_id, after_seq=5))
+                    remote.attach_event_stream(
+                        app.AttachStreamRequest(app_id=ids.app, run_id=run_id, after_seq=5, tenant_id=ids.tenant)
+                    )
                 )
                 assert resumed[-1].workflow_finished.status == "succeeded"
             else:

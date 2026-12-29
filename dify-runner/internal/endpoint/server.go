@@ -19,6 +19,7 @@ type Executor interface {
 	Run(context.Context, *app.InvokeRequest, []byte, func(string, []byte), func() error) ([]byte, error)
 	Hosted() bool
 	RuntimeEndpoint() string
+	Healthy() bool
 }
 
 type Server struct {
@@ -85,7 +86,7 @@ func (s *Server) HealthCheck(context.Context, *app.HealthCheckRequest) (*app.Hea
 	return &app.HealthCheckResponse{
 		RunnerId:    s.RunnerID,
 		RunnerEpoch: s.Epoch,
-		Serving:     s.executor != nil,
+		Serving:     s.executor != nil && s.executor.Healthy(),
 	}, nil
 }
 
@@ -161,7 +162,7 @@ func (s *Server) admit(req *app.InvokeRequest) (*session, error) {
 	}
 	// Admission transfers ownership to the runner, independent of the RPC.
 	ctx, cancel := context.WithTimeout(context.Background(), s.timeout)
-	r := &session{appID: req.AppId, revisionID: req.RevisionId, cancel: cancel, changed: make(chan struct{}), done: make(chan struct{}),
+	r := &session{tenantID: req.Actor.GetTenantId(), appID: req.AppId, revisionID: req.RevisionId, cancel: cancel, changed: make(chan struct{}), done: make(chan struct{}),
 		state: &app.RunStatusResponse{RunId: req.RunId, TaskId: req.RunId, WorkflowId: req.RevisionId, Status: "RUNNING", State: app.RunState_RUN_STATE_RUNNING}}
 	if s.executor.Hosted() {
 		r.state.TaskId = ""
@@ -204,11 +205,11 @@ func (s *Server) run(ctx context.Context, r *session, req *app.InvokeRequest) ([
 	return s.executor.Run(ctx, req, bundle, r.emit, func() error { return r.seal(ctx) })
 }
 
-func (s *Server) lookup(id, appID string) (*session, error) {
+func (s *Server) lookup(id, appID, tenantID string) (*session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.runs[id]
-	if r == nil || r.appID != appID {
+	if r == nil || r.appID != appID || r.tenantID != tenantID {
 		return nil, status.Error(codes.NotFound, "unknown run")
 	}
 	return r, nil
@@ -231,7 +232,11 @@ func (s *Server) Invoke(ctx context.Context, req *app.InvokeRequest) (*app.Invok
 		return nil, ctx.Err()
 	case <-r.done:
 		st := r.snapshot()
-		return &app.InvokeResponse{RunId: st.RunId, TaskId: st.TaskId, WorkflowId: st.WorkflowId, State: st.State, Status: st.Status, OutputsJson: st.OutputsJson, Error: st.Error, PauseReasons: st.PauseReasons}, nil
+		return &app.InvokeResponse{
+			RunId: st.RunId, TaskId: st.TaskId, WorkflowId: st.WorkflowId,
+			State: st.State, Status: st.Status, OutputsJson: st.OutputsJson,
+			Error: st.Error, PauseReasons: st.PauseReasons, PausedNodes: st.PausedNodes,
+		}, nil
 	}
 }
 
@@ -244,10 +249,13 @@ func (s *Server) InvokeStream(req *app.InvokeRequest, stream grpc.ServerStreamin
 }
 
 func (s *Server) AttachEventStream(req *app.AttachStreamRequest, stream grpc.ServerStreamingServer[app.ApplicationEvent]) error {
+	if s.executor.Hosted() && req.AppId == "" {
+		return status.Error(codes.InvalidArgument, "app_id is required")
+	}
 	s.mu.Lock()
 	r := s.runs[req.RunId]
 	s.mu.Unlock()
-	if r == nil || (req.AppId != "" && r.appID != req.AppId) {
+	if r == nil || (req.AppId != "" && r.appID != req.AppId) || r.tenantID != req.TenantId {
 		return status.Error(codes.NotFound, "unknown run")
 	}
 	if req.IncludeStateSnapshot || req.ContinueOnPause {
@@ -257,7 +265,7 @@ func (s *Server) AttachEventStream(req *app.AttachStreamRequest, stream grpc.Ser
 }
 
 func (s *Server) GetRunStatus(_ context.Context, req *app.GetRunStatusRequest) (*app.RunStatusResponse, error) {
-	r, err := s.lookup(req.RunId, req.AppId)
+	r, err := s.lookup(req.RunId, req.AppId, req.TenantId)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +276,7 @@ func (s *Server) Stop(_ context.Context, req *app.StopRequest) (*app.StopRespons
 	if req.ExpectedRunnerEpoch != s.Epoch {
 		return nil, status.Error(codes.FailedPrecondition, "runner epoch mismatch")
 	}
-	r, err := s.lookup(req.RunId, req.AppId)
+	r, err := s.lookup(req.RunId, req.AppId, req.TenantId)
 	if err != nil {
 		return nil, err
 	}

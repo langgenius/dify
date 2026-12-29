@@ -155,7 +155,9 @@ class RemoteApplication(Application, Stopper, Replay, Resumer):
                     )
                 )
             with self._application_factory(endpoint, self._shared_key()) as application:
-                live = application.get_run_status(pb.GetRunStatusRequest(app_id=run.app_id, run_id=run.id))
+                live = application.get_run_status(
+                    pb.GetRunStatusRequest(app_id=run.app_id, run_id=run.id, tenant_id=run.tenant_id)
+                )
         except (StaleRunnerEpochError, RuntimeError, ValueError, grpc.RpcError):
             return None
         if live.workflow_id != run.workflow_id or live.task_id != (run.task_id or ""):
@@ -227,7 +229,9 @@ class RemoteApplication(Application, Stopper, Replay, Resumer):
             )
         )
         with self._application_factory(endpoint, self._shared_key()) as application:
-            status = application.get_run_status(pb.GetRunStatusRequest(app_id=run.app_id, run_id=run.id))
+            status = application.get_run_status(
+                pb.GetRunStatusRequest(app_id=run.app_id, run_id=run.id, tenant_id=run.tenant_id)
+            )
             if status.task_id != (run.task_id or "") or status.workflow_id != run.workflow_id:
                 return False
             return application.stop(
@@ -236,6 +240,7 @@ class RemoteApplication(Application, Stopper, Replay, Resumer):
                     run_id=run.id,
                     expected_runner_epoch=checked.runner_epoch,
                     reason=reason,
+                    tenant_id=run.tenant_id,
                 )
             ).accepted
 
@@ -244,9 +249,7 @@ class RemoteApplication(Application, Stopper, Replay, Resumer):
         run = self._load_run(request.app_id, request.run_id)
         if run is None:
             raise LookupError("Unknown workflow run")
-        accepted = self.stop_for_run(
-            run, expected_runner_epoch=request.expected_runner_epoch, reason=request.reason
-        )
+        accepted = self.stop_for_run(run, expected_runner_epoch=request.expected_runner_epoch, reason=request.reason)
         return pb.StopResponse(accepted=accepted)
 
     def attach_for_run(self, run: WorkflowRun, *, after_seq: int = 0) -> Generator[pb.ApplicationEvent]:
@@ -272,11 +275,15 @@ class RemoteApplication(Application, Stopper, Replay, Resumer):
 
         def stream() -> Generator[pb.ApplicationEvent]:
             with self._application_factory(endpoint, key) as application:
-                status = application.get_run_status(pb.GetRunStatusRequest(app_id=run.app_id, run_id=run.id))
+                status = application.get_run_status(
+                    pb.GetRunStatusRequest(app_id=run.app_id, run_id=run.id, tenant_id=run.tenant_id)
+                )
                 if status.task_id != (run.task_id or "") or status.workflow_id != run.workflow_id:
                     raise ValueError("Runner attempt mismatch")
                 yield from application.attach_event_stream(
-                    pb.AttachStreamRequest(app_id=run.app_id, run_id=run.id, after_seq=after_seq)
+                    pb.AttachStreamRequest(
+                        app_id=run.app_id, run_id=run.id, after_seq=after_seq, tenant_id=run.tenant_id
+                    )
                 )
 
         return stream()

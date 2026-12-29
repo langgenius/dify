@@ -222,7 +222,11 @@ class EmbeddedApplication:
 
     def attach_event_stream(self, request: pb.AttachStreamRequest) -> Generator[pb.ApplicationEvent]:
         """Follow this instance's publisher only. Reject foreign runs, cursor gaps and unsupported modes."""
-        if request.app_id != self._request.app_id or request.run_id != self._request.run_id:
+        if (
+            request.app_id != self._request.app_id
+            or request.run_id != self._request.run_id
+            or (request.tenant_id and request.tenant_id != self._request.actor.tenant_id)
+        ):
             raise LookupError("Unknown workflow run")
         if request.include_state_snapshot or request.continue_on_pause:
             raise NotImplementedError("Only cursor replay is supported")
@@ -247,7 +251,11 @@ class EmbeddedApplication:
     def get_run_status(self, request: pb.GetRunStatusRequest) -> pb.RunStatusResponse:
         """Read only this actor's persisted run. Celery has no durable stream cursor."""
         expected = self._request
-        if request.app_id != expected.app_id or request.run_id != expected.run_id:
+        if (
+            request.app_id != expected.app_id
+            or request.run_id != expected.run_id
+            or (request.tenant_id and request.tenant_id != expected.actor.tenant_id)
+        ):
             raise LookupError("Unknown workflow run")
         sessions = self._pause.session_factory
         repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(

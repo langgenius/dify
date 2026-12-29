@@ -10,6 +10,8 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
@@ -64,8 +66,25 @@ func (p *Pool) Run(ctx context.Context, req *app.InvokeRequest, bundle []byte, e
 		return nil, errors.New("worker request failed")
 	}
 	// Exactly one decision crosses the socket, whether cancellation or
-	// normal completion wins. Leave time for bounded host settlement.
+	// normal completion wins. Leave time for bounded host settlement, and
+	// forcefully kill any stuck child PID if settlement stalls past the deadline.
 	conn.SetDeadline(time.Time{})
+	var childPID atomic.Int64
+	killStuck := func() {
+		if pid := int(childPID.Load()); pid > 0 {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+		conn.Close()
+	}
+	var killTimer *time.Timer
+	var timerMu sync.Mutex
+	defer func() {
+		timerMu.Lock()
+		if killTimer != nil {
+			killTimer.Stop()
+		}
+		timerMu.Unlock()
+	}()
 	decide := sync.OnceFunc(func() {
 		action := byte('C')
 		switch seal() {
@@ -75,18 +94,21 @@ func (p *Pool) Run(ctx context.Context, req *app.InvokeRequest, bundle []byte, e
 			action = 'T'
 		}
 		conn.SetDeadline(time.Now().Add(12 * time.Second))
+		timerMu.Lock()
+		killTimer = time.AfterFunc(12*time.Second, killStuck)
+		timerMu.Unlock()
 		if _, err := conn.Write([]byte{action}); err != nil {
-			conn.Close()
+			killStuck()
 		}
 	})
 	stop := context.AfterFunc(ctx, decide)
 	defer stop()
 	scanner := bufio.NewScanner(conn)
 	scanner.Buffer(nil, 3<<20)
-	return readEvents(scanner, emit, decide)
+	return readEvents(scanner, emit, decide, &childPID)
 }
 
-func readEvents(scanner *bufio.Scanner, emit func(string, []byte), decide func()) ([]byte, error) {
+func readEvents(scanner *bufio.Scanner, emit func(string, []byte), decide func(), childPID *atomic.Int64) ([]byte, error) {
 	var result struct {
 		Outputs json.RawMessage `json:"outputs"`
 		Error   string          `json:"error"`
@@ -97,6 +119,13 @@ func readEvents(scanner *bufio.Scanner, emit func(string, []byte), decide func()
 			return nil, errors.New("invalid worker frame")
 		}
 		switch f.Type {
+		case "pid":
+			var info struct {
+				PID int64 `json:"pid"`
+			}
+			if json.Unmarshal(f.Payload, &info) == nil && info.PID > 0 {
+				childPID.Store(info.PID)
+			}
 		case "prepare":
 			decide()
 		case "workflow_stopped":

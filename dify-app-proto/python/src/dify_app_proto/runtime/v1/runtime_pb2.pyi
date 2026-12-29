@@ -615,17 +615,25 @@ class LoadHistoryRequest(google.protobuf.message.Message):
     CONVERSATION_ID_FIELD_NUMBER: builtins.int
     BEFORE_MESSAGE_ID_FIELD_NUMBER: builtins.int
     LIMIT_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
     conversation_id: builtins.str
     before_message_id: builtins.str
     limit: builtins.int
+    run_id: builtins.str
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
         conversation_id: builtins.str = ...,
         before_message_id: builtins.str = ...,
         limit: builtins.int = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["before_message_id", b"before_message_id", "conversation_id", b"conversation_id", "limit", b"limit"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["before_message_id", b"before_message_id", "conversation_id", b"conversation_id", "identity", b"identity", "limit", b"limit", "run_id", b"run_id"]) -> None: ...
 
 global___LoadHistoryRequest = LoadHistoryRequest
 
@@ -675,15 +683,23 @@ class InitConvVarsRequest(google.protobuf.message.Message):
 
     CONVERSATION_ID_FIELD_NUMBER: builtins.int
     VARIABLES_JSON_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
     conversation_id: builtins.str
     variables_json: builtins.bytes
+    run_id: builtins.str
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
         conversation_id: builtins.str = ...,
         variables_json: builtins.bytes = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["conversation_id", b"conversation_id", "variables_json", b"variables_json"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["conversation_id", b"conversation_id", "identity", b"identity", "run_id", b"run_id", "variables_json", b"variables_json"]) -> None: ...
 
 global___InitConvVarsRequest = InitConvVarsRequest
 
@@ -694,17 +710,25 @@ class UpdateConvVarRequest(google.protobuf.message.Message):
     CONVERSATION_ID_FIELD_NUMBER: builtins.int
     VARIABLE_ID_FIELD_NUMBER: builtins.int
     VALUE_JSON_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
     conversation_id: builtins.str
     variable_id: builtins.str
     value_json: builtins.bytes
+    run_id: builtins.str
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
         conversation_id: builtins.str = ...,
         variable_id: builtins.str = ...,
         value_json: builtins.bytes = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["conversation_id", b"conversation_id", "value_json", b"value_json", "variable_id", b"variable_id"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["conversation_id", b"conversation_id", "identity", b"identity", "run_id", b"run_id", "value_json", b"value_json", "variable_id", b"variable_id"]) -> None: ...
 
 global___UpdateConvVarRequest = UpdateConvVarRequest
 
@@ -715,19 +739,23 @@ class SaveChatMessageRequest(google.protobuf.message.Message):
     RUN_ID_FIELD_NUMBER: builtins.int
     CONVERSATION_ID_FIELD_NUMBER: builtins.int
     MESSAGE_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     conversation_id: builtins.str
     @property
     def message(self) -> global___ChatMessage: ...
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
         run_id: builtins.str = ...,
         conversation_id: builtins.str = ...,
         message: global___ChatMessage | None = ...,
+        identity: global___RunIdentity | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing.Literal["message", b"message"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["conversation_id", b"conversation_id", "message", b"message", "run_id", b"run_id"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity", "message", b"message"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["conversation_id", b"conversation_id", "identity", b"identity", "message", b"message", "run_id", b"run_id"]) -> None: ...
 
 global___SaveChatMessageRequest = SaveChatMessageRequest
 
@@ -736,14 +764,22 @@ class LoadDraftVarsRequest(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
     NODE_IDS_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
+    run_id: builtins.str
     @property
     def node_ids(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
         node_ids: collections.abc.Iterable[builtins.str] | None = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["node_ids", b"node_ids"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["identity", b"identity", "node_ids", b"node_ids", "run_id", b"run_id"]) -> None: ...
 
 global___LoadDraftVarsRequest = LoadDraftVarsRequest
 
@@ -784,15 +820,22 @@ class SaveDraftVarsRequest(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
     VARIABLES_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
+    run_id: builtins.str
     @property
     def variables(self) -> global___DraftVariables: ...
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
         variables: global___DraftVariables | None = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing.Literal["variables", b"variables"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["variables", b"variables"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity", "variables", b"variables"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["identity", b"identity", "run_id", b"run_id", "variables", b"variables"]) -> None: ...
 
 global___SaveDraftVarsRequest = SaveDraftVarsRequest
 
@@ -802,15 +845,20 @@ class SaveAppLogRequest(google.protobuf.message.Message):
 
     RUN_ID_FIELD_NUMBER: builtins.int
     LOG_JSON_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     log_json: builtins.bytes
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
         run_id: builtins.str = ...,
         log_json: builtins.bytes = ...,
+        identity: global___RunIdentity | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["log_json", b"log_json", "run_id", b"run_id"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["identity", b"identity", "log_json", b"log_json", "run_id", b"run_id"]) -> None: ...
 
 global___SaveAppLogRequest = SaveAppLogRequest
 

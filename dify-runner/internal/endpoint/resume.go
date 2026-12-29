@@ -31,7 +31,7 @@ func (s *Server) ResumeRun(req *app.ResumeRunRequest, stream grpc.ServerStreamin
 	}
 	s.mu.Lock()
 	previous := s.runs[req.RunId]
-	if s.claiming[req.RunId] || (previous != nil && (previous.appID != req.AppId || previous.snapshot().Status != "PAUSED")) {
+	if s.claiming[req.RunId] || (previous != nil && (previous.appID != req.AppId || (previous.tenantID != "" && previous.tenantID != req.Actor.GetTenantId()) || previous.snapshot().Status != "PAUSED")) {
 		s.mu.Unlock()
 		return status.Error(codes.AlreadyExists, "run already admitted")
 	}
@@ -76,7 +76,7 @@ func (s *Server) ResumeRun(req *app.ResumeRunRequest, stream grpc.ServerStreamin
 		cancel()
 		return status.Error(status.Code(err), "resume claim failed")
 	}
-	r := &session{appID: req.AppId, revisionID: req.RevisionId, cancel: cancel, resume: data, resumed: true,
+	r := &session{tenantID: req.Actor.GetTenantId(), appID: req.AppId, revisionID: req.RevisionId, cancel: cancel, resume: data, resumed: true,
 		changed: make(chan struct{}), done: make(chan struct{}),
 		state: &app.RunStatusResponse{RunId: req.RunId, WorkflowId: req.RevisionId, TaskId: result.GetContext().GetTaskId(),
 			LastSeq: result.LastSeq, Status: "RUNNING", State: app.RunState_RUN_STATE_RUNNING}}

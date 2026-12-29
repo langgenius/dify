@@ -8,6 +8,7 @@ import (
 	"time"
 
 	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -18,6 +19,7 @@ type blocked struct{ release chan struct{} }
 
 func (b blocked) Hosted() bool            { return false }
 func (b blocked) RuntimeEndpoint() string { return "" }
+func (b blocked) Healthy() bool           { return true }
 
 func (b blocked) Run(ctx context.Context, _ *app.InvokeRequest, _ []byte, emit func(string, []byte), _ func() error) ([]byte, error) {
 	emit("workflow_started", []byte("{}"))
@@ -68,6 +70,7 @@ func TestAdmissionAndStop(t *testing.T) {
 }
 
 type observer struct {
+	grpc.ServerStream
 	ctx    context.Context
 	events []*app.ApplicationEvent
 	cancel context.CancelFunc
@@ -121,6 +124,7 @@ type protoEventExecutor struct {
 
 func (protoEventExecutor) Hosted() bool            { return false }
 func (protoEventExecutor) RuntimeEndpoint() string { return "" }
+func (protoEventExecutor) Healthy() bool           { return true }
 
 func (p protoEventExecutor) Run(_ context.Context, _ *app.InvokeRequest, _ []byte, emit func(string, []byte), seal func() error) ([]byte, error) {
 	emit("workflow_started", []byte(`{}`))
@@ -154,6 +158,18 @@ func TestAppEventProtobufPassthrough(t *testing.T) {
 				},
 			},
 			{
+				EventType: "text_chunk",
+				Event: &app.ApplicationEvent_TextChunk{
+					TextChunk: &app.TextEvent{NodeId: proto.String("llm-1"), Text: proto.String("hello")},
+				},
+			},
+			{
+				EventType: "reasoning_chunk",
+				Event: &app.ApplicationEvent_ReasoningChunk{
+					ReasoningChunk: &app.ReasoningChunk{NodeId: proto.String("llm-1"), Reasoning: proto.String("think")},
+				},
+			},
+			{
 				EventType: "node_finished",
 				Event: &app.ApplicationEvent_NodeFinished{
 					NodeFinished: &app.NodeEvent{Id: proto.String("e1"), NodeId: proto.String("iter-1"), NodeType: proto.String("iteration"), Status: proto.String("succeeded")},
@@ -172,8 +188,8 @@ func TestAppEventProtobufPassthrough(t *testing.T) {
 	if err := r.stream(0, obs); err != nil {
 		t.Fatal(err)
 	}
-	if len(obs.events) != 5 {
-		t.Fatalf("expected 5 events, got %d", len(obs.events))
+	if len(obs.events) != 7 {
+		t.Fatalf("expected 7 events, got %d", len(obs.events))
 	}
 	iterEv := obs.events[2]
 	if iterEv.Seq != 3 || iterEv.RunId != "proto-pass" || iterEv.EventType != "iteration_started" {
@@ -182,7 +198,76 @@ func TestAppEventProtobufPassthrough(t *testing.T) {
 	if iterEv.GetIterationStarted().GetNodeId() != "iter-1" {
 		t.Fatalf("iteration_started payload lost: %+v", iterEv)
 	}
-	if len(r.snapshot().ActiveNodeIds) != 0 {
-		t.Fatalf("expected active nodes cleared, got %v", r.snapshot().ActiveNodeIds)
+	// Verify untyped stream receives inner protojson with snake_case field names.
+	untyped := &observer{ctx: context.Background()}
+	if err := r.stream(0, untyped); err != nil {
+		t.Fatal(err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(untyped.events[2].PayloadJson, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["node_id"] != "iter-1" || payload["node_type"] != "iteration" {
+		t.Fatalf("expected inner snake_case payload_json, got %s", untyped.events[2].PayloadJson)
+	}
+	snap := r.snapshot()
+	if snap.AccumulatedAnswer != "hello" || snap.AccumulatedReasoning != "think" {
+		t.Fatalf("unexpected accumulated state: answer=%q reasoning=%q", snap.AccumulatedAnswer, snap.AccumulatedReasoning)
+	}
+	if len(snap.ActiveNodeIds) != 0 {
+		t.Fatalf("expected active nodes cleared, got %v", snap.ActiveNodeIds)
+	}
+}
+
+type hostedMockExecutor struct {
+	healthy bool
+	paused  bool
+}
+
+func (h hostedMockExecutor) Hosted() bool            { return true }
+func (h hostedMockExecutor) RuntimeEndpoint() string { return "127.0.0.1:50052" }
+func (h hostedMockExecutor) Healthy() bool           { return h.healthy }
+func (h hostedMockExecutor) Run(_ context.Context, _ *app.InvokeRequest, _ []byte, emit func(string, []byte), seal func() error) ([]byte, error) {
+	emit("workflow_started", []byte(`{}`))
+	if h.paused {
+		emit("workflow_paused", []byte(`{"pause_id":"p1","form_id":"f1","node_id":"hitl-1"}`))
+		seal()
+		return nil, nil
+	}
+	seal()
+	return []byte(`{"ok":1}`), nil
+}
+
+func TestHealthCheckTenantScopeAndPausedNodes(t *testing.T) {
+	unhealthy := New("local", 1, hostedMockExecutor{healthy: false}, 1, time.Second)
+	hc, err := unhealthy.HealthCheck(context.Background(), &app.HealthCheckRequest{})
+	if err != nil || hc.Serving {
+		t.Fatalf("expected unhealthy runner to report Serving=false, got %+v err=%v", hc, err)
+	}
+
+	s := New("local", 1, hostedMockExecutor{healthy: true, paused: true}, 1, time.Second)
+	req := request("pause-1")
+	req.Actor = &app.ActorContext{TenantId: "tenant-a"}
+	resp, err := s.Invoke(context.Background(), req)
+	if err != nil || resp.Status != "PAUSED" || len(resp.PausedNodes) != 1 || resp.PausedNodes[0] != "hitl-1" {
+		t.Fatalf("expected PausedNodes=[hitl-1], got %+v err=%v", resp, err)
+	}
+
+	// Hosted mode requires non-empty app_id and matching tenant_id on AttachEventStream.
+	obs := &observer{ctx: context.Background()}
+	if err := s.AttachEventStream(&app.AttachStreamRequest{RunId: "pause-1"}, obs); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("expected InvalidArgument for empty app_id, got %v", err)
+	}
+	if err := s.AttachEventStream(&app.AttachStreamRequest{RunId: "pause-1", AppId: "app"}, obs); status.Code(err) != codes.NotFound {
+		t.Fatalf("expected NotFound for missing tenant_id, got %v", err)
+	}
+	if err := s.AttachEventStream(&app.AttachStreamRequest{RunId: "pause-1", AppId: "app", TenantId: "tenant-b"}, obs); status.Code(err) != codes.NotFound {
+		t.Fatalf("expected NotFound for cross-tenant attach, got %v", err)
+	}
+	if _, err := s.GetRunStatus(context.Background(), &app.GetRunStatusRequest{RunId: "pause-1", AppId: "app"}); status.Code(err) != codes.NotFound {
+		t.Fatalf("expected NotFound for missing tenant_id on GetRunStatus, got %v", err)
+	}
+	if err := s.AttachEventStream(&app.AttachStreamRequest{RunId: "pause-1", AppId: "app", TenantId: "tenant-a"}, obs); err != nil {
+		t.Fatalf("expected matching tenant attach to succeed, got %v", err)
 	}
 }

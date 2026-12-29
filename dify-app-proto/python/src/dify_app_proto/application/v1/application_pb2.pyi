@@ -1266,13 +1266,16 @@ class AttachStreamRequest(google.protobuf.message.Message):
     INCLUDE_STATE_SNAPSHOT_FIELD_NUMBER: builtins.int
     CONTINUE_ON_PAUSE_FIELD_NUMBER: builtins.int
     APP_ID_FIELD_NUMBER: builtins.int
+    TENANT_ID_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     after_seq: builtins.int
     """Exclusive cursor within this run."""
     include_state_snapshot: builtins.bool
     continue_on_pause: builtins.bool
     app_id: builtins.str
-    """Required by new clients. Older v1 callers only supplied run_id."""
+    """Required by hosted callers."""
+    tenant_id: builtins.str
+    """Enforces tenant isolation alongside app_id and run_id."""
     def __init__(
         self,
         *,
@@ -1281,8 +1284,9 @@ class AttachStreamRequest(google.protobuf.message.Message):
         include_state_snapshot: builtins.bool = ...,
         continue_on_pause: builtins.bool = ...,
         app_id: builtins.str = ...,
+        tenant_id: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["after_seq", b"after_seq", "app_id", b"app_id", "continue_on_pause", b"continue_on_pause", "include_state_snapshot", b"include_state_snapshot", "run_id", b"run_id"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["after_seq", b"after_seq", "app_id", b"app_id", "continue_on_pause", b"continue_on_pause", "include_state_snapshot", b"include_state_snapshot", "run_id", b"run_id", "tenant_id", b"tenant_id"]) -> None: ...
 
 global___AttachStreamRequest = AttachStreamRequest
 
@@ -1292,15 +1296,18 @@ class GetRunStatusRequest(google.protobuf.message.Message):
 
     APP_ID_FIELD_NUMBER: builtins.int
     RUN_ID_FIELD_NUMBER: builtins.int
+    TENANT_ID_FIELD_NUMBER: builtins.int
     app_id: builtins.str
     run_id: builtins.str
+    tenant_id: builtins.str
     def __init__(
         self,
         *,
         app_id: builtins.str = ...,
         run_id: builtins.str = ...,
+        tenant_id: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["app_id", b"app_id", "run_id", b"run_id"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["app_id", b"app_id", "run_id", b"run_id", "tenant_id", b"tenant_id"]) -> None: ...
 
 global___GetRunStatusRequest = GetRunStatusRequest
 
@@ -1322,6 +1329,7 @@ class RunStatusResponse(google.protobuf.message.Message):
     TASK_ID_FIELD_NUMBER: builtins.int
     WORKFLOW_ID_FIELD_NUMBER: builtins.int
     STATE_FIELD_NUMBER: builtins.int
+    PAUSED_NODES_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     conversation_id: builtins.str
     message_id: builtins.str
@@ -1338,6 +1346,8 @@ class RunStatusResponse(google.protobuf.message.Message):
     def active_node_ids(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
     @property
     def pause_reasons(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___PauseReason]: ...
+    @property
+    def paused_nodes(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
     def __init__(
         self,
         *,
@@ -1355,8 +1365,9 @@ class RunStatusResponse(google.protobuf.message.Message):
         task_id: builtins.str = ...,
         workflow_id: builtins.str = ...,
         state: global___RunState.ValueType = ...,
+        paused_nodes: collections.abc.Iterable[builtins.str] | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["accumulated_answer", b"accumulated_answer", "accumulated_reasoning", b"accumulated_reasoning", "active_node_ids", b"active_node_ids", "conversation_id", b"conversation_id", "error", b"error", "last_seq", b"last_seq", "message_id", b"message_id", "outputs_json", b"outputs_json", "pause_reasons", b"pause_reasons", "run_id", b"run_id", "state", b"state", "status", b"status", "task_id", b"task_id", "workflow_id", b"workflow_id"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["accumulated_answer", b"accumulated_answer", "accumulated_reasoning", b"accumulated_reasoning", "active_node_ids", b"active_node_ids", "conversation_id", b"conversation_id", "error", b"error", "last_seq", b"last_seq", "message_id", b"message_id", "outputs_json", b"outputs_json", "pause_reasons", b"pause_reasons", "paused_nodes", b"paused_nodes", "run_id", b"run_id", "state", b"state", "status", b"status", "task_id", b"task_id", "workflow_id", b"workflow_id"]) -> None: ...
 
 global___RunStatusResponse = RunStatusResponse
 
@@ -1459,10 +1470,12 @@ class StopRequest(google.protobuf.message.Message):
     RUN_ID_FIELD_NUMBER: builtins.int
     EXPECTED_RUNNER_EPOCH_FIELD_NUMBER: builtins.int
     REASON_FIELD_NUMBER: builtins.int
+    TENANT_ID_FIELD_NUMBER: builtins.int
     app_id: builtins.str
     run_id: builtins.str
     expected_runner_epoch: builtins.int
     reason: builtins.str
+    tenant_id: builtins.str
     def __init__(
         self,
         *,
@@ -1470,8 +1483,9 @@ class StopRequest(google.protobuf.message.Message):
         run_id: builtins.str = ...,
         expected_runner_epoch: builtins.int = ...,
         reason: builtins.str = ...,
+        tenant_id: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["app_id", b"app_id", "expected_runner_epoch", b"expected_runner_epoch", "reason", b"reason", "run_id", b"run_id"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["app_id", b"app_id", "expected_runner_epoch", b"expected_runner_epoch", "reason", b"reason", "run_id", b"run_id", "tenant_id", b"tenant_id"]) -> None: ...
 
 global___StopRequest = StopRequest
 

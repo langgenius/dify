@@ -8,7 +8,7 @@ import queue
 import select
 import socket
 import threading
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from multiprocessing.connection import Connection
 
 from dify_app_proto.application.v1.application_pb2 import (
@@ -162,299 +162,392 @@ def handle(
     # Import gRPC only in a child, after fork. No channels or gRPC threads
     # are inherited from the forkserver.
     # The endpoint reserves this private mode for a successful host claim.
-    resume = None
-    if request.execution_mode == "resume":
-        resume = rt.ResumeContext.FromString(raw_bundle)
-        raw_bundle = resume.revision_bundle
-    bundle = rt.RevisionBundle.FromString(raw_bundle)
-    if request.revision_id:
-        if (
-            not port
-            or request.inline_dsl
-            or bundle.revision_id != request.revision_id
-            or not bundle.dsl
-        ):
-            return
-        request.inline_dsl = bundle.dsl
-    elif raw_bundle:
-        return
     with ExitStack() as resources:
         client = None
+        grpc_mod = None
+        identity = rt.RunIdentity(
+            scope=rt.RuntimeScope(
+                tenant_id=request.actor.tenant_id,
+                environment_id=request.actor.environment_id,
+                app_id=request.app_id,
+                revision_id=request.revision_id,
+                generation=request.generation,
+            ),
+            end_user_id=request.actor.user_id,
+        )
+        claimed = False
+        settled = False
         context = rt.StartRunContext()
         if port:
             import grpc
             from dify_app_proto.runtime.client import GrpcRuntimeClient
 
+            grpc_mod = grpc
             client = GrpcRuntimeClient(
                 f"127.0.0.1:{port}",
                 grpc.local_channel_credentials(),
                 os.environ.pop("INNER_API_KEY"),
             )
             resources.callback(client.close)
-            identity = rt.RunIdentity(
-                scope=rt.RuntimeScope(
-                    tenant_id=request.actor.tenant_id,
-                    environment_id=request.actor.environment_id,
-                    app_id=request.app_id,
-                    revision_id=request.revision_id,
-                    generation=request.generation,
-                ),
-                end_user_id=request.actor.user_id,
-            )
-            if resume is not None:
-                if (
-                    resume.identity.scope != identity.scope
-                    or resume.identity.end_user_id != identity.end_user_id
-                    or not resume.identity.attempt_id
-                    or not resume.checkpoint
-                    or not resume.context.bundle_sha256
-                    or bundle.workflow_tools
-                ):
+
+        try:
+            resume = None
+            early_error = ""
+            if request.execution_mode == "resume":
+                resume = rt.ResumeContext.FromString(raw_bundle)
+                raw_bundle = resume.revision_bundle
+                if resume.identity.attempt_id:
+                    identity = resume.identity
+                    claimed = True
+            if len(raw_bundle) > 4 << 20:
+                if not claimed:
                     return
-                identity = resume.identity
-                context = resume.context
+                early_error = "oversized revision bundle"
+                bundle = rt.RevisionBundle()
             else:
-                runner = None
-                if (
-                    request.metadata.get("runner_id")
-                    or request.metadata.get("runner_endpoint")
-                    or request.metadata.get("runner_epoch")
-                ):
-                    runner = rt.RunnerOwner(
-                        runner_id=request.metadata.get("runner_id", ""),
-                        endpoint=request.metadata.get("runner_endpoint", ""),
-                        runner_epoch=int(request.metadata.get("runner_epoch", "0")),
-                    )
+                bundle = rt.RevisionBundle.FromString(raw_bundle)
+                if request.revision_id:
+                    if (
+                        not port
+                        or request.inline_dsl
+                        or bundle.revision_id != request.revision_id
+                        or not bundle.dsl
+                    ):
+                        if not claimed:
+                            return
+                        early_error = "invalid revision bundle"
+                    else:
+                        request.inline_dsl = bundle.dsl
+                elif raw_bundle:
+                    if not claimed:
+                        return
+                    early_error = "unexpected revision bundle"
+
+            if client and not early_error:
+                expected_identity = rt.RunIdentity(
+                    scope=rt.RuntimeScope(
+                        tenant_id=request.actor.tenant_id,
+                        environment_id=request.actor.environment_id,
+                        app_id=request.app_id,
+                        revision_id=request.revision_id,
+                        generation=request.generation,
+                    ),
+                    end_user_id=request.actor.user_id,
+                )
+                if resume is not None:
+                    if (
+                        resume.identity.scope != expected_identity.scope
+                        or resume.identity.end_user_id != expected_identity.end_user_id
+                        or not resume.identity.attempt_id
+                        or not resume.checkpoint
+                        or not resume.context.bundle_sha256
+                        or bundle.workflow_tools
+                    ):
+                        if not claimed:
+                            return
+                        early_error = "invalid resume context"
+                    else:
+                        identity = resume.identity
+                        context = resume.context
+                else:
+                    runner = None
+                    if (
+                        request.metadata.get("runner_id")
+                        or request.metadata.get("runner_endpoint")
+                        or request.metadata.get("runner_epoch")
+                    ):
+                        runner = rt.RunnerOwner(
+                            runner_id=request.metadata.get("runner_id", ""),
+                            endpoint=request.metadata.get("runner_endpoint", ""),
+                            runner_epoch=int(request.metadata.get("runner_epoch", "0")),
+                        )
+                    try:
+                        context = client.state.StartRun(
+                            rt.StartRunRequest(
+                                run_id=request.run_id,
+                                identity=expected_identity,
+                                inputs_json=request.inputs_json,
+                                execution_mode=request.execution_mode,
+                                root_node_id=request.root_node_id,
+                                trigger_delivery_id=request.trigger_delivery_id,
+                                runner=runner,
+                            ),
+                            timeout=5,
+                        )
+                        identity = expected_identity
+                        claimed = True
+                    except grpc_mod.RpcError:
+                        conn.sendall(
+                            encode("workflow_failed", {"error": "StartRun failed"})
+                        )
+                        return
+
+            try:
+                if early_error:
+                    kind, payload = "workflow_failed", {"error": early_error}
+                else:
+                    allowed = authorized(request, context)
+                    if context.bundle_sha256 or bundle.workflow_tools:
+                        allowed = (
+                            allowed
+                            and context.bundle_sha256
+                            == hashlib.sha256(raw_bundle).digest()
+                        )
+                    if client and allowed:
+                        conn.sendall(
+                            encode(
+                                "run_context",
+                                {
+                                    "conversation_id": context.conversation_id,
+                                    "message_id": context.message_id,
+                                    "task_id": context.task_id,
+                                },
+                            )
+                        )
+                    if allowed:
+
+                        def invoke(call):
+                            call.identity.CopyFrom(identity)
+                            call.run_id = request.run_id
+                            return client.model.InvokeModelStream(call, timeout=90)
+
+                        def tool_stream(call):
+                            call.identity.CopyFrom(identity)
+                            call.run_id = request.run_id
+                            return client.compute.InvokeTool(call, timeout=60)
+
+                        def retrieve(call):
+                            call.identity.CopyFrom(identity)
+                            call.run_id = request.run_id
+                            try:
+                                return client.knowledge.RetrieveKnowledge(
+                                    call, timeout=30
+                                )
+                            except grpc_mod.RpcError:
+                                raise ValueError("Hosted retrieval failed") from None
+
+                        def execute_code(call):
+                            call.identity.CopyFrom(identity)
+                            call.run_id = request.run_id
+                            try:
+                                return client.compute.ExecuteSandboxCode(
+                                    call, timeout=60
+                                )
+                            except grpc_mod.RpcError:
+                                raise ValueError(
+                                    "Hosted code execution failed"
+                                ) from None
+
+                        def render_template(call):
+                            call.identity.CopyFrom(identity)
+                            call.run_id = request.run_id
+                            try:
+                                return client.compute.RenderSandboxTemplate(
+                                    call, timeout=30
+                                )
+                            except grpc_mod.RpcError:
+                                raise ValueError(
+                                    "Hosted template rendering failed"
+                                ) from None
+
+                        def http_proxy(call):
+                            call.identity.CopyFrom(identity)
+                            call.run_id = request.run_id
+                            try:
+                                return client.compute.HttpProxyRequest(
+                                    call, timeout=150
+                                )
+                            except grpc_mod.RpcError:
+                                raise ValueError("Hosted HTTP proxy failed") from None
+
+                        def read_text(path, node_id, file_id):
+                            """Use the admitted byte count and reauthorize every read against its caller path."""
+                            from dify_runner_core.tool_files import MAX_TEXT_BYTES
+
+                            (grant,) = (
+                                g for g in context.files.grants if g.file_id == file_id
+                            )
+                            if grant.size_bytes > MAX_TEXT_BYTES:
+                                raise ValueError("Oversized document")
+                            stream = client.compute.ReadFileStream(
+                                rt.ReadFileRequest(
+                                    run_id=request.run_id,
+                                    identity=identity,
+                                    workflow_tool_path=path,
+                                    node_id=node_id,
+                                    file_id=file_id,
+                                ),
+                                timeout=30,
+                            )
+                            content = bytearray()
+                            try:
+                                for chunk in stream:
+                                    if (
+                                        len(content) + len(chunk.data)
+                                        > grant.size_bytes
+                                    ):
+                                        raise ValueError("Invalid document size")
+                                    content.extend(chunk.data)
+                                if len(content) != grant.size_bytes:
+                                    raise ValueError("Incomplete document")
+                                return content.decode("utf-8")
+                            finally:
+                                stream.cancel()
+
+                        def save_nodes(entries):
+                            client.state.BatchSaveNodeExecutions(
+                                rt.BatchSaveNodeExecutionsRequest(
+                                    run_id=request.run_id,
+                                    identity=identity,
+                                    executions=entries,
+                                ),
+                                timeout=5,
+                            )
+
+                        capabilities = HostCapabilities(
+                            invoke=invoke if client else None,
+                            tool_stream=tool_stream if client else None,
+                            retrieve=retrieve if client else None,
+                            execute_code=execute_code if client else None,
+                            render_template=render_template if client else None,
+                            http_proxy=http_proxy if client else None,
+                            read_text=read_text if client else None,
+                            approval=resume.form
+                            if resume and resume.HasField("form")
+                            else None,
+                        )
+
+                        try:
+                            kind, payload = run_graph(
+                                conn,
+                                request,
+                                context,
+                                capabilities=capabilities,
+                                save_nodes=save_nodes
+                                if client and context.persist_node_executions
+                                else None,
+                                bundle=bundle,
+                                checkpoint=resume.checkpoint if resume else b"",
+                            )
+                        except (KeyError, ValueError, RuntimeError):
+                            kind, payload = (
+                                "workflow_failed",
+                                {"error": "Invalid node execution"},
+                            )
+                        except Exception as exc:  # noqa: BLE001 - guarantee post-start settlement
+                            if (
+                                client
+                                and grpc_mod
+                                and isinstance(exc, grpc_mod.RpcError)
+                            ):
+                                kind, payload = (
+                                    "workflow_failed",
+                                    {"error": "Node persistence failed"},
+                                )
+                            else:
+                                kind, payload = (
+                                    "workflow_failed",
+                                    {"error": "Unexpected worker error"},
+                                )
+                    else:
+                        kind, payload = (
+                            "workflow_failed",
+                            {"error": "revision scope mismatch"},
+                        )
+                conn.sendall(encode("prepare", {}))
+                decision = conn.recv(1)
+            except OSError:
+                decision = b""
+            if decision == b"S":
+                kind, payload = "workflow_stopped", {}
+            elif decision == b"T":
+                kind, payload = (
+                    "workflow_failed",
+                    {"error": "execution deadline exceeded"},
+                )
+            elif decision != b"C":
+                kind, payload = "workflow_failed", {"error": "runner connection lost"}
+            if client and kind == "workflow_paused":
+                # Never serialize checkpoint bytes into an observer frame.
                 try:
-                    context = client.state.StartRun(
-                        rt.StartRunRequest(
-                            run_id=request.run_id,
+                    pause = client.pause.PauseRun(
+                        rt.PauseRunRequest(
                             identity=identity,
-                            inputs_json=request.inputs_json,
-                            execution_mode=request.execution_mode,
-                            root_node_id=request.root_node_id,
-                            trigger_delivery_id=request.trigger_delivery_id,
-                            runner=runner,
+                            run_id=request.run_id,
+                            pause_type="hitl_required"
+                            if payload.get("node_id")
+                            else "scheduled_pause",
+                            node_id=payload.get("node_id", ""),
+                            checkpoint=payload["checkpoint"],
+                            last_seq=payload["last_seq"],
                         ),
                         timeout=5,
                     )
-                except grpc.RpcError:
+                except grpc_mod.RpcError:
+                    kind, payload = "workflow_failed", {"error": "PauseRun failed"}
+                else:
+                    settled = True
                     conn.sendall(
-                        encode("workflow_failed", {"error": "StartRun failed"})
+                        encode(
+                            "workflow_paused",
+                            {
+                                "pause_id": pause.pause_id,
+                                "form_id": pause.form_id,
+                                "node_id": payload.get("node_id", ""),
+                            },
+                        )
                     )
                     return
-
-        try:
-            allowed = authorized(request, context)
-            if context.bundle_sha256 or bundle.workflow_tools:
-                allowed = (
-                    allowed
-                    and context.bundle_sha256 == hashlib.sha256(raw_bundle).digest()
+            try:
+                frame = encode(kind, payload)
+                if len(frame) >= 3 << 20:
+                    raise ValueError("oversized result")
+            except (ValueError, TypeError):
+                kind, payload = (
+                    "workflow_failed",
+                    {"error": "invalid or oversized result"},
                 )
-            if client and allowed:
-                conn.sendall(
-                    encode(
-                        "run_context",
-                        {
-                            "conversation_id": context.conversation_id,
-                            "message_id": context.message_id,
-                            "task_id": context.task_id,
-                        },
-                    )
-                )
-            if allowed:
-
-                def invoke(call):
-                    call.identity.CopyFrom(identity)
-                    call.run_id = request.run_id
-                    return client.model.InvokeModelStream(call, timeout=90)
-
-                def tool_stream(call):
-                    call.identity.CopyFrom(identity)
-                    call.run_id = request.run_id
-                    return client.compute.InvokeTool(call, timeout=60)
-
-                def retrieve(call):
-                    call.identity.CopyFrom(identity)
-                    call.run_id = request.run_id
-                    try:
-                        return client.knowledge.RetrieveKnowledge(call, timeout=30)
-                    except grpc.RpcError:
-                        raise ValueError("Hosted retrieval failed") from None
-
-                def execute_code(call):
-                    call.identity.CopyFrom(identity)
-                    call.run_id = request.run_id
-                    try:
-                        return client.compute.ExecuteSandboxCode(call, timeout=60)
-                    except grpc.RpcError:
-                        raise ValueError("Hosted code execution failed") from None
-
-                def render_template(call):
-                    call.identity.CopyFrom(identity)
-                    call.run_id = request.run_id
-                    try:
-                        return client.compute.RenderSandboxTemplate(call, timeout=30)
-                    except grpc.RpcError:
-                        raise ValueError("Hosted template rendering failed") from None
-
-                def http_proxy(call):
-                    call.identity.CopyFrom(identity)
-                    call.run_id = request.run_id
-                    try:
-                        return client.compute.HttpProxyRequest(call, timeout=90)
-                    except grpc.RpcError:
-                        raise ValueError("Hosted HTTP proxy failed") from None
-
-                def read_text(path, node_id, file_id):
-                    """Use the admitted byte count and reauthorize every read against its caller path."""
-                    from dify_runner_core.tool_files import MAX_TEXT_BYTES
-
-                    (grant,) = (g for g in context.files.grants if g.file_id == file_id)
-                    if grant.size_bytes > MAX_TEXT_BYTES:
-                        raise ValueError("Oversized document")
-                    stream = client.compute.ReadFileStream(
-                        rt.ReadFileRequest(
-                            run_id=request.run_id,
+                frame = encode(kind, payload)
+            if client and claimed:
+                statuses = {
+                    "workflow_finished": "SUCCEEDED",
+                    "workflow_failed": "FAILED",
+                    "workflow_stopped": "STOPPED",
+                }
+                settled = True
+                try:
+                    client.state.FinishRun(
+                        rt.FinishRunRequest(
                             identity=identity,
-                            workflow_tool_path=path,
-                            node_id=node_id,
-                            file_id=file_id,
-                        ),
-                        timeout=30,
-                    )
-                    content = bytearray()
-                    try:
-                        for chunk in stream:
-                            if len(content) + len(chunk.data) > grant.size_bytes:
-                                raise ValueError("Invalid document size")
-                            content.extend(chunk.data)
-                        if len(content) != grant.size_bytes:
-                            raise ValueError("Incomplete document")
-                        return content.decode("utf-8")
-                    finally:
-                        stream.cancel()
-
-                def save_nodes(entries):
-                    client.state.BatchSaveNodeExecutions(
-                        rt.BatchSaveNodeExecutionsRequest(
-                            run_id=request.run_id, identity=identity, executions=entries
+                            run_id=request.run_id,
+                            trigger_delivery_id=request.trigger_delivery_id,
+                            status=statuses[kind],
+                            error=payload.get("error", ""),
+                            outputs_json=json.dumps(
+                                payload["outputs"], ensure_ascii=False
+                            ).encode()
+                            if "outputs" in payload
+                            else b"",
                         ),
                         timeout=5,
                     )
-
-                capabilities = HostCapabilities(
-                    invoke=invoke if client else None,
-                    tool_stream=tool_stream if client else None,
-                    retrieve=retrieve if client else None,
-                    execute_code=execute_code if client else None,
-                    render_template=render_template if client else None,
-                    http_proxy=http_proxy if client else None,
-                    read_text=read_text if client else None,
-                    approval=resume.form
-                    if resume and resume.HasField("form")
-                    else None,
-                )
-
-                try:
-                    kind, payload = run_graph(
-                        conn,
-                        request,
-                        context,
-                        capabilities=capabilities,
-                        save_nodes=save_nodes
-                        if client and context.persist_node_executions
-                        else None,
-                        bundle=bundle,
-                        checkpoint=resume.checkpoint if resume else b"",
+                except grpc_mod.RpcError:
+                    frame = encode("workflow_failed", {"error": "FinishRun failed"})
+            if decision:
+                conn.sendall(frame)
+        finally:
+            if client and claimed and not settled:
+                with suppress(Exception):
+                    client.state.FinishRun(
+                        rt.FinishRunRequest(
+                            identity=identity,
+                            run_id=request.run_id,
+                            trigger_delivery_id=request.trigger_delivery_id,
+                            status="FAILED",
+                            error="unexpected worker error",
+                        ),
+                        timeout=5,
                     )
-                except (KeyError, ValueError, RuntimeError):
-                    kind, payload = (
-                        "workflow_failed",
-                        {"error": "Invalid node execution"},
-                    )
-                except Exception as exc:
-                    if not client or not isinstance(exc, grpc.RpcError):
-                        raise
-                    kind, payload = (
-                        "workflow_failed",
-                        {"error": "Node persistence failed"},
-                    )
-            else:
-                kind, payload = "workflow_failed", {"error": "revision scope mismatch"}
-            conn.sendall(encode("prepare", {}))
-            decision = conn.recv(1)
-        except OSError:
-            decision = b""
-        if decision == b"S":
-            kind, payload = "workflow_stopped", {}
-        elif decision == b"T":
-            kind, payload = "workflow_failed", {"error": "execution deadline exceeded"}
-        elif decision != b"C":
-            kind, payload = "workflow_failed", {"error": "runner connection lost"}
-        if client and kind == "workflow_paused":
-            # Never serialize checkpoint bytes into an observer frame.
-            try:
-                pause = client.pause.PauseRun(
-                    rt.PauseRunRequest(
-                        identity=identity,
-                        run_id=request.run_id,
-                        pause_type="hitl_required"
-                        if payload.get("node_id")
-                        else "scheduled_pause",
-                        node_id=payload.get("node_id", ""),
-                        checkpoint=payload["checkpoint"],
-                        last_seq=payload["last_seq"],
-                    ),
-                    timeout=5,
-                )
-            except grpc.RpcError:
-                kind, payload = "workflow_failed", {"error": "PauseRun failed"}
-            else:
-                conn.sendall(
-                    encode(
-                        "workflow_paused",
-                        {
-                            "pause_id": pause.pause_id,
-                            "form_id": pause.form_id,
-                            "node_id": payload.get("node_id", ""),
-                        },
-                    )
-                )
-                return
-        try:
-            frame = encode(kind, payload)
-            if len(frame) >= 3 << 20:
-                raise ValueError("oversized result")
-        except (ValueError, TypeError):
-            kind, payload = "workflow_failed", {"error": "invalid or oversized result"}
-            frame = encode(kind, payload)
-        if client:
-            statuses = {
-                "workflow_finished": "SUCCEEDED",
-                "workflow_failed": "FAILED",
-                "workflow_stopped": "STOPPED",
-            }
-            try:
-                client.state.FinishRun(
-                    rt.FinishRunRequest(
-                        identity=identity,
-                        run_id=request.run_id,
-                        trigger_delivery_id=request.trigger_delivery_id,
-                        status=statuses[kind],
-                        error=payload.get("error", ""),
-                        outputs_json=json.dumps(
-                            payload["outputs"], ensure_ascii=False
-                        ).encode()
-                        if "outputs" in payload
-                        else b"",
-                    ),
-                    timeout=5,
-                )
-            except grpc.RpcError:
-                frame = encode("workflow_failed", {"error": "FinishRun failed"})
-        if decision:
-            conn.sendall(frame)
 
 
 def serve(listener: socket.socket, port: int, ready: Connection) -> None:
@@ -469,15 +562,11 @@ def serve(listener: socket.socket, port: int, ready: Connection) -> None:
         os.dup2(sink.fileno(), 2)
     try:
         with conn:
+            conn.sendall(encode("pid", {"pid": os.getpid()}))
             header = conn.recv(8, socket.MSG_WAITALL)
             size = int.from_bytes(header[:4], "big")
             bundle_size = int.from_bytes(header[4:], "big")
-            if (
-                len(header) == 8
-                and size
-                and size + bundle_size <= 8 << 20
-                and bundle_size <= 4 << 20
-            ):
+            if len(header) == 8 and size and size + bundle_size <= 8 << 20:
                 raw = conn.recv(size, socket.MSG_WAITALL)
                 bundle = conn.recv(bundle_size, socket.MSG_WAITALL)
                 if len(raw) == size and len(bundle) == bundle_size:

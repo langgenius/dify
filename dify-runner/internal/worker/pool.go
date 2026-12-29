@@ -27,6 +27,14 @@ type Pool struct {
 
 func (p *Pool) Hosted() bool            { return p.hosted }
 func (p *Pool) RuntimeEndpoint() string { return p.target }
+func (p *Pool) Healthy() bool {
+	select {
+	case <-p.done:
+		return false
+	default:
+		return true
+	}
+}
 func (p *Pool) SetOwner(id, endpoint string, epoch int64) {
 	p.runnerID, p.endpoint, p.epoch = id, endpoint, epoch
 }
@@ -79,6 +87,8 @@ func Start(python string, size, runtimePort int) (*Pool, error) {
 		reader := bufio.NewReader(out)
 		line, _ := reader.ReadString('\n')
 		ready <- line == "READY\n"
+		// Keep draining stdout until the supervisor exits so FD 1 never hits SIGPIPE/BrokenPipeError.
+		_, _ = io.Copy(io.Discard, reader)
 	}()
 	go func() {
 		p.waitErr = cmd.Wait()

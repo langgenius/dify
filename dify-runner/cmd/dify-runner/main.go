@@ -44,7 +44,11 @@ func main() {
 	var revisions *revision.Store
 	var pauses rt.PauseServiceClient
 	if *runtimePort != 0 {
-		conn, err := grpc.NewClient("passthrough:///127.0.0.1:"+strconv.Itoa(*runtimePort), grpc.WithTransportCredentials(local.NewCredentials()))
+		conn, err := grpc.NewClient(
+			"passthrough:///127.0.0.1:"+strconv.Itoa(*runtimePort),
+			grpc.WithTransportCredentials(local.NewCredentials()),
+			grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(8<<20)),
+		)
 		if err != nil {
 			log.Fatal(err)
 		}

@@ -218,6 +218,8 @@ message LoadHistoryRequest {
   string conversation_id = 1;
   string before_message_id = 2;
   uint32 limit = 3;
+  string run_id = 4;
+  RunIdentity identity = 5;
 }
 
 message ConversationHistory {
@@ -234,22 +236,29 @@ message ChatMessage {
 message InitConvVarsRequest {
   string conversation_id = 1;
   bytes variables_json = 2;
+  string run_id = 3;
+  RunIdentity identity = 4;
 }
 
 message UpdateConvVarRequest {
   string conversation_id = 1;
   string variable_id = 2;
   bytes value_json = 3;
+  string run_id = 4;
+  RunIdentity identity = 5;
 }
 
 message SaveChatMessageRequest {
   string run_id = 1;
   string conversation_id = 2;
   ChatMessage message = 3;
+  RunIdentity identity = 4;
 }
 
 message LoadDraftVarsRequest {
   repeated string node_ids = 1;
+  string run_id = 2;
+  RunIdentity identity = 3;
 }
 
 message DraftVariables {
@@ -258,11 +267,14 @@ message DraftVariables {
 
 message SaveDraftVarsRequest {
   DraftVariables variables = 1;
+  string run_id = 2;
+  RunIdentity identity = 3;
 }
 
 message SaveAppLogRequest {
   string run_id = 1;
   bytes log_json = 2;
+  RunIdentity identity = 3;
 }
 
 message PauseRunRequest {

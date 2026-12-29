@@ -19,6 +19,7 @@ import (
 // Events are immutable. A reader waits on changed without holding the lock
 // during network writes, so slow or disconnected observers cannot block a run.
 type session struct {
+	tenantID    string
 	appID       string
 	revisionID  string
 	resume      []byte
@@ -35,6 +36,21 @@ type session struct {
 	done        chan struct{}
 	sealed      bool
 	termination error
+}
+
+var payloadMarshaler = protojson.MarshalOptions{UseProtoNames: true}
+
+func innerEventMessage(ev *app.ApplicationEvent) proto.Message {
+	ref := ev.ProtoReflect()
+	oneof := ref.Descriptor().Oneofs().ByName("event")
+	if oneof == nil {
+		return nil
+	}
+	fd := ref.WhichOneof(oneof)
+	if fd == nil {
+		return nil
+	}
+	return ref.Get(fd).Message().Interface()
 }
 
 func (r *session) appendLocked(kind string, payload []byte) {
@@ -63,9 +79,17 @@ func (r *session) appendLocked(kind string, payload []byte) {
 			if i := slices.Index(r.state.ActiveNodeIds, body.NodeFinished.GetNodeId()); i >= 0 {
 				r.state.ActiveNodeIds = slices.Delete(r.state.ActiveNodeIds, i, i+1)
 			}
+		case *app.ApplicationEvent_TextChunk:
+			r.state.AccumulatedAnswer += body.TextChunk.GetText()
+		case *app.ApplicationEvent_Message:
+			r.state.AccumulatedAnswer += body.Message.GetAnswer()
+		case *app.ApplicationEvent_ReasoningChunk:
+			r.state.AccumulatedReasoning += body.ReasoningChunk.GetReasoning()
 		}
-		if raw, err := protojson.Marshal(&decoded); err == nil {
-			decoded.PayloadJson = raw
+		if inner := innerEventMessage(&decoded); inner != nil {
+			if raw, err := payloadMarshaler.Marshal(inner); err == nil {
+				decoded.PayloadJson = raw
+			}
 		}
 		r.events = append(r.events, &decoded)
 		r.replayBytes += proto.Size(&decoded)
@@ -112,6 +136,9 @@ func (r *session) appendLocked(kind string, payload []byte) {
 		if r.state.Error != "" {
 			end.Error = proto.String(r.state.Error)
 		}
+		if len(r.state.OutputsJson) == 0 {
+			event.NullFields = append(event.NullFields, "outputs")
+		}
 		event.Event = &app.ApplicationEvent_WorkflowFinished{WorkflowFinished: end}
 	case "node_started", "node_finished", "node_failed":
 		node := new(app.NodeEvent)
@@ -133,6 +160,7 @@ func (r *session) appendLocked(kind string, payload []byte) {
 	case "text_chunk":
 		text := new(app.TextEvent)
 		if json.Unmarshal(payload, text) == nil {
+			r.state.AccumulatedAnswer += text.GetText()
 			event.Event = &app.ApplicationEvent_TextChunk{TextChunk: text}
 		}
 	}
@@ -222,6 +250,9 @@ func (r *session) finish(outputs []byte, err error) {
 		}
 		reason, _ := json.Marshal(fields)
 		r.state.PauseReasons = []*app.PauseReason{{PauseType: fields["type"], NodeId: r.formNode, PayloadJson: reason}}
+		if r.formNode != "" {
+			r.state.PausedNodes = []string{r.formNode}
+		}
 	default:
 		r.state.Status, r.state.OutputsJson = "SUCCEEDED", outputs
 	}

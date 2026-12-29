@@ -1,7 +1,6 @@
 .PHONY: test test-api test-diff test-integration
 test:
-	uv run --project worker --python 3.12 \
-		--with grpcio==1.76.0 --with protobuf==5.29.6 go test -count=1 -tags interop ./...
+	uv run --project worker --python 3.12 go test -count=1 -tags interop ./...
 
 test-api:
 	uv sync --project worker --locked --python 3.12
