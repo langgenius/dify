@@ -270,6 +270,37 @@ def test_supplied_trigger_credentials_only_replace_hidden_keys_and_never_persist
         assert saved.credentials == stored_credentials
 
 
+def test_edited_trigger_credentials_preserve_daemon_error_contract(harness: _Harness, daemon: _Daemon) -> None:
+    """For an owned subscription, expose option rejections but keep internal daemon failures private."""
+    daemon.provider = _provider_with_secrets()
+    owned = _add_subscription(harness, credentials={"username": "saved"})
+    payload = {**_PAYLOAD, "credential_id": owned.id, "credentials": {"username": "edited"}}
+    url = f"{_URL}-with-credentials"
+
+    daemon.response_code = 1
+    daemon.response_message = "branch permission denied"
+    daemon.response_data = None
+    rejected = Context().run(harness.call, "POST", url=url, payload=payload)
+
+    assert rejected.status_code == HTTPStatus.BAD_REQUEST
+    assert rejected.get_json() == {
+        "code": "plugin_error",
+        "message": "plugin daemon: branch permission denied, code: 1",
+        "status": 400,
+    }
+
+    _assert_dispatch(daemon, harness, {"username": "edited"})
+
+    daemon.requests.clear()
+    daemon.response_code = -500
+    daemon.response_message = "internal diagnostic"
+    internal = Context().run(harness.call, "POST", url=url, payload=payload)
+
+    assert internal.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    assert "internal diagnostic" not in internal.get_data(as_text=True)
+    _assert_dispatch(daemon, harness, {"username": "edited"})
+
+
 def test_tool_credential_cache_does_not_reuse_another_selected_credential(harness: _Harness, daemon: _Daemon) -> None:
     daemon.provider = _tool_provider(credentials=True)
     _options_response(daemon)

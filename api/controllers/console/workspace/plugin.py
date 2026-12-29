@@ -1,5 +1,6 @@
 import io
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, Literal, TypedDict
 
@@ -1178,12 +1179,25 @@ class PluginFetchPermissionApi(Resource):
         return jsonable_encoder({"install_permission": permissions.install, "debug_permission": permissions.debug})
 
 
+@contextmanager
+def _dynamic_options_errors() -> Generator[None]:
+    """For admitted option reads, map plugin rejections to HTTP 400 and keep -500 failures internal."""
+    try:
+        yield
+    except PluginDaemonClientSideError as e:
+        raise PluginOperationError(e.description) from e
+    except PluginDaemonInnerError as error:
+        if error.code == -500:
+            raise
+        raise PluginOperationError(f"plugin daemon: {error.message}, code: {error.code}") from error
+
+
 def _dynamic_options_response(
     args: PluginDynamicTreeOptionsQuery,
     context: RequestContext,
 ) -> dict[str, Any]:
     """Dispatch admitted option reads without changing the plugin's error or response contract."""
-    try:
+    with _dynamic_options_errors():
         options = application_services().workspaces.plugin_parameters.get_dynamic_select_options(
             tenant_id=context.active_workspace_id,
             user_id=context.account_id,
@@ -1195,12 +1209,6 @@ def _dynamic_options_response(
             provider_type=args.provider_type if isinstance(args, ParserDynamicOptions) else "tool",
             parameter_values=args.parameter_values if isinstance(args, PluginToolDynamicOptionsPayload) else None,
         )
-    except PluginDaemonClientSideError as e:
-        raise PluginOperationError(e.description) from e
-    except PluginDaemonInnerError as error:
-        if error.code == -500:
-            raise
-        raise PluginOperationError(f"plugin daemon: {error.message}, code: {error.code}") from error
 
     return PluginDynamicOptionsResponse(options=list(options)).model_dump(mode="json")
 
@@ -1246,7 +1254,7 @@ class PluginFetchDynamicSelectOptionsWithCredentialsApi(Resource):
     def post(self, req_data: ParserDynamicOptionsWithCredentials, context: RequestContext) -> dict[str, Any]:
         """Fetch dynamic options using credentials directly (for edit mode)."""
 
-        try:
+        with _dynamic_options_errors():
             options = application_services().workspaces.plugin_parameters.get_dynamic_select_options_with_credentials(
                 tenant_id=context.active_workspace_id,
                 user_id=context.account_id,
@@ -1258,8 +1266,6 @@ class PluginFetchDynamicSelectOptionsWithCredentialsApi(Resource):
                 credentials=req_data.credentials,
                 parameter_values=dict(req_data.parameter_values) if req_data.parameter_values is not None else None,
             )
-        except PluginDaemonClientSideError as e:
-            raise PluginOperationError(e.description) from e
 
         return PluginDynamicOptionsResponse(options=list(options)).model_dump(mode="json")
 
