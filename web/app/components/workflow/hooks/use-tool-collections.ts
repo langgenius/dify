@@ -5,11 +5,13 @@ import { consoleQuery } from '@/service/console'
 
 const isToolQueryLoading = (
   required: boolean,
-  query: { isPending: boolean; isFetching: boolean },
-) => required && (query.isPending || query.isFetching)
+  query: { data: unknown; isPending: boolean; isFetching: boolean },
+) => required && query.data === undefined && (query.isPending || query.isFetching)
 
-const isToolQueryError = (required: boolean, query: { isFetching: boolean; isError: boolean }) =>
-  required && !query.isFetching && query.isError
+const isToolQueryError = (
+  required: boolean,
+  query: { data: unknown; isFetching: boolean; isError: boolean },
+) => required && query.data === undefined && !query.isFetching && query.isError
 
 export const useToolCollections = (needs: ToolCollectionNeeds) => {
   const buildInQuery = useQuery(

@@ -1953,9 +1953,9 @@ describe('HITL contact recipient availability', () => {
     await waitFor(() => expect(result.current.run.isValidationPending).toBe(false))
   })
 
-  it('distinguishes failed validation catalogs from loading, exposes retryValidation, and blocks invalidated refetches', async () => {
+  it('distinguishes failed validation catalogs from loading, exposes retryValidation, and keeps cached validation usable during background refreshes', async () => {
     let resolveRetry!: (value: { data: { provider: string }[]; plugins: unknown[] }) => void
-    let resolveRefetch!: (value: { data: { provider: string }[]; plugins: unknown[] }) => void
+    let rejectBackgroundRefresh!: (reason?: unknown) => void
     resolveModelProvidersSummary
       .mockRejectedValueOnce(new Error('Provider service unavailable'))
       .mockImplementationOnce(
@@ -1966,8 +1966,8 @@ describe('HITL contact recipient availability', () => {
       )
       .mockImplementationOnce(
         () =>
-          new Promise((resolve) => {
-            resolveRefetch = resolve
+          new Promise((_, reject) => {
+            rejectBackgroundRefresh = reject
           }),
       )
 
@@ -2023,24 +2023,22 @@ describe('HITL contact recipient availability', () => {
     expect(result.current.hasValidationLoadError).toBe(false)
     expect(result.current.validateBeforeRun()).toBe(true)
 
-    // Invalidate the cached catalog: while replacement is in flight, run stays blocked.
+    // Background refresh (even if it fails) keeps cached catalog usable instead of blocking Test Run.
     act(() => {
       void queryClient.invalidateQueries({
         queryKey: consoleQuery.workspaces.current.modelProviders.summary.get.queryKey(),
       })
     })
     await waitFor(() => expect(resolveModelProvidersSummary).toHaveBeenCalledTimes(3))
-    expect(result.current.isValidationPending).toBe(true)
+    expect(result.current.isValidationPending).toBe(false)
     expect(result.current.hasValidationLoadError).toBe(false)
-    expect(result.current.validateBeforeRun()).toBe(false)
+    expect(result.current.validateBeforeRun()).toBe(true)
 
     await act(async () => {
-      resolveRefetch({
-        data: [{ provider: 'langgenius/openai/openai' }],
-        plugins: [],
-      })
+      rejectBackgroundRefresh(new Error('Transient refresh failure'))
     })
-    await waitFor(() => expect(result.current.isValidationPending).toBe(false))
+    expect(result.current.isValidationPending).toBe(false)
+    expect(result.current.hasValidationLoadError).toBe(false)
     expect(result.current.validateBeforeRun()).toBe(true)
   })
 

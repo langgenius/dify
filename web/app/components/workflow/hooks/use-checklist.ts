@@ -133,11 +133,19 @@ export type ChecklistItem = ToolIconSources & {
   missingTestConnection?: boolean
 }
 
-const isRequiredQueryLoading = (required: boolean, isPending: boolean, isFetching: boolean) =>
-  required && (isPending || isFetching)
+const isRequiredQueryLoading = (
+  required: boolean,
+  hasData: boolean,
+  isPending: boolean,
+  isFetching: boolean,
+) => required && !hasData && (isPending || isFetching)
 
-const isRequiredQueryError = (required: boolean, isFetching: boolean, isError: boolean) =>
-  required && !isFetching && isError
+const isRequiredQueryError = (
+  required: boolean,
+  hasData: boolean,
+  isFetching: boolean,
+  isError: boolean,
+) => required && !hasData && !isFetching && isError
 
 export const hasWorkflowError = (item: ChecklistItem) =>
   item.errorMessages.length > 0 || !!item.unConnected
@@ -365,6 +373,8 @@ export const useChecklist = (
   for (const { formState } of inlineAgentComposerEntries) {
     for (const tool of formState.tools) {
       if (tool.kind !== 'provider') continue
+      if (tool.actions.length > 0 && !tool.actions.some((action) => action.enabled !== false))
+        continue
       const toolNeeds = getNeededToolCollections(tool.providerType)
       requiredToolNeeds.buildIn ||= toolNeeds.buildIn
       requiredToolNeeds.custom ||= toolNeeds.custom
@@ -406,11 +416,13 @@ export const useChecklist = (
   const strategyProviders = strategyProvidersQuery.data
   const isStrategyProvidersLoading = isRequiredQueryLoading(
     nodeQueryNeeds.hasLegacyAgent,
+    strategyProvidersQuery.data !== undefined,
     strategyProvidersQuery.isPending,
     strategyProvidersQuery.isFetching,
   )
   const isStrategyProvidersError = isRequiredQueryError(
     nodeQueryNeeds.hasLegacyAgent,
+    strategyProvidersQuery.data !== undefined,
     strategyProvidersQuery.isFetching,
     strategyProvidersQuery.isError,
   )
@@ -420,11 +432,13 @@ export const useChecklist = (
   const triggerPlugins = triggerPluginsQuery.data
   const isTriggerPluginsLoading = isRequiredQueryLoading(
     nodeQueryNeeds.hasTriggerPlugin,
+    triggerPluginsQuery.data !== undefined,
     triggerPluginsQuery.isPending,
     triggerPluginsQuery.isFetching,
   )
   const isTriggerPluginsError = isRequiredQueryError(
     nodeQueryNeeds.hasTriggerPlugin,
+    triggerPluginsQuery.data !== undefined,
     triggerPluginsQuery.isFetching,
     triggerPluginsQuery.isError,
   )
@@ -451,11 +465,13 @@ export const useChecklist = (
     (modelProvidersQuery.isPending || modelProvidersQuery.isError)
   const isModelProvidersLoading = isRequiredQueryLoading(
     nodeQueryNeeds.hasLLM,
+    modelProvidersQuery.data !== undefined,
     modelProvidersQuery.isPending,
     modelProvidersQuery.isFetching,
   )
   const isModelProvidersError = isRequiredQueryError(
     nodeQueryNeeds.hasLLM,
+    modelProvidersQuery.data !== undefined,
     modelProvidersQuery.isFetching,
     modelProvidersQuery.isError,
   )
@@ -558,11 +574,13 @@ export const useChecklist = (
     (embeddingModelQuery.isPending || embeddingModelQuery.isError)
   const isKnowledgeBaseEmbeddingLoading = isRequiredQueryLoading(
     nodeQueryNeeds.hasKnowledgeBaseEmbedding,
+    embeddingModelQuery.data !== undefined,
     embeddingModelQuery.isPending,
     embeddingModelQuery.isFetching,
   )
   const isKnowledgeBaseEmbeddingError = isRequiredQueryError(
     nodeQueryNeeds.hasKnowledgeBaseEmbedding,
+    embeddingModelQuery.data !== undefined,
     embeddingModelQuery.isFetching,
     embeddingModelQuery.isError,
   )
@@ -572,11 +590,13 @@ export const useChecklist = (
     (rerankModelQuery.isPending || rerankModelQuery.isError)
   const isKnowledgeBaseRerankLoading = isRequiredQueryLoading(
     nodeQueryNeeds.hasKnowledgeBaseRerank,
+    rerankModelQuery.data !== undefined,
     rerankModelQuery.isPending,
     rerankModelQuery.isFetching,
   )
   const isKnowledgeBaseRerankError = isRequiredQueryError(
     nodeQueryNeeds.hasKnowledgeBaseRerank,
+    rerankModelQuery.data !== undefined,
     rerankModelQuery.isFetching,
     rerankModelQuery.isError,
   )
