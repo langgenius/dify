@@ -34,6 +34,7 @@ import {
   getProcessedFilesFromResponse,
 } from '@/app/components/base/file-uploader/utils'
 import { mergeExternalRunTracing } from '@/app/components/workflow-app/hooks/external-run-tracing'
+import { refreshExternalWaitRun } from '@/app/components/workflow-app/hooks/use-external-wait-run'
 import { CUSTOM_NODE } from '@/app/components/workflow/constants'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { isExternalWaitOnly } from '@/app/components/workflow/nodes/agent-v2/execution'
@@ -408,6 +409,9 @@ export const useChat = (
     const taskId = attempt?.taskId
     const response = attempt?.item ?? chatList.find((item) => item.id === attempt?.messageId)
     const running = response?.workflowProcess?.status === WorkflowRunningStatus.Running
+    const externalWait =
+      response?.workflowProcess?.status === WorkflowRunningStatus.Paused &&
+      isExternalWaitOnly(response.workflowProcess.pauseReasons)
     if (hasStopRespondedRef.current) return
     const stopLocally = () => {
       hasStopRespondedRef.current = true
@@ -458,10 +462,13 @@ export const useChat = (
         )
       } else attempt?.controller.abort()
     }
-    if (attempt && stopChat && taskId && running) {
+    if (attempt && stopChat && taskId && (running || externalWait)) {
       // The mutation reports failures. Keep the stop button and stream on rejection.
       void requestStop(stopChat, taskId).then((accepted) => {
-        if (accepted && responseRef.current === attempt && attempt.taskId === taskId) stopLocally()
+        if (!accepted || responseRef.current !== attempt || attempt.taskId !== taskId) return
+        if (externalWait && response.workflow_run_id && resource.kind === 'app')
+          refreshExternalWaitRun(queryClient, resource.appId, response.workflow_run_id)
+        else stopLocally()
       })
       return
     }
@@ -843,7 +850,11 @@ export const useChat = (
             status: run.status as WorkflowRunningStatus,
             error: run.error ?? undefined,
             pauseReasons: keepPauseReasons ? pauseReasons : undefined,
-            tracing: mergeExternalRunTracing(responseItem.workflowProcess?.tracing, executions),
+            tracing: mergeExternalRunTracing(
+              responseItem.workflowProcess?.tracing,
+              executions,
+              run.status,
+            ),
           }
           const succeeded = run.status === 'succeeded' || run.status === 'partial-succeeded'
           let snapshotAnswer: string | undefined

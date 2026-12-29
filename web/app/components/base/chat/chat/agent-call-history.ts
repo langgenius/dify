@@ -1,20 +1,15 @@
 import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/agent/types.gen'
-import {
-  zCallLogSummary,
-  zConsoleCallLogDetail,
-  zIconType,
-} from '@dify/contracts/api/console/agent/zod.gen'
+import { zCallLogExchange, zCallTargetIcon } from '@dify/contracts/api/console/agent/zod.gen'
 import { z } from 'zod'
+import { isActiveCall } from '@/app/components/base/chat/call-status'
 
-const targetIcon = z
-  .object({
-    icon_type: zIconType,
-    icon: z.string().nullish(),
+// Keep URL restrictions at the untrusted history boundary.
+const targetIcon = zCallTargetIcon
+  .extend({
     icon_background: z
       .string()
       .regex(/^#[\da-f]{6}$/i)
       .nullish(),
-    icon_url: z.string().nullish(),
   })
   .refine(({ icon_type, icon, icon_url }) => {
     if (icon_type === 'emoji') return !!icon && !icon_url
@@ -30,32 +25,22 @@ const targetIcon = z
     return icon_type === 'image' || (url.protocol === 'https:' && !url.search && !url.hash)
   })
 
-// History returns public exchanges, without the extra access granted by a Console log.
-// Validate newer display fields independently so malformed metadata cannot hide a valid call.
-const historyCall = zCallLogSummary.extend({
-  ...zConsoleCallLogDetail.pick({
-    input: true,
-    output: true,
-    messages: true,
-    next_sequence: true,
-    has_more: true,
-  }).shape,
-  status_message: z.string().optional().catch(undefined),
-  target_name: z.string().optional().catch(undefined),
-  target_icon: targetIcon.optional().catch(undefined),
-  input_gap: z
-    .object({
-      reason: z.enum([
-        'parent_input_timeout',
-        'parent_input_unavailable',
-        'parent_input_unconfirmed',
-      ]),
-      completed_work: z.string(),
-      missing_input: z.string(),
-      artifacts: z.array(z.json()),
-    })
-    .optional()
-    .catch(undefined),
+// Only restore public exchange fields. Invalid optional metadata should
+// never discard the task, answer or lifecycle of an otherwise valid call.
+const fields = zCallLogExchange.shape
+const historyCall = zCallLogExchange.extend({
+  target_name: fields.target_name.catch(undefined),
+  target_icon: targetIcon.nullish().catch(undefined),
+  status_message: fields.status_message.catch(undefined),
+  input_gap: fields.input_gap.catch(undefined),
+  task_name: fields.task_name.catch(undefined),
+  task_title: fields.task_title.catch(undefined),
+  messages: fields.messages.catch(undefined),
+  previous_call_id: fields.previous_call_id.catch(undefined),
+  context_id: fields.context_id.catch(undefined),
+  last_sequence: fields.last_sequence.catch(0),
+  next_sequence: fields.next_sequence.catch(0),
+  has_more: fields.has_more.catch(false),
 })
 
 export function readHistoryAgentCalls(message: unknown) {
@@ -83,7 +68,7 @@ export function readHistoryAgentCalls(message: unknown) {
 
 export function isPendingAgentCall(call: ConsoleCallLogDetail) {
   const lifecycle = call.status_details.lifecycle_status
-  return lifecycle === 'queued' || lifecycle === 'dispatching' || lifecycle === 'running'
+  return isActiveCall(lifecycle)
 }
 
 // This is a display fallback only. The recorded lifecycle and stop evidence remain untouched.

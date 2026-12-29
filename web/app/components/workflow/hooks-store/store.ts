@@ -21,7 +21,7 @@ import { createStore } from 'zustand/vanilla'
 
 export type WorkflowRunCallbacks = StreamCallbacks & {
   onExternalWorkflowSnapshot?: (
-    run: WorkflowRunDetailResponse,
+    run: Pick<WorkflowRunDetailResponse, 'id' | 'status' | 'error' | 'outputs'>,
     executions: WorkflowRunNodeExecutionResponse[],
   ) => void
 }

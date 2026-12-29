@@ -9,13 +9,16 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { startTransition, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  CallAgentAvatar,
+  ExternalCallAgentBadge,
+} from '@/app/components/base/chat/call-agent-identity'
 import { SearchInput } from '@/app/components/base/search-input'
 import { AgentSelectorContent } from '@/app/components/workflow/block-selector/agent-selector-content'
 import { WorkflowAgentSelectorSkeleton } from '@/app/components/workflow/block-selector/workflow-agent-selector-skeleton'
 import { consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { useWorkflowConfig } from '../config-context'
-import { CallAgentAvatar, ExternalCallAgentBadge } from './agent-presentation'
 import { useCallAgentPresentation } from './use-agent-presentation'
 
 const PAGE_SIZE = 10

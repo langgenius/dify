@@ -6,6 +6,7 @@ from contextlib import AbstractContextManager, nullcontext
 
 import pytest
 
+from core.logging.context import task_logging_context
 from core.logging.structured_formatter import StructuredJSONFormatter
 from machinery.context import RequestContext
 from services.retention.workflow_run.archive_deletion_task import (
@@ -519,10 +520,12 @@ def test_delete_archive_commits_request_before_dispatch_and_can_be_retried(caplo
         dispatches.append((tenant_id, year, month))
 
     service = _service(bundles=bundles, deletion_dispatcher=dispatch)
-    assert service.delete_archive(_CONTEXT, year=2025, month=3).status == WorkflowRunArchiveDeletionStatus.PENDING
-    assert service.delete_archive(_CONTEXT, year=2025, month=3).status == WorkflowRunArchiveDeletionStatus.PENDING
+    # The formatter merges ambient correlation IDs into the service's audit attributes.
+    with task_logging_context(None):
+        assert service.delete_archive(_CONTEXT, year=2025, month=3).status == WorkflowRunArchiveDeletionStatus.PENDING
+        assert service.delete_archive(_CONTEXT, year=2025, month=3).status == WorkflowRunArchiveDeletionStatus.PENDING
+        events = [json.loads(StructuredJSONFormatter().format(record)) for record in caplog.records]
     assert dispatches == [("tenant-1", 2025, 3), ("tenant-1", 2025, 3)]
-    events = [json.loads(StructuredJSONFormatter().format(record)) for record in caplog.records]
     assert [event["attributes"]["event"] for event in events] == [
         "workflow_run_archive.deletion_requested",
         "workflow_run_archive.deletion_enqueued",

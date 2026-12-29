@@ -6,16 +6,19 @@ import type { ChatItem } from '@/app/components/base/chat/types'
 import type { Locale } from '@/i18n/locale'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
 import { getPluginLanguage, renderI18nObject } from '@/i18n/metadata'
 import styles from './agent-activity.module.css'
-import { AgentCallActivity } from './agent-call-activity'
 import { resolveKnowledgeCitationLinks } from './knowledge-citation-links'
 import { SHELL_TOOL_NAMES, ToolActivityItem } from './tool-activity-item'
+
+const AgentCallActivity = lazy(async () => ({
+  default: (await import('./agent-call-activity')).AgentCallActivity,
+}))
 
 type AgentCallGroup = [ConsoleCallLogDetail, ...ConsoleCallLogDetail[]]
 
@@ -25,6 +28,7 @@ type AgentRosterResponseContentProps = {
   content?: string
   showThoughts?: boolean
   additionalActivity?: ReactNode
+  onThinkingOpen?: () => void
   renderAgentCall?: (calls: AgentCallGroup, responding?: boolean) => ReactNode
 }
 
@@ -301,6 +305,7 @@ function AgentActivityDisclosure({
   showThoughts,
   renderAgentCall,
   additionalActivity,
+  onThinkingOpen,
 }: {
   item: ChatItem
   entries: AgentActivityEntry[]
@@ -309,6 +314,7 @@ function AgentActivityDisclosure({
   showThoughts: boolean
   renderAgentCall?: AgentRosterResponseContentProps['renderAgentCall']
   additionalActivity?: ReactNode
+  onThinkingOpen?: () => void
 }) {
   const { t } = useTranslation(['agentV2'])
   const workingDuration = useWorkingDuration(responding)
@@ -322,7 +328,13 @@ function AgentActivityDisclosure({
   const title = duration ? `${thinking} · ${duration}` : thinking
 
   return (
-    <Collapsible className="w-full max-w-full items-start gap-1" defaultOpen={defaultOpen}>
+    <Collapsible
+      className="w-full max-w-full items-start gap-1"
+      defaultOpen={defaultOpen}
+      onOpenChange={(open) => {
+        if (open) onThinkingOpen?.()
+      }}
+    >
       <CollapsibleTrigger
         aria-label={title}
         className={cn(
@@ -359,7 +371,9 @@ function AgentActivityDisclosure({
                   {renderAgentCall ? (
                     renderAgentCall(entry.calls, responding)
                   ) : (
-                    <AgentCallActivity calls={entry.calls} responding={responding} />
+                    <Suspense fallback={null}>
+                      <AgentCallActivity calls={entry.calls} responding={responding} />
+                    </Suspense>
                   )}
                 </Fragment>
               )
@@ -394,6 +408,7 @@ export function AgentRosterResponseContent({
   showThoughts = false,
   renderAgentCall,
   additionalActivity,
+  onThinkingOpen,
 }: AgentRosterResponseContentProps) {
   if (item.annotation?.logAnnotation) {
     return (
@@ -435,6 +450,7 @@ export function AgentRosterResponseContent({
           defaultOpen={!!responding || (hasLiveResponseParts && entries.length > 0)}
           renderAgentCall={renderAgentCall}
           additionalActivity={additionalActivity}
+          onThinkingOpen={onThinkingOpen}
         />
       )}
       {standaloneMessages.map((message) => (

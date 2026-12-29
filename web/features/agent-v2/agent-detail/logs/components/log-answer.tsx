@@ -68,7 +68,9 @@ export function AgentLogAnswer({
           showThoughts
           content={item.content}
           renderAgentCall={(calls) => (
-            <Suspense fallback={<CallLogLoading />}>
+            <Suspense
+              fallback={<CallLogLoading announce={calls[0].call_id === byId.keys().next().value} />}
+            >
               <RecordedCall source={source} calls={calls} />
             </Suspense>
           )}
