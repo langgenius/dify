@@ -26,7 +26,7 @@ export default defineConfig({
       'test:packages': {
         // Run unit tests and asset checks for workspace packages not covered by dedicated CI workflows.
         command: [
-          'vp run --filter @dify/contracts --filter nuqs-jotai --filter jotai-tanstack-form --filter @dify/tooling --fail-if-no-match --no-bail test',
+          'vp run --filter ./packages/* --filter !@langgenius/dify-ui --filter !@langgenius/dify-ui-docs --filter !@langgenius/dev-proxy --filter !@dify/image-resources --fail-if-no-match --no-bail test',
           'vp run @dify/iconify-collections#check:dimensions',
         ],
         cache: false,
