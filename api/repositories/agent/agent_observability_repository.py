@@ -5,17 +5,21 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+import mimetypes
+import re
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from enum import Enum
 from functools import partial
 from itertools import batched
+from pathlib import PurePosixPath
 from tempfile import TemporaryFile
 from types import MappingProxyType
 from typing import Any, NotRequired, TextIO, TypedDict
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import sqlalchemy as sa
 from sqlalchemy import Select, and_, func, or_, select
@@ -24,9 +28,13 @@ from sqlalchemy.sql import Subquery
 
 from configs import dify_config
 from core.app.entities.app_invoke_entities import InvokeFrom
+from core.app.file_access import DatabaseFileAccessController
+from core.workflow.file_reference import build_file_reference
 from core.workflow.node_execution_process_data import WORKFLOW_AGENT_BINDING_ID_KEY
 from enums.creator import CreatorUserRole
+from extensions.ext_storage import storage
 from graphon.enums import WorkflowNodeExecutionStatus
+from graphon.file import File, FileTransferMethod
 from libs.datetime_utils import ensure_naive_utc, parse_time_range
 from libs.helper import build_icon_url, convert_datetime_to_date, escape_like_pattern, to_timestamp
 from machinery.context import RequestContext
@@ -34,7 +42,8 @@ from models.account import Account
 from models.agent import Agent, AgentIconType, AgentKind, AgentStatus, WorkflowAgentNodeBinding
 from models.agent_call import AgentCall, AgentCallContext
 from models.enums import FeedbackFromSource, FeedbackRating, MessageStatus
-from models.model import App, Conversation, EndUser, Message, MessageAgentThought, MessageFeedback
+from models.model import App, Conversation, EndUser, Message, MessageAgentThought, MessageFeedback, MessageFile, UploadFile
+from models.tools import ToolFile
 from models.workflow import (
     Workflow,
     WorkflowNodeExecutionModel,
@@ -72,7 +81,7 @@ from services.agent_calls.contracts import TargetKind
 from services.agent_calls.log_privacy import CALL_CONVERSATION_NAME_LIMIT, call_task_title
 from services.agent_calls.logs import AgentStopMetadata, agent_log_outcome
 from services.entities.log_identity import ConsoleLogIdentity
-from services.entities.message_entities import MessageAgentThoughtRecord
+from services.entities.message_entities import MessageAgentThoughtRecord, MessageFileRecord
 
 logger = logging.getLogger(__name__)
 _LOG_EXPORT_BATCH_SIZE = 100
@@ -315,8 +324,9 @@ class AgentObservabilityQueries:
         message: Message,
         feedbacks: Sequence[MessageFeedback],
         thoughts: Sequence[MessageAgentThoughtRecord],
+        message_files: Sequence[MessageFileRecord] = (),
     ) -> AgentLogMessage:
-        """Detach one selected message with its ordered feedback and tool activity without further queries."""
+        """Detach one selected message with its ordered feedback, tool activity and attachments without further queries."""
         stopped, display_error = agent_log_outcome(
             message.error, AgentStopMetadata.from_storage(message.message_metadata_dict)
         )
@@ -324,7 +334,7 @@ class AgentObservabilityQueries:
             message_id=message.id,
             conversation_id=message.conversation_id,
             query=message.query,
-            answer=message.answer,
+            answer=cls._refresh_answer_file_urls(message.answer, message_files),
             status="stopped" if stopped else cls._message_status(message),
             error=display_error,
             from_end_user_id=message.from_end_user_id,
@@ -335,6 +345,7 @@ class AgentObservabilityQueries:
                 for item in feedbacks
             ),
             agent_thoughts=tuple(thoughts),
+            message_files=tuple(message_files),
             message_tokens=message.message_tokens,
             answer_tokens=message.answer_tokens,
             total_tokens=message.message_tokens + message.answer_tokens,
@@ -343,6 +354,38 @@ class AgentObservabilityQueries:
             latency=message.provider_response_latency,
             created_at=message.created_at,
             updated_at=message.updated_at,
+        )
+
+    @staticmethod
+    def _refresh_answer_file_urls(answer: str, message_files: Sequence[MessageFileRecord]) -> str:
+        signed_urls: dict[str, str] = {}
+        for file in message_files:
+            if not file.upload_file_id or not file.url:
+                continue
+            parsed = urlsplit(file.url)
+            _, marker, resource = parsed.path.partition("/files/")
+            if marker and {"timestamp", "nonce", "sign"} <= parse_qs(parsed.query).keys():
+                signed_urls[marker + resource] = file.url
+        if not answer or not signed_urls:
+            return answer
+
+        def replace_url(match: re.Match[str]) -> str:
+            token = match.group("url")
+            url = token.rstrip(".,;!?")
+            try:
+                _, marker, resource = urlsplit(url).path.partition("/files/")
+            except ValueError:
+                return match.group(0)
+            replacement = signed_urls.get(marker + resource)
+            if replacement is None:
+                return match.group(0)
+            return match.group("prefix") + replacement + token[len(url) :]
+
+        return re.sub(
+            r"""(?P<prefix>^|[\s(<\[`'"，。；！？、：“”‘’【】《》])"""
+            r"""(?P<url>(?:https?://|/)[^\s<>()\[\]`'"，。；！？、：“”‘’【】《》]+)""",
+            replace_url,
+            answer,
         )
 
     def list_logs(self, *, app: App, agent_id: str, params: AgentLogQueryParams) -> _LogPage:
@@ -619,17 +662,17 @@ class AgentObservabilityQueries:
     def list_log_messages(
         self, *, app: App, agent_id: str, conversation_id: str, params: AgentLogQueryParams
     ) -> AgentLogMessagePage:
-        """Read one page for the admitted runtime App, batching feedback and tool activity only for its messages.
+        """Read one page for the admitted runtime App, batching feedback, tool activity and files only for its messages.
 
         Workflow executions do not contribute invocation sources or trigger read receipts.
         Invalid selectors raise ValueError before the caller can mark the page read.
         """
         rows, total = self._message_page(app=app, agent_id=agent_id, conversation_id=conversation_id, params=params)
         messages = [row for row in rows if isinstance(row, Message)]
+        message_ids = [message.id for message in messages]
         feedbacks = self._list_message_feedbacks(app=app, messages=messages)
-        thoughts = self._list_agent_thoughts(
-            app=app, conversation_id=conversation_id, message_ids=[message.id for message in messages]
-        )
+        thoughts = self._list_agent_thoughts(app=app, conversation_id=conversation_id, message_ids=message_ids)
+        files = self._list_message_files(app=app, conversation_id=conversation_id, message_ids=message_ids)
         return AgentLogMessagePage(
             agent_id=agent_id,
             app_id=app.id,
@@ -640,9 +683,14 @@ class AgentObservabilityQueries:
                 for message in messages
             ),
             data=tuple(
-                self._webapp_message(row, feedbacks.get(row.id, ()), thoughts.get(row.id, ()))
+                self._webapp_message(
+                    row,
+                    feedbacks.get(row.id, ()),
+                    thoughts.get(row.id, ()),
+                    files.get(row.id, ()),
+                )
                 if isinstance(row, Message)
-                else self._workflow_message(row)
+                else self._workflow_message(row, process_data=row.load_full_process_data(self._session, storage))
                 for row in rows
             ),
             page=params.page,
@@ -691,6 +739,7 @@ class AgentObservabilityQueries:
                 params=params,
                 source_filter=AgentSourceFilter(kind="workflow"),
             ).where(WorkflowNodeExecutionModel.id == conversation_id, or_(*workflow_sources))
+            node = WorkflowNodeExecutionModel.preload_offload_data_and_files(node)
             execution = self._session.scalar(node.limit(1))
 
         if not webapp_sources:
@@ -799,6 +848,138 @@ class AgentObservabilityQueries:
         for thought in self._session.scalars(statement):
             grouped.setdefault(thought.message_id, []).append(snapshot_agent_thought(thought))
         return grouped
+
+    def _list_message_files(
+        self, *, app: App, conversation_id: str, message_ids: Sequence[str]
+    ) -> dict[str, list[MessageFileRecord]]:
+        """Detach authorized message attachments in owner-scoped batch SQL queries without remote I/O."""
+        if not message_ids:
+            return {}
+        statement = (
+            select(MessageFile)
+            .join(Message, Message.id == MessageFile.message_id)
+            .join(Conversation, Conversation.id == Message.conversation_id)
+            .join(App, App.id == Message.app_id)
+            .where(
+                App.id == app.id,
+                App.tenant_id == app.tenant_id,
+                Conversation.id == conversation_id,
+                Conversation.app_id == app.id,
+                Message.conversation_id == conversation_id,
+                Message.app_id == app.id,
+                Message.id.in_(message_ids),
+            )
+            .order_by(MessageFile.created_at.asc(), MessageFile.id.asc())
+        )
+        message_files = self._session.scalars(statement).all()
+        if not message_files:
+            return {}
+        upload_ids = {
+            file.upload_file_id
+            for file in message_files
+            if file.transfer_method in (FileTransferMethod.LOCAL_FILE, FileTransferMethod.REMOTE_URL)
+            and file.upload_file_id
+        }
+        tool_ids = {
+            file.id: file.upload_file_id or (file.url.rsplit("/", 1)[-1].split(".")[0] if file.url else None)
+            for file in message_files
+            if file.transfer_method == FileTransferMethod.TOOL_FILE
+        }
+        valid_tool_ids = {tool_id for tool_id in tool_ids.values() if tool_id}
+        access = DatabaseFileAccessController()
+        uploads = (
+            {
+                file.id: file
+                for file in self._session.scalars(
+                    access.apply_upload_file_filters(
+                        select(UploadFile).where(UploadFile.tenant_id == app.tenant_id, UploadFile.id.in_(upload_ids))
+                    )
+                ).all()
+            }
+            if upload_ids
+            else {}
+        )
+        tools = (
+            {
+                file.id: file
+                for file in self._session.scalars(
+                    access.apply_tool_file_filters(
+                        select(ToolFile).where(ToolFile.tenant_id == app.tenant_id, ToolFile.id.in_(valid_tool_ids))
+                    )
+                ).all()
+            }
+            if valid_tool_ids
+            else {}
+        )
+
+        files: dict[str, list[MessageFileRecord]] = {}
+        for message_file in message_files:
+            record: UploadFile | ToolFile | None
+            if message_file.transfer_method == FileTransferMethod.TOOL_FILE:
+                tool_id = tool_ids.get(message_file.id)
+                record = tools.get(tool_id) if tool_id else None
+            else:
+                record = uploads.get(message_file.upload_file_id) if message_file.upload_file_id else None
+            if record is None and not (
+                message_file.transfer_method == FileTransferMethod.REMOTE_URL
+                and not message_file.upload_file_id
+                and message_file.url
+            ):
+                # Missing or foreign-tenant records must never produce signed URLs.
+                continue
+            files.setdefault(message_file.message_id, []).append(self._serialize_message_file(message_file, record))
+        return files
+
+    @classmethod
+    def _serialize_message_file(
+        cls, message_file: MessageFile, record: UploadFile | ToolFile | None
+    ) -> MessageFileRecord:
+        """Serialize stored attachments without remote I/O or per-file database reads."""
+        mime_type: str | None
+        transfer_method = message_file.transfer_method
+        if isinstance(record, ToolFile):
+            filename, mime_type, size = record.name, record.mimetype, record.size
+            extension = (
+                PurePosixPath(filename).suffix.lower()
+                or (mimetypes.guess_extension(mime_type) if mime_type else None)
+                or PurePosixPath(record.file_key).suffix.lower()
+                or ".bin"
+            )
+            remote_url = record.original_url
+        elif isinstance(record, UploadFile):
+            filename, mime_type, size = record.name, record.mime_type, record.size
+            extension = "." + record.extension
+            # Persisted uploads are local files even when originally fetched from a URL.
+            transfer_method = FileTransferMethod.LOCAL_FILE
+            remote_url = record.source_url
+        else:
+            remote_url = message_file.url
+            filename = unquote(PurePosixPath(urlsplit(remote_url or "").path).name)
+            mime_type = mimetypes.guess_type(filename)[0]
+            extension, size = PurePosixPath(filename).suffix.lower(), -1
+        file = File(
+            file_id=message_file.id,
+            file_type=message_file.type,
+            transfer_method=transfer_method,
+            filename=filename,
+            extension=extension,
+            mime_type=mime_type,
+            size=size,
+            remote_url=remote_url,
+            reference=build_file_reference(record_id=record.id) if record else None,
+        )
+        serialized = file.to_dict()
+        return MessageFileRecord(
+            id=message_file.id,
+            filename=filename,
+            type=str(serialized["type"]),
+            url=serialized.get("url"),
+            mime_type=mime_type,
+            size=size,
+            transfer_method=cls._enum_value(message_file.transfer_method),
+            belongs_to=cls._enum_value(message_file.belongs_to) if message_file.belongs_to is not None else None,
+            upload_file_id=record.id if record else None,
+        )
 
     def list_log_sources(self, *, app: App, agent_id: str) -> dict[str, Any]:
         webapp = self._serialize_webapp_source(app)
@@ -1417,10 +1598,49 @@ class AgentObservabilityQueries:
         }
 
     @classmethod
-    def _workflow_message(cls, node_execution: WorkflowNodeExecutionModel) -> AgentLogMessage:
+    def _workflow_thought_record(
+        cls, *, execution_id: str, thought: Mapping[str, Any]
+    ) -> MessageAgentThoughtRecord:
+        created_at_raw = thought.get("created_at")
+        created_at: datetime | None = None
+        if isinstance(created_at_raw, datetime):
+            created_at = created_at_raw
+        elif isinstance(created_at_raw, (int, float)):
+            created_at = datetime.fromtimestamp(created_at_raw, tz=UTC)
+        raw_files = thought.get("files")
+        files = [str(item) for item in raw_files] if isinstance(raw_files, list) else []
+        chain_id = thought.get("chain_id") or thought.get("message_chain_id")
+        return MessageAgentThoughtRecord(
+            id=str(thought.get("id") or ""),
+            message_id=execution_id,
+            message_chain_id=str(chain_id) if chain_id is not None else None,
+            position=cls._int_value(thought.get("position")),
+            thought=thought.get("thought") if isinstance(thought.get("thought"), str) else None,
+            answer=thought.get("answer") if isinstance(thought.get("answer"), str) else None,
+            tool=thought.get("tool") if isinstance(thought.get("tool"), str) else None,
+            tool_labels=thought.get("tool_labels") if thought.get("tool_labels") is not None else {},
+            tool_input=thought.get("tool_input") if isinstance(thought.get("tool_input"), str) else None,
+            created_at=created_at,
+            observation=thought.get("observation") if isinstance(thought.get("observation"), str) else None,
+            files=files,
+        )
+
+    @classmethod
+    def _workflow_message(
+        cls, node_execution: WorkflowNodeExecutionModel, *, process_data: Mapping[str, Any] | None = None
+    ) -> AgentLogMessage:
         """Project a bound node execution as a single message, falling back to legacy usage metadata."""
         inputs = cls._json_mapping(node_execution.inputs)
         outputs = cls._json_mapping(node_execution.outputs)
+        if process_data is None:
+            process_data = cls._json_mapping(node_execution.process_data)
+        raw_thoughts = process_data.get("agent_thoughts", [])
+        agent_thoughts = [
+            cls._workflow_thought_record(execution_id=node_execution.id, thought=thought)
+            for thought in raw_thoughts
+            if isinstance(thought, Mapping)
+        ] if isinstance(raw_thoughts, list) else []
+        agent_thoughts.sort(key=lambda thought: thought.position)
         metadata = cls._json_mapping(node_execution.execution_metadata)
         agent_log = cls._mapping_value(metadata, "agent_log")
         agent_backend = cls._mapping_value(agent_log, "agent_backend")
@@ -1444,7 +1664,8 @@ class AgentObservabilityQueries:
             from_account_id=node_execution.created_by if created_by_role == CreatorUserRole.ACCOUNT.value else None,
             feedback_enabled=False,
             feedbacks=(),
-            agent_thoughts=(),
+            agent_thoughts=tuple(agent_thoughts),
+            message_files=(),
             message_tokens=prompt_tokens,
             answer_tokens=completion_tokens,
             total_tokens=total_tokens,

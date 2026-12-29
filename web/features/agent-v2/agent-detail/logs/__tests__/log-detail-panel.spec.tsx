@@ -104,6 +104,57 @@ const webappMessages: AgentLogMessageListResponse = {
   total: 1,
 }
 
+const thoughtMessages: AgentLogMessageListResponse = {
+  ...webappMessages,
+  data: [
+    {
+      ...webappMessages.data[0]!,
+      agent_thoughts: [
+        {
+          id: 'tool-1',
+          message_id: 'message-1',
+          position: 2,
+          thought: 'Inspect the workspace',
+          answer: 'Progress update',
+          tool: 'shell_run',
+          tool_input: 'ls /workspace',
+          observation: 'report.txt',
+          tool_labels: { shell_run: { en_US: 'List workspace', zh_Hans: '列出工作区' } },
+          files: ['tool-file'],
+        },
+        {
+          id: 'thought-1',
+          message_id: 'message-1',
+          position: 1,
+          thought: 'Plan the response',
+          tool_labels: null,
+          files: [],
+        },
+      ],
+      message_files: [
+        {
+          id: 'input-file',
+          filename: 'brief.txt',
+          belongs_to: 'user',
+          type: 'document',
+          transfer_method: 'local_file',
+          url: '/files/brief',
+          mime_type: 'text/plain',
+        },
+        {
+          id: 'tool-file',
+          filename: 'report.txt',
+          belongs_to: 'assistant',
+          type: 'document',
+          transfer_method: 'tool_file',
+          url: '/files/report',
+          mime_type: 'text/plain',
+        },
+      ],
+    },
+  ],
+}
+
 function renderPanel(
   log: AgentLogConversationItemResponse,
   messages: AgentLogMessageListResponse,
@@ -126,6 +177,12 @@ function renderPanel(
 }
 
 describe('AgentLogDetailPanel', () => {
+  // Markdown reaches the DOM through next/dynamic; warm the chunk so lazy
+  // resolution does not race the thought assertions.
+  beforeAll(async () => {
+    await import('@/app/components/base/markdown/streamdown-wrapper')
+  })
+
   beforeEach(() => {
     vi.resetAllMocks()
     mocks.feedbackMutationFn.mockResolvedValue({ result: 'success' })
@@ -225,5 +282,51 @@ describe('AgentLogDetailPanel', () => {
 
     expect(await screen.findByText('Question')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'common.operation.edit' })).not.toBeInTheDocument()
+  })
+
+  it('renders persisted thoughts and attachments for webapp messages', async () => {
+    const user = userEvent.setup()
+    renderPanel(webappLog, thoughtMessages)
+
+    expect(await screen.findByText('brief.txt')).toBeInTheDocument()
+    expect(screen.getByText('report.txt')).toBeInTheDocument()
+    const toggle = screen.getByRole('button', {
+      name: /agentV2\.agentDetail\.configure\.answer\.thinking/i,
+    })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Inspect the workspace')).not.toBeInTheDocument()
+
+    await user.click(toggle)
+
+    expect(await screen.findByText('Plan the response')).toBeInTheDocument()
+    expect(screen.getByText('Inspect the workspace')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /List workspace/ })).toBeInTheDocument()
+  })
+
+  it('renders persisted thoughts for workflow execution messages', async () => {
+    const user = userEvent.setup()
+    renderPanel(workflowLog, {
+      ...thoughtMessages,
+      data: [
+        {
+          ...thoughtMessages.data[0]!,
+          conversation_id: 'execution-1',
+          feedback_enabled: false,
+          feedbacks: [],
+          message_files: [],
+        },
+      ],
+    })
+
+    const toggle = await screen.findByRole('button', {
+      name: /agentV2\.agentDetail\.configure\.answer\.thinking/i,
+    })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+
+    await user.click(toggle)
+
+    expect(await screen.findByText('Plan the response')).toBeInTheDocument()
+    expect(screen.getByText('Inspect the workspace')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /List workspace/ })).toBeInTheDocument()
   })
 })

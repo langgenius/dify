@@ -6,9 +6,11 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from io import StringIO
+from operator import itemgetter
 from sqlite3 import Connection
 from tempfile import TemporaryFile
 from typing import TextIO
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -23,10 +25,18 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import InvokeFrom as _agent_observability_service_InvokeFrom
+from core.app.workflow.file_runtime import DifyWorkflowFileRuntime
+from core.tools.signature import sign_tool_file
 from core.workflow.node_execution_process_data import WORKFLOW_AGENT_BINDING_ID_KEY
+from extensions.ext_storage import storage
+from extensions.storage.storage_type import StorageType
 from fields.agent_fields import AgentLogListResponse, AgentLogMessageItemResponse, AgentLogMessageListResponse
+from fields.conversation_fields import AgentThought
+from fields.conversation_fields import MessageFile as MessageFileResponse
 from graphon.enums import WorkflowNodeExecutionStatus
+from graphon.file import FileTransferMethod, FileType
 from graphon.file import helpers as file_helpers
+from graphon.file.runtime import get_workflow_file_runtime
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
 from models.agent import (
@@ -43,16 +53,29 @@ from models.enums import (
     ConversationFromSource,
     CreatorUserRole,
     EndUserType,
+    ExecutionOffLoadType,
     FeedbackFromSource,
     FeedbackRating,
     InvokeFrom,
+    MessageFileBelongsTo,
     MessageStatus,
 )
-from models.model import App, AppMode, Conversation, Message, MessageAgentThought, MessageFeedback
+from models.model import (
+    App,
+    AppMode,
+    Conversation,
+    Message,
+    MessageAgentThought,
+    MessageFeedback,
+    MessageFile,
+    UploadFile,
+)
+from models.tools import ToolFile
 from models.workflow import (
     Workflow,
     WorkflowExecutionStatus,
     WorkflowNodeExecutionModel,
+    WorkflowNodeExecutionOffload,
     WorkflowNodeExecutionTriggeredFrom,
     WorkflowRun,
     WorkflowRunTriggeredFrom,
@@ -1604,6 +1627,7 @@ class TestAgentObservabilityQueriesCases:
             "from_account_id": "account-1",
             "feedback_enabled": True,
             "agent_thoughts": [],
+            "message_files": [],
             "feedbacks": [
                 {"rating": "like", "content": "Useful", "from_source": "user"},
                 {"rating": "dislike", "content": "Needs more detail", "from_source": "admin"},
@@ -1672,6 +1696,7 @@ class TestAgentObservabilityQueriesCases:
             "from_account_id": None,
             "feedback_enabled": False,
             "agent_thoughts": [],
+            "message_files": [],
             "feedbacks": [],
             "message_tokens": 10,
             "answer_tokens": 5,
@@ -2135,3 +2160,441 @@ class TestWorkflowToolAgentStatisticsCases:
             bound_datetimes = [value for value in stmt.compile().params.values() if isinstance(value, datetime)]
             assert bound_datetimes == [datetime(2026, 7, 23, 8, 0), datetime(2026, 7, 24, 8, 0)]
             assert all(dt.tzinfo is None for dt in bound_datetimes)
+
+
+def _workflow_thought(*, position: int, thought_id: str) -> dict[str, object]:
+    return {
+        "id": thought_id,
+        "chain_id": "agent-run-1",
+        "position": position,
+        "created_at": int(datetime(2026, 7, 23, 7, 0, 19, tzinfo=UTC).timestamp()),
+        "thought": "Look up the result",
+        "answer": "Intermediate answer",
+        "tool": "search",
+        "tool_labels": {},
+        "tool_input": '{"query":"hello"}',
+        "observation": "https://files.example.com/files/tools/unowned.txt?timestamp=0&nonce=old&sign=old",
+        "files": [],
+    }
+
+
+def _workflow_process_data() -> dict[str, list[dict[str, object]]]:
+    # Equal positions must retain their stored order, not be sorted by ID.
+    return {
+        "agent_thoughts": [
+            _workflow_thought(position=2, thought_id="thought-c"),
+            _workflow_thought(position=1, thought_id="thought-b"),
+            {**_workflow_thought(position=1, thought_id="thought-a"), "message_id": "untrusted-message"},
+        ]
+    }
+
+
+def _process_data_offload(execution: WorkflowNodeExecutionModel) -> tuple[WorkflowNodeExecutionOffload, UploadFile]:
+    file = UploadFile(
+        tenant_id=execution.tenant_id,
+        storage_type=StorageType.LOCAL,
+        key=f"offload/{execution.id}/process-data.json",
+        name="process-data.json",
+        size=4096,
+        extension="json",
+        mime_type="application/json",
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="account-1",
+        created_at=naive_utc_now(),
+        used=True,
+    )
+    offload = WorkflowNodeExecutionOffload(
+        tenant_id=execution.tenant_id,
+        app_id=execution.app_id,
+        node_execution_id=execution.id,
+        type_=ExecutionOffLoadType.PROCESS_DATA,
+        file_id=file.id,
+    )
+    return offload, file
+
+
+def _message_file(message: Message, *, transfer_method: FileTransferMethod, file_id: str) -> MessageFile:
+    return MessageFile(
+        message_id=message.id,
+        type=FileType.DOCUMENT,
+        transfer_method=transfer_method,
+        upload_file_id=file_id,
+        belongs_to=MessageFileBelongsTo.ASSISTANT,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="account-1",
+    )
+
+
+def _stored_file(message: Message, *, transfer_method: FileTransferMethod) -> UploadFile | ToolFile:
+    if transfer_method == FileTransferMethod.TOOL_FILE:
+        return ToolFile(
+            tenant_id="tenant-1",
+            user_id="account-1",
+            conversation_id=message.conversation_id,
+            file_key="tools/result.txt",
+            mimetype="text/plain",
+            name="result.txt",
+            size=24,
+        )
+    return UploadFile(
+        tenant_id="tenant-1",
+        storage_type=StorageType.LOCAL,
+        key="upload_files/report.txt",
+        name="report.txt",
+        size=12,
+        extension="txt",
+        mime_type="text/plain",
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="account-1",
+        created_at=naive_utc_now(),
+        used=True,
+    )
+
+
+@pytest.mark.parametrize(
+    ("app_mode", "workflow_type"),
+    [(AppMode.WORKFLOW, WorkflowType.WORKFLOW), (AppMode.ADVANCED_CHAT, WorkflowType.CHAT)],
+)
+@pytest.mark.parametrize(
+    ("status", "log_status"),
+    [
+        (WorkflowNodeExecutionStatus.SUCCEEDED, "success"),
+        (WorkflowNodeExecutionStatus.FAILED, "failed"),
+        (WorkflowNodeExecutionStatus.PAUSED, "paused"),
+    ],
+)
+@pytest.mark.parametrize("offloaded", [False, True])
+def test_list_workflow_messages_returns_persisted_process(
+    sqlite_session: Session,
+    app_mode: AppMode,
+    workflow_type: WorkflowType,
+    status: WorkflowNodeExecutionStatus,
+    log_status: str,
+    offloaded: bool,
+) -> None:
+    execution = _agent_observability_service_node_execution(status=status)
+    process_data = _workflow_process_data()
+    if status != WorkflowNodeExecutionStatus.SUCCEEDED:
+        process_data["agent_thoughts"][0]["observation"] = ""
+    stored_process = json.dumps(process_data)
+    # The SQL preview is deliberately not parseable; only the offloaded JSON is authoritative.
+    execution.process_data = '{"agent_thoughts":[{"id":"truncated' if offloaded else stored_process
+    answer = "Normalized terminal output" if status == WorkflowNodeExecutionStatus.SUCCEEDED else ""
+    execution.outputs = json.dumps({"output": answer})
+    execution.error = "Tool failed" if status == WorkflowNodeExecutionStatus.FAILED else None
+    original_outputs, original_metadata, original_process = (
+        execution.outputs,
+        execution.execution_metadata,
+        execution.process_data,
+    )
+    sqlite_session.add_all(
+        [
+            _agent_observability_service_app(app_id="workflow-app-1", mode=app_mode),
+            _agent_observability_service_workflow_run(workflow_type=workflow_type),
+            execution,
+            _agent_observability_service_workflow_binding(),
+        ]
+    )
+    storage_contents: dict[str, bytes] = {}
+    if offloaded:
+        offload, file = _process_data_offload(execution)
+        sqlite_session.add_all([offload, file])
+        storage_contents[file.key] = stored_process.encode()
+    sqlite_session.commit()
+    sqlite_session.expunge_all()
+
+    runtime = get_workflow_file_runtime()
+    assert isinstance(runtime, DifyWorkflowFileRuntime)
+    with (
+        patch.object(storage, "load", side_effect=storage_contents.__getitem__) as load,
+        patch.object(runtime, "resolve_upload_file_uri", wraps=runtime.resolve_upload_file_uri) as sign_upload,
+        patch.object(runtime, "resolve_tool_file_uri", wraps=runtime.resolve_tool_file_uri) as sign_tool,
+    ):
+        page = AgentObservabilityQueries(sqlite_session).list_log_messages(
+            app=_agent_observability_service_app(app_id="agent-app"),
+            agent_id="agent-1",
+            conversation_id=execution.id,
+            params=AgentLogQueryParams(sources=("workflow:workflow-app-1",), statuses=(log_status,)),
+        )
+
+    response = AgentLogMessageListResponse.model_validate(page)
+    assert response.total == 1
+    item = response.model_dump(mode="json")["data"][0]
+    expected_thoughts = [
+        {**thought, "message_id": execution.id}
+        for thought in sorted(process_data["agent_thoughts"], key=itemgetter("position"))
+    ]
+    assert item["agent_thoughts"] == expected_thoughts
+    assert [thought.id for thought in response.data[0].agent_thoughts] == ["thought-b", "thought-a", "thought-c"]
+    assert isinstance(response.data[0].agent_thoughts[0], AgentThought)
+    assert item["id"] == item["message_id"] == item["conversation_id"] == execution.id
+    assert item["status"] == log_status
+    assert item["error"] == execution.error
+    assert item["query"] == "Agent"
+    assert item["answer"] == answer
+    assert item["feedback_enabled"] is False
+    assert item["feedbacks"] == item["message_files"] == []
+    sign_upload.assert_not_called()
+    sign_tool.assert_not_called()
+    if offloaded:
+        load.assert_called_once_with(next(iter(storage_contents)))
+    else:
+        load.assert_not_called()
+    persisted = sqlite_session.get(WorkflowNodeExecutionModel, execution.id)
+    assert persisted is not None
+    assert (persisted.outputs, persisted.execution_metadata, persisted.process_data) == (
+        original_outputs,
+        original_metadata,
+        original_process,
+    )
+    assert not sqlite_session.dirty
+
+
+@pytest.mark.parametrize("process_source", ["stored", "supplied", "empty"])
+def test_workflow_message_uses_authoritative_process(sqlite_session: Session, process_source: str) -> None:
+    execution = _agent_observability_service_node_execution()
+    process_data = _workflow_process_data()
+    execution.process_data = json.dumps(process_data)
+    if process_source == "supplied":
+        execution.process_data = '{"agent_thoughts":[{"id":"truncated'
+    # Metadata is not an alternate source of thoughts.
+    execution.execution_metadata = json.dumps(process_data)
+    sqlite_session.add(execution)
+    sqlite_session.commit()
+    sqlite_session.expunge_all()
+    persisted = sqlite_session.get(WorkflowNodeExecutionModel, execution.id)
+    assert persisted is not None
+
+    if process_source == "stored":
+        record = AgentObservabilityQueries._workflow_message(persisted)
+    else:
+        record = AgentObservabilityQueries._workflow_message(
+            persisted, process_data={} if process_source == "empty" else process_data
+        )
+    payload = AgentLogMessageItemResponse.model_validate(record).model_dump(mode="json")
+
+    assert payload["agent_thoughts"] == (
+        []
+        if process_source == "empty"
+        else [
+            {**thought, "message_id": execution.id}
+            for thought in sorted(process_data["agent_thoughts"], key=itemgetter("position"))
+        ]
+    )
+    assert not sqlite_session.dirty
+
+
+@pytest.mark.parametrize("message_count", [1, 4])
+@pytest.mark.parametrize("files_url", ["https://files.example.com", "", "/api"])
+def test_list_log_messages_batches_signed_files(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, message_count: int, files_url: str
+) -> None:
+    app = _agent_observability_service_app()
+    upload = UploadFile(
+        tenant_id=app.tenant_id,
+        storage_type=StorageType.LOCAL,
+        key="upload_files/report.txt",
+        name="report.txt",
+        size=12,
+        extension="txt",
+        mime_type="text/plain",
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="account-1",
+        created_at=naive_utc_now(),
+        used=True,
+    )
+    tool_file = ToolFile(
+        tenant_id=app.tenant_id,
+        user_id="account-1",
+        conversation_id="conversation-1",
+        file_key="tools/result.txt",
+        mimetype="text/plain",
+        name="result.txt",
+        size=24,
+    )
+    sqlite_session.add_all([app, _agent_observability_service_conversation(), upload, tool_file])
+    file_ids_by_message: dict[str, set[str]] = {}
+    for index in range(message_count):
+        message = _agent_observability_service_message(message_id=f"message-{index}")
+        files = [
+            _message_file(message, transfer_method=FileTransferMethod.LOCAL_FILE, file_id=upload.id),
+            _message_file(message, transfer_method=FileTransferMethod.TOOL_FILE, file_id=tool_file.id),
+            _message_file(message, transfer_method=FileTransferMethod.REMOTE_URL, file_id=upload.id),
+        ]
+        file_ids_by_message[message.id] = {file.id for file in files}
+        sqlite_session.add_all([message, *files])
+    sqlite_session.commit()
+    sqlite_session.refresh(app)
+    upload_id, tool_file_id = upload.id, tool_file.id
+    apply_config_overrides(monkeypatch, SECRET_KEY="test-signing-key", FILES_URL=files_url)
+
+    page = AgentObservabilityQueries(sqlite_session).list_log_messages(
+        app=app,
+        agent_id="agent-1",
+        conversation_id="conversation-1",
+        params=AgentLogQueryParams(sources=("webapp",)),
+    )
+    response = AgentLogMessageListResponse.model_validate(page)
+    dumped = response.model_dump(mode="json")
+
+    assert len(dumped["data"]) == message_count
+    for item, dto in zip(dumped["data"], response.data, strict=True):
+        assert isinstance(dto.message_files[0], MessageFileResponse)
+        assert {file["id"] for file in item["message_files"]} == file_ids_by_message[item["id"]]
+        assert {urlsplit(file["url"]).path for file in item["message_files"]} == {
+            f"{urlsplit(files_url).path}/files/{upload_id}/file-preview",
+            f"{urlsplit(files_url).path}/files/tools/{tool_file_id}.txt",
+        }
+        for file in item["message_files"]:
+            url = urlsplit(file["url"])
+            assert url.netloc == urlsplit(files_url).netloc
+            signature = {key: values[0] for key, values in parse_qs(url.query).items()}
+            assert {"timestamp", "nonce", "sign"} <= signature.keys()
+            if file["transfer_method"] != "tool_file":
+                assert file_helpers.verify_file_signature(upload_file_id=upload_id, **signature)
+        assert {file["filename"] for file in item["message_files"]} == {"report.txt", "result.txt"}
+        assert {file["size"] for file in item["message_files"]} == {12, 24}
+        assert all(file["belongs_to"] == "assistant" for file in item["message_files"])
+
+
+@pytest.mark.parametrize("transfer_method", [FileTransferMethod.LOCAL_FILE, FileTransferMethod.TOOL_FILE])
+@pytest.mark.parametrize("files_url", ["https://files.example.com/api", "", "/api"])
+def test_log_message_answer_reuses_only_authorized_attachment_urls(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, transfer_method: FileTransferMethod, files_url: str
+) -> None:
+    apply_config_overrides(monkeypatch, SECRET_KEY="test-signing-key", FILES_URL=files_url)
+    app, message = _agent_observability_service_app(), _agent_observability_service_message()
+    record = _stored_file(message, transfer_method=transfer_method)
+    resource = (
+        f"/files/tools/{record.id}.txt"
+        if transfer_method == FileTransferMethod.TOOL_FILE
+        else f"/files/{record.id}/file-preview"
+    )
+    expired = "?timestamp=0&nonce=expired&sign=expired"
+    urls = [f"https://internal.example.com{resource}{expired}", f"/api{resource}{expired}", f"{resource}{expired}"]
+    unrelated = [
+        f"https://files.example.com{resource}.extra{expired}",
+        f"https://files.example.com{resource}/extra{expired}",
+        f"https://example.com/redirect?url={urls[0]}",
+        f"https://files.example.com/files/tools/unattached.txt{expired}",
+        "https://[invalid/files/tools/malformed.txt",
+    ]
+    message.answer = (
+        f"[result]({urls[0]})\n`{urls[1]}`\n{urls[2]}。请查收\n{urls[0]}，另见https://example.com/help\n"
+        f"{urls[2]}, then " + "\n".join(unrelated)
+    )
+    remote = _message_file(message, transfer_method=FileTransferMethod.REMOTE_URL, file_id="unused")
+    remote.upload_file_id = None
+    remote.url = unrelated[3]
+    sqlite_session.add_all(
+        [
+            app,
+            _agent_observability_service_conversation(),
+            message,
+            record,
+            _message_file(message, transfer_method=transfer_method, file_id=record.id),
+            remote,
+        ]
+    )
+    sqlite_session.commit()
+    queries = AgentObservabilityQueries(sqlite_session)
+    files = queries._list_message_files(app=app, conversation_id=message.conversation_id, message_ids=[message.id])[
+        message.id
+    ]
+    signed = next(file.url for file in files if file.upload_file_id == record.id)
+    assert signed is not None
+    expected = (
+        f"[result]({signed})\n`{signed}`\n{signed}。请查收\n{signed}，另见https://example.com/help\n"
+        f"{signed}, then " + "\n".join(unrelated)
+    )
+
+    with (
+        patch("models.model.sign_tool_file", wraps=sign_tool_file) as sign_tool,
+        patch.object(file_helpers, "get_signed_file_url", wraps=file_helpers.get_signed_file_url) as sign_upload,
+        patch.object(sqlite_session, "execute", wraps=sqlite_session.execute) as execute,
+    ):
+        detached = queries._webapp_message(message, (), (), files)
+
+    sign_tool.assert_not_called()
+    sign_upload.assert_not_called()
+    execute.assert_not_called()
+    assert detached.answer == expected
+    assert all(url in detached.answer for url in unrelated)
+    assert "nonce=expired" in message.answer
+    assert not sqlite_session.dirty
+
+
+@pytest.mark.parametrize("transfer_method", [FileTransferMethod.LOCAL_FILE, FileTransferMethod.TOOL_FILE])
+@pytest.mark.parametrize("scope", ["foreign-tenant", "raw-id", "unattached"])
+def test_log_message_answer_never_signs_unowned_file_ids(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, transfer_method: FileTransferMethod, scope: str
+) -> None:
+    apply_config_overrides(monkeypatch, SECRET_KEY="test-signing-key", FILES_URL="https://files.example.com")
+    app, message = _agent_observability_service_app(), _agent_observability_service_message()
+    record = _stored_file(message, transfer_method=transfer_method)
+    resource = (
+        f"/files/tools/{record.id}.txt"
+        if transfer_method == FileTransferMethod.TOOL_FILE
+        else f"/files/{record.id}/file-preview"
+    )
+    message.answer = f"[secret](https://files.example.com{resource}?timestamp=0&nonce=expired&sign=expired)"
+    if scope == "foreign-tenant":
+        record.tenant_id = "other-tenant"
+        sqlite_session.add(_message_file(message, transfer_method=transfer_method, file_id=record.id))
+    if scope != "raw-id":
+        sqlite_session.add(record)
+    sqlite_session.add_all([app, _agent_observability_service_conversation(), message])
+    sqlite_session.commit()
+
+    with (
+        patch("models.model.sign_tool_file", wraps=sign_tool_file) as sign_tool,
+        patch.object(file_helpers, "get_signed_file_url", wraps=file_helpers.get_signed_file_url) as sign_upload,
+    ):
+        page = AgentObservabilityQueries(sqlite_session).list_log_messages(
+            app=app,
+            agent_id="agent-1",
+            conversation_id=message.conversation_id,
+            params=AgentLogQueryParams(sources=("webapp",)),
+        )
+
+    sign_tool.assert_not_called()
+    sign_upload.assert_not_called()
+    assert page.data[0].message_files == ()
+    assert page.data[0].answer == message.answer
+
+
+def test_log_files_support_legacy_tool_ids_and_url_only_attachments(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    apply_config_overrides(monkeypatch, SECRET_KEY="test-signing-key", FILES_URL="https://files.example.com")
+    app, message = _agent_observability_service_app(), _agent_observability_service_message()
+    record = ToolFile(
+        tenant_id=app.tenant_id,
+        user_id="account-1",
+        conversation_id=message.conversation_id,
+        file_key="tools/result.txt",
+        mimetype="text/plain",
+        name="result.txt",
+        size=24,
+    )
+    tool = _message_file(message, transfer_method=FileTransferMethod.TOOL_FILE, file_id=record.id)
+    tool.upload_file_id = None
+    tool.url = f"https://files.example.com/files/tools/{record.id}.txt"
+    remote = _message_file(message, transfer_method=FileTransferMethod.REMOTE_URL, file_id="unused")
+    remote.upload_file_id = None
+    remote.url = "https://example.com/report%20one.txt"
+    sqlite_session.add_all([app, _agent_observability_service_conversation(), message, record, tool, remote])
+    sqlite_session.commit()
+
+    files = AgentObservabilityQueries(sqlite_session)._list_message_files(
+        app=app, conversation_id=message.conversation_id, message_ids=[message.id]
+    )[message.id]
+
+    by_id = {file.id: file for file in files}
+    assert by_id[tool.id].url is not None
+    assert urlsplit(by_id[tool.id].url).path == f"/files/tools/{record.id}.txt"
+    assert by_id[tool.id].upload_file_id == record.id
+    assert by_id[remote.id].url == remote.url
+    assert by_id[remote.id].filename == "report one.txt"
+    assert tool.upload_file_id is None
+    assert not sqlite_session.dirty

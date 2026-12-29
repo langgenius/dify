@@ -16,7 +16,9 @@ import { toAgentThoughtItem } from '@/app/components/base/chat/agent-thought'
 import Chat from '@/app/components/base/chat/chat'
 import { AgentRosterResponseContent } from '@/app/components/base/chat/chat/answer/agent-roster-response-content'
 import CopyIcon from '@/app/components/base/copy-icon'
+import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { addFileInfos, sortAgentSorts } from '@/app/components/tools/utils'
 import { ExternalTraceRow } from '@/app/components/workflow/run/external-trace-row'
 import { useCallList } from '@/app/components/workflow/run/subagent-calls/use-call-logs'
 import { toast } from '@/app/notifications'
@@ -26,6 +28,7 @@ import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { getErrorMessage } from '@/utils/error-message'
+import { toAgentMessageFileResponse } from '../../agent-thoughts'
 import { getAgentLogTitle } from '../log-title'
 import { useLinkedAgentLog } from '../use-linked-agent-log'
 import { useLogMessages } from '../use-log-messages'
@@ -334,19 +337,35 @@ function formatAgentLogMessages({
   messages.forEach((message) => {
     const userFeedback = message.feedbacks?.find((feedback) => feedback.from_source === 'user')
     const adminFeedback = message.feedbacks?.find((feedback) => feedback.from_source === 'admin')
+    const messageFiles = message.message_files ?? []
+    const questionFiles = getProcessedFilesFromResponse(
+      messageFiles.filter((file) => file.belongs_to === 'user').map(toAgentMessageFileResponse),
+    )
+    const answerFiles = getProcessedFilesFromResponse(
+      messageFiles
+        .filter((file) => file.belongs_to === 'assistant')
+        .map(toAgentMessageFileResponse),
+    )
     chatList.push({
       id: `question-${message.id}`,
       content: message.query,
       isAnswer: false,
+      message_files: questionFiles,
       parentMessageId: undefined,
     })
     chatList.push({
       id: message.message_id,
       content: message.answer || message.error || '',
-      conversationId,
-      agent_thoughts: message.agent_thoughts?.map((thought) =>
-        toAgentThoughtItem(thought, conversationId),
+      agent_thoughts: addFileInfos(
+        sortAgentSorts(
+          (message.agent_thoughts ?? []).map((thought) =>
+            toAgentThoughtItem(thought, conversationId),
+          ),
+        ),
+        getProcessedFilesFromResponse(messageFiles.map(toAgentMessageFileResponse)),
       ),
+      message_files: answerFiles,
+      conversationId,
       feedback: userFeedback,
       adminFeedback,
       feedbackDisabled: !message.feedback_enabled,
@@ -358,8 +377,8 @@ function formatAgentLogMessages({
       },
       isAnswer: true,
       log: [
-        { role: 'user', text: message.query },
-        { role: 'assistant', text: message.answer || message.error || '' },
+        { role: 'user', text: message.query, files: questionFiles },
+        { role: 'assistant', text: message.answer || message.error || '', files: answerFiles },
       ],
       more: {
         latency: message.latency.toFixed(2),

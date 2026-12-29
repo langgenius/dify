@@ -1,30 +1,13 @@
 import type { MessageDetailResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { FeedbackType, IChatItem } from '@/app/components/base/chat/chat/type'
 import type { ChatItemInTree } from '@/app/components/base/chat/types'
-import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { MessageRating } from '@/models/log'
-import type { TransferMethod } from '@/types/app'
-import type { FileResponse } from '@/types/workflow'
 import { toAgentThoughtItem } from '@/app/components/base/chat/agent-thought'
 import { readHistoryAgentCalls } from '@/app/components/base/chat/chat/agent-call-history'
 import { buildChatItemTree } from '@/app/components/base/chat/utils'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
 import { addFileInfos, sortAgentSorts } from '@/app/components/tools/utils'
-
-const toFileResponse = (
-  file: NonNullable<MessageDetailResponse['message_files']>[number],
-): FileResponse => ({
-  related_id: file.id ?? file.upload_file_id,
-  extension: '',
-  filename: file.filename,
-  size: file.size ?? 0,
-  mime_type: file.mime_type ?? '',
-  transfer_method: file.transfer_method as TransferMethod,
-  type: file.type,
-  url: file.url ?? '',
-  upload_file_id: file.upload_file_id ?? '',
-  remote_url: file.url ?? '',
-})
+import { toAgentMessageFileResponse } from '@/features/agent-v2/agent-detail/agent-thoughts'
 
 const toLogMessages = (
   message: MessageDetailResponse['message'],
@@ -42,7 +25,9 @@ const toLogMessages = (
       role: 'assistant',
       text: answer,
       files: getProcessedFilesFromResponse(
-        (files?.filter((file) => file.belongs_to === 'assistant') || []).map(toFileResponse),
+        (files?.filter((file) => file.belongs_to === 'assistant') || []).map(
+          toAgentMessageFileResponse,
+        ),
       ),
     },
   ]
@@ -79,7 +64,7 @@ export function getFormattedAgentDebugChatTree(
       id: `question-${item.id}`,
       content: item.query,
       isAnswer: false,
-      message_files: getProcessedFilesFromResponse(questionFiles.map(toFileResponse)),
+      message_files: getProcessedFilesFromResponse(questionFiles.map(toAgentMessageFileResponse)),
       parentMessageId: item.parent_message_id || undefined,
     })
     chatList.push({
@@ -111,12 +96,12 @@ export function getFormattedAgentDebugChatTree(
             toAgentThoughtItem(thought, item.conversation_id),
           ),
         ),
-        item.message_files as unknown as FileEntity[],
+        getProcessedFilesFromResponse((item.message_files ?? []).map(toAgentMessageFileResponse)),
       ),
       feedback: toFeedback(item.feedbacks?.find((feedback) => feedback.from_source === 'user')),
       isAnswer: true,
       log: toLogMessages(item.message, answer, item.message_files),
-      message_files: getProcessedFilesFromResponse(answerFiles.map(toFileResponse)),
+      message_files: getProcessedFilesFromResponse(answerFiles.map(toAgentMessageFileResponse)),
       parentMessageId: `question-${item.id}`,
       workflow_run_id: item.workflow_run_id ?? undefined,
       conversationId: item.conversation_id,

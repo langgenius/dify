@@ -39,9 +39,14 @@ from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
     PartDeltaEvent,
+    PartEndEvent,
     PartStartEvent,
+    TextPart,
     TextPartDelta,
+    ThinkingPart,
+    ThinkingPartDelta,
     ToolCallPart,
+    ToolCallPartDelta,
     ToolReturnPart,
 )
 from pytest_mock import MockerFixture
@@ -93,6 +98,7 @@ from core.workflow.nodes.agent_v2.workspace_retirement_layer import WorkflowAgen
 from core.workflow.system_variables import build_system_variables
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
+from fields.agent_fields import AgentLogMessageItemResponse
 from graphon.engine.command import InMemoryChannel
 from graphon.engine_events import GraphRunPartialSucceededEvent, GraphRunPausedEvent
 from graphon.entities.pause_reason import ExternalWait
@@ -140,6 +146,7 @@ from models.agent_config_entities import (
 )
 from models.tools import ToolFile
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
+from repositories.agent.agent_observability_repository import AgentObservabilityQueries
 from repositories.agent_calls.logs import SQLAlchemyAgentCallLogs
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from services.agent_calls.contracts import (
@@ -1938,6 +1945,131 @@ def test_agent_node_cancels_backend_run_for_unexpected_internal_event():
     )
     assert failure.node_run_result.process_data == {"workflow_agent_binding_id": "binding-1"}
     node._agent_backend_client.cancel_run_and_wait.assert_called_once()
+
+
+@pytest.mark.parametrize("chatflow", [False, True], ids=["workflow", "chatflow"])
+@pytest.mark.parametrize("terminal", ["success", "failed", "cancelled", "transport_error"])
+def test_agent_node_preserves_process_in_every_terminal_result(chatflow: bool, terminal: str) -> None:
+    class ProcessClient(FakeAgentBackendRunClient):
+        def _events(self, run_id: str):
+            created_at = datetime(2026, 9, 28, tzinfo=UTC)
+            yield RunStartedEvent(id="start", run_id=run_id, created_at=created_at)
+            stream = [
+                PartStartEvent(index=0, part=ThinkingPart(content="先检查")),
+                PartDeltaEvent(index=0, delta=ThinkingPartDelta(content_delta="请求条件")),
+                PartEndEvent(index=0, part=ThinkingPart(content="先检查请求条件")),
+                PartStartEvent(index=1, part=TextPart(content="开始查询")),
+                PartStartEvent(index=2, part=ToolCallPart("search", '{"query":', tool_call_id="call-1")),
+                PartDeltaEvent(index=2, delta=ToolCallPartDelta(args_delta='"Dify"}')),
+                FunctionToolCallEvent(ToolCallPart("search", {"query": "Dify"}, tool_call_id="call-1")),
+                FunctionToolResultEvent(ToolReturnPart("search", {"result": "found"}, tool_call_id="call-1")),
+                PartStartEvent(index=0, part=ThinkingPart(content="整理结果")),
+                PartStartEvent(index=1, part=TextPart(content="最终")),
+                PartDeltaEvent(index=1, delta=TextPartDelta(content_delta="回答")),
+            ]
+            for index, data in enumerate(stream):
+                event = PydanticAIStreamRunEvent(id=f"process-{index}", run_id=run_id, created_at=created_at, data=data)
+                yield PydanticAIStreamRunEvent.model_validate_json(event.model_dump_json())
+            if terminal == "transport_error":
+                raise AgentBackendStreamError("interrupted connection")
+            if terminal == "cancelled":
+                yield RunCancelledEvent(run_id=run_id, data=RunCancelledEventData(message="cancelled"))
+            elif terminal == "success":
+                yield RunSucceededEvent(
+                    run_id=run_id,
+                    data=RunSucceededEventData(output="最终回答", session_snapshot=SessionSnapshot(layers={})),
+                )
+            else:
+                self.scenario = FakeAgentBackendScenario(terminal)
+                yield super()._events(run_id)[-1]
+
+    node = _node(agent_backend_client=ProcessClient())
+    if not chatflow:
+        original_get = node.runtime_state.variable_pool.get
+        node.runtime_state.variable_pool.get = lambda selector: (
+            None if tuple(selector) == ("sys", "conversation_id") else original_get(selector)
+        )
+    event = list(node._run())[-1]
+    assert isinstance(event, StreamCompletedEvent)
+    result = event.node_run_result
+    steps = result.process_data["agent_thoughts"]
+    assert [step["thought"] for step in steps if step["thought"]] == ["先检查请求条件", "整理结果"]
+    assert steps[1]["answer"] == "开始查询"
+    tool_steps = [step for step in steps if step["tool"]]
+    assert len(tool_steps) == 1
+    assert tool_steps[0]["tool"] == "search"
+    assert json.loads(tool_steps[0]["tool_input"]) == {"query": "Dify"}
+    assert json.loads(tool_steps[0]["observation"]) == {"result": "found"}
+    assert [step["position"] for step in steps] == list(range(1, len(steps) + 1))
+    assert len({step["id"] for step in steps}) == len(steps)
+    assert all(step["created_at"] == int(datetime(2026, 9, 28, tzinfo=UTC).timestamp()) for step in steps)
+    assert "先检查请求条件" not in json.dumps(result.metadata, ensure_ascii=False)
+    stored = WorkflowNodeExecutionModel(
+        id="persisted-execution-id",
+        inputs=json.dumps(result.inputs),
+        process_data=json.dumps(result.process_data),
+        outputs=json.dumps(result.outputs),
+        execution_metadata=json.dumps(result.metadata),
+        status=result.status,
+        error=result.error,
+        elapsed_time=1,
+        title="Agent node",
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="user-1",
+    )
+    stored.created_at = datetime(2026, 9, 28, tzinfo=UTC)
+    response = AgentLogMessageItemResponse.model_validate(AgentObservabilityQueries._workflow_message(stored))
+    assert [step.thought for step in response.agent_thoughts if step.thought] == ["先检查请求条件", "整理结果"]
+    assert all(step.message_id == stored.id for step in response.agent_thoughts)
+    assert [step.observation for step in response.agent_thoughts if step.tool] == [tool_steps[0]["observation"]]
+    if terminal == "success":
+        assert result.outputs == {"text": "最终回答"}
+        assert not any(step["answer"] == "最终回答" for step in steps)
+    else:
+        assert steps[-1]["answer"] == "最终回答"
+    assert result.status == (
+        WorkflowNodeExecutionStatus.SUCCEEDED if terminal == "success" else WorkflowNodeExecutionStatus.FAILED
+    )
+
+
+def test_node_output_retry_keeps_process_from_both_attempts():
+    class RetryingClient(FakeAgentBackendRunClient):
+        def create_run(self, request):
+            self.run_id = "run-0" if self.request is None else "run-1"
+            return super().create_run(request)
+
+        def _events(self, run_id):
+            yield PydanticAIStreamRunEvent(
+                run_id=run_id,
+                data=PartStartEvent(index=0, part=ThinkingPart(content=f"thinking-{run_id}")),
+            )
+            yield RunSucceededEvent(
+                run_id=run_id,
+                data=RunSucceededEventData(
+                    output={"summary": 42 if run_id == "run-0" else "valid"},
+                    session_snapshot=SessionSnapshot(layers={}),
+                ),
+            )
+
+    node = _node(
+        agent_backend_client=RetryingClient(),
+        declared_outputs=[
+            {
+                "name": "summary",
+                "type": DeclaredOutputType.STRING,
+                "failure_strategy": {"retry": {"enabled": True, "max_retries": 1}},
+            }
+        ],
+    )
+    completed = list(node._run())[-1]
+    assert isinstance(completed, StreamCompletedEvent)
+    result = completed.node_run_result
+    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+    steps = result.process_data["agent_thoughts"]
+    assert [step["thought"] for step in steps] == ["thinking-run-0", "thinking-run-1"]
+    assert [step["chain_id"] for step in steps] == ["run-0", "run-1"]
+    assert [step["position"] for step in steps] == [1, 2]
+    assert result.outputs == {"summary": "valid"}
 
 
 def test_agent_node_records_stream_usage_metadata():
