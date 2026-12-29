@@ -1,3 +1,4 @@
+from pydantic import TypeAdapter
 from typing_extensions import TypedDict
 
 from core.app.app_config.entities import EasyUIBasedAppConfig
@@ -8,6 +9,9 @@ from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotIni
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from graphon.model_runtime.entities.llm_entities import LLMMode
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
+
+
+_STOP_SEQUENCES = TypeAdapter(list[str])
 
 
 class ProviderCredentials(TypedDict):
@@ -102,8 +106,10 @@ class ModelConfigConverter:
         completion_params = dict(model_config.parameters)
         stop = list(model_config.stop)
         parameter_stop = completion_params.pop("stop", None)
-        if not stop and isinstance(parameter_stop, list):
-            stop = list(parameter_stop)
+        if not stop and parameter_stop is not None:
+            # Validate the bypassed value through the same typed shape the entity uses, so a
+            # malformed stop is rejected the way it was before, not silently dropped.
+            stop = _STOP_SEQUENCES.validate_python(parameter_stop)
 
         model_schema = model_type_instance.get_model_schema(model_config.model, model_credentials)
 
