@@ -234,15 +234,22 @@ class FakeDatabase:
 
 
 class FakeClient:
-    """Record the SDK configuration and creation requests against one existing database."""
+    """Record the SDK configuration and creation requests against a configurable list of existing databases."""
 
-    def __init__(self, configuration: FakeConfiguration, *, create_error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        configuration: FakeConfiguration,
+        *,
+        database_names: tuple[str, ...] = ("my_db",),
+        create_error: Exception | None = None,
+    ) -> None:
         self.configuration: FakeConfiguration = configuration
+        self._database_names = database_names
         self._create_error = create_error
         self.created_databases: list[str] = []
 
     def list_databases(self) -> list[DatabaseInfo]:
-        return [DatabaseInfo(database_name="my_db")]
+        return [DatabaseInfo(database_name=name) for name in self._database_names]
 
     def create_database(self, *, database_name: str) -> None:
         self.created_databases.append(database_name)
@@ -382,26 +389,33 @@ def test_delete_handles_table_not_exist_error_and_raises_for_other_codes(baidu_m
         vector.delete()
 
 
-def test_init_database_uses_existing_or_creates_when_missing(baidu_module: ModuleType) -> None:
+def test_init_database_uses_existing_or_creates_when_missing(
+    baidu_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
     existing = _vector(baidu_module)
     assert existing._db.database_name == "my_db"
     assert existing._client.created_databases == []
 
-    missing = _vector(baidu_module, database="new_db")
-    assert missing._db.database_name == "new_db"
-    assert missing._client.created_databases == ["new_db"]
+    nonmatching = _vector(baidu_module, database="new_db")
+    assert nonmatching._db.database_name == "new_db"
+    assert nonmatching._client.created_databases == ["new_db"]
+
+    monkeypatch.setattr(baidu_module, "MochowClient", partial(FakeClient, database_names=()))
+    from_empty = _vector(baidu_module)
+    assert from_empty._db.database_name == "my_db"
+    assert from_empty._client.created_databases == ["my_db"]
 
 
 def test_init_database_opens_concurrently_created_database(
     baidu_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     error = baidu_module.ServerError(baidu_module.ServerErrCode.DB_ALREADY_EXIST)
-    monkeypatch.setattr(baidu_module, "MochowClient", partial(FakeClient, create_error=error))
+    monkeypatch.setattr(baidu_module, "MochowClient", partial(FakeClient, database_names=(), create_error=error))
 
-    vector = _vector(baidu_module, database="new_db")
+    vector = _vector(baidu_module)
 
-    assert vector._client.created_databases == ["new_db"]
-    assert vector._db.database_name == "new_db"
+    assert vector._client.created_databases == ["my_db"]
+    assert vector._db.database_name == "my_db"
 
 
 def test_table_existed_checks_table_access(baidu_module: ModuleType) -> None:
@@ -551,10 +565,10 @@ def test_init_database_raises_for_unknown_create_database_error(
     baidu_module: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     error = baidu_module.ServerError(9999)
-    monkeypatch.setattr(baidu_module, "MochowClient", partial(FakeClient, create_error=error))
+    monkeypatch.setattr(baidu_module, "MochowClient", partial(FakeClient, database_names=(), create_error=error))
 
     with pytest.raises(baidu_module.ServerError) as exc:
-        _vector(baidu_module, database="new_db")
+        _vector(baidu_module)
     assert exc.value is error
 
 
