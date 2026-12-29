@@ -569,7 +569,17 @@ class RetrievalService:
                 valid_dataset_documents[document_id] = dataset_document
 
                 doc_id = document.metadata.get("doc_id") or ""
-                doc_to_document_map[doc_id] = document
+                # Hybrid retrieval can return the same node more than once; keep
+                # the best-scored hit instead of whichever arrived last.
+                existing = doc_to_document_map.get(doc_id)
+                if existing is None:
+                    doc_to_document_map[doc_id] = document
+                else:
+                    with suppress(TypeError, ValueError):
+                        if float(document.metadata.get("score") or 0.0) > float(
+                            existing.metadata.get("score") or 0.0
+                        ):
+                            doc_to_document_map[doc_id] = document
 
                 if document.metadata.get("doc_type") == DocType.IMAGE:
                     source_dataset_id = document.metadata.get("_retrieval_source_dataset_id")

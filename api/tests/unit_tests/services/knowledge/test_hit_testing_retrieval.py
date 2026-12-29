@@ -294,10 +294,14 @@ def test_hit_testing_and_workflow_rank_segments_by_matched_scores(
 
     text_hit = _hit("text-node", score=-0.6)
     text_hit.metadata["document_id"] = "article"
+    # A weaker duplicate of the same node must not overwrite the best hit.
+    duplicate_text_hit = _hit("text-node", score=-0.95)
+    duplicate_text_hit.metadata["document_id"] = "article"
     hits = [
         _hit("last-node", score=-0.9),
         _hit("weak-node", score=-0.8),
         text_hit,
+        duplicate_text_hit,
         _hit("photo", image=True, score=-0.4),
         _hit("strong-node", score=-0.2),
         _hit("zero-node", score=0.0),

@@ -353,7 +353,9 @@ class DatasetHitTestingGateway:
                     summary_scores[pair] = max(summary_scores.get(pair, summary_score), summary_score)
             elif isinstance(node_id := hit.metadata.get("doc_id"), str) and node_id:
                 scores = image_scores if hit.metadata.get("doc_type") == DocType.IMAGE else node_scores
-                scores[document_id, node_id] = score or 0.0
+                # Keep the best score when hybrid retrieval repeats a node.
+                key = (document_id, node_id)
+                scores[key] = max(scores.get(key, score or 0.0), score or 0.0)
         snapshot = self._segments.get_retrieval_snapshot(
             ref,
             node_pairs=tuple(node_scores),
