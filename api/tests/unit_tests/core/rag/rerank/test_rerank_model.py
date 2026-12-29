@@ -177,22 +177,35 @@ class TestRerankModelRunner:
         assert mock_model_instance.invoke_rerank.call_args.kwargs["docs"] == expected
         assert [doc.page_content for doc in result] == expected
 
+    def test_image_query_without_vision_support_filters_original_scores(
+        self, rerank_runner: RerankModelRunner, mock_model_instance: MagicMock
+    ) -> None:
+        low = _document("low", doc_id="doc1", score=0.25)
+        boundary = _document("boundary", doc_id="doc2", score=0.70)
+        high = _document("high", doc_id="doc3", score=0.93)
+        documents = [low, boundary, high, _document("unscored", doc_id="doc4")]
+
+        cases: list[tuple[float | None, list[Document]]] = [
+            (None, documents),
+            (0.0, [low, boundary, high]),
+            (0.70, [boundary, high]),
+            (0.75, [high]),
+            (0.94, []),
+        ]
+        for threshold, expected in cases:
+            result = rerank_runner.run(
+                QUERY_FILE_ID, documents, score_threshold=threshold, query_type=QueryType.IMAGE_QUERY
+            )
+            assert result == expected
+
+        mock_model_instance.invoke_rerank.assert_not_called()
+        mock_model_instance.invoke_multimodal_rerank.assert_not_called()
+
 
 class TestRerankModelRunnerMultimodal:
     @pytest.fixture(autouse=True)
     def _enable_vision(self, mock_model_instance: MagicMock) -> None:
         mock_model_instance.get_model_schema.return_value.features = [ModelFeature.VISION]
-
-    def test_image_query_without_vision_support_returns_original_documents(
-        self, rerank_runner: RerankModelRunner, mock_model_instance: MagicMock
-    ) -> None:
-        mock_model_instance.get_model_schema.return_value.features = []
-        documents = [_document("doc", doc_id="doc1")]
-
-        result = rerank_runner.run(QUERY_FILE_ID, documents, query_type=QueryType.IMAGE_QUERY)
-
-        assert result == documents
-        mock_model_instance.invoke_rerank.assert_not_called()
 
     @pytest.mark.parametrize("include_text", [False, True])
     def test_vision_model_ranks_authorized_images_for_text_queries(
