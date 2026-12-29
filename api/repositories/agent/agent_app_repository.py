@@ -471,9 +471,10 @@ class AgentAppRepository:
                 )
             )
         )
+        fallback_suffix = f" copy {int(naive_utc_now().timestamp())}"
         return next(
             (name for name in candidates if name not in existing),
-            f"{base_name[:245]} copy {int(naive_utc_now().timestamp())}",
+            base_name[: 255 - len(fallback_suffix)] + fallback_suffix,
         )
 
     @staticmethod

@@ -87,10 +87,10 @@ class AgentPackageMetadata(BaseModel):
 
     name: str = Field(min_length=1, max_length=255)
     description: str = ""
-    role: str = ""
+    role: str = Field(default="", max_length=255)
     icon_type: str | None = None
-    icon: str | None = None
-    icon_background: str | None = None
+    icon: str | None = Field(default=None, max_length=255)
+    icon_background: str | None = Field(default=None, max_length=255)
 
 
 class AgentPackageOmittedAsset(BaseModel):

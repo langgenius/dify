@@ -1064,6 +1064,39 @@ def test_import_app_reraises_permission_denial_instead_of_failed_result(
     assert not unbound_session.in_transaction()
 
 
+# spec: agent-v2-lifecycle/reject-oversized-roster-agent-details
+def test_import_agent_yaml_validates_identity_before_creating_app(unbound_session: Session) -> None:
+    """Reject oversized package fields and App overrides before opening a write transaction."""
+    service = AppDslService(unbound_session)
+    for field_name in ("role", "name", "icon", "icon_background"):
+        oversized = "界" * 256
+        data = {
+            "version": CURRENT_APP_DSL_VERSION,
+            "kind": "app",
+            "app": {"mode": "agent", "name": "New Agent"},
+            "agent": {"package_ref": "a"},
+            "agent_packages": {
+                "a": {
+                    "metadata": {"name": "New Agent", "role": oversized if field_name == "role" else ""},
+                    "soul": {"config_note": "Imported"},
+                }
+            },
+        }
+        result = service.import_app(
+            account=_account(),
+            import_mode="yaml-content",
+            yaml_content=yaml.safe_dump(data),
+            name=oversized if field_name == "name" else None,
+            icon=oversized if field_name == "icon" else None,
+            icon_background=oversized if field_name == "icon_background" else None,
+        )
+        assert result.status == ImportStatus.FAILED
+        assert result.error is not None
+        assert field_name in result.error
+        assert "255" in result.error
+        assert not unbound_session.in_transaction()
+
+
 def test_append_workflow_export_data_reports_missing_selected_workflow(
     sqlite_session: Session,
 ) -> None:
