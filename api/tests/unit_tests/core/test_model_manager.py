@@ -142,6 +142,7 @@ def test_tenant_only_model_requires_an_explicit_provider() -> None:
     assert provider.lookups == 0
 
 
+# spec: model-providers/custom-required-resolution-does-not-fall-back-to-system-hosting
 def test_missing_tenant_credentials_do_not_fall_back_to_system() -> None:
     provider, client = make_tenant_moderation_provider()
     config = provider.bundle.configuration
@@ -235,6 +236,7 @@ def test_model_manager_does_not_wrap_custom_non_llm_model() -> None:
     assert type(model_instance) is ModelInstance
 
 
+# spec: model-providers/system-route-resolution-rejects-models-outside-the-quota-allowlist
 def test_model_manager_rejects_system_model_by_exact_name() -> None:
     manager, bundle = _build_model_manager_bundle(
         provider_type=ProviderType.SYSTEM,
@@ -392,6 +394,7 @@ def test_disabled_zero_credit_offer_cannot_use_cached_credentials(
     assert not llm.credential_calls
 
 
+# spec: model-providers/zero-cost-hosted-models-remain-discoverable-after-automatic-fallback-to-custom
 @pytest.mark.usefixtures("unbound_session_factory")
 @pytest.mark.parametrize("hosted_embedding", [False, True])
 def test_zero_credit_fallback_requires_the_requested_hosted_model_type(
@@ -484,6 +487,7 @@ def test_zero_credit_fallback_requires_the_requested_hosted_model_type(
     assert config.using_provider_type == ProviderType.CUSTOM
 
 
+# spec: model-load-balancing/pre-invocation-insufficient-hosted-credits-falls-back-to-active-custom-configuration
 def test_hosted_credit_denial_uses_custom_only_for_this_invocation(config_overrides: Callable[..., None]) -> None:
     instance, llm = _make_hosted_credit_model(ProviderQuotaType.TRIAL)
     configuration = instance.provider_model_bundle.configuration
@@ -529,6 +533,7 @@ def test_hosted_credit_denial_uses_custom_only_for_this_invocation(config_overri
     assert [call.kwargs["request_id"] for call in billing_reserve.call_args_list] == [first_id, second_id]
 
 
+# spec: model-load-balancing/pre-invocation-insufficient-hosted-credits-falls-back-to-active-custom-configuration
 def test_paid_hosted_stream_uses_model_level_custom_credentials(config_overrides: Callable[..., None]) -> None:
     instance, llm = _make_hosted_credit_model(ProviderQuotaType.PAID)
     configuration = instance.provider_model_bundle.configuration
@@ -575,6 +580,7 @@ def test_quota_only_model_does_not_replace_executor_on_reservation_denial(
     assert not llm.credential_calls
 
 
+# spec: model-load-balancing/insufficient-hosted-credits-propagates-when-no-active-custom-configuration-exists
 @pytest.mark.parametrize("custom_state", ["missing", "empty", "unrelated"])
 def test_hosted_credit_denial_without_eligible_custom_preserves_quota_error(
     config_overrides: Callable[..., None], custom_state: str
@@ -709,6 +715,7 @@ def test_quota_managed_stream_commits_before_first_chunk() -> None:
     reservation.release.assert_called_once_with()
 
 
+# spec: model-load-balancing/fixed-price-stream-fails-before-its-first-chunk
 def test_quota_managed_stream_releases_when_provider_fails_before_first_chunk() -> None:
     manager, _ = _build_model_manager_bundle(
         provider_type=ProviderType.SYSTEM,
@@ -732,6 +739,42 @@ def test_quota_managed_stream_releases_when_provider_fails_before_first_chunk() 
     reservation.release.assert_called_once_with()
 
 
+# spec: model-load-balancing/fixed-price-stream-fails-after-its-first-chunk
+def test_hosted_stream_keeps_charge_on_failure_after_first_chunk(config_overrides: Callable[..., None]) -> None:
+    """A provider failure after delivery must propagate without refunding the fixed charge."""
+    instance, llm = _make_hosted_credit_model(ProviderQuotaType.PAID)
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, HOSTED_MODEL_CREDIT_CONFIG="gpt-4:2")
+
+    def failing_stream() -> Iterator[LLMResultChunk]:
+        """Deliver one chunk before the provider fails."""
+        yield LLMResultChunk(
+            model="gpt-4",
+            prompt_messages=[],
+            delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content="hello")),
+        )
+        raise RuntimeError("provider failed")
+
+    with (
+        patch.object(llm, "invoke", return_value=failing_stream()),
+        patch.object(
+            BillingService,
+            "quota_reserve",
+            return_value=billing.QuotaReserveReply(reservation_id="reserved", available=8, reserved=2),
+        ),
+        patch.object(BillingService, "quota_commit") as commit,
+        patch.object(BillingService, "quota_release") as release,
+    ):
+        response = instance.invoke_llm([], stream=True)
+        assert next(response).delta.message.content == "hello"
+        assert commit.call_args.kwargs["actual_amount"] == 2
+        with pytest.raises(RuntimeError, match="provider failed"):
+            next(response)
+
+    commit.assert_called_once()
+    release.assert_not_called()
+
+
+# spec: model-load-balancing/token-settled-free-quota-streaming-buffers-until-usage-is-committed
 def test_quota_managed_usage_stream_commits_before_delivering_buffered_chunks() -> None:
     manager, _ = _build_model_manager_bundle(
         provider_type=ProviderType.SYSTEM,
@@ -774,6 +817,7 @@ def test_quota_managed_usage_stream_commits_before_delivering_buffered_chunks() 
     reservation.release.assert_called_once_with()
 
 
+# spec: model-load-balancing/token-settled-free-quota-streaming-buffers-until-usage-is-committed
 def test_quota_managed_usage_stream_does_not_deliver_when_settlement_fails() -> None:
     manager, _ = _build_model_manager_bundle(
         provider_type=ProviderType.SYSTEM,
@@ -861,6 +905,7 @@ def test_quota_managed_non_llm_invocation_finalizes_reservation(
     reservation.release.assert_called_once_with()
 
 
+# spec: model-load-balancing/failed-non-streaming-invocation-releases-its-credit-reservation
 def test_quota_managed_non_llm_invocation_releases_when_provider_fails() -> None:
     manager, _ = _build_model_manager_bundle(
         provider_type=ProviderType.SYSTEM,
@@ -978,6 +1023,7 @@ def test_quota_managed_non_inference_helper_does_not_reserve_quota() -> None:
     reserve.assert_not_called()
 
 
+# spec: model-load-balancing/round-robin-distributes-requests-across-healthy-entries
 def test_lb_model_manager_fetch_next(mocker: MockerFixture, lb_model_manager: LBModelManager) -> None:
     # initialize redis client
     redis_client.initialize(redis.Redis())

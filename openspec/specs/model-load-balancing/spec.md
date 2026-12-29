@@ -24,13 +24,20 @@ Runtime load balancing SHALL be active only when the workspace is entitled: Clou
 
 ### Requirement: Configure per-model load balancing entries and enablement
 
-Load balancing SHALL be configured per `(provider, model, model_type)` and enabling it SHALL require more than one stored entry. Entries SHALL support an auto-created inherited provider entry (`__inherit__`, forbidden for new user entries), saved-credential references (inheriting updates and deletion cascades), or inline credentials protected at rest. Updates SHALL replace the list, rejecting unknown IDs, deleting omitted entries, and preserving omitted secrets on existing entries.
+Each `(provider, model, model_type)` SHALL support the automatic provider entry `__inherit__` (reserved), saved credential references with cascading updates and deletion, and encrypted inline credentials. Saving a nonempty list SHALL replace the entries, reject unknown IDs, delete omitted entries and preserve omitted secrets. Enabling SHALL require more than one stored entry. Empty or omitted lists SHALL leave both entries and enablement unchanged.
 
-#### Scenario: Enabling load balancing with fewer than two entries is rejected
+#### Scenario: Enabling load balancing with a single entry is rejected
 
-- **GIVEN** a model with zero or one stored load-balancing entry
-- **WHEN** a permitted member attempts to enable load balancing for that model
-- **THEN** the request is rejected because more than one load-balancing entry is required
+- **GIVEN** a model with one stored entry
+- **WHEN** a permitted member submits only that entry and requests enablement
+- **THEN** the request is rejected because more than one stored entry is required
+
+#### Scenario: Saving a model without a nonempty list leaves load balancing unchanged
+
+- **GIVEN** a predefined model with load balancing enabled and two stored entries
+- **WHEN** a permitted member submits `enabled: false` with `configs: []` or omits `configs`
+- **THEN** the save succeeds, both entries remain and load balancing stays enabled
+- **AND** for a model with no entries, submitting `enabled: true` with an empty list also succeeds and leaves load balancing disabled
 
 #### Scenario: Reserved inherit name is rejected for user-created entries
 
@@ -120,19 +127,43 @@ Active load balancing SHALL select credentials round-robin across processes for 
 
 ### Requirement: Reserve, settle, and release hosted quotas during invocation
 
-Custom-route invocations SHALL incur no hosted quota charge. On Cloud `system` routes, zero-cost models and unlimited quotas (`-1`) SHALL execute without deduction; metered `trial`/`paid` credit pools SHALL reserve fixed-cost credits (or 1 unit for `times`) before invocation, commit on success, release on failure, and reject token-based pools; `free` quotas SHALL settle post-invocation (buffering streams until terminal usage is committed) and fail if the full charge cannot be deducted.
+Custom routes, zero-cost hosted models and unlimited quotas (`-1`) SHALL incur no hosted deduction. Metered `trial` and `paid` pools SHALL reject token pricing and reserve fixed credits or one `times` unit before invocation. Non-streaming calls SHALL commit on success. Streams SHALL commit before delivering the first chunk. Failures SHALL release only unsettled reservations.
 
-#### Scenario: Failed hosted invocation releases its credit reservation
+#### Scenario: Failed non-streaming invocation releases its credit reservation
 
-- **GIVEN** a Cloud workspace invoking a metered hosted model on the `system` route
-- **WHEN** credits are reserved before invocation and the provider call raises an error
-- **THEN** the unsettled credit reservation is released so the workspace is not charged for the failed call
+- **GIVEN** a hosted non-streaming invocation with a fixed credit reservation
+- **WHEN** the provider fails before returning the result
+- **THEN** the error propagates and the reservation is released without charge
+
+#### Scenario: Fixed-price stream fails before its first chunk
+
+- **GIVEN** a hosted stream with a fixed credit reservation
+- **WHEN** the provider fails before producing a chunk
+- **THEN** the error propagates and the reservation is released without charge
+
+#### Scenario: Fixed-price stream fails after its first chunk
+
+- **GIVEN** a hosted stream with a fixed credit reservation
+- **WHEN** the provider returns a chunk and then fails
+- **THEN** the charge is committed before the first chunk reaches the caller
+- **AND** the subsequent error propagates and the charge remains committed
+
+### Requirement: Settle free quotas after invocation
+
+Metered `free` quotas SHALL settle after invocation. Token-metered streams SHALL buffer all chunks until terminal usage is settled. When usage exceeds the remaining balance, settlement SHALL consume that balance and report quota exhaustion.
 
 #### Scenario: Token-settled free-quota streaming buffers until usage is committed
 
-- **GIVEN** a Cloud workspace invoking a streaming LLM under a token-metered `free` quota bucket
-- **WHEN** the provider streams response chunks
-- **THEN** chunks are buffered until terminal usage is settled against the `free` quota, and if deduction exceeds the remaining limit, quota exceeded is raised
+- **GIVEN** a streaming LLM under a token-metered `free` quota
+- **WHEN** the provider returns chunks with final token usage
+- **THEN** the caller receives the buffered chunks in order only after successful settlement
+- **AND** if settlement fails, no chunks reach the caller
+
+#### Scenario: Free token usage above the remaining balance exhausts the bucket
+
+- **GIVEN** a `free` token bucket with 13 of 15 tokens already used
+- **WHEN** the model reports usage of 3 more tokens
+- **THEN** usage reaches 15 of 15 and the caller receives a quota exhaustion error
 
 ### Requirement: Fall back from exhausted Cloud hosted credits to custom credentials
 
@@ -142,7 +173,8 @@ When a Cloud invocation on a `trial` or `paid` hosted `system` route fails befor
 
 - **GIVEN** a Cloud workspace whose `system` trial or paid credit pool has insufficient credits for model `acme-chat`, while `acme-chat` is also active with valid custom credentials (with or without load balancing)
 - **WHEN** an app invokes `acme-chat`
-- **THEN** the invocation transparently falls back to the `custom` route (including custom load balancing if enabled) and succeeds
+- **THEN** this invocation succeeds on the `custom` route, using custom load balancing if enabled
+- **AND** the provider preference and catalog route remain unchanged
 
 #### Scenario: Insufficient hosted credits propagates when no active custom configuration exists
 

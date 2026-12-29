@@ -46,13 +46,20 @@ Full provider listings SHALL support filtering by model type (`llm`, `text-embed
 
 ### Requirement: Determine preferred provider route and effective fallback
 
-Each provider SHALL track a stored preference (`system` or `custom`) and an effective route. Without a stored preference, it SHALL default to `system` on Cloud when hosting is enabled, else `custom` if configured, else `system` if enabled, else `custom`. Preferred `system` SHALL fall back to `custom` when hosting is disabled, lacks quotas, or is exhausted while custom configuration exists. Preferred `custom` SHALL fall back to `system` only when unconfigured and a valid hosted quota exists.
+Each provider SHALL track a preference and an effective catalog route. Without a saved preference, prefer Cloud hosting if enabled, then configured custom models or credentials, then enabled hosting, else `custom`. A `system` preference SHALL use `custom` when hosting is disabled, no buckets exist, or all buckets are invalid and custom configuration exists. An unconfigured `custom` preference SHALL use `system` only with enabled hosting and a valid bucket.
 
 #### Scenario: Exhausted hosted quota falls back to custom only when custom configuration exists
 
-- **GIVEN** a Cloud workspace where provider `acme` prefers `system` and its hosted credit pool is exhausted
-- **WHEN** `acme` has saved custom credentials versus when it has no custom configuration
-- **THEN** with custom credentials the effective route falls back to `custom`, whereas without custom configuration the effective route remains `system` and models reflect quota exhaustion
+- **GIVEN** a Cloud provider that prefers `system` and whose only hosted bucket is exhausted
+- **WHEN** the workspace loads the catalog
+- **THEN** the effective route is `custom` if the provider has custom credentials or a custom model, and `system` otherwise
+
+#### Scenario: A valid free bucket keeps the catalog on system when paid credits run out
+
+- **GIVEN** a Cloud provider that prefers `system`, with custom credentials, an exhausted `paid` bucket and a valid `free` bucket
+- **WHEN** the workspace loads the catalog
+- **THEN** the effective route stays `system` and the selected bucket remains `paid`
+- **AND** any fallback after a credit reservation fails applies only to that invocation, as specified in [Model Load Balancing](../model-load-balancing/spec.md)
 
 #### Scenario: Preferred custom falls back to system only when unconfigured
 
@@ -84,7 +91,7 @@ System-hosted configuration SHALL exist only on Cloud for verified Marketplace p
 
 #### Scenario: Zero-cost hosted models remain discoverable after automatic fallback to custom
 
-- **GIVEN** a Cloud workspace where provider `acme` prefers `system`, its hosted credit pool is exhausted, custom credentials exist so the effective route fell back to `custom`, and `acme` offers an enabled zero-cost hosted model
+- **GIVEN** a Cloud provider `acme` that prefers `system`, has exhausted all its hosted buckets, has fallen back to `custom` credentials, and offers an enabled zero-cost hosted model
 - **WHEN** a member lists all models for `acme`
 - **THEN** the zero-cost hosted model is merged into the catalog alongside the custom-route models
 
