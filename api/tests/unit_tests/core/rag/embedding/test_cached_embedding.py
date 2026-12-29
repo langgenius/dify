@@ -203,6 +203,86 @@ def query_cache(monkeypatch: pytest.MonkeyPatch) -> _QueryCache:
     return cache
 
 
+# Workspaces can share a provider and model name even when the underlying vector spaces differ.
+_WORKSPACE_VECTORS = (
+    ("workspace-a", [1.0, 0.0], [0.0, 1.0]),
+    ("workspace-b", [0.0, 1.0], [1.0, 0.0]),
+    ("workspace-c", [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
+)
+
+
+def test_document_cache_isolates_workspaces_and_modalities(sqlite_session: Session) -> None:
+    """Identical text and file IDs must hit only their own workspace and modality on a second read."""
+    text = "shared-input"
+    image = {"file_id": text}
+    caches = []
+    for tenant_id, text_vector, image_vector in _WORKSPACE_VECTORS:
+        instance = _build_model_instance(tenant_id=tenant_id)
+        _serve_texts(instance, {text: text_vector})
+        _serve_files(instance, [image], [image_vector])
+        caches.append((CacheEmbedding(instance), text_vector, image_vector))
+
+    # Each provider serves its input once. Revisit A after B and C populated their caches.
+    for _ in range(2):
+        for cache, text_vector, image_vector in caches:
+            assert cache.embed_documents([text]) == [text_vector]
+            assert cache.embed_multimodal_documents([image]) == [image_vector]
+    assert len(_saved_rows(sqlite_session)) == 2 * len(caches)
+
+
+def test_query_cache_isolates_workspaces_and_modalities(query_cache: _QueryCache) -> None:
+    """An image ID matching the text hash must not reuse the text vector, even within one workspace."""
+    text = "shared query"
+    image = {"file_id": helper.generate_text_hash(text)}
+    caches = []
+    for tenant_id, text_vector, image_vector in _WORKSPACE_VECTORS:
+        instance = _build_model_instance(tenant_id=tenant_id)
+        _serve_query(instance, text, text_vector)
+        _serve_file_query(instance, image, image_vector)
+        caches.append((CacheEmbedding(instance), text_vector, image_vector))
+
+    for _ in range(2):
+        for cache, text_vector, image_vector in caches:
+            assert cache.embed_query(text) == text_vector
+            assert cache.embed_multimodal_query(image) == image_vector
+    assert len(query_cache.entries) == 2 * len(caches)
+
+
+def test_unscoped_document_rows_are_not_adopted_by_a_workspace(sqlite_session: Session, model_instance: Mock) -> None:
+    """Ignore legacy text and image rows whose original workspace is unknown."""
+    text = "old document"
+    image = {"file_id": "old-image"}
+    legacy_keys = [(PROVIDER, MODEL, helper.generate_text_hash(text)), (PROVIDER, MODEL, image["file_id"])]
+    for key in legacy_keys:
+        _save_row(sqlite_session, key, [-1.0, 0.0])
+    _serve_texts(model_instance, {text: [1.0, 0.0]})
+    _serve_files(model_instance, [image], [[0.0, 1.0]])
+    cache = CacheEmbedding(model_instance)
+
+    assert cache.embed_documents([text]) == [[1.0, 0.0]]
+    assert cache.embed_multimodal_documents([image]) == [[0.0, 1.0]]
+    rows = _saved_rows(sqlite_session)
+    assert len(rows) == 4
+    assert all(rows[key] == [-1.0, 0.0] for key in legacy_keys)
+
+
+def test_unscoped_query_entries_are_not_adopted_by_a_workspace(query_cache: _QueryCache, model_instance: Mock) -> None:
+    """Ignore legacy query entries without refreshing their TTL or overwriting their contents."""
+    text = "old query"
+    image = {"file_id": "old-image"}
+    legacy_keys = [f"{PROVIDER}_{MODEL}_{helper.generate_text_hash(text)}", f"{PROVIDER}_{MODEL}_old-image"]
+    legacy = (_redis_value([-1.0, 0.0]), 30)
+    for key in legacy_keys:
+        query_cache.entries[key] = legacy
+    _serve_query(model_instance, text, [1.0, 0.0])
+    _serve_file_query(model_instance, image, [0.0, 1.0])
+    cache = CacheEmbedding(model_instance)
+
+    assert cache.embed_query(text) == [1.0, 0.0]
+    assert cache.embed_multimodal_query(image) == [0.0, 1.0]
+    assert all(query_cache.entries[key] == legacy for key in legacy_keys)
+
+
 class TestEmbedDocuments:
     def test_cache_miss_normalizes_and_persists(self, sqlite_session: Session, model_instance: Mock) -> None:
         _serve_texts(model_instance, {"new text": [-33.0, 56.0]})

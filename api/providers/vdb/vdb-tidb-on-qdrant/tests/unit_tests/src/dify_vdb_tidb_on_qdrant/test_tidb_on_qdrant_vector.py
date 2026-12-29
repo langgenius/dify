@@ -202,11 +202,13 @@ class TestTidbOnQdrantVectorFullTextSearch:
                 keyword_setting=KeywordSetting(keyword_weight=0.7),
             ),
         )
+
+        def cached_query(provider: str, model_name: str, text: str, *, tenant_id: str) -> list[float]:
+            assert (provider, model_name, text, tenant_id) == ("test", "test", "apple", "tenant-1")
+            return [1.0, 0.0]
+
         monkeypatch.setattr(runner, "_calculate_keyword_score", lambda _query, _documents: [0.8])
-        monkeypatch.setattr(
-            "core.rag.rerank.weight_rerank.CacheEmbedding.get_cached_query_embedding",
-            lambda _provider, _model, _text: [1.0, 0.0],
-        )
+        monkeypatch.setattr("core.rag.rerank.weight_rerank.CacheEmbedding.get_cached_query_embedding", cached_query)
 
         reranked = runner.run("apple", documents, score_threshold=0.5, top_n=1)
 
