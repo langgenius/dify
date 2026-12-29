@@ -80,6 +80,8 @@ from core.workflow.generator.types import (
     WorkflowGenerationMode,
     WorkflowGenerationModeRequest,
 )
+from domain.app_folder.steps import TOOL_NODE_VERSION
+from domain.workflow.containers import CONTAINERS, INSIDE_MARKS, START_CANVAS_TYPES
 from graphon.enums import BuiltinNodeTypes
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import SystemPromptMessage, UserPromptMessage
@@ -88,20 +90,16 @@ from graphon.model_runtime.errors.invoke import (
     InvokeRateLimitError,
     InvokeServerUnavailableError,
 )
+from services.workflow.step_outputs import STRUCTURED_OUTPUT, is_builtin_simple_code, is_native_api_tool
 from services.workflow_generation import graph_normalizers
 from services.workflow_generation.api_tool_output_context import (
     format_api_tool_code_system_rules,
     format_api_tool_output_context,
     format_plugin_tool_output_context,
 )
-from services.workflow_generation.native_agent_output_contract import (
-    declares_native_agent_output,
-    native_agent_config_errors,
-)
+from services.workflow_generation.native_agent_output_contract import native_agent_config_errors
 from services.workflow_generation.native_api_output_contract import (
     collect_native_api_selector_refs,
-    declares_native_api_output,
-    is_native_api_tool,
     native_api_output_error_hint,
 )
 from services.workflow_generation.native_api_string_input_binding import normalize_native_api_string_bindings
@@ -114,13 +112,13 @@ from services.workflow_generation.native_constant_output_contract import (
 from services.workflow_generation.native_http_output_contract import (
     HttpPlanContext,
     aliased_http_output,
-    declares_http_output,
     format_http_output_context,
     native_http_condition_problems,
     native_http_variable_types,
     snapshot_http_plan_context,
 )
 from services.workflow_generation.output_contracts import format_output_contracts_section, normalize_output_contracts
+from services.workflow_generation.output_names import declares_output, llm_has_no_schema
 from services.workflow_generator_response import parse_workflow_generator_response
 
 logger = logging.getLogger(__name__)
@@ -172,35 +170,6 @@ _MAX_OMITTED_TOOL_PREVIEW = 20
 # without re-importing.
 def _node_builder_max_workers() -> int:
     return dify_config.WORKFLOW_GENERATOR_NODE_BUILDER_MAX_WORKERS
-
-
-# What an ``llm`` node publishes no matter how it is configured -- graphon's
-# ``LLMNode._build_run_outputs``. ``files`` is only set when the node saved
-# files, but a reference to it is legitimate either way, so it belongs here.
-# ``structured_output`` is the one conditional output and is handled
-# separately: it exists only with structured output enabled AND a schema.
-_LLM_ENGINE_OUTPUTS = frozenset({"text", "reasoning_content", "usage", "finish_reason", "files"})
-
-# The one llm output that is an OBJECT: its fields are addressed one segment
-# deeper, as ``{{#<id>.structured_output.<field>#}}`` or the equivalent
-# 3-element selector.
-_STRUCTURED_OUTPUT = "structured_output"
-
-# Start-node input types a reference may address one segment deeper. A ``file``
-# resolves the engine's ``FileAttribute`` set (url / name / size / mime_type /
-# transfer_method / extension / type / related_id) through
-# ``VariablePool._get_file_attribute_segment``, and a ``json_object`` resolves
-# nested keys through ``_get_nested_segment``.
-#
-# ``file-list`` is deliberately NOT here: ``ArrayFileSegment`` subclasses
-# ``ArraySegment``, not ``FileSegment`` (graphon variables/segments.py:141,190),
-# so the pool's ``case FileSegment()`` never matches it and
-# ``_get_nested_attribute`` — which needs a mapping — returns None. A
-# ``{{#start.docs.url#}}`` therefore renders as its own literal text at run
-# time, which is the silently-broken graph we exist to catch. Every remaining
-# input type (text-input, paragraph, number, select, checkbox) is a scalar, so
-# a dotted reference to it is not a path into anything either.
-_ADDRESSABLE_START_VARIABLE_TYPES = frozenset({"file", "json_object"})
 
 
 _MODEL_NODE_TYPES = frozenset(
@@ -1294,7 +1263,7 @@ class WorkflowGenerator:
         for node in nodes:
             if not isinstance(node, dict) or not node.get("node_type"):
                 raise _StageSchemaError("Planner", f"malformed node entry: {node!r}")
-            if node.get("node_type") in ("iteration-start", "loop-start"):
+            if str(node["node_type"]) in START_CANVAS_TYPES:
                 raise _StageSchemaError("Planner", "container start markers are owned by the generator")
             node_id = node.get("id")
             if not isinstance(node_id, str) or not node_id.strip():
@@ -1629,7 +1598,7 @@ class WorkflowGenerator:
                     "tool_name": entry["tool_name"],
                     "tool_label": entry["tool_label"] or entry["tool_name"],
                     "tool_description": entry.get("description", ""),
-                    "tool_node_version": "2",
+                    "tool_node_version": TOOL_NODE_VERSION,
                 }
             )
             for field in ("plugin_id", "plugin_unique_identifier"):
@@ -1748,13 +1717,10 @@ class WorkflowGenerator:
                 node["parentId"] = parent_id
                 node.setdefault("position", {"x": 240 + 260 * child_index, "y": 60})
                 node.setdefault("data", {})
-                parent_type = type_by_id.get(parent_id)
-                if parent_type == BuiltinNodeTypes.ITERATION:
-                    node["data"].setdefault("isInIteration", True)
-                    node["data"].setdefault("iteration_id", parent_id)
-                elif parent_type == BuiltinNodeTypes.LOOP:
-                    node["data"].setdefault("isInLoop", True)
-                    node["data"].setdefault("loop_id", parent_id)
+                parent_kind = CONTAINERS.get(type_by_id.get(parent_id, ""))
+                if parent_kind is not None:
+                    node["data"].setdefault(parent_kind.inside_key, True)
+                    node["data"].setdefault(parent_kind.owner_key, parent_id)
                 children_by_parent.setdefault(parent_id, []).append(node_id)
             elif node.get("parentId"):
                 # The container was dropped from the plan: strip the stale
@@ -1763,21 +1729,20 @@ class WorkflowGenerator:
                 for wrapper_key in ("parentId", "extent", "zIndex", "position", "positionAbsolute"):
                     node.pop(wrapper_key, None)
                 if isinstance(node.get("data"), dict):
-                    for marker_key in ("isInIteration", "iteration_id", "isInLoop", "loop_id"):
+                    for marker_key in INSIDE_MARKS:
                         node["data"].pop(marker_key, None)
 
             nodes.append(node)
-            if node_type in cls._CONTAINER_TYPES:
+            if (container := CONTAINERS.get(node_type)) is not None:
                 start_id = f"{node_id}start"
                 node.setdefault("data", {})["start_node_id"] = start_id
                 node.setdefault("width", 808)
                 node.setdefault("height", 204)
                 node.setdefault("zIndex", 1)
-                is_iteration = node_type == BuiltinNodeTypes.ITERATION
                 nodes.append(
                     {
                         "id": start_id,
-                        "type": "custom-iteration-start" if is_iteration else "custom-loop-start",
+                        "type": container.start_canvas_type,
                         "parentId": node_id,
                         "extent": "parent",
                         "draggable": False,
@@ -1785,11 +1750,11 @@ class WorkflowGenerator:
                         "zIndex": 1002,
                         "position": {"x": 60, "y": 78},
                         "data": {
-                            "type": "iteration-start" if is_iteration else "loop-start",
+                            "type": container.start_type,
                             "title": "",
                             "desc": "",
                             "selected": False,
-                            "isInIteration" if is_iteration else "isInLoop": True,
+                            container.inside_key: True,
                         },
                     }
                 )
@@ -1933,15 +1898,12 @@ class WorkflowGenerator:
             # world keep the defaults (isInIteration=False, isInLoop=False).
             src_parent = inner_node_to_parent.get(edge.get("source", ""))
             tgt_parent = inner_node_to_parent.get(edge.get("target", ""))
-            in_iter = bool(src_parent and src_parent == tgt_parent and parent_type.get(src_parent) == "iteration")
-            in_loop = bool(src_parent and src_parent == tgt_parent and parent_type.get(src_parent) == "loop")
-            edge["data"].setdefault("isInIteration", in_iter)
-            edge["data"].setdefault("isInLoop", in_loop)
-            if in_iter:
-                edge["data"].setdefault("iteration_id", src_parent)
-                edge.setdefault("zIndex", 1002)
-            if in_loop:
-                edge["data"].setdefault("loop_id", src_parent)
+            shared_parent = src_parent if src_parent == tgt_parent else None
+            inside = CONTAINERS.get(parent_type.get(shared_parent, "")) if shared_parent else None
+            for kind in CONTAINERS.values():
+                edge["data"].setdefault(kind.inside_key, kind is inside)
+            if inside is not None:
+                edge["data"].setdefault(inside.owner_key, shared_parent)
                 edge.setdefault("zIndex", 1002)
 
         viewport = graph.get("viewport") or _DEFAULT_VIEWPORT
@@ -2137,7 +2099,7 @@ class WorkflowGenerator:
 
     # Strings inside ``data`` that look like node-id slugs and need
     # remapping when we defensively sanitize LLM-emitted ids.
-    _ID_FIELDS: ClassVar = frozenset({"start_node_id", "iteration_id", "loop_id", "parentId"})
+    _ID_FIELDS: ClassVar = frozenset({"start_node_id", "parentId", *(kind.owner_key for kind in CONTAINERS.values())})
 
     # ``data`` keys whose SUBTREE holds no ``[node_id, var]`` value-selector —
     # so the reference walker must not read a 2-element string list inside one
@@ -2250,7 +2212,7 @@ class WorkflowGenerator:
                 # When the ROOT names a declared input we are here only because
                 # that input's type has nothing to address one segment deeper
                 # (``file-list`` and every scalar — see
-                # ``_ADDRESSABLE_START_VARIABLE_TYPES``). The dotted form never
+                # ``step_outputs._START_TYPES_WITH_PARTS``). The dotted form never
                 # resolves and the root form always does, so repair it to the
                 # root and let the change log carry it, exactly like every
                 # other reference repair. Reporting it instead aborted the
@@ -2357,7 +2319,7 @@ class WorkflowGenerator:
                 if (
                     target_is_llm
                     and len(segments) == 3
-                    and segments[1] == _STRUCTURED_OUTPUT
+                    and segments[1] == STRUCTURED_OUTPUT
                     and [segments[0], f"{segments[1]}.{segments[2]}"] == [node_id, old_variable]
                 ):
                     # The 3-segment structured-output selector the walker
@@ -2413,7 +2375,7 @@ class WorkflowGenerator:
                     node_id, var = value[0].strip(), value[1].strip()
                     if node_id and var:
                         out.add((node_id, var))
-                elif len(value) == 3 and value[1].strip() == _STRUCTURED_OUTPUT:
+                elif len(value) == 3 and value[1].strip() == STRUCTURED_OUTPUT:
                     # The engine addresses an llm's structured output with a
                     # 3-segment selector, and the builder head now teaches that
                     # form — so it must be validated, not skipped. Harvested as
@@ -2436,169 +2398,14 @@ class WorkflowGenerator:
                     # Every OTHER 3-string list stays plain data, as before.
                     node_id, field = value[0].strip(), value[2].strip()
                     if node_id and field:
-                        out.add((node_id, f"{_STRUCTURED_OUTPUT}.{field}"))
+                        out.add((node_id, f"{STRUCTURED_OUTPUT}.{field}"))
             for item in value:
                 cls._collect_refs_in_data(item, out, allow_selector=allow_selector)
 
-    @staticmethod
-    def _llm_schema_properties(data: dict[str, Any]) -> dict[str, Any]:
-        """
-        An ``llm`` node's structured-output schema properties, or ``{}``
-        when there is none. Structured-output keys land under
-        ``structured_output.schema.properties`` (graphon's
-        ``LLMNodeData``) when structured output is enabled. Read once here
-        and shared by every caller that needs to know the node's declared
-        schema properties or whether it has a real (non-empty) one.
-        """
-        return ((data.get("structured_output") or {}).get("schema") or {}).get("properties") or {}
-
-    @staticmethod
-    def _is_builtin_simple_code(data: dict[str, Any]) -> bool:
-        """The audited code/simple_code builtin emits TEXT messages only.
-
-        Node output_schema is model-controlled in the shared cmd+K path; it
-        cannot expand this producer's known contract. Unknown tool identities
-        still need the generic dynamic-output compatibility below.
-        """
-        return (
-            data.get("type") == BuiltinNodeTypes.TOOL
-            and data.get("provider_type") == "builtin"
-            and (data.get("provider_id") or data.get("provider_name")) == "code"
-            and data.get("tool_name") == "simple_code"
-        )
-
     @classmethod
     def _declares_variable(cls, node: dict[str, Any], var: str) -> bool:
-        """
-        Does ``node`` expose a variable named ``var``? Each node type
-        publishes outputs differently — start exposes ``data.variables``,
-        llm exposes the engine's fixed set (see ``_LLM_ENGINE_OUTPUTS``),
-        code exposes ``data.outputs`` keys, etc. Tool parameters are
-        validated at run time, not here.
-
-        ``var`` may be DOTTED, because the walker hands us the whole tail of a
-        multi-segment reference (``{{#node1.doc.url#}}``,
-        ``["node2", "structured_output", "title"]``). The engine resolves such
-        a reference against the segment the first two elements name
-        (``VariablePool.get``), so we validate the ROOT and leave the depth to
-        the run time. Start and llm are stricter about object outputs, and the
-        audited code/simple_code tool rejects traversal through scalar text.
-        Native API envelope declarations are owned by the output-contract policy.
-        """
-        data = node.get("data") or {}
-        node_type = data.get("type")
-        root, _, tail = var.partition(".")
-        if node_type == BuiltinNodeTypes.START:
-            declared = next(
-                (v for v in (data.get("variables") or []) if isinstance(v, dict) and v.get("variable") == root),
-                None,
-            )
-            if declared is None:
-                return False
-            # Only a file / file-list / json_object input holds something to
-            # address one segment deeper; every other type is a scalar, so a
-            # dotted reference to it resolves to nothing at run time.
-            return not tail or str(declared.get("type") or "") in _ADDRESSABLE_START_VARIABLE_TYPES
-        if node_type == BuiltinNodeTypes.LLM:
-            # graphon's ``LLMNode._build_run_outputs`` (nodes/llm/node.py
-            # ~721-740) always publishes text / reasoning_content / usage /
-            # finish_reason, adds ``files`` when the node saved any, and adds
-            # ``structured_output`` -- ONE object, addressed as
-            # ``{{#<id>.structured_output.<field>#}}`` -- only when structured
-            # output is enabled with a schema. A schema property is NEVER a
-            # top-level output, so ``<llm>.<property>`` is rejected: the engine
-            # can't resolve it, and accepting it let a broken graph reach the
-            # canvas silently.
-            if var in _LLM_ENGINE_OUTPUTS:
-                return True
-            # ``structured_output`` is the node's ONLY object output, so it is
-            # the only root a dotted reference may address here; how deep the
-            # schema goes is the run time's business.
-            return root == _STRUCTURED_OUTPUT and not cls._llm_is_schema_less(data)
-        if node_type == BuiltinNodeTypes.AGENT:
-            return declares_native_agent_output(data, var)
-        if node_type == BuiltinNodeTypes.CODE:
-            return root in (data.get("outputs") or {})
-        if node_type == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL:
-            return root == "result"
-        if node_type == BuiltinNodeTypes.PARAMETER_EXTRACTOR:
-            return any(isinstance(p, dict) and p.get("name") == root for p in (data.get("parameters") or []))
-        if node_type == BuiltinNodeTypes.HTTP_REQUEST:
-            return declares_http_output(var)
-        if node_type == BuiltinNodeTypes.TEMPLATE_TRANSFORM:
-            return root == "output"
-        if node_type == BuiltinNodeTypes.TOOL:
-            if is_native_api_tool(data):
-                return declares_native_api_output(var)
-            if cls._is_builtin_simple_code(data):
-                # simple_code.py yields create_text_message(result), never
-                # named VARIABLE messages. Printed JSON is still scalar text;
-                # even invented node schema properties cannot declare fields.
-                return root in {"text", "files", "json"} and not (root == "text" and tail)
-            # Other providers may emit declared or dynamic VARIABLE outputs.
-            # Preserve the standard envelope and schema-less compatibility:
-            # absent/unreadable properties do not prove a custom root invalid.
-            if root in {"text", "files", "json"}:
-                return True
-            output_schema = data.get("output_schema")
-            properties = output_schema.get("properties") if isinstance(output_schema, dict) else None
-            if not isinstance(properties, dict) or not properties:
-                return True
-            return root in properties
-        if node_type == BuiltinNodeTypes.ITERATION:
-            # graphon's ``IterationNode`` publishes THREE names, not one:
-            #   - ``output``: the node's own result
-            #     (``outputs={"output": flattened_outputs}``,
-            #     nodes/iteration/iteration_node.py:551/565/631) -- what a
-            #     consumer OUTSIDE the container reads.
-            #   - ``item`` / ``index``: added to a deep COPY of the pool that
-            #     only the child engine sees (``_create_graph_engine``, :827-828),
-            #     so they resolve for a node INSIDE the sub-pipeline.
-            #
-            # Accepting ``output`` alone meant a CORRECT ``{{#node4.item#}}``
-            # was read as unresolved and silently rewritten to
-            # ``{{#node4.output#}}`` -- this item's value replaced by the whole
-            # array. Scope is not enforced here because the walker carries only
-            # the TARGET of a reference, never the node that made it; the
-            # alternative to accepting all three is that silent rewrite, which
-            # is strictly worse than an out-of-scope ``item`` failing loudly at
-            # run time.
-            return root in {"output", "item", "index"}
-        if node_type == BuiltinNodeTypes.LOOP:
-            # A loop is NOT the same shape as an iteration: it never publishes
-            # ``item`` / ``index``. It adds each declared
-            # ``loop_variables[].label`` to the MAIN pool
-            # (nodes/loop/loop_node.py:279-286, so visible inside AND outside),
-            # and its result is those labels plus ``loop_round``
-            # (:489-492), alongside whatever ``data.outputs`` already declares.
-            #
-            # ``output`` stays accepted although the engine does not publish it
-            # under that name: dropping it would turn graphs that generate
-            # today into failures, which is a tightening, not this fix. This
-            # fix only stops a CORRECT reference being rewritten.
-            if root in {"output", "loop_round"}:
-                return True
-            if root in (data.get("outputs") or {}):
-                return True
-            return any(isinstance(v, dict) and v.get("label") == root for v in (data.get("loop_variables") or []))
-        if node_type == BuiltinNodeTypes.QUESTION_CLASSIFIER:
-            return root in {"class_id", "class_name"}
-        if node_type == BuiltinNodeTypes.DOCUMENT_EXTRACTOR:
-            # Single ``text`` output: a string, or an array of strings when
-            # ``is_array_file`` is set.
-            return root == "text"
-        if node_type in (BuiltinNodeTypes.VARIABLE_AGGREGATOR, BuiltinNodeTypes.LEGACY_VARIABLE_AGGREGATOR):
-            return root == "output"
-        if node_type == BuiltinNodeTypes.LIST_OPERATOR:
-            return root in {"result", "first_record", "last_record"}
-        if node_type == BuiltinNodeTypes.HUMAN_INPUT:
-            return any(
-                isinstance(item, dict) and item.get("output_variable_name") == root
-                for item in (data.get("inputs") or [])
-            )
-        # Other node types (if-else, iteration-start, loop-start, ...) don't
-        # produce outputs of their own.
-        return False
+        """Whether ``node`` gives an output named ``var``; see ``services.workflow_generation.output_names``."""
+        return declares_output(node.get("data") or {}, var)
 
     # Well-known output-name mistakes the builder LLM makes, keyed by
     # (node type, wrong name) -> correct output. Used to repair references the
@@ -2612,7 +2419,7 @@ class WorkflowGenerator:
         # The structured-output family a builder invents when it planned
         # structured output for this LLM node but the node ended up
         # schema-less (never enabled, or enabled with an empty schema -- see
-        # ``_llm_is_schema_less``). Gated in ``_aliased_output``: a node
+        # ``llm_has_no_schema``). Gated in ``_aliased_output``: a node
         # that genuinely has structured output enabled keeps these names
         # unresolved rather than guessing at a schema property.
         (BuiltinNodeTypes.LLM, "__structured_output__"): "text",
@@ -2623,38 +2430,19 @@ class WorkflowGenerator:
     }
 
     @classmethod
-    def _llm_is_schema_less(cls, data: dict[str, Any]) -> bool:
-        """
-        Whether an ``llm`` node's ``data`` describes a node with no usable
-        structured output. True when the enable flag,
-        ``structured_output_enabled`` (the wire/JSON key graphon's
-        ``LLMNodeData`` serialises -- its internal attribute name,
-        ``structured_output_switch_on``, is never the dict key a raw graph
-        carries), is falsy, OR the ``structured_output`` schema carries no
-        properties. Either condition alone makes the structured-output
-        family not a real output here (e.g. a schema block left behind by
-        an isolated node-builder call that never turned the flag on), so an
-        invented reference to it should fall back to the node's actual
-        (default) output instead of staying unresolved.
-        """
-        if not data.get("structured_output_enabled"):
-            return True
-        return not cls._llm_schema_properties(data)
-
-    @classmethod
     def _aliased_output(cls, node: dict[str, Any], var: str, *, http_producer_is_unique: bool = True) -> str | None:
         """Map a known-wrong output name to the correct one for this node type,
         but only when that correct output is actually declared (safety)."""
         data = node.get("data") or {}
         node_type = data.get("type")
-        if is_native_api_tool(data) or cls._is_builtin_simple_code(data) or not isinstance(node_type, str):
+        if is_native_api_tool(data) or is_builtin_simple_code(data) or not isinstance(node_type, str):
             return None
         if node_type == BuiltinNodeTypes.HTTP_REQUEST:
             return aliased_http_output(data, var, producer_is_unique=http_producer_is_unique)
         replacement = cls._OUTPUT_ALIASES.get((node_type, var))
         if replacement is None:
             return None
-        if node_type == BuiltinNodeTypes.LLM and not cls._llm_is_schema_less(data):
+        if node_type == BuiltinNodeTypes.LLM and not llm_has_no_schema(data):
             # A real structured-output LLM node may genuinely mean one of
             # these names as a schema property; only a schema-less node
             # gets the invented name rewritten.
@@ -2670,12 +2458,12 @@ class WorkflowGenerator:
         node_type = data.get("type")
         if node_type == BuiltinNodeTypes.LLM:
             # Schema-less means the enable FLAG is off or the schema is empty
-            # (``_llm_is_schema_less``), not merely "carries no properties": a
+            # (``llm_has_no_schema``), not merely "carries no properties": a
             # node left with a leftover schema by an isolated builder call
             # still produces nothing but ``text``, and reading schema presence
             # alone left its consumers' references unresolved -- now a
             # generation failure rather than a silent run-time break.
-            return "text" if cls._llm_is_schema_less(data) else None
+            return "text" if llm_has_no_schema(data) else None
         if node_type == BuiltinNodeTypes.CODE:
             # Output names carry the code's contract, even with a sole output.
             # Guessing a replacement can turn a boolean/array reference into
@@ -3215,10 +3003,7 @@ class WorkflowGenerator:
     def _fill_node_defaults(cls, node: dict[str, Any]) -> None:
         """Ensure every node has the wrapper-level fields the Studio canvas needs."""
         data = node.setdefault("data", {})
-        marker_flow_type = {
-            "iteration-start": "custom-iteration-start",
-            "loop-start": "custom-loop-start",
-        }.get(data.get("type"))
+        marker_flow_type = START_CANVAS_TYPES.get(data.get("type"))
         if marker_flow_type:
             node["type"] = marker_flow_type
         else:
@@ -3237,7 +3022,6 @@ class WorkflowGenerator:
     # ------------------------------------------------------------------
     # Validation
     # ------------------------------------------------------------------
-    _CONTAINER_TYPES: ClassVar = frozenset({BuiltinNodeTypes.ITERATION, BuiltinNodeTypes.LOOP})
 
     @classmethod
     def _validate_structure(
@@ -3482,7 +3266,7 @@ class WorkflowGenerator:
         by_id: dict[str, dict[str, Any]] = {n.get("id", ""): n for n in nodes if n.get("id")}
 
         # Containers and the set of node-ids that have a parentId pointing at them.
-        container_ids = {n.get("id", "") for n in nodes if n.get("data", {}).get("type") in cls._CONTAINER_TYPES}
+        container_ids = {n.get("id", "") for n in nodes if n.get("data", {}).get("type") in CONTAINERS}
         children_by_parent: dict[str, list[str]] = {cid: [] for cid in container_ids}
         for n in nodes:
             parent = (n.get("data") or {}).get("parentId") or n.get("parentId")
@@ -3490,7 +3274,7 @@ class WorkflowGenerator:
                 continue
             if parent in container_ids:
                 node_type = (n.get("data") or {}).get("type")
-                if node_type not in {"iteration-start", "loop-start"}:
+                if node_type not in START_CANVAS_TYPES:
                     children_by_parent.setdefault(parent, []).append(n.get("id", ""))
             elif parent in by_id:
                 # Parent exists but isn't a container — that's a topology bug.
@@ -3616,7 +3400,7 @@ class WorkflowGenerator:
             detail = f"Reference {{#{node_id}.{var}#}} not declared on node {node_id!r}"
             if is_native_api_tool(target.get("data") or {}):
                 detail += native_api_output_error_hint()
-            elif cls._is_builtin_simple_code(target.get("data") or {}):
+            elif is_builtin_simple_code(target.get("data") or {}):
                 detail += (
                     "; builtin/code/simple_code exposes only the standard roots text, files, json. "
                     "Printed JSON remains scalar text and does not declare named fields. "

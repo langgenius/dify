@@ -13,14 +13,19 @@ from core.plugin.entities.plugin import PluginDependency, PluginDependencyType, 
 from core.plugin.impl.plugin import PluginInstaller
 from core.rag.rerank.rerank_type import RerankMode
 from core.workflow.nodes.knowledge_retrieval.entities import KnowledgeRetrievalNodeData
+from domain.plugins.provider_id import is_plugin_id
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.llm.entities import LLMNodeData
 from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeData
 from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
+from graphon.nodes.tool.entities import ToolNodeData, ToolProviderType
 from models.provider_ids import GenericProviderID, ModelProviderID, ToolProviderID
 
 # Compile regex pattern for version extraction at module level for better performance
 _VERSION_REGEX = re.compile(r":(?P<version>[0-9]+(?:\.[0-9]+){2}(?:[+-][0-9A-Za-z.-]+)?)(?:@|$)")
+
+# Other provider types reference workspace records by id, so they never map to a plugin.
+PLUGIN_TOOL_PROVIDER_TYPES = frozenset({ToolProviderType.BUILT_IN, ToolProviderType.PLUGIN})
 
 
 class MissingProviderError(ValueError):
@@ -34,7 +39,7 @@ class UndeclarablePluginError(ValueError):
 class DependenciesAnalysisService:
     @classmethod
     def analyze_tool_provider_reference(cls, provider: str) -> str:
-        if re.fullmatch(r"[a-z0-9_-]+/[a-z0-9_-]+", provider):
+        if is_plugin_id(provider):
             return provider
         return cls.analyze_tool_dependency(provider)
 
@@ -59,7 +64,7 @@ class DependenciesAnalysisService:
         strategy_provider = node_data.get("agent_strategy_provider_name")
         if isinstance(strategy_provider, str) and strategy_provider:
             try:
-                if re.fullmatch(r"[a-z0-9_-]+/[a-z0-9_-]+", strategy_provider):
+                if is_plugin_id(strategy_provider):
                     dependencies.append(strategy_provider)
                 else:
                     dependencies.append(GenericProviderID(strategy_provider).plugin_id)
@@ -88,6 +93,20 @@ class DependenciesAnalysisService:
                 with contextlib.suppress(ValueError, NotFound):
                     dependencies.append(cls.analyze_tool_provider_reference(provider))
         return dependencies
+
+    @classmethod
+    def extract_node_dependencies(cls, node_data: Mapping[str, Any]) -> list[str]:
+        """The plugins one workflow step needs, raising what ``extract_model_node_dependencies`` raises.
+
+        An LLM step is taken by the model it names itself, also when an environment variable chooses another.
+        """
+        external = cls.extract_external_node_dependencies(node_data)
+        if node_data.get("type") != BuiltinNodeTypes.TOOL:
+            return [*external, *cls.extract_model_node_dependencies(node_data)]
+        tool = ToolNodeData.model_validate(node_data)
+        if tool.provider_type not in PLUGIN_TOOL_PROVIDER_TYPES:
+            return external
+        return [*external, node_data.get("plugin_id") or cls.analyze_tool_provider_reference(tool.provider_id)]
 
     @classmethod
     def extract_model_node_dependencies(cls, node_data: Mapping[str, Any]) -> list[str]:

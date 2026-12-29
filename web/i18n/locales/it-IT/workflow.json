@@ -110,6 +110,7 @@
   "chatVariable.tips": "Suggerimenti",
   "chatVariable.updatedAt": "Aggiornato il ",
   "collaboration.capabilityUnavailable": "Impossibile determinare se la collaborazione è disponibile per questo spazio di lavoro.",
+  "collaboration.draftReplaced": "Questo flusso di lavoro è stato sostituito da un'importazione o da una versione ripristinata. L'area di lavoro ora mostra la nuova versione.",
   "collaboration.historyAction.generic": "Un collaboratore ha eseguito annulla/ripristina",
   "collaboration.joinDenied": "Impossibile partecipare alla collaborazione. Controlla i permessi di accesso e il piano dell’area di lavoro, quindi riapri l’editor.",
   "collaboration.joinUnavailable": "Impossibile connettersi alla collaborazione. Le modifiche a questa area di lavoro potrebbero non essere salvate.",

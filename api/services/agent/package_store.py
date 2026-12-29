@@ -72,6 +72,22 @@ class RosterAgentYamlSource:
     workspace_skills: list[AgentPackageWorkspaceSkill]
 
 
+@dataclass(frozen=True, slots=True)
+class RosterAgentEditingSource:
+    """The draft to edit as a folder. ``token`` names the saved state it was read from."""
+
+    source: RosterAgentPackageSource
+    token: str
+
+
+@dataclass(frozen=True, slots=True)
+class AgentEditingFacts:
+    """What a check of an edited folder needs to know beside the draft."""
+
+    name_taken: bool
+    has_build_copy: bool
+
+
 class AgentPackageSourceMissingError(Exception):
     """The requested roster Agent or App is missing or ineligible for the requested export."""
 
@@ -92,6 +108,14 @@ class RosterAgentPackageStore(Protocol):
         in ``agent.files`` includes all available tenant-owned metadata for image
         icons referenced by the App, optional Site and Agent. Missing or foreign
         icons remain absent; no storage reads occur.
+        """
+        ...
+
+    def load_editing_source(self, *, tenant_id: str, app_id: str) -> RosterAgentEditingSource:
+        """Read the draft, or the active version without one, of the active standalone Agent behind an App.
+
+        The token and the source come from one read, the token first, so it is never newer than the source. Raises
+        AgentPackageSourceMissingError for any other App and AgentPackageVersionMissingError without a version.
         """
         ...
 

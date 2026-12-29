@@ -50,6 +50,7 @@
   "code.document_already_finished": "Dokument został już przetworzony. Odśwież stronę lub otwórz szczegóły dokumentu.",
   "code.draft_workflow_not_exist": "Wersja robocza przepływu pracy nie została jeszcze zainicjowana.",
   "code.draft_workflow_not_sync": "Przepływ pracy został zmieniony w innym miejscu. Odśwież stronę i prześlij ponownie.",
+  "code.draft_workflow_replaced": "Ten przepływ pracy został zastąpiony przez import lub przywróconą wersję. Odśwież stronę, aby go zobaczyć i kontynuować edycję.",
   "code.education_activate_failed": "Nie udało się aktywować zniżki edukacyjnej.",
   "code.education_activate_limit": "Zbyt wiele prób aktywacji. Spróbuj ponownie później.",
   "code.education_verify_failed": "Nie udało się zweryfikować Twojego statusu edukacyjnego.",

@@ -47,6 +47,18 @@ The CLI SHALL dispatch rendering on the catalog `kind` alone, printing object-li
 - **WHEN** the command runs without `--output`
 - **THEN** the CLI reports that the path exists and does not overwrite it, hints at `--output <path>`, and exits 2
 
+#### Scenario: Unpack a downloaded folder
+
+- **GIVEN** an operation of kind `file` answering `application/zip`
+- **WHEN** the user runs it with `--into <folder>`
+- **THEN** the zip is unpacked into that folder, created if absent, and stdout prints `{"path": "<folder>", "files": <count>}`
+
+#### Scenario: Unpacking never overwrites or half-writes
+
+- **GIVEN** `--into` names a folder that holds anything, the download is not a zip, or `--output` is passed too
+- **THEN** the CLI writes nothing and exits 2
+- **AND** a zip that cannot be read, holds a path outside the folder or cannot be written whole exits 1, leaving the folder with none of its files
+
 ### Requirement: Render and fold event streams
 
 For `sse` operations the CLI SHALL either print each event as one JSON line with `--stream` or fold the stream into one result object, deriving event names from the SSE `event:` line or the data's `event` field. An explicit SSE `event:` line takes precedence over the JSON data's `event` field.

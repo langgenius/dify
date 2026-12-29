@@ -99,7 +99,6 @@ def test_list_and_uuid_search_apply_same_visibility(
     app_id = persist_app(
         sqlite_session, tenant_id=tenant_id, maintainer="other" if visibility == "denied" else context.account_id
     )
-    persist_app(sqlite_session, tenant_id=tenant_id, enable_api=False)
     persist_app(sqlite_session, tenant_id=str(uuid4()))
     access.access_filter = AppAccessFilter(
         None if visibility == "unrestricted" else {app_id} if visibility == "whitelisted" else set(),
@@ -117,14 +116,25 @@ def test_list_and_uuid_search_apply_same_visibility(
         assert (result.page, result.per_page) == ((1, 1) if uuid_search else (1, 20))
 
 
-@pytest.mark.parametrize("values", [{"enable_api": False}, {"mode": AppMode.AGENT}])
-def test_uuid_search_does_not_expose_unlistable_apps(
-    sqlite_session: Session,
-    service: AppDiscoveryService,
-    values: dict[str, object],
+@pytest.mark.parametrize("uuid_search", [False, True])
+@pytest.mark.parametrize("workspace_token", [False, True])
+def test_an_app_with_its_api_off_is_listed_for_an_account_and_not_for_a_workspace_token(
+    sqlite_session: Session, service: AppDiscoveryService, uuid_search: bool, workspace_token: bool
 ) -> None:
     tenant_id = str(uuid4())
-    app_id = persist_app(sqlite_session, tenant_id=tenant_id, **values)
+    app_id = persist_app(sqlite_session, tenant_id=tenant_id, enable_api=False)
+    bound = frozenset({app_id}) if workspace_token else None
+    context = RequestContext("req", None, "caller-id", tenant_id, resource_app_ids=bound)
+
+    result = service.list_apps(context, AppDiscoveryQuery(1, 20, None, app_id if uuid_search else None))
+
+    expected: list[str] = [] if workspace_token else [app_id]
+    assert ([entry.app.id for entry in result.items], result.total) == (expected, len(expected))
+
+
+def test_uuid_search_does_not_expose_unlistable_apps(sqlite_session: Session, service: AppDiscoveryService) -> None:
+    tenant_id = str(uuid4())
+    app_id = persist_app(sqlite_session, tenant_id=tenant_id, mode=AppMode.AGENT)
     result = service.list_apps(
         RequestContext("req", None, "account-id", tenant_id), AppDiscoveryQuery(1, 20, None, app_id)
     )

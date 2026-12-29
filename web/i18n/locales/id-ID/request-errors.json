@@ -50,6 +50,7 @@
   "code.document_already_finished": "Dokumen sudah selesai diproses. Segarkan halaman atau buka detail dokumen.",
   "code.draft_workflow_not_exist": "Draf alur kerja belum diinisialisasi.",
   "code.draft_workflow_not_sync": "Alur kerja telah diubah di tempat lain. Segarkan halaman dan kirim lagi.",
+  "code.draft_workflow_replaced": "Alur kerja ini telah diganti oleh impor atau versi yang dipulihkan. Muat ulang halaman untuk melihatnya dan melanjutkan pengeditan.",
   "code.education_activate_failed": "Diskon pendidikan tidak dapat diaktifkan.",
   "code.education_activate_limit": "Terlalu banyak percobaan aktivasi. Coba lagi nanti.",
   "code.education_verify_failed": "Status pendidikan Anda tidak dapat diverifikasi.",

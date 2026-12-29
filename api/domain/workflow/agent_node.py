@@ -8,6 +8,9 @@ from graphon.enums import BuiltinNodeTypes
 
 AGENT_NODE_KIND = "dify_agent"
 AGENT_NODE_VERSION = "2"
+# In a portable graph: the packaged Agent a step uses, inside its binding, and the step's settings for a run.
+AGENT_PACKAGE_REF_KEY = "package_ref"
+AGENT_NODE_JOB_DSL_KEY = "agent_job"
 
 
 def is_dify_agent_node_data(node_data: Mapping[str, Any] | BaseNodeData) -> bool:

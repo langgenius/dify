@@ -66,7 +66,7 @@ export function opCommand(id: string, op: CatalogOp): CommandConstructor {
     static override summary = op.summary
     static override effect = opEffect(op)
     static override examples = op.examples
-    static override hidden = op.internal
+    static override hidden = op.internal || op.deprecated
 
     static override schema(): JsonSchema {
       return op.input

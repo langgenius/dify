@@ -60,6 +60,8 @@ from repositories.agent.agent_app_composer_queries import (
 from repositories.agent.agent_app_queries import (
     active_app_backed_agent_filter,
     find_roster_agent_app_id,
+    get_app_backing_agent,
+    lock_app_with_agent,
     roster_agent_app_statement,
 )
 from repositories.agent.agent_app_references import load_calling_apps
@@ -1633,12 +1635,10 @@ class AgentAppRepository:
     def update_agent(self, context: RequestContext, agent_id: str, params: UpdateAppParams) -> str:
         """Commit updates for the tenant's active roster Agent App and return its id."""
         with self._session_factory() as session:
-            stmt = roster_agent_app_statement(tenant_id=context.active_workspace_id, agent_id=agent_id)
-            # Lock both rows so a concurrent rename cannot leave us with a stale Agent identity.
-            row = session.execute(stmt.with_for_update()).one_or_none()
-            if row is None:
+            _, found = self._require_roster_agent_app(session, tenant_id=context.active_workspace_id, agent_id=agent_id)
+            app, agent = lock_app_with_agent(session, found)
+            if app is None or agent is None or agent.id != agent_id:
                 raise AgentAppNotFoundError
-            agent, app = row
             app_id = app.id
             ConsoleAppRepository.update_locked_app(
                 app, params, agent=agent, account_id=context.account_id, session=session
@@ -1694,6 +1694,10 @@ class AgentAppRepository:
             return AgentApiAccessChange(
                 access=replace(access, enabled=bool(enabled and access.access_ready)), changed=changed
             )
+
+    def is_roster_app(self, *, tenant_id: str, app_id: str) -> bool:
+        with self._session_factory() as session:
+            return get_app_backing_agent(session, tenant_id=tenant_id, app_id=app_id) is not None
 
     def resolve_roster_app_id(self, *, tenant_id: str, agent_id: str) -> str:
         """Resolve a roster Agent's configuration owner without materializing inline Apps."""

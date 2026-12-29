@@ -215,7 +215,7 @@ class ResolvedFragmentPlan(FragmentPlan):
     changes: GraphChanges | None = None
 
 
-# See skills/difyctl/references/build-workflow/dsl.md. The editor owns serialization.
+# See guides/dsl.md. The editor owns serialization.
 INSTRUCTIONS = """Edit the Dify canvas using only native tool calls. Never run the workflow or request secrets.
 Send all known edits in order in a single response, ending with final_result. No narration or summary.
 For built-in chains skip lookups: use input, llm, code, end or answer. Discover plugins before using tool.
@@ -251,9 +251,6 @@ via iterator_selector and output_selector; item/index are local. Loops expose lo
 On scope failures inspect references and unused branches."""
 
 _GUIDES_DIR = Path(__file__).with_name("guides")
-_DIFYCTL_DSL_PATH = (
-    Path(__file__).resolve().parents[3] / "skills" / "difyctl" / "references" / "build-workflow" / "dsl.md"
-)
 _GUIDES = {
     "/workflow/dsl.md": "Shared Workflow/Chatflow DSL invariants (ignore difyctl CLI commands; use canvas tools)",
     "/workflow/variables.md": "Start, selectors and input/output bindings",
@@ -263,10 +260,7 @@ _GUIDES = {
     "/workflow/branching.md": "Conditions, classification and failure paths",
     "/workflow/node-configuration.md": "Node updates, Python, models and plugins",
 }
-_GUIDE_PATHS: dict[str, Path] = {
-    "/workflow/dsl.md": _DIFYCTL_DSL_PATH,
-    **{path: _GUIDES_DIR / Path(path).name for path in _GUIDES if path != "/workflow/dsl.md"},
-}
+_GUIDE_PATHS: dict[str, Path] = {path: _GUIDES_DIR / Path(path).name for path in _GUIDES}
 
 
 @lru_cache(maxsize=len(_GUIDES))

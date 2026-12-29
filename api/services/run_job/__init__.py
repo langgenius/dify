@@ -1,7 +1,8 @@
 """Run jobs: an app run started in the background, whose result its owner reads later.
 
-``RunJobService.start`` launches a workflow or chatflow run and reads its frames inside the start call; ``view``,
-``wait`` and ``stop`` serve the job's owner. Chat, agent-chat and completion apps cannot run as jobs yet. A job's
+``RunJobService.start`` launches a workflow or chatflow run and reads its frames inside the start call, or hands an
+Agent run to a worker, which calls ``run_to_end``; ``view``, ``wait`` and ``stop`` serve the job's owner. Chat,
+agent-chat and completion apps cannot run as jobs yet. A job's
 state lives in a ``RunJobStore``; the run's result is read through a ``RunResultReader`` and its stop goes through
 ``RunTaskControl``. The host passes the store, the reader, the task control and the limits; the package reads no
 configuration and knows no route or login.

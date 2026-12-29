@@ -273,7 +273,7 @@ class OpenApiWorkflowHumanInputFormSubmitApi(Resource):
             submission_end_user_id = ctx.end_user.id
 
         if form.recipient_type is None:
-            logger.warning("Recipient type is None for form, form_token=%s", form_token)
+            logger.warning("Recipient type is None for form, form_id=%s", form.id)
             raise BadRequest("Form recipient type is invalid")
 
         if body.files:

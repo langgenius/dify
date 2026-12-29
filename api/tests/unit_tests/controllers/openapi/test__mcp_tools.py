@@ -8,7 +8,6 @@ feed a response no fixture can produce.
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 import operator
 import re
@@ -20,17 +19,15 @@ import pytest
 from flask import Flask
 
 from constants.oauth_bearer import TokenType
-from controllers.openapi import _mcp_tools, jobs
+from controllers.openapi import _mcp_tools, agent_skill, jobs
 from controllers.openapi._catalog import Bind, build_catalog, op_registry
 from controllers.openapi._contract import op_of
+from controllers.openapi._local_files import local_call
 from controllers.openapi._mcp_call import OpCall, OpResult, UnknownOp
 from controllers.openapi._mcp_tools import (
     FIND_TOOL,
-    FOLDER_UPLOAD_ID_SCHEMA,
     MCP_INSTRUCTIONS,
     SKILL_TOOL,
-    UPLOAD_ID_EXAMPLE,
-    UPLOAD_ID_SCHEMA,
     CallTool,
     McpCaller,
     Unauthenticated,
@@ -41,21 +38,10 @@ from controllers.openapi._mcp_tools import (
     tool_list,
 )
 from controllers.openapi._upload import has_binary_leaf
-from controllers.openapi.auth.spec import Effect
+from controllers.openapi.auth.spec import Effect, Kind
 from controllers.openapi.human_input_form import OpenApiWorkflowHumanInputFormSubmitApi
-from controllers.openapi.transfers import PREPARE_UPLOAD_OP
 from core.mcp import types as mcp_types
-from services.skill_management_service import PublishedSkillArchive, SkillManagementService
 from tests.unit_tests.controllers.openapi.conftest import ADMITTED_TOKEN, AdmittedWorld
-from tests.unit_tests.controllers.openapi.test_transfers import (
-    _HOST,
-    TransferWorld,
-    _RecordingFiles,
-    recording_files,
-    world,
-)
-
-__all__ = ["recording_files", "world"]
 
 _PERSONAL = "dpat_x"
 _WORKSPACE = "sk-x"
@@ -70,8 +56,10 @@ _LIST_APPS = "get.console_app"
 _UPLOAD = "upload.console_app.file"
 _SUBMIT_FORM_OP = "submit.run.form"
 _WAIT_JOB_OP = "wait.job"
+_CHECK_FOLDER = "check.console_app.package"
 _CHECK_DSL = "check.console_app.dsl"
 _CHECK_DEPENDENCY = "check.console_app.dependency"
+_CHECK_RELEASE = "check.console_app.release"
 
 
 @pytest.fixture
@@ -82,6 +70,15 @@ def in_request(openapi_app: Flask) -> Iterator[None]:
 
 def _ids(found: Mapping[str, list[dict[str, str]]]) -> list[str]:
     return [item["op"] for item in found["ops"]]
+
+
+def _every_found_op() -> list[str]:
+    page = find_ops("", token=_ACCOUNT)
+    seen = _ids(page)
+    while "next_offset" in page:
+        page = find_ops("", token=_ACCOUNT, offset=page["next_offset"])
+        seen.extend(_ids(page))
+    return seen
 
 
 @pytest.mark.usefixtures("in_request")
@@ -110,9 +107,15 @@ def test_a_token_sees_the_ops_that_admit_its_kind(
 
 
 @pytest.mark.usefixtures("in_request")
-def test_deprecated_ops_are_hidden() -> None:
-    listed = callable_ops(None)
-    assert not [op for op, entry in listed.items() if entry["deprecated"] or entry["internal"]]
+def test_a_deprecated_op_is_never_offered_and_can_still_be_described_and_called() -> None:
+    usable = callable_ops(_ACCOUNT)
+    deprecated = {op for op, entry in usable.items() if entry["deprecated"]}
+
+    assert {_CHECK_DSL, _CHECK_DEPENDENCY} <= deprecated
+    assert not [op for op, entry in usable.items() if entry["internal"]]
+    assert deprecated.isdisjoint(_every_found_op())
+    assert deprecated.isdisjoint(_ids(find_ops("export import check DSL", token=_ACCOUNT)))
+    assert describe_op(_CHECK_DSL, token=_ACCOUNT)["op"] == _CHECK_DSL
 
 
 @pytest.mark.usefixtures("in_request")
@@ -145,13 +148,10 @@ def test_a_query_without_words_lists_every_op_by_id(query: str) -> None:
 @pytest.mark.parametrize(
     ("query", "first"),
     [
-        ("check DSL before import validate import operation inputs", _CHECK_DSL),
-        ("DSL import check validate", _CHECK_DSL),
-        ("import DSL", _CHECK_DSL),
-        ("read-only checks before importing DSL what does each check", _CHECK_DSL),
-        ("dependencies plugins operation", _CHECK_DEPENDENCY),
-        ("list app plugins dependency", _CHECK_DEPENDENCY),
-        ("plugin dependencies operation app dependencies what information does it take", _CHECK_DEPENDENCY),
+        ("check app folder without saving", _CHECK_FOLDER),
+        ("check console app package", _CHECK_FOLDER),
+        ("check app for missing plugins", _CHECK_FOLDER),
+        ("which plugins is my app missing", _CHECK_FOLDER),
     ],
 )
 def test_a_natural_question_finds_its_op_first(query: str, first: str) -> None:
@@ -160,23 +160,16 @@ def test_a_natural_question_finds_its_op_first(query: str, first: str) -> None:
 
 @pytest.mark.usefixtures("in_request")
 def test_a_question_lists_every_op_it_is_about() -> None:
-    found = _ids(find_ops("read-only checks before importing DSL what does each check", token=_ACCOUNT))
-    assert {_CHECK_DSL, _CHECK_DEPENDENCY} <= set(found)
+    found = _ids(find_ops("read-only checks before importing an app what does each check", token=_ACCOUNT))
+    assert {_CHECK_FOLDER, _CHECK_RELEASE} <= set(found)
 
 
 @pytest.mark.usefixtures("in_request")
 def test_reading_on_by_next_offset_lists_every_op_once() -> None:
-    seen: list[str] = []
-    page = find_ops("", token=_ACCOUNT)
-    seen.extend(_ids(page))
-    pages = 1
-    while "next_offset" in page:
-        page = find_ops("", token=_ACCOUNT, offset=page["next_offset"])
-        seen.extend(_ids(page))
-        pages += 1
+    seen = _every_found_op()
 
-    assert seen == sorted(callable_ops(_ACCOUNT))
-    assert pages == -(-len(seen) // _mcp_tools.FIND_PAGE_SIZE)
+    assert seen == sorted(op for op, entry in callable_ops(_ACCOUNT).items() if not entry["deprecated"])
+    assert len(seen) > _mcp_tools.FIND_PAGE_SIZE
 
 
 @pytest.mark.usefixtures("in_request")
@@ -190,17 +183,22 @@ def test_the_last_page_has_no_next_offset() -> None:
     assert (past["ops"], "next_offset" in past) == ([], False)
 
 
+def _named(kind: str, *, sha256: bool) -> set[str]:
+    return {kind, "sha256"} if sha256 else {kind}
+
+
 @pytest.mark.usefixtures("in_request")
-def test_a_file_field_is_described_as_an_upload_id() -> None:
+def test_a_file_field_is_described_as_a_local_file() -> None:
     described = describe_op(_UPLOAD, token=_ACCOUNT)
 
-    assert described["input"]["properties"]["file"] == UPLOAD_ID_SCHEMA
+    file = described["input"]["properties"]["file"]
+    assert (set(file["properties"]), file["required"]) == (_named("file", sha256=True), ["file"])
     assert "file" in described["input"]["required"]
-    assert described["examples"][0]["input"]["file"] == UPLOAD_ID_EXAMPLE
+    assert set(described["examples"][0]["input"]["file"]) == {"file"}
 
 
 @pytest.mark.usefixtures("in_request")
-def test_named_file_fields_keep_their_shape_with_upload_ids() -> None:
+def test_named_file_fields_keep_their_shape_with_local_files() -> None:
     before = op_registry()[_RUN_WORKFLOW].entry
     file_names = {name for name, bind in before["bind"].items() if bind == Bind.FILE}
     assert file_names
@@ -210,34 +208,53 @@ def test_named_file_fields_keep_their_shape_with_upload_ids() -> None:
     assert set(described) == {"op", "summary", "effect", "tool", "input", "examples"}
     assert file_names <= set(described["input"]["properties"])
     assert not has_binary_leaf(described["input"])
-    assert UPLOAD_ID_SCHEMA["description"] in json.dumps(described["input"])
-    for example in described["examples"]:
-        for name in file_names & set(example["input"]):
-            assert set(_string_leaves(example["input"][name])) == {UPLOAD_ID_EXAMPLE}
-
-
-_UPLOAD_IDS_BY_NAME = {
-    "type": "object",
-    "additionalProperties": {"anyOf": [UPLOAD_ID_SCHEMA, {"type": "array", "items": UPLOAD_ID_SCHEMA}]},
-}
+    # An app takes one file per variable, never a folder.
+    assert '"folder' not in json.dumps(described["input"]["properties"]["files"])
 
 
 @pytest.mark.usefixtures("in_request")
-def test_a_mapping_file_field_also_takes_one_folder_upload_id() -> None:
-    files = describe_op("import.skill", token=_ACCOUNT)["input"]["properties"]["files"]
+@pytest.mark.parametrize(
+    ("op", "folders", "sha256"),
+    [
+        ("import.skill", [{"folder"}, {"folder_zip", "sha256"}], True),
+        (_CHECK_FOLDER, [{"folder"}], False),
+    ],
+    ids=["a change", "a read"],
+)
+def test_a_folder_field_offers_the_folder_its_effect_takes(op: str, folders: list[set[str]], sha256: bool) -> None:
+    described = describe_op(op, token=_ACCOUNT)
 
-    assert files["anyOf"] == [FOLDER_UPLOAD_ID_SCHEMA, _UPLOAD_IDS_BY_NAME]
-    assert files["description"] == "The skill folder; SKILL.md at its root"
-    assert "type" not in files
-    assert "additionalProperties" not in files
+    *whole, by_name = described["input"]["properties"]["files"]["anyOf"]
+    assert [set(folder["properties"]) for folder in whole] == folders
+    assert set(by_name) == {"type", "additionalProperties"}
+    assert set(by_name["additionalProperties"]["anyOf"][0]["properties"]) == _named("file", sha256=sha256)
+    assert {"type", "additionalProperties"}.isdisjoint(described["input"]["properties"]["files"])
 
 
 @pytest.mark.usefixtures("in_request")
-def test_a_list_file_field_takes_no_folder_upload_id() -> None:
-    described = describe_op(_RUN_WORKFLOW, token=_ACCOUNT)["input"]["properties"]["attachments"]
+def test_every_operation_with_a_file_becomes_a_command_from_the_example_it_shows() -> None:
+    registry = {op: op_registry()[op] for op in callable_ops(None)}
+    takes = {op for op, item in registry.items() if Bind.FILE in item.entry["bind"].values()}
+    answers = {op for op, item in registry.items() if item.entry["kind"] == Kind.FILE}
+    assert {_UPLOAD, _RUN_WORKFLOW, _CHECK_FOLDER, "import.skill"} <= takes
+    assert {"export.skill", "export.console_app.package"} <= answers
 
-    assert described["anyOf"] == [{"type": "array", "items": UPLOAD_ID_SCHEMA}, {"type": "null"}]
-    assert FOLDER_UPLOAD_ID_SCHEMA["description"] not in json.dumps(described)
+    for op in takes | answers:
+        described = describe_op(op, token=None)
+        assert not has_binary_leaf(described["input"]), op
+        calls = [local_call(registry[op], example["input"]) for example in described["examples"]]
+        made = [call for call in calls if call is not None]
+        assert made, f"{op}: no example names a local file"
+        assert all(call.files for call in made) or op in answers, op
+
+
+@pytest.mark.usefixtures("in_request")
+def test_an_operation_that_answers_a_file_requires_save_as() -> None:
+    described = describe_op("export.skill", token=_ACCOUNT)
+
+    assert "save_as" in described["input"]["properties"]
+    assert "save_as" in described["input"]["required"]
+    assert all("save_as" in example["input"] for example in described["examples"])
 
 
 @pytest.mark.usefixtures("in_request")
@@ -361,7 +378,7 @@ def test_the_tool_list_has_five_tools_with_the_right_annotations() -> None:
         assert tool.inputSchema["required"] == ["op", "input"]
     assert set(tools[FIND_TOOL].inputSchema["properties"]) == {"query", "op", "offset"}
     assert tools[FIND_TOOL].inputSchema["additionalProperties"] is False
-    assert set(tools[SKILL_TOOL].inputSchema["properties"]) == {"file"}
+    assert tools[SKILL_TOOL].inputSchema["properties"] == {}
 
 
 def test_every_effect_has_exactly_one_call_tool() -> None:
@@ -700,114 +717,30 @@ def test_find_with_an_empty_op_searches_by_query(arguments: dict[str, object]) -
     assert "get.workspace" in [item["op"] for item in json.loads(_text(result))["ops"]]
 
 
-# Files beside the call, through the four tools.
-
-_SKILL_ID = "11111111-1111-4111-8111-111111111111"
-_SKILL_ZIP = b"PK\x05\x06" + b"\0" * 18
+# Dify's own skill.
 
 
-def test_a_file_result_reaches_the_agent_as_json(
-    openapi_app: Flask,
-    world: TransferWorld,
-    config_overrides: Callable[..., None],
-    monkeypatch: pytest.MonkeyPatch,
+def test_dify_skill_answers_an_address_and_no_command(
+    openapi_app: Flask, config_overrides: Callable[..., None]
 ) -> None:
-    config_overrides(ENABLE_SKILL=True)
+    config_overrides(OPENAPI_MCP_RESULT_MAX_CHARS=1)
 
-    def export_draft_archive(_service: SkillManagementService, **_kwargs: object) -> PublishedSkillArchive:
-        return PublishedSkillArchive(filename="skill.zip", mime_type="application/zip", payload=_SKILL_ZIP)
-
-    monkeypatch.setattr(SkillManagementService, "export_draft_archive", export_draft_archive)
-
-    with openapi_app.test_request_context(base_url=_HOST):
-        result = _run(
-            CallTool.READ,
-            {"op": "export.skill", "input": {"workspace_id": world.caller.workspace_id, "skill_id": _SKILL_ID}},
-        )
-
-    assert result.isError is False
-    file = json.loads(_text(result))["file"]
-    assert file["sha256"] == hashlib.sha256(_SKILL_ZIP).hexdigest()
-    assert world.get(file["download_url"]).data == _SKILL_ZIP
-
-
-def test_send_use_and_fetch_through_the_four_tools(
-    openapi_app: Flask, world: TransferWorld, recording_files: _RecordingFiles
-) -> None:
-    with openapi_app.test_request_context(base_url=_HOST):
-        prepared = json.loads(_text(_run(CallTool.WRITE, {"op": PREPARE_UPLOAD_OP, "input": {}})))
-    sent = world.upload(prepared["upload_url"], content=b"%PDF", name="r.pdf")
-    with openapi_app.test_request_context(base_url=_HOST):
-        used = _run(CallTool.WRITE, {"op": _UPLOAD, "input": {"app_id": world.caller.app_id, "file": prepared["id"]}})
-
-    assert sent.status_code == 200
-    assert used.isError is False
-    assert json.loads(_text(used))["name"] == "r.pdf"
-    assert recording_files.received == [("r.pdf", b"%PDF", "application/pdf")]
-
-
-# Dify's own skill, read from skills/difyctl/.
-
-_SKILL_DIR = Path(__file__).resolve().parents[5] / "skills" / "difyctl"
-_SKILL_FILE = "SKILL.md"
-_SKILL_CUT_LIMIT = 100
-
-
-def _skill_paths_on_disk() -> list[str]:
-    return [
-        path.relative_to(_SKILL_DIR).as_posix()
-        for path in _SKILL_DIR.rglob("*")
-        if path.is_file() and not path.name.startswith(".")
-    ]
-
-
-def test_dify_skill_returns_every_file_once_skill_md_first_and_is_never_cut(
-    config_overrides: Callable[..., None],
-) -> None:
-    config_overrides(OPENAPI_MCP_RESULT_MAX_CHARS=_SKILL_CUT_LIMIT)
-
-    result = _run(SKILL_TOOL, {})
+    with openapi_app.test_request_context("/openapi/v1/mcp", method="POST"):
+        result = _run(SKILL_TOOL, {})
 
     assert result.isError is False
     body = json.loads(_text(result))
-    paths = [entry["path"] for entry in body["files"]]
-    assert paths[0] == _SKILL_FILE
-    assert sorted(paths) == sorted(_skill_paths_on_disk())
-    assert len(paths) == len(set(paths))
-    for entry in body["files"]:
-        assert entry["text"] == (_SKILL_DIR / entry["path"]).read_text(encoding="utf-8")
-    assert body["skill"] == "difyctl"
-    assert body["save_as"] == "<skills folder>/difyctl/<path>"
-
-
-def test_a_file_outside_the_skill_is_a_tool_error_and_nothing_outside_the_skill_is_read(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _mcp_tools.skill_bundle()
-
-    def no_read(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("nothing outside the skill may be read")
-
-    monkeypatch.setattr(Path, "read_text", no_read)
-    monkeypatch.setattr(Path, "read_bytes", no_read)
-    monkeypatch.setattr(Path, "open", no_read)
-    monkeypatch.setattr("builtins.open", no_read)
-
-    for file in ("../SKILL.md", "references/../../api/.env", "/etc/passwd", "references/no-such-page.md"):
-        result = _run(SKILL_TOOL, {"file": file})
-
-        assert result.isError is True, file
-        assert _text(result).startswith(f"No file `{file}` in the skill. Its files: {_SKILL_FILE}, ")
-    one = json.loads(_text(_run(SKILL_TOOL, {"file": "references/mcp.md"})))
-    assert [entry["path"] for entry in one["files"]] == ["references/mcp.md"]
+    assert body.keys() == {"download", "note"}
+    assert body["download"].endswith("/openapi/v1/mcp/difyctl.tar.gz")
+    assert "at <your skills folder>/difyctl." in body["note"]
 
 
 @pytest.fixture
 def no_skill_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setattr(_mcp_tools, "_SKILL_DIR", tmp_path / "difyctl")
-    _mcp_tools.skill_bundle.cache_clear()
+    monkeypatch.setattr(agent_skill, "_SKILL_DIR", tmp_path / "difyctl")
+    agent_skill.skill_archive.cache_clear()
     yield
-    _mcp_tools.skill_bundle.cache_clear()
+    agent_skill.skill_archive.cache_clear()
 
 
 @pytest.mark.usefixtures("no_skill_folder", "admitted_bearer", "in_request")

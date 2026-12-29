@@ -50,6 +50,7 @@
   "code.document_already_finished": "Das Dokument wurde bereits verarbeitet. Aktualisieren Sie die Seite oder öffnen Sie die Dokumentdetails.",
   "code.draft_workflow_not_exist": "Der Workflow-Entwurf wurde noch nicht initialisiert.",
   "code.draft_workflow_not_sync": "Der Workflow wurde an anderer Stelle geändert. Aktualisieren Sie die Seite und senden Sie erneut.",
+  "code.draft_workflow_replaced": "Dieser Workflow wurde durch einen Import oder eine wiederhergestellte Version ersetzt. Laden Sie die Seite neu, um ihn zu sehen und weiter zu bearbeiten.",
   "code.education_activate_failed": "Der Bildungsrabatt konnte nicht aktiviert werden.",
   "code.education_activate_limit": "Zu viele Aktivierungsversuche. Versuchen Sie es später erneut.",
   "code.education_verify_failed": "Ihr Bildungsstatus konnte nicht überprüft werden.",

@@ -19,7 +19,12 @@ from werkzeug.exceptions import HTTPException, NotFound, ServiceUnavailable
 
 from controllers.common.errors import InvalidArgumentError
 from controllers.console.app import workflow as workflow_module
-from controllers.console.app.error import DraftWorkflowNotExist, DraftWorkflowNotSync, TriggerNodeLimitExceededError
+from controllers.console.app.error import (
+    DraftWorkflowNotExist,
+    DraftWorkflowNotSync,
+    DraftWorkflowReplaced,
+    TriggerNodeLimitExceededError,
+)
 from controllers.console.app.workflow import EvaluationPublishedWorkflowApi, WorkflowKindConvertApi
 from core.helper import encrypter
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
@@ -33,6 +38,7 @@ from models.workflow import Workflow, WorkflowType
 from services import workflow_variable_reference_validator as variable_reference_validator
 from services.app.access import AppAccessFilter
 from services.errors.app import TriggerNodeLimitExceededError as TriggerNodeLimitExceededServiceError
+from services.errors.app import WorkflowReplacedError
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.controllers.error_body import raised_error
 
@@ -450,8 +456,31 @@ def test_sync_draft_workflow_saves_confirmed_empty_or_nonempty_graph(
     assert response["result"] == "success"
     assert response["hash"] == "next-hash"
     sync_draft_workflow.assert_called_once()
-    assert sync_draft_workflow.call_args.kwargs["graph"] == graph
+    assert sync_draft_workflow.call_args.kwargs["graph"] == {"replacement_id": None, **graph}
     assert sync_draft_workflow.call_args.kwargs["unique_hash"] == "current-hash"
+    assert sync_draft_workflow.call_args.kwargs["graph_only"] is True
+
+
+@pytest.mark.parametrize(
+    ("sent", "refusal"), [({}, DraftWorkflowReplaced), ({"replacement_id": "import-1"}, DraftWorkflowNotSync)]
+)
+def test_sync_draft_workflow_tells_a_page_that_cannot_follow_imports_to_reload(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, sent: dict[str, str], refusal: type[Exception]
+) -> None:
+    class ReplacedDraft:
+        def sync_draft_workflow(self, **_kwargs: object) -> Workflow:
+            raise WorkflowReplacedError()
+
+    monkeypatch.setattr(workflow_module, "WorkflowService", ReplacedDraft)
+    api = workflow_module.DraftWorkflowApi()
+
+    with app.test_request_context(
+        "/apps/app/workflows/draft",
+        method="POST",
+        json={"graph": {"nodes": [{"id": "start"}], "edges": [], **sent}, "features": {}, "hash": "h"},
+    ):
+        with pytest.raises(refusal):
+            inspect.unwrap(api.post)(api, _account(), app_model=_app())
 
 
 @pytest.mark.parametrize("content_type", ["application/json", "text/plain"])

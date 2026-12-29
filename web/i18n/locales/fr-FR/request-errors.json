@@ -50,6 +50,7 @@
   "code.document_already_finished": "Le document a déjà été traité. Actualisez la page ou ouvrez les détails du document.",
   "code.draft_workflow_not_exist": "Le brouillon du flux de travail n'a pas encore été initialisé.",
   "code.draft_workflow_not_sync": "Le flux de travail a été modifié ailleurs. Actualisez la page et soumettez-le à nouveau.",
+  "code.draft_workflow_replaced": "Ce workflow a été remplacé par une importation ou une version restaurée. Rechargez la page pour le voir et continuer à le modifier.",
   "code.education_activate_failed": "La remise éducation n'a pas pu être activée.",
   "code.education_activate_limit": "Trop de tentatives d'activation. Réessayez plus tard.",
   "code.education_verify_failed": "Votre statut éducatif n'a pas pu être vérifié.",

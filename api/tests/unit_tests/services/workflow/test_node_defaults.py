@@ -1,4 +1,6 @@
-from services.workflow.node_defaults import fill_graph, fill_node_data
+import pytest
+
+from services.workflow.node_defaults import complete_new_node_data, fill_graph, fill_node_data, generated_node_defaults
 
 
 def test_start_gets_empty_variables() -> None:
@@ -57,7 +59,7 @@ _CONDITION = {"variable_selector": ["start", "q"], "comparison_operator": "is", 
 def test_legacy_if_else_conditions_become_the_true_case() -> None:
     data = fill_node_data({"type": "if-else", "logical_operator": "or", "conditions": [_CONDITION]})
     assert data["cases"] == [{"case_id": "true", "logical_operator": "or", "conditions": [_CONDITION]}]
-    assert data["conditions"] == [_CONDITION]
+    assert {"conditions", "logical_operator"}.isdisjoint(data)
 
 
 def test_legacy_if_else_without_operator_uses_and() -> None:
@@ -107,3 +109,31 @@ def test_mapping_typed_fields_are_not_filled_as_their_value_model() -> None:
     datasource_parameters = {"q": {"type": "mixed", "value": "x"}}
     data = fill_node_data({"type": "datasource", "datasource_parameters": datasource_parameters})
     assert data["datasource_parameters"] == datasource_parameters
+
+
+def test_a_field_with_two_names_is_not_written_twice() -> None:
+    filters = {"node_kinds": ["section"], "tags": ["handbook"]}
+    data = {"type": "knowledge-retrieval-v2", "title": "Look up", "metadata_filters": filters}
+
+    assert fill_node_data(data)["metadata_filters"] == filters
+
+
+@pytest.mark.parametrize(
+    ("node_type", "choices"),
+    [
+        ("llm", {"model", "prompt_template"}),
+        ("knowledge-retrieval", {"query_variable_selector"}),
+        ("code", {"code", "outputs"}),
+        ("question-classifier", {"model"}),
+        ("http-request", {"method", "url"}),
+        ("variable-aggregator", {"output_type"}),
+        ("answer", set()),
+        ("tool", set()),
+    ],
+)
+def test_only_a_generated_step_gets_stand_ins_for_its_authors_choices(node_type: str, choices: set[str]) -> None:
+    generated, new = generated_node_defaults(node_type), complete_new_node_data({"type": node_type})
+
+    assert choices <= set(generated)
+    assert choices.isdisjoint(new)
+    assert set(generated) - choices <= set(new)

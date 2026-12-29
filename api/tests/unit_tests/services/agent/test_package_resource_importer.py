@@ -25,6 +25,10 @@ class RecordingStorage:
     def __init__(self, *, failure: Exception | None = None) -> None:
         self.saved: list[tuple[str, bytes]] = []
         self.failure = failure
+        self.deleted: list[str] = []
+
+    def delete(self, filename: str) -> None:
+        self.deleted.append(filename)
 
     def save(self, filename: str, data: bytes) -> None:
         if self.failure is not None and len(self.saved) == 1:
@@ -110,6 +114,9 @@ def test_materialize_icons_storage_failure_does_not_persist_partial_metadata(
         ).materialize_icons(archive=archive, icons=icons, tenant_id="destination", account_id="importer")
 
     assert caught.value.__cause__ is error
+    # The first icon was stored; the second may be there in part.
+    assert len(storage.deleted) == 2
+    assert storage.deleted[0] == storage.saved[0][0]
     with sqlite_session_factory() as session:
         assert list(session.scalars(select(UploadFile))) == []
 

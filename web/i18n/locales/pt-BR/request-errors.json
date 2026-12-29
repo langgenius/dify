@@ -50,6 +50,7 @@
   "code.document_already_finished": "O documento já foi processado. Atualize a página ou abra os detalhes do documento.",
   "code.draft_workflow_not_exist": "O rascunho do fluxo de trabalho ainda não foi inicializado.",
   "code.draft_workflow_not_sync": "O fluxo de trabalho foi alterado em outro lugar. Atualize a página e envie novamente.",
+  "code.draft_workflow_replaced": "Este fluxo de trabalho foi substituído por uma importação ou uma versão restaurada. Recarregue a página para vê-lo e continuar editando.",
   "code.education_activate_failed": "Não foi possível ativar o desconto educacional.",
   "code.education_activate_limit": "Muitas tentativas de ativação. Tente novamente mais tarde.",
   "code.education_verify_failed": "Não foi possível verificar seu status educacional.",

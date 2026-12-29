@@ -159,9 +159,48 @@ def test_check_without_an_app_reads_no_target() -> None:
     assert store.events == ["open:workspace-1:[]", "close"]
 
 
+def test_check_refuses_a_conversation_variable_the_import_cannot_build() -> None:
+    data = yaml.safe_load(_dsl("workflow", _START, _END))
+    data["workflow"]["conversation_variables"] = [{"value_type": "string", "value": "hello"}]
+
+    with pytest.raises(DslNotCheckableError, match="workflow.conversation_variables: missing name"):
+        DslImportService(store=_Store()).check(_CONTEXT, yaml.safe_dump(data), None)
+
+
 def _padded(yaml_content: str) -> str:
     """A valid DSL over the size limit only because of a trailing comment."""
     return yaml_content + "#" + "x" * DSL_MAX_SIZE + "\n"
+
+
+@pytest.mark.parametrize(
+    ("section", "value", "message"),
+    [
+        ("conversation_variables", None, "must be a list"),
+        ("environment_variables", None, "must be a list"),
+        ("environment_variables", [None], "must be a list"),
+        ("conversation_variables", [{"name": "a", "value_type": "string", "value": "", "description": None}], ""),
+        ("conversation_variables", [{"name": "a", "value_type": "string", "value": v} for v in "xy"], "named a"),
+        ("environment_variables", [{"name": "a", "value_type": "string", "value": v} for v in "xy"], "named a"),
+        (
+            "environment_variables",
+            [{"name": "a", "value_type": "boolean", "value": True}],
+            "a can't have the type boolean",
+        ),
+        (
+            "environment_variables",
+            [{"id": "1", "name": name, "value_type": "string", "value": ""} for name in "ab"],
+            "has the id 1",
+        ),
+        ("features", None, "must be a mapping"),
+        ("features", {"opening_statement": 42}, "opening_statement"),
+    ],
+)
+def test_check_refuses_settings_the_import_cannot_save(section: str, value: object, message: str) -> None:
+    data = yaml.safe_load(_dsl("advanced-chat", _START))
+    data["workflow"][section] = value
+
+    with pytest.raises(DslNotCheckableError, match=f"workflow.{section}.*{message}"):
+        DslImportService(store=_Store()).check(_CONTEXT, yaml.safe_dump(data), None)
 
 
 def test_check_refuses_a_dsl_over_the_size_limit() -> None:

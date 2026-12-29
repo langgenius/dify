@@ -18,6 +18,17 @@ class FileUploadPolicy:
     audio_size_limit_mib: int
     blocked_extensions: frozenset[str]
 
+    @property
+    def largest_file_bytes(self) -> int:
+        """Postcondition: the byte limit of the kind of file that may be largest."""
+        limits = (
+            self.file_size_limit_mib,
+            self.image_size_limit_mib,
+            self.video_size_limit_mib,
+            self.audio_size_limit_mib,
+        )
+        return max(limits) * _BYTES_PER_MIB
+
     def _size_limit_mib(self, *, extension: str, default_file_size_limit: int | None) -> int:
         """Return the media limit or the non-media override in MiB, preserving an explicit zero."""
         if extension in IMAGE_EXTENSIONS:

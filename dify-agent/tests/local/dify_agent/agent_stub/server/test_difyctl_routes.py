@@ -279,7 +279,6 @@ async def test_difyctl_forwards_protected_request_with_header_allowlist_and_pat(
                     "Accept": "text/event-stream",
                     "X-Dify-Stream-Result": "1",
                     "X-Dify-Job-Wait-Seconds": "30",
-                    "X-Dify-File-Result": "inline",
                     "Idempotency-Key": "idem-1",
                     "Authorization": "Bearer forged-inbound",
                     "X-Evil-Header": "drop-me",
@@ -303,7 +302,6 @@ async def test_difyctl_forwards_protected_request_with_header_allowlist_and_pat(
         assert req.headers["accept"] == "text/event-stream"
         assert req.headers["x-dify-stream-result"] == "1"
         assert req.headers["x-dify-job-wait-seconds"] == "30"
-        assert req.headers["x-dify-file-result"] == "inline"
         assert req.headers["idempotency-key"] == "idem-1"
         assert "x-evil-header" not in req.headers
         assert "cookie" not in req.headers

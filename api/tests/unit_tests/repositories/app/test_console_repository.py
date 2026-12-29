@@ -114,9 +114,9 @@ def test_runtime_app_requires_an_unarchived_tenant_without_requiring_the_api_sur
     assert not repository.has_active_app(tenant_id=WORKSPACE, app_id=app.id)
 
 
-@pytest.mark.parametrize("case", ["visible", "missing", "disabled_api", "disabled_status", "foreign_workspace"])
-def test_visible_app_lookup_checks_workspace_status_and_api(sqlite_session: Session, case: str) -> None:
-    app = persist_app(sqlite_session, enable_api=case != "disabled_api")
+@pytest.mark.parametrize("case", ["visible", "api_off", "missing", "disabled_status", "foreign_workspace"])
+def test_app_lookup_checks_workspace_and_status_and_not_the_api(sqlite_session: Session, case: str) -> None:
+    app = persist_app(sqlite_session, enable_api=case != "api_off")
     if case == "disabled_status":
         sqlite_session.execute(
             text("UPDATE apps SET status = :status WHERE id = :app_id"), {"status": "disabled", "app_id": app.id}
@@ -127,7 +127,7 @@ def test_visible_app_lookup_checks_workspace_status_and_api(sqlite_session: Sess
 
     result = ConsoleAppRepository.get_visible_app_by_id(app_id, sqlite_session, tenant_id=tenant_id)
 
-    if case == "visible":
+    if case in {"visible", "api_off"}:
         assert result is app
     else:
         assert result is None

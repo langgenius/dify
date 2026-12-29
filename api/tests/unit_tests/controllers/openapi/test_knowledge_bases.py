@@ -5,8 +5,10 @@ from typing import override
 
 import pytest
 
-from controllers.openapi._models import KNOWLEDGE_TOP_K
+from controllers.openapi import datasets as dataset_controller
+from controllers.openapi._models import KNOWLEDGE_TOP_K, DatasetListQuery, DatasetListResponse
 from controllers.openapi.auth.context import Context
+from controllers.openapi.datasets import DatasetsApi
 from controllers.openapi.knowledge_bases import KnowledgeBasesApi, knowledge_base_row
 from machinery.context import RequestContext
 from services.knowledge.datasets.contracts import DatasetListFilter
@@ -139,3 +141,32 @@ def test_list_delegates_to_account_visible_use_case_and_serializes_page(monkeypa
     assert (row.id, row.name, row.document_count, row.usable) == ("ds-1", "Docs", 3, True)
     assert row.node_data.dataset_ids == ["ds-1"]
     assert row.node_data.retrieval_mode == "multiple"
+
+
+def _listed(monkeypatch: pytest.MonkeyPatch, query: DatasetListQuery) -> DatasetListResponse:
+    found = AccountVisibleDatasetServiceFake()
+    services = ApplicationServicesFake(knowledge=KnowledgeServicesFake(datasets=found))
+    monkeypatch.setattr(dataset_controller, "application_services", lambda: services)
+    answer = unwrap(DatasetsApi.get)(DatasetsApi(), ContextFake(REQUEST_CONTEXT), "workspace-1", query=query)
+    assert found.calls == [(REQUEST_CONTEXT, DatasetListFilter(page=2, limit=1, keyword="Docs"))]
+    return answer
+
+
+def test_a_plain_dataset_list_leaves_out_the_step_and_says_how_to_get_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    answer = _listed(monkeypatch, DatasetListQuery(page=2, limit=1, query="Docs"))
+
+    [row] = answer.model_dump(mode="json")["data"]
+    assert (row["id"], row["document_count"], row["usable"], "node_data" in row) == ("ds-1", 3, True, False)
+    [hint] = answer.hints
+    assert hint.op == "get.dataset"
+    assert hint.input == {"workspace_id": "workspace-1", "page": 2, "limit": 1, "query": "Docs", "for_workflow": True}
+
+
+def test_a_dataset_list_for_a_workflow_has_the_same_step_data_as_the_retired_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answer = _listed(monkeypatch, DatasetListQuery(page=2, limit=1, query="Docs", for_workflow=True))
+
+    [row] = answer.model_dump(mode="json")["data"]
+    assert row["node_data"] == knowledge_base_row(_record()).node_data.model_dump(mode="json")
+    assert answer.hints == []

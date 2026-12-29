@@ -907,6 +907,47 @@ class TestWorkflowServiceCases:
             assert workflow.environment_variables == existing_environment_variables
             assert workflow.conversation_variables == existing_conversation_variables
 
+        def test_a_save_drawn_on_a_graph_from_before_an_import_is_refused(
+            self, workflow_service: WorkflowService, sqlite_session: Session
+        ):
+            app = TestWorkflowAssociatedDataFactory.create_app()
+            account = TestWorkflowAssociatedDataFactory.create_account()
+            workflow = TestWorkflowAssociatedDataFactory.create_workflow()
+            sqlite_session.add(workflow)
+            sqlite_session.commit()
+
+            def save(graph: dict[str, object], *, imported: bool = False) -> dict[str, object]:
+                with patch("services.workflow_service.app_draft_workflow_was_synced"):
+                    workflow_service.sync_draft_workflow(
+                        app_model=app,
+                        graph=graph,
+                        features={},
+                        unique_hash=workflow.unique_hash,
+                        account=account,
+                        environment_variables=[],
+                        conversation_variables=[],
+                        session=sqlite_session,
+                        graph_only=not imported,
+                        imported=imported,
+                    )
+                return dict(workflow.graph_dict)
+
+            def titled(title: str) -> dict[str, object]:
+                graph = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
+                graph["nodes"][0]["data"]["title"] = title
+                return graph
+
+            drawn = save(titled("Drawn") | {"replacement_id": None})
+            assert "replacement_id" not in drawn
+
+            imported = save(titled("Imported"), imported=True)
+            with pytest.raises(WorkflowHashNotEqualError):
+                save(titled("Old") | {"replacement_id": None})
+            assert workflow.graph_dict == imported
+
+            edited = save(titled("Edited") | {"replacement_id": imported["replacement_id"]})
+            assert edited["replacement_id"] == imported["replacement_id"]
+
         def test_sync_draft_workflow_graph_only_creates_complete_initial_draft(
             self, workflow_service: WorkflowService, sqlite_session: Session
         ):
@@ -1001,7 +1042,10 @@ class TestWorkflowServiceCases:
                 app_id=app.id,
                 type=WorkflowType.WORKFLOW,
                 version="2026-03-19T00:00:00",
-                graph=json.dumps(TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()),
+                graph=json.dumps(
+                    TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
+                    | {"replacement_id": "published-import"}
+                ),
                 _features=json.dumps(legacy_features),
                 created_by=account.id,
                 _environment_variables=[],
@@ -1055,6 +1099,9 @@ class TestWorkflowServiceCases:
                 session=sqlite_session,
                 for_update=True,
             )
+            replacement_id = draft_workflow.graph_dict["replacement_id"]
+            assert replacement_id != "published-import"
+            assert draft_workflow.graph_dict == {**source_workflow.graph_dict, "replacement_id": replacement_id}
             retire_unowned.assert_called_once_with(
                 tenant_id=app.tenant_id,
                 agent_ids={"retired-agent"},
@@ -2233,7 +2280,7 @@ class TestWorkflowServiceCases:
 
         These helpers gate `publish_workflow` when `PluginManager` is enabled.
         Each test focuses on a distinct branch inside `_validate_workflow_credentials`,
-        `_validate_llm_model_config`, `_check_default_tool_credential`, and the
+        `validate_llm_model_config`, `_check_default_tool_credential`, and the
         load-balancing path.
         """
 
@@ -2282,7 +2329,7 @@ class TestWorkflowServiceCases:
             ]
 
             with (
-                patch.object(service, "_validate_llm_model_config") as validate_model,
+                patch.object(service, "validate_llm_model_config") as validate_model,
                 patch.object(service, "_validate_load_balancing_credentials") as validate_load_balancing,
             ):
                 service._validate_workflow_credentials(workflow, session=sqlite_session)
@@ -2355,7 +2402,7 @@ class TestWorkflowServiceCases:
             workflow = self._make_workflow(nodes)
 
             # Act + Assert
-            with patch.object(service, "_validate_llm_model_config", side_effect=RuntimeError("boom")):
+            with patch.object(service, "validate_llm_model_config", side_effect=RuntimeError("boom")):
                 with pytest.raises(ValueError, match="boom"):
                     service._validate_workflow_credentials(workflow, session=sqlite_session)
 
@@ -2394,7 +2441,7 @@ class TestWorkflowServiceCases:
             mock_check.assert_called_once()  # provider-a has credential_id
             mock_default.assert_called_once_with("tenant-1", "provider-b", session=sqlite_session)
 
-        # --- _validate_llm_model_config ---
+        # --- validate_llm_model_config ---
 
         def test_validate_llm_model_config_should_raise_value_error_on_failure(self, service: WorkflowService) -> None:
             """If ModelManager raises any exception it must be wrapped into ValueError."""
@@ -2405,7 +2452,7 @@ class TestWorkflowServiceCases:
             with patch("services.workflow_service.create_plugin_model_assembly", return_value=assembly):
                 # Act + Assert
                 with pytest.raises(ValueError, match="Failed to validate LLM model configuration"):
-                    service._validate_llm_model_config("tenant-1", "openai", "gpt-4")
+                    service.validate_llm_model_config("tenant-1", "openai", "gpt-4")
 
         def test_validate_llm_model_config_model_not_found(self, service: WorkflowService) -> None:
             """Test ValueError when model is not found in provider configurations."""
@@ -2417,7 +2464,7 @@ class TestWorkflowServiceCases:
             with patch("services.workflow_service.create_plugin_model_assembly", return_value=assembly):
                 # Act + Assert
                 with pytest.raises(ValueError, match="Model gpt-4 not found for provider openai"):
-                    service._validate_llm_model_config("tenant-1", "openai", "gpt-4")
+                    service.validate_llm_model_config("tenant-1", "openai", "gpt-4")
 
         # --- _check_default_tool_credential ---
 

@@ -41,6 +41,10 @@ class WorkflowHashNotEqualError(Exception):
     pass
 
 
+class WorkflowReplacedError(WorkflowHashNotEqualError):
+    """The graph was drawn on one that an import or a restore has replaced since."""
+
+
 class DraftChangedError(Exception):
     """The draft no longer matches the export an overwrite is based on."""
 

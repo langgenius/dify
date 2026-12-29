@@ -32,22 +32,26 @@ def active_app_backed_agent_filter(tenant_id: str) -> ColumnElement[bool]:
     )
 
 
+def roster_agent_apps_statement(*, tenant_id: str) -> Select[tuple[Agent, App]]:
+    """Select the workspace's active roster Agents, each with its normal public App."""
+    return (
+        select(Agent, App)
+        .join_from(App, Agent, (App.id == Agent.app_id) & (App.tenant_id == Agent.tenant_id))
+        .where(
+            active_app_backed_agent_filter(tenant_id),
+            App.mode == AppMode.AGENT,
+            App.status == AppStatus.NORMAL,
+        )
+    )
+
+
 def roster_agent_app_statement(*, tenant_id: str, agent_id: str) -> Select[tuple[Agent, App]]:
     """Select the requested roster Agent and its normal public App in the same tenant.
 
     Use the public App id here even when the Agent has a separate runtime App.
     Callers that only need an id can narrow the projection before execution.
     """
-    return (
-        select(Agent, App)
-        .join_from(App, Agent, (App.id == Agent.app_id) & (App.tenant_id == Agent.tenant_id))
-        .where(
-            active_app_backed_agent_filter(tenant_id),
-            Agent.id == agent_id,
-            App.mode == AppMode.AGENT,
-            App.status == AppStatus.NORMAL,
-        )
-    )
+    return roster_agent_apps_statement(tenant_id=tenant_id).where(Agent.id == agent_id)
 
 
 def find_roster_agent_app_id(session: Session, *, tenant_id: str, agent_id: str) -> str | None:
@@ -78,6 +82,30 @@ def find_app_roster_agent(session: Session, app: App) -> Agent | None:
     if app.mode != AppMode.AGENT:
         return None
     return get_app_backing_agent(session, tenant_id=app.tenant_id, app_id=app.id)
+
+
+def lock_app_with_agent(session: Session, app: App) -> tuple[App | None, Agent | None]:
+    """Lock and refresh an App and the active standalone Agent that shares its name and icon.
+
+    Everyone who writes an Agent locks the Agent first, then its App, then its draft. A second order would deadlock
+    with a rename, a publish or an import of the same Agent. The App is None when it is gone.
+    """
+    agent = None
+    if app.mode == AppMode.AGENT:
+        agent = session.scalar(
+            select(Agent)
+            .where(active_app_backed_agent_filter(app.tenant_id), Agent.app_id == app.id)
+            .limit(1)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    locked = session.scalar(
+        select(App)
+        .where(App.id == app.id, App.tenant_id == app.tenant_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return locked, agent
 
 
 def is_agent_app_access_ready(session: Session, app: App) -> bool:

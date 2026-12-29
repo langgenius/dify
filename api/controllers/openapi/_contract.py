@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from functools import wraps
 from typing import Any, Final, Protocol, get_args, get_origin, override
 
@@ -37,23 +38,26 @@ from controllers.openapi._hints import next_page_hint, page_after
 from controllers.openapi._models import PaginationEnvelope
 from controllers.openapi._multipart import body_from_request
 from controllers.openapi._stream_result import answers_stream_or_job, check_stream_op
-from controllers.openapi._transfer import answers_file_as_transfer
-from controllers.openapi._upload import file_fields, folder_fields
+from controllers.openapi._upload import UploadLimits, file_fields, upload_limits
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import Requirement
 from controllers.openapi.auth.router import subject_router
 from controllers.openapi.auth.spec import AdmissionContext, CatalogMeta, Effect, EndpointSpec, Example, Kind
 from controllers.openapi.auth.subjects import Subject
 from enums import DeploymentEdition
+from libs.archive_writer import ArchiveLimits
+from services.file_upload_policy import configured_file_upload_policy
 
 __all__ = [
     "MULTIPART_HEADER_BYTES_PER_PART",
     "CapRequestBody",
     "Effect",
     "Example",
+    "FileLimits",
     "Kind",
     "accepts",
     "endpoint",
+    "file_limits_of",
     "multipart_header_allowance",
     "op_of",
     "paginated",
@@ -114,9 +118,40 @@ def multipart_header_allowance(parts: int) -> int:
     return parts * MULTIPART_HEADER_BYTES_PER_PART
 
 
-def _read_body(body_file_fields: frozenset[str], body_folder_fields: frozenset[str]) -> dict[str, Any]:
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FileLimits:
+    """The files one call of an operation may carry together. ``max_files`` is None when the operation sets no number,
+    ``folder`` when it takes no folder."""
+
+    max_bytes: int
+    max_files: int | None
+    folder: ArchiveLimits | None
+
+
+def file_limits_of(spec: EndpointSpec) -> FileLimits:
+    """Postcondition: the limits the operation's file field declares, else the largest file an app takes."""
+    declared = upload_limits(spec.catalog.body)
+    if declared is None:
+        largest = configured_file_upload_policy().largest_file_bytes
+        return FileLimits(max_bytes=largest, max_files=None, folder=None)
+    max_files, max_bytes = declared.max_files(), declared.max_bytes()
+    folder = ArchiveLimits(max_entries=max_files, max_bytes=max_bytes) if declared.folder else None
+    return FileLimits(max_bytes=max_bytes, max_files=max_files, folder=folder)
+
+
+def _cap_for(body: type[BaseModel], limits: UploadLimits) -> CapRequestBody:
+    """Postcondition: the cap that lets through ``limits`` and one part for each other field of ``body``."""
+    other_fields = len(body.model_fields) - 1
+
+    def parts() -> int:
+        return limits.max_files() + other_fields
+
+    return CapRequestBody(max_bytes=lambda: limits.max_bytes() + multipart_header_allowance(parts()), max_parts=parts)
+
+
+def _read_body(body_file_fields: frozenset[str]) -> dict[str, Any]:
     try:
-        return body_from_request(file_fields=body_file_fields, folder_fields=body_folder_fields)
+        return body_from_request(file_fields=body_file_fields)
     except RequestEntityTooLarge as exc:
         limit = request.max_content_length
         if limit is None:
@@ -154,7 +189,6 @@ def accepts(
 
     def decorator[**P, R](view: Callable[P, R]) -> Callable[P, R]:
         body_file_fields = file_fields(body) if body is not None else frozenset()
-        body_folder_fields = folder_fields(body) if body is not None else frozenset()
         query_list_fields = _list_fields(query) if query is not None else ()
 
         @wraps(view)
@@ -163,13 +197,13 @@ def accepts(
                 if query is not None:
                     kwargs["query"] = query_params_from_request(query, list_fields=query_list_fields)
                 if body_file_fields:
-                    # End the login step's read transaction, so the body's files (multipart parts or transfers)
+                    # End the login step's read transaction, so the body's files
                     # are never read while it holds a connection.
                     ctx = kwargs.get("ctx")
                     if isinstance(ctx, Context):
                         end_read_transaction(ctx.session)
                 if body is not None:
-                    kwargs["body"] = body.model_validate(_read_body(body_file_fields, body_folder_fields))
+                    kwargs["body"] = body.model_validate(_read_body(body_file_fields))
             except ValidationError as exc:
                 # Sanitized 422 — no pydantic `url` (version) or `input` (user payload) leak.
                 refuse_invalid_request(exc.errors(include_url=False, include_input=False, include_context=False))
@@ -281,8 +315,14 @@ def endpoint(
     ``examples`` are complete inputs the catalog shows
     next to the schema. ``mcp=False`` keeps the op out of the MCP tools; the catalog still lists it.
     ``grant_scope`` adds a grant scope an MCP sign-in needs on top of what ``effect`` implies.
+
+    Files need nothing here: the body's ``UploadPart`` fields and ``kind`` say it, for difyctl and MCP alike. A field's
+    ``UploadLimits`` cap the request after ``requirements``.
     """
     requirements = tuple(requirements)
+    limits = upload_limits(body)
+    if body is not None and limits is not None:
+        requirements = (*requirements, _cap_for(body, limits))
     for requirement in requirements:
         if not isinstance(requirement, Requirement):
             raise TypeError(f"requirements must be instances of Requirement, not {requirement!r}")
@@ -316,8 +356,6 @@ def endpoint(
         decorated = view
         if kind is Kind.LIST:
             decorated = paginated(op)(decorated)
-        if kind is Kind.FILE:
-            decorated = answers_file_as_transfer(decorated)
         if kind is Kind.SSE:
             decorated = answers_stream_or_job(op)(decorated)
         if query is not None or body is not None:

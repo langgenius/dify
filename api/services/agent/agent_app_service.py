@@ -51,6 +51,10 @@ class AgentAppAccessStore(Protocol):
         """Select the config of a tenant workflow node."""
         ...
 
+    def is_roster_app(self, *, tenant_id: str, app_id: str) -> bool:
+        """Report whether an active standalone Agent of the workspace owns the App."""
+        ...
+
     def resolve_existing_runtime_app_id(self, *, tenant_id: str, agent_id: str) -> str:
         """Return the tenant's existing runtime App ID without creating it."""
         ...
@@ -329,6 +333,10 @@ class AgentAppAccessService:
         return self._store.resolve_workflow_config_selection(
             context, app_id, node_id=node_id, version_id=version_id, build=build, for_write=for_write
         )
+
+    def is_roster_app(self, *, tenant_id: str, app_id: str) -> bool:
+        """Report whether an active standalone Agent of the workspace owns the App."""
+        return self._store.is_roster_app(tenant_id=tenant_id, app_id=app_id)
 
     def resolve_existing_runtime_app_id(self, context: RequestContext, agent_id: str) -> str:
         """Require an existing runtime App in the admitted workspace without writing."""

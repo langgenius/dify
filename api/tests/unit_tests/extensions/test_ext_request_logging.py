@@ -21,6 +21,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.test import Client
 
 from controllers.openapi._audit import emit_personal_request
+from controllers.openapi._inner_call import CallStep
 from core.logging.context import (
     LoggingContext,
     get_logging_context,
@@ -538,6 +539,7 @@ def test_proof_is_consumed_before_telemetry_and_task_publication(
             http_status=response.status_code,
             streaming=False,
             trace_id=get_trace_id(),
+            step=CallStep.RAN,
         )
 
     headers = {

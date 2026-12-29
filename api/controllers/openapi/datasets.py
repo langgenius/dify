@@ -15,7 +15,7 @@ from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.fields import SimpleResultResponse
 from controllers.common.rbac import DatasetId, RBACCheck, RBACPermission
 from controllers.openapi import openapi_ns
-from controllers.openapi._contract import Effect, Example, Kind, endpoint
+from controllers.openapi._contract import Effect, Example, Kind, endpoint, op_of
 from controllers.openapi._models import (
     DatasetCreatePayload,
     DatasetDetailResponse,
@@ -23,7 +23,9 @@ from controllers.openapi._models import (
     DatasetListResponse,
     DatasetPermission,
     DatasetResponse,
+    DatasetRow,
     DatasetUpdatePayload,
+    DatasetWorkflowRow,
     DocumentAndBatchResponse,
     DocumentBatchItem,
     DocumentCreateByTextPayload,
@@ -34,6 +36,8 @@ from controllers.openapi._models import (
     DocumentResponse,
     DocumentUpdateByTextPayload,
     DocumentUpdateResponse,
+    Hint,
+    KnowledgeRetrievalFragment,
 )
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import (
@@ -172,6 +176,20 @@ def _dataset_row(record: Mapping[str, Any]) -> DatasetResponse:
     )
 
 
+def _list_row(record: Mapping[str, Any]) -> DatasetRow:
+    return DatasetRow(
+        **_dataset_row(record).model_dump(),
+        document_count=record["document_count"],
+        usable=record.get("embedding_available") is not False,
+    )
+
+
+def _workflow_row(record: Mapping[str, Any]) -> DatasetWorkflowRow:
+    return DatasetWorkflowRow(
+        **_list_row(record).model_dump(), node_data=KnowledgeRetrievalFragment(dataset_ids=[record["id"]])
+    )
+
+
 def _dataset_detail_row(record: Mapping[str, Any]) -> DatasetDetailResponse:
     return DatasetDetailResponse(
         **_dataset_row(record).model_dump(),
@@ -277,8 +295,11 @@ class DatasetsApi(Resource):
         op="get.dataset",
         pat_policy=_PAT,
         kind=Kind.LIST,
-        summary="Knowledge bases in the workspace",
-        examples=(Example(title="List the first page of knowledge bases", input={"page": 1, "limit": 20}),),
+        summary="Knowledge bases in the workspace that you can use",
+        examples=(
+            Example(title="Find product docs", input={"query": "product"}),
+            Example(title="Find one to use in a workflow", input={"query": "product", "for_workflow": True}),
+        ),
         requirements=WORKSPACE_READ_GUARDS,
         query=DatasetListQuery,
         returns=(HTTPStatus.OK, DatasetListResponse, "Knowledge bases"),
@@ -289,12 +310,22 @@ class DatasetsApi(Resource):
             ctx.request_context,
             DatasetListFilter(page=query.page, limit=query.limit, keyword=query.query or None),
         )
-        return DatasetListResponse.build(
+        row_of = _workflow_row if query.for_workflow else _list_row
+        answer = DatasetListResponse.build(
             page=page["page"],
             limit=page["limit"],
             total=page["total"],
-            items=[_dataset_row(item) for item in page["data"]],
+            items=[row_of(item) for item in page["data"]],
         )
+        if answer.data and not query.for_workflow:
+            answer.hints = [
+                Hint(
+                    summary="To use one in a workflow, get its node_data with this call. An Agent only needs its id",
+                    op=op_of(DatasetsApi.get),
+                    input={"workspace_id": workspace_id, **query.model_dump(), "for_workflow": True},
+                )
+            ]
+        return answer
 
     @endpoint(
         op="create.dataset",

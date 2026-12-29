@@ -50,6 +50,7 @@
   "code.document_already_finished": "Tài liệu đã được xử lý. Hãy làm mới trang hoặc mở chi tiết tài liệu.",
   "code.draft_workflow_not_exist": "Quy trình làm việc nháp chưa được khởi tạo.",
   "code.draft_workflow_not_sync": "Quy trình làm việc đã bị thay đổi ở nơi khác. Hãy làm mới trang và gửi lại.",
+  "code.draft_workflow_replaced": "Quy trình làm việc này đã được thay thế bởi một bản nhập hoặc phiên bản được khôi phục. Hãy tải lại trang để xem và tiếp tục chỉnh sửa.",
   "code.education_activate_failed": "Không thể kích hoạt ưu đãi giáo dục.",
   "code.education_activate_limit": "Quá nhiều lần thử kích hoạt. Hãy thử lại sau.",
   "code.education_verify_failed": "Không thể xác minh tư cách giáo dục của bạn.",

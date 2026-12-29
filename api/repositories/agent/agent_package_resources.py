@@ -94,7 +94,9 @@ def read_agent_package_configuration(
     if snapshot is None:
         raise AgentPackageVersionMissingError()
     return AgentPackageConfiguration(
-        soul=AgentSoulConfig.model_validate(snapshot.config_snapshot_dict), snapshot_id=snapshot.id, include_draft=False
+        soul=AgentSoulConfig.model_validate(snapshot.config_snapshot_dict),
+        snapshot_id=snapshot.id,
+        include_draft=version_id is None,
     )
 
 

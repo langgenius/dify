@@ -36,6 +36,18 @@ from services.entities.dsl_entities import ImportStatus
 
 _COPY_CHUNK_SIZE = 1024 * 1024
 _ALLOWED_COMPRESSIONS = {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}
+_NAMED_PROBLEMS = 5
+
+
+def invalid_part(part: str, error: ValueError) -> InvalidRosterAgentPackageError:
+    """Name the settings that are wrong, never their values, so that whoever wrote ``part`` can correct them."""
+    reasons = [str(error)]
+    if isinstance(error, ValidationError):
+        reasons = [
+            ": ".join(filter(None, [".".join(map(str, problem["loc"])), problem["msg"]]))
+            for problem in error.errors(include_url=False, include_input=False, include_context=False)[:_NAMED_PROBLEMS]
+        ]
+    return InvalidRosterAgentPackageError(f"{part} is invalid: {'; '.join(reasons)}")
 
 
 class RosterAgentPackageReader:
@@ -119,13 +131,13 @@ class RosterAgentPackageReader:
                         }:
                             raise ValueError("unsupported App DSL version")
                     except ValueError as exc:
-                        raise InvalidRosterAgentPackageError("Roster Agent package app is invalid") from exc
+                        raise invalid_part("Roster Agent package app", exc) from exc
                     apps[app_resource.path] = app
                     members[app_resource.path] = RosterAgentPackageMember(size=app_size, sha256=app_resource.sha256)
                 try:
                     manifest.validate_apps(apps)
                 except ValueError as exc:
-                    raise InvalidRosterAgentPackageError("Roster Agent package app is invalid") from exc
+                    raise invalid_part("Roster Agent package app", exc) from exc
 
                 expected_paths = {
                     "manifest.yaml",
@@ -348,8 +360,7 @@ class RosterAgentPackageReader:
         if resource is not None and digest != resource.sha256:
             raise InvalidRosterAgentPackageError(f"Roster Agent package {path} failed integrity checks")
         try:
-            # The custom SafeLoader also rejects duplicate keys and aliases.
-            return yaml.load(payload, Loader=_PackageYamlLoader), size  # noqa: S506
+            return load_package_yaml(payload), size
         except (UnicodeDecodeError, yaml.YAMLError, ValueError, RecursionError) as exc:
             raise InvalidRosterAgentPackageError(
                 f"Roster Agent package {path.removesuffix('.yaml')} is invalid"
@@ -378,4 +389,10 @@ class _PackageYamlLoader(yaml.SafeLoader):
         return result
 
 
-__all__ = ["RosterAgentPackageReader"]
+def load_package_yaml(content: bytes | str) -> Any:
+    """Parse an untrusted package document. Raises yaml.YAMLError, or ValueError for a duplicate key, an alias
+    or a non-string key, which a plain safe load would accept or silently collapse."""
+    return yaml.load(content, Loader=_PackageYamlLoader)  # noqa: S506
+
+
+__all__ = ["RosterAgentPackageReader", "load_package_yaml"]

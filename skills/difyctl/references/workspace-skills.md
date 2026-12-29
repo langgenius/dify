@@ -2,6 +2,15 @@
 
 A workspace skill is a folder with a `SKILL.md` at its root, plus any files it uses. Skills have a draft and published versions. Import writes the draft. Agents use only what is published.
 
+## Contents
+
+- [Find a skill](#find-a-skill)
+- [Create a skill](#create-a-skill)
+- [Change a skill](#change-a-skill)
+- [Read what is live](#read-what-is-live)
+- [Roll back](#roll-back)
+- [Rules](#rules)
+
 ## Find a skill
 
 1. `difyctl get skill` lists the skills in the workspace.

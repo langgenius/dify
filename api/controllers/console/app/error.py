@@ -168,6 +168,14 @@ class DraftWorkflowNotExist(BaseHTTPException):
     code = 404
 
 
+class DraftWorkflowReplaced(BaseHTTPException):
+    error_code = "draft_workflow_replaced"
+    description = (
+        "This workflow was replaced by an import or a restored version. Reload the page to see it and go on editing."
+    )
+    code = 409
+
+
 class DraftWorkflowNotSync(BaseHTTPException):
     error_code = "draft_workflow_not_sync"
     description = "Workflow graph might have been modified, please refresh and resubmit."

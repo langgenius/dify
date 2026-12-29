@@ -13,6 +13,7 @@ from opentelemetry import propagate, trace
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from configs import dify_config
+from constants import INNER_CALL_KEY
 from core.logging.context import (
     WireRequestID,
     clear_request_context,
@@ -25,9 +26,17 @@ from extensions.otel.instrumentation import set_correlation_span_attributes
 
 logger = logging.getLogger(__name__)
 
-# Avoid reading a signed lookup before authentication or persisting its sealed credential.
-_BINDING_PATH = "/inner/api/knowledge-fs/tidb-binding"
 _PROOF_HEADER = "HTTP_X_DIFY_REQUEST_ID_PROOF"
+# Requests whose bodies are never read or logged here: a signed lookup and its sealed credential, and the MCP answers
+# and one-shot calls that carry a command good for one run with the caller's login.
+_PRIVATE_PATHS = ("/inner/api/knowledge-fs/tidb-binding", "/openapi/v1/mcp", "/openapi/v1/one-shot-calls/")
+
+
+def _is_private(request: flask.Request) -> bool:
+    if request.path.startswith(_PRIVATE_PATHS):
+        return True
+    return request.environ.get(INNER_CALL_KEY) is not None
+
 
 AccessLogAttributes = TypedDict(
     "AccessLogAttributes",
@@ -112,7 +121,7 @@ def _log_request_started(_sender, **_extra):
         return
 
     request = flask.request
-    if request.path == _BINDING_PATH:
+    if _is_private(request):
         return
     if not (_is_content_type_json(request.content_type) and request.data):
         logger.debug("Received Request %s -> %s", request.method, request.path)
@@ -147,14 +156,12 @@ def _log_request_finished(_sender, response: flask.Response | None, **_extra):
     duration_ms = None
     req_method = "-"
     route = "-"
-    req_path = "-"
     if flask.has_request_context():
         start_ts = g.get("__request_started_ts")
         if start_ts is not None:
             duration_ms = round((time.perf_counter() - start_ts) * 1000, 3)
             attributes["duration_ms"] = duration_ms
         req_method = flask.request.method
-        req_path = flask.request.path
         attributes["http.request.method"] = req_method
         if flask.request.url_rule is not None:
             route = flask.request.url_rule.rule
@@ -173,7 +180,10 @@ def _log_request_finished(_sender, response: flask.Response | None, **_extra):
     if not logger.isEnabledFor(logging.DEBUG):
         return
 
-    if req_path == _BINDING_PATH or not _is_content_type_json(response.content_type):
+    if flask.has_request_context() and _is_private(flask.request):
+        logger.debug("Response %s %s", response.status, response.content_type)
+        return
+    if not _is_content_type_json(response.content_type):
         logger.debug("Response %s %s", response.status, response.content_type)
         return
 

@@ -267,11 +267,10 @@ export type AppDslImportResponse = {
   warnings?: Array<DslImportWarning>
 }
 
-export type AppFileMaxBytes = {
-  audio: number
-  image: number
-  other: number
-  video: number
+export type AppFolderPayload = {
+  files: {
+    [key: string]: Blob | File | Array<Blob | File>
+  }
 }
 
 export type AppInfo = {
@@ -327,6 +326,23 @@ export type AppMode =
   | 'rag-pipeline'
   | 'workflow'
 
+export type AppPackageCheckResponse = {
+  changes: Array<FolderChangeRow>
+  hints?: Array<Hint>
+  issues: Array<FolderIssueRow>
+  savable: boolean
+  valid: boolean
+}
+
+export type AppPackageImportResponse = {
+  changes: Array<FolderChangeRow>
+  hints?: Array<Hint>
+  issues: Array<FolderIssueRow>
+  savable: boolean
+  saved: boolean
+  valid: boolean
+}
+
 export type AppSettingsInfo = {
   description?: string | null
   icon?: string | null
@@ -334,6 +350,29 @@ export type AppSettingsInfo = {
   icon_type?: string | null
   max_active_requests?: number | null
   name: string
+}
+
+export type AppTriggerListResponse = {
+  data: Array<AppTriggerRow>
+}
+
+export type AppTriggerPatch = {
+  enabled: boolean
+}
+
+export type AppTriggerRow = {
+  id: string
+  node_id: string | null
+  provider: string | null
+  status: string
+  title: string
+  type: string
+}
+
+export type AppWebhookResponse = {
+  node_id: string
+  test_url: string
+  url: string
 }
 
 export type BadRequestError = ErrorBody & {
@@ -344,6 +383,8 @@ export type BadRequestError = ErrorBody & {
 export type BinaryFileResponse = Blob | File
 
 export type ButtonStyle = 'accent' | 'default' | 'ghost' | 'primary'
+
+export type ChangeKind = 'added' | 'changed' | 'removed'
 
 export type ChatAppInfo = {
   description?: string | null
@@ -445,9 +486,24 @@ export type CreateAppPayload = {
   name: string
 }
 
+export type CreateRosterAgentPayload = {
+  description?: string | null
+  icon?: string | null
+  icon_background?: string | null
+  icon_type?: 'emoji' | 'image' | 'link' | null
+  name: string
+  role?: string | null
+}
+
 export type CreatedAppResponse = {
   app_id: string
   mode: string
+  name: string
+}
+
+export type CreatedRosterAgentResponse = {
+  app_id: string
+  hints?: Array<Hint>
   name: string
 }
 
@@ -518,13 +574,14 @@ export type DatasetDetailResponse = {
 export type DatasetIndexingTechnique = 'economy' | 'high_quality'
 
 export type DatasetListQuery = {
+  for_workflow?: boolean
   limit?: number
   page?: number
   query?: string
 }
 
 export type DatasetListResponse = {
-  data: Array<DatasetResponse>
+  data: Array<DatasetWorkflowRow | DatasetRow>
   has_more: boolean
   hints?: Array<Hint>
   limit: number
@@ -558,6 +615,26 @@ export type DatasetResponse = {
   updated_at: number
 }
 
+export type DatasetRow = {
+  created_at: number
+  description: string | null
+  document_count: number
+  embedding_model: string | null
+  embedding_model_provider: string | null
+  external_knowledge_api_id: string | null
+  external_knowledge_id: string | null
+  id: string
+  indexing_technique: string | null
+  name: string
+  permission: string
+  provider: string
+  retrieval_model: {
+    [key: string]: unknown
+  } | null
+  updated_at: number
+  usable: boolean
+}
+
 export type DatasetUpdatePayload = {
   description?: string | null
   external_knowledge_api_id?: string
@@ -577,6 +654,27 @@ export type DatasetUpdatePayload = {
   summary_index_setting?: {
     [key: string]: unknown
   } | null
+}
+
+export type DatasetWorkflowRow = {
+  created_at: number
+  description: string | null
+  document_count: number
+  embedding_model: string | null
+  embedding_model_provider: string | null
+  external_knowledge_api_id: string | null
+  external_knowledge_id: string | null
+  id: string
+  indexing_technique: string | null
+  name: string
+  node_data: KnowledgeRetrievalFragment
+  permission: string
+  provider: string
+  retrieval_model: {
+    [key: string]: unknown
+  } | null
+  updated_at: number
+  usable: boolean
 }
 
 export type DefaultModelPayload = {
@@ -868,16 +966,26 @@ export type FileResponse = {
   user_id?: string | null
 }
 
-export type FileResultResponse = {
-  file: TransferredFile
-}
-
 export type FileTransferMethod = 'datasource_file' | 'local_file' | 'remote_url' | 'tool_file'
 
 export type FileType = 'audio' | 'custom' | 'document' | 'image' | 'video'
 
 export type FileUploadPayload = {
   file: Blob | File
+}
+
+export type FolderChangeRow = {
+  kind: ChangeKind
+  subject: string
+}
+
+export type FolderIssueRow = {
+  code: string
+  loc: Array<string | number>
+  message: string
+  node_id: string | null
+  path: string | null
+  severity: string
 }
 
 export type FormInputConfig =
@@ -1404,6 +1512,33 @@ export type ModelListResponse = {
   total: number
 }
 
+export type ModelParameterRow = {
+  default: unknown
+  help: string | null
+  label: string | null
+  max: number | null
+  min: number | null
+  name: string
+  options: Array<string>
+  precision: number | null
+  required: boolean
+  type: ParameterType
+}
+
+export type ModelParametersQuery = {
+  model: string
+}
+
+export type ModelParametersResponse = {
+  data: Array<ModelParameterRow>
+}
+
+export type ModelPrice = {
+  currency: string
+  input: number
+  output: number | null
+}
+
 export type ModelProviderDetailResponse = {
   active_credential: CredentialRef | null
   configured: boolean
@@ -1436,11 +1571,13 @@ export type ModelRefQuery = {
 }
 
 export type ModelRow = {
+  context_size?: number | null
   features: Array<string>
   label: string | null
   model: string
   model_type: string
   node_model?: LlmModelBlock | null
+  price?: ModelPrice | null
   provider: string
   provider_label: string | null
   status: string
@@ -1514,10 +1651,14 @@ export type NodeTypeRow = {
 export type OpenApiErrorCode =
   | 'agent_access_disabled'
   | 'agent_not_published'
+  | 'agent_preview_unavailable'
   | 'app_deploy_unavailable'
+  | 'app_folder_invalid'
+  | 'app_folder_not_exportable'
   | 'app_in_use'
   | 'app_mode_mismatch'
   | 'app_not_published'
+  | 'app_trigger_not_found'
   | 'app_unavailable'
   | 'bad_gateway'
   | 'bad_request'
@@ -1528,8 +1669,8 @@ export type OpenApiErrorCode =
   | 'credential_invalid'
   | 'credential_not_found'
   | 'credential_oauth_only'
-  | 'download_link_expired'
   | 'draft_changed'
+  | 'draft_invalid'
   | 'draft_not_found'
   | 'dsl_invalid'
   | 'end_user_auth_in_trigger_workflow'
@@ -1537,7 +1678,6 @@ export type OpenApiErrorCode =
   | 'env_variable_not_found'
   | 'file_extension_blocked'
   | 'file_too_large'
-  | 'file_transfers_disabled'
   | 'filename_not_exists'
   | 'forbidden'
   | 'form_not_found'
@@ -1566,6 +1706,9 @@ export type OpenApiErrorCode =
   | 'node_type_not_found'
   | 'not_acceptable'
   | 'not_found'
+  | 'one_shot_call_files_differ'
+  | 'one_shot_call_gone'
+  | 'one_shot_call_outdated'
   | 'plugin_install_forbidden'
   | 'plugin_not_installed'
   | 'plugin_service_unavailable'
@@ -1591,6 +1734,7 @@ export type OpenApiErrorCode =
   | 'test_credentials_not_ready'
   | 'too_many_files'
   | 'too_many_requests'
+  | 'tool_not_found'
   | 'transfers_busy'
   | 'trigger_subscription_conflict'
   | 'trigger_subscription_limit_exceeded'
@@ -1601,22 +1745,13 @@ export type OpenApiErrorCode =
   | 'unknown'
   | 'unsupported_file_type'
   | 'unsupported_media_type'
-  | 'upload_already_received'
   | 'upload_archive_invalid'
-  | 'upload_field_too_long'
-  | 'upload_is_a_folder'
-  | 'upload_is_one_file'
-  | 'upload_link_expired'
-  | 'upload_not_a_zip'
-  | 'upload_not_found'
-  | 'upload_not_received'
-  | 'upload_too_large'
   | 'version_not_found'
   | 'version_not_restorable'
-  | 'webapp_access_mode_console_only'
   | 'webapp_access_requires_ee'
   | 'webapp_access_unavailable'
   | 'webapp_public_access_disabled'
+  | 'webhook_not_found'
 
 export type OpenApiFormSubmitPayload = {
   action: string
@@ -1638,6 +1773,8 @@ export type ParagraphInputConfig = {
   output_variable_name: string
   type?: 'paragraph'
 }
+
+export type ParameterType = 'boolean' | 'float' | 'int' | 'string' | 'text'
 
 export type PluginCategory =
   | 'agent-strategy'
@@ -1775,6 +1912,17 @@ export type PublishResponse = {
   warning?: string | null
 }
 
+export type PublishRosterAgentPayload = {
+  version_note?: string | null
+}
+
+export type PublishRosterAgentResponse = {
+  first_publication: boolean
+  hints?: Array<Hint>
+  version: number
+  version_id: string
+}
+
 export type ReleaseCheckName = 'draft_valid' | 'tested'
 
 export type ReleaseCheckResponse = {
@@ -1806,11 +1954,57 @@ export type RevokeResponse = {
   status: string
 }
 
+export type RosterAgentDescribeResponse = {
+  hints?: Array<Hint>
+  info: RosterAgentRow
+  input_schema?: {
+    [key: string]: unknown
+  } | null
+  parameters?: {
+    [key: string]: unknown
+  } | null
+}
+
+export type RosterAgentListQuery = {
+  limit?: number
+  name?: string | null
+  page?: number
+  published?: boolean | null
+}
+
+export type RosterAgentListResponse = {
+  data: Array<RosterAgentRow>
+  has_more: boolean
+  hints?: Array<Hint>
+  limit: number
+  page: number
+  total: number
+}
+
+export type RosterAgentRow = {
+  app_id: string
+  description: string
+  draft_is_live: boolean
+  name: string
+  published: boolean
+  role: string
+  service_api_enabled: boolean
+  updated_at: string
+}
+
+export type RosterAgentSkillsPayload = {
+  skill_ids: Array<string>
+}
+
+export type RosterAgentSkillsResponse = {
+  data: Array<SkillRow>
+}
+
 export type RunListQuery = {
   last_id?: string | null
   limit?: number
   status?: 'failed' | 'partial-succeeded' | 'running' | 'stopped' | 'succeeded' | null
-  triggered_from?: 'app-run' | 'debugging'
+  triggered_from?: 'app-run' | 'debugging' | 'plugin' | 'schedule' | 'webhook'
 }
 
 export type RunListResponse = {
@@ -1834,11 +2028,6 @@ export type ServerVersionResponse = {
 export type ServiceApi = {
   base_url: string
   enabled: boolean
-}
-
-export type ServiceApiDisabledError = ErrorBody & {
-  code: 'service_api_disabled'
-  status: 403
 }
 
 export type ServiceApiPatch = {
@@ -1985,6 +2174,19 @@ export type SkillVersionRow = {
   version_number: number
 }
 
+export type StepAccountResponse = {
+  account: string | null
+  node_id: string
+}
+
+export type StepCredentialPayload = {
+  credential_id: string | null
+}
+
+export type StepSubscriptionPayload = {
+  subscription_id: string
+}
+
 export type StringListSource = {
   selector?: Array<string>
   type: ValueSourceType
@@ -2017,6 +2219,16 @@ export type ToolApiEntity = {
   parameters?: Array<ToolParameter> | null
 }
 
+export type ToolBriefRow = {
+  configured: boolean
+  description: string | null
+  label: string
+  name: string
+  provider: string
+  provider_label: string | null
+  provider_type: string
+}
+
 export type ToolCredentialCreatePayload = {
   credentials: {
     [key: string]: unknown
@@ -2031,9 +2243,38 @@ export type ToolCredentialUpdatePayload = {
   name?: string | null
 }
 
+export type ToolDetailResponse = {
+  configured: boolean
+  description: string | null
+  hints?: Array<Hint>
+  inputs: Array<ToolInputRow>
+  label: string
+  name: string
+  outputs: Array<ToolOutputRow>
+  provider: string
+  provider_label: string | null
+  provider_type: string
+  step: ToolStep
+}
+
 export type ToolEmojiIcon = {
   background: string
   content: string
+}
+
+export type ToolInputPlace = 'tool_configurations' | 'tool_parameters'
+
+export type ToolInputRow = {
+  default: unknown
+  description: string | null
+  label: string | null
+  max: number | null
+  min: number | null
+  name: string
+  options: Array<string>
+  required: boolean
+  set_in: ToolInputPlace
+  type: string
 }
 
 export type ToolInputType = 'constant' | 'mixed' | 'variable'
@@ -2044,6 +2285,7 @@ export type ToolInputValue = {
 }
 
 export type ToolListQuery = {
+  brief?: boolean
   limit?: number
   page?: number
   provider?: string | null
@@ -2052,7 +2294,7 @@ export type ToolListQuery = {
 }
 
 export type ToolListResponse = {
-  data: Array<ToolRow>
+  data: Array<ToolRow | ToolBriefRow>
   has_more: boolean
   hints?: Array<Hint>
   limit: number
@@ -2077,6 +2319,15 @@ export type ToolNodeTemplate = {
     [key: string]: ToolInputValue
   }
   type?: string
+}
+
+export type ToolOutputRow = {
+  description: string | null
+  name: string
+  schema: {
+    [key: string]: unknown
+  } | null
+  type: string | null
 }
 
 export type ToolParameter = {
@@ -2178,14 +2429,26 @@ export type ToolRow = {
 
 export type ToolSource = 'api' | 'builtin' | 'mcp' | 'workflow'
 
-export type TransferredFile = {
-  download_before: string
-  download_url: string
-  expires_at: string
-  id: string
-  name: string
-  sha256: string
-  size: number
+export type ToolStep = {
+  output_schema: {
+    [key: string]: unknown
+  }
+  plugin_id: string | null
+  plugin_unique_identifier: string | null
+  provider_id: string
+  provider_name: string
+  provider_type: string
+  title: string
+  tool_configurations: {
+    [key: string]: ToolInputValue
+  }
+  tool_label: string
+  tool_name: string
+  tool_node_version?: string
+  tool_parameters: {
+    [key: string]: ToolInputValue
+  }
+  type?: string
 }
 
 export type TriggerApiKeySubscriptionCreatePayload = {
@@ -2286,34 +2549,6 @@ export type TriggerSubscriptionUpdatePayload = {
   } | null
 }
 
-export type UploadCommands = {
-  powershell: string
-  sh: string
-}
-
-export type UploadPreparePayload = {
-  folder?: boolean
-}
-
-export type UploadPrepared = {
-  app_file_max_bytes: AppFileMaxBytes
-  expires_at: string
-  id: string
-  max_bytes: number
-  upload_before: string
-  upload_commands: UploadCommands
-  upload_url: string
-}
-
-export type UploadReceived = {
-  expires_at: string
-  id: string
-  name: string
-  next: string
-  sha256: string
-  size: number
-}
-
 export type UsageInfo = {
   completion_tokens?: number
   prompt_tokens?: number
@@ -2369,12 +2604,32 @@ export type WebApp = {
 
 export type WebAppAccess = {
   access_mode: string
+  groups?: Array<WebAppAccessGroup> | null
+  members?: Array<WebAppAccessMember> | null
+}
+
+export type WebAppAccessGroup = {
+  id: string
+  name: string
+  size: number
+}
+
+export type WebAppAccessMember = {
+  email: string
+  id: string
+  name: string
 }
 
 export type WebAppAccessMode = 'private' | 'private_all' | 'public' | 'sso_verified'
 
 export type WebAppAccessPayload = {
   access_mode: WebAppAccessMode
+  group_ids?: Array<string> | null
+  member_ids?: Array<string> | null
+}
+
+export type WebAppAccessResult = {
+  access_mode: string
 }
 
 export type WebAppPatch = {
@@ -2853,6 +3108,196 @@ export type PostAppsByAppIdAdvancedChatRunResponses = {
 export type PostAppsByAppIdAdvancedChatRunResponse =
   PostAppsByAppIdAdvancedChatRunResponses[keyof PostAppsByAppIdAdvancedChatRunResponses]
 
+export type GetAppsByAppIdAgentData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/agent'
+}
+
+export type GetAppsByAppIdAgentErrors = {
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdAgentError = GetAppsByAppIdAgentErrors[keyof GetAppsByAppIdAgentErrors]
+
+export type GetAppsByAppIdAgentResponses = {
+  200: RosterAgentDescribeResponse
+}
+
+export type GetAppsByAppIdAgentResponse =
+  GetAppsByAppIdAgentResponses[keyof GetAppsByAppIdAgentResponses]
+
+export type GetAppsByAppIdAgentPackageData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/agent/package'
+}
+
+export type GetAppsByAppIdAgentPackageErrors = {
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdAgentPackageError =
+  GetAppsByAppIdAgentPackageErrors[keyof GetAppsByAppIdAgentPackageErrors]
+
+export type GetAppsByAppIdAgentPackageResponses = {
+  200: BinaryFileResponse
+}
+
+export type GetAppsByAppIdAgentPackageResponse =
+  GetAppsByAppIdAgentPackageResponses[keyof GetAppsByAppIdAgentPackageResponses]
+
+export type PostAppsByAppIdAgentPackageCheckData = {
+  body: AppFolderPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/agent/package:check'
+}
+
+export type PostAppsByAppIdAgentPackageCheckErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdAgentPackageCheckError =
+  PostAppsByAppIdAgentPackageCheckErrors[keyof PostAppsByAppIdAgentPackageCheckErrors]
+
+export type PostAppsByAppIdAgentPackageCheckResponses = {
+  200: AppPackageCheckResponse
+}
+
+export type PostAppsByAppIdAgentPackageCheckResponse =
+  PostAppsByAppIdAgentPackageCheckResponses[keyof PostAppsByAppIdAgentPackageCheckResponses]
+
+export type PostAppsByAppIdAgentPackageImportData = {
+  body: AppFolderPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/agent/package:import'
+}
+
+export type PostAppsByAppIdAgentPackageImportErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdAgentPackageImportError =
+  PostAppsByAppIdAgentPackageImportErrors[keyof PostAppsByAppIdAgentPackageImportErrors]
+
+export type PostAppsByAppIdAgentPackageImportResponses = {
+  200: AppPackageImportResponse
+}
+
+export type PostAppsByAppIdAgentPackageImportResponse =
+  PostAppsByAppIdAgentPackageImportResponses[keyof PostAppsByAppIdAgentPackageImportResponses]
+
+export type GetAppsByAppIdAgentSkillsData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/agent/skills'
+}
+
+export type GetAppsByAppIdAgentSkillsErrors = {
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdAgentSkillsError =
+  GetAppsByAppIdAgentSkillsErrors[keyof GetAppsByAppIdAgentSkillsErrors]
+
+export type GetAppsByAppIdAgentSkillsResponses = {
+  200: RosterAgentSkillsResponse
+}
+
+export type GetAppsByAppIdAgentSkillsResponse =
+  GetAppsByAppIdAgentSkillsResponses[keyof GetAppsByAppIdAgentSkillsResponses]
+
+export type PutAppsByAppIdAgentSkillsData = {
+  body: RosterAgentSkillsPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/agent/skills'
+}
+
+export type PutAppsByAppIdAgentSkillsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PutAppsByAppIdAgentSkillsError =
+  PutAppsByAppIdAgentSkillsErrors[keyof PutAppsByAppIdAgentSkillsErrors]
+
+export type PutAppsByAppIdAgentSkillsResponses = {
+  200: RosterAgentSkillsResponse
+}
+
+export type PutAppsByAppIdAgentSkillsResponse =
+  PutAppsByAppIdAgentSkillsResponses[keyof PutAppsByAppIdAgentSkillsResponses]
+
+export type PostAppsByAppIdAgentPublishData = {
+  body: PublishRosterAgentPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/agent:publish'
+}
+
+export type PostAppsByAppIdAgentPublishErrors = {
+  400: BadRequestError | ErrorBody
+  422: ErrorBody
+  503: InternalServerError | ErrorBody
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdAgentPublishError =
+  PostAppsByAppIdAgentPublishErrors[keyof PostAppsByAppIdAgentPublishErrors]
+
+export type PostAppsByAppIdAgentPublishResponses = {
+  200: PublishRosterAgentResponse
+}
+
+export type PostAppsByAppIdAgentPublishResponse =
+  PostAppsByAppIdAgentPublishResponses[keyof PostAppsByAppIdAgentPublishResponses]
+
+export type PostAppsByAppIdAgentRunData = {
+  body: ChatRunPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/agent:run'
+}
+
+export type PostAppsByAppIdAgentRunErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdAgentRunError =
+  PostAppsByAppIdAgentRunErrors[keyof PostAppsByAppIdAgentRunErrors]
+
+export type PostAppsByAppIdAgentRunResponses = {
+  200: EventStreamResponse
+}
+
+export type PostAppsByAppIdAgentRunResponse =
+  PostAppsByAppIdAgentRunResponses[keyof PostAppsByAppIdAgentRunResponses]
+
 export type GetAppsByAppIdApiKeysData = {
   body?: never
   path: {
@@ -3325,6 +3770,30 @@ export type PostAppsByAppIdDraftAdvancedChatRunResponses = {
 export type PostAppsByAppIdDraftAdvancedChatRunResponse =
   PostAppsByAppIdDraftAdvancedChatRunResponses[keyof PostAppsByAppIdDraftAdvancedChatRunResponses]
 
+export type PostAppsByAppIdDraftAgentRunData = {
+  body: ChatRunPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/draft/agent:run'
+}
+
+export type PostAppsByAppIdDraftAgentRunErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdDraftAgentRunError =
+  PostAppsByAppIdDraftAgentRunErrors[keyof PostAppsByAppIdDraftAgentRunErrors]
+
+export type PostAppsByAppIdDraftAgentRunResponses = {
+  200: EventStreamResponse
+}
+
+export type PostAppsByAppIdDraftAgentRunResponse =
+  PostAppsByAppIdDraftAgentRunResponses[keyof PostAppsByAppIdDraftAgentRunResponses]
+
 export type PostAppsByAppIdDraftWorkflowNodesByNodeIdRunData = {
   body: NodeRunPayload
   path: {
@@ -3601,6 +4070,127 @@ export type GetAppsByAppIdJobsByJobIdWaitResponses = {
 export type GetAppsByAppIdJobsByJobIdWaitResponse =
   GetAppsByAppIdJobsByJobIdWaitResponses[keyof GetAppsByAppIdJobsByJobIdWaitResponses]
 
+export type PutAppsByAppIdNodesByNodeIdCredentialData = {
+  body: StepCredentialPayload
+  path: {
+    app_id: string
+    node_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/nodes/{node_id}/credential'
+}
+
+export type PutAppsByAppIdNodesByNodeIdCredentialErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PutAppsByAppIdNodesByNodeIdCredentialError =
+  PutAppsByAppIdNodesByNodeIdCredentialErrors[keyof PutAppsByAppIdNodesByNodeIdCredentialErrors]
+
+export type PutAppsByAppIdNodesByNodeIdCredentialResponses = {
+  200: StepAccountResponse
+}
+
+export type PutAppsByAppIdNodesByNodeIdCredentialResponse =
+  PutAppsByAppIdNodesByNodeIdCredentialResponses[keyof PutAppsByAppIdNodesByNodeIdCredentialResponses]
+
+export type PutAppsByAppIdNodesByNodeIdSubscriptionData = {
+  body: StepSubscriptionPayload
+  path: {
+    app_id: string
+    node_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/nodes/{node_id}/subscription'
+}
+
+export type PutAppsByAppIdNodesByNodeIdSubscriptionErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PutAppsByAppIdNodesByNodeIdSubscriptionError =
+  PutAppsByAppIdNodesByNodeIdSubscriptionErrors[keyof PutAppsByAppIdNodesByNodeIdSubscriptionErrors]
+
+export type PutAppsByAppIdNodesByNodeIdSubscriptionResponses = {
+  200: StepAccountResponse
+}
+
+export type PutAppsByAppIdNodesByNodeIdSubscriptionResponse =
+  PutAppsByAppIdNodesByNodeIdSubscriptionResponses[keyof PutAppsByAppIdNodesByNodeIdSubscriptionResponses]
+
+export type GetAppsByAppIdPackageData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/package'
+}
+
+export type GetAppsByAppIdPackageErrors = {
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdPackageError =
+  GetAppsByAppIdPackageErrors[keyof GetAppsByAppIdPackageErrors]
+
+export type GetAppsByAppIdPackageResponses = {
+  200: BinaryFileResponse
+}
+
+export type GetAppsByAppIdPackageResponse =
+  GetAppsByAppIdPackageResponses[keyof GetAppsByAppIdPackageResponses]
+
+export type PostAppsByAppIdPackageCheckData = {
+  body: AppFolderPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/package:check'
+}
+
+export type PostAppsByAppIdPackageCheckErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdPackageCheckError =
+  PostAppsByAppIdPackageCheckErrors[keyof PostAppsByAppIdPackageCheckErrors]
+
+export type PostAppsByAppIdPackageCheckResponses = {
+  200: AppPackageCheckResponse
+}
+
+export type PostAppsByAppIdPackageCheckResponse =
+  PostAppsByAppIdPackageCheckResponses[keyof PostAppsByAppIdPackageCheckResponses]
+
+export type PostAppsByAppIdPackageImportData = {
+  body: AppFolderPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/package:import'
+}
+
+export type PostAppsByAppIdPackageImportErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdPackageImportError =
+  PostAppsByAppIdPackageImportErrors[keyof PostAppsByAppIdPackageImportErrors]
+
+export type PostAppsByAppIdPackageImportResponses = {
+  200: AppPackageImportResponse
+}
+
+export type PostAppsByAppIdPackageImportResponse =
+  PostAppsByAppIdPackageImportResponses[keyof PostAppsByAppIdPackageImportResponses]
+
 export type GetAppsByAppIdReleaseCheckData = {
   body?: never
   path: {
@@ -3633,7 +4223,7 @@ export type GetAppsByAppIdRunsData = {
     last_id?: string
     limit?: number
     status?: 'failed' | 'partial-succeeded' | 'running' | 'stopped' | 'succeeded'
-    triggered_from?: 'app-run' | 'debugging'
+    triggered_from?: 'app-run' | 'debugging' | 'plugin' | 'schedule' | 'webhook'
   }
   url: '/apps/{app_id}/runs'
 }
@@ -3710,11 +4300,15 @@ export type GetAppsByAppIdRunsByRunIdNodesData = {
     app_id: string
     run_id: string
   }
-  query?: never
+  query?: {
+    brief?: boolean
+    node_id?: string
+  }
   url: '/apps/{app_id}/runs/{run_id}/nodes'
 }
 
 export type GetAppsByAppIdRunsByRunIdNodesErrors = {
+  422: ErrorBody
   default: ErrorBody
 }
 
@@ -3870,6 +4464,54 @@ export type PostAppsByAppIdTasksByTaskIdStopResponses = {
 export type PostAppsByAppIdTasksByTaskIdStopResponse =
   PostAppsByAppIdTasksByTaskIdStopResponses[keyof PostAppsByAppIdTasksByTaskIdStopResponses]
 
+export type GetAppsByAppIdTriggersData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/triggers'
+}
+
+export type GetAppsByAppIdTriggersErrors = {
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdTriggersError =
+  GetAppsByAppIdTriggersErrors[keyof GetAppsByAppIdTriggersErrors]
+
+export type GetAppsByAppIdTriggersResponses = {
+  200: AppTriggerListResponse
+}
+
+export type GetAppsByAppIdTriggersResponse =
+  GetAppsByAppIdTriggersResponses[keyof GetAppsByAppIdTriggersResponses]
+
+export type PatchAppsByAppIdTriggersByTriggerIdData = {
+  body: AppTriggerPatch
+  path: {
+    app_id: string
+    trigger_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/triggers/{trigger_id}'
+}
+
+export type PatchAppsByAppIdTriggersByTriggerIdErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PatchAppsByAppIdTriggersByTriggerIdError =
+  PatchAppsByAppIdTriggersByTriggerIdErrors[keyof PatchAppsByAppIdTriggersByTriggerIdErrors]
+
+export type PatchAppsByAppIdTriggersByTriggerIdResponses = {
+  200: AppTriggerRow
+}
+
+export type PatchAppsByAppIdTriggersByTriggerIdResponse =
+  PatchAppsByAppIdTriggersByTriggerIdResponses[keyof PatchAppsByAppIdTriggersByTriggerIdResponses]
+
 export type GetAppsByAppIdVersionsData = {
   body?: never
   path: {
@@ -3963,7 +4605,7 @@ export type PutAppsByAppIdWebappAccessError =
   PutAppsByAppIdWebappAccessErrors[keyof PutAppsByAppIdWebappAccessErrors]
 
 export type PutAppsByAppIdWebappAccessResponses = {
-  200: WebAppAccess
+  200: WebAppAccessResult
 }
 
 export type PutAppsByAppIdWebappAccessResponse =
@@ -4010,7 +4652,7 @@ export type PutAppsByAppIdWebappAccessAgentError =
   PutAppsByAppIdWebappAccessAgentErrors[keyof PutAppsByAppIdWebappAccessAgentErrors]
 
 export type PutAppsByAppIdWebappAccessAgentResponses = {
-  200: WebAppAccess
+  200: WebAppAccessResult
 }
 
 export type PutAppsByAppIdWebappAccessAgentResponse =
@@ -4344,6 +4986,30 @@ export type PostAppsByAppIdWebappResetResponses = {
 export type PostAppsByAppIdWebappResetResponse =
   PostAppsByAppIdWebappResetResponses[keyof PostAppsByAppIdWebappResetResponses]
 
+export type GetAppsByAppIdWebhooksByNodeIdData = {
+  body?: never
+  path: {
+    app_id: string
+    node_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/webhooks/{node_id}'
+}
+
+export type GetAppsByAppIdWebhooksByNodeIdErrors = {
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdWebhooksByNodeIdError =
+  GetAppsByAppIdWebhooksByNodeIdErrors[keyof GetAppsByAppIdWebhooksByNodeIdErrors]
+
+export type GetAppsByAppIdWebhooksByNodeIdResponses = {
+  200: AppWebhookResponse
+}
+
+export type GetAppsByAppIdWebhooksByNodeIdResponse =
+  GetAppsByAppIdWebhooksByNodeIdResponses[keyof GetAppsByAppIdWebhooksByNodeIdResponses]
+
 export type PostAppsByAppIdWorkflowRunData = {
   body: WorkflowRunPayload
   path: {
@@ -4379,7 +5045,7 @@ export type PostAppsByAppIdPublishData = {
 
 export type PostAppsByAppIdPublishErrors = {
   400: BadRequestError | ErrorBody
-  403: PaidPlanRequiredError | ServiceApiDisabledError | ErrorBody
+  403: PaidPlanRequiredError | ErrorBody
   422: ErrorBody
   503: InternalServerError | ErrorBody
   default: ErrorBody
@@ -4569,76 +5235,6 @@ export type PostOauthDeviceTokenResponses = {
 export type PostOauthDeviceTokenResponse =
   PostOauthDeviceTokenResponses[keyof PostOauthDeviceTokenResponses]
 
-export type PostTransfersData = {
-  body: UploadPreparePayload
-  path?: never
-  query?: never
-  url: '/transfers'
-}
-
-export type PostTransfersErrors = {
-  422: ErrorBody
-  default: ErrorBody
-}
-
-export type PostTransfersError = PostTransfersErrors[keyof PostTransfersErrors]
-
-export type PostTransfersResponses = {
-  201: UploadPrepared
-}
-
-export type PostTransfersResponse = PostTransfersResponses[keyof PostTransfersResponses]
-
-export type GetTransfersByTransferIdData = {
-  body?: never
-  path: {
-    transfer_id: string
-  }
-  query?: never
-  url: '/transfers/{transfer_id}'
-}
-
-export type GetTransfersByTransferIdErrors = {
-  default: ErrorBody
-}
-
-export type GetTransfersByTransferIdError =
-  GetTransfersByTransferIdErrors[keyof GetTransfersByTransferIdErrors]
-
-export type GetTransfersByTransferIdResponses = {
-  200: {
-    [key: string]: unknown
-  }
-}
-
-export type GetTransfersByTransferIdResponse =
-  GetTransfersByTransferIdResponses[keyof GetTransfersByTransferIdResponses]
-
-export type PostTransfersByTransferIdData = {
-  body?: never
-  path: {
-    transfer_id: string
-  }
-  query?: never
-  url: '/transfers/{transfer_id}'
-}
-
-export type PostTransfersByTransferIdErrors = {
-  default: ErrorBody
-}
-
-export type PostTransfersByTransferIdError =
-  PostTransfersByTransferIdErrors[keyof PostTransfersByTransferIdErrors]
-
-export type PostTransfersByTransferIdResponses = {
-  200: {
-    [key: string]: unknown
-  }
-}
-
-export type PostTransfersByTransferIdResponse =
-  PostTransfersByTransferIdResponses[keyof PostTransfersByTransferIdResponses]
-
 export type GetWorkspacesData = {
   body?: never
   path?: never
@@ -4684,6 +5280,59 @@ export type GetWorkspacesByWorkspaceIdResponses = {
 
 export type GetWorkspacesByWorkspaceIdResponse =
   GetWorkspacesByWorkspaceIdResponses[keyof GetWorkspacesByWorkspaceIdResponses]
+
+export type GetWorkspacesByWorkspaceIdAgentsData = {
+  body?: never
+  path: {
+    workspace_id: string
+  }
+  query?: {
+    limit?: number
+    name?: string
+    page?: number
+    published?: boolean
+  }
+  url: '/workspaces/{workspace_id}/agents'
+}
+
+export type GetWorkspacesByWorkspaceIdAgentsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdAgentsError =
+  GetWorkspacesByWorkspaceIdAgentsErrors[keyof GetWorkspacesByWorkspaceIdAgentsErrors]
+
+export type GetWorkspacesByWorkspaceIdAgentsResponses = {
+  200: RosterAgentListResponse
+}
+
+export type GetWorkspacesByWorkspaceIdAgentsResponse =
+  GetWorkspacesByWorkspaceIdAgentsResponses[keyof GetWorkspacesByWorkspaceIdAgentsResponses]
+
+export type PostWorkspacesByWorkspaceIdAgentsData = {
+  body: CreateRosterAgentPayload
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/agents'
+}
+
+export type PostWorkspacesByWorkspaceIdAgentsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostWorkspacesByWorkspaceIdAgentsError =
+  PostWorkspacesByWorkspaceIdAgentsErrors[keyof PostWorkspacesByWorkspaceIdAgentsErrors]
+
+export type PostWorkspacesByWorkspaceIdAgentsResponses = {
+  201: CreatedRosterAgentResponse
+}
+
+export type PostWorkspacesByWorkspaceIdAgentsResponse =
+  PostWorkspacesByWorkspaceIdAgentsResponses[keyof PostWorkspacesByWorkspaceIdAgentsResponses]
 
 export type GetWorkspacesByWorkspaceIdApiToolProvidersData = {
   body?: never
@@ -4938,6 +5587,7 @@ export type GetWorkspacesByWorkspaceIdDatasetsData = {
     workspace_id: string
   }
   query?: {
+    for_workflow?: boolean
     limit?: number
     page?: number
     query?: string
@@ -6103,6 +6753,33 @@ export type PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentials
 export type PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdActivateResponse =
   PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdActivateResponses[keyof PostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsByCredentialIdActivateResponses]
 
+export type GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersData = {
+  body?: never
+  path: {
+    provider: string
+    workspace_id: string
+  }
+  query: {
+    model: string
+  }
+  url: '/workspaces/{workspace_id}/model-providers/{provider}/models/parameters'
+}
+
+export type GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersError =
+  GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersErrors[keyof GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersErrors]
+
+export type GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersResponses = {
+  200: ModelParametersResponse
+}
+
+export type GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersResponse =
+  GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersResponses[keyof GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsParametersResponses]
+
 export type GetWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsData = {
   body?: never
   path: {
@@ -6545,12 +7222,38 @@ export type PatchWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCred
 export type PatchWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdResponse =
   PatchWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdResponses[keyof PatchWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsByCredentialIdResponses]
 
+export type GetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameData = {
+  body?: never
+  path: {
+    name: string
+    provider: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/tool-providers/{provider}/tools/{name}'
+}
+
+export type GetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameErrors = {
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameError =
+  GetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameErrors[keyof GetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameErrors]
+
+export type GetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameResponses = {
+  200: ToolDetailResponse
+}
+
+export type GetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameResponse =
+  GetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameResponses[keyof GetWorkspacesByWorkspaceIdToolProvidersByProviderToolsByNameResponses]
+
 export type GetWorkspacesByWorkspaceIdToolsData = {
   body?: never
   path: {
     workspace_id: string
   }
   query?: {
+    brief?: boolean
     limit?: number
     page?: number
     provider?: string

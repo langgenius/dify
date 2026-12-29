@@ -18,7 +18,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.plugin.entities.plugin import PluginDependency, PluginInstallation
 from core.plugin.impl.plugin import PluginInstaller
+from domain.app_folder.document import APP_FILE
+from domain.workflow.agent_node import AGENT_PACKAGE_REF_KEY
 from enums import CloudPlan, DeploymentEdition
+from events.app_event import app_draft_workflow_was_synced
 from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
 from extensions.application_services.app import AppServices, build_roster_agent_package_importer
 from extensions.ext_storage import storage
@@ -41,7 +44,6 @@ from models.workflow import Workflow, WorkflowType
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.agent.agent_runtime_app import create_backing_agent_for_app
 from repositories.app.export_repository import AppExportRepository
-from services.agent.dsl_entities import AGENT_PACKAGE_REF_KEY
 from services.agent.roster_package import RosterAgentPackageExporter
 from services.app import console_gateway
 from services.app.console_gateway import (
@@ -53,6 +55,7 @@ from services.app.console_gateway import (
 from services.app.console_service import ConsoleAppNotFoundError, InvalidAppAccessModesError
 from services.app.export_service import AppExportService
 from services.app.initial_access import InitialAccessNotSavedError
+from services.app.package_folder_service import FolderIssue, FolderIssueCode, PackageSave
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService, PreparedAppPackage
 from services.enterprise.base import EnterpriseRequest
@@ -62,10 +65,13 @@ from services.entities.app_entities import (
     CopyAppParams,
 )
 from services.entities.dsl_entities import (
+    DRAFT_FOLLOW_UP_FAILED,
+    OLDER_DSL_VERSION_WARNING_CODE,
     AppDslExportData,
     AppImportPackage,
     AppImportParams,
     DraftGuardedImportParams,
+    DslImportWarning,
     Import,
     ImportStatus,
 )
@@ -73,7 +79,7 @@ from services.errors.app import AppDeploymentCheckError, AppStillDeployedError
 from services.errors.enterprise import EnterpriseServiceError
 from services.evaluation_service import EvaluationService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
-from services.recommended_app_package_service import RecommendedAppPackageService
+from services.recommended_app_package_service import RecommendedAgentPackageSource, RecommendedAppPackageService
 from services.system_feature_service import SystemFeatureService
 from services.workflow_service import WorkflowService
 from tests.helpers.unit.audio_runtime_fixtures import record_calls
@@ -199,6 +205,8 @@ def test_copy_preserves_shared_roster_bindings_and_clones_owned_inline_agents(
                     created_by=actor_id,
                 )
             )
+    # The real listeners need a running application; another test file in the same process may have loaded them.
+    monkeypatch.setattr(app_draft_workflow_was_synced, "receivers", {})
     monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", lambda **_kwargs: [])
     monkeypatch.setattr(SystemFeatureService, "is_webapp_auth_enabled", lambda: False)
     workflow_service = WorkflowService(session_maker=sqlite_session_factory)
@@ -1191,6 +1199,98 @@ def test_inherit_access_preserves_copy_contract(
     else:
         assert gateway.inherit_access("source", "target") is None
     assert calls == ([] if outcome == "disabled" else ["GET", "POST"])
+
+
+_NEEDS_AUTH = "Agent tool 'post' requires authorization."
+_NOT_ARCHIVED = "The draft was saved, but the Agents it no longer uses could not be archived."
+_OLDER = "The DSL is version 0.6.0, older than this server's 0.7.0."
+_SAVE_WARNINGS = (
+    FolderIssue(FolderIssueCode.NEEDS_CONNECTING, _NEEDS_AUTH, APP_FILE),
+    FolderIssue(FolderIssueCode.SAVE_UNFINISHED, _NOT_ARCHIVED, None),
+    FolderIssue(FolderIssueCode.OLDER_VERSION, _OLDER, APP_FILE),
+)
+
+
+class _NoRecommendedSources:
+    def get_package_source(self, app_id: str, version_id: UUID) -> RecommendedAgentPackageSource | None:
+        del app_id, version_id
+        raise AssertionError("saving an app package reads no recommended package")
+
+
+def _package_saves(factory: sessionmaker[Session]) -> AppTransferGateway:
+    workspace_skills = build_workspace_skill_reader(database_client=factory)
+    agent_packages = RosterAgentPackageExporter(
+        workspace_skills=workspace_skills,
+        storage_backend=storage,
+        store=SQLAlchemyAgentRosterRepository(session_factory=factory),
+    )
+    return AppTransferGateway(
+        workspace_skills=workspace_skills,
+        session_factory=factory,
+        dsl_factory=AppDslService,
+        packages=AppPackageService(),
+        agent_packages=agent_packages,
+        agent_importer=build_roster_agent_package_importer(
+            database_client=factory, repository=build_agent_app_repository(database_client=factory)
+        ),
+        recommended_packages=RecommendedAppPackageService(sources=_NoRecommendedSources(), exporter=agent_packages),
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        pytest.param(
+            ImportStatus.COMPLETED,
+            PackageSave(error=None, warnings=_SAVE_WARNINGS),
+            id="saved",
+        ),
+        pytest.param(
+            ImportStatus.FAILED,
+            PackageSave(error="Skill 'research' can't be read", warnings=_SAVE_WARNINGS),
+            id="failed",
+        ),
+    ],
+)
+def test_saving_a_package_imports_it_in_place_and_commits_only_a_save(
+    sqlite_session_factory: sessionmaker[Session],
+    copy_source: tuple[RequestContext, str],
+    monkeypatch: pytest.MonkeyPatch,
+    status: ImportStatus,
+    expected: PackageSave,
+) -> None:
+    context, app_id = copy_source
+    dsl = "kind: app\napp: {mode: workflow}\nworkflow: {graph: {nodes: [], edges: []}}\n"
+    calls: list[dict[str, object]] = []
+
+    def import_app(dsl_service: AppDslService, *, package: AppImportPackage | None, **kwargs: object) -> Import:
+        assert isinstance(package, PreparedAppPackage)
+        assert not package.archive.closed
+        calls.append({**kwargs, "dsl": package.dsl})
+        app = dsl_service._session.get(App, app_id)
+        assert app is not None
+        app.name = "Saved"
+        warnings = [
+            DslImportWarning(code="tool", path="agent", message=_NEEDS_AUTH),
+            DslImportWarning(code=DRAFT_FOLLOW_UP_FAILED, path="workflow", message=_NOT_ARCHIVED),
+            DslImportWarning(code=OLDER_DSL_VERSION_WARNING_CODE, path="version", message=_OLDER),
+        ]
+        return Import(id="import-1", status=status, error=expected.error or "", warnings=warnings)
+
+    monkeypatch.setattr(AppDslService, "import_app", import_app)
+    with AppPackageService().export(dsl=dsl, name="Example", workflow_tools=[]) as exported:
+        package = exported.archive.read()
+
+    result = _package_saves(sqlite_session_factory).save_app_package(context, app_id, package, kept_token="t")
+
+    assert result == expected
+    forwarded = [(call["app_id"], call["preserve_agent_bindings"], call["kept_token"]) for call in calls]
+    assert forwarded == [(app_id, True, "t")]
+    assert [call["dsl"] for call in calls] == [dsl]
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(App.name).where(App.id == app_id)) == (
+            "Saved" if status is ImportStatus.COMPLETED else "Original"
+        )
 
 
 @pytest.mark.parametrize(

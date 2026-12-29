@@ -149,7 +149,7 @@
           },
           "inputs": {
             "additionalProperties": true,
-            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both.",
+            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both.",
             "title": "Inputs",
             "type": "object"
           },
@@ -231,7 +231,7 @@
           },
           "inputs": {
             "additionalProperties": true,
-            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local file in `files`, not both.",
+            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local file in `files`, not both.",
             "title": "Inputs",
             "type": "object"
           },
@@ -293,7 +293,7 @@
           },
           "inputs": {
             "additionalProperties": true,
-            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local file in `files`, not both.",
+            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local file in `files`, not both.",
             "title": "Inputs",
             "type": "object"
           },
@@ -623,7 +623,7 @@
           },
           "inputs": {
             "additionalProperties": true,
-            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local file in `files`, not both.",
+            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local file in `files`, not both.",
             "title": "Inputs",
             "type": "object"
           },
@@ -696,7 +696,7 @@
           },
           "inputs": {
             "additionalProperties": true,
-            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local file in `files`, not both.",
+            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local file in `files`, not both.",
             "title": "Inputs",
             "type": "object"
           },
@@ -933,7 +933,7 @@
         "properties": {
           "limit": {
             "default": 20,
-            "maximum": 200,
+            "maximum": 100,
             "minimum": 1,
             "title": "Limit",
             "type": "integer"
@@ -1110,7 +1110,7 @@
       "kind": "sse",
       "method": "POST",
       "path": "/openapi/v1/apps/{app_id}/draft/workflow:run",
-      "summary": "Test-run the draft of a workflow app; streams workflow events. A human-input pause in a draft run cannot be resumed over openapi."
+      "summary": "Test-run the draft of a workflow app; streams workflow events. When it pauses on a human-input step, the hints say how to answer the form."
     },
     "test.console_app.advanced_chat": {
       "bind": {
@@ -1142,7 +1142,7 @@
       "kind": "sse",
       "method": "POST",
       "path": "/openapi/v1/apps/{app_id}/draft/advanced-chat:run",
-      "summary": "Test-run the draft of an advanced-chat app; streams message and workflow events. A human-input pause in a draft run cannot be resumed over openapi."
+      "summary": "Test-run the draft of an advanced-chat app; streams message and workflow events. When it pauses on a human-input step, the hints say how to answer the form."
     },
     "check.console_app.dsl": {
       "bind": { "app_id": "body", "workspace_id": "path", "yaml_content": "body" },
@@ -1168,19 +1168,32 @@
       "path": "/openapi/v1/apps/{app_id}/release:check",
       "summary": "Check whether an app draft is ready to publish and what changed"
     },
-    "get.knowledge_base": {
-      "bind": { "limit": "query", "page": "query", "query": "query", "workspace_id": "path" },
+    "get.dataset": {
+      "bind": {
+        "for_workflow": "query",
+        "limit": "query",
+        "page": "query",
+        "query": "query",
+        "workspace_id": "path"
+      },
       "deprecated": false,
       "input": {
         "type": "object",
-        "properties": { "limit": {}, "page": {}, "query": {}, "workspace_id": {} },
-        "required": ["workspace_id"]
+        "required": ["workspace_id"],
+        "properties": {
+          "for_workflow": {},
+          "limit": {},
+          "page": {},
+          "query": {},
+          "workspace_id": {}
+        }
       },
       "internal": false,
       "kind": "list",
       "method": "GET",
-      "path": "/openapi/v1/workspaces/{workspace_id}/knowledge-bases",
-      "summary": "List knowledge bases"
+      "path": "/openapi/v1/workspaces/{workspace_id}/datasets",
+      "summary": "List knowledge bases",
+      "examples": []
     },
     "describe.service_api": {
       "bind": { "app_id": "path" },
@@ -1209,26 +1222,55 @@
     "describe.webapp_access": {
       "bind": { "app_id": "path" },
       "deprecated": false,
-      "input": { "type": "object", "properties": { "app_id": {} }, "required": ["app_id"] },
+      "input": {
+        "properties": { "app_id": { "type": "string" } },
+        "required": ["app_id"],
+        "type": "object"
+      },
       "internal": false,
       "kind": "object",
       "method": "GET",
       "path": "/openapi/v1/apps/{app_id}/webapp-access",
-      "summary": "Show who can open an app's web app"
+      "summary": "Who may open an app's web app (Enterprise; agent apps: describe.webapp_access.agent)"
     },
     "set.webapp_access": {
-      "bind": { "access_mode": "body", "app_id": "path" },
+      "bind": {
+        "access_mode": "body",
+        "app_id": "path",
+        "group_ids": "body",
+        "member_ids": "body"
+      },
       "deprecated": false,
       "input": {
-        "type": "object",
-        "properties": { "access_mode": {}, "app_id": {} },
-        "required": ["app_id", "access_mode"]
+        "properties": {
+          "access_mode": {
+            "description": "private lets in only the people and groups picked for the app",
+            "enum": ["public", "private", "private_all", "sso_verified"],
+            "title": "WebAppAccessMode",
+            "type": "string"
+          },
+          "app_id": { "type": "string" },
+          "group_ids": {
+            "anyOf": [{ "items": { "type": "string" }, "type": "array" }, { "type": "null" }],
+            "default": null,
+            "description": "With private: every group let in, by id. One left out loses access",
+            "title": "Group Ids"
+          },
+          "member_ids": {
+            "anyOf": [{ "items": { "type": "string" }, "type": "array" }, { "type": "null" }],
+            "default": null,
+            "description": "With private: every person let in by name, by id. One left out loses access",
+            "title": "Member Ids"
+          }
+        },
+        "required": ["app_id", "access_mode"],
+        "type": "object"
       },
       "internal": false,
       "kind": "object",
       "method": "PUT",
       "path": "/openapi/v1/apps/{app_id}/webapp-access",
-      "summary": "Set who can open an app's web app"
+      "summary": "Set who may open an app's web app (Enterprise; agent apps: set.webapp_access.agent)"
     },
     "reset.webapp": {
       "bind": { "app_id": "path" },
@@ -1270,15 +1312,42 @@
       },
       "deprecated": false,
       "input": {
-        "type": "object",
         "properties": {
-          "app_id": {},
-          "last_id": {},
-          "limit": {},
-          "status": {},
-          "triggered_from": {}
+          "app_id": { "type": "string" },
+          "last_id": {
+            "anyOf": [{ "format": "uuid", "type": "string" }, { "type": "null" }],
+            "default": null,
+            "description": "Cursor: id of the last run on the previous page",
+            "title": "Last Id"
+          },
+          "limit": {
+            "default": 20,
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": ["running", "succeeded", "failed", "stopped", "partial-succeeded"],
+                "type": "string"
+              },
+              { "type": "null" }
+            ],
+            "default": null,
+            "title": "Status"
+          },
+          "triggered_from": {
+            "default": "debugging",
+            "description": "debugging: draft test runs, as in the console; app-run: real use by people and other systems; webhook, schedule and plugin: runs a trigger of the published app started",
+            "enum": ["debugging", "app-run", "webhook", "schedule", "plugin"],
+            "title": "Triggered From",
+            "type": "string"
+          }
         },
-        "required": ["app_id"]
+        "required": ["app_id"],
+        "type": "object"
       },
       "internal": false,
       "kind": "object",
@@ -1287,18 +1356,18 @@
       "summary": "List runs of a workflow or advanced-chat app, newest first"
     },
     "get.run.node": {
-      "bind": { "app_id": "path", "run_id": "path" },
+      "bind": { "app_id": "path", "run_id": "path", "node_id": "query", "brief": "query" },
       "deprecated": false,
       "input": {
         "type": "object",
-        "properties": { "app_id": {}, "run_id": {} },
+        "properties": { "app_id": {}, "run_id": {}, "node_id": {}, "brief": { "type": "boolean" } },
         "required": ["app_id", "run_id"]
       },
       "internal": false,
       "kind": "object",
       "method": "GET",
       "path": "/openapi/v1/apps/{app_id}/runs/{run_id}/nodes",
-      "summary": "Each node step of a run, to find the one that failed"
+      "summary": "Each node step of a run, to find the one that failed and read what a step answered"
     },
     "publish.console_app": {
       "bind": { "app_id": "path", "marked_comment": "body", "marked_name": "body" },
@@ -1607,12 +1676,37 @@
       "summary": "Turn an agent app's Service API on or off"
     },
     "set.webapp_access.agent": {
-      "bind": { "access_mode": "body", "app_id": "path" },
+      "bind": {
+        "access_mode": "body",
+        "app_id": "path",
+        "group_ids": "body",
+        "member_ids": "body"
+      },
       "deprecated": false,
       "input": {
-        "type": "object",
-        "properties": { "access_mode": {}, "app_id": {} },
-        "required": ["app_id", "access_mode"]
+        "properties": {
+          "access_mode": {
+            "description": "private lets in only the people and groups picked for the app",
+            "enum": ["public", "private", "private_all", "sso_verified"],
+            "title": "WebAppAccessMode",
+            "type": "string"
+          },
+          "app_id": { "type": "string" },
+          "group_ids": {
+            "anyOf": [{ "items": { "type": "string" }, "type": "array" }, { "type": "null" }],
+            "default": null,
+            "description": "With private: every group let in, by id. One left out loses access",
+            "title": "Group Ids"
+          },
+          "member_ids": {
+            "anyOf": [{ "items": { "type": "string" }, "type": "array" }, { "type": "null" }],
+            "default": null,
+            "description": "With private: every person let in by name, by id. One left out loses access",
+            "title": "Member Ids"
+          }
+        },
+        "required": ["app_id", "access_mode"],
+        "type": "object"
       },
       "internal": false,
       "kind": "object",
@@ -1695,6 +1789,46 @@
       "method": "DELETE",
       "path": "/openapi/v1/workspaces/{workspace_id}/plugins/{plugin_id}",
       "summary": "Uninstall a plugin from the workspace"
+    },
+    "describe.model.parameters": {
+      "bind": {
+        "model": "query",
+        "provider": "path",
+        "workspace_id": "path"
+      },
+      "deprecated": false,
+      "effect": "read",
+      "examples": [
+        {
+          "input": {
+            "model": "gpt-4o",
+            "provider": "langgenius/openai/openai"
+          },
+          "title": "Settings of one LLM"
+        }
+      ],
+      "input": {
+        "properties": {
+          "model": {
+            "description": "Name of an LLM, as in get.model",
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": ["provider", "workspace_id", "model"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/workspaces/{workspace_id}/model-providers/{provider}/models/parameters",
+      "summary": "The settings an LLM accepts, such as temperature: type, default, limits and choices"
     },
     "describe.model_provider": {
       "bind": { "provider": "path", "workspace_id": "path" },
@@ -1782,23 +1916,58 @@
     },
     "get.tool": {
       "bind": {
-        "limit": "query",
+        "workspace_id": "path",
         "page": "query",
-        "provider": "query",
-        "provider_type": "query",
+        "limit": "query",
         "query": "query",
-        "workspace_id": "path"
+        "provider_type": "query",
+        "provider": "query",
+        "brief": "query"
       },
       "deprecated": false,
       "input": {
         "type": "object",
         "properties": {
-          "limit": {},
-          "page": {},
-          "provider": {},
-          "provider_type": {},
-          "query": {},
-          "workspace_id": {}
+          "workspace_id": { "type": "string" },
+          "page": { "default": 1, "minimum": 1, "title": "Page", "type": "integer" },
+          "limit": {
+            "default": 20,
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "query": {
+            "default": "",
+            "description": "Words to match in the tool name or label, or the provider id or label",
+            "title": "Query",
+            "type": "string"
+          },
+          "provider_type": {
+            "anyOf": [
+              {
+                "description": "Tool provider types a workflow tool node can call; values match the node's provider_type.",
+                "enum": ["builtin", "workflow", "api", "mcp"],
+                "title": "ToolSource",
+                "type": "string"
+              },
+              { "type": "null" }
+            ],
+            "default": null,
+            "description": "Only tools of this provider type"
+          },
+          "provider": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "default": null,
+            "description": "Only this provider's tools; its id, or its short name such as tavily",
+            "title": "Provider"
+          },
+          "brief": {
+            "default": false,
+            "description": "Only names, a one-line description and whether each is ready; describe.tool gives the rest",
+            "title": "Brief",
+            "type": "boolean"
+          }
         },
         "required": ["workspace_id"]
       },
@@ -1899,11 +2068,36 @@
       "summary": "Download a skill as a zip: its draft, or one published version"
     },
     "import.skill": {
-      "bind": { "draft_hash": "body", "files": "file", "skill_id": "body", "workspace_id": "path" },
+      "bind": { "workspace_id": "path", "files": "file", "skill_id": "body", "draft_hash": "body" },
       "deprecated": false,
       "input": {
         "type": "object",
-        "properties": { "draft_hash": {}, "files": {}, "skill_id": {}, "workspace_id": {} },
+        "properties": {
+          "workspace_id": { "type": "string" },
+          "files": {
+            "additionalProperties": {
+              "anyOf": [
+                { "format": "binary", "type": "string" },
+                { "items": { "format": "binary", "type": "string" }, "type": "array" }
+              ]
+            },
+            "description": "The skill folder; SKILL.md at its root",
+            "title": "Files",
+            "type": "object"
+          },
+          "skill_id": {
+            "anyOf": [{ "format": "uuid", "type": "string" }, { "type": "null" }],
+            "default": null,
+            "description": "Overwrite this skill's draft; omit to create a new skill",
+            "title": "Skill Id"
+          },
+          "draft_hash": {
+            "anyOf": [{ "pattern": "^[0-9]+$", "type": "string" }, { "type": "null" }],
+            "default": null,
+            "description": "From describe.skill; rejects the overwrite if the draft changed since",
+            "title": "Draft Hash"
+          }
+        },
         "required": ["workspace_id", "files"]
       },
       "internal": false,
@@ -1935,6 +2129,532 @@
       "method": "POST",
       "path": "/openapi/v1/workspaces/{workspace_id}/skills/{skill_id}:publish",
       "summary": "Publish the draft as a new version"
+    },
+    "describe.tool": {
+      "bind": { "name": "path", "provider": "path", "workspace_id": "path" },
+      "deprecated": false,
+      "input": {
+        "type": "object",
+        "required": ["name", "provider", "workspace_id"],
+        "properties": { "name": {}, "provider": {}, "workspace_id": {} }
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/workspaces/{workspace_id}/tool-providers/{provider}/tools/{name}",
+      "summary": "One tool: its inputs, its outputs, and a ready step to put in an app",
+      "examples": []
+    },
+    "export.console_app.package": {
+      "bind": { "app_id": "path" },
+      "deprecated": false,
+      "input": { "type": "object", "required": ["app_id"], "properties": { "app_id": {} } },
+      "internal": false,
+      "kind": "file",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/package",
+      "summary": "Download a workflow or chatflow as an editable folder, zipped",
+      "examples": []
+    },
+    "export.roster_agent.package": {
+      "bind": { "app_id": "path" },
+      "deprecated": false,
+      "input": { "type": "object", "required": ["app_id"], "properties": { "app_id": {} } },
+      "internal": false,
+      "kind": "file",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/agent/package",
+      "summary": "Download a standalone Agent as an editable folder, zipped",
+      "examples": []
+    },
+    "check.console_app.package": {
+      "bind": { "app_id": "path", "files": "file" },
+      "deprecated": false,
+      "input": {
+        "type": "object",
+        "properties": {
+          "app_id": { "type": "string" },
+          "files": {
+            "additionalProperties": {
+              "anyOf": [
+                { "format": "binary", "type": "string" },
+                { "items": { "format": "binary", "type": "string" }, "type": "array" }
+              ]
+            },
+            "description": "The folder this app or Agent was exported as, edited; app.yaml at its root",
+            "title": "Files",
+            "type": "object"
+          }
+        },
+        "required": ["app_id", "files"]
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "POST",
+      "path": "/openapi/v1/apps/{app_id}/package:check",
+      "summary": "Check an edited app folder without saving: every problem, and what saving would change"
+    },
+    "check.roster_agent.package": {
+      "bind": { "app_id": "path", "files": "file" },
+      "deprecated": false,
+      "input": {
+        "type": "object",
+        "required": ["app_id", "files"],
+        "properties": { "app_id": {}, "files": {} }
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "POST",
+      "path": "/openapi/v1/apps/{app_id}/agent/package:check",
+      "summary": "Check an edited Agent folder without saving: every problem, and what saving would change",
+      "examples": []
+    },
+    "import.console_app.package": {
+      "bind": { "app_id": "path", "files": "file" },
+      "deprecated": false,
+      "input": {
+        "type": "object",
+        "required": ["app_id", "files"],
+        "properties": { "app_id": {}, "files": {} }
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "POST",
+      "path": "/openapi/v1/apps/{app_id}/package:import",
+      "summary": "Save an edited app folder over the draft, keeping accounts, secrets and each Agent's history",
+      "examples": []
+    },
+    "import.roster_agent.package": {
+      "bind": { "app_id": "path", "files": "file" },
+      "deprecated": false,
+      "input": {
+        "type": "object",
+        "required": ["app_id", "files"],
+        "properties": { "app_id": {}, "files": {} }
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "POST",
+      "path": "/openapi/v1/apps/{app_id}/agent/package:import",
+      "summary": "Save an edited Agent folder over the draft, keeping accounts, secrets and approvals",
+      "examples": []
+    },
+    "get.roster_agent": {
+      "bind": {
+        "workspace_id": "path",
+        "page": "query",
+        "limit": "query",
+        "name": "query",
+        "published": "query"
+      },
+      "deprecated": false,
+      "input": {
+        "type": "object",
+        "required": ["workspace_id"],
+        "properties": { "workspace_id": {}, "page": {}, "limit": {}, "name": {}, "published": {} }
+      },
+      "internal": false,
+      "kind": "list",
+      "method": "GET",
+      "path": "/openapi/v1/workspaces/{workspace_id}/agents",
+      "summary": "List the standalone Agents you can see in a workspace, published or not",
+      "examples": []
+    },
+    "create.roster_agent": {
+      "bind": {
+        "workspace_id": "path",
+        "name": "body",
+        "description": "body",
+        "icon_type": "body",
+        "icon": "body",
+        "icon_background": "body",
+        "role": "body"
+      },
+      "deprecated": false,
+      "input": {
+        "type": "object",
+        "required": ["workspace_id", "name"],
+        "properties": {
+          "workspace_id": {},
+          "name": {},
+          "description": {},
+          "icon_type": {},
+          "icon": {},
+          "icon_background": {},
+          "role": {}
+        }
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "POST",
+      "path": "/openapi/v1/workspaces/{workspace_id}/agents",
+      "summary": "Create a standalone Agent with the workspace's default model; export it as a folder to build it",
+      "examples": []
+    },
+    "describe.roster_agent": {
+      "bind": { "app_id": "path" },
+      "deprecated": false,
+      "input": { "type": "object", "required": ["app_id"], "properties": { "app_id": {} } },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/agent",
+      "summary": "Look at one standalone Agent: whether it is published, and the inputs a run takes",
+      "examples": []
+    },
+    "publish.roster_agent": {
+      "bind": { "app_id": "path", "version_note": "body" },
+      "deprecated": false,
+      "input": {
+        "type": "object",
+        "required": ["app_id"],
+        "properties": { "app_id": {}, "version_note": {} }
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "POST",
+      "path": "/openapi/v1/apps/{app_id}/agent:publish",
+      "summary": "Publish a standalone Agent's draft; the first time also switches its web page and API on",
+      "examples": []
+    },
+    "run.roster_agent": {
+      "bind": {
+        "app_id": "path",
+        "conversation_id": "body",
+        "auto_generate_name": "body",
+        "inputs": "body",
+        "files": "file",
+        "attachments": "file",
+        "workspace_id": "body",
+        "query": "body"
+      },
+      "deprecated": false,
+      "input": {
+        "type": "object",
+        "required": ["app_id", "query"],
+        "properties": {
+          "app_id": {},
+          "conversation_id": {},
+          "auto_generate_name": {},
+          "inputs": {},
+          "files": {},
+          "attachments": {},
+          "workspace_id": {},
+          "query": {}
+        }
+      },
+      "internal": false,
+      "kind": "sse",
+      "method": "POST",
+      "path": "/openapi/v1/apps/{app_id}/agent:run",
+      "summary": "Run a published standalone Agent; streams message events",
+      "examples": []
+    },
+    "test.roster_agent": {
+      "bind": {
+        "app_id": "path",
+        "conversation_id": "body",
+        "auto_generate_name": "body",
+        "inputs": "body",
+        "files": "file",
+        "attachments": "file",
+        "workspace_id": "body",
+        "query": "body"
+      },
+      "deprecated": false,
+      "input": {
+        "type": "object",
+        "required": ["app_id", "query"],
+        "properties": {
+          "app_id": {},
+          "conversation_id": {},
+          "auto_generate_name": {},
+          "inputs": {},
+          "files": {},
+          "attachments": {},
+          "workspace_id": {},
+          "query": {}
+        }
+      },
+      "internal": false,
+      "kind": "sse",
+      "method": "POST",
+      "path": "/openapi/v1/apps/{app_id}/draft/agent:run",
+      "summary": "Test-run the draft of a standalone Agent; streams message events. Without a conversation_id it replaces your preview conversation in the console",
+      "examples": []
+    },
+    "describe.webapp.workflow": {
+      "bind": { "app_id": "path" },
+      "deprecated": false,
+      "input": { "type": "object", "required": ["app_id"], "properties": { "app_id": {} } },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/webapp/workflow",
+      "summary": "A workflow app's web app: on or off, its URL token and page settings",
+      "examples": []
+    },
+    "describe.webapp.advanced_chat": {
+      "bind": { "app_id": "path" },
+      "deprecated": false,
+      "input": { "type": "object", "required": ["app_id"], "properties": { "app_id": {} } },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/webapp/advanced-chat",
+      "summary": "An advanced-chat app's web app: on or off, its URL token and page settings",
+      "examples": []
+    },
+    "describe.webapp.agent": {
+      "bind": { "app_id": "path" },
+      "deprecated": false,
+      "input": { "type": "object", "required": ["app_id"], "properties": { "app_id": {} } },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/webapp/agent",
+      "summary": "An agent app's web app: on or off, its URL token and page settings",
+      "examples": []
+    },
+    "create.dataset": {
+      "bind": {
+        "description": "body",
+        "embedding_model": "body",
+        "embedding_model_provider": "body",
+        "external_knowledge_api_id": "body",
+        "external_knowledge_id": "body",
+        "indexing_technique": "body",
+        "name": "body",
+        "permission": "body",
+        "provider": "body",
+        "retrieval_model": "body",
+        "workspace_id": "path"
+      },
+      "deprecated": false,
+      "effect": "write",
+      "examples": [],
+      "input": {
+        "required": ["workspace_id", "name"],
+        "type": "object",
+        "properties": {
+          "description": {},
+          "embedding_model": {},
+          "embedding_model_provider": {},
+          "external_knowledge_api_id": {},
+          "external_knowledge_id": {},
+          "indexing_technique": {},
+          "name": {},
+          "permission": {},
+          "provider": {},
+          "retrieval_model": {},
+          "workspace_id": {}
+        }
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "POST",
+      "path": "/openapi/v1/workspaces/{workspace_id}/datasets",
+      "summary": "Create a knowledge base"
+    },
+    "create.dataset_document": {
+      "bind": {
+        "dataset_id": "path",
+        "doc_form": "body",
+        "doc_language": "body",
+        "embedding_model": "body",
+        "embedding_model_provider": "body",
+        "indexing_technique": "body",
+        "name": "body",
+        "process_rule": "body",
+        "retrieval_model": "body",
+        "text": "body",
+        "workspace_id": "path"
+      },
+      "deprecated": false,
+      "effect": "write",
+      "examples": [],
+      "input": {
+        "required": ["dataset_id", "workspace_id", "name", "text"],
+        "type": "object",
+        "properties": {
+          "dataset_id": {},
+          "doc_form": {},
+          "doc_language": {},
+          "embedding_model": {},
+          "embedding_model_provider": {},
+          "indexing_technique": {},
+          "name": {},
+          "process_rule": {},
+          "retrieval_model": {},
+          "text": {},
+          "workspace_id": {}
+        }
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "POST",
+      "path": "/openapi/v1/workspaces/{workspace_id}/datasets/{dataset_id}/documents:createByText",
+      "summary": "Create a document from text"
+    },
+    "get.dataset_document": {
+      "bind": {
+        "dataset_id": "path",
+        "limit": "query",
+        "page": "query",
+        "query": "query",
+        "workspace_id": "path"
+      },
+      "deprecated": false,
+      "effect": "read",
+      "examples": [],
+      "input": {
+        "required": ["dataset_id", "workspace_id"],
+        "type": "object",
+        "properties": { "dataset_id": {}, "limit": {}, "page": {}, "query": {}, "workspace_id": {} }
+      },
+      "internal": false,
+      "kind": "list",
+      "method": "GET",
+      "path": "/openapi/v1/workspaces/{workspace_id}/datasets/{dataset_id}/documents",
+      "summary": "Documents in a knowledge base"
+    },
+    "get.console_app.trigger": {
+      "bind": { "app_id": "path" },
+      "deprecated": false,
+      "input": { "required": ["app_id"], "type": "object", "properties": { "app_id": {} } },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/triggers",
+      "summary": "A workflow app's published triggers, and whether each is on",
+      "examples": []
+    },
+    "set.console_app.trigger": {
+      "bind": { "app_id": "path", "enabled": "body", "trigger_id": "path" },
+      "deprecated": false,
+      "input": {
+        "required": ["app_id", "trigger_id", "enabled"],
+        "type": "object",
+        "properties": { "app_id": {}, "enabled": {}, "trigger_id": {} }
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "PATCH",
+      "path": "/openapi/v1/apps/{app_id}/triggers/{trigger_id}",
+      "summary": "Turn one published trigger of a workflow app on or off",
+      "examples": []
+    },
+    "describe.console_app.webhook": {
+      "bind": { "app_id": "path", "node_id": "path" },
+      "deprecated": false,
+      "input": {
+        "required": ["app_id", "node_id"],
+        "type": "object",
+        "properties": { "app_id": {}, "node_id": {} }
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/webhooks/{node_id}",
+      "summary": "The address of a webhook step; whoever has it can start the app",
+      "examples": []
+    },
+    "get.roster_agent.skill": {
+      "bind": { "app_id": "path" },
+      "deprecated": false,
+      "input": { "required": ["app_id"], "type": "object", "properties": { "app_id": {} } },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/agent/skills",
+      "summary": "The shared skills a standalone Agent uses",
+      "examples": []
+    },
+    "set.roster_agent.skill": {
+      "bind": { "app_id": "path", "skill_ids": "body" },
+      "deprecated": false,
+      "input": {
+        "required": ["app_id", "skill_ids"],
+        "type": "object",
+        "properties": { "app_id": {}, "skill_ids": {} }
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "PUT",
+      "path": "/openapi/v1/apps/{app_id}/agent/skills",
+      "summary": "Choose the shared skills a standalone Agent's draft uses; the list you send is the whole list",
+      "examples": []
+    },
+    "set.console_app.credential": {
+      "bind": { "app_id": "path", "credential_id": "body", "node_id": "path" },
+      "deprecated": false,
+      "input": {
+        "required": ["app_id", "node_id", "credential_id"],
+        "type": "object",
+        "properties": { "app_id": {}, "credential_id": {}, "node_id": {} }
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "PUT",
+      "path": "/openapi/v1/apps/{app_id}/nodes/{node_id}/credential",
+      "summary": "Choose which saved credential a tool step of the draft uses",
+      "examples": []
+    },
+    "set.console_app.subscription": {
+      "bind": { "app_id": "path", "node_id": "path", "subscription_id": "body" },
+      "deprecated": false,
+      "input": {
+        "required": ["app_id", "node_id", "subscription_id"],
+        "type": "object",
+        "properties": { "app_id": {}, "node_id": {}, "subscription_id": {} }
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "PUT",
+      "path": "/openapi/v1/apps/{app_id}/nodes/{node_id}/subscription",
+      "summary": "Choose which subscription a plugin trigger step of the draft listens to",
+      "examples": []
+    },
+    "describe.webapp_access.agent": {
+      "bind": { "app_id": "path" },
+      "deprecated": false,
+      "input": { "required": ["app_id"], "type": "object", "properties": { "app_id": {} } },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/webapp-access/agent",
+      "summary": "Who may open an agent app's web app (Enterprise)",
+      "examples": []
+    },
+    "get.trigger_provider.subscription": {
+      "bind": { "limit": "query", "page": "query", "provider": "path", "workspace_id": "path" },
+      "deprecated": false,
+      "input": {
+        "required": ["provider", "workspace_id"],
+        "type": "object",
+        "properties": { "limit": {}, "page": {}, "provider": {}, "workspace_id": {} }
+      },
+      "internal": false,
+      "kind": "list",
+      "method": "GET",
+      "path": "/openapi/v1/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions",
+      "summary": "List saved subscriptions for a trigger provider (secrets masked)",
+      "examples": []
+    },
+    "describe.default_model": {
+      "bind": { "model_type": "path", "workspace_id": "path" },
+      "deprecated": false,
+      "input": {
+        "required": ["model_type", "workspace_id"],
+        "type": "object",
+        "properties": { "model_type": {}, "workspace_id": {} }
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/workspaces/{workspace_id}/default-models/{model_type}",
+      "summary": "The default model of one model type",
+      "examples": []
     }
   }
 }

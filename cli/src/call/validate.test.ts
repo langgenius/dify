@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vite-plus/test'
 import { parseCatalog } from '@/plugins/catalog'
-import { validateInput } from './validate'
+import { typedInputSchema, validateInput } from './validate'
 
 const doc = parseCatalog(readFileSync(join(__dirname, '../../test/fixtures/catalog.json')))
 const run = doc.ops['run.console_app.workflow']!.input
@@ -52,4 +52,24 @@ it('reports original property names from JSON Pointer paths', () => {
     ['a/b', '~1'],
     ['a/b', ''],
   ])
+})
+
+it('takes one path for a file field, and still refuses what is neither a path nor files', () => {
+  const schema = typedInputSchema(doc.ops['check.console_app.package']!)
+
+  expect(validateInput(schema, { app_id: 'a', files: './app' })).toEqual([])
+  expect(validateInput(schema, { app_id: 'a', files: { 'app.yaml': './app/app.yaml' } })).toEqual(
+    [],
+  )
+  expect(validateInput(schema, { app_id: 'a', files: 42 })).not.toEqual([])
+  expect(validateInput(schema, { app_id: './app', files: undefined })).not.toEqual([])
+})
+
+it('takes no lone path where each file belongs to a variable', () => {
+  const schema = typedInputSchema(doc.ops['run.console_app.workflow']!)
+  const run = { app_id: 'a', inputs: {} }
+
+  expect(validateInput(schema, { ...run, files: './report.pdf' })).not.toEqual([])
+  expect(validateInput(schema, { ...run, files: { report: './report.pdf' } })).toEqual([])
+  expect(validateInput(schema, { ...run, attachments: './report.pdf' })).toEqual([])
 })

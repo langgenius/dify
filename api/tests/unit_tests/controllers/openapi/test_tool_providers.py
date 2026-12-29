@@ -1,5 +1,5 @@
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 import pytest
 from flask import Flask
@@ -10,12 +10,19 @@ from werkzeug.exceptions import BadRequest
 from constants.oauth_bearer import TokenType
 from controllers.common.fields import SimpleResultResponse
 from controllers.openapi import tool_providers
-from controllers.openapi._errors import CredentialNotFound
-from controllers.openapi._models import PageQuery, ToolListQuery, ToolListResponse
+from controllers.openapi._errors import CredentialNotFound, ToolNotFound
+from controllers.openapi._models import PageQuery, ToolDetailResponse, ToolListQuery, ToolListResponse
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
-from controllers.openapi.tool_providers import ToolProviderCredentialApi, _credential_write_errors, tool_rows
+from controllers.openapi.tool_providers import (
+    ToolApi,
+    ToolProviderCredentialApi,
+    _credential_write_errors,
+    tool_row,
+    tool_rows,
+)
+from core.helper.marketplace import MarketplaceSearchPage, MarketplaceSearchUnavailableError
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.__base.tool import ToolParameter
 from core.tools.entities.api_entities import (
@@ -27,6 +34,7 @@ from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from extensions.ext_application_services import ApplicationServices
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
+from services.tools.workflow_tool_lookup import ToolSource
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
 
@@ -112,7 +120,7 @@ GITHUB = _provider(
 
 
 def test_parameters_split_by_form() -> None:
-    [row] = tool_rows([GITHUB], words="", provider=None, language=None)
+    [row] = tool_rows([GITHUB], words="", provider=None, language=None, row_of=tool_row)
     data = row.node_data
     assert {k: (v.type, v.value) for k, v in data.tool_parameters.items()} == {"repo": ("constant", None)}
     assert {k: (v.type, v.value) for k, v in data.tool_configurations.items()} == {"state": ("constant", "open")}
@@ -129,7 +137,7 @@ def test_parameters_split_by_form() -> None:
 
 def test_mcp_provider_id_is_the_server_identifier_and_no_plugin_fields() -> None:
     mcp = _provider("uuid-1", ToolProviderType.MCP, [_tool("search", [])], server_identifier="my-server")
-    [row] = tool_rows([mcp], words="", provider=None, language=None)
+    [row] = tool_rows([mcp], words="", provider=None, language=None, row_of=tool_row)
     assert row.node_data.provider_id == "my-server"
     assert row.node_data.plugin_id is None
     assert row.node_data.plugin_unique_identifier is None
@@ -137,7 +145,7 @@ def test_mcp_provider_id_is_the_server_identifier_and_no_plugin_fields() -> None
 
 def test_tool_without_parameters() -> None:
     wf = _provider("wf-uuid", ToolProviderType.WORKFLOW, [_tool("summarize", None)])
-    [row] = tool_rows([wf], words="", provider=None, language=None)
+    [row] = tool_rows([wf], words="", provider=None, language=None, row_of=tool_row)
     assert row.parameters == []
     assert row.node_data.tool_parameters == {}
     assert row.node_data.tool_configurations == {}
@@ -146,7 +154,7 @@ def test_tool_without_parameters() -> None:
 
 def test_label_falls_back_to_name() -> None:
     p = _provider("x/y/z", ToolProviderType.API, [_tool("ping", [], label="")])
-    [row] = tool_rows([p], words="", provider=None, language=None)
+    [row] = tool_rows([p], words="", provider=None, language=None, row_of=tool_row)
     assert row.label == "ping"
     assert row.node_data.title == "ping"
     assert row.node_data.tool_label == "ping"
@@ -154,23 +162,23 @@ def test_label_falls_back_to_name() -> None:
 
 def test_rows_are_flattened_sorted_and_filtered() -> None:
     other = _provider("acme/slack/slack", ToolProviderType.BUILT_IN, [_tool("send", []), _tool("list", [])])
-    rows = tool_rows([GITHUB, other], words="", provider=None, language=None)
-    assert [(r.provider, r.name) for r in rows] == [
-        ("acme/slack/slack", "list"),
-        ("acme/slack/slack", "send"),
-        ("langgenius/github/github", "get_issues"),
-    ]
-    assert [r.name for r in tool_rows([GITHUB, other], words="GITHUB", provider=None, language=None)] == ["get_issues"]
-    assert [r.name for r in tool_rows([GITHUB, other], words="", provider="acme/slack/slack", language=None)] == [
-        "list",
-        "send",
-    ]
-    assert tool_rows([GITHUB, other], words="", provider="no/such/provider", language=None) == []
+
+    def rows(*, words: str = "", provider: str | None = None) -> list[tuple[str, str]]:
+        found = tool_rows([GITHUB, other], words=words, provider=provider, language=None, row_of=tool_row)
+        return [(row.provider, row.name) for row in found]
+
+    slack = [("acme/slack/slack", "list"), ("acme/slack/slack", "send")]
+    github = [("langgenius/github/github", "get_issues")]
+    assert rows() == slack + github
+    assert rows(words="GITHUB") == github
+    assert rows(provider="acme/slack/slack") == slack
+    assert rows(provider="Slack") == slack
+    assert rows(provider="no/such/provider") == []
 
 
 def test_page_past_the_end() -> None:
-    rows = tool_rows([GITHUB], words="", provider=None, language=None)
-    page = ToolListResponse.page_of(rows, query=PageQuery(page=99, limit=20))
+    rows = tool_rows([GITHUB], words="", provider=None, language=None, row_of=tool_row)
+    page = ToolListResponse.page_of([*rows], query=PageQuery(page=99, limit=20))
     assert (page.data, page.total, page.has_more) == ([], 1, False)
 
 
@@ -272,3 +280,132 @@ def test_delete_answers_404_for_a_credential_the_list_does_not_show(
         _handler(api.delete)(api, _context(sqlite_session), "ws", _PROVIDER, "missing")
 
     assert deleted == []
+
+
+def _describable() -> ToolProviderApiEntity:
+    tool = _tool(
+        "get_issues",
+        [
+            _param("repo", Form.LLM, required=True),
+            _param("cursor", Form.LLM),
+            _param("limit", Form.LLM, default="5"),
+            _param("state", Form.FORM, default="open"),
+            _param("spec", Form.SCHEMA),
+        ],
+    )
+    tool.description = I18nObject(en_US="List issues\nNewest first")
+    tool.output_schema = {"type": "object", "properties": {"issues": {"type": "array", "description": "Found"}}}
+    return GITHUB.model_copy(update={"tools": [tool]})
+
+
+@pytest.fixture
+def workspace_tools(monkeypatch: pytest.MonkeyPatch) -> list[ToolProviderApiEntity]:
+    """The providers installed in workspace ``ws``; a test may add more."""
+    installed = [_describable()]
+
+    def providers(
+        *, account_id: str, workspace_id: str, sources: Collection[ToolSource] = ()
+    ) -> list[ToolProviderApiEntity]:
+        assert account_id
+        assert workspace_id == "ws"
+        return [provider for provider in installed if not sources or provider.type.value in sources]
+
+    monkeypatch.setattr(tool_providers, "list_tool_providers", providers)
+    return installed
+
+
+def _describe(session: Session, provider: str, name: str) -> ToolDetailResponse:
+    api = ToolApi()
+    result = _handler(api.get)(api, _context(session), "ws", provider, name)
+    assert isinstance(result, ToolDetailResponse)
+    return result
+
+
+@pytest.mark.usefixtures("workspace_tools")
+def test_describe_gives_inputs_outputs_and_a_step_to_paste(sqlite_session: Session) -> None:
+    tool = _describe(sqlite_session, "github", "get_issues")
+
+    assert (tool.provider, tool.name, tool.configured) == ("langgenius/github/github", "get_issues", False)
+    assert [(row.name, row.required, row.default, row.set_in) for row in tool.inputs] == [
+        ("repo", True, None, "tool_parameters"),
+        ("cursor", False, None, "tool_parameters"),
+        ("limit", False, "5", "tool_parameters"),
+        ("state", False, "open", "tool_configurations"),
+    ]
+    assert [(row.name, row.type) for row in tool.outputs] == [
+        ("text", "string"),
+        ("files", "array[file]"),
+        ("json", "array[object]"),
+        ("issues", "array"),
+    ]
+    assert {name: value.value for name, value in tool.step.tool_parameters.items()} == {"repo": None, "limit": "5"}
+    assert {name: value.value for name, value in tool.step.tool_configurations.items()} == {"state": "open"}
+    assert (tool.step.provider_id, tool.step.plugin_id) == ("langgenius/github/github", "langgenius/github")
+    assert [hint.op for hint in tool.hints] == ["describe.tool_provider"]
+
+
+@pytest.mark.usefixtures("workspace_tools")
+def test_describe_names_the_providers_tools_when_the_name_is_wrong(sqlite_session: Session) -> None:
+    with pytest.raises(ToolNotFound, match="get_issues"):
+        _describe(sqlite_session, "github", "list_issues")
+
+
+def test_describe_asks_for_the_full_id_when_a_short_name_fits_two(
+    sqlite_session: Session, workspace_tools: list[ToolProviderApiEntity]
+) -> None:
+    workspace_tools.append(_provider("acme/github/github", ToolProviderType.BUILT_IN, [_tool("get_issues", [])]))
+
+    with pytest.raises(BadRequest, match="acme/github/github, langgenius/github/github"):
+        _describe(sqlite_session, "github", "get_issues")
+    assert _describe(sqlite_session, "acme/github/github", "get_issues").provider == "acme/github/github"
+
+
+def _search_answer(**_kwargs: object) -> MarketplaceSearchPage:
+    plugin = {
+        "plugin_id": "langgenius/wikipedia",
+        "latest_package_identifier": "langgenius/wikipedia:1.0.0@abc",
+        "latest_version": "1.0.0",
+        "category": "tool",
+        "label": {"en_US": "Wikipedia"},
+        "brief": {"en_US": "Look things up"},
+        "install_count": 9,
+    }
+    return MarketplaceSearchPage.model_validate({"plugins": [plugin], "total": 1})
+
+
+def _search_down(**_kwargs: object) -> MarketplaceSearchPage:
+    raise MarketplaceSearchUnavailableError("no route")
+
+
+@pytest.mark.usefixtures("workspace_tools")
+@pytest.mark.parametrize(
+    ("enabled", "search", "hinted"),
+    [
+        (
+            True,
+            _search_answer,
+            [("install.plugin", {"workspace_id": "ws", "identifiers": ["langgenius/wikipedia:1.0.0@abc"]})],
+        ),
+        (
+            True,
+            _search_down,
+            [("get.marketplace.plugin", {"workspace_id": "ws", "query": "wikipedia", "category": "tool"})],
+        ),
+        (False, _search_down, []),
+    ],
+)
+def test_describe_suggests_plugins_for_a_provider_that_is_not_installed(
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    enabled: bool,
+    search: Callable[..., MarketplaceSearchPage],
+    hinted: list[tuple[str, dict[str, object]]],
+) -> None:
+    config_overrides(MARKETPLACE_ENABLED=enabled)
+    monkeypatch.setattr(tool_providers, "search_plugins", search)
+
+    with pytest.raises(ToolNotFound) as caught:
+        _describe(sqlite_session, "langgenius/wikipedia/wikipedia", "search")
+
+    assert [(hint.op, hint.input) for hint in caught.value.hints or []] == hinted

@@ -37,4 +37,3 @@
 | Export a sandbox file as a managed tool file                                                | untested | Check the signed upload, returned reference and lifetime of an unexported sandbox file.                   |
 | Download managed files and inspect Agent sandboxes                                          | untested | Verify link routing, filename collisions, isolated file listing and signed downloads.                     |
 | Retire execution workspaces without deleting exported files                                 | untested | Retire a workspace and verify that exported files remain subject to tool file retention.                  |
-| Authorize transient transfers with an unexpired token                                       | partial  | Check query parameter handling at both public endpoints and constant-time digest comparison.              |

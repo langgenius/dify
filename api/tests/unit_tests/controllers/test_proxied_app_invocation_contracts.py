@@ -90,6 +90,8 @@ PROXIED_APP_INVOCATION_ROUTES: Final[frozenset[tuple[str, str]]] = frozenset(
         ("POST", "/openapi/v1/apps/<string:app_id>/completion:run"),
         ("POST", "/openapi/v1/apps/<string:app_id>/draft/workflow:run"),
         ("POST", "/openapi/v1/apps/<string:app_id>/draft/advanced-chat:run"),
+        ("POST", "/openapi/v1/apps/<string:app_id>/agent:run"),
+        ("POST", "/openapi/v1/apps/<string:app_id>/draft/agent:run"),
         # OpenAPI MCP bridge
         ("POST", "/openapi/v1/mcp"),
         # App MCP server
@@ -119,6 +121,9 @@ KNOWN_UNPROXIED_INVOCATION_LIKE_ROUTES: Final[frozenset[tuple[str, str]]] = froz
         ("POST", "/console/api/apps/<uuid:app_id>/workflows/draft/trigger/run"),
         ("POST", "/openapi/v1/apps/<string:app_id>/draft/advanced-chat/nodes/<string:node_id>:run"),
         ("POST", "/openapi/v1/apps/<string:app_id>/draft/workflow/nodes/<string:node_id>:run"),
+        # Runs one operation that an MCP call prepared. That call went through the proxied MCP bridge, and a run
+        # prepared once runs at most once.
+        ("POST", "/openapi/v1/one-shot-calls/<string:call_id>"),
         # Trial apps, snippets, RAG/dataset pipelines, evaluations, and MCP provider management
         ("POST", "/console/api/trial-apps/<uuid:app_id>/chat-messages"),
         ("POST", "/console/api/trial-apps/<uuid:app_id>/completion-messages"),
@@ -153,6 +158,7 @@ _POST_INVOCATION_SUFFIXES: Final[tuple[str, ...]] = (
     ":run",
     "/invoke/app",
     "/mcp",
+    "/one-shot-calls/<string:call_id>",
 )
 
 _GET_INVOCATION_SUFFIXES: Final[tuple[str, ...]] = ("/more-like-this",)
@@ -165,7 +171,11 @@ EXPECTED_OPENAPI_EXECUTION_OPS: Final[Mapping[str, bool]] = {
     "run.console_app.completion": False,
     "test.console_app.workflow": True,
     "test.console_app.advanced_chat": True,
+    "run.roster_agent": True,
+    "test.roster_agent": True,
 }
+
+_EXECUTION_OP_PREFIXES: Final = ("run.console_app.", "test.console_app.", "run.roster_agent", "test.roster_agent")
 
 # Tables and columns read by the SaaS proxy to resolve target-app / workspace ownership.
 EXPECTED_ATTRIBUTION_SCHEMA: Final[tuple[tuple[FromClause, str, frozenset[str]], ...]] = (
@@ -313,11 +323,7 @@ def test_openapi_mcp_app_execution_operations_and_envelope_stay_pinned() -> None
     with flask_app.app_context():
         ops = op_registry()
 
-    execution_ops = {
-        op_id: registered
-        for op_id, registered in ops.items()
-        if op_id.startswith(("run.console_app.", "test.console_app."))
-    }
+    execution_ops = {op_id: registered for op_id, registered in ops.items() if op_id.startswith(_EXECUTION_OP_PREFIXES)}
     actual_mcp_exposure = {op_id: registered.spec.mcp for op_id, registered in execution_ops.items()}
 
     assert actual_mcp_exposure == dict(EXPECTED_OPENAPI_EXECUTION_OPS), (

@@ -121,7 +121,7 @@ async function editQuestion(prompts: PromptItem[]) {
   const receive = (prompt_template: PromptItem[]) => {
     const node = getNode('llm')!
     const updated = { ...node, data: { ...node.data, prompt_template } }
-    importGraph({ nodes: [updated], edges: [] })
+    importGraph({ nodes: [updated], edges: [], replacementId: null })
   }
   return { screen, messages, receive, save, panel, broadcast }
 }

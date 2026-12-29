@@ -50,6 +50,7 @@
   "code.document_already_finished": "Het document is al verwerkt. Vernieuw de pagina of open de documentdetails.",
   "code.draft_workflow_not_exist": "De conceptworkflow is nog niet geïnitialiseerd.",
   "code.draft_workflow_not_sync": "De workflow is elders gewijzigd. Vernieuw de pagina en verstuur opnieuw.",
+  "code.draft_workflow_replaced": "Deze workflow is vervangen door een import of een herstelde versie. Laad de pagina opnieuw om hem te zien en verder te bewerken.",
   "code.education_activate_failed": "De onderwijskorting kon niet worden geactiveerd.",
   "code.education_activate_limit": "Te veel activeringspogingen. Probeer het later opnieuw.",
   "code.education_verify_failed": "Je onderwijsstatus kon niet worden geverifieerd.",

@@ -6,16 +6,21 @@ defaults the editor needs, and keep the secrets the draft already stores (an exp
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import copy
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 
 import yaml
 
 from constants import HIDDEN_VALUE
+from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
+from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
+from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from factories import variable_factory
-from graphon.variables import SecretVariable, SegmentType, VariableBase
+from graphon.variables import FloatVariable, IntegerVariable, SecretVariable, SegmentType, StringVariable, VariableBase
 from graphon.variables.exc import VariableError
 from machinery.context import RequestContext
 from models import AppMode, Workflow
@@ -26,11 +31,27 @@ from services.errors.app import DraftChangedError
 from services.workflow.graph_check import (
     GRAPH_MODES,
     GraphIssue,
+    GraphReport,
     IssueSeverity,
     ResourceCheck,
     check_graph,
+    inspect_graph,
 )
 from services.workflow.node_defaults import fill_graph
+
+_FEATURES: Final = {
+    AppMode.ADVANCED_CHAT: AdvancedChatAppConfigManager,
+    AppMode.WORKFLOW: WorkflowAppConfigManager,
+}
+
+
+_ENVIRONMENT_VARIABLES: Final = (
+    StringVariable,
+    IntegerVariable,
+    FloatVariable,
+    SecretVariable,
+    LLMEnvironmentVariable,
+)
 
 
 class DslNotCheckableError(ValueError):
@@ -99,15 +120,45 @@ def _graph_mode(data: Mapping[str, Any], target: DslImportTarget | None) -> AppM
     return AppMode(mode)
 
 
-def _environment(workflow: Mapping[str, Any]) -> dict[str, VariableBase]:
-    items = workflow.get("environment_variables") or []
+def _variables(
+    workflow: Mapping[str, Any], key: str, build: Callable[[Mapping[str, Any]], VariableBase]
+) -> dict[str, VariableBase]:
+    items = workflow.get(key, [])
     if not isinstance(items, list) or not all(isinstance(item, Mapping) for item in items):
-        raise DslNotCheckableError("workflow.environment_variables must be a list of mappings")
+        raise DslNotCheckableError(f"workflow.{key} must be a list of mappings")
     try:
-        variables = [variable_factory.build_environment_variable_from_mapping(item) for item in items]
-    except VariableError as error:
-        raise DslNotCheckableError(str(error)) from error
+        variables = [build(item) for item in items]
+    except (VariableError, TypeError, ValueError) as error:
+        raise DslNotCheckableError(f"workflow.{key}: {error}") from error
+    _refuse_repeats(f"workflow.{key}: more than one variable is named", [variable.name for variable in variables])
+    _refuse_repeats(f"workflow.{key}: more than one variable has the id", [variable.id for variable in variables])
     return {variable.name: variable for variable in variables}
+
+
+def _refuse_repeats(problem: str, values: Sequence[str]) -> None:
+    repeated = [value for value, count in Counter(values).items() if count > 1]
+    if repeated:
+        raise DslNotCheckableError(f"{problem} {', '.join(repeated)}")
+
+
+def _environment_variable(item: Mapping[str, Any]) -> VariableBase:
+    """The variable, when it has a type a saved workflow can be read back with."""
+    variable = variable_factory.build_environment_variable_from_mapping(item)
+    if not isinstance(variable, _ENVIRONMENT_VARIABLES):
+        raise VariableError(f"{variable.name} can't have the type {variable.value_type}")
+    return variable
+
+
+def _check_features(workflow: Mapping[str, Any], mode: AppMode, tenant_id: str) -> None:
+    features = workflow.get("features", {})
+    if not isinstance(features, Mapping):
+        raise DslNotCheckableError("workflow.features must be a mapping")
+    try:
+        _FEATURES[mode].config_validate(
+            tenant_id=tenant_id, config=copy.deepcopy(dict(features)), only_structure_validate=True
+        )
+    except (TypeError, ValueError) as error:
+        raise DslNotCheckableError(f"workflow.features: {error}") from error
 
 
 def _keep_stored_secrets(workflow: Mapping[str, Any], stored: frozenset[str]) -> None:
@@ -129,17 +180,24 @@ class DslImportService:
         return self._store.load_target(context, app_id) if app_id else None
 
     def check(self, context: RequestContext, yaml_content: str, app_id: str | None) -> list[GraphIssue]:
-        """Every issue, errors and credential warnings alike.
+        """Every issue ``inspect`` finds; raises what it raises."""
+        return self.inspect(context, yaml_content, app_id).issues
 
-        Raises DslNotCheckableError for a DSL that is not a workflow graph or has a bad environment
-        variable, ConsoleAppNotFoundError for an `app_id` outside the workspace.
+    def inspect(self, context: RequestContext, yaml_content: str, app_id: str | None) -> GraphReport:
+        """Every issue, errors and credential warnings alike, and the graph as the checks read it.
+
+        Raises DslNotCheckableError for a DSL that is not a workflow graph or has a bad environment or
+        conversation variable or feature, ConsoleAppNotFoundError for an `app_id` outside the workspace.
         """
         data = _parse(yaml_content)
         workflow = _section(data, "workflow")
         mode = _graph_mode(data, self._target(context, app_id))
-        environment = _environment(workflow)
+        environment = _variables(workflow, "environment_variables", _environment_variable)
+        # The import builds these too, and refuses what cannot be built.
+        _variables(workflow, "conversation_variables", variable_factory.build_conversation_variable_from_mapping)
+        _check_features(workflow, mode, context.active_workspace_id)
         with self._store.credential_check(context.active_workspace_id, environment) as resources:
-            return check_graph(_graph(workflow), mode=mode, resources=resources)
+            return inspect_graph(_graph(workflow), mode=mode, resources=resources)
 
     def prepare(
         self, context: RequestContext, *, mode: ImportMode, source: str, app_id: str | None, draft_hash: str | None

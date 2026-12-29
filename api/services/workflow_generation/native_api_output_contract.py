@@ -8,9 +8,9 @@ existing dynamic-output handling; this owner performs no metadata/runtime lookup
 
 from collections.abc import Mapping, Sequence
 from re import Pattern
-from uuid import UUID
 
-_NATIVE_OUTPUTS = frozenset({"text", "json", "files"})
+from services.workflow.step_outputs import is_native_api_tool
+
 _SELECTOR_FIELDS = frozenset({"value_selector", "variable_selector"})
 _NODE_SELECTOR_FIELDS = {
     "iteration": ("iterator_selector", "output_selector"),
@@ -46,28 +46,6 @@ _NON_REFERENCE_FIELDS = frozenset(
         "examples",
     }
 )
-
-
-def is_native_api_tool(data: Mapping[str, object]) -> bool:
-    """Recognize the native API identity carried by catalogue-hydrated nodes."""
-    if data.get("type") != "tool" or data.get("provider_type") != "api":
-        return False
-    provider_id = data.get("provider_id")
-    if not isinstance(provider_id, str):
-        return False
-    try:
-        return str(UUID(provider_id)) == provider_id
-    except ValueError:
-        return False
-
-
-def declares_native_api_output(variable: str) -> bool:
-    """Only whole native envelopes are referenceable; parse their values in Code.
-
-    ``text`` is scalar and ``json``/``files`` are arrays. A business root or a
-    dotted/index path cannot become a named output through a response schema.
-    """
-    return variable in _NATIVE_OUTPUTS
 
 
 def native_api_output_error_hint() -> str:

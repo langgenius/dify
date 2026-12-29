@@ -29,6 +29,7 @@ from services.entities.dsl_entities import CheckDependenciesResult, Import, Impo
 from services.errors.app import WorkflowNotFoundError
 from tests.e2e_tests.containers.helpers import accounts as account_fixtures
 from tests.e2e_tests.containers.helpers import generate_valid_password
+from tests.e2e_tests.containers.helpers.draft_workflow import unsaved_draft
 
 
 class _Endpoint[T](Protocol):
@@ -63,7 +64,7 @@ def external_deps() -> Generator[dict[str, object]]:
         mock_workflow_service.get_draft_workflow.return_value = None
         mock_workflow_service.get_published_workflow_by_id.return_value = None
         mock_workflow_service.return_value.get_draft_workflow.return_value = None
-        mock_workflow_service.return_value.sync_draft_workflow.return_value = None
+        mock_workflow_service.return_value.sync_draft_workflow.side_effect = unsaved_draft
         mock_dependencies_service.generate_latest_dependencies.return_value = []  # type: ignore[assignment]
         mock_dependencies_service.get_leaked_dependencies.return_value = []  # type: ignore[assignment]
         mock_dependencies_service.generate_dependencies.return_value = []  # type: ignore[assignment]

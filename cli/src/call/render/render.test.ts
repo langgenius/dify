@@ -1,8 +1,9 @@
 import type { CallFlags } from '@/call/flags'
 import { Buffer } from 'node:buffer'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { strToU8, zipSync } from 'fflate'
 import { expect, it } from 'vite-plus/test'
 import { ioService } from '@/plugins/io'
 import { bufferStreams } from '@/sys/io/streams'
@@ -277,4 +278,88 @@ it.each([
   } finally {
     process.chdir(cwd)
   }
+})
+
+const zipOf = (files: Record<string, string>) =>
+  new Response(
+    new Uint8Array(
+      zipSync(
+        Object.fromEntries(Object.entries(files).map(([name, text]) => [name, strToU8(text)])),
+      ),
+    ),
+    { headers: { 'content-type': 'application/zip' } },
+  )
+
+it('file unpacks a zip into a new folder with --into and prints where', async () => {
+  const into = join(mkdtempSync(join(tmpdir(), 'difyctl-into-')), 'new', 'app')
+  const r = render(
+    'file',
+    zipOf({ 'app.yaml': 'kind: app\n', 'agents/a/skills/': '', 'agents/a/files/\u6D4B.md': 'x' }),
+    { into },
+  )
+  expect(await r.code).toBe(0)
+  expect(JSON.parse(r.buf.outBuf())).toEqual({ path: into, files: 2 })
+  expect(readdirSync(into).sort()).toEqual(['agents', 'app.yaml'])
+  expect(readFileSync(join(into, 'app.yaml'), 'utf8')).toBe('kind: app\n')
+  expect(readFileSync(join(into, 'agents/a/files/\u6D4B.md'), 'utf8')).toBe('x')
+})
+
+it('file unpacks into an existing empty folder', async () => {
+  const into = mkdtempSync(join(tmpdir(), 'difyctl-into-'))
+  await render('file', zipOf({ 'app.yaml': 'a' }), { into }).code
+  expect(readdirSync(into)).toEqual(['app.yaml'])
+})
+
+it('file never unpacks over a folder that holds anything', async () => {
+  const into = mkdtempSync(join(tmpdir(), 'difyctl-into-'))
+  writeFileSync(join(into, 'app.yaml'), 'my edits')
+  const r = render('file', zipOf({ 'app.yaml': 'theirs', 'b.txt': 'b' }), { into })
+  await expect(r.code).rejects.toMatchObject({
+    code: 'usage_invalid_flag',
+    message: `${into} is not empty; not overwriting it`,
+    hint: 'pass --into a new or empty folder',
+  })
+  expect(readdirSync(into)).toEqual(['app.yaml'])
+  expect(readFileSync(join(into, 'app.yaml'), 'utf8')).toBe('my edits')
+})
+
+it.each(['../outside.txt', 'a/../../outside.txt', '/outside.txt'])(
+  'file refuses a zip that would write to %s and leaves the folder empty',
+  async (name) => {
+    const parent = mkdtempSync(join(tmpdir(), 'difyctl-into-'))
+    const into = join(parent, 'app')
+    const r = render('file', zipOf({ 'app.yaml': 'a', [name]: 'x' }), { into })
+    await expect(r.code).rejects.toMatchObject({
+      code: 'server_error',
+      message: `the server sent a zip with an unsafe path: ${name}`,
+    })
+    expect(readdirSync(into)).toEqual([])
+    expect(existsSync(join(parent, 'outside.txt'))).toBe(false)
+  },
+)
+
+it('file --into leaves nothing behind when the zip cannot be written whole', async () => {
+  const into = join(mkdtempSync(join(tmpdir(), 'difyctl-into-')), 'app')
+  const r = render('file', zipOf({ a: 'a file', 'a/b.txt': 'needs a to be a folder' }), { into })
+  await expect(r.code).rejects.toMatchObject({ message: `failed to unpack into folder: ${into}` })
+  expect(readdirSync(into)).toEqual([])
+})
+
+it('file --into needs a zip that can be read', async () => {
+  const into = join(mkdtempSync(join(tmpdir(), 'difyctl-into-')), 'app')
+  const text = render('file', new Response('x', { headers: { 'content-type': 'text/csv' } }), {
+    into,
+  })
+  await expect(text.code).rejects.toMatchObject({
+    code: 'usage_invalid_flag',
+    message: '--into unpacks a zip; this download is text/csv',
+    hint: 'pass --output <path> to save it as a file',
+  })
+  const cut = render(
+    'file',
+    new Response('PK cut short', { headers: { 'content-type': 'application/zip' } }),
+    { into },
+  )
+  await expect(cut.code).rejects.toMatchObject({ code: 'server_error' })
+  expect(existsSync(into)).toBe(false)
 })

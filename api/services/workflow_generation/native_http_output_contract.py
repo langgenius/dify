@@ -11,8 +11,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
 
-_OUTPUT_TYPES = (("body", "string"), ("status_code", "number"), ("headers", "object"), ("files", "array[file]"))
-_OUTPUT_ROOTS = frozenset(name for name, _ in _OUTPUT_TYPES)
+from services.workflow.step_outputs import HTTP_OUTPUT_TYPES
+
 # Graphon 0.7.0 _assert_is/_assert_is_not reject actual numbers. Enum category
 # comments are not operand restrictions: null/empty/existence unary predicates
 # accept numbers. Other operators remain native validation's responsibility.
@@ -57,11 +57,6 @@ def is_native_http_v1(data: Mapping[str, object]) -> bool:
     return data.get("type") == "http-request" and data.get("version", "1") == "1"
 
 
-def declares_http_output(variable: str) -> bool:
-    """Preserve generic HTTP root declaration behavior, including dotted roots."""
-    return variable.split(".", 1)[0] in _OUTPUT_ROOTS
-
-
 def aliased_http_output(data: Mapping[str, object], variable: str, *, producer_is_unique: bool = True) -> str | None:
     """Repair exact aliases; individual-node callers supply an unambiguous node.
 
@@ -94,7 +89,7 @@ def native_http_variable_types(nodes: Sequence[object]) -> tuple[tuple[tuple[str
         ((node_id, name), var_type)
         for node_id, node in _unique_nodes(nodes).items()
         if isinstance(data := node.get("data"), Mapping) and is_native_http_v1(data)
-        for name, var_type in _OUTPUT_TYPES
+        for name, var_type in HTTP_OUTPUT_TYPES.items()
     )
 
 

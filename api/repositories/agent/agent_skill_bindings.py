@@ -1,11 +1,13 @@
 """Read and stage Agent skill bindings in a caller-owned transaction."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, load_only
 
-from models.agent import Agent
+from models.agent import Agent, AgentConfigSnapshot
+from models.agent_config_entities import AgentSoulConfig
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill, SkillVersion
 from models.tools import ToolFile
 from services.agent.config_assets_store import SkillIdentity, WorkspaceSkillSelection, WorkspaceSkillSource
@@ -72,6 +74,34 @@ def read_workspace_skill_sources(
         )
         for skill, version, file, priority in session.execute(statement)
     )
+
+
+def exported_shared_skills(session: Session, *, agent: Agent, snapshot: AgentConfigSnapshot) -> dict[str, str]:
+    """The id of each shared skill an export of ``snapshot`` shows, by the name it shows, in order.
+
+    These are the published ones, by published name, without those that share a name with a skill of the Agent's own.
+    """
+    selection = WorkspaceSkillSelection(
+        tenant_id=agent.tenant_id, agent_id=agent.id, include_draft=False, config_snapshot_id=snapshot.id
+    )
+    soul = AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
+    own = {skill.name for skill in soul.config_skills if not skill.is_missing}
+    sources = sorted(read_workspace_skill_sources(session, selection), key=lambda source: source.priority)
+    shown = {(source.published or source.current).name: source.skill_id for source in sources}
+    return {name: skill_id for name, skill_id in shown.items() if name not in own}
+
+
+def agent_bindings_are_published(session: Session, *, agent: Agent, snapshot_id: str) -> bool:
+    """Whether the draft uses the same shared skills, in the same order, as the published version ``snapshot_id``."""
+    draft = select(AgentSkillBinding.skill_id, AgentSkillBinding.priority).where(
+        AgentSkillBinding.tenant_id == agent.tenant_id, AgentSkillBinding.agent_id == agent.id
+    )
+    published = select(AgentSkillBindingSnapshot.skill_id, AgentSkillBindingSnapshot.priority).where(
+        AgentSkillBindingSnapshot.tenant_id == agent.tenant_id,
+        AgentSkillBindingSnapshot.agent_id == agent.id,
+        AgentSkillBindingSnapshot.config_snapshot_id == snapshot_id,
+    )
+    return {tuple(row) for row in session.execute(draft)} == {tuple(row) for row in session.execute(published)}
 
 
 def publish_agent_bindings(session: Session, *, tenant_id: str, agent_id: str, snapshot_id: str, user_id: str) -> None:
@@ -256,11 +286,13 @@ def restore_package_workspace_skill_bindings(
     snapshot_id: str,
     workspace_skills: Sequence[AgentPackageWorkspaceSkill],
     account_id: str,
+    kept: Mapping[str, str] = MappingProxyType({}),
 ) -> tuple[str, ...]:
     """Stage tenant-scoped draft and snapshot skill bindings for an imported Agent.
 
     Preconditions: ``session`` is an open caller-owned transaction and ``agent_id`` /
-    ``snapshot_id`` have already been flushed in ``tenant_id``.
+    ``snapshot_id`` have already been flushed in ``tenant_id``. ``kept`` has the ids of skills the Agent already uses,
+    by the name its export shows; they stay bound whatever they are called now.
     Postconditions: stages ``AgentSkillBinding`` and ``AgentSkillBindingSnapshot`` rows
     for each matching tenant Skill in priority order using database equality collation
     semantics, and returns missing Skill names in that same order. Does not commit the
@@ -279,7 +311,7 @@ def restore_package_workspace_skill_bindings(
 
     missing_names: list[str] = []
     for workspace_skill in ordered_skills:
-        skill_id = skill_ids_by_name.get(workspace_skill.name)
+        skill_id = kept.get(workspace_skill.name) or skill_ids_by_name.get(workspace_skill.name)
         if skill_id is None and matched_rows:
             skill_id = session.scalar(
                 select(Skill.id).where(Skill.tenant_id == tenant_id, Skill.name == workspace_skill.name).limit(1)

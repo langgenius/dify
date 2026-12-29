@@ -67,7 +67,8 @@ it('renders an op descriptor with input, options, global and examples', () => {
                                                             server uploads each one and sets \`inputs[<name>]\`. Send a
                                                             list (part name \`files[<name>][]\`) for a file-list variable
       --inputs        map<string, json>           required  Variables declared by the app. The exact shape is per app:
-                                                            read \`input_schema\` from describe.console_app. A file
+                                                            read \`input_schema\` from describe.console_app, or
+                                                            describe.roster_agent for a standalone Agent. A file
                                                             variable takes a Dify file mapping (remote url or upload id)
                                                             here, or a local file in \`files\`, not both.
       --workflow-id   string                      optional  Pin a published workflow version

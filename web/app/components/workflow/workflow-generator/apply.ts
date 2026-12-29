@@ -170,7 +170,11 @@ export const applyToCurrentApp = async ({
     await consoleClient.apps.byAppId.workflows.draft.post({
       params: { app_id: appId },
       body: {
-        graph: { ...graph, nodes: normalizeWorkflowNodes(graph.nodes, appMode) },
+        graph: {
+          ...graph,
+          nodes: normalizeWorkflowNodes(graph.nodes, appMode),
+          ...(existing ? { replacement_id: existing.graph?.replacement_id ?? null } : {}),
+        },
         features: existing?.features ?? {},
         conversation_variables: existing?.conversation_variables ?? [],
         ...(existing?.hash ? { hash: existing.hash } : {}),

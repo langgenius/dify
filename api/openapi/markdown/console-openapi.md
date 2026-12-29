@@ -5980,7 +5980,7 @@ Sync draft workflow configuration
 | 400 | Invalid workflow configuration | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 403 | Permission denied | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
-| 409 | Conflict | **application/json**: [DraftWorkflowNotSyncError](#draftworkflownotsyncerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [DraftWorkflowNotSyncError](#draftworkflownotsyncerror)<br>[DraftWorkflowReplacedError](#draftworkflowreplacederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflows/draft/call-agent-checklist
@@ -30267,6 +30267,14 @@ Workflow graph might have been modified, please refresh and resubmit.
 | ---- | ---- | ----------- | -------- |
 | DraftWorkflowNotSyncError |  | Workflow graph might have been modified, please refresh and resubmit. |  |
 
+#### DraftWorkflowReplacedError
+
+This workflow was replaced by an import or a restored version. Reload the page to see it and go on editing.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DraftWorkflowReplacedError |  | This workflow was replaced by an import or a restored version. Reload the page to see it and go on editing. |  |
+
 #### DraftWorkflowRunPayload
 
 | Name | Type | Description | Required |
@@ -30299,7 +30307,8 @@ Workflow graph might have been modified, please refresh and resubmit.
 
 #### DslImportWarning
 
-Something an import could not carry over as written, such as a reference missing in the target workspace.
+Something an import could not carry over as written, such as a reference missing in the target workspace, or a
+step after the save that failed.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
@@ -42859,7 +42868,7 @@ The subscription constructor of the trigger provider
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| _is_collaborative | boolean |  | No |
+| _is_collaborative | boolean | Sent by pages from before every save was graph only. | No |
 | conversation_variables | [ object ] |  | No |
 | environment_variable_patch | [SyncEnvironmentVariablePatchPayload](#syncenvironmentvariablepatchpayload) |  | No |
 | features | object |  | Yes |

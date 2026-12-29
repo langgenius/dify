@@ -50,6 +50,7 @@
   "code.document_already_finished": "تمت معالجة المستند بالفعل. حدّث الصفحة أو افتح تفاصيل المستند.",
   "code.draft_workflow_not_exist": "لم تتم تهيئة مسودة سير العمل بعد.",
   "code.draft_workflow_not_sync": "تم تغيير سير العمل من مكان آخر. حدّث الصفحة وأرسل مرة أخرى.",
+  "code.draft_workflow_replaced": "تم استبدال سير العمل هذا بعملية استيراد أو بإصدار مستعاد. أعد تحميل الصفحة لعرضه ومتابعة التحرير.",
   "code.education_activate_failed": "تعذر تفعيل الخصم التعليمي.",
   "code.education_activate_limit": "عدد كبير جدًا من محاولات التفعيل. حاول مرة أخرى لاحقًا.",
   "code.education_verify_failed": "تعذر التحقق من حالتك التعليمية.",

@@ -19,6 +19,7 @@ from models.agent import (
     AgentSource,
     AgentStatus,
 )
+from models.skill import AgentSkillBinding
 from repositories.agent.agent_version_queries import visible_version_operations
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
 from services.agent.version_store import AgentVersionUnavailableError
@@ -180,6 +181,45 @@ def test_restore_roster_agent_version_switches_active_snapshot(sqlite_session: S
     assert draft.home_snapshot_id == "home-version-2"
     assert draft.config_snapshot_dict == agent_soul_with_model().model_dump(mode="json")
     assert draft.updated_by == "account-1"
+
+
+@pytest.mark.parametrize("other_skill", [False, True])
+def test_restoring_the_live_version_is_live_unless_the_shared_skills_differ(
+    sqlite_session: Session, other_skill: bool
+) -> None:
+    agent = Agent(
+        id="agent-1",
+        tenant_id="tenant-1",
+        name="Analyst",
+        description="",
+        agent_kind=AgentKind.DIFY_AGENT,
+        scope=AgentScope.ROSTER,
+        source=AgentSource.AGENT_APP,
+        status=AgentStatus.ACTIVE,
+        active_config_snapshot_id="version-1",
+        active_config_is_published=False,
+    )
+    version = AgentConfigSnapshot(
+        id="version-1", tenant_id="tenant-1", agent_id="agent-1", version=1, config_snapshot=agent_soul_with_model()
+    )
+    revision = AgentConfigRevision(
+        tenant_id="tenant-1",
+        agent_id="agent-1",
+        current_snapshot_id="version-1",
+        revision=1,
+        operation=AgentConfigRevisionOperation.PUBLISH_DRAFT,
+    )
+    sqlite_session.add_all([agent, version, revision])
+    if other_skill:
+        sqlite_session.add(AgentSkillBinding(tenant_id="tenant-1", agent_id="agent-1", skill_id="skill-1", priority=0))
+    sqlite_session.commit()
+
+    SQLAlchemyAgentVersionRepository(session_factory=sessionmaker(bind=sqlite_session.get_bind())).restore_version(
+        tenant_id="tenant-1", agent_id="agent-1", version_id="version-1", account_id="account-1"
+    )
+    sqlite_session.expire_all()
+
+    assert agent.active_config_is_published is not other_skill
 
 
 def test_restore_roster_agent_version_rejects_invisible_versions(sqlite_session: Session) -> None:

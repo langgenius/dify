@@ -62,6 +62,14 @@ class PreparedWorkflowAgentNodeImport:
 
 
 @dataclass(frozen=True, slots=True)
+class SavedWorkflowAgent:
+    """An Agent step's saved settings, read before an in-place update writes over them."""
+
+    soul: AgentSoulConfig
+    node_job: WorkflowNodeJobConfig
+
+
+@dataclass(frozen=True, slots=True)
 class MaterializedWorkflowAgentNodeBinding:
     """Detached identifiers returned after staging one imported workflow-only Agent node."""
 
@@ -92,9 +100,9 @@ class WorkflowAgentPackageImportStore(Protocol):
         ...
 
     def replace_draft_bindings(
-        self, *, items: Sequence[PreparedWorkflowAgentNodeImport]
+        self, *, items: Sequence[PreparedWorkflowAgentNodeImport], in_place: bool
     ) -> tuple[list[MaterializedWorkflowAgentNodeBinding], set[str]]:
-        """Replace the workflow draft's Agent bindings with newly staged inline Agents.
+        """Replace the workflow draft's Agent bindings with the imported Agents.
 
         Preconditions: all items in ``items`` have already been schema-validated and
         localized in the destination workspace.
@@ -102,6 +110,8 @@ class WorkflowAgentPackageImportStore(Protocol):
         new workflow-only Agent, snapshot, revision, workspace skill binding, upload file
         locks/usage flags, and node binding in the caller's uncommitted transaction, and
         returns detached binding results in ``items`` order alongside retired inline Agent IDs.
+        With ``in_place``, a step that already had an active private Agent keeps that Agent,
+        its binding and its history; changed settings become the Agent's next version.
         """
         ...
 

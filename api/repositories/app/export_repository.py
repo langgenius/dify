@@ -21,9 +21,8 @@ class AppExportRepository(AppExportStore):
     def load_export_data(self, *, app_id: str, tenant_id: str | None, options: AppExportOptions) -> AppDslExportData:
         """Read all DSL data before serialization performs external plugin I/O.
 
-        The trusted inner API passes no tenant and can export across workspaces,
-        including apps hidden from OpenAPI. Account callers require both tenant
-        ownership and OpenAPI visibility.
+        The trusted inner API passes no tenant and can export across workspaces.
+        Account callers require tenant ownership.
         """
         with self._session_factory() as session:
             app = (

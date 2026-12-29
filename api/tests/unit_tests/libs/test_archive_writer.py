@@ -18,6 +18,7 @@ from libs.archive_writer import (
     StrictPathPolicy,
     chunks_of,
     entries_from_folder,
+    read_entries,
     write_archive,
 )
 
@@ -87,3 +88,17 @@ def test_folder_source_drops_exact_junk_names_before_counting_and_normalizes() -
         assert [entry.path for entry in result.entries] == [_NFC_CAFE, "x.DS_Store"]
     with pytest.raises(ArchiveEmptyError):
         write_archive(entries_from_folder({".DS_Store": io.BytesIO(b"")}), _options())
+
+
+def test_reading_entries_follows_the_same_rules_and_stops_at_the_byte_limit() -> None:
+    assert list(read_entries([_entry("b", b"bb"), _entry(_NFD_CAFE)], _options()).items()) == [
+        ("b", b"bb"),
+        (_NFC_CAFE, b""),
+    ]
+    assert read_entries([_entry("a", b"x" * 100)], _options(max_bytes=100)) == {"a": b"x" * 100}
+    with pytest.raises(ArchiveTooLargeError):
+        read_entries([_entry("a", b"x" * 60), _entry("b", b"x" * 41)], _options(max_bytes=100))
+    with pytest.raises(ArchiveEmptyError):
+        read_entries([], _options())
+    with pytest.raises(ArchivePathError):
+        read_entries([_entry("a"), _entry("A")], _options())

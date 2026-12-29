@@ -33,6 +33,10 @@ from controllers.openapi._models import (
     ModelCredentialUpdatePayload,
     ModelListQuery,
     ModelListResponse,
+    ModelParameterRow,
+    ModelParametersQuery,
+    ModelParametersResponse,
+    ModelPrice,
     ModelProviderDetailResponse,
     ModelRef,
     ModelRefQuery,
@@ -52,6 +56,7 @@ from controllers.openapi.auth.requirements import (
     CheckWorkspaceRole,
     workspace_write_guards,
 )
+from core.app.llm.model_access import declared_context_size
 from core.entities.model_entities import ModelStatus, ModelWithProviderEntity
 from core.entities.provider_configuration import ProviderConfiguration
 from core.entities.provider_entities import CustomModelConfiguration
@@ -214,6 +219,8 @@ def model_rows(models: Iterable[ModelWithProviderEntity], *, words: str, languag
             label=localized(m.label, language),
             status=str(m.status),
             features=[str(f) for f in m.features or []],
+            context_size=declared_context_size(m.model_properties),
+            price=ModelPrice.of(m.pricing) if m.pricing else None,
             node_model=LlmModelBlock(provider=m.provider.provider, name=m.model, mode=str(mode))
             if m.model_type == ModelType.LLM and (mode := m.model_properties.get(ModelPropertyKey.MODE))
             else None,
@@ -785,6 +792,41 @@ def _lb_config_dicts(
             config = {"name": entry.credential_id, "credential_id": entry.credential_id, "enabled": entry.enabled}
         configs.append(config)
     return configs
+
+
+@openapi_ns.route(f"{_PROVIDER_PATH}/models/parameters")
+class ModelParametersApi(Resource):
+    @endpoint(
+        op="describe.model.parameters",
+        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
+        kind=Kind.OBJECT,
+        summary="The settings an LLM accepts, such as temperature: type, default, limits and choices",
+        examples=(Example(title="Settings of one LLM", input={"provider": _PROVIDER_EXAMPLE, "model": "gpt-4o"}),),
+        requirements=WORKSPACE_READ_GUARDS,
+        query=ModelParametersQuery,
+        returns=(HTTPStatus.OK, ModelParametersResponse, "Model parameters"),
+    )
+    def get(self, ctx: Context, workspace_id: str, provider: str, *, query: ModelParametersQuery):
+        with _model_provider_errors():
+            rules = ModelProviderService().get_model_parameter_rules(ctx.workspace.id, provider, query.model)
+        language = ctx.account.interface_language
+        return ModelParametersResponse(
+            data=[
+                ModelParameterRow(
+                    name=rule.name,
+                    type=rule.type,
+                    label=localized(rule.label, language),
+                    help=localized(rule.help, language),
+                    required=rule.required,
+                    default=rule.default,
+                    min=rule.min,
+                    max=rule.max,
+                    precision=rule.precision,
+                    options=rule.options,
+                )
+                for rule in rules
+            ]
+        )
 
 
 @openapi_ns.route(f"{_PROVIDER_PATH}/models/settings")

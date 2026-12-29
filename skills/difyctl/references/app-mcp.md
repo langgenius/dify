@@ -1,6 +1,13 @@
 # Use one app as an MCP tool
 
-Read this when the human wants an agent to call one of their published apps as a tool. Every app can be its own MCP server. These are not the `dify_*` tools, which operate Dify itself.
+Read this when the human wants an agent to call one of their published apps as a tool. Every app except a standalone Agent can be its own MCP server; for that one, use `run.roster_agent`. These are not the `dify_*` tools, which operate Dify itself.
+
+## Contents
+
+- [Get the address](#get-the-address)
+- [Keep the address secret](#keep-the-address-secret)
+- [Name the app in English](#name-the-app-in-english)
+- [Add it and test it](#add-it-and-test-it)
 
 ## Get the address
 

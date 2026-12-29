@@ -5,13 +5,14 @@ from http import HTTPStatus
 
 import pytest
 from flask import Flask
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, NotFound
 
 from constants.oauth_bearer import TokenType
 from controllers.openapi import _app_settings
 from controllers.openapi._app_settings import WebAppPath
-from controllers.openapi._errors import WebAppAccessModeConsoleOnly, WebAppAccessUnavailable, WebAppPublicAccessDisabled
+from controllers.openapi._errors import WebAppAccessUnavailable, WebAppPublicAccessDisabled
 from controllers.openapi._models import WebAppAccessPayload
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext
@@ -22,7 +23,13 @@ from models import AppMode
 from models.agent import AgentSource
 from models.model import App
 from services.app.run_access import AppTarget
-from services.app.webapp_access_settings import AllowedSubjects, WebAppAccessChange, WebAppAccessSettingsService
+from services.app.webapp_access_settings import (
+    AllowedGroup,
+    AllowedMember,
+    AllowedSubjects,
+    WebAppAccessChange,
+    WebAppAccessSettingsService,
+)
 from services.errors.app import ConsoleAppNotFoundError
 from services.webapp_access_query_service import WebAppAccessUnavailableError
 from tests.helpers.unit.agent_model_factories import make_test_agent
@@ -119,12 +126,16 @@ class _Store:
     """Saves work; reads fail when the enterprise server is unavailable."""
 
     changes: list[tuple[str, WebAppAccessChange]] = field(default_factory=list)
+    private_to: AllowedSubjects | None = None
 
     def get_access_mode(self, app_id: str) -> WebAppAccessMode:
-        raise WebAppAccessUnavailableError(app_id)
+        self.get_allowed_subjects(app_id)
+        return WebAppAccessMode.PRIVATE
 
     def get_allowed_subjects(self, app_id: str) -> AllowedSubjects:
-        raise WebAppAccessUnavailableError(app_id)
+        if self.private_to is None:
+            raise WebAppAccessUnavailableError(app_id)
+        return self.private_to
 
     def update_access(self, app_id: str, change: WebAppAccessChange) -> None:
         self.changes.append((app_id, change))
@@ -206,17 +217,51 @@ def test_set_webapp_access_public_is_refused_when_the_server_disables_public_acc
     assert store.changes == []
 
 
-def test_set_webapp_access_private_is_console_only(
-    sqlite_session: Session, use_access_settings: Callable[..., _Store]
+_ALLOWED = AllowedSubjects(
+    groups=[AllowedGroup(id="group-1", name="Sales", size=4)],
+    members=[AllowedMember(id="member-1", name="Ann", email="ann@example.com", avatar="")],
+)
+
+
+@pytest.mark.parametrize("member_ids", [["member-2"], []], ids=["new", "none"])
+def test_a_private_save_needs_no_right_to_read_and_saves_just_what_is_sent(
+    sqlite_session: Session, use_access_settings: Callable[..., _Store], member_ids: list[str]
 ) -> None:
     store = use_access_settings()
+    body = WebAppAccessPayload(access_mode=WebAppAccessMode.PRIVATE, member_ids=member_ids, group_ids=["group-1"])
 
-    with pytest.raises(WebAppAccessModeConsoleOnly):
-        _app_settings.update_webapp_access(
-            _context(sqlite_session), WebAppAccessPayload(access_mode=WebAppAccessMode.PRIVATE)
-        )
+    _app_settings.update_webapp_access(_context(sqlite_session), body)
 
-    assert store.changes == []
+    [(app_id, change)] = store.changes
+    assert (app_id, change.mode) == ("app-1", WebAppAccessMode.PRIVATE)
+    assert (list(change.group_ids), list(change.member_ids)) == (["group-1"], member_ids)
+
+
+def test_a_private_app_shows_whom_it_lets_in(
+    sqlite_session: Session, use_access_settings: Callable[..., _Store]
+) -> None:
+    use_access_settings().private_to = _ALLOWED
+
+    access = _app_settings.webapp_access(_context(sqlite_session))
+
+    assert access.model_dump() == {
+        "access_mode": "private",
+        "members": [{"id": "member-1", "name": "Ann", "email": "ann@example.com"}],
+        "groups": [{"id": "group-1", "name": "Sales", "size": 4}],
+    }
+
+
+@pytest.mark.parametrize(
+    ("mode", "lists"),
+    [
+        (WebAppAccessMode.PRIVATE_ALL, {"member_ids": ["member-1"]}),
+        (WebAppAccessMode.PRIVATE, {"member_ids": ["member-1"]}),
+        (WebAppAccessMode.PRIVATE, {}),
+    ],
+)
+def test_both_lists_go_with_private_and_only_with_it(mode: WebAppAccessMode, lists: dict[str, list[str]]) -> None:
+    with pytest.raises(ValidationError, match="private"):
+        WebAppAccessPayload.model_validate({"access_mode": mode, **lists})
 
 
 @pytest.mark.parametrize(

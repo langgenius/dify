@@ -22,8 +22,12 @@ from core.workflow.nodes.human_input_v2.entities import (
     RecipientConfig,
 )
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData as HumanInputV2NodeData
+from domain.app_folder.steps import TOOL_NODE_VERSION
+from domain.workflow.agent_node import AGENT_NODE_VERSION
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.node import Node
+from graphon.nodes.question_classifier.entities import ClassConfig, QuestionClassifierNodeData
+from services.workflow.assigner_spec import AssignerNodeSpec
 from services.workflow.tool_credentials import ToolNodeSpec
 
 # Only empty containers: values the editor reads without a guard and that mean "none yet".
@@ -38,6 +42,14 @@ EDITOR_EMPTY: Final[Mapping[str, Mapping[str, object]]] = {
     BuiltinNodeTypes.LOOP: {"break_conditions": []},
     BuiltinNodeTypes.HUMAN_INPUT: {"delivery_methods": [], "user_actions": [], "inputs": []},
     BuiltinNodeTypes.DATASOURCE: {"datasource_parameters": {}},
+}
+# The same for a step type whose later version reads other settings.
+_EDITOR_EMPTY_OF_VERSION: Final[Mapping[tuple[str, str], Mapping[str, object]]] = {
+    (BuiltinNodeTypes.HUMAN_INPUT, HUMAN_INPUT_V2_VERSION): {"user_actions": [], "inputs": []},
+    (BuiltinNodeTypes.AGENT, AGENT_NODE_VERSION): {
+        "agent_declared_outputs": [],
+        "agent_output_routes": {"enabled": False, "routes": []},
+    },
 }
 
 
@@ -85,11 +97,19 @@ class _HumanInputV2NodeSpec(HumanInputV2NodeData):
     debug_mode: _HumanInputV2DebugMode
 
 
+class QuestionClassifierNodeSpec(QuestionClassifierNodeData):
+    """The run falls back to the first class, so there must be one."""
+
+    classes: list[ClassConfig] = Field(min_length=1)
+
+
 # The v1 runtime parses delivery methods separately; v2 has its own authoring contract.
 _DIFY_NODE_DATA: Final[Mapping[tuple[str, str], type[BaseModel]]] = {
     (BuiltinNodeTypes.HUMAN_INPUT, "1"): HumanInputNodeSpec,
     (BuiltinNodeTypes.HUMAN_INPUT, HUMAN_INPUT_V2_VERSION): _HumanInputV2NodeSpec,
     (BuiltinNodeTypes.TOOL, "1"): ToolNodeSpec,
+    (BuiltinNodeTypes.VARIABLE_ASSIGNER, "2"): AssignerNodeSpec,
+    (BuiltinNodeTypes.QUESTION_CLASSIFIER, "1"): QuestionClassifierNodeSpec,
 }
 
 
@@ -99,25 +119,51 @@ def node_data_type(node_type: str, node_class: type[Node]) -> type[BaseModel]:
 
 
 _LEGACY_IF_CASE_ID: Final = "true"
+_LEGACY_IF_KEYS: Final = frozenset({"conditions", "logical_operator"})
 _DEFAULT_LOGICAL_OPERATOR: Final = "and"
+_ENGINE_SWITCH: Final = "structured_output_switch_on"
+_EDITOR_SWITCH: Final = "structured_output_enabled"
 
 
 def _cases_from_legacy_conditions(data: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Old if-else nodes keep one condition list and branch on "true"; the editor reads them as one case."""
-    if "cases" in data or "conditions" not in data:
+    """Old if-else nodes keep one condition list and branch on "true"; the editor reads them as one case.
+
+    The engine reads the old list only when there are no cases, so beside cases it is dropped.
+    """
+    if "conditions" not in data:
         return data
+    current = {key: value for key, value in data.items() if key not in _LEGACY_IF_KEYS}
+    if data.get("cases") is not None:
+        return current
     case = {
         "case_id": _LEGACY_IF_CASE_ID,
         "logical_operator": data.get("logical_operator") or _DEFAULT_LOGICAL_OPERATOR,
         "conditions": data["conditions"],
     }
-    return {**data, "cases": [case]}
+    return {**current, "cases": [case]}
+
+
+def _editors_structured_output_switch(data: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The engine reads an LLM step's switch under two names and lets the first win; the editor knows the second."""
+    if _ENGINE_SWITCH not in data:
+        return data
+    return {
+        **{key: value for key, value in data.items() if key != _ENGINE_SWITCH},
+        _EDITOR_SWITCH: data[_ENGINE_SWITCH],
+    }
 
 
 # Rewrites of old shapes to the one the editor reads, applied before the empty defaults.
 _NORMALIZERS: Final[Mapping[str, Callable[[Mapping[str, Any]], Mapping[str, Any]]]] = {
     BuiltinNodeTypes.IF_ELSE: _cases_from_legacy_conditions,
+    BuiltinNodeTypes.LLM: _editors_structured_output_switch,
 }
+
+
+def current_shape(data: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The step's settings under the names the editor uses today."""
+    normalize = _NORMALIZERS.get(str(data.get("type")))
+    return normalize(data) if normalize is not None else data
 
 
 def _single_model(candidates: Iterable[object]) -> type[BaseModel] | None:
@@ -143,7 +189,9 @@ def _fill(model: type[BaseModel], value: Mapping[str, Any]) -> dict[str, Any]:
     # graph_diff fills stored graphs that were never validated, and some graphon validators raise KeyError and the
     # like on bad data instead of a ValidationError; a sub-object its model refuses is kept as it is.
     try:
-        filled = model.model_validate(value).model_dump(mode="json")
+        parsed = model.model_validate(value)
+        # Only what the value leaves out: a field dumped under its alias would sit beside the same field as written.
+        filled = parsed.model_dump(mode="json", exclude=parsed.model_fields_set)
     except Exception:
         return dict(value)
     return {**filled, **value}
@@ -171,92 +219,64 @@ def editor_defaults(data: Mapping[str, Any]) -> dict[str, Any]:
     node_type = data.get("type")
     if not isinstance(node_type, str):
         return dict(data)
-    normalize = _NORMALIZERS.get(node_type)
-    if normalize is not None:
-        data = normalize(data)
-    empty = EDITOR_EMPTY.get(node_type, {})
-    if node_type == BuiltinNodeTypes.HUMAN_INPUT and data.get("version") == HUMAN_INPUT_V2_VERSION:
-        empty = {"user_actions": [], "inputs": []}
+    data = current_shape(data)
+    versioned = (node_type, str(data.get("version")))
+    empty = _EDITOR_EMPTY_OF_VERSION.get(versioned) or EDITOR_EMPTY.get(node_type, {})
     return {**copy.deepcopy(dict(empty)), **data}
 
 
-# Extra scaffolding for newly generated nodes. Values such as End outputs,
-# a condition, a tool identity, or a retrieval dataset must come from the caller.
-_MODEL_SCAFFOLD: Final = {
+# What a new step gets for settings its author left out. A choice only the author can make is never here, so that a
+# missing one is reported.
+_NEW_STEP_SETTINGS: Final[Mapping[str, Mapping[str, Any]]] = {
+    BuiltinNodeTypes.ANSWER: {"variables": []},
+    BuiltinNodeTypes.LLM: {
+        "context": {"enabled": False, "variable_selector": []},
+        "vision": {"enabled": False},
+    },
+    BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL: {
+        "query_attachment_selector": [],
+        "retrieval_mode": "multiple",
+        "multiple_retrieval_config": {"top_k": 4, "score_threshold": None, "reranking_enable": False},
+    },
+    BuiltinNodeTypes.CODE: {"code_language": "python3"},
+    BuiltinNodeTypes.QUESTION_CLASSIFIER: {"vision": {"enabled": False}},
+    BuiltinNodeTypes.HTTP_REQUEST: {
+        "variables": [],
+        "authorization": {"type": "no-auth", "config": None},
+        "headers": "",
+        "params": "",
+        "ssl_verify": True,
+        "timeout": {"max_connect_timeout": 0, "max_read_timeout": 0, "max_write_timeout": 0},
+        "retry_config": {"retry_enabled": True, "max_retries": 3, "retry_interval": 100},
+    },
+    BuiltinNodeTypes.TOOL: {"tool_node_version": TOOL_NODE_VERSION},
+}
+
+# Stand-ins for the author's own choices, only for a generated step whose choices the generator writes next.
+_MODEL_PLACEHOLDER: Final = {
     "provider": "",
     "name": "",
     "mode": "chat",
     "completion_params": {"temperature": 0.7},
 }
-_CREATION_SCAFFOLD: Final[Mapping[str, Mapping[str, Any]]] = {
-    BuiltinNodeTypes.ANSWER: {
-        "variables": [],
-    },
-    BuiltinNodeTypes.LLM: {
-        "model": _MODEL_SCAFFOLD,
-        "prompt_template": [{"role": "system", "text": ""}],
-        "context": {"enabled": False, "variable_selector": []},
-        "vision": {"enabled": False},
-    },
-    BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL: {
-        "query_variable_selector": [],
-        "query_attachment_selector": [],
-        "retrieval_mode": "multiple",
-        "multiple_retrieval_config": {
-            "top_k": 4,
-            "score_threshold": None,
-            "reranking_enable": False,
-        },
-    },
-    BuiltinNodeTypes.CODE: {
-        "code": "",
-        "code_language": "python3",
-        "outputs": {},
-    },
-    BuiltinNodeTypes.QUESTION_CLASSIFIER: {
-        "model": _MODEL_SCAFFOLD,
-        "vision": {"enabled": False},
-    },
-    BuiltinNodeTypes.HTTP_REQUEST: {
-        "variables": [],
-        "method": "get",
-        "url": "",
-        "authorization": {
-            "type": "no-auth",
-            "config": None,
-        },
-        "headers": "",
-        "params": "",
-        "ssl_verify": True,
-        "timeout": {
-            "max_connect_timeout": 0,
-            "max_read_timeout": 0,
-            "max_write_timeout": 0,
-        },
-        "retry_config": {
-            "retry_enabled": True,
-            "max_retries": 3,
-            "retry_interval": 100,
-        },
-    },
-    BuiltinNodeTypes.VARIABLE_AGGREGATOR: {
-        "output_type": "any",
-    },
-    BuiltinNodeTypes.TOOL: {
-        "tool_node_version": "2",
-    },
+_GENERATED_PLACEHOLDERS: Final[Mapping[str, Mapping[str, Any]]] = {
+    BuiltinNodeTypes.START: {},
+    BuiltinNodeTypes.TEMPLATE_TRANSFORM: {},
+    BuiltinNodeTypes.LLM: {"model": _MODEL_PLACEHOLDER, "prompt_template": [{"role": "system", "text": ""}]},
+    BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL: {"query_variable_selector": []},
+    BuiltinNodeTypes.CODE: {"code": "", "outputs": {}},
+    BuiltinNodeTypes.QUESTION_CLASSIFIER: {"model": _MODEL_PLACEHOLDER},
+    BuiltinNodeTypes.HTTP_REQUEST: {"method": "get", "url": ""},
+    BuiltinNodeTypes.VARIABLE_AGGREGATOR: {"output_type": "any"},
 }
 
 
 def generated_node_defaults(node_type: str) -> dict[str, Any]:
-    """Reuse editor defaults where they do not supply a generated node's purpose."""
-    if node_type not in _CREATION_SCAFFOLD and node_type not in {
-        BuiltinNodeTypes.START,
-        BuiltinNodeTypes.TEMPLATE_TRANSFORM,
-    }:
+    """The settings a generated step starts from, placeholders included; nothing for a type generation completes."""
+    if node_type not in _GENERATED_PLACEHOLDERS and node_type not in _NEW_STEP_SETTINGS:
         return {}
-    scaffold = copy.deepcopy(dict(_CREATION_SCAFFOLD.get(node_type, {})))
-    defaults = editor_defaults({"type": node_type, **scaffold})
+    scaffold = {**_GENERATED_PLACEHOLDERS.get(node_type, {}), **_NEW_STEP_SETTINGS.get(node_type, {})}
+    defaults = editor_defaults({"type": node_type, **copy.deepcopy(scaffold)})
     defaults.pop("type")
     return defaults
 
@@ -273,6 +293,14 @@ def fill_node_data(data: Mapping[str, Any]) -> dict[str, Any]:
     except ValueError:
         return filled
     return complete_sub_models(node_data_type(node_type, node_class), filled)
+
+
+def complete_new_node_data(data: Mapping[str, Any]) -> dict[str, Any]:
+    """The data of a step nobody saved yet, with the settings a new step gets on the canvas.
+
+    A missing choice, such as the model or the prompt, stays missing so the graph check reports it.
+    """
+    return fill_node_data({**copy.deepcopy(dict(_NEW_STEP_SETTINGS.get(str(data.get("type")), {}))), **data})
 
 
 def fill_graph(graph: Mapping[str, Any]) -> dict[str, Any]:

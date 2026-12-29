@@ -1,5 +1,5 @@
 # OpenAPI
-User-scoped programmatic API (bearer auth). A stream operation called with the header X-Dify-Stream-Result: job runs as a background job and answers JSON with the job's state instead of the stream; X-Dify-Job-Wait-Seconds sets how long it waits for a result and Idempotency-Key makes a repeated call return the first job. Without the header it streams. A file operation called with the header X-Dify-File-Result: transfer parks its file and answers JSON with a transfer id and a short-lived download link instead of the bytes. Without the header it answers the file itself.
+User-scoped programmatic API (bearer auth). A stream operation called with the header X-Dify-Stream-Result: job runs as a background job and answers JSON with the job's state instead of the stream; X-Dify-Job-Wait-Seconds sets how long it waits for a result and Idempotency-Key makes a repeated call return the first job. Without the header it streams.
 
 ## Version: 1.0
 
@@ -164,6 +164,161 @@ the service's errors are raised as HTTP errors and nothing is audited.
 | Required | Schema |
 | -------- | ------ |
 | Yes | **application/json**: [AdvancedChatRunPayload](#advancedchatrunpayload)<br>**multipart/form-data**: [AdvancedChatRunPayload](#advancedchatrunpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /apps/{app_id}/agent
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Agent description | **application/json**: [RosterAgentDescribeResponse](#rosteragentdescriberesponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /apps/{app_id}/agent/package
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | The folder as a zip | **application/json**: [BinaryFileResponse](#binaryfileresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /apps/{app_id}/agent/package:check
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **multipart/form-data**: [AppFolderPayload](#appfolderpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Check result | **application/json**: [AppPackageCheckResponse](#apppackagecheckresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /apps/{app_id}/agent/package:import
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **multipart/form-data**: [AppFolderPayload](#appfolderpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | The check, and whether the folder was saved | **application/json**: [AppPackageImportResponse](#apppackageimportresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /apps/{app_id}/agent/skills
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Skills | **application/json**: [RosterAgentSkillsResponse](#rosteragentskillsresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [PUT] /apps/{app_id}/agent/skills
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [RosterAgentSkillsPayload](#rosteragentskillspayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Skills | **application/json**: [RosterAgentSkillsResponse](#rosteragentskillsresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /apps/{app_id}/agent:publish
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [PublishRosterAgentPayload](#publishrosteragentpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Published | **application/json**: [PublishRosterAgentResponse](#publishrosteragentresponse)<br> |
+| 400 | Bad Request | **application/json**: [BadRequestError](#badrequesterror)<br>[ErrorBody](#errorbody)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /apps/{app_id}/agent:run
+**Run the app and hand back its frames**
+
+Precondition: the route's guards admitted the caller for the app.
+Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
+the service's errors are raised as HTTP errors and nothing is audited.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+| Yes | **application/json**: [ChatRunPayload](#chatrunpayload)<br>**multipart/form-data**: [ChatRunPayload](#chatrunpayload)<br> |
 
 #### Responses
 
@@ -558,6 +713,33 @@ the service's errors are raised as HTTP errors and nothing is audited.
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [POST] /apps/{app_id}/draft/agent:run
+**Run the app and hand back its frames**
+
+Precondition: the route's guards admitted the caller for the app.
+Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
+the service's errors are raised as HTTP errors and nothing is audited.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+| Yes | **application/json**: [ChatRunPayload](#chatrunpayload)<br>**multipart/form-data**: [ChatRunPayload](#chatrunpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState) | **application/json**: [EventStreamResponse](#eventstreamresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [POST] /apps/{app_id}/draft/workflow/nodes/{node_id}:run
 #### Parameters
 
@@ -788,6 +970,106 @@ job is missing, expired or not the caller's for this app.
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [PUT] /apps/{app_id}/nodes/{node_id}/credential
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+| node_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [StepCredentialPayload](#stepcredentialpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | The step's account | **application/json**: [StepAccountResponse](#stepaccountresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [PUT] /apps/{app_id}/nodes/{node_id}/subscription
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+| node_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [StepSubscriptionPayload](#stepsubscriptionpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | The step's subscription | **application/json**: [StepAccountResponse](#stepaccountresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /apps/{app_id}/package
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | The folder as a zip | **application/json**: [BinaryFileResponse](#binaryfileresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /apps/{app_id}/package:check
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **multipart/form-data**: [AppFolderPayload](#appfolderpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Check result | **application/json**: [AppPackageCheckResponse](#apppackagecheckresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /apps/{app_id}/package:import
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **multipart/form-data**: [AppFolderPayload](#appfolderpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | The check, and whether the folder was saved | **application/json**: [AppPackageImportResponse](#apppackageimportresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [GET] /apps/{app_id}/release:check
 #### Parameters
 
@@ -810,7 +1092,7 @@ job is missing, expired or not the caller's for this app.
 | last_id | query | Cursor: id of the last run on the previous page | No | string (uuid) |
 | limit | query |  | No | integer, <br>**Default:** 20 |
 | status | query |  | No | string, <br>**Available values:** "failed", "partial-succeeded", "running", "stopped", "succeeded" |
-| triggered_from | query | debugging: draft test runs, as in the console; app-run: real use | No | string, <br>**Available values:** "app-run", "debugging", <br>**Default:** debugging |
+| triggered_from | query | debugging: draft test runs, as in the console; app-run: real use by people and other systems; webhook, schedule and plugin: runs a trigger of the published app started | No | string, <br>**Available values:** "app-run", "debugging", "plugin", "schedule", "webhook", <br>**Default:** debugging |
 | app_id | path |  | Yes | string |
 
 #### Responses
@@ -859,6 +1141,8 @@ job is missing, expired or not the caller's for this app.
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
+| brief | query | Which steps ran and how each ended, without what they read and answered; *_truncated is true where something was left out | No | boolean |
+| node_id | query | Only this step; an iteration or loop runs its inner steps repeatedly | No | string |
 | app_id | path |  | Yes | string |
 | run_id | path |  | Yes | string |
 
@@ -867,6 +1151,7 @@ job is missing, expired or not the caller's for this app.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Node steps | **application/json**: [WorkflowRunNodeExecutionListResponse](#workflowrunnodeexecutionlistresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /apps/{app_id}/runs/{run_id}:stop
@@ -969,6 +1254,42 @@ job is missing, expired or not the caller's for this app.
 | 200 | Task stopped | **application/json**: [TaskStopResponse](#taskstopresponse)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [GET] /apps/{app_id}/triggers
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Triggers | **application/json**: [AppTriggerListResponse](#apptriggerlistresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [PATCH] /apps/{app_id}/triggers/{trigger_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+| trigger_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [AppTriggerPatch](#apptriggerpatch)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Trigger | **application/json**: [AppTriggerRow](#apptriggerrow)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [GET] /apps/{app_id}/versions
 #### Parameters
 
@@ -1033,7 +1354,7 @@ job is missing, expired or not the caller's for this app.
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Web-app access | **application/json**: [WebAppAccess](#webappaccess)<br> |
+| 200 | Web-app access | **application/json**: [WebAppAccessResult](#webappaccessresult)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -1068,7 +1389,7 @@ job is missing, expired or not the caller's for this app.
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Web-app access | **application/json**: [WebAppAccess](#webappaccess)<br> |
+| 200 | Web-app access | **application/json**: [WebAppAccessResult](#webappaccessresult)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -1310,6 +1631,21 @@ job is missing, expired or not the caller's for this app.
 | 200 | New URL token | **application/json**: [WebAppToken](#webapptoken)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [GET] /apps/{app_id}/webhooks/{node_id}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+| node_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Webhook | **application/json**: [AppWebhookResponse](#appwebhookresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [POST] /apps/{app_id}/workflow:run
 **Run the app and hand back its frames**
 
@@ -1356,7 +1692,7 @@ the service's errors are raised as HTTP errors and nothing is audited.
 | ---- | ----------- | ------ |
 | 200 | Published | **application/json**: [PublishResponse](#publishresponse)<br> |
 | 400 | Bad Request | **application/json**: [BadRequestError](#badrequesterror)<br>[ErrorBody](#errorbody)<br> |
-| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ServiceApiDisabledError](#serviceapidisablederror)<br>[ErrorBody](#errorbody)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ErrorBody](#errorbody)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | 503 | Service Unavailable | **application/json**: [InternalServerError](#internalservererror)<br>[ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
@@ -1491,69 +1827,6 @@ per-token limit, 403 for a broken licence, 503 when bearer login is off. ``ping`
 | 400 | Authorization pending, polling too fast, expired, denied, or superseded by a later approval | **application/json**: [DeviceFlowErrorResponse](#deviceflowerrorresponse)<br>[ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
-### [POST] /transfers
-**Precondition: an admitted caller**
-
-Postcondition: 201 with a new incoming transfer the caller owns,
-its upload link and commands. Nothing is stored until a file is sent to the link. 503 while file
-transfers are off, checked before any other guard.
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [UploadPreparePayload](#uploadpreparepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 201 | Upload prepared | **application/json**: [UploadPrepared](#uploadprepared)<br> |
-| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
-| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
-
-### [GET] /transfers/{transfer_id}
-**Precondition: ``token`` in the query string**
-
-Postcondition: 200 with the parked file as an attachment,
-streamed from storage with its stored size as ``Content-Length``, while its download link works; the token
-is checked before a slot is taken, and the slot is held until the response closes. Refusals: 404 unknown,
-wrong token or an upload, 410 link expired, 429 when every slot is taken, 503 while file transfers are off.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| transfer_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success |  |
-| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
-
-### [POST] /transfers/{transfer_id}
-**Precondition: ``token`` in the query string**
-
-Postcondition: 200 with the received file's facts and
-the next step; the token is checked before the body is read. Refusals: 404 unknown or wrong token,
-410 link expired, 409 different bytes already received, 413 too large, 400 not one file part or a
-folder upload that is not a zip, 429 when every slot is taken, 503 while file transfers are off.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| transfer_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success |  |
-| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
-
 ### [GET] /workspaces
 #### Parameters
 
@@ -1582,6 +1855,46 @@ folder upload that is not a zip, 429 when every slot is taken, 503 while file tr
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Workspace detail | **application/json**: [WorkspaceDetailResponse](#workspacedetailresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /workspaces/{workspace_id}/agents
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| limit | query |  | No | integer, <br>**Default:** 20 |
+| name | query | Filter by a name substring | No | string |
+| page | query |  | No | integer, <br>**Default:** 1 |
+| published | query | true lists the Agents that have a published version, false the ones that have none yet | No | boolean |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Agent list | **application/json**: [RosterAgentListResponse](#rosteragentlistresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /workspaces/{workspace_id}/agents
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [CreateRosterAgentPayload](#createrosteragentpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 201 | Created | **application/json**: [CreatedRosterAgentResponse](#createdrosteragentresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [GET] /workspaces/{workspace_id}/api-tool-providers
@@ -1812,6 +2125,7 @@ names no provider and 400 for invalid input.
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
+| for_workflow | query | Add each row's `node_data`, for a workflow's knowledge step | No | boolean |
 | limit | query |  | No | integer, <br>**Default:** 20 |
 | page | query |  | No | integer, <br>**Default:** 1 |
 | query | query | Words to match in the knowledge base name | No | string |
@@ -2777,6 +3091,23 @@ model lists.
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [GET] /workspaces/{workspace_id}/model-providers/{provider}/models/parameters
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| model | query | Name of an LLM, as in get.model | Yes | string |
+| provider | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Model parameters | **application/json**: [ModelParametersResponse](#modelparametersresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [GET] /workspaces/{workspace_id}/model-providers/{provider}/models/settings
 **Read a model's enabled flag and load-balancing entries**
 
@@ -3120,14 +3451,31 @@ credentials in this workspace.
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [GET] /workspaces/{workspace_id}/tool-providers/{provider}/tools/{name}
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| name | path |  | Yes | string |
+| provider | path |  | Yes | string |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Tool | **application/json**: [ToolDetailResponse](#tooldetailresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [GET] /workspaces/{workspace_id}/tools
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
+| brief | query | Only names, a one-line description and whether each is ready; describe.tool gives the rest | No | boolean |
 | limit | query |  | No | integer, <br>**Default:** 20 |
 | page | query |  | No | integer, <br>**Default:** 1 |
-| provider | query | Only this provider's tools | No | string |
+| provider | query | Only this provider's tools; its id, or its short name such as tavily | No | string |
 | provider_type | query | Only tools of this provider type | No | string, <br>**Available values:** "api", "builtin", "mcp", "workflow" |
 | query | query | Words to match in the tool name or label, or the provider id or label | No | string |
 | workspace_id | path |  | Yes | string |
@@ -3428,7 +3776,7 @@ gone.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | files | object | Files keyed by the file variable name (a start variable or #node.var#) | No |
-| inputs | object | Overrides for what the last draft run saved. Keys are the node's own inputs and depend on its type: a reference to another node's output such as #<node_id>.text# (node id, not title), or a local variable name such as arg1 for a template transform. An input the node does not read, or an environment variable, is rejected with the list of inputs it reads. A start node takes its own variables and is not checked. | No |
+| inputs | object | Overrides for what the last draft run saved. Keys are the node's own inputs and depend on its type: a reference to another node's output such as #<node_id>.text# (node id, not title), or a local name such as arg1 for a template transform or query for a question classifier. An input the node does not read, or an environment variable, is rejected with the list of inputs it reads. A start node takes its own variables and is not checked. | No |
 | query | string | The user message the node sees as sys.query. | No |
 
 #### AdvancedChatRunPayload
@@ -3441,7 +3789,7 @@ A chat run against an advanced-chat (chatflow) app, which can also pin a workflo
 | auto_generate_name | boolean, <br>**Default:** true | Let the server name a new conversation | No |
 | conversation_id | string | Continue an existing conversation | No |
 | files | object | Files keyed by the app's file variable name; each becomes that variable's value. Give a list for a file-list variable | No |
-| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
+| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
 | query | string | User message | Yes |
 | workflow_id | string | Pin a published workflow version | No |
 | workspace_id | string | Workspace that owns the app | No |
@@ -3722,14 +4070,11 @@ Request body for POST /workspaces/<workspace_id>/apps/imports.
 | status | [ImportStatus](#importstatus) |  | Yes |
 | warnings | [ [DslImportWarning](#dslimportwarning) ] |  | No |
 
-#### AppFileMaxBytes
+#### AppFolderPayload
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| audio | integer | The largest audio file an app takes from this upload, in bytes | Yes |
-| image | integer | The largest image file an app takes from this upload, in bytes | Yes |
-| other | integer | The largest file of any other type an app takes from this upload, in bytes | Yes |
-| video | integer | The largest video file an app takes from this upload, in bytes | Yes |
+| files | object | The folder this app or Agent was exported as, edited; app.yaml at its root | Yes |
 
 #### AppInfo
 
@@ -3792,6 +4137,27 @@ mode is a closed enum of listable app types.
 | ---- | ---- | ----------- | -------- |
 | AppMode | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "channel", "chat", "completion", "rag-pipeline", "workflow" |  |  |
 
+#### AppPackageCheckResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| changes | [ [FolderChangeRow](#folderchangerow) ] | What saving the folder would change; empty when nothing | Yes |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+| issues | [ [FolderIssueRow](#folderissuerow) ] |  | Yes |
+| savable | boolean | Import saves this folder. A draft may be saved with unfinished steps, as on the canvas; fix every error before publishing | Yes |
+| valid | boolean | No error-severity issues | Yes |
+
+#### AppPackageImportResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| changes | [ [FolderChangeRow](#folderchangerow) ] | What saving the folder would change; empty when nothing | Yes |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+| issues | [ [FolderIssueRow](#folderissuerow) ] |  | Yes |
+| savable | boolean | Import saves this folder. A draft may be saved with unfinished steps, as on the canvas; fix every error before publishing | Yes |
+| saved | boolean | The folder was saved over the draft. False when it is not savable, changes nothing, or the save failed | Yes |
+| valid | boolean | No error-severity issues | Yes |
+
 #### AppSettingsInfo
 
 | Name | Type | Description | Required |
@@ -3802,6 +4168,37 @@ mode is a closed enum of listable app types.
 | icon_type | string |  | No |
 | max_active_requests | integer |  | No |
 | name | string |  | Yes |
+
+#### AppTriggerListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [AppTriggerRow](#apptriggerrow) ] |  | Yes |
+
+#### AppTriggerPatch
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| enabled | boolean |  | Yes |
+
+#### AppTriggerRow
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| id | string |  | Yes |
+| node_id | string |  | Yes |
+| provider | string |  | Yes |
+| status | string | Only an `enabled` trigger starts the app | Yes |
+| title | string |  | Yes |
+| type | string |  | Yes |
+
+#### AppWebhookResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| node_id | string |  | Yes |
+| test_url | string | Starts a test of the draft while someone listens on the canvas | Yes |
+| url | string | Starts the published app | Yes |
 
 #### BadRequestError
 
@@ -3824,6 +4221,12 @@ Button styles for user actions.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | ButtonStyle | string, <br>**Available values:** "accent", "default", "ghost", "primary" | Button styles for user actions. |  |
+
+#### ChangeKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ChangeKind | string, <br>**Available values:** "added", "changed", "removed" |  |  |
 
 #### ChatAppInfo
 
@@ -3857,7 +4260,7 @@ Button styles for user actions.
 | auto_generate_name | boolean, <br>**Default:** true | Let the server name a new conversation | No |
 | conversation_id | string | Continue an existing conversation | No |
 | files | object | Files keyed by the app's file variable name; each becomes that variable's value. Give a list for a file-list variable | No |
-| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
+| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
 | query | string | User message | Yes |
 | workspace_id | string | Workspace that owns the app | No |
 
@@ -3921,7 +4324,7 @@ Button styles for user actions.
 | ---- | ---- | ----------- | -------- |
 | attachments | [ string ] | Files attached to the run itself (the app's `sys.files`), not to a variable | No |
 | files | object | Files keyed by the app's file variable name; each becomes that variable's value. Give a list for a file-list variable | No |
-| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
+| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
 | query | string | Prompt text; most completion apps take their input through `inputs` | No |
 | workspace_id | string | Workspace that owns the app | No |
 
@@ -3935,12 +4338,31 @@ Button styles for user actions.
 | icon_type | string, <br>**Available values:** "emoji", "image", "link" | emoji, image or link | No |
 | name | string | App name | Yes |
 
+#### CreateRosterAgentPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string | App description | No |
+| icon | string | Emoji, file id or URL, per icon_type | No |
+| icon_background | string | Background colour for an emoji icon | No |
+| icon_type | string, <br>**Available values:** "emoji", "image", "link" | emoji, image or link | No |
+| name | string | App name | Yes |
+| role | string | What the Agent is, such as researcher | No |
+
 #### CreatedAppResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | app_id | string |  | Yes |
 | mode | string |  | Yes |
+| name | string |  | Yes |
+
+#### CreatedRosterAgentResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_id | string |  | Yes |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
 | name | string |  | Yes |
 
 #### CredentialFormField
@@ -4025,6 +4447,7 @@ How a knowledge base indexes its documents.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| for_workflow | boolean | Add each row's `node_data`, for a workflow's knowledge step | No |
 | limit | integer, <br>**Default:** 20 |  | No |
 | page | integer, <br>**Default:** 1 |  | No |
 | query | string | Words to match in the knowledge base name | No |
@@ -4033,7 +4456,7 @@ How a knowledge base indexes its documents.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| data | [ [DatasetResponse](#datasetresponse) ] |  | Yes |
+| data | [ [DatasetWorkflowRow](#datasetworkflowrow)<br>[DatasetRow](#datasetrow) ] |  | Yes |
 | has_more | boolean |  | Yes |
 | hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
 | limit | integer |  | Yes |
@@ -4080,6 +4503,26 @@ Whether the knowledge base indexes locally or proxies an external knowledge API.
 | retrieval_model | object |  | Yes |
 | updated_at | integer |  | Yes |
 
+#### DatasetRow
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| created_at | integer |  | Yes |
+| description | string |  | Yes |
+| document_count | integer |  | Yes |
+| embedding_model | string |  | Yes |
+| embedding_model_provider | string |  | Yes |
+| external_knowledge_api_id | string |  | Yes |
+| external_knowledge_id | string |  | Yes |
+| id | string |  | Yes |
+| indexing_technique | string |  | Yes |
+| name | string |  | Yes |
+| permission | string |  | Yes |
+| provider | string |  | Yes |
+| retrieval_model | object |  | Yes |
+| updated_at | integer |  | Yes |
+| usable | boolean | false when its embedding model isn't available in this workspace | Yes |
+
 #### DatasetUpdatePayload
 
 Patchable knowledge-base settings.
@@ -4100,6 +4543,27 @@ they are absent here and rejected as unknown fields.
 | permission | [DatasetPermission](#datasetpermission) |  | No |
 | retrieval_model | object | Retrieval model configuration as a JSON object. | No |
 | summary_index_setting | object | Summary index settings as a JSON object. | No |
+
+#### DatasetWorkflowRow
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| created_at | integer |  | Yes |
+| description | string |  | Yes |
+| document_count | integer |  | Yes |
+| embedding_model | string |  | Yes |
+| embedding_model_provider | string |  | Yes |
+| external_knowledge_api_id | string |  | Yes |
+| external_knowledge_id | string |  | Yes |
+| id | string |  | Yes |
+| indexing_technique | string |  | Yes |
+| name | string |  | Yes |
+| node_data | [KnowledgeRetrievalFragment](#knowledgeretrievalfragment) | Merge into a knowledge-retrieval node's data and set query_variable_selector; to search several bases, join their dataset_ids. For rerank or weights read describe node_type | Yes |
+| permission | string |  | Yes |
+| provider | string |  | Yes |
+| retrieval_model | object |  | Yes |
+| updated_at | integer |  | Yes |
+| usable | boolean | false when its embedding model isn't available in this workspace | Yes |
 
 #### DefaultModelPayload
 
@@ -4320,7 +4784,7 @@ Chunking shape of a document.
 | ---- | ---- | ----------- | -------- |
 | attachments | [ string ] | Files attached to the run itself (the app's `sys.files`), not to a variable | No |
 | files | object | Files keyed by the app's file variable name; each becomes that variable's value. Give a list for a file-list variable | No |
-| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
+| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
 | workspace_id | string | Workspace that owns the app | No |
 
 #### DslCheckPayload
@@ -4340,7 +4804,8 @@ Chunking shape of a document.
 
 #### DslImportWarning
 
-Something an import could not carry over as written, such as a reference missing in the target workspace.
+Something an import could not carry over as written, such as a reference missing in the target workspace, or a
+step after the save that failed.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
@@ -4468,12 +4933,6 @@ future server adds a code. Formatter tests pin emitted values to the enum.
 | tenant_id | string |  | No |
 | user_id | string |  | No |
 
-#### FileResultResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| file | [TransferredFile](#transferredfile) |  | Yes |
-
 #### FileTransferMethod
 
 | Name | Type | Description | Required |
@@ -4491,6 +4950,24 @@ future server adds a code. Formatter tests pin emitted values to the enum.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | file | binary | The file to upload; its id can then be used in an app run's file variables | Yes |
+
+#### FolderChangeRow
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| kind | [ChangeKind](#changekind) |  | Yes |
+| subject | string | What would change: a step, connection, setting, Agent, or folder file | Yes |
+
+#### FolderIssueRow
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| code | string |  | Yes |
+| loc | [ string<br>integer ] |  | Yes |
+| message | string |  | Yes |
+| node_id | string |  | Yes |
+| path | string | The folder file it is about; absent for the whole package | Yes |
+| severity | string | error: the app would fail as it is; warning: worth a look. `savable` says whether import saves it | Yes |
 
 #### FormInputConfig
 
@@ -5122,6 +5599,43 @@ Which credential table a model's load-balancing entries point at, as the console
 | page | integer |  | Yes |
 | total | integer |  | Yes |
 
+#### ModelParameterRow
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default |  |  | Yes |
+| help | string |  | Yes |
+| label | string |  | Yes |
+| max | number |  | Yes |
+| min | number |  | Yes |
+| name | string | Key in the model block's completion_params | Yes |
+| options | [ string ] | Allowed values; empty when any value of the type is allowed | Yes |
+| precision | integer | Decimal places a number may have | Yes |
+| required | boolean |  | Yes |
+| type | [ParameterType](#parametertype) |  | Yes |
+
+#### ModelParametersQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| model | string | Name of an LLM, as in get.model | Yes |
+
+#### ModelParametersResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [ModelParameterRow](#modelparameterrow) ] | Empty when the model declares no settings, is not known, or its provider has no credentials | Yes |
+
+#### ModelPrice
+
+What the provider's plugin declares, brought to one unit so models can be compared.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| currency | string |  | Yes |
+| input | number | Per million input tokens | Yes |
+| output | number | Per million output tokens; null when the plugin declares none | Yes |
+
 #### ModelProviderDetailResponse
 
 | Name | Type | Description | Required |
@@ -5167,11 +5681,13 @@ The model a credential or settings op addresses, as query parameters.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| context_size | integer | The most tokens it reads at once; null when not declared | No |
 | features | [ string ] |  | Yes |
 | label | string |  | Yes |
 | model | string |  | Yes |
 | model_type | string |  | Yes |
 | node_model | [LlmModelBlock](#llmmodelblock) | LLM rows: paste as the node's model | No |
+| price | [ModelPrice](#modelprice) | List price from the provider's plugin; null when not declared | No |
 | provider | string |  | Yes |
 | provider_label | string |  | Yes |
 | status | string | active means usable now; anything else needs the provider set up | Yes |
@@ -5233,7 +5749,7 @@ Enum class for model type.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | files | object | Files keyed by the file variable name (a start variable or #node.var#) | No |
-| inputs | object | Overrides for what the last draft run saved. Keys are the node's own inputs and depend on its type: a reference to another node's output such as #<node_id>.text# (node id, not title), or a local variable name such as arg1 for a template transform. An input the node does not read, or an environment variable, is rejected with the list of inputs it reads. A start node takes its own variables and is not checked. | No |
+| inputs | object | Overrides for what the last draft run saved. Keys are the node's own inputs and depend on its type: a reference to another node's output such as #<node_id>.text# (node id, not title), or a local name such as arg1 for a template transform or query for a question classifier. An input the node does not read, or an environment variable, is rejected with the list of inputs it reads. A start node takes its own variables and is not checked. | No |
 
 #### NodeTypeDetailResponse
 
@@ -5261,7 +5777,7 @@ Enum class for model type.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| OpenApiErrorCode | string, <br>**Available values:** "agent_access_disabled", "agent_not_published", "app_deploy_unavailable", "app_in_use", "app_mode_mismatch", "app_not_published", "app_unavailable", "bad_gateway", "bad_request", "catalog_stale", "completion_request_error", "conflict", "conversation_completed", "credential_invalid", "credential_not_found", "credential_oauth_only", "download_link_expired", "draft_changed", "draft_not_found", "dsl_invalid", "end_user_auth_in_trigger_workflow", "end_user_auth_in_workflow_tool", "env_variable_not_found", "file_extension_blocked", "file_too_large", "file_transfers_disabled", "filename_not_exists", "forbidden", "form_not_found", "internal_server_error", "invalid_param", "job_not_found", "job_not_supported", "knowledge_base_agent_access_blocked", "knowledge_fs_access_denied", "knowledge_fs_conflict", "knowledge_fs_invalid_request", "knowledge_fs_request_rejected", "knowledge_fs_request_too_large", "knowledge_fs_resource_not_found", "knowledge_fs_unavailable", "marketplace_disabled", "marketplace_unavailable", "max_keys_exceeded", "member_license_exceeded", "member_limit_exceeded", "method_not_allowed", "model_currently_not_support", "model_not_found", "no_file_uploaded", "node_not_found", "node_type_not_found", "not_acceptable", "not_found", "plugin_install_forbidden", "plugin_not_installed", "plugin_service_unavailable", "private_app_access_denied", "provider_not_found", "provider_not_initialize", "provider_quota_exceeded", "rate_limit_error", "recipient_surface_mismatch", "request_entity_too_large", "run_not_found", "run_not_stoppable", "secret_mask_not_secret", "secret_mask_unknown_id", "service_api_disabled", "skill_name_conflict", "skill_name_mismatch", "skill_not_found", "skill_package_invalid", "skill_request_rejected", "skill_version_not_found", "skills_disabled", "test_credentials_not_ready", "too_many_files", "too_many_requests", "transfers_busy", "trigger_subscription_conflict", "trigger_subscription_limit_exceeded", "trigger_subscription_not_found", "trigger_subscription_provider_error", "trigger_workflow_service_mode_unavailable", "unauthorized", "unknown", "unsupported_file_type", "unsupported_media_type", "upload_already_received", "upload_archive_invalid", "upload_field_too_long", "upload_is_a_folder", "upload_is_one_file", "upload_link_expired", "upload_not_a_zip", "upload_not_found", "upload_not_received", "upload_too_large", "version_not_found", "version_not_restorable", "webapp_access_mode_console_only", "webapp_access_requires_ee", "webapp_access_unavailable", "webapp_public_access_disabled" |  |  |
+| OpenApiErrorCode | string, <br>**Available values:** "agent_access_disabled", "agent_not_published", "agent_preview_unavailable", "app_deploy_unavailable", "app_folder_invalid", "app_folder_not_exportable", "app_in_use", "app_mode_mismatch", "app_not_published", "app_trigger_not_found", "app_unavailable", "bad_gateway", "bad_request", "catalog_stale", "completion_request_error", "conflict", "conversation_completed", "credential_invalid", "credential_not_found", "credential_oauth_only", "draft_changed", "draft_invalid", "draft_not_found", "dsl_invalid", "end_user_auth_in_trigger_workflow", "end_user_auth_in_workflow_tool", "env_variable_not_found", "file_extension_blocked", "file_too_large", "filename_not_exists", "forbidden", "form_not_found", "internal_server_error", "invalid_param", "job_not_found", "job_not_supported", "knowledge_base_agent_access_blocked", "knowledge_fs_access_denied", "knowledge_fs_conflict", "knowledge_fs_invalid_request", "knowledge_fs_request_rejected", "knowledge_fs_request_too_large", "knowledge_fs_resource_not_found", "knowledge_fs_unavailable", "marketplace_disabled", "marketplace_unavailable", "max_keys_exceeded", "member_license_exceeded", "member_limit_exceeded", "method_not_allowed", "model_currently_not_support", "model_not_found", "no_file_uploaded", "node_not_found", "node_type_not_found", "not_acceptable", "not_found", "one_shot_call_files_differ", "one_shot_call_gone", "one_shot_call_outdated", "plugin_install_forbidden", "plugin_not_installed", "plugin_service_unavailable", "private_app_access_denied", "provider_not_found", "provider_not_initialize", "provider_quota_exceeded", "rate_limit_error", "recipient_surface_mismatch", "request_entity_too_large", "run_not_found", "run_not_stoppable", "secret_mask_not_secret", "secret_mask_unknown_id", "service_api_disabled", "skill_name_conflict", "skill_name_mismatch", "skill_not_found", "skill_package_invalid", "skill_request_rejected", "skill_version_not_found", "skills_disabled", "test_credentials_not_ready", "too_many_files", "too_many_requests", "tool_not_found", "transfers_busy", "trigger_subscription_conflict", "trigger_subscription_limit_exceeded", "trigger_subscription_not_found", "trigger_subscription_provider_error", "trigger_workflow_service_mode_unavailable", "unauthorized", "unknown", "unsupported_file_type", "unsupported_media_type", "upload_archive_invalid", "version_not_found", "version_not_restorable", "webapp_access_requires_ee", "webapp_access_unavailable", "webapp_public_access_disabled", "webhook_not_found" |  |  |
 
 #### OpenApiFormSubmitPayload
 
@@ -5290,6 +5806,14 @@ Form input definition.
 | default | [StringSource](#stringsource) | Raw default-value configuration for the paragraph input. Runtime-resolved values are exposed in the surrounding `resolved_default_values` mapping. | No |
 | output_variable_name | string |  | Yes |
 | type | string |  | No |
+
+#### ParameterType
+
+Enum class for parameter type.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ParameterType | string, <br>**Available values:** "boolean", "float", "int", "string", "text" | Enum class for parameter type. |  |
 
 #### PluginCategory
 
@@ -5345,7 +5869,7 @@ Form input definition.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| identifiers | [ string ] | Versioned plugin ids such as langgenius/openai:0.2.1@sha256…, from get.marketplace.plugin (identifier) or check.console_app.dependency | Yes |
+| identifiers | [ string ] | Versioned plugin ids such as langgenius/openai:0.2.1@sha256…, from get.marketplace.plugin (identifier) | Yes |
 
 #### PluginInstallTaskStatus
 
@@ -5480,6 +6004,21 @@ configured value equals the given string literal.
 | version_id | string |  | Yes |
 | warning | string | Variable references that may read a skipped branch | No |
 
+#### PublishRosterAgentPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| version_note | string | What changed in this version | No |
+
+#### PublishRosterAgentResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| first_publication | boolean | true when the Agent had no published version; its web page and its API were then switched on | Yes |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+| version | integer |  | Yes |
+| version_id | string |  | Yes |
+
 #### ReleaseCheckName
 
 | Name | Type | Description | Required |
@@ -5525,6 +6064,60 @@ configured value equals the given string literal.
 | ---- | ---- | ----------- | -------- |
 | status | string |  | Yes |
 
+#### RosterAgentDescribeResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+| info | [RosterAgentRow](#rosteragentrow) |  | Yes |
+| input_schema | object | JSON Schema of what a run takes; null without a published version | No |
+| parameters | object | What the published version offers a caller; null without a published version | No |
+
+#### RosterAgentListQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| limit | integer, <br>**Default:** 20 |  | No |
+| name | string | Filter by a name substring | No |
+| page | integer, <br>**Default:** 1 |  | No |
+| published | boolean | true lists the Agents that have a published version, false the ones that have none yet | No |
+
+#### RosterAgentListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [RosterAgentRow](#rosteragentrow) ] |  | Yes |
+| has_more | boolean |  | Yes |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+| limit | integer |  | Yes |
+| page | integer |  | Yes |
+| total | integer |  | Yes |
+
+#### RosterAgentRow
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_id | string | Every roster_agent operation takes this id | Yes |
+| description | string |  | Yes |
+| draft_is_live | boolean | Whether the published version has every change made in the draft | Yes |
+| name | string |  | Yes |
+| published | boolean | Whether a published version exists. It stays true when the draft was edited since | Yes |
+| role | string |  | Yes |
+| service_api_enabled | boolean | run.roster_agent needs it on; editing and testing do not | Yes |
+| updated_at | dateTime |  | Yes |
+
+#### RosterAgentSkillsPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| skill_ids | [ string ] | Every shared skill the Agent uses, by id from get.skill; one left out is taken away | Yes |
+
+#### RosterAgentSkillsResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [SkillRow](#skillrow) ] |  | Yes |
+
 #### RunListQuery
 
 | Name | Type | Description | Required |
@@ -5532,7 +6125,7 @@ configured value equals the given string literal.
 | last_id | string | Cursor: id of the last run on the previous page | No |
 | limit | integer, <br>**Default:** 20 |  | No |
 | status | string, <br>**Available values:** "failed", "partial-succeeded", "running", "stopped", "succeeded" |  | No |
-| triggered_from | string, <br>**Available values:** "app-run", "debugging", <br>**Default:** debugging | debugging: draft test runs, as in the console; app-run: real use<br>*Enum:* `"app-run"`, `"debugging"` | No |
+| triggered_from | string, <br>**Available values:** "app-run", "debugging", "plugin", "schedule", "webhook", <br>**Default:** debugging | debugging: draft test runs, as in the console; app-run: real use by people and other systems; webhook, schedule and plugin: runs a trigger of the published app started<br>*Enum:* `"app-run"`, `"debugging"`, `"plugin"`, `"schedule"`, `"webhook"` | No |
 
 #### RunListResponse
 
@@ -5568,14 +6161,6 @@ Meta endpoint payload for `GET /openapi/v1/_version` — no auth required.
 | ---- | ---- | ----------- | -------- |
 | base_url | string |  | Yes |
 | enabled | boolean |  | Yes |
-
-#### ServiceApiDisabledError
-
-This app's Service API is turned off.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| ServiceApiDisabledError |  | This app's Service API is turned off. |  |
 
 #### ServiceApiPatch
 
@@ -5759,6 +6344,25 @@ Pagination for GET /account/sessions. Strict (extra='forbid').
 | version_name | string |  | Yes |
 | version_number | integer |  | Yes |
 
+#### StepAccountResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| account | string | Its name; null when the step uses the workspace's default | Yes |
+| node_id | string |  | Yes |
+
+#### StepCredentialPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| credential_id | string | From describe.tool_provider, for the step's own provider; null for the workspace's default | Yes |
+
+#### StepSubscriptionPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| subscription_id | string | From get.trigger_provider.subscription, for the step's own provider | Yes |
+
 #### StringListSource
 
 | Name | Type | Description | Required |
@@ -5813,6 +6417,18 @@ types it as a required `'success'` rather than an optional field.
 | output_schema | object |  | No |
 | parameters | [ [ToolParameter](#toolparameter) ] |  | No |
 
+#### ToolBriefRow
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| configured | boolean | Ready to use: needs no credential, or the workspace has one. MCP: authorize or refresh in the console | Yes |
+| description | string |  | Yes |
+| label | string |  | Yes |
+| name | string |  | Yes |
+| provider | string |  | Yes |
+| provider_label | string |  | Yes |
+| provider_type | string |  | Yes |
+
 #### ToolCredentialCreatePayload
 
 | Name | Type | Description | Required |
@@ -5827,12 +6443,51 @@ types it as a required `'success'` rather than an optional field.
 | credentials | object | Secret values, keyed by the field names in credential_form of the describe op. Send [__HIDDEN__] for a secret you keep unchanged. | Yes |
 | name | string |  | No |
 
+#### ToolDetailResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| configured | boolean | Ready to use: needs no credential, or the workspace has one. MCP: authorize or refresh in the console | Yes |
+| description | string |  | Yes |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+| inputs | [ [ToolInputRow](#toolinputrow) ] |  | Yes |
+| label | string |  | Yes |
+| name | string |  | Yes |
+| outputs | [ [ToolOutputRow](#tooloutputrow) ] |  | Yes |
+| provider | string |  | Yes |
+| provider_label | string |  | Yes |
+| provider_type | string |  | Yes |
+| step | [ToolStep](#toolstep) | Use as the tool step's data. Set every null value: the tool needs it. An optional input left out keeps the tool's own behavior. Pass an earlier step's output as {type: mixed, value: "{{#step.name#}}"} or {type: variable, value: [step, name]} | Yes |
+
 #### ToolEmojiIcon
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | background | string |  | Yes |
 | content | string |  | Yes |
+
+#### ToolInputPlace
+
+The part of a tool step an input is written in. Inputs of any other form are fixed when the tool is added.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ToolInputPlace | string, <br>**Available values:** "tool_configurations", "tool_parameters" | The part of a tool step an input is written in. Inputs of any other form are fixed when the tool is added. |  |
+
+#### ToolInputRow
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default |  |  | Yes |
+| description | string |  | Yes |
+| label | string |  | Yes |
+| max | number |  | Yes |
+| min | number |  | Yes |
+| name | string |  | Yes |
+| options | [ string ] |  | Yes |
+| required | boolean |  | Yes |
+| set_in | [ToolInputPlace](#toolinputplace) | The part of `step` this input is written in | Yes |
+| type | string |  | Yes |
 
 #### ToolInputType
 
@@ -5853,9 +6508,10 @@ Binding modes for persisted tool input values.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| brief | boolean | Only names, a one-line description and whether each is ready; describe.tool gives the rest | No |
 | limit | integer, <br>**Default:** 20 |  | No |
 | page | integer, <br>**Default:** 1 |  | No |
-| provider | string | Only this provider's tools | No |
+| provider | string | Only this provider's tools; its id, or its short name such as tavily | No |
 | provider_type | [ToolSource](#toolsource) | Only tools of this provider type | No |
 | query | string | Words to match in the tool name or label, or the provider id or label | No |
 
@@ -5863,7 +6519,7 @@ Binding modes for persisted tool input values.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| data | [ [ToolRow](#toolrow) ] |  | Yes |
+| data | [ [ToolRow](#toolrow)<br>[ToolBriefRow](#toolbriefrow) ] |  | Yes |
 | has_more | boolean |  | Yes |
 | hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
 | limit | integer |  | Yes |
@@ -5888,6 +6544,15 @@ A tool node's data with every value as {type, value}.
 | tool_node_version | string, <br>**Default:** 2 |  | No |
 | tool_parameters | object |  | Yes |
 | type | string, <br>**Default:** tool |  | No |
+
+#### ToolOutputRow
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string |  | Yes |
+| name | string | Read it from a later step as [step id, name] | Yes |
+| schema | object | Null when the tool does not describe it | Yes |
+| type | string |  | Yes |
 
 #### ToolParameter
 
@@ -5988,17 +6653,23 @@ Tool provider types a workflow tool node can call; values match the node's provi
 | ---- | ---- | ----------- | -------- |
 | ToolSource | string, <br>**Available values:** "api", "builtin", "mcp", "workflow" | Tool provider types a workflow tool node can call; values match the node's provider_type. |  |
 
-#### TransferredFile
+#### ToolStep
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| download_before | string |  | Yes |
-| download_url | string | GET the file here, without a login, until download_before | Yes |
-| expires_at | string |  | Yes |
-| id | string | Pass this id to another operation's file field until expires_at | Yes |
-| name | string | The file name the operation gave its file; empty when it gave none | Yes |
-| sha256 | string |  | Yes |
-| size | integer |  | Yes |
+| output_schema | object |  | Yes |
+| plugin_id | string |  | Yes |
+| plugin_unique_identifier | string |  | Yes |
+| provider_id | string |  | Yes |
+| provider_name | string |  | Yes |
+| provider_type | string |  | Yes |
+| title | string |  | Yes |
+| tool_configurations | object |  | Yes |
+| tool_label | string |  | Yes |
+| tool_name | string |  | Yes |
+| tool_node_version | string, <br>**Default:** 2 |  | No |
+| tool_parameters | object |  | Yes |
+| type | string, <br>**Default:** tool |  | No |
 
 #### TriggerApiKeySubscriptionCreatePayload
 
@@ -6102,42 +6773,6 @@ Manual subscription: the caller supplies the provider's subscription properties.
 | parameters | object | API-key subscriptions only. Replaces the parameters and re-registers the remote webhook. | No |
 | properties | object | Manual subscriptions only. Keys to change; keys left out keep their stored values. A value of [__HIDDEN__] also keeps the stored value. | No |
 
-#### UploadCommands
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| powershell | string | Sends the upload from PowerShell | Yes |
-| sh | string | Sends the upload from a POSIX shell | Yes |
-
-#### UploadPreparePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| folder | boolean | Leave out for one file. true when the upload is a zip of a folder's contents; the server unpacks it. | No |
-
-#### UploadPrepared
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| app_file_max_bytes | [AppFileMaxBytes](#appfilemaxbytes) | The largest file an app takes by type, in bytes; each is at most max_bytes | Yes |
-| expires_at | string | When the id stops working | Yes |
-| id | string | Put this id in the file field of the operation you call next | Yes |
-| max_bytes | integer | The largest file this upload link takes, in bytes. | Yes |
-| upload_before | string | When the upload link stops accepting the file | Yes |
-| upload_commands | [UploadCommands](#uploadcommands) |  | Yes |
-| upload_url | string | Send the file here with one multipart request; it needs no login | Yes |
-
-#### UploadReceived
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| expires_at | string |  | Yes |
-| id | string |  | Yes |
-| name | string |  | Yes |
-| next | string |  | Yes |
-| sha256 | string |  | Yes |
-| size | integer |  | Yes |
-
 #### UsageInfo
 
 | Name | Type | Description | Required |
@@ -6219,6 +6854,24 @@ Page of published versions, newest first; there is no total, `hints` carries the
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | access_mode | string |  | Yes |
+| groups | [ [WebAppAccessGroup](#webappaccessgroup) ] | Groups a private app lets in; a person picks them in Dify | No |
+| members | [ [WebAppAccessMember](#webappaccessmember) ] | Who a private app lets in, one by one | No |
+
+#### WebAppAccessGroup
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| id | string |  | Yes |
+| name | string |  | Yes |
+| size | integer |  | Yes |
+
+#### WebAppAccessMember
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| email | string |  | Yes |
+| id | string |  | Yes |
+| name | string |  | Yes |
 
 #### WebAppAccessMode
 
@@ -6230,7 +6883,15 @@ Page of published versions, newest first; there is no total, `hints` carries the
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| access_mode | [WebAppAccessMode](#webappaccessmode) | public, private_all or sso_verified. Choose specific members (private) in the Dify console | Yes |
+| access_mode | [WebAppAccessMode](#webappaccessmode) | private lets in only the people and groups picked for the app | Yes |
+| group_ids | [ string ] | With private: every group let in, by id. One left out loses access | No |
+| member_ids | [ string ] | With private: every person let in by name, by id. One left out loses access | No |
+
+#### WebAppAccessResult
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| access_mode | string |  | Yes |
 
 #### WebAppPatch
 
@@ -6367,7 +7028,7 @@ Page of published versions, newest first; there is no total, `hints` carries the
 | ---- | ---- | ----------- | -------- |
 | attachments | [ string ] | Files attached to the run itself (the app's `sys.files`), not to a variable | No |
 | files | object | Files keyed by the app's file variable name; each becomes that variable's value. Give a list for a file-list variable | No |
-| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
+| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
 | workflow_id | string | Pin a published workflow version | No |
 | workspace_id | string | Workspace that owns the app | No |
 

@@ -94,8 +94,12 @@ class AgentAppGenerator(MessageBasedAppGenerator):
         invoke_from: InvokeFrom,
         session: Session,
         streaming: bool = True,
+        task_id: str | None = None,
     ) -> Mapping[str, Any] | Generator[Mapping | str]:
-        """Generate a streaming Agent turn with request trace IDs preserved in its entity and trace scope."""
+        """Start an Agent turn and return its stream, under task_id when the caller chose one.
+
+        The request's trace IDs are kept in the turn's entity and trace scope.
+        """
         if not streaming:
             raise AgentAppGeneratorError("Agent App only supports streaming mode")
 
@@ -167,7 +171,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
             extras=extras,
         )
         application_generate_entity = AgentAppGenerateEntity(
-            task_id=str(uuid.uuid4()),
+            task_id=task_id or str(uuid.uuid4()),
             app_config=app_config,
             model_conf=model_conf,
             file_upload_config=file_upload_config,

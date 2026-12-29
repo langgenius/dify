@@ -289,21 +289,32 @@ Agent-created files exported from sandboxes SHALL be uploaded via signed request
 - **WHEN** workspace retirement and scheduled collection run
 - **THEN** retired execution workspaces are collected and removed, while exported files follow tool-file cleanup rules
 
-### Requirement: Transient file transfers lifecycle
+### Requirement: One-shot calls carry files for MCP callers
 
-OpenAPI and CLI transient file transfers SHALL park single files or validated ZIP folders behind a query-parameter transfer token verified against a one-way digest, enforcing configured TTL, size, per-owner eviction, and concurrency caps.
+An MCP caller cannot send or receive a file itself. An operation that moves files SHALL answer it with a command holding a one-shot call: one prepared operation, stored encrypted for at most five minutes, that the holder of the call's secret can run once. The secret SHALL be shown only in that command, and the operation SHALL check the caller's access again when it runs.
 
-#### Scenario: Enforce owner and size limits when staging files and folders
+#### Scenario: Run a prepared call once with exactly its files
 
-- **GIVEN** an OpenAPI or CLI caller creating a transient file transfer
-- **WHEN** validated against configured size, per-owner (evicting expired then oldest), and concurrency caps
-- **THEN** valid single files or ZIP folders are parked with the secret transfer token stored only as a one-way digest, while oversized or invalid ZIP payloads are rejected
+- **GIVEN** a one-shot call prepared for an operation that takes a file or folder
+- **WHEN** the command sends the files, then is run a second time
+- **THEN** the operation runs once and the second use is refused as gone
+- **AND** missing, extra, oversized or different files are refused before the operation runs, and the call stays usable
 
-#### Scenario: Authorize transient transfers with an unexpired token
+#### Scenario: Refuse a one-shot call that no longer opens
 
-- **GIVEN** a parked transient transfer
-- **WHEN** uploaded to or downloaded from by an external CLI/API caller or consumed internally by an operation
-- **THEN** external access requires the matching query-parameter transfer token verified in constant time before TTL expiration
+- **GIVEN** a stored one-shot call that reveals neither the login nor the input it holds
+- **WHEN** it is used with an unknown identifier or a wrong secret, after it expired, or after the server's operations changed
+- **THEN** nothing runs, and unknown, wrong-secret and expired calls get the same answer
+
+#### Scenario: Cap the calls that move files at once
+
+- **GIVEN** a server process already moving as many files as it may
+- **WHEN** another one-shot call arrives
+- **THEN** it is refused with the time to retry after, and the call stays usable
+
+### Requirement: Clean up files parked by earlier versions
+
+Earlier versions parked transient file transfers in storage. Scheduled retention sweeps SHALL remove what they left behind.
 
 #### Scenario: Purge expired transfers and orphaned files
 

@@ -23,15 +23,16 @@ from controllers.common.rbac import RBACPermission
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Effect, Example, Kind, endpoint, op_of
 from controllers.openapi._errors import (
+    DraftInvalid,
     DraftNotFound,
     EndUserAuthInTriggerWorkflow,
     EndUserAuthInWorkflowTool,
     EnvVariableNotFound,
+    ErrorDetail,
     NodeNotFound,
     RunNotFound,
     SecretMaskNotSecret,
     SecretMaskUnknownId,
-    ServiceApiDisabled,
     TestCredentialsNotReady,
     VersionNotFound,
     VersionNotRestorable,
@@ -45,12 +46,14 @@ from controllers.openapi._models import (
     EnvVariableRow,
     EnvVariableSetPayload,
     EnvVariableValueType,
+    Hint,
     NodeRunPayload,
     PublishPayload,
     PublishResponse,
     RestoreResponse,
     RunListQuery,
     RunListResponse,
+    RunNodeListQuery,
     VersionListQuery,
     VersionListResponse,
     VersionRow,
@@ -60,6 +63,7 @@ from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import EDITOR_ROLES, Requirement, account_app_guards
 from core.helper import encrypter
 from core.workflow.llm_environment_variable import environment_variable_value_type
+from domain.workflow.containers import CONTAINERS
 from extensions.ext_application_services import application_services
 from factories import variable_factory
 from fields.workflow_run_fields import (
@@ -86,7 +90,7 @@ from services.errors.evaluation import (
     EvaluationPlanRequiredError,
 )
 from services.workflow.dsl_import import stored_secret_ids
-from services.workflow.graph_check import CONTAINER_NODE_TYPES, GRAPH_MODES
+from services.workflow.graph_check import GRAPH_MODES, IssueSeverity, check_graph
 from services.workflow.graph_diff import draft_token
 from services.workflow.tool_credentials import (
     WorkflowToolEndUserAuthError,
@@ -109,6 +113,22 @@ _RELEASE_GUARDS: Final = account_app_guards(
 _ENV_WRITE_GUARDS: Final = account_app_guards(
     RBACPermission.APP_EDIT, scope=Scope.WORKSPACE_WRITE, roles=EDITOR_ROLES, modes=GRAPH_MODES
 )
+
+
+def _brief_step(row: WorkflowRunNodeExecutionResponse) -> WorkflowRunNodeExecutionResponse:
+    """``row`` without what the step read and answered, marked as truncated where there was something."""
+    return row.model_copy(
+        update={
+            "inputs": None,
+            "process_data": None,
+            "outputs": None,
+            "execution_metadata": None,
+            "extras": None,
+            "inputs_truncated": bool(row.inputs) or row.inputs_truncated,
+            "process_data_truncated": bool(row.process_data) or row.process_data_truncated,
+            "outputs_truncated": bool(row.outputs) or row.outputs_truncated,
+        }
+    )
 
 
 def _require_run(ctx: Context, run_id: str) -> WorkflowRun:
@@ -187,22 +207,36 @@ class AppRunNodeListApi(Resource):
         grant_scope=Scope.OPENAPI_WRITE,
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
-        summary="Each node step of a run, to find the one that failed",
-        examples=(Example(title="Node steps of one run", input={"app_id": "<app_id>", "run_id": "<run_id>"}),),
+        summary="Each node step of a run, to find the one that failed and read what a step answered",
+        examples=(
+            Example(
+                title="Which steps ran, for a long run",
+                input={"app_id": "<app_id>", "run_id": "<run_id>", "brief": True},
+            ),
+            Example(
+                title="What one step read and answered",
+                input={"app_id": "<app_id>", "run_id": "<run_id>", "node_id": "<node_id>"},
+            ),
+        ),
         requirements=_RUN_READ_GUARDS,
+        query=RunNodeListQuery,
         returns=(HTTPStatus.OK, WorkflowRunNodeExecutionListResponse, "Node steps"),
     )
-    def get(self, ctx: Context, app_id: str, run_id: str):
+    def get(self, ctx: Context, app_id: str, run_id: str, *, query: RunNodeListQuery):
         run = _require_run(ctx, run_id)
         steps = application_services().workflow_runs.get_workflow_run_node_executions(
             ctx.request_context, app_id=ctx.app.id, run_id=run.id
         )
-        return WorkflowRunNodeExecutionListResponse.model_validate({"data": steps})
+        found = [step for step in steps if query.node_id in (None, step.node_id)]
+        page = WorkflowRunNodeExecutionListResponse.model_validate({"data": found})
+        if query.brief:
+            page.data = [_brief_step(row) for row in page.data]
+        return page
 
 
 @openapi_ns.route("/apps/<string:app_id>:publish")
 class AppPublishApi(Resource):
-    @error_responses(PaidPlanRequiredError, ServiceApiDisabled, *CALL_AGENT_PUBLICATION_ERRORS)
+    @error_responses(PaidPlanRequiredError, *CALL_AGENT_PUBLICATION_ERRORS)
     @endpoint(
         op="publish.console_app",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
@@ -220,6 +254,7 @@ class AppPublishApi(Resource):
         returns=(HTTPStatus.OK, PublishResponse, "Published"),
     )
     def post(self, ctx: Context, app_id: str, *, body: PublishPayload):
+        _refuse_invalid_draft(ctx)
         try:
             workflow = WorkflowService().publish_workflow(
                 session=ctx.session,
@@ -348,6 +383,24 @@ def require_draft(ctx: Context) -> Workflow:
     return draft
 
 
+def _refuse_invalid_draft(ctx: Context) -> None:
+    """Refuse to publish a draft whose graph has errors, as the console does before it asks the server."""
+    draft = require_draft(ctx)
+    issues = check_graph(draft.graph_dict, mode=AppMode(ctx.app.mode))
+    errors = [issue for issue in issues if issue.code.severity is IssueSeverity.ERROR]
+    if errors:
+        raise DraftInvalid(
+            details=[ErrorDetail(type=i.code, loc=list(i.loc), msg=i.message) for i in errors],
+            hints=[
+                Hint(
+                    summary="See every problem of the draft",
+                    op="check.console_app.release",
+                    input={"app_id": ctx.app.id},
+                )
+            ],
+        )
+
+
 def _patch_env(ctx: Context, *, upserts: list[VariableBase], deletions: list[str]) -> None:
     try:
         WorkflowService().patch_draft_workflow_environment_variables(
@@ -448,7 +501,7 @@ def run_draft_node(
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
     node_type = Workflow.get_node_type_from_node_config(node)
-    if node_type in CONTAINER_NODE_TYPES:
+    if node_type in CONTAINERS:
         raise BadRequest("Loop and iteration nodes can't run alone; test them with a full draft run")
     actor = FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role)
     tenant_id = ctx.workspace.id
@@ -488,6 +541,10 @@ class WorkflowDraftNodeRunApi(Resource):
                 title="Test a node with an upstream value overridden",
                 input={"app_id": "<app_id>", "node_id": "<node_id>", "inputs": {"#<llm_node_id>.text#": "Hello"}},
             ),
+            Example(
+                title="Test a node with a file",
+                input={"app_id": "<app_id>", "node_id": "<node_id>", "files": {"document": "./report.pdf"}},
+            ),
         ),
         requirements=_node_run_guards(AppMode.WORKFLOW),
         body=NodeRunPayload,
@@ -504,7 +561,13 @@ class AdvancedChatDraftNodeRunApi(Resource):
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="Test one node of an advanced-chat draft, reusing what the last draft run saved",
-        examples=(Example(title="Test a node", input={"app_id": "<app_id>", "node_id": "<node_id>", "query": "Hi"}),),
+        examples=(
+            Example(title="Test a node", input={"app_id": "<app_id>", "node_id": "<node_id>", "query": "Hi"}),
+            Example(
+                title="Test a node with a file",
+                input={"app_id": "<app_id>", "node_id": "<node_id>", "files": {"document": "./report.pdf"}},
+            ),
+        ),
         requirements=_node_run_guards(AppMode.ADVANCED_CHAT),
         body=AdvancedChatNodeRunPayload,
         returns=(HTTPStatus.OK, WorkflowRunNodeExecutionResponse, "Node execution"),

@@ -1212,13 +1212,41 @@ forbidden_modules =
     sqlalchemy
     werkzeug
 
-[importlinter:contract:file-transfer-transport-boundary]
-name = File transfer transport reaches persistence only through the composition root
+[importlinter:contract:app-package-folder-service-boundary]
+name = App package folder service and folder translation are framework and persistence neutral
 type = forbidden
 source_modules =
-    controllers.openapi._transfer
-    controllers.openapi.transfers
+    services.app.package_folder
+    services.app.package_folder_accounts
+    services.app.package_folder_issues
+    services.app.package_folder_references
+    services.app.package_folder_rules
+    services.app.package_folder_service
+    services.app.roster_agent_folder
+    services.app.workflow_folder
 forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:app-package-transport-boundary]
+name = App package folder transport reaches persistence only through the composition root
+type = forbidden
+source_modules =
+    controllers.openapi._app_folder
+    controllers.openapi._archive
+    controllers.openapi.app_package
+    controllers.openapi.roster_agent_package
+forbidden_modules =
+    extensions.ext_database
     models
     repositories
     sqlalchemy
@@ -2611,11 +2639,12 @@ ignore_imports =
     repositories.workflow.agent_package_import -> services.workflow.agent_package_contracts
 
 [importlinter:contract:agent-invite-options-service-boundary]
-name = Agent invite options use case and contracts are framework and persistence neutral
+name = Agent directory and invite options use cases and contracts are framework and persistence neutral
 type = forbidden
 source_modules =
     services.agent.invite_options
     services.agent.invite_options_store
+    services.agent.roster_directory
 forbidden_modules =
     configs
     controllers
@@ -3127,6 +3156,22 @@ forbidden_modules =
     services.app_service
     services.skill_management_service
 allow_indirect_imports = True
+
+[importlinter:contract:one-shot-call-boundary]
+name = One-shot calls import only the standard library, cryptography, pydantic and their own files
+type = forbidden
+source_modules =
+    services.one_shot_call
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug
 
 [importlinter:contract:run-job-boundary]
 name = Run jobs do not import controllers, repositories, extensions, configs, Flask or Werkzeug

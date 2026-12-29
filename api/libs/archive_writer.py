@@ -179,14 +179,36 @@ def entries_from_folder(parts: Mapping[str, BinaryIO]) -> list[ArchiveEntry]:
     return [ArchiveEntry(path, chunks_of(stream)) for path, stream in parts.items() if not is_os_junk(path)]
 
 
-def write_archive(entries: Iterable[ArchiveEntry], options: ArchiveOptions) -> ArchiveResult:
+def _admitted(entries: Iterable[ArchiveEntry], options: ArchiveOptions) -> list[ArchiveEntry]:
+    """Postcondition: the entries by path. Raises for none, too many, or a path the policy refuses."""
     items = list(entries)
     if not items:
         raise ArchiveEmptyError()
     limits = options.limits
     if len(items) > limits.max_entries:
         raise ArchiveTooLargeError(ArchiveLimitKind.ENTRIES, limits.max_entries)
-    admitted = sorted(options.path_policy.admit(items), key=lambda entry: entry.path)
+    return sorted(options.path_policy.admit(items), key=lambda entry: entry.path)
+
+
+def read_entries(entries: Iterable[ArchiveEntry], options: ArchiveOptions) -> dict[str, bytes]:
+    """Postcondition: the folder's files by path, under the same rules as ``write_archive``, read in memory.
+    Reading stops as soon as the total passes ``options.limits.max_bytes``."""
+    max_bytes = options.limits.max_bytes
+    files: dict[str, bytes] = {}
+    total = 0
+    for entry in _admitted(entries, options):
+        content = bytearray()
+        for chunk in entry.open():
+            total += len(chunk)
+            if total > max_bytes:
+                raise ArchiveTooLargeError(ArchiveLimitKind.BYTES, max_bytes)
+            content += chunk
+        files[entry.path] = bytes(content)
+    return files
+
+
+def write_archive(entries: Iterable[ArchiveEntry], options: ArchiveOptions) -> ArchiveResult:
+    admitted = _admitted(entries, options)
 
     spool = cast(BinaryIO, tempfile.SpooledTemporaryFile(max_size=_SPOOL_MAX_MEMORY, mode="w+b"))  # noqa: SIM115
     try:

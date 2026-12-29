@@ -50,6 +50,7 @@
   "code.document_already_finished": "Documentul a fost deja procesat. Reîmprospătați pagina sau deschideți detaliile documentului.",
   "code.draft_workflow_not_exist": "Ciorna fluxului de lucru nu a fost încă inițializată.",
   "code.draft_workflow_not_sync": "Fluxul de lucru a fost modificat în altă parte. Reîmprospătați pagina și trimiteți din nou.",
+  "code.draft_workflow_replaced": "Acest flux de lucru a fost înlocuit de un import sau de o versiune restaurată. Reîncărcați pagina pentru a-l vedea și a continua editarea.",
   "code.education_activate_failed": "Reducerea educațională nu a putut fi activată.",
   "code.education_activate_limit": "Prea multe încercări de activare. Încercați din nou mai târziu.",
   "code.education_verify_failed": "Statutul dvs. educațional nu a putut fi verificat.",

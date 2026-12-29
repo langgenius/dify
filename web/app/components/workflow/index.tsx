@@ -74,6 +74,7 @@ import { useNodesSyncDraft } from './hooks/use-nodes-sync-draft'
 import { usePanelInteractions } from './hooks/use-panel-interactions'
 import { useSelectionInteractions } from './hooks/use-selection-interactions'
 import { useSetWorkflowVarsWithValue } from './hooks/use-set-workflow-vars-with-value'
+import { useTakeDraftReplacement } from './hooks/use-take-draft-replacement'
 import { useNodesReadOnly, useWorkflow, useWorkflowReadOnly } from './hooks/use-workflow'
 import { useWorkflowControlScale } from './hooks/use-workflow-control-scale'
 import { useWorkflowDataUpdateSubscription } from './hooks/use-workflow-data-update-subscription'
@@ -155,6 +156,7 @@ export const Workflow = memo(
     const reactflow = useReactFlow()
     const store = useStoreApi()
     const collaborativeWorkflow = useCollaborativeWorkflow()
+    const takeDraftReplacement = useTakeDraftReplacement()
     const [isMouseOverCanvas, setIsMouseOverCanvas] = useState(false)
     const [nodes, setNodes] = useNodesState(originalNodes)
     const [edges, setEdges] = useEdgesState(originalEdges)
@@ -224,7 +226,7 @@ export const Workflow = memo(
     }, [currentNodes, setNodesOnlyChangeWithData])
     useEffect(() => {
       return collaborationManager.onGraphImport(
-        ({ nodes: importedNodes, edges: importedEdges }) => {
+        ({ nodes: importedNodes, edges: importedEdges, replacementId }) => {
           if (!isEqual(nodes, importedNodes)) {
             setNodes(importedNodes)
             collaborativeWorkflow.setNodes(importedNodes, false)
@@ -233,9 +235,10 @@ export const Workflow = memo(
             setEdges(importedEdges)
             collaborativeWorkflow.setEdges(importedEdges, false)
           }
+          takeDraftReplacement(replacementId, { nodes: importedNodes, edges: importedEdges })
         },
       )
-    }, [collaborativeWorkflow, edges, nodes, setEdges, setNodes])
+    }, [collaborativeWorkflow, edges, nodes, setEdges, setNodes, takeDraftReplacement])
 
     useEffect(() => {
       return collaborationManager.onHistoryAction(() => {
@@ -337,7 +340,7 @@ export const Workflow = memo(
           collaborationManager.refreshGraphSynchronously()
           setTimeout(() => handleRefreshWorkflowDraft(true), 500)
         } else {
-          setTimeout(() => handleRefreshWorkflowDraft(), 500)
+          setTimeout(() => handleRefreshWorkflowDraft(false, { tellIfReplaced: true }), 500)
         }
       }
     }, [syncWorkflowDraftWhenPageClose, handleRefreshWorkflowDraft, workflowStore])

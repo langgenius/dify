@@ -15,6 +15,8 @@ from constants.trigger import TRIGGER_NODE_TYPES
 from core.workflow.human_input_adapter import adapt_node_config_for_graph, parse_human_input_delivery_methods
 from core.workflow.node_factory import DifyNodeFactory, resolve_workflow_node_class
 from core.workflow.variable_prefixes import ROOT_VARIABLE_NODE_IDS
+from domain.workflow.canvas import is_canvas_note
+from domain.workflow.containers import CONTAINERS, ContainerScopes, read_scopes
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.graph_config import NodeConfigDictAdapter
 from graphon.enums import BuiltinNodeTypes
@@ -30,8 +32,6 @@ logger = logging.getLogger(__name__)
 
 GRAPH_MODES: Final = frozenset({AppMode.WORKFLOW, AppMode.ADVANCED_CHAT})
 MESSAGE_MODES: Final = frozenset({AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION})
-CONTAINER_NODE_TYPES: Final = frozenset({BuiltinNodeTypes.ITERATION, BuiltinNodeTypes.LOOP})
-_CANVAS_NOTE_TYPE: Final = "custom-note"
 
 
 class IssueSeverity(StrEnum):
@@ -48,6 +48,9 @@ class IssueCode(StrEnum):
     BRANCH_HANDLE_INVALID = "branch_handle_invalid"
     REFERENCE_MISSING = "reference_missing"
     CONTAINER_START_MISSING = "container_start_missing"
+    CONTAINER_UNCLEAR = "container_unclear"
+    EDGE_CROSSES_CONTAINER = "edge_crosses_container"
+    EDGE_ID_DUPLICATE = "edge_id_duplicate"
     OUTPUT_NAME_DUPLICATE = "output_name_duplicate"
     BRANCH_UNCONNECTED = "branch_unconnected"
     RESOURCE_UNAVAILABLE = "resource_unavailable"
@@ -70,11 +73,6 @@ class GraphIssue:
 
 
 ResourceCheck = Callable[[Mapping[str, Any]], str | None]
-
-
-def is_canvas_note(node: Mapping[str, Any]) -> bool:
-    """Canvas notes are persisted with the graph but have no executable data."""
-    return node.get("type") == _CANVAS_NOTE_TYPE
 
 
 def validate_runtime_node(node: Mapping[str, Any]) -> BaseNodeData:
@@ -107,7 +105,7 @@ def credential_check(workspace_id: str, environment: Mapping[str, VariableBase],
 
 
 @dataclass(frozen=True)
-class _Node:
+class GraphNode:
     """One node read once: its data with editor defaults filled, what reading it found wrong,
     and the variables it references (empty when its data could not be read)."""
 
@@ -120,11 +118,25 @@ class _Node:
     def type(self) -> str:
         return str(self.data.get("type", ""))
 
+    @property
+    def readable(self) -> bool:
+        """Whether the settings have the shape the step's own model asks for, so they can be looked into."""
+        return not self.issues
+
 
 @dataclass(frozen=True)
-class _Graph:
-    nodes: Mapping[str, _Node]
+class GraphView:
+    nodes: Mapping[str, GraphNode]
     edges: Sequence[Mapping[str, Any]]
+    scopes: ContainerScopes
+
+
+@dataclass(frozen=True)
+class GraphReport:
+    """What checking a graph found; ``view`` is the graph as the checks read it, absent when it is malformed."""
+
+    issues: list[GraphIssue]
+    view: GraphView | None = None
 
 
 def _data_loc(node_id: str, *path: str | int) -> tuple[str | int, ...]:
@@ -138,7 +150,7 @@ def _references(node_class: type[Node], config: Mapping[str, Any]) -> Mapping[st
     )
 
 
-def _read_known_node(node_id: str, raw_data: Mapping[str, Any], node_class: type[Node]) -> _Node:
+def _read_known_node(node_id: str, raw_data: Mapping[str, Any], node_class: type[Node]) -> GraphNode:
     data = editor_defaults(raw_data)
     model = node_data_type(node_class.node_type, node_class)
     config = adapt_node_config_for_graph({"id": node_id, "data": data})
@@ -149,11 +161,11 @@ def _read_known_node(node_id: str, raw_data: Mapping[str, Any], node_class: type
         issues = tuple(
             GraphIssue(IssueCode.NODE_DATA_INVALID, p["msg"], node_id, _data_loc(node_id, *p["loc"])) for p in problems
         )
-        return _Node(node_id, data, issues)
-    return _Node(node_id, complete_sub_models(model, data), references=_references(node_class, config))
+        return GraphNode(node_id, data, issues)
+    return GraphNode(node_id, complete_sub_models(model, data), references=_references(node_class, config))
 
 
-def _read_node(node_id: str, raw: Mapping[str, Any]) -> _Node:
+def _read_node(node_id: str, raw: Mapping[str, Any]) -> GraphNode:
     raw_data: Mapping[str, Any] = raw["data"]
     node_type = str(raw_data.get("type", ""))
     try:
@@ -164,44 +176,74 @@ def _read_node(node_id: str, raw: Mapping[str, Any]) -> _Node:
         issue = GraphIssue(
             IssueCode.UNKNOWN_NODE_TYPE, f"Unknown node type {node_type!r}", node_id, _data_loc(node_id, "type")
         )
-        return _Node(node_id, raw_data, (issue,))
+        return GraphNode(node_id, raw_data, (issue,))
     try:
         return _read_known_node(node_id, raw_data, node_class)
     except Exception as error:
         # A validator or reference reader can raise other errors on bad or newer data; report this node, check the rest.
         logger.warning("node %s data could not be read (%s)", node_id, type(error).__name__)
         message = f"The node data could not be read ({type(error).__name__}: {error})"
-        return _Node(
+        return GraphNode(
             node_id, raw_data, (GraphIssue(IssueCode.NODE_DATA_INVALID, message, node_id, _data_loc(node_id)),)
         )
 
 
-def _mode_issues(graph: _Graph, mode: AppMode) -> Iterable[GraphIssue]:
+def _mode_issues(graph: GraphView, mode: AppMode) -> Iterable[GraphIssue]:
     refused = refused_node_types(mode)
     for node in graph.nodes.values():
         if node.type in refused:
             yield GraphIssue(
                 IssueCode.MODE_INCOMPATIBLE,
-                f"A {mode} app can't hold a {node.type} node",
+                f"The step type {node.type!r} does not exist in an app of mode {mode}",
                 node.id,
                 _data_loc(node.id, "type"),
             )
 
 
-def _node_issues(graph: _Graph) -> Iterable[GraphIssue]:
+def _node_issues(graph: GraphView) -> Iterable[GraphIssue]:
     for node in graph.nodes.values():
         yield from node.issues
         start = node.data.get("start_node_id")
-        if node.type in CONTAINER_NODE_TYPES and start and start not in graph.nodes:
+        if node.type in CONTAINERS and start and isinstance(start, str) and graph.scopes.owners.get(start) != node.id:
+            reason = "is not in the graph" if start not in graph.nodes else f"is not a step inside {node.id!r}"
             yield GraphIssue(
                 IssueCode.CONTAINER_START_MISSING,
-                f"start_node_id {start!r} is not in the graph",
+                f"start_node_id {start!r} {reason}",
                 node.id,
                 _data_loc(node.id, "start_node_id"),
             )
 
 
-def _edge_issues(graph: _Graph) -> Iterable[GraphIssue]:
+def _scope_issues(graph: GraphView) -> Iterable[GraphIssue]:
+    """What the engine refuses about containers: an unclear one, a connection into or out of one, a repeated id."""
+    for node_id, problem in graph.scopes.problems.items():
+        yield GraphIssue(IssueCode.CONTAINER_UNCLEAR, problem, node_id, ("nodes", node_id))
+    seen: set[tuple[str | None, str]] = set()
+    for index, edge in enumerate(graph.edges):
+        source, target, edge_id = edge.get("source"), edge.get("target"), edge.get("id")
+        if source not in graph.nodes or target not in graph.nodes:
+            continue
+        if not graph.scopes.same(source, target):
+            yield GraphIssue(
+                IssueCode.EDGE_CROSSES_CONTAINER,
+                f"The connection {source!r} -> {target!r} leads into or out of a container; connect the container "
+                "itself, or steps inside the same one",
+                None,
+                ("edges", str(edge_id or index)),
+            )
+        elif edge_id:
+            key = (graph.scopes.owners.get(source), edge_id)
+            if key in seen:
+                yield GraphIssue(
+                    IssueCode.EDGE_ID_DUPLICATE,
+                    f"Edge id {edge_id!r} is used by more than one connection; edge ids must be unique",
+                    None,
+                    ("edges", index, "id"),
+                )
+            seen.add(key)
+
+
+def _edge_issues(graph: GraphView) -> Iterable[GraphIssue]:
     for index, edge in enumerate(graph.edges):
         edge_id = str(edge.get("id", index))
         for end in ("source", "target"):
@@ -227,7 +269,7 @@ def _edge_issues(graph: _Graph) -> Iterable[GraphIssue]:
             )
 
 
-def _unconnected_branch_issues(graph: _Graph) -> Iterable[GraphIssue]:
+def _unconnected_branch_issues(graph: GraphView) -> Iterable[GraphIssue]:
     for node in graph.nodes.values():
         handles = branch_handles(node.data)
         if handles is None:
@@ -242,7 +284,7 @@ def _unconnected_branch_issues(graph: _Graph) -> Iterable[GraphIssue]:
             )
 
 
-def _output_name_issues(graph: _Graph) -> Iterable[GraphIssue]:
+def _output_name_issues(graph: GraphView) -> Iterable[GraphIssue]:
     """End nodes share one set of workflow outputs, so the console refuses to publish a name used twice."""
     places: dict[str, list[tuple[str, int]]] = {}
     for node in graph.nodes.values():
@@ -265,7 +307,7 @@ def _output_name_issues(graph: _Graph) -> Iterable[GraphIssue]:
             )
 
 
-def _reference_issues(graph: _Graph) -> Iterable[GraphIssue]:
+def _reference_issues(graph: GraphView) -> Iterable[GraphIssue]:
     for node in graph.nodes.values():
         for key, selector in node.references.items():
             if selector and selector[0] not in ROOT_VARIABLE_NODE_IDS and selector[0] not in graph.nodes:
@@ -278,62 +320,71 @@ def _reference_issues(graph: _Graph) -> Iterable[GraphIssue]:
                 )
 
 
-_CHECKS: Final[tuple[Callable[[_Graph], Iterable[GraphIssue]], ...]] = (
+_CHECKS: Final[tuple[Callable[[GraphView], Iterable[GraphIssue]], ...]] = (
     _node_issues,
     _edge_issues,
+    _scope_issues,
     _unconnected_branch_issues,
     _output_name_issues,
     _reference_issues,
 )
 
 
-def _shape_issues(graph: Mapping[str, Any]) -> list[GraphIssue]:
-    """The shape every later check reads: a list of nodes, each a mapping with a string id and mapping data,
-    and a list of edge mappings."""
-    nodes = graph.get("nodes")
-    if not isinstance(nodes, list):
-        return [GraphIssue(IssueCode.GRAPH_INVALID, "graph.nodes must be a list", None, ("nodes",))]
-    issues: list[GraphIssue] = []
+def _malformed(message: str, *loc: str | int, node_id: str | None = None) -> GraphIssue:
+    return GraphIssue(IssueCode.GRAPH_INVALID, message, node_id, loc)
+
+
+def _node_shape_issues(nodes: Sequence[object]) -> Iterable[GraphIssue]:
     seen_ids: set[str] = set()
     for index, node in enumerate(nodes):
         node_id = node.get("id") if isinstance(node, Mapping) else None
         if not isinstance(node, Mapping):
-            issues.append(GraphIssue(IssueCode.GRAPH_INVALID, "A node must be a mapping", None, ("nodes", index)))
+            yield _malformed("A node must be a mapping", "nodes", index)
         elif not isinstance(node_id, str) or not node_id:
-            issues.append(GraphIssue(IssueCode.GRAPH_INVALID, "A node needs a string id", None, ("nodes", index, "id")))
+            yield _malformed("A node needs a string id", "nodes", index, "id")
         elif node_id in seen_ids:
-            issues.append(
-                GraphIssue(
-                    IssueCode.GRAPH_INVALID,
-                    f"Node id {node_id!r} is used by more than one node; node ids must be unique",
-                    node_id,
-                    ("nodes", index, "id"),
-                )
+            yield _malformed(
+                f"Node id {node_id!r} is used by more than one node; node ids must be unique",
+                "nodes",
+                index,
+                "id",
+                node_id=node_id,
             )
         elif not isinstance(node.get("data"), Mapping):
-            issues.append(
-                GraphIssue(IssueCode.GRAPH_INVALID, "The node data must be a mapping", node_id, _data_loc(node_id))
-            )
-        if isinstance(node_id, str) and node_id:
+            yield _malformed("The node data must be a mapping", *_data_loc(node_id), node_id=node_id)
+        elif not isinstance(node.get("parentId"), str | None):
+            yield _malformed("parentId must be a string", "nodes", node_id, "parentId", node_id=node_id)
+        if isinstance(node_id, str):
             seen_ids.add(node_id)
-    edges = graph.get("edges")
-    if edges is None:
-        return issues
-    if not isinstance(edges, list):
-        return [*issues, GraphIssue(IssueCode.GRAPH_INVALID, "graph.edges must be a list", None, ("edges",))]
-    issues.extend(
-        GraphIssue(IssueCode.GRAPH_INVALID, "An edge must be a mapping", None, ("edges", index))
-        for index, edge in enumerate(edges)
-        if not isinstance(edge, Mapping)
-    )
-    return issues
 
 
-def _read_graph(graph: Mapping[str, Any]) -> tuple[_Graph, dict[str, Mapping[str, Any]]]:
+def _edge_shape_issues(edges: Sequence[object]) -> Iterable[GraphIssue]:
+    for index, edge in enumerate(edges):
+        if not isinstance(edge, Mapping):
+            yield _malformed("An edge must be a mapping", "edges", index)
+        else:
+            for key in ("id", "source", "target", "sourceHandle", "targetHandle"):
+                if not isinstance(edge.get(key), str | None):
+                    yield _malformed(f"The edge {key} must be a string", "edges", index, key)
+
+
+def shape_issues(graph: Mapping[str, Any]) -> list[GraphIssue]:
+    """The shape every later check reads: a list of nodes, each a mapping with a string id and mapping data, a list
+    of edge mappings, and strings wherever a node or an edge names another one."""
+    nodes, edges = graph.get("nodes"), graph.get("edges")
+    if not isinstance(nodes, list):
+        return [_malformed("graph.nodes must be a list", "nodes")]
+    if not isinstance(edges, list | None):
+        return [*_node_shape_issues(nodes), _malformed("graph.edges must be a list", "edges")]
+    return [*_node_shape_issues(nodes), *_edge_shape_issues(edges or [])]
+
+
+def _read_graph(graph: Mapping[str, Any]) -> tuple[GraphView, dict[str, Mapping[str, Any]]]:
     raw_nodes = {str(n["id"]): n for n in graph["nodes"] if not is_canvas_note(n)}
-    view = _Graph(
+    view = GraphView(
         nodes={node_id: _read_node(node_id, raw) for node_id, raw in raw_nodes.items()},
         edges=graph.get("edges") or [],
+        scopes=read_scopes(raw_nodes.values()),
     )
     return view, raw_nodes
 
@@ -347,9 +398,9 @@ def new_graph_structure_issues(before: Mapping[str, Any], after: Mapping[str, An
     """
 
     def issues_for(graph: Mapping[str, Any]) -> list[GraphIssue]:
-        shape_issues = _shape_issues(graph)
-        if shape_issues:
-            return shape_issues
+        malformed = shape_issues(graph)
+        if malformed:
+            return malformed
         view, _ = _read_graph(graph)
         return [*_edge_issues(view), *_reference_issues(view)]
 
@@ -363,10 +414,11 @@ def new_graph_structure_issues(before: Mapping[str, Any], after: Mapping[str, An
     return [issue for issue in issues if key(issue) not in known]
 
 
-def check_graph(graph: Mapping[str, Any], *, mode: AppMode, resources: ResourceCheck | None = None) -> list[GraphIssue]:
-    shape_issues = _shape_issues(graph)
-    if shape_issues:
-        return shape_issues
+def inspect_graph(graph: Mapping[str, Any], *, mode: AppMode, resources: ResourceCheck | None = None) -> GraphReport:
+    """Every issue in ``graph``, with the graph as it was read for checks of the caller's own."""
+    malformed = shape_issues(graph)
+    if malformed:
+        return GraphReport(malformed)
     view, raw_nodes = _read_graph(graph)
     issues = list(_mode_issues(view, mode))
     issues.extend(issue for check in _CHECKS for issue in check(view))
@@ -381,4 +433,8 @@ def check_graph(graph: Mapping[str, Any], *, mode: AppMode, resources: ResourceC
             problem = resources(raw)
             if problem:
                 issues.append(GraphIssue(IssueCode.RESOURCE_UNAVAILABLE, problem, node_id, ("nodes", node_id)))
-    return issues
+    return GraphReport(issues, view)
+
+
+def check_graph(graph: Mapping[str, Any], *, mode: AppMode, resources: ResourceCheck | None = None) -> list[GraphIssue]:
+    return inspect_graph(graph, mode=mode, resources=resources).issues

@@ -31,6 +31,10 @@ from tests.unit_tests.controllers.console.agent.test_api_access import Harness
 pytest_plugins = ("tests.unit_tests.controllers.console.agent.test_api_access",)
 
 
+def _soul(number: int) -> AgentSoulConfig:
+    return AgentSoulConfig.model_validate({"prompt": {"system_prompt": f"Version {number}"}})
+
+
 def _seed_history(harness: Harness, agent_id: str) -> tuple[str, str, str]:
     with harness.sessions.begin() as session:
         agent = session.get(Agent, agent_id)
@@ -40,7 +44,7 @@ def _seed_history(harness: Harness, agent_id: str) -> tuple[str, str, str]:
                 tenant_id=harness.tenant_id,
                 agent_id=agent_id,
                 version=number,
-                config_snapshot=AgentSoulConfig(),
+                config_snapshot=_soul(number),
                 version_note=f"version {number}",
             )
             for number in (1, 2, 3)
@@ -85,7 +89,7 @@ def test_list_and_detail_show_only_visible_versions_with_stable_numbering(harnes
     detail = harness.client.get(f"/console/api/agent/{agent_id}/versions/{first}", headers=harness.headers)
     assert detail.status_code == HTTPStatus.OK
     assert detail.get_json()["version"] == 1
-    assert AgentSoulConfig.model_validate(detail.get_json()["config_snapshot"]) == AgentSoulConfig()
+    assert AgentSoulConfig.model_validate(detail.get_json()["config_snapshot"]) == _soul(1)
     assert detail.get_json()["revisions"][0]["operation"] == "publish_draft"
     hidden_response = harness.client.get(f"/console/api/agent/{agent_id}/versions/{hidden}", headers=harness.headers)
     assert hidden_response.status_code == HTTPStatus.NOT_FOUND

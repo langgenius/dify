@@ -8,6 +8,7 @@ from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotIni
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from graphon.model_runtime.entities.llm_entities import LLMMode
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
+from graphon.nodes.llm.exc import ModelNotExistError
 
 
 class ProviderCredentials(TypedDict):
@@ -79,7 +80,7 @@ class ModelConfigConverter:
 
         if provider_model is None:
             model_name = model_config.model
-            raise ValueError(f"Model {model_name} not exist.")
+            raise ModelNotExistError(f"Model {model_name} not exist.")
 
         if provider_model.status == ModelStatus.NO_CONFIGURE:
             raise ProviderTokenNotInitError(f"Model {model_name} credentials is not initialized.")
@@ -109,7 +110,7 @@ class ModelConfigConverter:
                     model_mode = LLMMode.CHAT
 
         if not model_schema:
-            raise ValueError(f"Model {model_name} not exist.")
+            raise ModelNotExistError(f"Model {model_name} not exist.")
 
         return ModelConfigWithCredentialsEntity(
             provider=model_config.provider,

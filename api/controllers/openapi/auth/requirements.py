@@ -20,6 +20,7 @@ from werkzeug.exceptions import Forbidden, NotFound, ServiceUnavailable
 from configs import dify_config
 from constants.oauth_bearer import Scope, TokenType
 from controllers.common.rbac import (
+    AgentBehindApp,
     PlainApp,
     RBACCheck,
     RBACPermission,
@@ -41,7 +42,6 @@ from controllers.openapi._errors import (
     WorkspaceAgentAccessDisabledError,
 )
 from controllers.openapi._models import Hint
-from controllers.openapi._transfer import require_file_transfers
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.loaders import (
     PathParam,
@@ -78,7 +78,7 @@ _DEAD_LICENSE_STATUSES = frozenset({LicenseStatus.INACTIVE, LicenseStatus.EXPIRE
 
 
 class Rank(IntEnum):
-    """Four bands, coarsest first. Ties fall back to declaration order —
+    """Five bands, coarsest first. Ties fall back to declaration order —
     endpoint-declared ahead of pipeline-fixed — so `Pipeline.run`'s sort stays
     stable rather than needing every requirement in its own band.
     """
@@ -86,6 +86,9 @@ class Rank(IntEnum):
     FIRST = 0  # reject the caller before anything touches data
     EARLY = 10  # must precede permission checks
     NORMAL = 20  # default - declared order decides
+    # From here on a requirement leaves something behind, so it runs only when the operation does, not when a caller
+    # is only checked (see `Pipeline.run`).
+    CALLER = 25  # resolves the caller, which may create an end user
     LAST = 30  # spends a budget, so it runs after every check that refuses without spending
 
 
@@ -149,9 +152,32 @@ class CheckAppApiEnabled(Requirement):
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
         app = load_app(ctx)
         if not app.enable_api:
-            op = SET_AGENT_SERVICE_API_OP if app.mode == AppMode.AGENT else SET_SERVICE_API_OP
-            hint = Hint(summary="Turn the Service API on", op=op, input={"app_id": app.id, "enabled": True})
+            op, summary = SET_SERVICE_API_OP, "Turn the Service API on"
+            if app.mode == AppMode.AGENT:
+                op = SET_AGENT_SERVICE_API_OP
+                summary = "Turn the Service API on; an Agent never published gets it by publishing it"
+            hint = Hint(summary=summary, op=op, input={"app_id": app.id, "enabled": True})
             raise ServiceApiDisabled(hints=[hint])
+
+
+class CheckAppApiOrTester(CheckAppApiEnabled):
+    """`CheckAppApiEnabled` for what a draft test needs too, such as its files and its job. A draft is tested with the
+    API off, so an account that may test the app is admitted."""
+
+    def __init__(self, *, test_app: tuple[Requirement, ...], test_agent: tuple[Requirement, ...]) -> None:
+        self.test_app = test_app
+        self.test_agent = test_agent
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        app = load_app(ctx)
+        if app.enable_api:
+            return
+        if not isinstance(subject, AccountSubject):
+            super().run(subject, ctx, session)
+            return
+        for requirement in self.test_agent if app.mode == AppMode.AGENT else self.test_app:
+            requirement.run(subject, ctx, session)
 
 
 class CheckWorkspaceMember(Requirement):
@@ -251,6 +277,18 @@ class CheckAppMode(Requirement):
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
         if load_app(ctx).mode not in self.modes:
             raise AppModeMismatch()
+
+
+class CheckRosterAgent(Requirement):
+    """The app belongs to an active standalone Agent, not to one that lives inside a workflow step."""
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        app = load_app(ctx)
+        if app.mode != AppMode.AGENT:
+            raise AppModeMismatch()
+        if not application_services().agent_apps.access.is_roster_app(tenant_id=app.tenant_id, app_id=app.id):
+            raise NotFound("Agent not found")
 
 
 class CheckWebAppAuthEnterprise(Requirement):
@@ -399,16 +437,6 @@ class CheckSkillEnabled(Requirement):
             raise SkillsDisabled()
 
 
-class CheckFileTransfersEnabled(Requirement):
-    """Ranked ahead of membership and permission checks so every caller gets 503 while file transfers are off."""
-
-    rank = Rank.EARLY
-
-    @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
-        require_file_transfers()
-
-
 def _require_app_access(require: Callable[[AppLogin, AppTarget], None], subject: Subject, ctx: Context) -> None:
     """Ask the shared access rules, which pick a rule by login kind, and map their refusals."""
     app = load_app(ctx)
@@ -440,6 +468,8 @@ class CheckAppDescribeAccess(Requirement):
 
 
 class ResolveCaller(Requirement):
+    rank = Rank.CALLER
+
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
         if not subject.mounts_caller(ctx):
@@ -494,14 +524,35 @@ def _app_guards(
 def account_app_guards(
     permission: RBACPermission, *, scope: Scope, roles: Roles, modes: Collection[AppMode] = ()
 ) -> tuple[Requirement, ...]:
-    """Guards for an account-only op on one app; `modes` limits it to apps of those modes."""
-    head = (CheckSubject(allowed=(AccountSubject,)), CheckAppApiEnabled(), CheckWorkspaceMember())
-    return _app_guards(head, RBACCheck(permission, PlainApp()), scope=scope, modes=modes, roles=roles)
+    """Guards for an account-only op on one app; `modes` limits it to apps of those modes. The app's API may be off:
+    that switch is for running the app, not for building it."""
+    return account_settings_guards(RBACCheck(permission, PlainApp()), scope=scope, modes=modes, roles=roles)
+
+
+def roster_agent_guards(*permissions: RBACPermission, scope: Scope, roles: Roles) -> tuple[Requirement, ...]:
+    """Guards for an account-only op on one standalone Agent, addressed by its app. Every one of ``permissions`` is
+    needed."""
+    return (
+        CheckSubject(allowed=(AccountSubject,)),
+        CheckWorkspaceMember(),
+        CheckRosterAgent(),
+        CheckScope(scope),
+        *(CheckRBACPermission(RBACCheck(permission, AgentBehindApp())) for permission in permissions),
+        *_role_gate(roles),
+    )
 
 
 def account_settings_guards(
     check: RBACCheck, *, scope: Scope, modes: Collection[AppMode], roles: Roles
 ) -> tuple[Requirement, ...]:
-    """App-settings guards. No `CheckAppApiEnabled`, so an admin can always switch the Service API back on."""
+    """`account_app_guards` for a check that is not one permission on a plain app."""
     head = (CheckSubject(allowed=(AccountSubject,)), CheckWorkspaceMember())
     return _app_guards(head, check, scope=scope, modes=modes, roles=roles)
+
+
+APP_API_OR_TESTER: Final = CheckAppApiOrTester(
+    test_app=account_app_guards(RBACPermission.APP_TEST_AND_RUN, scope=Scope.APPS_RUN, roles=EDITOR_ROLES),
+    test_agent=roster_agent_guards(RBACPermission.AGENT_TEST_AND_RUN, scope=Scope.APPS_RUN, roles=EDITOR_ROLES),
+)
+APP_API_OR_ACCOUNT: Final = CheckAppApiOrTester(test_app=(), test_agent=())
+"""For reading an app: any account may while its API is off, an outside login may not."""

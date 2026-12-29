@@ -40,6 +40,7 @@ from controllers.console.app.error import (
     ConversationCompletedError,
     DraftWorkflowNotExist,
     DraftWorkflowNotSync,
+    DraftWorkflowReplaced,
     TriggerNodeLimitExceededError,
 )
 from controllers.console.app.permission_keys import get_app_permission_keys
@@ -99,7 +100,12 @@ from repositories.workflow_collaboration_repository import WORKFLOW_ONLINE_USERS
 from services.agent_call_publication import CallAgentPublicationError
 from services.app.access import resolve_app_access_filter
 from services.app_task_service import AppTaskService
-from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
+from services.errors.app import (
+    IsDraftWorkflowError,
+    WorkflowHashNotEqualError,
+    WorkflowNotFoundError,
+    WorkflowReplacedError,
+)
 from services.errors.app import TriggerNodeLimitExceededError as TriggerNodeLimitExceededServiceError
 from services.errors.evaluation import (
     EvaluationDisabledError,
@@ -109,6 +115,7 @@ from services.errors.evaluation import (
 from services.errors.llm import InvokeRateLimitError
 from services.errors.workflow_service import WorkflowDraftInitializationBusyError
 from services.trigger.debug_service import TriggerDebugEvent
+from services.workflow.draft_replacement import as_tracked, tracks_imports
 from services.workflow.reference import WorkflowRef
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
 from services.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError, WorkflowService
@@ -152,7 +159,9 @@ class SyncDraftWorkflowPayload(BaseModel):
     features: dict[str, Any]
     hash: str | None = None
     force: bool = Field(default=False, strict=True, description="Explicitly confirm saving an empty workflow graph.")
-    is_collaborative: bool = Field(default=False, alias="_is_collaborative")
+    is_collaborative: bool = Field(
+        default=False, alias="_is_collaborative", description="Sent by pages from before every save was graph only."
+    )
     environment_variable_patch: SyncEnvironmentVariablePatchPayload | None = None
     conversation_variables: list[dict[str, Any]] = Field(
         default_factory=list,
@@ -499,7 +508,7 @@ class DraftWorkflowApi(Resource):
         )
         return response
 
-    @error_responses(DraftWorkflowNotSync)
+    @error_responses(DraftWorkflowNotSync, DraftWorkflowReplaced)
     @setup_required
     @login_required
     @account_initialization_required
@@ -562,7 +571,7 @@ class DraftWorkflowApi(Resource):
             ]
             workflow = workflow_service.sync_draft_workflow(
                 app_model=app_model,
-                graph=args_model.graph,
+                graph=as_tracked(args_model.graph),
                 features=args_model.features,
                 unique_hash=args_model.hash,
                 account=current_user,
@@ -572,9 +581,14 @@ class DraftWorkflowApi(Resource):
                 environment_variable_upserts=environment_variable_upserts,
                 deleted_environment_variable_ids=deleted_environment_variable_ids,
                 preserve_environment_variables=True,
-                graph_only=args_model.is_collaborative,
+                # Settings have their own endpoints. The ones sent here may be older than the saved ones.
+                graph_only=True,
                 serialize_creation=True,
             )
+        except WorkflowReplacedError as caught_error:
+            # A page that tracks imports loads the new graph on a refresh. An older one would keep its drawing.
+            refused = DraftWorkflowNotSync if tracks_imports(args_model.graph) else DraftWorkflowReplaced
+            raise refused() from caught_error
         except WorkflowHashNotEqualError as caught_error:
             raise DraftWorkflowNotSync() from caught_error
         except WorkflowDraftInitializationBusyError as exc:

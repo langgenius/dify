@@ -5,14 +5,8 @@ from __future__ import annotations
 import copy
 from typing import Any, Protocol
 
-from domain.workflow.agent_node import iter_agent_v2_nodes
-from services.agent.dsl_entities import (
-    AGENT_NODE_JOB_DSL_KEY,
-    AGENT_PACKAGE_REF_KEY,
-    AgentNodeBindingDict,
-    AgentPackage,
-    make_portable_agent_package_from_metadata,
-)
+from domain.workflow.agent_node import AGENT_NODE_JOB_DSL_KEY, AGENT_PACKAGE_REF_KEY, iter_agent_v2_nodes
+from services.agent.dsl_entities import AgentNodeBindingDict, AgentPackage, make_portable_agent_package_from_metadata
 from services.agent.package_store import AgentPackageExportSource
 from services.agent.session_policy import apply_workflow_agent_session_policy_to_node_data
 from services.workflow.agent_package_contracts import WorkflowAgentPackageExportData

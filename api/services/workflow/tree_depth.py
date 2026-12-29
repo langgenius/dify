@@ -4,10 +4,7 @@ from collections.abc import Mapping
 from graphlib import CycleError, TopologicalSorter
 from typing import Any
 
-from constants.trigger import TRIGGER_NODE_TYPES
-from graphon.enums import BuiltinNodeTypes
-
-_ENTRY_TYPES = {BuiltinNodeTypes.START, *TRIGGER_NODE_TYPES}
+from services.workflow.reachability import ENTRY_NODE_TYPES, reached_from
 
 
 def validate_workflow_tree_depth(graph: Mapping[str, Any], limit: int) -> None:
@@ -25,13 +22,8 @@ def validate_workflow_tree_depth(graph: Mapping[str, Any], limit: int) -> None:
         if source in nodes and target in nodes:
             successors[source].append(target)
 
-    pending = [node_id for node_id, node in nodes.items() if node.get("data", {}).get("type") in _ENTRY_TYPES]
-    reachable: dict[str, list[str]] = {}
-    while pending:
-        node_id = pending.pop()
-        if node_id not in reachable:
-            reachable[node_id] = successors[node_id]
-            pending.extend(successors[node_id])
+    entries = [node_id for node_id, node in nodes.items() if node.get("data", {}).get("type") in ENTRY_NODE_TYPES]
+    reachable = {node_id: successors[node_id] for node_id in reached_from(entries, successors)}
 
     # Sorting by successors visits leaves first, so a shared suffix is measured just once.
     depths: dict[str, int] = {}

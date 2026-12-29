@@ -147,6 +147,7 @@ export type FetchWorkflowDraftResponse = {
     nodes: Node[]
     edges: Edge[]
     viewport?: Viewport
+    replacement_id?: string | null
   }
   features?: any
   created_at: number

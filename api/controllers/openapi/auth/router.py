@@ -13,6 +13,7 @@ from controllers.common.bearer_rate_limit import enforce_bearer_rate_limit
 from controllers.common.wraps import assert_bearer_feature_enabled
 from controllers.openapi import api
 from controllers.openapi._audit import emit_personal_request, personal_audit_targets
+from controllers.openapi._inner_call import CallStep, current_step
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.grant_access import authenticate_oauth_token
@@ -103,6 +104,7 @@ class AuthRouter:
                 grant_scopes=spec.grant_scopes_for(request.method),
             )
             status = 500
+            step = current_step()
             try:
                 result = pipeline.run(
                     subject=subject,
@@ -138,8 +140,9 @@ class AuthRouter:
                         target_route=request.url_rule.rule if request.url_rule else "",
                         target_ids=personal_audit_targets(targets),
                         http_status=status,
-                        streaming=spec.catalog.kind is Kind.SSE,
+                        streaming=spec.catalog.kind is Kind.SSE and step is CallStep.RAN,
                         trace_id=get_trace_id(),
+                        step=step,
                     )
 
 

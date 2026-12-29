@@ -217,9 +217,6 @@ describe('useNodesSyncDraft', () => {
 
       expect(mockSyncWorkflowDraft).toHaveBeenCalledOnce()
       expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(
-        draftRequest(expect.not.objectContaining({ _is_collaborative: expect.anything() })),
-      )
-      expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(
         draftRequest(
           expect.objectContaining({
             features: expect.anything(),
@@ -392,6 +389,7 @@ describe('useNodesSyncDraft', () => {
               }),
             ],
             viewport: { x: 10, y: 20, zoom: 1.5 },
+            replacement_id: null,
           },
           features: {
             opening_statement: 'Hello',
@@ -614,6 +612,7 @@ describe('useNodesSyncDraft', () => {
               nodes: [savedStartNode],
               edges: [draftEdge],
               viewport: { x: 10, y: 20, zoom: 1.5 },
+              replacement_id: null,
             },
           }),
         }),
@@ -1018,7 +1017,7 @@ describe('useNodesSyncDraft', () => {
       expect(mockCollaborationRequestWorkflowSync).not.toHaveBeenCalled()
       expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(
         expect.objectContaining({
-          params: expect.objectContaining({ force: true, _is_collaborative: true }),
+          params: expect.objectContaining({ force: true }),
         }),
       )
     })
@@ -1031,14 +1030,14 @@ describe('useNodesSyncDraft', () => {
         error: draftNotSyncError,
         notRefresh: false,
         refreshes: 1,
-        expectedRefreshCalls: [[true]],
+        expectedRefreshCalls: [[true, { onlyAfterImport: false }]],
       },
       {
-        scenario: 'an out-of-date draft with refresh disabled',
+        scenario: 'an out-of-date draft that only an import may refresh',
         error: draftNotSyncError,
         notRefresh: true,
-        refreshes: 0,
-        expectedRefreshCalls: [],
+        refreshes: 1,
+        expectedRefreshCalls: [[true, { onlyAfterImport: true }]],
       },
       {
         scenario: 'another API error',
@@ -1184,6 +1183,7 @@ describe('useNodesSyncDraft', () => {
         ],
         edges: [createEdge({ id: 'placeholder-edge', source: 'start-placeholder', target: 'n1' })],
         transform: [1, 2, 3],
+        initialStoreState: { draftReplacementId: 'import-1' },
       })
 
       await act(async () => {
@@ -1193,7 +1193,12 @@ describe('useNodesSyncDraft', () => {
       expect(mockSyncWorkflowDraft).toHaveBeenCalledExactlyOnceWith(
         draftRequest(
           expect.objectContaining({
-            graph: { nodes: [savedStartNode], edges: [], viewport: { x: 1, y: 2, zoom: 3 } },
+            graph: {
+              nodes: [savedStartNode],
+              edges: [],
+              viewport: { x: 1, y: 2, zoom: 3 },
+              replacement_id: 'import-1',
+            },
             hash: 'hash-123',
           }),
         ),

@@ -7,6 +7,7 @@ import { unsupportedFlags } from '@/call/flags'
 import { applyPins, loadInput, resolveFileRefs } from '@/call/input'
 import { rendererFor } from '@/call/render/index'
 import { buildRequest } from '@/call/request'
+import { typedInputSchema } from '@/call/validate'
 import { BaseError } from '@/errors/base'
 import { ErrorCode } from '@/errors/codes'
 import { runSignal } from '@/plugins/commands/cancel'
@@ -30,6 +31,7 @@ export type CallRequest = Readonly<{
 const FILE_ENCODING = 'utf8'
 const DEPRECATED_NOTICE = 'deprecated'
 const ONLY_NEEDS_STREAM = '--only requires --stream'
+const INTO_OR_OUTPUT = '--into and --output cannot be used together'
 
 function assertSupportedFlags(kind: string, flags: CallFlags): void {
   const [refused] = unsupportedFlags(kind, flags)
@@ -42,6 +44,8 @@ function assertSupportedFlags(kind: string, flags: CallFlags): void {
   // --only filters the events --stream emits; on its own it filters nothing.
   if (flags.only !== undefined && flags.stream !== true)
     throw new BaseError({ code: ErrorCode.UsageInvalidFlag, message: ONLY_NEEDS_STREAM })
+  if (flags.into !== undefined && flags.output !== undefined)
+    throw new BaseError({ code: ErrorCode.UsageInvalidFlag, message: INTO_OR_OUTPUT })
 }
 
 async function readAll(stream: NodeJS.ReadableStream): Promise<string> {
@@ -64,7 +68,7 @@ export async function executeCall(req: CallRequest, ctx: CommandContext): Promis
   const fields = await resolveFileRefs(req.fields, req.op.input, source)
   const workspaceId = await (await ctx.get(session)).workspaceId()
   const body = applyPins({ ...whole, ...fields }, req.op.input, { [PIN.Workspace]: workspaceId })
-  assertValidInput({ command: commandWords(req.id), schema: req.op.input, input: body })
+  assertValidInput({ command: commandWords(req.id), schema: typedInputSchema(req.op), input: body })
 
   if (req.op.deprecated) out.notice(`${DEPRECATED_NOTICE}: ${req.id}`)
 

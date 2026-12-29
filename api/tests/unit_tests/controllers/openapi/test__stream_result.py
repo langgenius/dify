@@ -15,7 +15,7 @@ from flask import Flask
 from flask_restx import Resource
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
 
 from configs import dify_config
@@ -33,10 +33,12 @@ from extensions.ext_application_services import ApplicationServices
 from graphon.enums import WorkflowExecutionStatus
 from libs import helper
 from models import Account, App
+from models.agent import AgentConfigRevision, AgentConfigRevisionOperation, AgentSource
 from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
 from models.model import AppMode
 from models.workflow import WorkflowRun, WorkflowType
 from repositories.run_job_store import RedisRunJobStore
+from services.agent.run_service import AgentRunService
 from services.enterprise.enterprise_service import EnterpriseService, WebAppSettings
 from services.entities.feature_entities import SystemFeatureModel
 from services.run_job import (
@@ -50,6 +52,7 @@ from services.run_job import (
 )
 from services.run_job.reader import logger as reader_logger
 from services.run_job.service import GRAPH_JOBS
+from tests.helpers.unit.agent_model_factories import make_test_agent, make_test_agent_snapshot
 from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
 from tests.unit_tests.services.run_job.fakes import (
     InMemoryRedis,
@@ -132,6 +135,9 @@ WORKFLOW_ROUTE, CHAT_ROUTE, CHATFLOW_ROUTE, COMPLETION_ROUTE = (
     RUN_ROUTES[3],
 )
 DRAFT_WORKFLOW_ROUTE = RUN_ROUTES[4]
+AGENT_ROUTE = StreamRoute(app_run.RosterAgentRunApi, "agent", AppMode.AGENT, {"query": "hi"}, _message_frames)
+DRAFT_AGENT_ROUTE = dataclasses.replace(AGENT_ROUTE, resource=app_run.RosterAgentDraftRunApi, segment="draft/agent")
+AGENT_ROUTES = [AGENT_ROUTE, DRAFT_AGENT_ROUTE]
 
 
 @dataclass
@@ -160,6 +166,7 @@ class _GenerationServices:
     """What the run routes read from the application services to start a run."""
 
     app_generation: Generator
+    agent_runs: AgentRunService
 
 
 @dataclass
@@ -173,6 +180,8 @@ class World:
     tasks: RecordingTaskControl
     service: RunJobService
     caller_id: str
+    agent_runs: AgentRunService
+    queued: list[str]
 
     def set_mode(self, mode: AppMode) -> None:
         app = self.session.get(App, self.client.app_id)
@@ -235,6 +244,7 @@ def _world(
     admitted_bearer: AdmittedWorld,
     account_application_services: ApplicationServices,
     sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> World:
     redis = InMemoryRedis()
@@ -245,10 +255,30 @@ def _world(
     services = dataclasses.replace(account_application_services, run_jobs=service)
     monkeypatch.setattr(jobs, "application_services", lambda: services)
     generator = Generator()
-    generation = _GenerationServices(app_generation=generator)
+    queued: list[str] = []
+    agent_runs = AgentRunService(
+        session_factory=sqlite_session_factory,
+        generate=generator.generate,
+        open_debug_conversation=account_application_services.agent_apps.runtime.open_debug_conversation,
+        jobs=service,
+        enqueue=queued.append,
+    )
+    generation = _GenerationServices(app_generation=generator, agent_runs=agent_runs)
     monkeypatch.setattr(app_run, "application_services", lambda: generation)
     caller = sqlite_session.scalars(select(Account).where(Account.email == "caller@example.com")).one()
-    return World(admitted_bearer, sqlite_session, generator, redis, store, results, tasks, service, caller.id)
+    return World(
+        client=admitted_bearer,
+        session=sqlite_session,
+        generator=generator,
+        redis=redis,
+        store=store,
+        results=results,
+        tasks=tasks,
+        service=service,
+        caller_id=caller.id,
+        agent_runs=agent_runs,
+        queued=queued,
+    )
 
 
 @pytest.fixture
@@ -256,9 +286,10 @@ def world(
     admitted_bearer: AdmittedWorld,
     account_application_services: ApplicationServices,
     sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> World:
-    return _world(admitted_bearer, account_application_services, sqlite_session, monkeypatch)
+    return _world(admitted_bearer, account_application_services, sqlite_session, sqlite_session_factory, monkeypatch)
 
 
 def _record_of(world: World, response: TestResponse) -> JobRecord:
@@ -448,7 +479,7 @@ def test_with_the_header_a_message_app_answers_job_not_supported_and_nothing_run
     assert response.status_code == 422
     body = response.get_json()
     assert body["code"] == OpenApiErrorCode.JOB_NOT_SUPPORTED
-    assert body["message"] == "Chat, agent and completion apps cannot run as a job."
+    assert body["message"] == "Chat, agent-chat and completion apps cannot run as a job."
     assert body["hint"] == "Call it without the job header to stream it."
     assert world.jobs() == []
     assert world.generator.calls == []
@@ -494,17 +525,113 @@ def test_an_editor_runs_and_tests_a_private_app_that_does_not_list_them(
     assert waited.get_json()["status"] == JobStatus.SUCCEEDED
 
 
+# Standalone Agents: a worker reads the run
+
+
+def _agent_frames(_run_id: str) -> list[str]:
+    ids = {"task_id": TASK_ID, "message_id": MESSAGE_ID, "conversation_id": CONVERSATION_ID, "id": MESSAGE_ID}
+    return [
+        PING,
+        _frame({"event": "agent_message", "answer": "the ", **ids}),
+        _frame({"event": "message_end", "metadata": {}, **ids}),
+    ]
+
+
+def _add_agent(world: World, *, published: bool) -> None:
+    """The world's app becomes a standalone Agent's: published with its API on, or never published with it off."""
+    world.set_mode(AppMode.AGENT)
+    app = world.session.get_one(App, world.client.app_id)
+    app.enable_api = published
+    agent = make_test_agent(tenant_id=app.tenant_id, source=AgentSource.AGENT_APP, app_id=app.id)
+    snapshot = make_test_agent_snapshot(tenant_id=app.tenant_id, agent_id=agent.id)
+    agent.active_config_snapshot_id = snapshot.id
+    revision = AgentConfigRevision(
+        tenant_id=app.tenant_id,
+        agent_id=agent.id,
+        current_snapshot_id=snapshot.id,
+        revision=1,
+        operation=(
+            AgentConfigRevisionOperation.PUBLISH_DRAFT if published else AgentConfigRevisionOperation.CREATE_VERSION
+        ),
+        created_by=world.caller_id,
+    )
+    world.session.add_all([agent, snapshot, revision])
+    world.session.commit()
+
+
+@pytest.mark.parametrize(("route", "published"), [(AGENT_ROUTE, True), (DRAFT_AGENT_ROUTE, False)])
+def test_an_agent_job_runs_in_a_worker_and_wait_job_answers_its_saved_message(
+    world: World, config_overrides: Callable[..., None], route: StreamRoute, published: bool
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+    _add_agent(world, published=published)
+
+    started = world.run(dataclasses.replace(route, frames=_agent_frames), AS_JOB)
+    assert (started.status_code, started.get_json()["status"]) == (200, JobStatus.RUNNING)
+    assert world.generator.calls == []
+    [payload] = world.queued
+    world.results.messages[(world.client.app_id, MESSAGE_ID)] = _chatflow_message(saved=True)
+    world.agent_runs.run_in_worker(payload)
+    waited = world.wait(started.get_json()["id"])
+
+    body = waited.get_json()
+    assert (waited.status_code, body["status"], body["answer"]) == (200, JobStatus.SUCCEEDED, "the answer")
+    assert [(hint["op"], hint["input"]["conversation_id"]) for hint in body["hints"]] == [(route.op, CONVERSATION_ID)]
+
+
+def test_stop_job_stops_an_agent_test_while_its_api_is_off(world: World, config_overrides: Callable[..., None]) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+    _add_agent(world, published=False)
+    started = world.run(DRAFT_AGENT_ROUTE, AS_JOB)
+
+    stopped = world.stop(started.get_json()["id"])
+    world.agent_runs.run_in_worker(world.queued[0])
+
+    assert stopped.status_code == 200
+    assert world.tasks.task_stops == [_record_of(world, started).task_id]
+    assert world.generator.calls == []
+    assert world.wait(started.get_json()["id"]).get_json()["status"] == JobStatus.STOPPED
+
+
+@pytest.mark.parametrize("headers", [AS_JOB, {}], ids=["job", "stream"])
+def test_an_agent_run_that_cannot_start_answers_the_same_with_and_without_the_header(
+    world: World, headers: dict[str, str]
+) -> None:
+    _add_agent(world, published=False)
+    app = world.session.get_one(App, world.client.app_id)
+    app.enable_api = True
+    world.session.commit()
+
+    unpublished = world.run(AGENT_ROUTE, headers)
+    no_preview = world.run(DRAFT_AGENT_ROUTE, headers)
+
+    assert (unpublished.status_code, unpublished.get_json()["code"]) == (409, OpenApiErrorCode.AGENT_NOT_PUBLISHED)
+    assert (no_preview.status_code, no_preview.get_json()["code"]) == (403, OpenApiErrorCode.AGENT_PREVIEW_UNAVAILABLE)
+    assert world.jobs() == []
+    assert world.queued == []
+
+
+def test_an_agent_run_without_the_header_streams_in_the_request(world: World) -> None:
+    _add_agent(world, published=True)
+
+    response = world.run(AGENT_ROUTE)
+
+    assert response.mimetype == "text/event-stream"
+    assert "message_end" in response.get_data(as_text=True)
+    assert world.queued == []
+
+
 # The contract of a stream operation
 
 
-def test_every_stream_op_is_one_of_the_seven_these_tests_cover(openapi_app: Flask) -> None:
+def test_every_stream_op_is_one_these_tests_cover(openapi_app: Flask) -> None:
     streams = {
         spec.catalog.op
         for _, _, handler in iter_handlers(openapi_app)
         if (spec := spec_of(handler)) is not None and spec.catalog.kind is Kind.SSE
     }
 
-    assert streams == {route.op for route in RUN_ROUTES} | {op_of(OpenApiWorkflowEventsApi.get)}
+    assert streams == {route.op for route in (*RUN_ROUTES, *AGENT_ROUTES)} | {op_of(OpenApiWorkflowEventsApi.get)}
 
 
 class _WithWaitSeconds(BaseModel):

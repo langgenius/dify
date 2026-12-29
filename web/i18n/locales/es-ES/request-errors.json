@@ -50,6 +50,7 @@
   "code.document_already_finished": "El documento ya se ha procesado. Actualiza la página o abre los detalles del documento.",
   "code.draft_workflow_not_exist": "El borrador del flujo de trabajo aún no se ha inicializado.",
   "code.draft_workflow_not_sync": "El flujo de trabajo se modificó en otro lugar. Actualiza la página y envíalo de nuevo.",
+  "code.draft_workflow_replaced": "Este flujo de trabajo se reemplazó por una importación o una versión restaurada. Recarga la página para verlo y seguir editando.",
   "code.education_activate_failed": "No se pudo activar el descuento educativo.",
   "code.education_activate_limit": "Demasiados intentos de activación. Inténtalo de nuevo más tarde.",
   "code.education_verify_failed": "No se pudo verificar tu estado educativo.",

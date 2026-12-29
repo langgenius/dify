@@ -14,19 +14,16 @@ from typing import Final
 from flask import send_file
 from flask_restx import Resource
 
-from configs import dify_config
-from constants import BYTES_PER_MIB
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.fields import BinaryFileResponse
 from controllers.common.rbac import RBACCheck, RBACPermission, Workspace
 from controllers.openapi import openapi_ns
+from controllers.openapi._archive import FolderUpload
 from controllers.openapi._contract import (
-    CapRequestBody,
     Effect,
     Example,
     Kind,
     endpoint,
-    multipart_header_allowance,
     op_of,
 )
 from controllers.openapi._errors import (
@@ -43,6 +40,7 @@ from controllers.openapi._errors import (
     require_uuid,
 )
 from controllers.openapi._models import (
+    SKILL_FOLDER_LIMITS,
     Hint,
     SkillDescribeResponse,
     SkillExportQuery,
@@ -57,8 +55,6 @@ from controllers.openapi._models import (
     SkillVersionListResponse,
     SkillVersionRow,
 )
-from controllers.openapi._multipart import folder_streams
-from controllers.openapi._upload import UploadParts, file_fields
 from controllers.openapi.auth.requirements import (
     EDITOR_ROLES,
     WORKSPACE_READ_GUARDS,
@@ -67,18 +63,6 @@ from controllers.openapi.auth.requirements import (
     Requirement,
     workspace_write_guards,
 )
-from libs.archive_writer import (
-    ArchiveEmptyError,
-    ArchiveError,
-    ArchiveLimitKind,
-    ArchiveLimits,
-    ArchiveOptions,
-    ArchivePathError,
-    ArchiveTooLargeError,
-    StrictPathPolicy,
-    entries_from_folder,
-    write_archive,
-)
 from machinery.context import RequestContext
 from services.skill_management_service import (
     SkillErrorDetail,
@@ -86,7 +70,6 @@ from services.skill_management_service import (
     SkillManagementServiceError,
     SkillOverwritePayload,
     SkillServiceErrorCode,
-    max_skill_archive_bytes,
 )
 from services.skill_management_service import SkillImportPayload as ServiceSkillImportPayload
 from services.skill_management_service import SkillPublishPayload as ServiceSkillPublishPayload
@@ -129,11 +112,6 @@ _NO_HINTS: Final[Mapping[type[OpenApiError], HintsFor]] = MappingProxyType({})
 
 _IMPORT_FILENAME: Final = "skill.zip"
 
-_LIMIT_MESSAGES: Final[Mapping[ArchiveLimitKind, Callable[[int], str]]] = {
-    ArchiveLimitKind.ENTRIES: lambda limit: f"The skill folder has more than {limit} files",
-    ArchiveLimitKind.BYTES: lambda limit: f"The skill folder is over {limit // BYTES_PER_MIB} MiB",
-}
-
 _READ_GUARDS: Final = (
     CheckSkillEnabled(),
     *WORKSPACE_READ_GUARDS,
@@ -161,7 +139,7 @@ def _rejection(error: SkillManagementServiceError) -> OpenApiError:
 
 
 @contextmanager
-def _relaying_service_errors(*, hints: Mapping[type[OpenApiError], HintsFor] = _NO_HINTS) -> Generator[None]:
+def relaying_service_errors(*, hints: Mapping[type[OpenApiError], HintsFor] = _NO_HINTS) -> Generator[None]:
     try:
         yield
     except SkillManagementServiceError as error:
@@ -194,41 +172,12 @@ def _name_conflict_hints(error: SkillManagementServiceError, *, workspace_id: st
     return []
 
 
-def _skill_upload_parts() -> int:
-    plain_fields = len(SkillImportPayload.model_fields) - len(file_fields(SkillImportPayload))
-    return dify_config.SKILL_PACKAGE_MAX_ENTRIES + plain_fields
-
-
-_UPLOAD_CAP: Final = CapRequestBody(
-    max_bytes=lambda: max_skill_archive_bytes() + multipart_header_allowance(_skill_upload_parts()),
-    max_parts=_skill_upload_parts,
+_FOLDER: Final = FolderUpload(
+    limits=SKILL_FOLDER_LIMITS,
+    noun="skill folder",
+    invalid=SkillPackageInvalid,
+    too_large=SkillPackageTooLarge,
 )
-
-
-def _archive_rejection(error: ArchiveError) -> OpenApiError:
-    if isinstance(error, ArchiveTooLargeError):
-        return SkillPackageTooLarge(_LIMIT_MESSAGES[error.kind](error.limit))
-    if isinstance(error, ArchivePathError):
-        detail = ErrorDetail(type=error.reason.value, loc=[error.path], msg=error.reason.message)
-        return SkillPackageInvalid(str(error), details=[detail])
-    if isinstance(error, ArchiveEmptyError):
-        return SkillPackageInvalid("The skill folder has no files")
-    raise error
-
-
-def _archive_of(folder: UploadParts) -> bytes:
-    options = ArchiveOptions(
-        StrictPathPolicy(),
-        ArchiveLimits(max_entries=dify_config.SKILL_PACKAGE_MAX_ENTRIES, max_bytes=max_skill_archive_bytes()),
-    )
-    try:
-        result = write_archive(entries_from_folder(folder_streams(folder)), options)
-    except ArchiveError as error:
-        raise _archive_rejection(error) from error
-    try:
-        return result.file.read()
-    finally:
-        result.file.close()
 
 
 def _draft_hash(updated_at_epoch: int) -> str:
@@ -258,7 +207,7 @@ class SkillListApi(Resource):
         returns=(HTTPStatus.OK, SkillListResponse, "Skills"),
     )
     def get(self, ctx: RequestContext, workspace_id: str, *, query: SkillListQuery):
-        with _relaying_service_errors():
+        with relaying_service_errors():
             result = SkillManagementService().list_skills(
                 tenant_id=ctx.active_workspace_id,
                 keyword=query.keyword,
@@ -289,7 +238,7 @@ class SkillDescribeApi(Resource):
     def get(self, ctx: RequestContext, workspace_id: str, skill_id: str):
         skill_id = require_uuid(skill_id, not_found=SkillNotFound)
         service = SkillManagementService()
-        with _relaying_service_errors():
+        with relaying_service_errors():
             record = service.get_skill(tenant_id=ctx.active_workspace_id, skill_id=skill_id)
             versions = service.list_versions(tenant_id=ctx.active_workspace_id, skill_id=skill_id)["data"]
         latest = next((version for version in versions if version["is_latest"]), None)
@@ -317,7 +266,7 @@ class SkillVersionListApi(Resource):
     )
     def get(self, ctx: RequestContext, workspace_id: str, skill_id: str, *, query: SkillVersionListQuery):
         skill_id = require_uuid(skill_id, not_found=SkillNotFound)
-        with _relaying_service_errors():
+        with relaying_service_errors():
             records = SkillManagementService().list_versions(tenant_id=ctx.active_workspace_id, skill_id=skill_id)
         rows = [SkillVersionRow.model_validate(record) for record in records["data"]]
         return SkillVersionListResponse.page_of(rows, query=query)
@@ -342,7 +291,7 @@ class SkillExportApi(Resource):
     def get(self, ctx: RequestContext, workspace_id: str, skill_id: str, *, query: SkillExportQuery):
         skill_id = require_uuid(skill_id, not_found=SkillNotFound)
         service = SkillManagementService()
-        with _relaying_service_errors():
+        with relaying_service_errors():
             if query.version_id is None:
                 archive = service.export_draft_archive(tenant_id=ctx.active_workspace_id, skill_id=skill_id)
             else:
@@ -375,7 +324,7 @@ class SkillPublishApi(Resource):
     )
     def post(self, ctx: RequestContext, workspace_id: str, skill_id: str, *, body: SkillPublishPayload):
         skill_id = require_uuid(skill_id, not_found=SkillNotFound)
-        with _relaying_service_errors():
+        with relaying_service_errors():
             record = SkillManagementService().publish_skill(
                 tenant_id=ctx.active_workspace_id,
                 user_id=ctx.account_id,
@@ -395,17 +344,17 @@ class SkillImportApi(Resource):
         effect=Effect.DESTRUCTIVE,
         summary="Create a skill from a folder, or overwrite a skill's draft with one",
         examples=(
-            Example(title="Create a skill", input={"files": {"SKILL.md": "./my-skill/SKILL.md"}}),
+            Example(title="Create a skill", input={"files": "./my-skill"}),
             Example(
                 title="Overwrite a skill's draft",
                 input={
-                    "files": {"SKILL.md": "./my-skill/SKILL.md"},
+                    "files": "./my-skill",
                     "skill_id": "<skill_id>",
                     "draft_hash": "1761200000",
                 },
             ),
         ),
-        requirements=(*_edit_guards(RBACPermission.SKILL_EDIT), _UPLOAD_CAP),
+        requirements=_edit_guards(RBACPermission.SKILL_EDIT),
         body=SkillImportPayload,
         returns=(
             (HTTPStatus.CREATED, SkillImportResponse, "Created"),
@@ -419,13 +368,13 @@ class SkillImportApi(Resource):
         Import never publishes. ``draft_hash`` is the draft's ``updated_at`` in whole seconds,
         so an edit made in the same second as the export is not detected.
         """
-        content = _archive_of(body.files)
+        content = _FOLDER.archive(body.files)
         workspace = ctx.active_workspace_id
         name_conflict_hints: Mapping[type[OpenApiError], HintsFor] = {
             SkillNameConflict: partial(_name_conflict_hints, workspace_id=workspace)
         }
         service = SkillManagementService()
-        with _relaying_service_errors(hints=name_conflict_hints):
+        with relaying_service_errors(hints=name_conflict_hints):
             if body.skill_id is None:
                 status = HTTPStatus.CREATED
                 record = service.import_skill(
