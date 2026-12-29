@@ -1,8 +1,8 @@
 """Dify ``AbstractVectorFactory`` for the Aerospike provider.
 
-``init_vector`` never commits, rolls back, or closes the caller-owned session;
-it only reads through it, and never connects to Aerospike (adapters connect
-lazily on first operation).
+``init_vector`` reads through the caller-owned session when provided, without
+committing, rolling back, or closing it. Otherwise it uses a short-lived
+session for binding lookup. Adapters connect to Aerospike lazily.
 """
 
 from __future__ import annotations
@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING, override
 
 from sqlalchemy import select
 
+from core.db.session_factory import session_factory
 from core.rag.datasource.vdb.vector_factory import AbstractVectorFactory
 from dify_vdb_aerospike.aerospike_vector import VECTOR_TYPE, AerospikeVector
-from extensions.ext_database import db
 from models.dataset import Dataset, DatasetCollectionBinding
 
 if TYPE_CHECKING:
@@ -28,15 +28,24 @@ class AerospikeVectorFactory(AbstractVectorFactory):
     def init_vector(
         self, dataset: Dataset, attributes: list, embeddings: Embeddings | None, *, session: Session | None = None
     ) -> AerospikeVector:
-        """Resolve a dataset's collection without connecting or taking ownership of its SQL session."""
+        """Resolve a dataset's collection and return an adapter without connecting to Aerospike.
+
+        A supplied session must be usable and may contain a binding not yet
+        committed. Without one, look up a committed binding in a short-lived
+        session. A missing binding raises before updating the dataset's index
+        structure. The caller retains ownership of any supplied session.
+        """
         binding_id = dataset.collection_binding_id
         index_struct = dataset.index_struct_dict
         if binding_id:
-            stmt = select(DatasetCollectionBinding).where(DatasetCollectionBinding.id == binding_id)
-            binding = (session if session is not None else db.session).scalars(stmt).one_or_none()
-            if binding is None:
+            stmt = select(DatasetCollectionBinding.collection_name).where(DatasetCollectionBinding.id == binding_id)
+            if session is not None:
+                collection_name = session.execute(stmt).scalar_one_or_none()
+            else:
+                with session_factory.create_session() as lookup_session:
+                    collection_name = lookup_session.execute(stmt).scalar_one_or_none()
+            if collection_name is None:
                 raise ValueError("Dataset Collection Bindings does not exist!")
-            collection_name = binding.collection_name
         elif index_struct:
             collection_name = index_struct["vector_store"]["class_prefix"]
         else:

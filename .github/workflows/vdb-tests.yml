@@ -70,7 +70,7 @@ jobs:
         env:
           # Overrides must provide vector-capable Aerospike Server 8.2.1+.
           AEROSPIKE_IMAGE: ${{ vars.AEROSPIKE_IMAGE }}
-          AEROSPIKE_TEST_DISPOSABLE: "1"
+          AEROSPIKE_TEST_DISPOSABLE: '1'
           AEROSPIKE_TEST_HOST: 127.0.0.1
         run: |
           uv run --project api pytest \

@@ -1,13 +1,14 @@
 import copy
 import threading
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 
 import aerospike_sdk
 import dify_vdb_aerospike.aerospike_vector as vector_module
 import pytest
 from aerospike_sdk import Key, RecordResult, ResultCode
-from aerospike_sdk.exceptions import ServerError
+from aerospike_sdk.exceptions import AerospikeError, ServerError
 from dify_vdb_aerospike.aerospike_vector import (
     DIMENSION_BIN,
     FLOAT32_MAX,
@@ -126,6 +127,40 @@ def test_create_sees_same_named_index_in_own_namespace(monkeypatch):
 
     adapter._ensure_indexes()
     assert any(idx["namespace"] == "main" and idx["name"] == index_name for idx in session.all_indexes)
+
+
+@pytest.mark.parametrize(
+    ("index_bin", "state", "message"),
+    [
+        ("document_id", "RW", "conflicting definition"),
+        ("dataset_id", "WO", "did not become ready"),
+    ],
+)
+def test_unusable_existing_index_does_not_get_cached(
+    monkeypatch: pytest.MonkeyPatch, index_bin: str, state: str, message: str
+) -> None:
+    config = load_config({"AEROSPIKE_NAMESPACE": "main", "AEROSPIKE_SET": "vectors"})
+    adapter = AerospikeVector("test-offline", dataset_id="dataset-offline", config=config)
+    session = _FakeIndexSession(
+        {
+            "namespace": "main",
+            "set": "vectors",
+            "bin": index_bin,
+            "name": "vectors_dataset_id_idx",
+            "type": "string",
+            "state": state,
+        }
+    )
+    ready_sessions: list[object] = []
+    monkeypatch.setattr(vector_module, "get_session", lambda _config: session)
+    monkeypatch.setattr(vector_module, "indexes_ready", lambda _config: False)
+    monkeypatch.setattr(vector_module, "mark_indexes_ready", lambda _config, session: ready_sessions.append(session))
+    monkeypatch.setattr(vector_module, "INDEX_READY_TIMEOUT_SECONDS", 0)
+
+    with pytest.raises(RuntimeError, match=message):
+        adapter._ensure_indexes_once()
+
+    assert not ready_sessions
 
 
 def test_dimension_metadata_bin_fits_aerospike_limit():
@@ -525,6 +560,35 @@ def test_delete_resets_declared_dimension(adapter, primary_key_session):
     assert adapter.add_texts([_doc("b")], [[1.0, 0.0, 0.0]]) == ["b"]
 
 
+@pytest.mark.parametrize("embedded_exception", [False, True])
+def test_delete_by_ids_reports_partial_batch_failure(
+    monkeypatch: pytest.MonkeyPatch, adapter: AerospikeVector, embedded_exception: bool
+) -> None:
+    failure = AerospikeError("delete timed out", result_code=ResultCode.TIMEOUT, in_doubt=True)
+
+    def delete(missing_key: Key, failed_key: Key) -> SimpleNamespace:
+        rows = [
+            RecordResult(missing_key, None, ResultCode.KEY_NOT_FOUND_ERROR),
+            RecordResult(
+                failed_key,
+                None,
+                ResultCode.OK if embedded_exception else ResultCode.TIMEOUT,
+                in_doubt=not embedded_exception,
+                exception=failure if embedded_exception else None,
+            ),
+        ]
+        return SimpleNamespace(execute=lambda: rows)
+
+    monkeypatch.setattr(vector_module, "get_session", lambda _config: SimpleNamespace(delete=delete))
+
+    with pytest.raises(AerospikeError, match=r"batch delete failed for 1/2 keys.*failed") as exc_info:
+        adapter.delete_by_ids(["missing", "failed"])
+
+    assert exc_info.value.result_code == ResultCode.TIMEOUT
+    assert exc_info.value.in_doubt
+    assert exc_info.value.__cause__ is (failure if embedded_exception else None)
+
+
 @pytest.mark.parametrize("top_k", [0, -1, 2.5, "4", True])
 def test_invalid_topk(top_k):
     with pytest.raises(ValueError, match="embedding|doc_id|documents|top_k|score_threshold"):
@@ -671,13 +735,15 @@ def test_top_k_at_or_below_pushdown_cap_uses_server_ranking(monkeypatch, adapter
     assert [score for score, _ in scored] == [0.2, 0.9]
 
 
-@pytest.mark.parametrize("top_k", [1001, 1002])
-def test_top_k_above_pushdown_cap_streams_bounded_heap(monkeypatch, adapter, top_k):
-    rows = [_ok_row({"score": 0.2, "page_content": "low"}), _ok_row({"score": 0.9, "page_content": "high"})]
+def test_top_k_above_pushdown_cap_streams_bounded_heap(monkeypatch, adapter):
+    top_k = PUSHDOWN_TOP_K_CAP + 1
+    rows = [_ok_row({"score": 0.2}) for _ in range(top_k)]
+    rows += [_ok_row({"score": 0.9}), _ok_row({"score": 0.1})]
     stream = _stub_query(monkeypatch, adapter, rows)
     scored = adapter._scored_candidates([1.0], [], top_k)
     assert stream.query.top_k_calls == []
-    assert [score for score, _ in scored] == [0.9, 0.2]
+    assert [score for score, _ in scored] == [0.9, *([0.2] * (top_k - 1))]
+    assert stream.close_calls == 1
 
 
 def test_stream_top_k_cap_failure_closes_stream(monkeypatch):
