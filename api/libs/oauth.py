@@ -83,6 +83,7 @@ class GitHubRawUserInfo(TypedDict):
 class GoogleRawUserInfo(TypedDict):
     sub: str
     email: str
+    email_verified: NotRequired[bool]
 
 
 ACCESS_TOKEN_RESPONSE_ADAPTER = TypeAdapter(AccessTokenResponse)
@@ -244,6 +245,8 @@ class GitHubOAuth(OAuth):
         """Fetch the best available email from GitHub's /user/emails endpoint.
 
         Prefers the primary email, then falls back to any verified email.
+        Only verified addresses are usable: an unverified address proves
+        nothing about ownership, and the caller matches accounts by email.
         Returns an empty string when no usable email is found.
         """
         try:
@@ -254,11 +257,11 @@ class GitHubOAuth(OAuth):
             logger.warning("Failed to retrieve email from GitHub /user/emails endpoint", exc_info=True)
             return ""
 
-        primary = next((r for r in email_records if r.get("primary") is True), None)
+        primary = next((r for r in email_records if r.get("primary") is True and r.get("verified") is True), None)
         if primary:
             return primary.get("email", "")
 
-        # No primary email; try any verified email as a fallback.
+        # No verified primary email; try any verified email as a fallback.
         verified = next((r for r in email_records if r.get("verified") is True), None)
         if verified:
             return verified.get("email", "")
@@ -340,4 +343,8 @@ class GoogleOAuth(OAuth):
     @override
     def _transform_user_info(self, raw_info: JsonObject) -> OAuthUserInfo:
         payload = GOOGLE_RAW_USER_INFO_ADAPTER.validate_python(raw_info)
+        if payload.get("email_verified") is False:
+            # Accounts are matched by email downstream; an address Google
+            # reports as unverified must not be trusted as an identity.
+            raise ValueError("Google account email is not verified")
         return OAuthUserInfo(id=str(payload["sub"]), name="", email=payload["email"])
