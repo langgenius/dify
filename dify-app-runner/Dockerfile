@@ -1,4 +1,4 @@
-FROM golang:1.24.13-bookworm AS builder
+FROM golang:1.27.5-bookworm AS builder
 WORKDIR /src/dify-app-runner/runner
 COPY dify-app-proto/go /src/dify-app-proto/go
 COPY dify-app-runner/runner/go.mod dify-app-runner/runner/go.sum ./

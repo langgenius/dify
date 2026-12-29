@@ -48,7 +48,7 @@ jobs:
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           working-directory: dify-app-runner/runner
-          version: v2.8.0
+          version: v2.16.0
 
       - name: Build, lint and test
         run: make -C dify-app-runner build lint test
