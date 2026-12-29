@@ -103,6 +103,43 @@ def page_result(text: str, cursor: int, max_length: int) -> str:
     return text[cursor : cursor + max_length]
 
 
+def _extract_content_disposition_filename(content_disposition: str) -> str | None:
+    """Extract filename from a Content-Disposition header, preferring RFC 5987 filename*."""
+    if not content_disposition:
+        return None
+
+    extended_filename: str | None = None
+    fallback_filename: str | None = None
+
+    for match in re.finditer(
+        r'(?:^|;)\s*([^=;\s]+)\s*=\s*(?:"([^"]*)"|([^;]*))',
+        content_disposition,
+    ):
+        param_name = match.group(1).lower()
+        quoted_val, unquoted_val = match.group(2), match.group(3)
+        if param_name == "filename*" and extended_filename is None:
+            raw_val = (quoted_val if quoted_val is not None else unquoted_val).strip()
+            if not raw_val:
+                continue
+            parts = raw_val.split("'", 2)
+            if len(parts) == 3:
+                charset, _, encoded = parts
+                try:
+                    decoded = unquote(encoded, encoding=charset or "utf-8")
+                except LookupError:
+                    decoded = unquote(encoded)
+            else:
+                decoded = unquote(raw_val)
+            if decoded:
+                extended_filename = decoded
+        elif param_name == "filename" and fallback_filename is None:
+            raw_val = quoted_val if quoted_val is not None else unquoted_val.strip()
+            if raw_val:
+                fallback_filename = unquote(raw_val)
+
+    return extended_filename or fallback_filename
+
+
 def get_url(url: str, user_agent: str | None = None, *, fetcher: WebFetcher | None = None) -> str:
     """Fetch URL and return the contents as a string.
 
@@ -128,9 +165,8 @@ def get_url(url: str, user_agent: str | None = None, *, fetcher: WebFetcher | No
             main_content_type = content_type.split(";")[0].strip()
         else:
             content_disposition = response.headers.get("Content-Disposition", "")
-            filename_match = re.search(r'filename="([^"]+)"', content_disposition)
-            if filename_match:
-                filename = unquote(filename_match.group(1))
+            filename = _extract_content_disposition_filename(content_disposition)
+            if filename:
                 extension = re.search(r"\.(\w+)$", filename)
                 if extension:
                     main_content_type = mimetypes.guess_type(filename)[0]
