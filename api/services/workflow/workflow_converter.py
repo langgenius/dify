@@ -1,4 +1,6 @@
+import copy
 import json
+from collections.abc import Sequence
 from typing import Any, TypedDict
 
 from sqlalchemy import select
@@ -31,6 +33,8 @@ from models.workflow import Workflow, WorkflowType
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.file_reference_parser import trusted_upload_file_ids
+from services.knowledge.entities.metadata import MetadataFilteringCondition
+from services.knowledge.entities.retrieval_settings import RerankingModelDict, WeightsDict
 
 
 class _NodeType(TypedDict):
@@ -178,7 +182,11 @@ class WorkflowConverter:
         # convert to knowledge retrieval node
         if app_config.dataset:
             knowledge_retrieval_node = self._convert_to_knowledge_retrieval_node(
-                new_app_mode=new_app_mode, dataset_config=app_config.dataset, model_config=app_config.model
+                new_app_mode=new_app_mode,
+                dataset_config=app_config.dataset,
+                model_config=app_config.model,
+                variables=app_config.variables,
+                external_data_variable_node_mapping=external_data_variable_node_mapping,
             )
 
             if knowledge_retrieval_node:
@@ -403,13 +411,20 @@ class WorkflowConverter:
         return nodes, external_data_variable_node_mapping
 
     def _convert_to_knowledge_retrieval_node(
-        self, new_app_mode: AppMode, dataset_config: DatasetEntity, model_config: ModelConfigEntity
+        self,
+        new_app_mode: AppMode,
+        dataset_config: DatasetEntity,
+        model_config: ModelConfigEntity,
+        variables: Sequence[VariableEntity] | None = None,
+        external_data_variable_node_mapping: dict[str, str] | None = None,
     ) -> _NodeType | None:
         """
         Convert datasets to Knowledge Retrieval Node
         :param new_app_mode: new app mode
         :param dataset_config: dataset
         :param model_config: model config
+        :param variables: start node variables
+        :param external_data_variable_node_mapping: external data variable node mapping
         :return:
         """
         retrieve_config = dataset_config.retrieve_config
@@ -421,6 +436,32 @@ class WorkflowConverter:
         else:
             return None
 
+        multiple_retrieval_config: dict[str, Any] | None = None
+        if retrieve_config.retrieve_strategy == DatasetRetrieveConfigEntity.RetrieveStrategy.MULTIPLE:
+            reranking_model = self._copy_reranking_model(retrieve_config.reranking_model)
+            weights = self._copy_weights(retrieve_config.weights)
+            multiple_retrieval_config = {
+                "top_k": retrieve_config.top_k,
+                "score_threshold": retrieve_config.score_threshold,
+                "reranking_mode": retrieve_config.rerank_mode or "reranking_model",
+                "reranking_enable": (
+                    True if retrieve_config.reranking_enabled is None else retrieve_config.reranking_enabled
+                ),
+                "reranking_model": reranking_model,
+                "weights": weights,
+            }
+
+        metadata_model_config = (
+            retrieve_config.metadata_model_config.model_dump(mode="json")
+            if retrieve_config.metadata_model_config is not None
+            else None
+        )
+        metadata_filtering_conditions = self._convert_metadata_filtering_conditions(
+            metadata_filtering_conditions=retrieve_config.metadata_filtering_conditions,
+            variables=variables,
+            external_data_variable_node_mapping=external_data_variable_node_mapping,
+        )
+
         return {
             "id": "knowledge_retrieval",
             "position": None,
@@ -428,7 +469,7 @@ class WorkflowConverter:
                 "title": "KNOWLEDGE RETRIEVAL",
                 "type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL,
                 "query_variable_selector": query_variable_selector,
-                "dataset_ids": dataset_config.dataset_ids,
+                "dataset_ids": list(dataset_config.dataset_ids),
                 "retrieval_mode": retrieve_config.retrieve_strategy.value,
                 "single_retrieval_config": {
                     "model": {
@@ -443,15 +484,66 @@ class WorkflowConverter:
                 }
                 if retrieve_config.retrieve_strategy == DatasetRetrieveConfigEntity.RetrieveStrategy.SINGLE
                 else None,
-                "multiple_retrieval_config": {
-                    "top_k": retrieve_config.top_k,
-                    "score_threshold": retrieve_config.score_threshold,
-                    "reranking_model": retrieve_config.reranking_model,
-                }
-                if retrieve_config.retrieve_strategy == DatasetRetrieveConfigEntity.RetrieveStrategy.MULTIPLE
-                else None,
+                "multiple_retrieval_config": multiple_retrieval_config,
+                "metadata_filtering_mode": retrieve_config.metadata_filtering_mode or "disabled",
+                "metadata_model_config": metadata_model_config,
+                "metadata_filtering_conditions": metadata_filtering_conditions,
             },
         }
+
+    @staticmethod
+    def _copy_reranking_model(reranking_model: RerankingModelDict | None) -> RerankingModelDict | None:
+        if not reranking_model:
+            return None
+        provider_name = reranking_model.get("reranking_provider_name")
+        model_name = reranking_model.get("reranking_model_name")
+        if not isinstance(provider_name, str) or not isinstance(model_name, str):
+            return None
+        return copy.deepcopy(reranking_model)
+
+    @staticmethod
+    def _copy_weights(weights: WeightsDict | None) -> WeightsDict | None:
+        if not weights:
+            return None
+        if "vector_setting" not in weights or "keyword_setting" not in weights:
+            return None
+        return copy.deepcopy(weights)
+
+    def _convert_metadata_filtering_conditions(
+        self,
+        metadata_filtering_conditions: MetadataFilteringCondition | None,
+        variables: Sequence[VariableEntity] | None = None,
+        external_data_variable_node_mapping: dict[str, str] | None = None,
+    ) -> dict[str, Any] | None:
+        if metadata_filtering_conditions is None:
+            return None
+
+        dumped = metadata_filtering_conditions.model_dump(mode="json")
+        conditions = dumped.get("conditions")
+        if not conditions or (not variables and not external_data_variable_node_mapping):
+            return dumped
+
+        variable_dicts = [{"variable": v.variable} for v in variables] if variables else []
+        converted_conditions: list[dict[str, Any]] = []
+        for condition in conditions:
+            converted_condition = dict(condition)
+            if converted_condition.get("comparison_operator") not in ("empty", "not empty"):
+                value = converted_condition.get("value")
+                if isinstance(value, str):
+                    converted_condition["value"] = self._replace_template_variables(
+                        value, variable_dicts, external_data_variable_node_mapping
+                    )
+                elif isinstance(value, list):
+                    converted_condition["value"] = [
+                        self._replace_template_variables(item, variable_dicts, external_data_variable_node_mapping)
+                        if isinstance(item, str)
+                        else item
+                        for item in value
+                    ]
+            converted_conditions.append(converted_condition)
+
+        dumped["conditions"] = converted_conditions
+        return dumped
 
     def _convert_to_llm_node(
         self,
