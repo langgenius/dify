@@ -1,17 +1,15 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation, useSearchParams } from 'react-router'
 import { MAIN_CONTENT_ID, SkipLink } from '@/app/components/main-nav/skip-link'
-import { usePathname, useSearchParams } from '@/next/navigation'
 import { WEBAPP_PORTAL_LOGIN_CODE } from '@/service/webapp-address'
 import PortalLoginHandoff from './portal-login-handoff'
 import Sidebar from './sidebar'
 
 export default function EndUserLayout({ children }: { children: ReactNode }) {
   const { t } = useTranslation(['common'])
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { pathname } = useLocation()
+  const [searchParams] = useSearchParams()
   const loginCode = searchParams.get(WEBAPP_PORTAL_LOGIN_CODE)
 
   if (pathname.replace(/\/$/, '') === '/my-apps' && loginCode !== null)

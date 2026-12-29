@@ -1,5 +1,3 @@
-'use client'
-
 import type { SheetProps } from '@langgenius/dify-ui/sheet'
 import type { ReadmePanelState } from './store'
 import { IconButton } from '@langgenius/dify-ui/icon-button'

@@ -1,4 +1,3 @@
-'use client'
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { ReadmePanelState } from './store'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'

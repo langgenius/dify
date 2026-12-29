@@ -1,4 +1,3 @@
-'use client'
 import type { PropsWithChildren } from 'react'
 import type { AccessMode } from '@/models/access-control'
 import { cn } from '@langgenius/dify-ui/cn'

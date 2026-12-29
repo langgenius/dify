@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   DatasourceCredentialResponse,
   DatasourceProviderAuthResponse,
@@ -37,6 +35,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
+import { isUnansweredRequest } from '@/service/client-error'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getRequestErrorMessage } from '@/service/http-error'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
@@ -1603,7 +1602,14 @@ function ResourceConfiguration({
         // Keep the last known source so the visible retry path remains available.
         reconcileFailure = { error }
       }
-      if (session.active) setSubmitError({ error: submissionError, reconcileFailure })
+      if (session.active) {
+        // A refused read explains more than a submission that got no answer.
+        setSubmitError(
+          reconcileFailure && isUnansweredRequest(submissionError)
+            ? reconcileFailure
+            : { error: submissionError, reconcileFailure },
+        )
+      }
     }
   }
 

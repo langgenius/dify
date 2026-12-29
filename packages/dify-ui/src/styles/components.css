@@ -33,3 +33,28 @@
     animation: none;
   }
 }
+
+/* Outside every layer, so utilities on a skeleton or its parents do not change its look. */
+[data-dify-skeleton] {
+  background-color: color-mix(in oklab, var(--color-text-quaternary) 20%, transparent);
+  animation: dify-skeleton-pulse 2s ease-in-out 1s infinite;
+}
+
+@keyframes dify-skeleton-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-dify-skeleton] {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  [data-dify-skeleton] {
+    background-color: GrayText;
+    forced-color-adjust: none;
+  }
+}

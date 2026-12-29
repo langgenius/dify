@@ -89,6 +89,7 @@ def _verified(stored: StoredToken, token_type: TokenType) -> VerifiedBearer:
         subject_email=stored.subject_email,
         subject_issuer=stored.subject_issuer,
         client_id=stored.client_id,
+        created_at=stored.created_at,
         expires_at=stored.expires_at,
         grant=stored.grant,
     )

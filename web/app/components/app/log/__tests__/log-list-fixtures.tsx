@@ -4,7 +4,7 @@ import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper, seedAppDetail } from '@/test/console/query-data'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
-import LogAnnotation from '../../log-annotation'
+import { AppLogs } from '../page'
 
 export const createConversation = (index: number): ConversationWithSummary => ({
   id: `c4140807-dab7-4184-8945-1059af4c03${String(index).padStart(2, '0')}`,
@@ -51,7 +51,7 @@ export function renderLogs(
     <ConsoleProvider>
       <UrlState>
         <div className="h-dvh overflow-hidden">
-          <LogAnnotation appId={appId} pageType="log" />
+          <AppLogs appId={appId} />
         </div>
       </UrlState>
     </ConsoleProvider>,

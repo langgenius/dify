@@ -79,13 +79,15 @@ describe('Sources: initial-source', () => {
       ],
     }
 
-    const { navigation } = await render(<SourcesPage knowledgeSpaceId="space-1" />)
-
-    await vi.waitFor(async () => {
-      expect(navigation.router.replace).toHaveBeenCalledWith('/datasets/new/space-1/sources', {
-        scroll: false,
-      })
+    const { onUrlUpdate } = await render(<SourcesPage knowledgeSpaceId="space-1" />, {
+      searchParams: 'status=active',
     })
+
+    await vi.waitFor(() =>
+      expect(onUrlUpdate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ queryString: '?status=active' }),
+      ),
+    )
   })
 
   // spec: knowledge-sources/first-source-of-a-new-knowledge-base-does-not-appear-in-time

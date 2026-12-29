@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogContentProps, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { UseInfiniteQueryResult } from '@tanstack/react-query'
 import { Button } from '@langgenius/dify-ui/button'
@@ -8,13 +6,13 @@ import {
   ComboboxChip,
   ComboboxChipRemove,
   ComboboxChips,
+  ComboboxChipText,
   ComboboxCollection,
   ComboboxEmpty,
   ComboboxGroup,
   ComboboxGroupLabel,
   ComboboxInput,
   ComboboxInputGroup,
-  ComboboxInputTrigger,
   ComboboxItem,
   ComboboxItemIndicator,
   ComboboxItemText,
@@ -24,6 +22,7 @@ import {
   ComboboxPositioner,
   ComboboxSeparator,
   ComboboxStatus,
+  ComboboxTrigger,
   ComboboxValue,
 } from '@langgenius/dify-ui/combobox'
 import {
@@ -204,12 +203,8 @@ function DatasetScopeContent({
       refetchOnMount: 'always',
     }),
   )
-  const datasets = useMemo<SelectedKb[]>(
-    () =>
-      (datasetsQuery.data?.pages ?? []).flatMap((page) =>
-        page.data.map(({ id, name }) => ({ id, name, kind: 'dataset' })),
-      ),
-    [datasetsQuery.data],
+  const datasets: SelectedKb[] = (datasetsQuery.data?.pages ?? []).flatMap((page) =>
+    page.data.map(({ id, name }) => ({ id, name, kind: 'dataset' })),
   )
   // KnowledgeFS spaces come from their own list endpoint, which only exists when the
   // workspace has KnowledgeFS enabled.
@@ -227,17 +222,13 @@ function DatasetScopeContent({
     }),
     enabled: scope === 'specific' && knowledgeFsEnabled,
   })
-  const knowledgeSpaces = useMemo<SelectedKb[]>(
-    () =>
-      (knowledgeSpacesQuery.data?.pages ?? [])
-        .flatMap((page) => page.data)
-        .map((space) => ({
-          kind: 'knowledge_space',
-          id: space.control_space_id,
-          name: space.technical_summary?.name ?? space.control_space_id,
-        })),
-    [knowledgeSpacesQuery.data],
-  )
+  const knowledgeSpaces: SelectedKb[] = (knowledgeSpacesQuery.data?.pages ?? [])
+    .flatMap((page) => page.data)
+    .map((space) => ({
+      kind: 'knowledge_space',
+      id: space.control_space_id,
+      name: space.technical_summary?.name ?? space.control_space_id,
+    }))
   const pickerItems = useMemo(
     () => (knowledgeFsEnabled ? [...knowledgeSpaces, ...datasets] : datasets),
     [knowledgeFsEnabled, knowledgeSpaces, datasets],
@@ -345,7 +336,7 @@ function DatasetScopeContent({
               onValueChange={setSelected}
               onInputValueChange={setKeyword}
             >
-              <ComboboxInputGroup className="py-1">
+              <ComboboxInputGroup>
                 <ComboboxValue<SelectedKb, true>>
                   {(selectedValues) => {
                     const selectedKbs = selectedValues ?? []
@@ -363,7 +354,7 @@ function DatasetScopeContent({
                             }
                             aria-description={chipRemoveHint}
                           >
-                            <span className="max-w-40 truncate">{kb.name}</span>
+                            <ComboboxChipText>{kb.name}</ComboboxChipText>
                             {kb.kind === 'knowledge_space' && (
                               <span className="shrink-0 rounded-sm bg-components-badge-bg-gray-soft px-1 system-2xs-medium-uppercase text-text-tertiary">
                                 {knowledgeSpaceBadge}
@@ -376,7 +367,7 @@ function DatasetScopeContent({
                         ))}
                         <ComboboxInput
                           ref={pickerInputRef}
-                          placeholder={selectedKbs.length > 0 ? '' : searchLabel}
+                          placeholder={searchLabel}
                           aria-description={
                             selectedKbs.length > 0
                               ? `${t(($) => $['apiKeyModal.selectedKnowledgeBasesCount'], {
@@ -385,13 +376,12 @@ function DatasetScopeContent({
                                 })} ${chipFocusHint}`
                               : undefined
                           }
-                          className="min-w-12 flex-1 py-0.5"
                         />
                       </ComboboxChips>
                     )
                   }}
                 </ComboboxValue>
-                <ComboboxInputTrigger aria-label={searchLabel} />
+                <ComboboxTrigger aria-label={searchLabel} />
               </ComboboxInputGroup>
               <ComboboxPortal>
                 <ComboboxPositioner>

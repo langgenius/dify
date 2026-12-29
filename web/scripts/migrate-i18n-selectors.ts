@@ -22,9 +22,8 @@ const MOCK_PROVIDER_METHODS = new Set([
   'mockReturnValueOnce',
 ])
 const SKIPPED_DIRECTORIES = new Set([
-  '.next',
+  '.cloudflare',
   '.turbo',
-  '.vinext',
   'coverage',
   'dist',
   'locales',

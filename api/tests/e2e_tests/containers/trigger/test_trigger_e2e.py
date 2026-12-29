@@ -205,9 +205,13 @@ def test_webhook_trigger_creates_trigger_log(
     db_session_with_containers.add_all([webhook_trigger, app_trigger])
     db_session_with_containers.commit()
 
+    # Send raw JSON so the test client cannot round the identifiers before the webhook receives them.
+    body = {"foo": "bar", "id": 2**100 + 1, "items": [{"id": -(2**80 + 1), "text": "你好\nworld"}]}
     with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY):
         response = test_client_with_containers.post(
-            f"/triggers/webhook/{webhook_trigger.webhook_id}", json={"foo": "bar"}
+            f"/triggers/webhook/{webhook_trigger.webhook_id}",
+            data=json.dumps(body, ensure_ascii=False).encode(),
+            content_type="application/json",
         )
 
     assert response.status_code == 200
@@ -219,7 +223,7 @@ def test_webhook_trigger_creates_trigger_log(
     assert len(logs) == 1
     assert logs[0].status == WorkflowTriggerStatus.QUEUED
     assert logs[0].root_node_id == webhook_node_id
-    assert json.loads(logs[0].inputs)["webhook_body"] == {"foo": "bar"}
+    assert json.loads(logs[0].inputs)["webhook_body"] == body
     message = broker.get(block=False)
     assert message.payload[0] == [{"workflow_trigger_log_id": logs[0].id}]
     assert message.headers["id"] == logs[0].celery_task_id

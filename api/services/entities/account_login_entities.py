@@ -55,6 +55,7 @@ class AccountSessionPreparation:
     logged_in_at: datetime
     ip_address: str
     activate_pending_account: bool
+    activate_uninitialized_account: bool = False
 
 
 @dataclass(frozen=True, slots=True)

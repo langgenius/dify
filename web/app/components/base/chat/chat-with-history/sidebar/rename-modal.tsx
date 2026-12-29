@@ -1,4 +1,3 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -11,7 +10,7 @@ import {
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type IRenameModalProps = {
@@ -67,4 +66,4 @@ const RenameModal = ({ isShow, saveLoading, name, onClose, onSave }: IRenameModa
     </Dialog>
   )
 }
-export default memo(RenameModal)
+export default RenameModal

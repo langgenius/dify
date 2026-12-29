@@ -1,6 +1,7 @@
 import type { WorkflowDraftVariableResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { EditorResource } from '../../editor-resource/resource'
 import type { VarInInspect } from '@/types/workflow'
+import { act } from '@testing-library/react'
 import { consoleQuery } from '@/service/console'
 import { createTestQueryClient } from '@/test/query-client'
 import { renderWorkflowHook } from '../../__tests__/workflow-test-env'
@@ -116,6 +117,35 @@ describe('useInspectVarsCrud', () => {
       'query',
       'files',
     ])
+  })
+
+  // Callers use these while rendering, where React Compiler reuses a result until the function changes.
+  it('should return new cached-value readers when a run stores node values', () => {
+    const { result, store } = renderWorkflowHook(() => useInspectVarsCrud(), {
+      resource: { kind: 'snippet', snippetId: 'snippet-1' },
+    })
+    const before = result.current
+    expect(before.hasNodeInspectVars('node-1')).toBe(false)
+    expect(before.hasSetInspectVar('node-1', 'answer', [], [])).toBe(false)
+
+    act(() =>
+      store.getState().setNodesWithInspectVars([
+        {
+          nodeId: 'node-1',
+          nodePayload: { type: BlockEnum.Code, title: 'Code', desc: '' },
+          nodeType: BlockEnum.Code,
+          title: 'Code',
+          vars: [createInspectVar()],
+        },
+      ]),
+    )
+
+    expect(result.current.hasNodeInspectVars).not.toBe(before.hasNodeInspectVars)
+    expect(result.current.hasSetInspectVar).not.toBe(before.hasSetInspectVar)
+    expect(result.current.hasNodeInspectVars('node-1')).toBe(true)
+    expect(result.current.hasNodeInspectVars('node-2')).toBe(false)
+    expect(result.current.hasSetInspectVar('node-1', 'answer', [], [])).toBe(true)
+    expect(result.current.hasSetInspectVar('node-1', 'missing', [], [])).toBe(false)
   })
 
   it.each([
