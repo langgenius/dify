@@ -624,6 +624,7 @@ class MCPToolManageService:
             sse_read_timeout=provider_entity.sse_read_timeout,
             provider_entity=provider_entity,
             session_factory=sessionmaker_for(self._session),
+            auth_session=self._session,
         ) as mcp_client:
             return mcp_client.list_tools()
 

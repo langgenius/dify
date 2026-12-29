@@ -15,7 +15,7 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
@@ -457,10 +457,12 @@ class TestMcpToolCases:
             tool.invoke_remote_mcp_tool({}, user_id=None, app_id=None, session=sqlite_session)
 
     @staticmethod
+    @pytest.mark.parametrize("active_caller", [False, True])
     def test_invoke_remote_mcp_tool_finishes_caller_scope_before_remote_io(
         sqlite_engine: Engine,
         sqlite_session_factory: sessionmaker[Session],
         tmp_path: Path,
+        active_caller: bool,
     ) -> None:
         """Invocation prepares on the caller's bind, then runs remote I/O with no checked-out connection."""
         tenant_id = str(uuid4())
@@ -551,19 +553,34 @@ class TestMcpToolCases:
                     mcp_client_factory=fake_client_factory,
                 )
 
+                messages = None
+                messages_generator = None
                 with caller_session_factory.begin() as caller_session:
                     assert caller_session.in_transaction()
-                    assert caller_pool.checkedout() == 0
-                    messages = list(
-                        tool.invoke(
+                    if active_caller:
+                        caller_session.execute(text("SELECT 1"))
+                        assert caller_pool.checkedout() == 1
+                        messages_generator = tool.invoke(
                             session=caller_session,
                             user_id="user-1",
                             tool_parameters={"query": "hello"},
                         )
-                    )
-                    assert caller_pool.checkedout() == 0
+                        assert caller_pool.checkedout() == 1
+                    else:
+                        assert caller_pool.checkedout() == 0
+                        messages = list(
+                            tool.invoke(
+                                session=caller_session,
+                                user_id="user-1",
+                                tool_parameters={"query": "hello"},
+                            )
+                        )
+                        assert caller_pool.checkedout() == 0
 
                 assert caller_pool.checkedout() == 0
+                if messages is None:
+                    assert messages_generator is not None
+                    messages = list(messages_generator)
 
                 assert [_text_message(message).text for message in messages] == ["ok"]
                 assert fake_client_factory.server_urls == [caller_server_url]

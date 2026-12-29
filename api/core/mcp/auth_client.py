@@ -40,6 +40,7 @@ class MCPClientWithAuthRetry(MCPClient):
         authorization_code: str | None = None,
         forward_identity_active: bool = False,
         session_factory: sessionmaker[Session] | None = None,
+        auth_session: Session | None = None,
     ):
         """
         Initialize the MCP client with auth retry capability.
@@ -55,6 +56,8 @@ class MCPClientWithAuthRetry(MCPClient):
                 on 401 — the forwarded identity must propagate as-is.
             session_factory: Caller-derived session factory used only when an
                 authentication retry needs a short-lived database transaction.
+            auth_session: Existing caller-owned session reused for the retry
+                when its connection is already held by the caller.
         """
         super().__init__(server_url, headers, timeout, sse_read_timeout)
 
@@ -62,6 +65,7 @@ class MCPClientWithAuthRetry(MCPClient):
         self.authorization_code = authorization_code
         self.forward_identity_active = forward_identity_active
         self._db_session_factory = session_factory
+        self._auth_session = auth_session
         self._has_retried = False
 
     def _handle_auth_error(self, error: MCPAuthError) -> None:
@@ -83,33 +87,20 @@ class MCPClientWithAuthRetry(MCPClient):
             raise error
         if self._has_retried:
             raise error
-        if self._db_session_factory is None:
+        if self._auth_session is None and self._db_session_factory is None:
             raise MCPAuthError("session_factory is required for authentication retry")
 
         self._has_retried = True
 
         try:
-            # Create a temporary session only for auth retry
-            # This session is short-lived and only exists during the auth operation
-
-            from services.tools.mcp_tools_manage_service import MCPToolManageService
-
-            with self._db_session_factory() as session, session.begin():
-                mcp_service = MCPToolManageService(session=session)
-
-                # Perform authentication using the service's auth method
-                # Extract OAuth metadata hints from the error
-                mcp_service.auth_with_actions(
-                    self.provider_entity,
-                    self.authorization_code,
-                    resource_metadata_url=error.resource_metadata_url,
-                    scope_hint=error.scope_hint,
-                )
-
-                # Retrieve new tokens
-                self.provider_entity = mcp_service.get_provider_entity_by_server_identifier(
-                    server_identifier=self.provider_entity.server_identifier, tenant_id=self.provider_entity.tenant_id
-                )
+            if self._auth_session is not None:
+                self._refresh_provider_entity(self._auth_session, error)
+            else:
+                assert self._db_session_factory is not None
+                # Create a temporary session only for auth retry
+                # This session is short-lived and only exists during the auth operation
+                with self._db_session_factory() as session, session.begin():
+                    self._refresh_provider_entity(session, error)
 
             # Session is closed here, before we update headers
             token = self.provider_entity.retrieve_tokens()
@@ -129,6 +120,21 @@ class MCPClientWithAuthRetry(MCPClient):
             # Catch all exceptions during auth retry
             logger.exception("Authentication retry failed")
             raise MCPAuthError(f"Authentication retry failed: {e}") from e
+
+    def _refresh_provider_entity(self, session: Session, error: MCPAuthError) -> None:
+        from services.tools.mcp_tools_manage_service import MCPToolManageService
+
+        assert self.provider_entity is not None
+        mcp_service = MCPToolManageService(session=session)
+        mcp_service.auth_with_actions(
+            self.provider_entity,
+            self.authorization_code,
+            resource_metadata_url=error.resource_metadata_url,
+            scope_hint=error.scope_hint,
+        )
+        self.provider_entity = mcp_service.get_provider_entity_by_server_identifier(
+            server_identifier=self.provider_entity.server_identifier, tenant_id=self.provider_entity.tenant_id
+        )
 
     def _execute_with_retry[**P, R](self, func: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R:
         """

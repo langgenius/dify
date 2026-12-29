@@ -164,7 +164,7 @@ class MCPTool(Tool):
         prepared_invocation = self._prepare_remote_mcp_tool(
             tool_parameters, user_id=user_id, app_id=app_id, session=session
         )
-        return self._stream_remote_mcp_result(prepared_invocation)
+        yield from self._stream_remote_mcp_result(prepared_invocation)
 
     def _stream_remote_mcp_result(
         self, prepared_invocation: _PreparedRemoteMCPToolInvocation
