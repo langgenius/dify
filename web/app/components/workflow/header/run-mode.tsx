@@ -68,7 +68,6 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
   const testRunMenuRef = useRef<TestRunMenuRef>(null)
   const runButtonRef = useRef<HTMLButtonElement>(null)
   const retryFocusedRef = useRef(false)
-  const [tooltipOpen, setTooltipOpen] = useState(false)
   const [retryPhase, setRetryPhase] = useState<'idle' | 'requested' | 'pending'>('idle')
   const validationHintId = useId()
 
@@ -187,12 +186,7 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
             : t(($) => $['common.running'], { ns: 'workflow' })}
         </button>
       ) : (
-        <Tooltip
-          open={showValidationTooltip && tooltipOpen}
-          onOpenChange={(nextOpen) => {
-            setTooltipOpen(showValidationTooltip && nextOpen)
-          }}
-        >
+        <Tooltip disabled={!showValidationTooltip}>
           <TestRunMenu
             ref={testRunMenuRef}
             options={dynamicOptions}
