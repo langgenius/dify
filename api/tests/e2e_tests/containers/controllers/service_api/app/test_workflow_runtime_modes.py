@@ -37,7 +37,7 @@ from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.http.response import HttpResponse
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.enums import ApiTokenType
-from models.model import ApiToken, App, AppMode
+from models.model import ApiToken, App, AppMode, Conversation, Message
 from models.workflow import (
     Workflow,
     WorkflowAppLog,
@@ -599,3 +599,209 @@ def test_service_api_workflow_runs_across_embedded_and_dedicated_runtimes(
         with flask_app_with_containers.app_context():
             assert db.session.get(WorkflowRunRoute, fallback_body["workflow_run_id"]) is None
             assert db.session.get(WorkflowRunRoute, ded_block_id) is not None
+
+
+def _seed_published_chatflow(app: Flask) -> _SeededWorkflow:
+    graph = {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "assign",
+                "data": {
+                    "type": "assigner",
+                    "version": "2",
+                    "title": "IncTurn",
+                    "items": [
+                        {
+                            "variable_selector": ["conversation", "turn"],
+                            "input_type": "constant",
+                            "operation": "+=",
+                            "value": 1,
+                        }
+                    ],
+                },
+            },
+            {
+                "id": "ans",
+                "data": {
+                    "type": "answer",
+                    "title": "Answer",
+                    "answer": "Turn {{#conversation.turn#}}: {{#sys.query#}}",
+                },
+            },
+        ],
+        "edges": [
+            {"id": "e1", "source": "s", "target": "assign", "sourceHandle": "source"},
+            {"id": "e2", "source": "assign", "target": "ans", "sourceHandle": "source"},
+        ],
+    }
+    with app.app_context():
+        session = db.session
+        account = Account(
+            email=f"chatflow-itest-{uuid4().hex[:8]}@example.com",
+            name="Chatflow Integration",
+            interface_language="en-US",
+        )
+        session.add(account)
+        tenant = Tenant(name=f"Chatflow Tenant {uuid4().hex[:6]}")
+        session.add(tenant)
+        session.flush()
+        session.add(TenantAccountJoin(tenant_id=tenant.id, account_id=account.id, role=TenantAccountRole.OWNER))
+
+        workflow_id = str(uuid4())
+        app_model = App(
+            tenant_id=tenant.id,
+            name="Chatflow Dual-Mode Integration",
+            mode=AppMode.ADVANCED_CHAT,
+            enable_site=True,
+            enable_api=True,
+            created_by=account.id,
+            updated_by=account.id,
+        )
+        session.add(app_model)
+        session.flush()
+
+        from graphon.variables import IntegerVariable
+
+        workflow = Workflow.new(
+            tenant_id=tenant.id,
+            app_id=app_model.id,
+            type=WorkflowType.CHAT.value,
+            version="2026-12-29 10:00:00",
+            graph=json.dumps(graph),
+            features=json.dumps({}),
+            created_by=account.id,
+            environment_variables=[],
+            conversation_variables=[IntegerVariable(id=str(uuid4()), name="turn", value=0)],
+            rag_pipeline_variables=[],
+        )
+        workflow.id = workflow_id
+        session.add(workflow)
+        app_model.workflow_id = workflow.id
+
+        token_value = f"app-{secrets.token_urlsafe(18)}"
+        session.add(
+            ApiToken(
+                app_id=app_model.id,
+                tenant_id=tenant.id,
+                type=ApiTokenType.APP,
+                token=token_value,
+            )
+        )
+        session.commit()
+        return _SeededWorkflow(
+            tenant_id=tenant.id,
+            app_id=app_model.id,
+            workflow_id=workflow.id,
+            api_token=token_value,
+        )
+
+
+def _assert_chatflow_runtime_mode(
+    app: Flask,
+    client: FlaskClient,
+    seeded: _SeededWorkflow,
+    mode: RuntimeMode,
+    runner: _DedicatedRunnerHandle | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers = {"Authorization": f"Bearer {seeded.api_token}"}
+    threads = _install_inline_celery_stream_worker(app, monkeypatch)
+    overrides: dict[str, object] = {}
+    if mode == "dedicated":
+        assert runner is not None
+        overrides.update(
+            {
+                "INNER_API_KEY": runner.key,
+                "WORKFLOW_RUNTIME_BACKEND": "apprunner",
+                "APP_RUNNER_ENDPOINT": runner.endpoint,
+                "APP_RUNNER_ROUTES": frozenset({(seeded.tenant_id, seeded.app_id, seeded.workflow_id)}),
+            }
+        )
+    else:
+        overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy", "APP_RUNNER_ROUTES": frozenset()})
+
+    with config_overrides_context(**overrides):
+        # Turn 1: blocking
+        r1 = client.post(
+            "/v1/chat-messages",
+            headers=headers,
+            json={"inputs": {}, "query": "first hello", "response_mode": "blocking", "user": f"chat-{mode}"},
+        )
+        assert r1.status_code == 200, r1.get_data(as_text=True)
+        b1 = r1.get_json()
+        assert b1["answer"] == "Turn 1: first hello"
+        conv_id = b1["conversation_id"]
+        msg1_id = b1["message_id"]
+        assert conv_id
+        assert msg1_id
+
+        # Turn 2: streaming in the same conversation (conversation variable increments to 2)
+        r2 = client.post(
+            "/v1/chat-messages",
+            headers=headers,
+            json={
+                "inputs": {},
+                "query": "second hello",
+                "conversation_id": conv_id,
+                "response_mode": "streaming",
+                "user": f"chat-{mode}",
+            },
+        )
+        assert r2.status_code == 200, r2.get_data(as_text=True)
+        events = _parse_sse(r2.get_data())
+        for t in threads:
+            t.join(timeout=15)
+
+        answer_chunks = "".join(str(e.get("answer", "")) for e in events if e.get("event") == "message")
+        assert answer_chunks == "Turn 2: second hello"
+        assert any(e.get("event") == "message_end" for e in events)
+        assert any(e.get("event") == "workflow_finished" for e in events)
+
+    with app.app_context():
+        conv = db.session.get(Conversation, conv_id)
+        assert conv is not None
+        msgs = db.session.scalars(
+            select(Message).where(Message.conversation_id == conv_id).order_by(Message.created_at)
+        ).all()
+        assert len(msgs) == 2
+        assert [m.answer for m in msgs] == ["Turn 1: first hello", "Turn 2: second hello"]
+        if mode == "dedicated":
+            assert runner is not None
+            route = db.session.get(WorkflowRunRoute, msgs[0].workflow_run_id)
+            assert route is not None
+            assert route.backend == "standalone"
+            assert route.runner_id == runner.runner_id
+
+
+def test_service_api_chatflow_runs_across_embedded_and_dedicated_runtimes(
+    flask_app_with_containers: Flask,
+    test_client_with_containers: FlaskClient,
+    dedicated_runner: _DedicatedRunnerHandle | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify multi-turn Chatflow blocking, streaming, conversation variables, and DB persistence on both runtimes."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+
+    embedded_seed = _seed_published_chatflow(flask_app_with_containers)
+    _assert_chatflow_runtime_mode(
+        flask_app_with_containers,
+        test_client_with_containers,
+        embedded_seed,
+        "embedded",
+        None,
+        monkeypatch,
+    )
+
+    if dedicated_runner is None:
+        pytest.skip("dify-runner binary not built; run `make -C dify-runner build` to exercise dedicated mode")
+
+    dedicated_seed = _seed_published_chatflow(flask_app_with_containers)
+    _assert_chatflow_runtime_mode(
+        flask_app_with_containers,
+        test_client_with_containers,
+        dedicated_seed,
+        "dedicated",
+        dedicated_runner,
+        monkeypatch,
+    )
