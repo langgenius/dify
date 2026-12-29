@@ -103,10 +103,13 @@ vi.mock('@/service/marketplace', async (importOriginal) => {
   return withMarketplaceResponses(await importOriginal(), { pluginsByVersions: marketplace })
 })
 
-function createChecklistQueryClient(builtInTools: ToolProviderListResponse = []) {
+function createChecklistQueryClient(
+  builtInTools: ToolProviderListResponse = [],
+  mcpTools: ToolProviderListResponse = [],
+) {
   const { queryClient } = createConsoleQueryWrapper({ features: {} })
   seedModelProviderQueries(queryClient)
-  seedToolProviders(queryClient, { builtInTools, customTools: [], workflowTools: [], mcpTools: [] })
+  seedToolProviders(queryClient, { builtInTools, customTools: [], workflowTools: [], mcpTools })
   queryClient.setQueryData(consoleQuery.workspaces.current.agentProviders.get.queryKey(), [])
   queryClient.setQueryData(consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }), [])
   queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
@@ -1489,6 +1492,96 @@ describe('useChecklistBeforePublish', () => {
     const { result } = renderHook(() => useChecklistBeforePublish(), { wrapper })
     await act(async () => {
       expect(await result.current.handleCheckBeforePublish()).toBe(false)
+    })
+  })
+
+  it('reports missing required MCP tool inputs in checklist and blocks publishing until filled', async () => {
+    const mcpProvider = createToolProviderFixture({
+      id: 'mcp-provider-uuid',
+      name: 'mcp-search',
+      type: CollectionType.mcp,
+      server_identifier: 'mcp-search-server',
+      label: { en_US: 'MCP Search' },
+      is_team_authorization: true,
+      tools: [
+        {
+          name: 'search_docs',
+          author: 'MCP',
+          label: { en_US: 'Search Docs' },
+          description: { en_US: 'Search documentation' },
+          parameters: [
+            {
+              name: 'query',
+              label: { en_US: 'Query' },
+              human_description: { en_US: 'Search query' },
+              type: 'string',
+              form: 'llm',
+              llm_description: 'Search query',
+              required: true,
+              multiple: false,
+              default: '',
+            },
+          ],
+        },
+      ],
+    })
+
+    const buildMcpGraph = (toolParameters: ToolNodeType['tool_parameters']) => ({
+      nodes: [
+        createInputNode(),
+        createNode({
+          id: 'mcp-tool',
+          data: {
+            type: BlockEnum.Tool,
+            title: 'MCP Search',
+            provider_type: CollectionType.mcp,
+            provider_id: 'mcp-search-server',
+            provider_name: 'mcp-search',
+            tool_name: 'search_docs',
+            tool_parameters: toolParameters,
+            tool_configurations: {},
+          },
+        }),
+      ],
+      edges: [createEdge({ source: 'start', target: 'mcp-tool' })],
+      options: { queryClient: createChecklistQueryClient([], [mcpProvider]) },
+    })
+
+    const invalidGraph = buildMcpGraph({})
+    const { wrapper: invalidWrapper } = createChecklistWrapper(invalidGraph, invalidGraph.options)
+    const { result: invalidResult } = renderHook(
+      () => ({ run: useWorkflowRunValidation(), publish: useChecklistBeforePublish() }),
+      { wrapper: invalidWrapper },
+    )
+
+    const expectedError = 'workflow.errorMsg.fieldRequired:{"field":"Query"}'
+    expect(invalidResult.current.run.warningNodes).toEqual([
+      expect.objectContaining({
+        id: 'mcp-tool',
+        errorMessages: [expectedError],
+      }),
+    ])
+    act(() => {
+      expect(invalidResult.current.run.validateBeforeRun()).toBe(false)
+    })
+    await act(async () => {
+      expect(await invalidResult.current.publish.handleCheckBeforePublish()).toBe(false)
+    })
+    expect(await screen.findByText(`[MCP Search] ${expectedError}`)).toBeVisible()
+
+    const validGraph = buildMcpGraph({
+      query: { type: 'constant', value: 'hello' },
+    })
+    const { wrapper: validWrapper } = createChecklistWrapper(validGraph, validGraph.options)
+    const { result: validResult } = renderHook(
+      () => ({ run: useWorkflowRunValidation(), publish: useChecklistBeforePublish() }),
+      { wrapper: validWrapper },
+    )
+
+    expect(validResult.current.run.warningNodes).toEqual([])
+    expect(validResult.current.run.validateBeforeRun()).toBe(true)
+    await act(async () => {
+      expect(await validResult.current.publish.handleCheckBeforePublish()).toBe(true)
     })
   })
 })

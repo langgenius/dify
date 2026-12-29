@@ -62,7 +62,14 @@ function createToolCollection(overrides: Partial<ToolWithProvider> = {}): ToolWi
 
 describe('getToolCheckParams', () => {
   it('should separate llm inputs from settings', () => {
-    const result = getToolCheckParams(createToolData(), [createToolCollection()], [], [], 'en_US')
+    const result = getToolCheckParams(
+      createToolData(),
+      [createToolCollection()],
+      [],
+      [],
+      [],
+      'en_US',
+    )
 
     expect(result.toolInputsSchema).toEqual([
       { label: 'Query', variable: 'query', type: 'text-input', required: true },
@@ -78,6 +85,7 @@ describe('getToolCheckParams', () => {
       [createToolCollection({ is_team_authorization: true })],
       [],
       [],
+      [],
       'en_US',
     )
 
@@ -91,6 +99,7 @@ describe('getToolCheckParams', () => {
       [],
       [customTool],
       [],
+      [],
       'en_US',
     )
 
@@ -102,6 +111,7 @@ describe('getToolCheckParams', () => {
   it('should return empty schemas when tool is not found', () => {
     const result = getToolCheckParams(
       createToolData({ provider_id: 'non-existent' }),
+      [],
       [],
       [],
       [],
@@ -119,6 +129,7 @@ describe('getToolCheckParams', () => {
       [],
       [],
       [workflowTool],
+      [],
       'en_US',
     )
 
@@ -127,13 +138,60 @@ describe('getToolCheckParams', () => {
     ])
   })
 
+  it('should use mcpTools when provider_type is mcp and match by server_identifier or id', () => {
+    const mcpTool = createToolCollection({
+      id: 'mcp-provider-uuid',
+      type: CollectionType.mcp,
+      server_identifier: 'mcp-search-server',
+    })
+
+    const byServerIdentifier = getToolCheckParams(
+      createToolData({ provider_id: 'mcp-search-server', provider_type: CollectionType.mcp }),
+      [],
+      [],
+      [],
+      [mcpTool],
+      'en_US',
+    )
+    expect(byServerIdentifier.toolInputsSchema).toEqual([
+      { label: 'Query', variable: 'query', type: 'text-input', required: true },
+    ])
+
+    const byId = getToolCheckParams(
+      createToolData({ provider_id: 'mcp-provider-uuid', provider_type: CollectionType.mcp }),
+      [],
+      [],
+      [],
+      [mcpTool],
+      'en_US',
+    )
+    expect(byId.toolInputsSchema).toEqual([
+      { label: 'Query', variable: 'query', type: 'text-input', required: true },
+    ])
+  })
+
+  it('should not fall back to workflowTools when provider_type is mcp', () => {
+    const workflowTool = createToolCollection({ id: 'shared-id' })
+    const result = getToolCheckParams(
+      createToolData({ provider_id: 'shared-id', provider_type: CollectionType.mcp }),
+      [],
+      [],
+      [workflowTool],
+      [],
+      'en_US',
+    )
+
+    expect(result.toolInputsSchema).toEqual([])
+    expect(result.toolSettingSchema).toEqual([])
+  })
+
   it('should fallback to en_US label when language key is missing', () => {
     const tool = createToolCollection()
 
-    const result = getToolCheckParams(createToolData(), [tool], [], [], 'ja_JP')
+    const result = getToolCheckParams(createToolData(), [tool], [], [], [], 'ja_JP')
 
     expect(result.toolInputsSchema[0]!.label).toBe('Query')
-    const localized = getToolCheckParams(createToolData(), [tool], [], [], 'zh_Hans')
+    const localized = getToolCheckParams(createToolData(), [tool], [], [], [], 'zh_Hans')
     expect(localized.toolInputsSchema[0]!.label).toBe('查询')
   })
 })

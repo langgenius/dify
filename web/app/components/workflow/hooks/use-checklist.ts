@@ -566,6 +566,7 @@ export const useChecklist = (
           buildInTools || [],
           customTools || [],
           workflowTools || [],
+          mcpTools || [],
           language,
         )
         if (getToolAuthorizationTab(node!.data as ToolNodeType) !== 'workspace-auth')
@@ -907,6 +908,11 @@ export const useChecklistBeforePublish = ({
       select: selectToolsWithProvider,
     }),
   )
+  const { data: mcpTools } = useQuery(
+    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
+      select: selectToolsWithProvider,
+    }),
+  )
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const shouldCheckStartNode = resourceKind === 'app'
 
@@ -1143,6 +1149,7 @@ export const useChecklistBeforePublish = ({
           buildInTools || [],
           customTools || [],
           workflowTools || [],
+          mcpTools || [],
           language,
         )
         const authorization = resolveToolAuthorization({ node: node!, nodes })
@@ -1312,6 +1319,7 @@ export const useChecklistBeforePublish = ({
     buildInTools,
     customTools,
     workflowTools,
+    mcpTools,
     language,
     getCheckData,
     queryClient,
