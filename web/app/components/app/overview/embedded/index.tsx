@@ -1,5 +1,4 @@
 import type { AppDetailSiteResponse } from '@dify/contracts/api/console/apps/types.gen'
-import type { MutableRefObject } from 'react'
 import type {
   EmbeddedWebAppRoute,
   WorkflowHiddenStartVariable,
@@ -8,17 +7,26 @@ import type {
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import {
-  DialogClose,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogHeader,
+  DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import {
+  ScrollArea,
+  ScrollAreaCorner,
+  ScrollAreaScrollbar,
+  ScrollAreaThumb,
+  ScrollAreaViewport,
+} from '@langgenius/dify-ui/scroll-area'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
-import { Suspense, use, useMemo, useRef, useState } from 'react'
+import { Suspense, use, useDeferredValue, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createTheme } from '@/app/components/base/chat/embedded-chatbot/theme/theme'
 import { InputVarType } from '@/app/components/workflow/types'
@@ -35,13 +43,13 @@ import {
 import WorkflowHiddenInputFields from '../workflow-hidden-input-fields'
 import style from './style.module.css'
 
-type EmbeddedDialogContentProps = Readonly<{
+type EmbeddedDialogContentProps = {
   siteInfo?: Partial<Pick<AppDetailSiteResponse, 'chat_color_theme' | 'chat_color_theme_inverted'>>
   accessToken: string
   appBaseUrl?: string
   webAppRoute?: EmbeddedWebAppRoute
   hiddenInputs?: WorkflowHiddenStartVariable[]
-}>
+}
 
 const OPTION_KEYS = ['iframe', 'scripts', 'chromePlugin'] as const
 const prefixEmbedded = 'overview.appInfo.embedded'
@@ -97,14 +105,11 @@ const buildEmbeddedIframeUrl = async ({
 const AsyncEmbeddedOptionContent = ({
   option,
   iframeUrlPromise,
-  latestResolvedIframeUrlRef,
 }: {
   option: Option
   iframeUrlPromise: Promise<string>
-  latestResolvedIframeUrlRef: MutableRefObject<string>
 }) => {
   const iframeUrl = use(iframeUrlPromise)
-  latestResolvedIframeUrlRef.current = iframeUrl
 
   if (option === 'chromePlugin') return getChromePluginContent(iframeUrl)
 
@@ -120,14 +125,14 @@ const EmbeddedContent = ({
 }: Required<Pick<EmbeddedDialogContentProps, 'accessToken' | 'appBaseUrl'>> &
   Pick<EmbeddedDialogContentProps, 'siteInfo' | 'webAppRoute' | 'hiddenInputs'>) => {
   const { t } = useTranslation(['appOverview'])
-  const supportedHiddenInputs = useMemo<WorkflowHiddenStartVariable[]>(
-    () => (hiddenInputs ?? []).filter(isWorkflowLaunchInputSupported),
-    [hiddenInputs],
+  const supportedHiddenInputs: WorkflowHiddenStartVariable[] = (hiddenInputs ?? []).filter(
+    isWorkflowLaunchInputSupported,
   )
   const initialHiddenInputValues = useMemo(
     () => createWorkflowLaunchInitialValues(supportedHiddenInputs),
     [supportedHiddenInputs],
   )
+  const previewLabelId = useId()
   const [option, setOption] = useState<Option>('iframe')
   const [copiedOption, setCopiedOption] = useState<Option | null>(null)
   const [hiddenInputValues, setHiddenInputValues] = useState<
@@ -142,7 +147,8 @@ const EmbeddedContent = ({
       values: initialHiddenInputValues,
     }),
   )
-  const latestResolvedIframeUrlRef = useRef('')
+  // Keep showing the last resolved snippet while the next URL is being encoded.
+  const deferredIframeUrlPromise = useDeferredValue(previewIframeUrlPromise)
 
   const { data: currentEnv } = useSuspenseQuery({
     ...userProfileQueryOptions(),
@@ -215,12 +221,9 @@ const EmbeddedContent = ({
 
   return (
     <>
-      <DialogDescription className="mt-8 mb-4 system-sm-medium text-text-primary">
-        {t(($) => $[`${prefixEmbedded}.explanation`], { ns: 'appOverview' })}
-      </DialogDescription>
       {supportedHiddenInputs.length > 0 && (
         <Collapsible className="mb-6 rounded-xl border-[0.5px] border-components-panel-border bg-background-section">
-          <CollapsibleTrigger className="group flex w-full items-center justify-between gap-3 rounded-xl px-4 py-3 text-left">
+          <CollapsibleTrigger className="group flex w-full items-center justify-between gap-3 rounded-xl px-4 py-3 text-start">
             <div>
               <div className="system-sm-medium text-text-primary">
                 {t(($) => $[`${prefixEmbedded}.hiddenInputs.title`], { ns: 'appOverview' })}
@@ -272,12 +275,6 @@ const EmbeddedContent = ({
           ))}
         </TabsList>
         {OPTION_KEYS.map((v) => {
-          const previewFallback = latestResolvedIframeUrlRef.current
-            ? v === 'chromePlugin'
-              ? getChromePluginContent(latestResolvedIframeUrlRef.current)
-              : getEmbeddedIframeSnippet(latestResolvedIframeUrlRef.current)
-            : ''
-
           return (
             <TabsPanel key={v} value={v} tabIndex={-1}>
               {v === 'chromePlugin' && (
@@ -303,14 +300,18 @@ const EmbeddedContent = ({
                   'mt-6',
                 )}
               >
-                <div className="inline-flex items-center justify-start gap-2 self-stretch rounded-t-lg bg-background-section-burn py-1 pr-1 pl-3">
-                  <div className="shrink-0 grow system-sm-medium text-text-secondary">
+                <div className="inline-flex items-center justify-start gap-2 self-stretch rounded-t-lg bg-background-section-burn py-1 ps-3 pe-1">
+                  <div
+                    id={`${previewLabelId}-${v}`}
+                    className="min-w-0 flex-1 system-sm-medium wrap-break-word text-text-secondary"
+                  >
                     {t(($) => $[`${prefixEmbedded}.${v}`], { ns: 'appOverview' })}
                   </div>
                   <Tooltip>
                     <TooltipTrigger
                       render={
                         <IconButton
+                          className="shrink-0"
                           aria-label={
                             (copiedOption === v
                               ? t(($) => $[`${prefixEmbedded}.copied`], { ns: 'appOverview' })
@@ -333,23 +334,36 @@ const EmbeddedContent = ({
                     </TooltipContent>
                   </Tooltip>
                 </div>
-                <div className="flex max-h-[clamp(180px,calc(100dvh-320px),360px)] w-full items-start justify-start gap-2 overflow-auto p-3">
-                  <div className="shrink grow basis-0 font-mono text-[13px] leading-tight text-text-secondary">
-                    <pre className="select-text">
-                      {v === 'scripts' ? (
-                        scriptsContent
-                      ) : (
-                        <Suspense fallback={previewFallback}>
-                          <AsyncEmbeddedOptionContent
-                            option={v}
-                            iframeUrlPromise={previewIframeUrlPromise}
-                            latestResolvedIframeUrlRef={latestResolvedIframeUrlRef}
-                          />
-                        </Suspense>
-                      )}
-                    </pre>
-                  </div>
-                </div>
+                <ScrollArea className="w-full rounded-b-lg">
+                  <ScrollAreaViewport
+                    role="region"
+                    aria-labelledby={`${previewLabelId}-${v}`}
+                    tabIndex={0}
+                    className="flex max-h-[clamp(180px,calc(100dvh-320px),360px)] items-start justify-start gap-2 p-3"
+                  >
+                    <div className="shrink grow basis-0 font-mono text-[13px] leading-tight text-text-secondary">
+                      <pre className="select-text">
+                        {v === 'scripts' ? (
+                          scriptsContent
+                        ) : (
+                          <Suspense fallback="">
+                            <AsyncEmbeddedOptionContent
+                              option={v}
+                              iframeUrlPromise={deferredIframeUrlPromise}
+                            />
+                          </Suspense>
+                        )}
+                      </pre>
+                    </div>
+                  </ScrollAreaViewport>
+                  <ScrollAreaScrollbar orientation="vertical">
+                    <ScrollAreaThumb />
+                  </ScrollAreaScrollbar>
+                  <ScrollAreaScrollbar orientation="horizontal">
+                    <ScrollAreaThumb />
+                  </ScrollAreaScrollbar>
+                  <ScrollAreaCorner />
+                </ScrollArea>
               </div>
             </TabsPanel>
           )
@@ -369,22 +383,15 @@ export function EmbeddedDialogContent({
   const { t } = useTranslation(['appOverview', 'common'])
 
   return (
-    <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-160 flex-col overflow-hidden">
-      <DialogTitle className="shrink-0 title-2xl-semi-bold text-text-primary">
-        {t(($) => $[`${prefixEmbedded}.title`], { ns: 'appOverview' })}
-      </DialogTitle>
-      <DialogClose
-        render={
-          <IconButton
-            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            size="lg"
-            className="absolute inset-e-6 top-6"
-          >
-            <span aria-hidden className="i-ri-close-line size-4" />
-          </IconButton>
-        }
-      />
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+    <DialogContent className="w-160">
+      <DialogHeader>
+        <DialogTitle>{t(($) => $[`${prefixEmbedded}.title`], { ns: 'appOverview' })}</DialogTitle>
+        <DialogDescription>
+          {t(($) => $[`${prefixEmbedded}.explanation`], { ns: 'appOverview' })}
+        </DialogDescription>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
+      <DialogBody>
         <Suspense
           fallback={
             <div className="py-8 text-text-tertiary">{t(($) => $.loading, { ns: 'common' })}</div>
@@ -399,7 +406,7 @@ export function EmbeddedDialogContent({
             hiddenInputs={hiddenInputs}
           />
         </Suspense>
-      </div>
+      </DialogBody>
     </DialogContent>
   )
 }

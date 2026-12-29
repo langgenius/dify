@@ -1,4 +1,3 @@
-import type { RefObject } from 'react'
 import type { ToolNodeType } from '../types'
 import type { Props as FormProps } from '@/app/components/workflow/nodes/_base/components/before-run-form/form'
 import type { InputVar, ValueSelector, Variable } from '@/app/components/workflow/types'
@@ -15,7 +14,6 @@ type Params = {
   id: string
   payload: ToolNodeType
   runInputData: Record<string, any>
-  runInputDataRef: RefObject<Record<string, any>>
   getInputVars: (textList: string[]) => InputVar[]
   setRunInputData: (data: Record<string, any>) => void
   toVarInputs: (variables: Variable[]) => InputVar[]
@@ -48,7 +46,7 @@ const useSingleRunFormParams = ({
     [...hadVarParams, ...hadVarSettings].map((p) => {
       if (p.type === VarKindType.variable) {
         // handle the old wrong value not crash the page
-        if (!(p.value as any).join) return `{{#${p.value}#}}`
+        if (!p.value.join) return `{{#${p.value}#}}`
 
         return `{{#${(p.value as ValueSelector).join('.')}#}}`
       }

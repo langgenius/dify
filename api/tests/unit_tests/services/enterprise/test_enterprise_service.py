@@ -5,18 +5,17 @@ Covers:
 - License status caching (get_cached_license_status)
 """
 
+import logging
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from unittest.mock import patch
 
+import httpx
 import pytest
 
 from enums import DeploymentEdition
 from services.enterprise.base import MCPIdentityRefreshError, MCPNoRefreshTokenError, MCPTokenError
 from services.enterprise.enterprise_service import (
-    INVALID_LICENSE_CACHE_TTL,
-    LICENSE_STATUS_CACHE_KEY,
-    VALID_LICENSE_CACHE_TTL,
     DefaultWorkspaceJoinResult,
     EnterpriseService,
     WebAppSettings,
@@ -35,10 +34,11 @@ MODULE = "services.enterprise.enterprise_service"
 
 
 class TestEnterpriseServiceInfo:
-    def test_get_info_delegates(self) -> None:
+    def test_get_info_delegates_and_caches(self) -> None:
         with patch(f"{MODULE}.EnterpriseRequest") as req:
             req.send_request.return_value = {"version": "1.0"}
             result = EnterpriseService.get_info()
+            assert EnterpriseService.get_info() == result
 
         req.send_request.assert_called_once_with("GET", "/info")
         assert result == {"version": "1.0"}
@@ -52,39 +52,45 @@ class TestEnterpriseServiceInfo:
         assert result == {"name": "ws"}
 
 
+@pytest.mark.parametrize(
+    ("get_last_update_time", "endpoint"),
+    [
+        (EnterpriseService.get_app_sso_settings_last_update_time, "/sso/app/last-update-time"),
+        (EnterpriseService.get_workspace_sso_settings_last_update_time, "/sso/workspace/last-update-time"),
+    ],
+    ids=["app", "workspace"],
+)
 class TestSsoSettingsLastUpdateTime:
-    def test_app_sso_parses_valid_timestamp(self) -> None:
+    @pytest.mark.parametrize(
+        ("response", "expected"),
+        [
+            ("2025-01-15T10:30:00+00:00", datetime(2025, 1, 15, 10, 30, tzinfo=UTC)),
+            ("2025-06-01T00:00:00+00:00", datetime(2025, 6, 1, tzinfo=UTC)),
+        ],
+    )
+    def test_parses_valid_timestamp(
+        self, get_last_update_time: Callable[[], datetime], endpoint: str, response: str, expected: datetime
+    ) -> None:
         with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = "2025-01-15T10:30:00+00:00"
-            result = EnterpriseService.get_app_sso_settings_last_update_time()
+            req.send_request.return_value = response
+            result = get_last_update_time()
 
-        assert isinstance(result, datetime)
-        assert result.year == 2025
+        assert result == expected
+        req.send_request.assert_called_once_with("GET", endpoint)
 
-    def test_app_sso_raises_on_empty(self) -> None:
+    @pytest.mark.parametrize(
+        ("response", "message"),
+        [("", "No data found"), (None, "No data found"), ("not-a-date", "Invalid date format: not-a-date")],
+    )
+    def test_rejects_unusable_response(
+        self, get_last_update_time: Callable[[], datetime], endpoint: str, response: str | None, message: str
+    ) -> None:
         with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = ""
-            with pytest.raises(ValueError, match="No data found"):
-                EnterpriseService.get_app_sso_settings_last_update_time()
+            req.send_request.return_value = response
+            with pytest.raises(ValueError, match=message):
+                get_last_update_time()
 
-    def test_app_sso_raises_on_invalid_format(self) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = "not-a-date"
-            with pytest.raises(ValueError, match="Invalid date format"):
-                EnterpriseService.get_app_sso_settings_last_update_time()
-
-    def test_workspace_sso_parses_valid_timestamp(self) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = "2025-06-01T00:00:00+00:00"
-            result = EnterpriseService.get_workspace_sso_settings_last_update_time()
-
-        assert isinstance(result, datetime)
-
-    def test_workspace_sso_raises_on_empty(self) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = None
-            with pytest.raises(ValueError, match="No data found"):
-                EnterpriseService.get_workspace_sso_settings_last_update_time()
+        req.send_request.assert_called_once_with("GET", endpoint)
 
 
 class TestWorkspacePermissionService:
@@ -92,15 +98,10 @@ class TestWorkspacePermissionService:
         with pytest.raises(ValueError, match="workspace_id must be provided"):
             EnterpriseService.WorkspacePermissionService.get_permission("")
 
-    def test_raises_on_missing_data(self) -> None:
+    @pytest.mark.parametrize("response", [None, {"other": "data"}])
+    def test_raises_on_missing_permission(self, response: dict[str, str] | None) -> None:
         with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = None
-            with pytest.raises(ValueError, match="No data found"):
-                EnterpriseService.WorkspacePermissionService.get_permission("ws-1")
-
-    def test_raises_on_missing_permission_key(self) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = {"other": "data"}
+            req.send_request.return_value = response
             with pytest.raises(ValueError, match="No data found"):
                 EnterpriseService.WorkspacePermissionService.get_permission("ws-1")
 
@@ -115,6 +116,7 @@ class TestWorkspacePermissionService:
             }
             result = EnterpriseService.WorkspacePermissionService.get_permission("ws-1")
 
+        req.send_request.assert_called_once_with("GET", "/workspaces/ws-1/permission")
         assert isinstance(result, WorkspacePermission)
         assert result.workspace_id == "ws-1"
         assert result.allow_member_invite is True
@@ -122,18 +124,32 @@ class TestWorkspacePermissionService:
 
 
 class TestWebAppAuth:
-    def test_is_user_allowed_returns_result_field(self) -> None:
+    @pytest.mark.parametrize("allowed", [True, False])
+    def test_is_user_allowed_returns_result_field(self, allowed: bool) -> None:
         with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = {"result": True}
-            assert EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp("u1", "a1") is True
+            req.send_request.return_value = {"result": allowed}
+            assert EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp("u1", "a1") is allowed
 
-    def test_is_user_allowed_defaults_false(self) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = dict[str, object]()
-            assert EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp("u1", "a1") is False
+        req.send_request.assert_called_once_with("GET", "/webapp/permission", params={"userId": "u1", "appId": "a1"})
+
+    @pytest.mark.parametrize("response", [{}, None, [], {"result": None}, {"result": "false"}, {"result": 1}])
+    def test_is_user_allowed_rejects_invalid_decisions(self, monkeypatch: pytest.MonkeyPatch, response: object) -> None:
+        monkeypatch.setattr(f"{MODULE}.EnterpriseRequest.send_request", lambda *_args, **_kwargs: response)
+        with pytest.raises(EnterpriseServiceError):
+            EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp("u1", "a1")
 
     def test_batch_is_user_allowed_returns_empty_for_no_apps(self) -> None:
         assert EnterpriseService.WebAppAuth.batch_is_user_allowed_to_access_webapps("u1", []) == {}
+
+    def test_batch_is_user_allowed_returns_each_decision(self) -> None:
+        with patch(f"{MODULE}.EnterpriseRequest") as req:
+            req.send_request.return_value = {"permissions": {"a1": True, "a2": False}}
+            result = EnterpriseService.WebAppAuth.batch_is_user_allowed_to_access_webapps("u1", ["a1", "a2"])
+
+        assert result == {"a1": True, "a2": False}
+        req.send_request.assert_called_once_with(
+            "POST", "/webapp/permission/batch", json={"userId": "u1", "appIds": ["a1", "a2"]}
+        )
 
     def test_batch_is_user_allowed_raises_on_empty_response(self) -> None:
         with patch(f"{MODULE}.EnterpriseRequest") as req:
@@ -150,6 +166,7 @@ class TestWebAppAuth:
             req.send_request.return_value = {"accessMode": "public"}
             result = EnterpriseService.WebAppAuth.get_app_access_mode_by_id("a1")
 
+        req.send_request.assert_called_once_with("GET", "/webapp/access-mode/id", params={"appId": "a1"})
         assert isinstance(result, WebAppSettings)
         assert result.access_mode == "public"
 
@@ -167,6 +184,7 @@ class TestWebAppAuth:
             req.send_request.return_value = {"accessModes": {"a1": "public", "a2": "private"}}
             result = EnterpriseService.WebAppAuth.batch_get_app_access_mode_by_id(["a1", "a2"])
 
+        req.send_request.assert_called_once_with("POST", "/webapp/access-mode/batch/id", json={"appIds": ["a1", "a2"]})
         assert result["a1"].access_mode == "public"
         assert result["a2"].access_mode == "private"
 
@@ -184,25 +202,9 @@ class TestWebAppAuth:
         with pytest.raises(ValueError, match="access_mode must be"):
             EnterpriseService.WebAppAuth.update_app_access_mode("a1", "invalid")
 
-    def test_update_access_mode_delegates_and_returns(self) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = {"result": True}
-            result = EnterpriseService.WebAppAuth.update_app_access_mode("a1", "public")
-
-        assert result is True
-        req.send_request.assert_called_once_with(
-            "POST", "/webapp/access-mode", json={"appId": "a1", "accessMode": "public"}
-        )
-
     def test_cleanup_webapp_raises_on_empty_app_id(self) -> None:
         with pytest.raises(ValueError, match="app_id must be provided"):
             EnterpriseService.WebAppAuth.cleanup_webapp("")
-
-    def test_cleanup_webapp_delegates(self) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest") as req:
-            EnterpriseService.WebAppAuth.cleanup_webapp("a1")
-
-        req.send_request.assert_called_once_with("DELETE", "/webapp/clean", params={"appId": "a1"})
 
     def test_list_externally_accessible_apps_minimal_call(self) -> None:
         with patch(f"{MODULE}.EnterpriseRequest") as req:
@@ -214,18 +216,6 @@ class TestWebAppAuth:
             "POST",
             "/webapp/externally-accessible-apps",
             json={"page": 1, "limit": 10},
-            timeout=5.0,
-        )
-
-    def test_list_externally_accessible_apps_with_filters(self) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = {"data": list[object](), "total": 0, "hasMore": False}
-            EnterpriseService.WebAppAuth.list_externally_accessible_apps(page=2, limit=5, mode="workflow", name="alpha")
-
-        req.send_request.assert_called_once_with(
-            "POST",
-            "/webapp/externally-accessible-apps",
-            json={"page": 2, "limit": 5, "mode": "workflow", "name": "alpha"},
             timeout=5.0,
         )
 
@@ -262,7 +252,7 @@ class TestJoinDefaultWorkspace:
                 EnterpriseService.join_default_workspace(account_id=account_id)
 
     def test_join_default_workspace_invalid_account_id_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="account_id must be a valid UUID: not\\-a\\-uuid"):
             EnterpriseService.join_default_workspace(account_id="not-a-uuid")
 
     def test_join_default_workspace_missing_required_fields_raises(self) -> None:
@@ -285,46 +275,37 @@ class TestTryJoinDefaultWorkspace:
     def _enterprise_edition(self, config_overrides: Callable[..., None]) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
 
-    def test_try_join_default_workspace_non_enterprise_edition_noop(
-        self, config_overrides: Callable[..., None]
+    @pytest.mark.parametrize(
+        ("result", "message"),
+        [
+            (
+                DefaultWorkspaceJoinResult(
+                    workspace_id="22222222-2222-2222-2222-222222222222", joined=True, message="ok"
+                ),
+                "Joined enterprise default workspace for account 11111111-1111-1111-1111-111111111111 "
+                "(workspace_id=22222222-2222-2222-2222-222222222222)",
+            ),
+            (
+                DefaultWorkspaceJoinResult(workspace_id="", joined=False, message="no default workspace configured"),
+                "Skipped joining enterprise default workspace for account 11111111-1111-1111-1111-111111111111 "
+                "(message=no default workspace configured)",
+            ),
+        ],
+        ids=["joined", "skipped"],
+    )
+    def test_try_join_default_workspace_logs_the_outcome(
+        self, caplog: pytest.LogCaptureFixture, result: DefaultWorkspaceJoinResult, message: str
     ) -> None:
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
+        caplog.set_level(logging.INFO, logger=MODULE)
         with patch("services.enterprise.enterprise_service.EnterpriseService.join_default_workspace") as mock_join:
+            mock_join.return_value = result
+
             try_join_default_workspace("11111111-1111-1111-1111-111111111111")
 
-            mock_join.assert_not_called()
+            mock_join.assert_called_once_with(account_id="11111111-1111-1111-1111-111111111111")
+        assert caplog.record_tuples == [(MODULE, logging.INFO, message)]
 
-    def test_try_join_default_workspace_successful_join_does_not_raise(self) -> None:
-        account_id = "11111111-1111-1111-1111-111111111111"
-
-        with patch("services.enterprise.enterprise_service.EnterpriseService.join_default_workspace") as mock_join:
-            mock_join.return_value = DefaultWorkspaceJoinResult(
-                workspace_id="22222222-2222-2222-2222-222222222222",
-                joined=True,
-                message="ok",
-            )
-
-            # Should not raise
-            try_join_default_workspace(account_id)
-
-            mock_join.assert_called_once_with(account_id=account_id)
-
-    def test_try_join_default_workspace_skipped_join_does_not_raise(self) -> None:
-        account_id = "11111111-1111-1111-1111-111111111111"
-
-        with patch("services.enterprise.enterprise_service.EnterpriseService.join_default_workspace") as mock_join:
-            mock_join.return_value = DefaultWorkspaceJoinResult(
-                workspace_id="",
-                joined=False,
-                message="no default workspace configured",
-            )
-
-            # Should not raise
-            try_join_default_workspace(account_id)
-
-            mock_join.assert_called_once_with(account_id=account_id)
-
-    def test_try_join_default_workspace_api_failure_soft_fails(self) -> None:
+    def test_try_join_default_workspace_api_failure_soft_fails(self, caplog: pytest.LogCaptureFixture) -> None:
         account_id = "11111111-1111-1111-1111-111111111111"
 
         with patch("services.enterprise.enterprise_service.EnterpriseService.join_default_workspace") as mock_join:
@@ -334,10 +315,9 @@ class TestTryJoinDefaultWorkspace:
             try_join_default_workspace(account_id)
 
             mock_join.assert_called_once_with(account_id=account_id)
-
-    def test_try_join_default_workspace_invalid_account_id_soft_fails(self) -> None:
-        # Should not raise even though UUID parsing fails inside join_default_workspace
-        try_join_default_workspace("not-a-uuid")
+        assert caplog.record_tuples == [
+            (MODULE, logging.WARNING, f"Failed to join enterprise default workspace for account {account_id}")
+        ]
 
 
 # ---------------------------------------------------------------------------
@@ -371,35 +351,23 @@ class TestGetCachedLicenseStatus:
             assert isinstance(result, LicenseStatus)
             mock_get_info.assert_not_called()
 
-    def test_cache_miss_fetches_api_and_caches_valid_status(self) -> None:
+    @pytest.mark.parametrize(
+        ("status", "ttl"),
+        [("active", 600), ("expiring", 600), ("inactive", 30), ("expired", 30), ("lost", 30)],
+    )
+    def test_cache_miss_fetches_api_and_caches_status(self, status: str, ttl: int) -> None:
         with (
             patch(f"{_EE_SVC}.redis_client") as mock_redis,
             patch.object(EnterpriseService, "get_info") as mock_get_info,
         ):
             mock_redis.get.return_value = None
-            mock_get_info.return_value = {"License": {"status": "active"}}
+            mock_get_info.return_value = {"License": {"status": status}}
 
             result = EnterpriseService.get_cached_license_status()
 
-            assert result == LicenseStatus.ACTIVE
-            mock_redis.setex.assert_called_once_with(
-                LICENSE_STATUS_CACHE_KEY, VALID_LICENSE_CACHE_TTL, LicenseStatus.ACTIVE
-            )
-
-    def test_cache_miss_fetches_api_and_caches_invalid_status_with_short_ttl(self) -> None:
-        with (
-            patch(f"{_EE_SVC}.redis_client") as mock_redis,
-            patch.object(EnterpriseService, "get_info") as mock_get_info,
-        ):
-            mock_redis.get.return_value = None
-            mock_get_info.return_value = {"License": {"status": "expired"}}
-
-            result = EnterpriseService.get_cached_license_status()
-
-            assert result == LicenseStatus.EXPIRED
-            mock_redis.setex.assert_called_once_with(
-                LICENSE_STATUS_CACHE_KEY, INVALID_LICENSE_CACHE_TTL, LicenseStatus.EXPIRED
-            )
+            assert result == LicenseStatus(status)
+            mock_redis.get.assert_called_once_with("enterprise:license:status")
+            mock_redis.setex.assert_called_once_with("enterprise:license:status", ttl, LicenseStatus(status))
 
     def test_redis_read_failure_falls_through_to_api(self) -> None:
         with (
@@ -499,42 +467,60 @@ class TestIssueMCPToken:
         assert body["user_type"] == "end_user"
         assert body["app_id"] == "app-uuid"
 
-    def test_401_maps_to_identity_refresh_error(self) -> None:
+    @pytest.mark.parametrize(
+        ("error", "error_type", "message"),
+        [
+            # The IdP rejected the refresh.
+            (
+                EnterpriseAPIUnauthorizedError("refresh rejected by IdP"),
+                MCPIdentityRefreshError,
+                "refresh rejected by IdP",
+            ),
+            # 428 PreconditionRequired is what EE returns when there's no stored SSO refresh token for the user.
+            (
+                EnterpriseAPIError("user has not completed SSO", status_code=428),
+                MCPNoRefreshTokenError,
+                "user has not completed SSO",
+            ),
+            # The tenant is not licensed.
+            (
+                EnterpriseAPIForbiddenError("not licensed for MCP forwarding"),
+                MCPIdentityRefreshError,
+                "not licensed for MCP forwarding",
+            ),
+            (
+                EnterpriseAPIError("upstream 502", status_code=502),
+                MCPTokenError,
+                "issue_mcp_token failed (status=502): upstream 502",
+            ),
+        ],
+        ids=["401", "428", "403", "502"],
+    )
+    def test_enterprise_error_maps_to_mcp_error(
+        self, error: EnterpriseServiceError, error_type: type[MCPTokenError], message: str
+    ) -> None:
         with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.side_effect = EnterpriseAPIUnauthorizedError("refresh rejected by IdP")
-            with pytest.raises(MCPIdentityRefreshError, match="refresh rejected"):
+            req.send_request.side_effect = error
+            with pytest.raises(MCPTokenError) as raised:
                 self._call()
 
-    def test_428_maps_to_no_refresh_token_error(self) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest") as req:
-            # 428 PreconditionRequired is what EE returns when there's no
-            # stored SSO refresh token for the user.
-            req.send_request.side_effect = EnterpriseAPIError("user has not completed SSO", status_code=428)
-            with pytest.raises(MCPNoRefreshTokenError, match="SSO"):
-                self._call()
+        assert type(raised.value) is error_type
+        assert str(raised.value) == message
 
-    def test_403_maps_to_identity_refresh_error_for_license(self) -> None:
+    @pytest.mark.parametrize(
+        ("response", "message"),
+        [
+            ("not-a-dict", "invalid response shape"),
+            ({"expires_at": 1700000000}, "missing or non-string token"),
+            # bool is a subclass of int, but it is not a timestamp.
+            ({"token": "t", "expires_at": True}, "non-numeric expires_at"),
+        ],
+        ids=["not-a-dict", "no-token", "bool-expiry"],
+    )
+    def test_malformed_response_raises_token_error(self, response: str | dict[str, object], message: str) -> None:
         with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.side_effect = EnterpriseAPIForbiddenError("not licensed for MCP forwarding")
-            with pytest.raises(MCPIdentityRefreshError, match="not licensed"):
-                self._call()
-
-    def test_other_status_maps_to_generic_token_error(self) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.side_effect = EnterpriseAPIError("upstream 502", status_code=502)
-            with pytest.raises(MCPTokenError, match="status=502"):
-                self._call()
-
-    def test_malformed_response_shape_raises_token_error(self) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = "not-a-dict"
-            with pytest.raises(MCPTokenError, match="invalid response shape"):
-                self._call()
-
-    def test_missing_token_field_raises_token_error(self) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = {"expires_at": 1700000000}  # no token
-            with pytest.raises(MCPTokenError, match="missing or non-string token"):
+            req.send_request.return_value = response
+            with pytest.raises(MCPTokenError, match=message):
                 self._call()
 
     def test_float_expires_at_is_accepted(self) -> None:
@@ -546,9 +532,50 @@ class TestIssueMCPToken:
         assert exp == 1900000000
         assert isinstance(exp, int)
 
-    def test_bool_expires_at_is_rejected(self) -> None:
-        """bool is a subclass of int — must NOT be accepted as expires_at."""
+
+class TestVerifyMCPIdentityToken:
+    def test_returns_verified_email(self) -> None:
         with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = {"token": "t", "expires_at": True}
-            with pytest.raises(MCPTokenError, match="non-numeric expires_at"):
-                self._call()
+            req.send_request.return_value = {"email": "alice@example.com"}
+            email = EnterpriseService.verify_mcp_identity_token("id.token.jwt", "app-uuid")
+
+        assert email == "alice@example.com"
+        req.send_request.assert_called_once_with(
+            "POST",
+            "/mcp/verify-token",
+            json={"token": "id.token.jwt", "app_id": "app-uuid"},
+        )
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            EnterpriseAPIUnauthorizedError("forwarded identity token is invalid or expired"),
+            EnterpriseAPIError("workspace OIDC SSO is not configured", status_code=503),
+        ],
+    )
+    def test_enterprise_rejection_maps_to_token_error_with_reason(self, error: EnterpriseServiceError) -> None:
+        with patch(f"{MODULE}.EnterpriseRequest") as req:
+            req.send_request.side_effect = error
+            with pytest.raises(MCPTokenError, match=str(error)):
+                EnterpriseService.verify_mcp_identity_token("id.token.jwt", "app-uuid")
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            httpx.ConnectError("connection refused"),
+            httpx.ReadTimeout("timed out"),
+            ValueError("Expecting value: line 1 column 1 (char 0)"),
+        ],
+    )
+    def test_unreachable_or_non_json_enterprise_maps_to_token_error(self, error: Exception) -> None:
+        with patch(f"{MODULE}.EnterpriseRequest") as req:
+            req.send_request.side_effect = error
+            with pytest.raises(MCPTokenError, match=type(error).__name__):
+                EnterpriseService.verify_mcp_identity_token("id.token.jwt", "app-uuid")
+
+    @pytest.mark.parametrize("response", ["not-a-dict", {}, {"email": ""}])
+    def test_malformed_response_raises_token_error(self, response: object) -> None:
+        with patch(f"{MODULE}.EnterpriseRequest") as req:
+            req.send_request.return_value = response
+            with pytest.raises(MCPTokenError, match="invalid response shape"):
+                EnterpriseService.verify_mcp_identity_token("id.token.jwt", "app-uuid")

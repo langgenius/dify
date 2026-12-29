@@ -1,0 +1,51 @@
+---
+title: Text Link
+description: A navigation link for prose and standalone UI surfaces.
+---
+
+import { TextLinkExternalDemo } from './demos/external'
+import { TextLinkHeroDemo } from './demos/hero'
+import { TextLinkUnderlineDemo } from './demos/underline'
+
+<Demo preview={<TextLinkHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- **Navigate, do not trigger actions**: Use `TextLink` when activation leads to another route, document or URL. Use [`Button`](/components/button) for actions.
+- **Keep underlines in prose**: Leave the default `underline="always"` inside sentences so users do not rely on color alone. Use `underline="hover"` only for standalone links whose placement already signals navigation.
+- **Separate new-tab behavior from the external arrow**: `target="_blank"` announces a new tab, preserves `noopener noreferrer` in `rel`, and shows the external arrow; pass a localized `newTabLabel` in translated apps. Use `external` only to override the arrow independently.
+- **Compose router links with `render`**: Pass a framework router link to `render`, and keep `target`, `rel`, `className` and `children` on `TextLink`. The rendered component must forward props and its ref to an anchor.
+
+## Anatomy
+
+```tsx
+import { TextLink } from '@langgenius/dify-ui/text-link'
+```
+
+```tsx
+<TextLink href="/settings/members">Manage members</TextLink>
+```
+
+## Examples
+
+### Underline modes
+
+`always` (the default) stays visible in prose; `hover` keeps standalone links quiet until hovered.
+
+<Demo preview={<TextLinkUnderlineDemo />}>
+  <include meta='title="underline.tsx"'>./demos/underline.tsx</include>
+</Demo>
+
+### New-tab link
+
+`target="_blank"` marks an external destination that opens in a new tab.
+
+<Demo preview={<TextLinkExternalDemo />}>
+  <include meta='title="external.tsx"'>./demos/external.tsx</include>
+</Demo>
+
+## API reference
+
+<ApiReference module="text-link" />

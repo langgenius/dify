@@ -1,5 +1,5 @@
 from json.decoder import JSONDecodeError
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 from unittest.mock import patch
 
 import httpx
@@ -13,12 +13,12 @@ from core.tools.utils.parser import ApiBasedToolSchemaParser
 
 
 @pytest.fixture
-def app():
+def app() -> Flask:
     app = Flask(__name__)
     return app
 
 
-def test_parse_openapi_to_tool_bundle_operation_id(app: Flask):
+def test_parse_openapi_to_tool_bundle_operation_id(app: Flask) -> None:
     openapi = {
         "openapi": "3.0.0",
         "info": {"title": "Simple API", "version": "1.0.0"},
@@ -64,7 +64,7 @@ def test_parse_openapi_to_tool_bundle_operation_id(app: Flask):
     assert tool_bundles[2].operation_id == "createResource"
 
 
-def test_parse_openapi_to_tool_bundle_properties_all_of(app: Flask):
+def test_parse_openapi_to_tool_bundle_properties_all_of(app: Flask) -> None:
     openapi = {
         "openapi": "3.0.0",
         "info": {"title": "Simple API", "version": "1.0.0"},
@@ -113,19 +113,21 @@ def test_parse_openapi_to_tool_bundle_properties_all_of(app: Flask):
     with app.test_request_context():
         tool_bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
 
-    assert tool_bundles[0].parameters[0].type == "string"
-    assert tool_bundles[0].parameters[0].llm_description == "desc prop1"
+    parameters = tool_bundles[0].parameters
+    assert parameters is not None
+    assert parameters[0].type == "string"
+    assert parameters[0].llm_description == "desc prop1"
     # TODO: support enum in OpenAPI
     # assert set(tool_bundles[0].parameters[0].options) == {"option1", "option2", "option3"}
 
 
-def test_parse_openapi_to_tool_bundle_default_value_type_casting(app: Flask):
+def test_parse_openapi_to_tool_bundle_default_value_type_casting(app: Flask) -> None:
     """
     Test that default values are properly cast to match parameter types.
     This addresses the issue where array default values like [] cause validation errors
     when parameter type is inferred as string/number/boolean.
     """
-    openapi = {
+    openapi: dict[str, Any] = {
         "openapi": "3.0.0",
         "info": {"title": "Test API", "version": "1.0.0"},
         "servers": [{"url": "https://example.com"}],
@@ -173,10 +175,12 @@ def test_parse_openapi_to_tool_bundle_default_value_type_casting(app: Flask):
 
     assert len(tool_bundles) == 1
     bundle = tool_bundles[0]
-    assert len(bundle.parameters) == 4
+    parameters = bundle.parameters
+    assert parameters is not None
+    assert len(parameters) == 4
 
     # Find parameters by name
-    params_by_name = {param.name: param for param in bundle.parameters}
+    params_by_name = {param.name: param for param in parameters}
 
     # Check categories parameter (array type with [] default)
     categories_param = params_by_name["categories"]
@@ -199,7 +203,7 @@ def test_parse_openapi_to_tool_bundle_default_value_type_casting(app: Flask):
     assert available_param.default is True
 
 
-def test_sanitize_default_value_and_type_detection():
+def test_sanitize_default_value_and_type_detection() -> None:
     assert ApiBasedToolSchemaParser._sanitize_default_value([]) is None
     assert ApiBasedToolSchemaParser._sanitize_default_value({}) is None
     assert ApiBasedToolSchemaParser._sanitize_default_value("ok") == "ok"
@@ -225,7 +229,7 @@ def test_sanitize_default_value_and_type_detection():
     assert ApiBasedToolSchemaParser._get_tool_parameter_type({"type": "object"}) is None
 
 
-def test_parse_openapi_to_tool_bundle_server_env_and_refs(app):
+def test_parse_openapi_to_tool_bundle_server_env_and_refs(app: Flask) -> None:
     openapi = {
         "openapi": "3.0.0",
         "info": {"title": "API", "version": "1.0.0", "description": "API description"},
@@ -272,20 +276,20 @@ def test_parse_openapi_to_tool_bundle_server_env_and_refs(app):
     assert extra_info["description"] == "API description"
 
 
-def test_parse_openapi_to_tool_bundle_no_server_raises(app):
-    openapi = {"info": {"title": "x"}, "servers": [], "paths": {}}
+def test_parse_openapi_to_tool_bundle_no_server_raises(app: Flask) -> None:
+    openapi: dict[str, Any] = {"info": {"title": "x"}, "servers": [], "paths": {}}
     with app.test_request_context():
         with pytest.raises(ToolProviderNotFoundError, match="No server found"):
             ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
 
 
-def test_parse_openapi_yaml_to_tool_bundle_invalid_yaml(app):
+def test_parse_openapi_yaml_to_tool_bundle_invalid_yaml(app: Flask) -> None:
     with app.test_request_context():
         with pytest.raises(ToolApiSchemaError, match="Invalid openapi yaml"):
             ApiBasedToolSchemaParser.parse_openapi_yaml_to_tool_bundle("null")
 
 
-def test_parse_swagger_to_openapi_branches():
+def test_parse_swagger_to_openapi_branches() -> None:
     with pytest.raises(ToolApiSchemaError, match="No server found"):
         ApiBasedToolSchemaParser.parse_swagger_to_openapi({"info": {}, "paths": {}})
 
@@ -314,7 +318,36 @@ def test_parse_swagger_to_openapi_branches():
     assert warning["missing_summary"].startswith("No summary or description found")
 
 
-def test_parse_openai_plugin_json_branches(app):
+def test_parse_swagger_to_openapi_skips_path_level_parameters() -> None:
+    """Swagger path items may carry non-operation keys like path-level parameters."""
+    converted = ApiBasedToolSchemaParser.parse_swagger_to_openapi(
+        {
+            "servers": [{"url": "https://x"}],
+            "paths": {
+                "/items": {
+                    "parameters": [{"name": "limit", "in": "query", "type": "integer"}],
+                    "get": {"operationId": "listItems", "summary": "List items", "responses": {}},
+                }
+            },
+        }
+    )
+
+    assert converted["paths"]["/items"]["get"]["operationId"] == "listItems"
+    assert "parameters" not in converted["paths"]["/items"]
+
+
+def test_parse_swagger_to_openapi_null_summary_does_not_crash() -> None:
+    converted = ApiBasedToolSchemaParser.parse_swagger_to_openapi(
+        {
+            "servers": [{"url": "https://x"}],
+            "paths": {"/a": {"get": {"operationId": "getA", "summary": None, "responses": {}}}},
+        }
+    )
+
+    assert converted["paths"]["/a"]["get"]["summary"] == ""
+
+
+def test_parse_openai_plugin_json_branches(app: Flask) -> None:
     with app.test_request_context():
         with pytest.raises(ToolProviderNotFoundError, match="Invalid openai plugin json"):
             ApiBasedToolSchemaParser.parse_openai_plugin_json_to_tool_bundle("{bad")
@@ -325,7 +358,7 @@ def test_parse_openai_plugin_json_branches(app):
             )
 
 
-def test_parse_openai_plugin_json_http_branches(app):
+def test_parse_openai_plugin_json_http_branches(app: Flask) -> None:
     with app.test_request_context():
         response = httpx.Response(500, stream=httpx.ByteStream(b""))
         assert not response.is_closed
@@ -354,14 +387,14 @@ def test_parse_openai_plugin_json_http_branches(app):
         assert success_response.is_closed
 
 
-def test_auto_parse_json_yaml_failure():
+def test_auto_parse_json_yaml_failure() -> None:
     with patch("core.tools.utils.parser.json_loads", side_effect=JSONDecodeError("bad", "x", 0)):
         with patch("core.tools.utils.parser.safe_load", side_effect=YAMLError("bad yaml")):
             with pytest.raises(ToolApiSchemaError, match="Invalid api schema, schema is neither json nor yaml"):
                 ApiBasedToolSchemaParser.auto_parse_to_tool_bundle(":::")
 
 
-def test_auto_parse_openapi_success():
+def test_auto_parse_openapi_success() -> None:
     openapi_content = '{"openapi": "3.0.0", "servers": [{"url": "https://x"}], "info": {"title": "x"}, "paths": {}}'
     with patch(
         "core.tools.utils.parser.ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle",
@@ -373,15 +406,15 @@ def test_auto_parse_openapi_success():
     assert schema_type == ApiProviderSchemaType.OPENAPI
 
 
-def test_auto_parse_openapi_then_swagger():
+def test_auto_parse_openapi_then_swagger() -> None:
     openapi_content = '{"openapi": "3.0.0", "servers": [{"url": "https://x"}], "info": {"title": "x"}, "paths": {}}'
-    loaded_content = {
+    loaded_content: dict[str, Any] = {
         "openapi": "3.0.0",
         "servers": [{"url": "https://x"}],
         "info": {"title": "x"},
         "paths": {},
     }
-    converted_swagger = {
+    converted_swagger: dict[str, Any] = {
         "openapi": "3.0.0",
         "servers": [{"url": "https://x"}],
         "info": {"title": "x"},
@@ -406,7 +439,7 @@ def test_auto_parse_openapi_then_swagger():
     mock_parse_openapi.assert_any_call(converted_swagger, extra_info={}, warning={})
 
 
-def test_auto_parse_openapi_swagger_then_plugin():
+def test_auto_parse_openapi_swagger_then_plugin() -> None:
     openapi_content = '{"openapi": "3.0.0", "servers": [{"url": "https://x"}], "info": {"title": "x"}, "paths": {}}'
     with patch(
         "core.tools.utils.parser.ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle",
@@ -426,13 +459,24 @@ def test_auto_parse_openapi_swagger_then_plugin():
     assert schema_type == ApiProviderSchemaType.OPENAI_PLUGIN
 
 
-def _minimal_openapi(servers: list[dict[str, Any]]) -> dict[str, Any]:
+class _ServerVariable(TypedDict):
+    default: str
+    enum: NotRequired[list[str]]
+
+
+class _Server(TypedDict):
+    url: str
+    env: NotRequired[str]
+    variables: NotRequired[dict[str, _ServerVariable]]
+
+
+def _minimal_openapi(servers: list[_Server], path: str) -> dict[str, Any]:
     return {
         "openapi": "3.0.0",
         "info": {"title": "Simple API", "version": "1.0.0"},
         "servers": servers,
         "paths": {
-            "/": {
+            path: {
                 "get": {
                     "summary": "Root endpoint",
                     "responses": {"200": {"description": "Successful response"}},
@@ -442,27 +486,116 @@ def _minimal_openapi(servers: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def test_parse_openapi_to_tool_bundle_request_env_without_env_key(app: Flask):
-    # A standard OpenAPI schema has no "env" key on its servers. When the
-    # X-Request-Env header is present, parsing must fall back to the first
-    # server URL instead of raising KeyError.
-    openapi = _minimal_openapi([{"url": "http://localhost:3000"}])
-    with app.test_request_context(headers={"X-Request-Env": "prod"}):
-        tool_bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
+@pytest.mark.parametrize(
+    ("servers", "path", "headers", "expected_url"),
+    [
+        # A standard OpenAPI schema has no "env" key on its servers. When the
+        # X-Request-Env header is present, parsing must fall back to the first
+        # server URL instead of raising KeyError.
+        pytest.param(
+            [{"url": "http://localhost:3000"}],
+            "/",
+            {"X-Request-Env": "prod"},
+            "http://localhost:3000/",
+            id="request-env-without-env-key",
+        ),
+        pytest.param(
+            [{"url": "http://localhost:3000", "env": "dev"}, {"url": "http://prod.example.com", "env": "prod"}],
+            "/",
+            {"X-Request-Env": "prod"},
+            "http://prod.example.com/",
+            id="request-env-matches-env-key",
+        ),
+        pytest.param(
+            [{"url": "https://api.example.com/v1/"}],
+            "/items",
+            dict[str, str](),
+            "https://api.example.com/v1/items",
+            id="trailing-slash-is-not-doubled",
+        ),
+        pytest.param(
+            [{"url": "https://api.example.com/v1"}],
+            "/items",
+            dict[str, str](),
+            "https://api.example.com/v1/items",
+            id="no-trailing-slash",
+        ),
+        pytest.param(
+            [
+                {
+                    "url": "https://{region}.api.example.com/{version}",
+                    "variables": {
+                        "region": {"default": "eu"},
+                        "version": {"default": "v2", "enum": ["v1", "v2"]},
+                    },
+                }
+            ],
+            "/",
+            dict[str, str](),
+            "https://eu.api.example.com/v2/",
+            id="server-variables-use-defaults",
+        ),
+        pytest.param(
+            [
+                {"url": "http://localhost:3000", "env": "dev"},
+                {
+                    "url": "https://{tenant}.example.com",
+                    "env": "prod",
+                    "variables": {"tenant": {"default": "acme"}},
+                },
+            ],
+            "/",
+            {"X-Request-Env": "prod"},
+            "https://acme.example.com/",
+            id="variables-of-the-request-env-server",
+        ),
+    ],
+)
+def test_parse_openapi_to_tool_bundle_server_url(
+    app: Flask, servers: list[_Server], path: str, headers: dict[str, str], expected_url: str
+) -> None:
+    with app.test_request_context(headers=headers):
+        bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(_minimal_openapi(servers, path))
 
-    assert len(tool_bundles) == 1
-    assert tool_bundles[0].server_url == "http://localhost:3000/"
+    assert [bundle.server_url for bundle in bundles] == [expected_url]
 
 
-def test_parse_openapi_to_tool_bundle_request_env_matches_env_key(app: Flask):
-    openapi = _minimal_openapi(
-        [
-            {"url": "http://localhost:3000", "env": "dev"},
-            {"url": "http://prod.example.com", "env": "prod"},
-        ]
-    )
-    with app.test_request_context(headers={"X-Request-Env": "prod"}):
-        tool_bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
+def test_openapi_31_nullable_union_parameter_type_is_parsed() -> None:
+    parameter = {
+        "name": "limit",
+        "in": "query",
+        "schema": {"type": ["integer", "null"]},
+    }
 
-    assert len(tool_bundles) == 1
-    assert tool_bundles[0].server_url == "http://prod.example.com/"
+    assert ApiBasedToolSchemaParser._get_tool_parameter_type(parameter) == ToolParameter.ToolParameterType.NUMBER
+
+
+def test_openapi_31_union_with_only_null_returns_none() -> None:
+    parameter = {"name": "value", "schema": {"type": ["null"]}}
+
+    assert ApiBasedToolSchemaParser._get_tool_parameter_type(parameter) is None
+
+
+def test_auto_parse_swagger_2_uses_host_base_path_and_schemes() -> None:
+    """A Swagger 2.0 document declares its server with host, basePath and schemes."""
+    swagger = """
+swagger: "2.0"
+info: {title: Petstore, version: "1.0"}
+host: petstore.example.com
+basePath: /v2
+schemes: [https]
+paths:
+  /pet/{petId}:
+    get:
+      operationId: getPetById
+      summary: Find pet by ID
+      parameters:
+        - {name: petId, in: path, required: true, type: integer}
+      responses: {200: {description: ok}}
+"""
+
+    bundles, schema_type = ApiBasedToolSchemaParser.auto_parse_to_tool_bundle(swagger)
+
+    assert schema_type == ApiProviderSchemaType.SWAGGER
+    assert [bundle.server_url for bundle in bundles] == ["https://petstore.example.com/v2/pet/{petId}"]
+    assert bundles[0].operation_id == "getPetById"

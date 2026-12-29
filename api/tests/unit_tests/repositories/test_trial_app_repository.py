@@ -1,11 +1,23 @@
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, Event
+from uuid import uuid4
 
 import pytest
 from pytest_mock import MockerFixture
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, event, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
+from models.agent import (
+    Agent,
+    AgentConfigRevision,
+    AgentConfigRevisionOperation,
+    AgentConfigSnapshot,
+    AgentScope,
+    AgentSource,
+)
 from models.model import AccountTrialAppRecord, App, AppMode, TrialApp
 from repositories.trial_app_repository import TrialAppRepository
 from services.trial_app_access_service import (
@@ -204,17 +216,93 @@ def _record(
         )
 
 
-def test_record_increments_existing_usage(sqlite_session_factory: sessionmaker[Session]) -> None:
-    app_id = str(uuid.uuid4())
-    account_id = str(uuid.uuid4())
+@pytest.mark.parametrize(("limit", "used"), [(0, None), (1, None), (3, 2)])
+# spec: explore-recommendations-and-trials/concurrent-requests-compete-for-the-last-trial
+def test_only_one_caller_enters_last_trial(
+    sqlite_session_factory: sessionmaker[Session], limit: int, used: int | None
+) -> None:
     with sqlite_session_factory.begin() as session:
-        session.add(AccountTrialAppRecord(app_id=app_id, account_id=account_id, count=3))
+        _add_trial(session, trial_limit=limit)
+        if used is not None:
+            session.add(AccountTrialAppRecord(app_id=_APP_ID, account_id=_ACCOUNT_ID, count=used))
+    repository = TrialAppRepository(sqlite_session_factory)
+    ready = Barrier(2, timeout=10)
+    refused = Event()
 
-    TrialAppRepository(sqlite_session_factory).record(app_id=app_id, account_id=account_id)
+    def call() -> bool:
+        ready.wait()
+        try:
+            with repository.reserve(app_id=_APP_ID, account_id=_ACCOUNT_ID):
+                assert refused.wait(timeout=10)
+                return True
+        except TrialAppUsageLimitExceededError:
+            refused.set()
+            return False
 
-    record = _record(sqlite_session_factory, app_id=app_id, account_id=account_id)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [executor.submit(call) for _ in range(2)]
+        assert sorted(f.result() for f in futures) == [False, True]
+    record = _record(sqlite_session_factory, app_id=_APP_ID, account_id=_ACCOUNT_ID)
     assert record is not None
-    assert record.count == 4
+    assert record.count == (used or 0) + 1
+
+
+def test_trial_refund_keeps_success_and_restores_first_use(sqlite_session_factory: sessionmaker[Session]) -> None:
+    with sqlite_session_factory.begin() as session:
+        _add_trial(session, trial_limit=2)
+    repository = TrialAppRepository(sqlite_session_factory)
+    with pytest.raises(RuntimeError), repository.reserve(app_id=_APP_ID, account_id=_ACCOUNT_ID):
+        raise RuntimeError()
+    assert _record(sqlite_session_factory, app_id=_APP_ID, account_id=_ACCOUNT_ID) is None
+
+    def fail_after_overlapping_success() -> None:
+        with repository.reserve(app_id=_APP_ID, account_id=_ACCOUNT_ID):
+            with repository.reserve(app_id=_APP_ID, account_id=_ACCOUNT_ID):
+                pass
+            raise RuntimeError()
+
+    with pytest.raises(RuntimeError):
+        fail_after_overlapping_success()
+    record = _record(sqlite_session_factory, app_id=_APP_ID, account_id=_ACCOUNT_ID)
+    assert record is not None
+    assert record.count == 1
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+def test_refund_failure_preserves_an_existing_error(
+    sqlite_session_factory: sessionmaker[Session], cancelled: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        _add_trial(session)
+    repository = TrialAppRepository(sqlite_session_factory)
+    original = RuntimeError("private provider failure")
+    db_error = OperationalError("private query", {}, RuntimeError("database unavailable"))
+
+    def fail_commit(_session: Session) -> None:
+        raise db_error
+
+    def use_trial() -> None:
+        with repository.reserve(app_id=_APP_ID, account_id=_ACCOUNT_ID) as reservation:
+            event.listen(sqlite_session_factory, "before_commit", fail_commit)
+            if not cancelled:
+                raise original
+            reservation.cancel()
+
+    expected = db_error if cancelled else original
+    try:
+        with pytest.raises(type(expected)) as caught:
+            use_trial()
+    finally:
+        event.remove(sqlite_session_factory, "before_commit", fail_commit)
+
+    assert caught.value is expected
+    record = _record(sqlite_session_factory, app_id=_APP_ID, account_id=_ACCOUNT_ID)
+    assert record is not None
+    assert record.count == 1
+    if not cancelled:
+        assert "Trial quota refund failed (OperationalError)" in caplog.text
+        assert "private" not in caplog.text
+        assert caplog.records[-1].__dict__["attributes"] == {"app_id": _APP_ID, "account_id": _ACCOUNT_ID}
 
 
 def test_record_does_not_commit_caller_session(sqlite_session_factory: sessionmaker[Session]) -> None:
@@ -222,10 +310,13 @@ def test_record_does_not_commit_caller_session(sqlite_session_factory: sessionma
     usage_app_id = str(uuid.uuid4())
     account_id = str(uuid.uuid4())
 
+    with sqlite_session_factory.begin() as session:
+        session.add(TrialApp(app_id=usage_app_id, tenant_id=_OWNER_TENANT_ID))
     with sqlite_session_factory() as caller_session:
         caller_session.add(AccountTrialAppRecord(app_id=pending_app_id, account_id=account_id, count=1))
 
-        TrialAppRepository(sqlite_session_factory).record(app_id=usage_app_id, account_id=account_id)
+        with TrialAppRepository(sqlite_session_factory).reserve(app_id=usage_app_id, account_id=account_id):
+            pass
 
         caller_session.rollback()
 
@@ -233,3 +324,61 @@ def test_record_does_not_commit_caller_session(sqlite_session_factory: sessionma
     usage = _record(sqlite_session_factory, app_id=usage_app_id, account_id=account_id)
     assert usage is not None
     assert usage.count == 1
+
+
+@pytest.mark.parametrize(
+    ("operation", "include_snapshot", "expected"),
+    [
+        (AgentConfigRevisionOperation.PUBLISH_DRAFT, True, True),
+        (AgentConfigRevisionOperation.IMPORT_PACKAGE, True, False),
+        (AgentConfigRevisionOperation.PUBLISH_DRAFT, False, False),
+    ],
+    ids=["published-with-dirty-draft", "unpublished-seed", "missing-snapshot"],
+)
+def test_agent_trial_requires_a_visible_existing_snapshot(
+    sqlite_session_factory: sessionmaker[Session],
+    operation: AgentConfigRevisionOperation,
+    include_snapshot: bool,
+    expected: bool,
+) -> None:
+    app_id, tenant_id, agent_id, snapshot_id = (str(uuid4()) for _ in range(4))
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                App(
+                    id=app_id,
+                    tenant_id=tenant_id,
+                    name="Trial Agent",
+                    mode=AppMode.AGENT,
+                    enable_site=True,
+                    enable_api=False,
+                ),
+                TrialApp(app_id=app_id, tenant_id=tenant_id),
+                Agent(
+                    id=agent_id,
+                    tenant_id=tenant_id,
+                    app_id=app_id,
+                    name="Agent",
+                    scope=AgentScope.ROSTER,
+                    source=AgentSource.AGENT_APP,
+                    active_config_snapshot_id=snapshot_id,
+                    active_config_is_published=False,
+                ),
+                AgentConfigRevision(
+                    tenant_id=tenant_id,
+                    agent_id=agent_id,
+                    current_snapshot_id=snapshot_id,
+                    revision=1,
+                    operation=operation,
+                ),
+            ]
+        )
+        if include_snapshot:
+            session.add(
+                AgentConfigSnapshot(
+                    id=snapshot_id, tenant_id=tenant_id, agent_id=agent_id, version=1, config_snapshot={}
+                )
+            )
+
+    result = TrialAppRepository(sqlite_session_factory).existing_ids([app_id])
+    assert result == (frozenset({app_id}) if expected else frozenset())

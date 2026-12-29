@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, override
 
 from configs import dify_config
+from core.db.session_factory import session_factory
+from core.rbac.entities import RBACPermission
 from services.enterprise.base import EnterpriseRequest
 from services.rbac.contracts import (
     AccessMatrixItem,
@@ -82,9 +84,115 @@ def _inner_call(
     )
 
 
+def _commit_knowledge_fs_rbac_invalidation(
+    *,
+    tenant_id: str,
+    actor_account_id: str | None,
+    member_account_id: str | None = None,
+) -> None:
+    """Commit one local invalidation after its remote RBAC mutation succeeded."""
+    from services.knowledge_fs.membership_changes import (
+        KnowledgeFSWorkspaceMembershipChange,
+        apply_workspace_membership_change,
+        apply_workspace_rbac_role_change,
+    )
+
+    with session_factory.create_session() as session:
+        try:
+            if member_account_id is None:
+                apply_workspace_rbac_role_change(session=session, tenant_id=tenant_id)
+            else:
+                apply_workspace_membership_change(
+                    session=session,
+                    tenant_id=tenant_id,
+                    actor_account_id=actor_account_id or "",
+                    account_ids=(member_account_id,),
+                    change=KnowledgeFSWorkspaceMembershipChange.ROLE_CHANGED,
+                )
+            session.commit()
+        except Exception:
+            session.rollback()
+            logger.exception(
+                "KnowledgeFS RBAC invalidation failed after remote mutation tenant_id=%s actor_account_id=%s",
+                tenant_id,
+                actor_account_id,
+            )
+            raise
+
+
 def _resource_id_params(resource_type: RBACResourceType | str, resource_id: str) -> dict[str, str]:
     resolved = resource_type if isinstance(resource_type, RBACResourceType) else RBACResourceType(resource_type)
     return {"resource_type": resolved.value, resolved.route.id_param: resource_id.strip()}
+
+
+def sync_creator_access_policy_member_bindings(
+    tenant_id: str,
+    account_id: str,
+    resource_type: RBACResourceType | str,
+    resource_id: str,
+) -> None:
+    """Create the creator bindings required for immediate resource access.
+
+    Callers that cannot return a usable resource without creator access should
+    use this strict variant and compensate their resource write on failure.
+    """
+    if not dify_config.RBAC_ENABLED:
+        return
+    bindings = RBACService.AccessPolicies.sync_creator_access_policy_member_bindings(
+        tenant_id,
+        account_id,
+        resource_type=resource_type,
+        resource_id=resource_id,
+    )
+    if resource_type in (RBACResourceType.APP, RBACResourceType.DATASET, RBACResourceType.AGENT):
+        policy_ids = sorted(
+            {
+                binding.access_policy_id
+                for binding in bindings
+                if binding.tenant_id == tenant_id
+                and binding.resource_type == resource_type
+                and binding.resource_id == resource_id
+                and binding.account_id == account_id
+                and binding.access_policy_id
+            }
+        )
+        if not policy_ids:
+            raise ValueError("Creator sync returned no matching resource policy binding")
+        # Policy bindings alone do not satisfy the resource whitelist gate.
+        # Append the returned creator policies without replacing other members or policies.
+        if resource_type == RBACResourceType.APP:
+            RBACService.AppAccess.append_whitelist_members_batch(
+                tenant_id,
+                account_id,
+                [
+                    AppendAppWhitelistMembersBatchItem(
+                        app_id=resource_id, account_ids=[account_id], policy_id=policy_id
+                    )
+                    for policy_id in policy_ids
+                ],
+            )
+        elif resource_type == RBACResourceType.DATASET:
+            RBACService.DatasetAccess.append_whitelist_members_batch(
+                tenant_id,
+                account_id,
+                [
+                    AppendDatasetWhitelistMembersBatchItem(
+                        dataset_id=resource_id, account_ids=[account_id], policy_id=policy_id
+                    )
+                    for policy_id in policy_ids
+                ],
+            )
+        else:
+            RBACService.AgentAccess.append_whitelist_members_batch(
+                tenant_id,
+                account_id,
+                [
+                    AppendAgentWhitelistMembersBatchItem(
+                        agent_id=resource_id, account_ids=[account_id], policy_id=policy_id
+                    )
+                    for policy_id in policy_ids
+                ],
+            )
 
 
 def try_sync_creator_access_policy_member_bindings(
@@ -93,15 +201,9 @@ def try_sync_creator_access_policy_member_bindings(
     resource_type: RBACResourceType | str,
     resource_id: str,
 ) -> None:
-    if not dify_config.RBAC_ENABLED:
-        return
+    """Best-effort creator bindings for legacy callers that cannot compensate."""
     try:
-        RBACService.AccessPolicies.sync_creator_access_policy_member_bindings(
-            tenant_id,
-            account_id,
-            resource_type=resource_type,
-            resource_id=resource_id,
-        )
+        sync_creator_access_policy_member_bindings(tenant_id, account_id, resource_type, resource_id)
     except Exception:
         logger.warning(
             "Failed to sync creator access policy member binding for "
@@ -421,18 +523,24 @@ class RBACService:
     """
 
     # ------------------------------------------------------------------
-    # Permission catalog (screenshot 3: 新增/编辑角色 弹窗内的权限列表).
+    # Permission catalog (screenshot 3: permission list in the create/edit role dialog).
     # ------------------------------------------------------------------
     class Catalog:
         @staticmethod
         def workspace(
-            tenant_id: str, account_id: str | None = None, *, language: str | None = None
+            tenant_id: str,
+            account_id: str | None = None,
+            *,
+            billing_enabled: bool | None = None,
+            language: str | None = None,
         ) -> PermissionCatalogResponse:
+            params = {"billing_enabled": billing_enabled} if billing_enabled is not None else None
             data = _inner_call(
                 "GET",
                 f"{_INNER_PREFIX}/role-permissions/catalog",
                 tenant_id=tenant_id,
                 account_id=account_id,
+                params=params,
                 language=language,
             )
             return PermissionCatalogResponse.model_validate(data or {})
@@ -464,13 +572,13 @@ class RBACService:
             tenant_id: str,
             account_id: str | None = None,
             include_owner: int | None = None,
-            biiling_enabled: bool | None = None,
+            billing_enabled: bool | None = None,
             *,
             options: ListOption | None = None,
             language: str | None = None,
         ) -> Paginated[RBACRole]:
             params = (options or ListOption()).to_params(
-                {"include_owner": include_owner, "biiling_enabled": biiling_enabled}
+                {"include_owner": include_owner, "billing_enabled": billing_enabled}
             )
             params["dataset_operator_enabled"] = dify_config.DATASET_OPERATOR_ENABLED
             data = _inner_call(
@@ -608,6 +716,30 @@ class RBACService:
                 data=[RBACRoleAccount.model_validate(item) for item in data.get("data") or []],
                 pagination=Pagination.model_validate(data["pagination"]) if data.get("pagination") else None,
             )
+
+    class KnowledgeFSRoles(Roles):
+        """Couple successful remote role writes to durable KnowledgeFS invalidation.
+
+        Enterprise RBAC is remote, so the remote mutation must succeed before
+        the local epoch and revoke outbox transaction commits. A local failure
+        is rolled back and propagated so callers cannot mistake a partially
+        invalidated authorization change for success.
+        """
+
+        @staticmethod
+        @override
+        def update(
+            tenant_id: str, account_id: str | None, role_id: str, payload: RoleMutation, *, language: str | None = None
+        ) -> RBACRole:
+            result = RBACService.Roles.update(tenant_id, account_id, role_id, payload, language=language)
+            _commit_knowledge_fs_rbac_invalidation(tenant_id=tenant_id, actor_account_id=account_id)
+            return result
+
+        @staticmethod
+        @override
+        def delete(tenant_id: str, account_id: str | None, role_id: str, *, language: str | None = None) -> None:
+            RBACService.Roles.delete(tenant_id, account_id, role_id, language=language)
+            _commit_knowledge_fs_rbac_invalidation(tenant_id=tenant_id, actor_account_id=account_id)
 
     # ------------------------------------------------------------------
     # Access policies (Settings > Access Rules: create/edit permission sets).
@@ -1014,6 +1146,27 @@ class RBACService:
             )
             return data
 
+    class KnowledgeFSMemberRoles(MemberRoles):
+        """Remote member-role writes followed by durable KnowledgeFS invalidation."""
+
+        @staticmethod
+        @override
+        def replace(
+            tenant_id: str,
+            account_id: str | None,
+            member_account_id: str,
+            role_ids: list[str],
+            *,
+            language: str | None = None,
+        ) -> MemberRolesResponse:
+            result = RBACService.MemberRoles.replace(
+                tenant_id, account_id, member_account_id, role_ids, language=language
+            )
+            _commit_knowledge_fs_rbac_invalidation(
+                tenant_id=tenant_id, actor_account_id=account_id, member_account_id=member_account_id
+            )
+            return result
+
     class Migrations:
         @staticmethod
         def migrate_agent_manage_roles(
@@ -1115,6 +1268,39 @@ class RBACService:
                 language=language,
             )
             return _parse_resource_permission_keys_batch(data, resource_id_key="dataset_id")
+
+    class KnowledgeFSPermissions:
+        """Batch permission lookup for independent KnowledgeFS control-space IDs."""
+
+        @staticmethod
+        def batch_get(
+            tenant_id: str,
+            account_id: str | None,
+            control_space_ids: list[str],
+        ) -> dict[str, list[str]]:
+            """Return RBAC keys for the supplied IDs, using Enterprise only when RBAC is enabled."""
+            if not control_space_ids:
+                return {}
+            if not dify_config.RBAC_ENABLED:
+                # KnowledgeFS reuses the legacy knowledge base permission points; without
+                # RBAC every caller holds all of them.
+                permissions = [
+                    RBACPermission.DATASET_READONLY.value,
+                    RBACPermission.DATASET_CREATE_AND_MANAGEMENT.value,
+                    RBACPermission.DATASET_EDIT.value,
+                    RBACPermission.DATASET_DELETE.value,
+                    RBACPermission.DATASET_ACCESS_CONFIG.value,
+                    RBACPermission.DATASET_RETRIEVAL_RECALL.value,
+                ]
+                return dict.fromkeys(control_space_ids, permissions)
+            data = _inner_call(
+                "POST",
+                f"{_INNER_PREFIX}/knowledge-fs/permission-keys/batch",
+                tenant_id=tenant_id,
+                account_id=account_id,
+                json={"control_space_ids": control_space_ids},
+            )
+            return _parse_resource_permission_keys_batch(data, resource_id_key="control_space_id")
 
     class MyPermissions:
         @staticmethod

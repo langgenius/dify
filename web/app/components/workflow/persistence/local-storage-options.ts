@@ -1,58 +1,27 @@
-import { createLocalStorageState } from 'foxact/create-local-storage-state'
+import { isBoolean, isNumber } from 'es-toolkit/predicate'
+import { createLocalStorageItem, isOneOf } from '@/utils/storage'
 import { NOTE_SHOW_AUTHOR_STORAGE_KEY } from '../note-node/constants'
 import { ControlMode } from '../types'
 
-const WORKFLOW_NODE_PANEL_WIDTH_KEY = 'workflow-node-panel-width'
-const WORKFLOW_PREVIEW_PANEL_WIDTH_KEY = 'debug-and-preview-panel-width'
-const WORKFLOW_VARIABLE_INSPECT_PANEL_HEIGHT_KEY = 'workflow-variable-inpsect-panel-height'
-const WORKFLOW_OPERATION_MODE_KEY = 'workflow-operation-mode'
+export const nodePanelWidthStorage = createLocalStorageItem('workflow-node-panel-width', {
+  is: isNumber,
+})
 
-const rawStorageOptions = { raw: true } as const
-const numberStorageOptions = {
-  serializer: String,
-  deserializer: Number,
-} as const
+export const previewPanelWidthStorage = createLocalStorageItem('debug-and-preview-panel-width', {
+  is: isNumber,
+})
 
-export const isControlMode = (value: string | null): value is ControlMode => {
-  return (
-    value === ControlMode.Pointer || value === ControlMode.Hand || value === ControlMode.Comment
-  )
-}
-
-export const isFiniteNumber = (value: number | null): value is number => {
-  return value !== null && Number.isFinite(value)
-}
-
-const [_useWorkflowNodePanelWidth, useWorkflowNodePanelWidthValue, useSetWorkflowNodePanelWidth] =
-  createLocalStorageState<number>(WORKFLOW_NODE_PANEL_WIDTH_KEY, undefined, numberStorageOptions)
-
-const [_useDebugPreviewPanelWidth, useDebugPreviewPanelWidthValue, useSetDebugPreviewPanelWidth] =
-  createLocalStorageState<number>(WORKFLOW_PREVIEW_PANEL_WIDTH_KEY, undefined, numberStorageOptions)
-
-const [
-  _useWorkflowVariableInspectPanelHeight,
-  useWorkflowVariableInspectPanelHeightValue,
-  useSetWorkflowVariableInspectPanelHeight,
-] = createLocalStorageState<number>(
-  WORKFLOW_VARIABLE_INSPECT_PANEL_HEIGHT_KEY,
-  undefined,
-  numberStorageOptions,
+export const variableInspectPanelHeightStorage = createLocalStorageItem(
+  'workflow-variable-inpsect-panel-height',
+  { is: isNumber },
 )
 
-const [useWorkflowOperationMode, _useWorkflowOperationModeValue, _useSetWorkflowOperationMode] =
-  createLocalStorageState<string>(WORKFLOW_OPERATION_MODE_KEY, undefined, rawStorageOptions)
+export const controlModeStorage = createLocalStorageItem('workflow-operation-mode', {
+  is: isOneOf(ControlMode.Pointer, ControlMode.Hand, ControlMode.Comment),
+  format: 'text',
+})
 
-const [_useWorkflowNoteShowAuthor, useWorkflowNoteShowAuthorValue, useSetWorkflowNoteShowAuthor] =
-  createLocalStorageState<string>(NOTE_SHOW_AUTHOR_STORAGE_KEY, 'true', rawStorageOptions)
-
-export {
-  useDebugPreviewPanelWidthValue,
-  useSetDebugPreviewPanelWidth,
-  useSetWorkflowNodePanelWidth,
-  useSetWorkflowNoteShowAuthor,
-  useSetWorkflowVariableInspectPanelHeight,
-  useWorkflowNodePanelWidthValue,
-  useWorkflowNoteShowAuthorValue,
-  useWorkflowOperationMode,
-  useWorkflowVariableInspectPanelHeightValue,
-}
+export const noteShowAuthorStorage = createLocalStorageItem(NOTE_SHOW_AUTHOR_STORAGE_KEY, {
+  is: isBoolean,
+  defaultValue: true,
+})
