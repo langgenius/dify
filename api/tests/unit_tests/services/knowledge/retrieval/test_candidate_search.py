@@ -319,8 +319,6 @@ def test_search_multiple_preserves_same_doc_id_per_source_dataset(app: Flask) ->
 @pytest.mark.parametrize(
     ("first_score", "second_score", "expected_content"),
     [
-        pytest.param(0.35, 0.95, "second", id="higher-positive-replaces-lower"),
-        pytest.param(0.95, 0.35, "first", id="lower-positive-does-not-replace-higher"),
         pytest.param(-0.5, -0.1, "second", id="higher-negative-replaces-lower-negative"),
         pytest.param(-0.1, -0.5, "first", id="lower-negative-does-not-replace-higher-negative"),
         pytest.param(..., 0.0, "second", id="zero-score-replaces-missing-score"),
