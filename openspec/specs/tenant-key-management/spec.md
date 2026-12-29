@@ -132,7 +132,7 @@ Under `local`, an existing tenant's legacy key SHALL act as its implicit `defaul
 
 ### Requirement: Scope of tenant-encrypted data
 
-Every secret encrypted under a tenant's key SHALL be bound to a single owning tenant across all persisted workspace domains: model providers, tools and MCP providers, Agent app tool parameters, triggers, data sources and crawlers, secret workflow variables, API-based extensions, tracing, file scan, end-user connections, external agents and their trace snapshots, human-input channels/forms, and plugin integration secrets.
+Every secret encrypted under a tenant's key SHALL be bound to a single owning tenant across all persisted workspace domains: model providers, tools and MCP providers, Agent app tool parameters, managed difyctl personal access tokens (PATs) bound to native Agents, triggers, data sources and crawlers, secret workflow variables, API-based extensions, tracing, file scan, end-user connections, external agents and their trace snapshots, human-input channels/forms, and plugin integration secrets.
 
 #### Scenario: Inventory of tenant-encrypted workspace domains
 
@@ -142,6 +142,7 @@ Every secret encrypted under a tenant's key SHALL be bound to a single owning te
   - Model provider credentials, per-model credentials, and model load-balancing credentials
   - Built-in/plugin tool provider credentials, custom tool OAuth client secrets, custom API tool credentials, and MCP tool provider credentials, custom headers, and server URLs
   - Secret-input tool parameters saved in Agent app configurations
+  - The encrypted secret of each managed difyctl PAT bound to a native Agent
   - Trigger subscription credentials, secret fields in trigger subscription properties, and custom trigger OAuth client secrets
   - Data source OAuth/API-key bindings, custom data source OAuth client secrets, and website crawler API keys
   - Secret-typed workflow environment variables
@@ -214,6 +215,16 @@ Under `local`, the system SHALL provide a manual CLI re-encryption command that 
 - **THEN** credentials encrypted under older key versions are decrypted and re-encrypted under the tenant's current active key version
 - **AND** credentials already encrypted under the active key version are skipped
 - **AND** re-encrypted credentials decrypt to their exact original plaintexts using only the active key version
+
+#### Scenario: Re-encrypt an Agent's managed difyctl PAT without replacing it
+
+- **GIVEN** a tenant has rotated its local key and one native Agent has a managed difyctl PAT encrypted with the old key
+- **WHEN** an operator previews re-encryption for that tenant and the managed PAT domain
+- **THEN** the preview counts one pending secret and leaves the binding and stored secret unchanged
+- **WHEN** the operator re-encrypts that domain and repeats the command
+- **THEN** the first run reports one re-encrypted secret and the second reports one already-current secret
+- **AND** the PAT keeps its identity, Agent binding and permissions without reissuance or disclosure in either report
+- **AND** after the old tenant key is revoked, the Agent can still use the same token in both Agent app and Workflow runs
 
 #### Scenario: Dry-run re-encryption leaves stored ciphertexts unchanged
 

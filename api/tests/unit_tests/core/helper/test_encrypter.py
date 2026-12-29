@@ -260,6 +260,7 @@ class TestEdgeCases:
 
         assert decrypt_token("tenant-123", encrypt_token("tenant-123", long_token)) == long_token
 
+    # spec: tenant-key-management/batch-decryption-returns-secrets-in-order
     @patch("libs.rsa.get_decrypt_decoding")
     def test_batch_decrypt_loads_key_only_once(
         self, mock_get_decoding: MagicMock, sqlite_session: Session, rsa_key: RSA.RsaKey, mocker: MockerFixture
