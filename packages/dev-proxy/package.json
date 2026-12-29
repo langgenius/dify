@@ -24,7 +24,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "vp pack --dts",
+    "build": "vp pack",
     "prepack": "pnpm run build",
     "test": "vp run --cache build && vp test",
     "type-check": "tsrs --noEmit"
