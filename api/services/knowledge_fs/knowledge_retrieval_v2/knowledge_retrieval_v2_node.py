@@ -29,6 +29,7 @@ from graphon.nodes.base.node import Node
 from graphon.variables import ArrayFileSegment, FileSegment, StringSegment
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment
 from graphon.variables.template_resolution import convert_template
+from libs.workflow_template_values import template_value_selectors
 from models.knowledge_fs import KnowledgeFSAppSpaceJoinType
 from services.knowledge_fs.errors import (
     QUERY_IMAGE_MAX_COUNT,
@@ -961,6 +962,17 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
             mapping[f"{node_id}.query"] = node_data.query_variable_selector
         if node_data.query_attachment_selector:
             mapping[f"{node_id}.queryAttachment"] = node_data.query_attachment_selector
+        if node_data.metadata_filtering_mode == "manual" and (filters := node_data.metadata_filtering_conditions):
+            # Manual metadata filters can reference variables that the query selectors do not.
+            # Expose those references so standalone node runs load draft values and debug inputs.
+            mapping.update(
+                {
+                    f"{node_id}.#{'.'.join(selector)}#": selector
+                    for condition in filters.conditions or ()
+                    if condition.comparison_operator not in ("empty", "not empty")
+                    for selector in template_value_selectors(condition.value)
+                }
+            )
         return mapping
 
 
