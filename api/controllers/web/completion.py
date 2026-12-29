@@ -45,6 +45,7 @@ from core.errors.error import (
     ProviderTokenNotInitError,
     QuotaExceededError,
 )
+from core.plugin.impl.exc import PluginRuntimeError
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
@@ -191,6 +192,8 @@ class CompletionApi(WebApiResource):
             raise ProviderQuotaExceededError() from caught_error
         except ModelCurrentlyNotSupportError as caught_error:
             raise ProviderModelCurrentlyNotSupportError() from caught_error
+        except PluginRuntimeError as e:
+            raise InternalServerError(description=e.description) from e
         except InvokeError as e:
             raise CompletionRequestError(e.description) from e
         except ValueError as e:
@@ -331,6 +334,8 @@ class ChatApi(WebApiResource):
             raise ProviderModelCurrentlyNotSupportError() from caught_error
         except InvokeRateLimitError as ex:
             raise InvokeRateLimitHttpError(ex.description) from ex
+        except PluginRuntimeError as e:
+            raise InternalServerError(description=e.description) from e
         except InvokeError as e:
             raise CompletionRequestError(e.description) from e
         except ValueError as e:
