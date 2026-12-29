@@ -3,11 +3,12 @@
 import logging
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from threading import Event, Thread
 from typing import Protocol, Self, TextIO
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,13 +20,12 @@ from services.entities.log_identity import ConsoleLogIdentitySource
 from services.retention.log_export_csv import CsvRowProgress
 from services.workflow_app_log_contracts import WorkflowLogExportFilters
 
-_LOG_EXPORT_DOWNLOAD_URL_TTL_SECONDS = 3600
 _LOG_EXPORT_LEASE_RENEW_SECONDS = 30
 logger = logging.getLogger(__name__)
 
 type StoreLogExportFile = Callable[[str, Callable[[TextIO], int]], int]
-type LogExportDownload = str | tuple[bytes, Generator[bytes]]
-type OpenLogExportFile = Callable[[str, int, str], LogExportDownload]
+type LogExportCsvStream = tuple[bytes, Generator[bytes]]
+type OpenLogExportCsvStream = Callable[[str], LogExportCsvStream]
 
 
 class LogExportKind(StrEnum):
@@ -153,22 +153,77 @@ WorkflowLogExportTask = LogExportTask[WorkflowLogExportFilters]
 AgentLogExportTask = LogExportTask[AgentLogExportFilters]
 
 
-def open_ready_log_export_csv[FiltersT](
-    task: LogExportTask[FiltersT], *, open_csv: OpenLogExportFile, filename: str
-) -> LogExportDownload:
-    """Open an admitted, ready export and bound the URL lifetime by the file's expiry."""
+@dataclass(frozen=True, slots=True)
+class LogExportResult:
+    """The requester's live, undismissed terminal export, without log data or identity filters."""
+
+    kind: LogExportKind
+    app_id: str
+    task_id: str
+    status: LogExportStatus
+    expires_at: datetime
+    start: datetime | None
+    end: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class LogExportResultPage:
+    """A bounded page of candidate results and an account-scoped active-task indicator."""
+
+    results: tuple[LogExportResult, ...]
+    has_active: bool
+    next_offset: int | None
+
+
+class LogExportResults(Protocol):
+    def list_page(self, *, tenant_id: str, requested_by: str, offset: int) -> LogExportResultPage:
+        """Read only the requester's tasks; callers must authorize each target before disclosure."""
+        ...
+
+    def dismiss(self, *, tenant_id: str, requested_by: str, kind: LogExportKind, app_id: str, task_id: str) -> None:
+        """Idempotently consume a terminal result without changing its download or mail state."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class LogExportDownloadLink:
+    """A short-lived URL and expiry timestamp for downloading a completed CSV export."""
+
+    download_url: str
+    expires_at: datetime
+
+
+class IssueLogExportDownloadUrl(Protocol):
+    def __call__(
+        self,
+        *,
+        storage_key: str,
+        tenant_id: str,
+        export_kind: LogExportKind,
+        app_id: str,
+        task_id: str,
+        remaining_seconds: int,
+        filename: str,
+    ) -> LogExportDownloadLink: ...
+
+
+def _require_ready_log_export_task[FiltersT](task: LogExportTask[FiltersT]) -> tuple[str, int]:
+    """Ensure the admitted task has a live, ready CSV export and return its key and remaining TTL."""
     if task.status is not LogExportStatus.READY or not task.storage_key or task.expires_at is None:
         raise LogExportTaskNotReadyError()
     remaining_seconds = int((task.expires_at - utc_now()).total_seconds())
     if remaining_seconds < 1:
         raise LogExportTaskNotFoundError()
-    expires_in = min(_LOG_EXPORT_DOWNLOAD_URL_TTL_SECONDS, remaining_seconds)
-    return open_csv(task.storage_key, expires_in, filename)
+    return task.storage_key, remaining_seconds
 
 
 class LogExportTaskStore[FiltersT](Protocol):
-    def save(self, task: LogExportTask[FiltersT]) -> bool:
-        """Atomically admit a pending task once and return whether it is at the workspace queue head."""
+    def save(self, task: LogExportTask[FiltersT], *, retry_of: str | None = None) -> bool:
+        """Atomically admit a pending task once and return whether it is at the workspace queue head.
+
+        For a retry, require the original failed task to still belong to this requester and
+        consume its result in the same write that admits the new task.
+        """
         ...
 
     def cancel(self, task: LogExportTask[FiltersT]) -> LogExportTask[FiltersT]:
@@ -219,20 +274,24 @@ class LogExportTaskService[FiltersT: ConsoleConversationLogFilters | WorkflowLog
         self,
         *,
         task_type: type[LogExportTask[FiltersT]],
+        export_kind: LogExportKind,
         tasks: LogExportTaskStore[FiltersT],
         dispatch: Callable[[str], None],
         storage_prefix: str,
         store_csv: StoreLogExportFile,
         write_csv: WriteLogExportCsv[FiltersT],
-        open_csv: OpenLogExportFile,
+        issue_download_url: IssueLogExportDownloadUrl,
+        open_csv: OpenLogExportCsvStream,
     ) -> None:
         """Bind the task model, matching store, dispatch, and CSV writer for one log type."""
         self._task_type = task_type
+        self._export_kind = export_kind
         self._tasks = tasks
         self._dispatch = dispatch
         self._storage_prefix = storage_prefix
         self._store_csv = store_csv
         self._write_csv = write_csv
+        self._issue_download_url = issue_download_url
         self._open_csv = open_csv
 
     def create_task(
@@ -270,6 +329,26 @@ class LogExportTaskService[FiltersT: ConsoleConversationLogFilters | WorkflowLog
         """Read the admitted requester's latest live task in the target scope, if available."""
         return self._tasks.get_latest(tenant_id=tenant_id, app_id=app_id, requested_by=requested_by)
 
+    def retry_task(self, *, tenant_id: str, app_id: str, requested_by: str, task_id: str) -> LogExportTask[FiltersT]:
+        """Retry the requester's failed task using its original normalized filters.
+
+        The derived ID makes a repeated request (including from another tab) the same
+        submission, even if the new task has already reached a terminal state.
+        """
+        original = self.get_task(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
+        if original.requested_by != requested_by or original.status is not LogExportStatus.FAILED:
+            raise LogExportTaskNotFoundError()
+        task = self._task_type.pending(
+            tenant_id=tenant_id,
+            app_id=app_id,
+            requested_by=requested_by,
+            filters=original.filters,
+            identity_labels=original.identity_labels,
+            estimated_rows=original.estimated_rows,
+        ).model_copy(update={"task_id": str(uuid5(UUID(task_id), "log-export-retry"))})
+        save_and_dispatch_log_export_task(task, tasks=self._tasks, dispatch=self._dispatch, retry_of=task_id)
+        return self.get_task(tenant_id=tenant_id, app_id=app_id, task_id=task.task_id)
+
     def cancel_task(self, *, tenant_id: str, app_id: str, requested_by: str, task_id: str) -> LogExportTask[FiltersT]:
         """Cancel the requester's pending task in the admitted scope and wake the workspace queue."""
         task = self.get_task(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
@@ -277,10 +356,25 @@ class LogExportTaskService[FiltersT: ConsoleConversationLogFilters | WorkflowLog
             task, requested_by=requested_by, tasks=self._tasks, dispatch=self._dispatch
         )
 
-    def download_csv(self, *, tenant_id: str, app_id: str, task_id: str, filename: str) -> LogExportDownload:
-        """Open a ready task's CSV within the admitted target scope."""
+    def issue_download_url(self, *, tenant_id: str, app_id: str, task_id: str, filename: str) -> LogExportDownloadLink:
+        """Issue a short-lived download URL for a ready export within the admitted target scope."""
         task = self.get_task(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
-        return open_ready_log_export_csv(task, open_csv=self._open_csv, filename=filename)
+        storage_key, remaining_seconds = _require_ready_log_export_task(task)
+        return self._issue_download_url(
+            storage_key=storage_key,
+            tenant_id=task.tenant_id,
+            export_kind=self._export_kind,
+            app_id=task.app_id,
+            task_id=task.task_id,
+            remaining_seconds=remaining_seconds,
+            filename=filename,
+        )
+
+    def open_signed_csv(self, *, tenant_id: str, app_id: str, task_id: str) -> LogExportCsvStream:
+        """Re-verify the live ready task and open its CSV stream for signed file delivery."""
+        task = self.get_task(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
+        storage_key, _ = _require_ready_log_export_task(task)
+        return self._open_csv(storage_key)
 
     def prepare_task(self, *, tenant_id: str, app_id: str, task_id: str) -> LogExportTask[FiltersT] | None:
         """Use the persisted workspace and target scope to prepare the task if it is live."""
@@ -298,9 +392,10 @@ def save_and_dispatch_log_export_task[FiltersT](
     *,
     tasks: LogExportTaskStore[FiltersT],
     dispatch: Callable[[str], None],
+    retry_of: str | None = None,
 ) -> None:
     """Save the delivery intent; wake the worker immediately when this task is first in line."""
-    if tasks.save(task):
+    if tasks.save(task, retry_of=retry_of):
         dispatch(task.tenant_id)
 
 

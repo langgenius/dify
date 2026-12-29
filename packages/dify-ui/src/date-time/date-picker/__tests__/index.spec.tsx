@@ -4,9 +4,9 @@ import * as React from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../../test-utils/a11y-test'
 import { Button } from '../../../button'
 import { DirectionProvider } from '../../../direction-provider'
-import { expectA11yThemes } from '../../../internal/a11y-test'
 import {
   DateTimePicker,
   DateTimePickerContent,
@@ -23,8 +23,11 @@ import {
   DatePicker,
   DatePickerClear,
   DatePickerContent,
+  DatePickerGroup,
+  DatePickerIcon,
   DatePickerLabel,
   DatePickerTrigger,
+  DatePickerValue,
 } from '../index'
 
 it('confirms the selected day without clearing it or emitting a duplicate change', async () => {
@@ -43,6 +46,30 @@ it('confirms the selected day without clearing it or emitting a duplicate change
   await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
   await expect.element(trigger).toHaveFocus()
   expect(changed).not.toHaveBeenCalled()
+})
+
+it('applies truncation layout styles on DatePickerValue and merges caller className', async () => {
+  const screen = await render(
+    <div style={{ width: '160px' }}>
+      <DatePicker defaultValue="2025-01-15">
+        <DatePickerLabel className="sr-only">Date</DatePickerLabel>
+        <DatePickerTrigger className="w-full">
+          <DatePickerValue data-testid="picker-value" className="text-end">
+            A very long formatted date label that should truncate
+          </DatePickerValue>
+          <DatePickerIcon />
+        </DatePickerTrigger>
+      </DatePicker>
+    </div>,
+  )
+
+  const style = getComputedStyle(screen.getByTestId('picker-value').element())
+  expect(style.minWidth).toBe('0px')
+  expect(style.flexGrow).toBe('1')
+  expect(style.overflow).toBe('hidden')
+  expect(style.textOverflow).toBe('ellipsis')
+  expect(style.whiteSpace).toBe('nowrap')
+  expect(style.textAlign).toBe('end')
 })
 
 it('preserves localized today and selection semantics in the styled day button', async () => {
@@ -69,22 +96,56 @@ it('preserves localized today and selection semantics in the styled day button',
   }
 })
 
+it('separates the focus outline from the selected day fill with an inner band', async () => {
+  const screen = await render(
+    <div>
+      <DatePicker defaultValue="2025-01-15">
+        <DatePickerLabel>Date</DatePickerLabel>
+        <DatePickerTrigger />
+        <DatePickerContent />
+      </DatePicker>
+      <span data-testid="token" style={{ color: 'var(--color-components-button-primary-text)' }} />
+    </div>,
+  )
+  const bandColor = getComputedStyle(screen.getByTestId('token').element()).color
+  const trigger = screen.getByRole('button', { name: /^Date / })
+  trigger.element().focus()
+  await userEvent.keyboard('{Enter}')
+
+  const selected = screen.getByRole('button', { name: /Wednesday, January 15th, 2025/ })
+  await expect.element(selected).toHaveFocus()
+  expect(selected.element().matches(':focus-visible')).toBe(true)
+  const selectedStyle = getComputedStyle(selected.element())
+  expect(selectedStyle.outlineStyle).toBe('solid')
+  expect(selectedStyle.boxShadow).toContain(`${bandColor} 0px 0px 0px 1px inset`)
+
+  await userEvent.keyboard('{ArrowRight}')
+  const nextDay = screen.getByRole('button', { name: /Thursday, January 16th, 2025/ })
+  await expect.element(nextDay).toHaveFocus()
+  const nextDayStyle = getComputedStyle(nextDay.element())
+  expect(nextDayStyle.outlineStyle).toBe('solid')
+  expect(nextDayStyle.boxShadow).not.toContain('inset')
+})
+
 it('updates a controlled date via keyboard navigation and returns focus to the trigger', async () => {
   function ControlledDatePicker() {
     const [value, setValue] = React.useState<string | null>('2025-01-15')
     return (
       <DatePicker value={value} onValueChange={setValue}>
         <DatePickerLabel>Start date</DatePickerLabel>
-        <div className="flex items-center gap-1">
+        <DatePickerGroup>
           <DatePickerTrigger />
           <DatePickerClear aria-label="Clear start date" />
-        </div>
+        </DatePickerGroup>
         <DatePickerContent />
       </DatePicker>
     )
   }
 
   const screen = await render(<ControlledDatePicker />)
+  await expect
+    .element(screen.getByRole('button', { name: 'Clear start date' }))
+    .toHaveAttribute('type', 'button')
   const trigger = screen.getByRole('button', { name: /^Start date / })
   await expect.element(trigger).toHaveAccessibleName('Start date Jan 15, 2025')
   await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
@@ -259,10 +320,10 @@ describe('accessibility', () => {
       render: () => (
         <DatePicker defaultValue="2025-01-15">
           <DatePickerLabel>Start date</DatePickerLabel>
-          <div className="flex items-center gap-1">
+          <DatePickerGroup>
             <DatePickerTrigger />
             <DatePickerClear aria-label="Clear start date" />
-          </div>
+          </DatePickerGroup>
           <DatePickerContent />
         </DatePicker>
       ),

@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Switch, SwitchSkeleton } from '..'
-import { describeVisual } from '../../internal/visual-test'
+import { describeVisual } from '../../../test-utils/visual-test'
 
 const SIZES = ['xs', 'sm', 'md', 'lg'] as const
 
@@ -55,7 +55,7 @@ describeVisual('switch', {
               <Switch size={size} checked loading aria-label={`${size} loading checked`} />
             </div>
             <div className="flex items-center">
-              <SwitchSkeleton size={size} aria-hidden="true" />
+              <SwitchSkeleton size={size} />
             </div>
           </React.Fragment>
         ))}

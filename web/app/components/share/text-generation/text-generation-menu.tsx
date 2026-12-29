@@ -1,4 +1,3 @@
-'use client'
 import type { MenuContentProps } from '@langgenius/dify-ui/menu'
 import type { ThemePreference } from '@/features/theme/theme'
 import type { SiteInfo } from '@/models/share'
@@ -17,42 +16,32 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { Fragment, memo, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate } from 'react-router'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
 import { useThemePreference } from '@/features/theme/hooks'
 import { themeOptions } from '@/features/theme/theme'
 import { AccessMode } from '@/models/access-control'
-import { usePathname, useRouter } from '@/next/navigation'
+import { useWebAppAuthSession } from '@/service/use-webapp-auth-session'
 import { webAppQuery } from '@/service/webapp'
 import { resolveWebAppAddress } from '@/service/webapp-address'
-import {
-  getWebAppAuthSessionSnapshot,
-  subscribeWebAppAuthSession,
-  webAppLogout,
-} from '@/service/webapp-auth'
+import { webAppLogout } from '@/service/webapp-auth'
 import { getAvatarInitial } from '@/utils/avatar'
 import { useWebAppEntry } from '../webapp-entry'
 import InfoModal from './info-modal'
 
-type Props = Readonly<
-  Pick<MenuContentProps, 'side' | 'align'> & {
-    data?: SiteInfo
-    hideLogout?: boolean
-  }
->
+type Props = Pick<MenuContentProps, 'side' | 'align'> & {
+  data?: SiteInfo
+  hideLogout?: boolean
+}
 
 function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
   const webAppAccessMode = useWebAppStore((s) => s.webAppAccessMode)
   const entry = useWebAppEntry()
   const accountAuthenticated = entry && 'account' in entry && entry.account === 'authenticated'
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useWebAppAuthSession()
   const profile = useQuery(
     webAppQuery.account.profile.get.queryOptions({
       context: { authSession },
@@ -63,8 +52,8 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
       retry: false,
     }),
   )
-  const router = useRouter()
-  const pathname = usePathname()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
   const { t } = useTranslation(['common', 'share'])
   const accountProfile = profile.isError ? undefined : profile.data
   const accountName = accountProfile?.name || t(($) => $['operation.more'], { ns: 'common' })
@@ -83,7 +72,7 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
       return
     }
     if (accountAuthenticated && address?.kind === 'default') window.location.reload()
-    else router.replace(`/webapp-signin?redirect_url=${pathname}`)
+    else void navigate(`/webapp-signin?redirect_url=${pathname}`, { replace: true })
   }
 
   const { preference, setPreference } = useThemePreference()
@@ -104,7 +93,7 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
                 variant="ghost"
                 className="h-auto max-w-full min-w-0 gap-0 rounded-full p-0.5 data-popup-open:bg-state-base-hover"
               >
-                <Avatar size="sm" className="rounded-full" aria-hidden="true">
+                <Avatar size="sm" aria-hidden="true">
                   <AvatarImage keepMounted src={accountProfile?.avatar_url ?? undefined} alt="" />
                   <AvatarFallback>{getAvatarInitial(accountProfile?.name)}</AvatarFallback>
                 </Avatar>
@@ -134,7 +123,7 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
             </MenuGroupLabel>
             <div className="flex items-center rounded-[10px] bg-components-segmented-control-bg-normal p-0.5">
               {themeOptions.map((option, index) => (
-                <React.Fragment key={option.value}>
+                <Fragment key={option.value}>
                   {index > 0 && (
                     <div
                       aria-hidden
@@ -154,7 +143,7 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
                       <span className={`${option.iconClassName} size-4`} />
                     </span>
                   </MenuRadioItem>
-                </React.Fragment>
+                </Fragment>
               ))}
             </div>
           </MenuRadioGroup>
@@ -196,4 +185,4 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
     </>
   )
 }
-export default React.memo(TextGenerationMenu)
+export default memo(TextGenerationMenu)

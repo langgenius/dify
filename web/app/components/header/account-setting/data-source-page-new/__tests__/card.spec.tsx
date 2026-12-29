@@ -1,13 +1,21 @@
 import type { DatasourceProviderAuthResponse } from '@dify/contracts/api/console/auth/types.gen'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createInstance } from 'i18next'
+import * as reactI18next from 'react-i18next'
 import { FormTypeEnum } from '@/app/components/base/form/types'
 import { CredentialTypeEnum } from '@/app/components/plugins/plugin-auth/types'
+import { toast } from '@/app/notifications'
+import { AppToaster } from '@/app/notifications/app-toaster'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import { openOAuthPopup } from '@/hooks/use-oauth'
+import requestErrors from '@/i18n/locales/zh-Hans/request-errors.json'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
-import Card from '../card'
+import { Card } from '../card'
 
 const { mockRequest, mockGetPluginOAuthUrl } = vi.hoisted(() => ({
   mockRequest: vi.fn(),
@@ -74,9 +82,8 @@ async function expectCommand(path: string, { body }: { body: unknown }) {
 const renderCard = (
   data = item,
   permissions = ['credential.use', 'credential.create', 'credential.manage'],
-  disabled = false,
 ) => {
-  const queryClient = createConsoleQueryClient()
+  const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
   const affectedKeys = [
     consoleQuery.auth.plugin.datasource.list.get.queryKey(),
     consoleQuery.auth.plugin.datasource.defaultList.get.queryKey(),
@@ -96,21 +103,15 @@ const renderCard = (
     { result: [] },
   )
   queryClient.setQueryData(consoleQuery.rag.pipelines.datasourcePlugins.get.queryKey(), [])
-  const unrelatedKeys = [
-    consoleQuery.account.profile.get.queryKey(),
-    consoleQuery.auth.plugin.datasource.byProviderId.get.queryKey({
-      input: { params: { provider_id: 'other-plugin/other-provider' } },
-    }),
-  ] as const
-  queryClient.setQueryData(unrelatedKeys[1], { result: [] })
-  const view = renderWithConsoleQuery(<Card item={data} disabled={disabled} />, {
+  const view = renderWithConsoleQuery(<Card item={data} />, {
     queryClient,
     workspacePermissionKeys: permissions,
   })
   const expectInvalidated = () => {
     for (const key of affectedKeys) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
-    for (const key of unrelatedKeys)
-      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)
+    expect(
+      queryClient.getQueryState(consoleQuery.account.profile.get.queryKey())?.isInvalidated,
+    ).toBe(false)
   }
   const expectFresh = () => {
     for (const key of affectedKeys)
@@ -174,6 +175,64 @@ describe('Datasource Card', () => {
     expectInvalidated()
   })
 
+  it('shows a localized toast when credential validation fails through the Console API', async () => {
+    const i18n = createInstance()
+    await i18n.init({
+      lng: 'zh-Hans',
+      resources: { 'zh-Hans': { requestErrors } },
+      keySeparator: false,
+    })
+    const getI18n = vi.spyOn(reactI18next, 'getI18n').mockReturnValue(i18n)
+    const rawMessage = 'Traceback (most recent call last): internal plugin failure'
+    const { request } = await vi.importActual<typeof import('@/service/base')>('@/service/base')
+    mockRequest.mockImplementationOnce(request)
+    const fetchResponse = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json(
+        {
+          code: 'data_source_credential_validation_failed',
+          message: rawMessage,
+          status: 400,
+          details: { request_id: 'a1b2c3d4e5', provider_message: 'API key is invalid' },
+        },
+        { status: 400 },
+      ),
+    )
+
+    try {
+      const user = userEvent.setup()
+      renderWithConsoleQuery(
+        <>
+          <Card item={item} />
+          <AppToaster timeout={0} />
+        </>,
+        {
+          queryClient: createConsoleQueryClient({ caches: createErrorToastCaches() }),
+          workspacePermissionKeys: ['credential.use', 'credential.manage'],
+        },
+      )
+
+      await chooseAction(user, 'common.operation.edit')
+      const dialog = await screen.findByRole('dialog', { name: 'plugin.auth.useApiAuth' })
+      const keyInput = within(dialog).getByDisplayValue('key1')
+      await user.clear(keyInput)
+      await user.type(keyInput, 'new-key')
+      await user.click(within(dialog).getByRole('button', { name: 'common.operation.save' }))
+
+      expect(
+        await screen.findByText('无法验证数据源凭据。 API key is invalid （请求 ID：a1b2c3d4e5）'),
+      ).toBeInTheDocument()
+      await expectCommand(`${endpoint}/update`, {
+        body: { credential_id: 'c1', name: 'Credential 1', credentials: { apiKey: 'new-key' } },
+      })
+      expect(screen.queryByText(rawMessage)).not.toBeInTheDocument()
+      expect(dialog).toBeInTheDocument()
+    } finally {
+      fetchResponse.mockRestore()
+      getI18n.mockRestore()
+      act(() => toast.dismiss())
+    }
+  })
+
   it('cancels editing without sending a credential update', async () => {
     const user = userEvent.setup()
     const { expectFresh } = renderCard()
@@ -196,7 +255,7 @@ describe('Datasource Card', () => {
     const confirm = await screen.findByRole('button', { name: 'common.operation.confirm' })
     await user.click(confirm)
     await user.click(confirm)
-    expect(confirm).toBeDisabled()
+    expect(confirm).toHaveAttribute('aria-disabled', 'true')
     await expectCommand(`${endpoint}/delete`, {
       body: { credential_id: 'c1' },
     })

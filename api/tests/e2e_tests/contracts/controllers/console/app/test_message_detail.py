@@ -43,6 +43,25 @@ def test_detail_keeps_all_initialized_workspace_roles(
     harness.assert_closed()
 
 
+@pytest.mark.parametrize("agent_alias", [False, True])
+@pytest.mark.parametrize("role", [TenantAccountRole.NORMAL, TenantAccountRole.DATASET_OPERATOR])
+# spec: agent-v2-conversation-runtime/restrict-agent-logs-without-rbac
+def test_legacy_single_message_cannot_bypass_other_agents_logs(
+    harness: _Harness, agent_alias: bool, role: TenantAccountRole
+) -> None:
+    """A known message ID does not authorize a foreign conversation through either alias."""
+    route = _detail_route(harness, "agent" if agent_alias else "app")
+    with harness.factory.begin() as session:
+        session.execute(update(App).where(App.id == harness.target.id).values(mode=AppMode.AGENT))
+        session.execute(
+            update(TenantAccountJoin).where(TenantAccountJoin.account_id == harness.account.id).values(role=role)
+        )
+        session.execute(
+            update(Conversation).where(Conversation.id == harness.conversation.id).values(from_account_id=str(uuid4()))
+        )
+    _error(_get(harness, route), status=404, code="not_found")
+
+
 @pytest.mark.parametrize("mode", list(AppMode))
 def test_plain_app_detail_keeps_every_app_mode(harness: _Harness, mode: AppMode) -> None:
     route = _detail_route(harness, "app")

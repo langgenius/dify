@@ -41,6 +41,14 @@ class ActionDict(TypedDict):
     action_input: dict[str, Any] | str
 
 
+class CotAgentRequestMetadata(TypedDict):
+    """Credit-usage metadata attached to a CoT agent model request."""
+
+    app_id: str
+    app_type: CreditUsageAppType
+    created_by: CreditUsageCreatedBy
+
+
 class CotAgentRunner(BaseAgentRunner, ABC):
     _is_first_iteration = True
     _ignore_observation_providers = ["wenxin"]
@@ -139,7 +147,7 @@ class CotAgentRunner(BaseAgentRunner, ABC):
             session.close()
 
             # invoke model
-            request_metadata: dict[str, object] = {
+            request_metadata: CotAgentRequestMetadata = {
                 "app_id": self.app_config.app_id,
                 "app_type": CreditUsageAppType.AGENT,
                 "created_by": CreditUsageCreatedBy.APP,
@@ -198,7 +206,7 @@ class CotAgentRunner(BaseAgentRunner, ABC):
 
             # Check if max iteration is reached and model still wants to call tools
             if iteration_step == max_iteration_steps and scratchpad.action:
-                if scratchpad.action.action_name.lower() != "final answer":
+                if not scratchpad.is_final():
                     raise AgentMaxIterationError(app_config.agent.max_iteration)
 
             # get llm usage
@@ -229,7 +237,7 @@ class CotAgentRunner(BaseAgentRunner, ABC):
                 # failed to extract action, return final answer directly
                 final_answer = ""
             else:
-                if scratchpad.action.action_name.lower() == "final answer":
+                if scratchpad.is_final():
                     # action is final answer, return final answer directly
                     try:
                         match scratchpad.action.action_input:

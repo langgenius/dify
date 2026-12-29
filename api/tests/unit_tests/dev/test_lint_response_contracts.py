@@ -281,3 +281,44 @@ class ItemApi(Resource):
     assert len(checks) == 1
     assert checks[0].classification == "unknown"
     assert "non-literal or unsupported status" in checks[0].reason
+
+
+@pytest.mark.parametrize(
+    ("body", "classification"),
+    [
+        ("return audio_binary_response(output)", "valid"),
+        ("response = audio_binary_response(output)\n        return response", "valid"),
+        ("response = audio_binary_response(output)\n        response = unknown()\n        return response", "unknown"),
+        ("return dump_response(OtherResponse, output)", "mismatch"),
+    ],
+)
+def test_binary_audio_response_contract(tmp_path: Path, body: str, classification: str) -> None:
+    checks = _checks_for_source(
+        tmp_path,
+        f"""
+@ns.route("/speech")
+class AudioApi(Resource):
+    @binary_response(ns, SUPPORTED_TTS_AUDIO_MIME_TYPES, json_null=True)
+    @ns.response(200, "Audio", ns.models[AudioBinaryResponse.__name__])
+    def post(self):
+        {body}
+""",
+    )
+    assert [check.classification for check in checks] == [classification]
+
+
+@pytest.mark.parametrize("declaration", ["", "@binary_response(ns, SUPPORTED_TTS_AUDIO_MIME_TYPES, json_null=False)"])
+def test_audio_response_requires_json_null_schema(tmp_path: Path, declaration: str) -> None:
+    checks = _checks_for_source(
+        tmp_path,
+        f"""
+@ns.route("/speech")
+class AudioApi(Resource):
+    {declaration}
+    @ns.response(200, "Audio", ns.models[AudioBinaryResponse.__name__])
+    def post(self):
+        return audio_binary_response(output)
+""",
+    )
+    assert [check.classification for check in checks] == ["mismatch"]
+    assert "AudioBinaryResponse | None" in checks[0].reason

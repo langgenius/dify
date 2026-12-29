@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Checkbox } from '../../checkbox'
 import { CheckboxGroup } from '../../checkbox-group'
 import { Fieldset, FieldsetLegend } from '../../fieldset'
 import { Form } from '../../form'
 import { Input } from '../../input'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import { Field, FieldDescription, FieldError, FieldItem, FieldLabel } from '../index'
 
 const asHTMLElement = (element: HTMLElement | SVGElement) => element as HTMLElement

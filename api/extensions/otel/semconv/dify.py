@@ -4,6 +4,15 @@
 class DifySpanAttributes:
     """Attribute names for Dify-specific spans."""
 
+    REQUEST_ID = "dify.request_id"
+    """Platform request identifier, independent of the trace sampling decision."""
+
+    USER_ID = "dify.user_id"
+    """Resolved internal user identifier."""
+
+    WORKFLOW_RUN_ID = "dify.workflow_run_id"
+    """Execution identifier, distinct from the workflow definition."""
+
     APP_ID = "dify.app_id"
     """Application identifier."""
 
@@ -11,7 +20,7 @@ class DifySpanAttributes:
     """Tenant identifier."""
 
     USER_TYPE = "dify.user_type"
-    """User type, e.g. Account, EndUser."""
+    """Admitted principal type: account, enduser or service."""
 
     STREAMING = "dify.streaming"
     """Whether streaming response is enabled."""

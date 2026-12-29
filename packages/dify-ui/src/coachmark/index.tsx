@@ -3,6 +3,7 @@
 import type { BaseUIChangeEventDetails } from '@base-ui/react/types'
 import type { CoachmarkTarget, Geometry, GeometryStore, ShownStep } from './step'
 import { useAnimationsFinished } from '@base-ui/react/internals/useAnimationsFinished'
+import { useValueChanged } from '@base-ui/react/internals/useValueChanged'
 import { Popover as BasePopover } from '@base-ui/react/popover'
 import * as React from 'react'
 import * as ReactDOM from 'react-dom'
@@ -586,10 +587,11 @@ function CoachmarkPositioner({
   const inline = side === 'inline-end' || side === 'inline-start'
   const arrowInset = Math.min(ARROW_INSET, layout.width / 2)
 
-  const anchor = React.useMemo(() => {
-    void layout
-    return {
+  // Base UI repositions when the anchor identity changes with the layout.
+  const anchor = React.useMemo(
+    () => ({
       contextElement: target,
+      layout,
       getBoundingClientRect() {
         const measured = target.isConnected ? measure(target, parts) : undefined
         const geometry =
@@ -604,8 +606,10 @@ function CoachmarkPositioner({
             : targetRect.left + arrowInset
         return new DOMRect(arrowX, highlight.top, 2, highlight.height)
       },
-    }
-  }, [arrowInset, direction, inline, layout, parts, store, target])
+    }),
+    [arrowInset, direction, inline, layout, parts, store, target],
+  )
+  const { left, right } = anchor.layout
 
   return (
     <React.Fragment>
@@ -622,9 +626,7 @@ function CoachmarkPositioner({
         anchor={anchor}
         side={side}
         align={inline ? 'center' : 'start'}
-        alignOffset={
-          inline ? 0 : -(arrowInset + (direction === 'rtl' ? layout.right : layout.left))
-        }
+        alignOffset={inline ? 0 : -(arrowInset + (direction === 'rtl' ? right : left))}
         sideOffset={HIGHLIGHT_PADDING + 21}
         arrowPadding={16}
         collisionPadding={8}
@@ -882,6 +884,10 @@ function CoachmarkTitle({ children, className, ...props }: CoachmarkTitleProps) 
 
 type CoachmarkStepLabelProps = React.ComponentProps<'span'>
 
+/**
+ * A small uppercase progress label, such as "Step 1 of 3", placed inside `CoachmarkTitle`.
+ * Renders a `<span>` element.
+ */
 function CoachmarkStepLabel({ className, ...props }: CoachmarkStepLabelProps) {
   return (
     <span
@@ -898,9 +904,9 @@ function CoachmarkDescription({ children, className, ref, ...props }: CoachmarkD
   const descriptionRef = React.useRef<HTMLParagraphElement>(null)
   const mergedRef = useMergedRefs(descriptionRef, ref)
 
-  React.useEffect(() => {
+  useValueChanged(stepKey, () => {
     if (descriptionRef.current) descriptionRef.current.scrollTop = 0
-  }, [stepKey])
+  })
 
   return (
     <BasePopover.Description
@@ -924,6 +930,10 @@ function CoachmarkDescription({ children, className, ref, ...props }: CoachmarkD
 
 type CoachmarkActionsProps = React.ComponentProps<'div'>
 
+/**
+ * A wrapping row of step actions at the bottom of the popup.
+ * Renders a `<div>` element.
+ */
 function CoachmarkActions({ className, ...props }: CoachmarkActionsProps) {
   return (
     <div

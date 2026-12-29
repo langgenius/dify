@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactElement } from 'react'
 import type { Collaborator } from '../collaboration/components/collaborator-avatar'
 import type { OnlineUser } from '../collaboration/types/collaboration'
@@ -32,8 +30,8 @@ const OnlineUsers = () => {
   const upgradeOpened = useSetAtom(collaborationUpgradeOpenedAtom)
   const canEdit = useHooksStore((s) => s.accessControl.canEdit)
   const {
-    onlineUsers,
     cursors,
+    onlineUsers,
     isConnected,
     isEnabled: isCollaborationEnabled,
   } = useCollaboration(appId, canEdit)

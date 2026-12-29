@@ -157,6 +157,7 @@ it('preserves default global and property restrictions alongside storage and tra
       'void self',
       'void ({} as { __proto__?: unknown }).__proto__',
       "localStorage.getItem('key')",
+      "sessionStorage.getItem('key')",
       "fetch('/one')",
       'crypto.randomUUID()',
     ].join('\n')
@@ -172,7 +173,8 @@ it('preserves default global and property restrictions alongside storage and tra
         ['eslint(no-restricted-properties)', 3],
         ['eslint(no-restricted-globals)', 4],
         ['eslint(no-restricted-globals)', 5],
-        ['eslint(no-restricted-properties)', 6],
+        ['eslint(no-restricted-globals)', 6],
+        ['eslint(no-restricted-properties)', 7],
       ])
     }
   } finally {
@@ -184,11 +186,11 @@ it('preserves storage and service import restrictions alongside transport restri
   const test = fixture()
   try {
     const result = test.lint(
-      "import { get } from './base'\nimport { useTheme } from 'next-themes'\nlocalStorage.getItem('key')\nwindow.localStorage.getItem('key')\nfetch('/one')",
+      "import { get } from './base'\nimport { useTheme } from 'next-themes'\nlocalStorage.getItem('key')\nwindow.localStorage.getItem('key')\nsessionStorage.getItem('key')\nwindow.sessionStorage.getItem('key')\nglobalThis.sessionStorage.getItem('key')\nfetch('/one')",
       'web/service/feature.ts',
     )
     expect(result.diagnostics.map((d) => d.labels[0]!.span.line).sort((a, b) => a - b)).toEqual([
-      1, 2, 3, 4, 5,
+      1, 2, 3, 4, 5, 6, 7, 8,
     ])
     expect(test.lint("fetch('/one')", 'web/instrumentation-client.ts').diagnostics).toHaveLength(1)
   } finally {
@@ -196,7 +198,57 @@ it('preserves storage and service import restrictions alongside transport restri
   }
 })
 
-it('allows next-themes in web/features/theme while scoping rawHttpImports away from theme tests', () => {
+it('rejects imports of retired service modules without blocking similarly named modules', () => {
+  const test = fixture()
+  try {
+    const result = test.lint(
+      [
+        "import { fetchDatasets } from '@/service/datasets'",
+        "import { fetchTools } from '@/service/tools'",
+        "import { fetchPlugins } from '@/service/plugins'",
+        "import { fetchIcons } from '@/service/plugins/icons'",
+        "import { legacy } from '../../service/datasets'",
+        "import type { Tool } from '@/service/tools'",
+        "import { usePlugins } from '@/service/use-plugins'",
+        "import { datasetPolicies } from '@/service/console/policies/datasets'",
+        "import { consoleQuery } from '@/service/console'",
+      ].join('\n'),
+      'web/app/components/feature.ts',
+    )
+    const lines = result.diagnostics.map((d) => d.labels[0]!.span.line)
+    expect(lines.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6])
+    // Sibling policy modules inside web/service keep their relative imports.
+    const policy = "import { workspacePluginPolicies } from './plugins'"
+    expect(test.lint(policy, 'web/service/console/policies/workspace.ts').diagnostics).toEqual([])
+  } finally {
+    test.close()
+  }
+})
+
+it('directs foxact storage imports to the Web storage module without blocking other foxact hooks', () => {
+  const test = fixture()
+  try {
+    for (const file of ['web/app/components/feature.ts', 'web/service/feature.ts']) {
+      const result = test.lint(
+        [
+          "import { createLocalStorageState } from 'foxact/create-local-storage-state'",
+          "import { createSessionStorageState } from 'foxact/create-session-storage-state'",
+          "import { useLocalStorage } from 'foxact/use-local-storage'",
+          "import { useSessionStorage } from 'foxact/use-session-storage'",
+          "import { useDebouncedValue } from 'foxact/use-debounced-value'",
+        ].join('\n'),
+        file,
+      )
+      expect(result.diagnostics.map((d) => d.labels[0]!.span.line).sort((a, b) => a - b)).toEqual([
+        1, 2, 3, 4,
+      ])
+    }
+  } finally {
+    test.close()
+  }
+})
+
+it('disallows next-themes in web/features/theme while scoping rawHttpImports away from theme tests', () => {
   const test = fixture()
   try {
     expect(
@@ -206,15 +258,20 @@ it('allows next-themes in web/features/theme while scoping rawHttpImports away f
           'web/features/theme/provider.tsx',
         )
         .diagnostics.map((d) => [d.code, d.labels[0]!.span.line]),
-    ).toEqual([['eslint(no-restricted-imports)', 2]])
+    ).toEqual([
+      ['eslint(no-restricted-imports)', 1],
+      ['eslint(no-restricted-imports)', 2],
+    ])
 
     for (const file of [
       'web/features/theme/theme.spec.tsx',
       'web/features/theme/__tests__/theme.spec.tsx',
     ]) {
       expect(
-        test.lint("import { useTheme } from 'next-themes'\nimport ky from 'ky'", file).diagnostics,
-      ).toEqual([])
+        test
+          .lint("import { useTheme } from 'next-themes'\nimport ky from 'ky'", file)
+          .diagnostics.map((d) => [d.code, d.labels[0]!.span.line]),
+      ).toEqual([['eslint(no-restricted-imports)', 1]])
     }
   } finally {
     test.close()

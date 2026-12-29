@@ -65,7 +65,7 @@ def working_file_versions() -> dict[str, tuple[str, str]]:
             continue
         versions[path] = (
             git_output("show", f"{baseline}:{paths[path]}", allow_missing=True),
-            source.read_text(),
+            source.read_text(encoding="utf-8"),
         )
     return versions
 

@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AgentConfigSnapshotSummaryResponse,
   AgentSoulConfig,
@@ -8,17 +6,22 @@ import type {
   AgentComposerBindingResponse,
   WorkflowAgentComposerResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { Ref } from 'react'
 import type { AgentWorkflowMetadataFilter } from './configuration/knowledge/metadata-filter-context'
+import type { AgentPreviewChatController } from './preview/chat-conversation'
+import type { AgentWorkingDirectorySource } from './preview/working-directory-panel'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
-import type { AgentPreviewChatController } from '@/features/agent-v2/agent-editor/preview/chat-conversation'
+import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtom, useAtomValue, useStore as useJotaiStore, useSetAtom } from 'jotai'
 import { ScopeProvider } from 'jotai-scope'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { getEditorResourceId } from '@/app/components/workflow/editor-resource/resource'
 import { toast } from '@/app/notifications'
 import {
   agentSoulConfigToFormState,
@@ -27,31 +30,9 @@ import {
 import { AgentComposerProvider } from '@/features/agent-v2/agent-composer/provider'
 import {
   agentComposerDraftAtom,
+  isAgentComposerDirtyAtom,
   rebaseAgentComposerDraftAtom,
 } from '@/features/agent-v2/agent-composer/store'
-import { AgentConfigurationPanel } from '@/features/agent-v2/agent-editor/configuration'
-import { AgentBuildDraftBar } from '@/features/agent-v2/agent-editor/configuration/build-draft-bar'
-import { AgentConfigureClearSessionConfirmDialog } from '@/features/agent-v2/agent-editor/confirm-clear-session-dialog'
-import { useAgentPreviewEnabled } from '@/features/agent-v2/agent-editor/data'
-import { AgentBuildPanelBackground } from '@/features/agent-v2/agent-editor/preview/build-background'
-import { AgentPreviewHeader } from '@/features/agent-v2/agent-editor/preview/header'
-import { AgentConfigureRightPanelChat } from '@/features/agent-v2/agent-editor/preview/right-panel-chat'
-import {
-  AgentConfigurePreviewBody,
-  AgentConfigurePreviewSurface,
-} from '@/features/agent-v2/agent-editor/preview/surface'
-import { invalidateAgentWorkingDirectoryFiles } from '@/features/agent-v2/agent-editor/preview/working-directory-cache'
-import { AgentWorkingDirectoryPanel } from '@/features/agent-v2/agent-editor/preview/working-directory-panel'
-import {
-  agentConfigureConversationIdsAtom,
-  agentConfigureRightPanelModeAtom,
-  agentConfigureSoulSourceOverrideAtom,
-  resetAgentConfigureConversationAtom,
-  setAgentConfigureConversationIdAtom,
-  workflowInlineAgentConfigureScopedAtoms,
-} from '@/features/agent-v2/agent-editor/state'
-import { useAgentConfigureBuildDraftData } from '@/features/agent-v2/agent-editor/use-agent-configure-build-draft'
-import { useAgentConfigureSessionController } from '@/features/agent-v2/agent-editor/use-agent-configure-session-controller'
 import {
   trackAgentBuildModeRun,
   trackAgentPreviewModeRun,
@@ -59,10 +40,32 @@ import {
 } from '@/features/agent-v2/analytics'
 import { useAgentBuildDraftRefresh } from '@/features/agent-v2/build-draft-refresh'
 import { useCanCreateAgents } from '@/features/agent-v2/permissions'
-import { consoleQuery } from '@/service/console'
+import { consoleClient, consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
+import { AgentConfigurationPanel } from './configuration'
+import { AgentBuildDraftBar } from './configuration/build-draft-bar'
 import { AgentMetadataFilterContext } from './configuration/knowledge/metadata-filter-context'
+import { ClearSessionConfirmDialogContent } from './confirm-clear-session-dialog'
+import { useAgentPreviewEnabled } from './data'
+import { AgentDraftConflict, AgentDraftDiscardDialog } from './draft-conflict'
 import { useAgentEditorModel } from './model'
+import { AgentBuildPanelBackground } from './preview/build-background'
+import { AgentPreviewHeader } from './preview/header'
+import { AgentConfigureRightPanelChat } from './preview/right-panel-chat'
+import { AgentConfigurePreviewBody, AgentConfigurePreviewSurface } from './preview/surface'
+import { invalidateAgentWorkingDirectoryFiles } from './preview/working-directory-cache'
+import { AgentWorkingDirectoryDialogContent } from './preview/working-directory-panel'
+import {
+  agentConfigureConversationIdsAtom,
+  agentConfigureRightPanelModeAtom,
+  agentConfigureSoulSourceOverrideAtom,
+  resetAgentConfigureConversationAtom,
+  setAgentConfigureConversationIdAtom,
+  workflowInlineAgentConfigureScopedAtoms,
+} from './state'
+import { useAgentConfigureBuildDraftData } from './use-agent-configure-build-draft'
+import { useAgentConfigureSessionController } from './use-agent-configure-session-controller'
+import { useToolPreflight } from './use-tool-preflight'
 import { useWorkflowInlineAgentConfigureSync } from './workflow-sync'
 
 type WorkflowInlineAgentEditorProps = {
@@ -71,8 +74,11 @@ type WorkflowInlineAgentEditorProps = {
   resource?: Extract<EditorResource, { kind: 'app' | 'snippet' }>
   inlineComposerState?: WorkflowAgentComposerResponse
   nodeId: string
+  closeGuardRef?: Ref<(close: () => void) => boolean>
   onSaved?: (binding: AgentComposerBindingResponse) => void
-  onSaveInlineToRoster?: () => void
+  syncWorkflowDraft?: () => Promise<boolean>
+  onSaveInlineToRoster?: (revision?: string) => void
+  readOnly?: boolean
   open: boolean
 }
 
@@ -127,7 +133,7 @@ function WorkflowInlineAgentComposerSession({
     agentId,
     activeVersionId: activeConfigSnapshot?.id,
     composerAgentSoulConfig: agentSoulConfig,
-    isBuildMode: props.open && rightPanelMode === 'build',
+    isBuildMode: props.open && !props.readOnly && rightPanelMode === 'build',
     isViewingVersion: false,
     normalAgentSoulConfig: agentSoulConfig,
     setSoulSourceOverride,
@@ -174,8 +180,11 @@ function WorkflowInlineAgentEditorContent({
   resource,
   inlineComposerState,
   nodeId,
+  closeGuardRef,
   onSaved,
+  syncWorkflowDraft,
   onSaveInlineToRoster,
+  readOnly = false,
   open,
 }: Omit<WorkflowInlineAgentEditorProps, 'agentId' | 'metadataFilter'> & {
   agentId: string
@@ -184,6 +193,7 @@ function WorkflowInlineAgentEditorContent({
 }) {
   const { t } = useTranslation(['common'])
   const { t: tAgent } = useTranslation(['agentV2'])
+  const preflight = useToolPreflight()
   const agentScope = useInlineAgentScope()
   const queryClient = useQueryClient()
   const jotaiStore = useJotaiStore()
@@ -199,16 +209,26 @@ function WorkflowInlineAgentEditorContent({
   const conversationIds = useAtomValue(agentConfigureConversationIdsAtom)
   const [rightPanelMode, setRightPanelMode] = useAtom(agentConfigureRightPanelModeAtom)
   const previewEnabled = agentPreviewEnabled === true
-  const [showWorkingDirectory, setShowWorkingDirectory] = useState(false)
+  const [workingDirectoryDialog] = useState(() => createDialogHandle<AgentWorkingDirectorySource>())
 
   const resetConversation = useSetAtom(resetAgentConfigureConversationAtom)
   const setConversationId = useSetAtom(setAgentConfigureConversationIdAtom)
   const rebaseComposerDraft = useSetAtom(rebaseAgentComposerDraftAtom)
   const { currentModel, setConfigureModel } = useAgentEditorModel()
   const [isApplyingInlineBuildDraft, setIsApplyingInlineBuildDraft] = useState(false)
-  const { saveAgentSoulConfig, saveDraft } = useWorkflowInlineAgentConfigureSync({
+  const {
+    saveAgentSoulConfig,
+    saveDraft,
+    callAgentActions,
+    prepareRosterSave,
+    hasDraftConflict,
+    reloadDraft,
+    saveBeforeClose,
+  } = useWorkflowInlineAgentConfigureSync({
     resource,
     nodeId,
+    composer: composerState,
+    syncWorkflowDraft,
     baseConfig: agentSoulConfig,
     currentModel,
     onDraftSaved: (composerState) => {
@@ -223,7 +243,8 @@ function WorkflowInlineAgentEditorContent({
 
       onSaved?.(binding)
     },
-    enabled: open && !!agentSoulConfig && !buildDraft.isActive,
+    readOnly,
+    enabled: open && !readOnly && !!agentSoulConfig && !buildDraft.isActive,
   })
   const refreshDebugConversationMutation = useMutation(
     consoleQuery.agent.byAgentId.debugConversation.refresh.post.mutationOptions({
@@ -320,11 +341,11 @@ function WorkflowInlineAgentEditorContent({
     changeMode,
     confirmSwitchToPreview: confirmSessionSwitchToPreview,
     finishBuildAction,
+    isConfirmingSwitchToPreview,
     isBuildCallbackCurrent,
     resetBuildSession: resetSessionController,
     runBuildPreparation,
-    setShowSwitchToPreviewConfirm,
-    showSwitchToPreviewConfirm,
+    switchToPreviewConfirmDialog,
     waitForPendingPreviewDraftSave,
   } = sessionController
   const resetBuildSession = useCallback(
@@ -389,28 +410,107 @@ function WorkflowInlineAgentEditorContent({
     setBuildDraftSoulSourceOverride,
     waitForPendingPreviewDraftSave,
   ])
+  const binding = composerState?.binding
+  const canEditInline =
+    open &&
+    !readOnly &&
+    !composerState?.soul_lock.locked &&
+    binding?.binding_type === 'inline_agent' &&
+    binding.agent_id === agentId
+  const buildOwner =
+    canEditInline && resource
+      ? `${resource.kind}:${getEditorResourceId(resource)}:${nodeId}:${binding.id}:${agentId}`
+      : undefined
+  const buildSessionRef = useRef<symbol | null>(null)
+  // A late Build response belongs only to the editable session that started it.
+  useLayoutEffect(() => {
+    buildSessionRef.current = buildOwner ? Symbol(buildOwner) : null
+    return () => {
+      buildSessionRef.current = null
+    }
+  }, [buildOwner])
+
+  const [discardAndClose, setDiscardAndClose] = useState<() => void>()
+  const savingOnCloseRef = useRef(false)
+  useImperativeHandle(
+    closeGuardRef,
+    () => (close) => {
+      if (hasDraftConflict) {
+        setDiscardAndClose(() => close)
+        return false
+      }
+      if (!canEditInline || buildDraft.isActive || !jotaiStore.get(isAgentComposerDirtyAtom))
+        return true
+      if (savingOnCloseRef.current) return false
+      const session = buildSessionRef.current
+      savingOnCloseRef.current = true
+      void saveBeforeClose()
+        .then((result) => {
+          if (session !== buildSessionRef.current) return
+          if (result === 'close') close()
+          if (result === 'confirm-discard') setDiscardAndClose(() => close)
+        })
+        .finally(() => {
+          savingOnCloseRef.current = false
+        })
+      return false
+    },
+    [buildDraft.isActive, canEditInline, hasDraftConflict, jotaiStore, saveBeforeClose],
+  )
+
+  const validateInlineTools = (snapshot: AgentSoulConfig) => {
+    const body = {
+      variant: 'workflow' as const,
+      save_strategy: 'node_job_only' as const,
+      agent_soul: snapshot,
+    }
+    if (resource?.kind === 'snippet')
+      return consoleClient.snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.validate.post(
+        {
+          params: { snippet_id: resource.snippetId, node_id: nodeId },
+          body,
+        },
+      )
+    if (!appId) throw new Error('No workflow selected.')
+    return consoleClient.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.validate.post({
+      params: { app_id: appId, node_id: nodeId },
+      body,
+    })
+  }
   const applyInlineBuildDraft = async () => {
+    const session = buildSessionRef.current
+    if (!session) return
+    const isCurrent = () => buildSessionRef.current === session
     cancelBuildDraftRefresh()
     setIsApplyingInlineBuildDraft(true)
     try {
       const latestBuildDraft = await buildDraft.refetch()
       const agentSoulConfig = latestBuildDraft.data?.agent_soul
-      if (latestBuildDraft.isError || !agentSoulConfig) return
+      if (!isCurrent() || latestBuildDraft.isError || !agentSoulConfig) return
 
-      const savedComposerState = await saveAgentSoulConfig(agentSoulConfig)
+      const toolsValid = await preflight(agentSoulConfigToFormState(agentSoulConfig), () =>
+        validateInlineTools(agentSoulConfig),
+      )
+      if (!isCurrent() || !toolsValid) return
+
+      const savedComposerState = await saveAgentSoulConfig(agentSoulConfig, isCurrent)
+      if (!savedComposerState || !isCurrent()) return
       await discardBuildDraft({
         params: {
           agent_id: agentId,
         },
       })
+      if (!isCurrent()) return
       await resetBuildSession().catch(() => undefined)
+      if (!isCurrent()) return
       setBuildDraftSoulSourceOverride('draft')
       queryClient.removeQueries({
         queryKey: buildDraftQueryOptions.queryKey,
       })
-      rebaseComposerDraftFromSoulConfig(savedComposerState?.agent_soul ?? agentSoulConfig)
+      rebaseComposerDraftFromSoulConfig(savedComposerState.agent_soul)
       toast.success(t(($) => $['api.actionSuccess']))
     } catch (error) {
+      if (!isCurrent()) return
       toast.error(getErrorMessage(error) ?? t(($) => $['api.actionFailed']))
     } finally {
       setIsApplyingInlineBuildDraft(false)
@@ -471,6 +571,8 @@ function WorkflowInlineAgentEditorContent({
     () => confirmSessionSwitchToPreview(discardInlineBuildDraft, stopBuildChat),
     [confirmSessionSwitchToPreview, discardInlineBuildDraft, stopBuildChat],
   )
+  const canEditCallAgents =
+    canEditInline && !hasDraftConflict && !buildDraft.isActive && !buildDraftActionsDisabled
   const hasRestartCurrentChatTarget =
     rightPanelMode === 'build'
       ? (inlineComposerState?.debug_conversation_has_messages ?? false) || buildDraft.isActive
@@ -530,7 +632,12 @@ function WorkflowInlineAgentEditorContent({
           return preparedBuildDraft
         }
       : async () => {
+          const draft = jotaiStore.get(agentComposerDraftAtom)
+          const snapshot = getInlineAgentSoulDraft()
           await saveDraft()
+          const valid = await preflight(draft, () => validateInlineTools(snapshot))
+          if (!valid || jotaiStore.get(agentComposerDraftAtom) !== draft)
+            throw new Error('Agent tool validation failed or the draft changed.')
           trackAgentPreviewModeRun(agentScope)
         }
   const handleSendInterrupted = () => {
@@ -546,12 +653,24 @@ function WorkflowInlineAgentEditorContent({
           nodeId={nodeId}
           agentName={composerState?.agent?.name}
           currentModel={currentModel}
-          readOnly={buildDraft.isActive}
+          callAgents={
+            appId
+              ? {
+                  candidates: agentSoulConfig.call_agents ?? [],
+                  allowTemporaryAgents: agentSoulConfig.allow_temporary_agents,
+                  canReadReferences: open,
+                  ...(canEditCallAgents ? callAgentActions : {}),
+                }
+              : undefined
+          }
+          readOnly={readOnly || buildDraft.isActive}
           isBuildDraftActive={buildDraft.isActive}
           buildDraftChangedKeys={buildDraft.changedKeys}
           showPublishBar={false}
           bottomAction={
-            buildDraft.isActive ? (
+            hasDraftConflict ? (
+              <AgentDraftConflict onReload={reloadDraft} />
+            ) : !readOnly && buildDraft.isActive ? (
               <AgentBuildDraftBar
                 changeSummary={buildDraft.changeSummary}
                 changesCount={buildDraft.changesCount}
@@ -568,63 +687,96 @@ function WorkflowInlineAgentEditorContent({
             ) : undefined
           }
           headerAction={
-            onSaveInlineToRoster ? (
-              <WorkflowInlineAgentConfigureMoreAction onSaveInlineToRoster={onSaveInlineToRoster} />
+            !readOnly && onSaveInlineToRoster ? (
+              <WorkflowInlineAgentConfigureMoreAction
+                disabled={hasDraftConflict || buildDraft.isActive || buildDraftActionsDisabled}
+                onSaveInlineToRoster={() => {
+                  void prepareRosterSave()
+                    .then((state) => {
+                      if (state) onSaveInlineToRoster(state.config_revision)
+                    })
+                    .catch(() => undefined)
+                }}
+              />
             ) : undefined
           }
-          className="max-w-140 min-w-0 flex-[0_0_min(41.08280255%,560px)]"
+          className={
+            readOnly ? 'min-w-0 flex-1' : 'max-w-140 min-w-0 flex-[0_0_min(41.08280255%,560px)]'
+          }
           onSelectModel={setConfigureModel}
         />
-        <AgentConfigurePreviewSurface className="min-w-0 flex-1">
-          <AgentBuildPanelBackground visible={rightPanelMode === 'build'} />
-          <AgentPreviewHeader
-            mode={rightPanelMode}
-            previewEnabled={previewEnabled}
-            onModeChange={changeRightPanelMode}
-            onOpenWorkingDirectory={() => setShowWorkingDirectory(true)}
-            onRefresh={restartCurrentChat}
-            refreshDisabled={isRestartCurrentChatDisabled}
-            showWorkingDirectoryAction={showWorkingDirectoryAction}
-          />
-          <AgentConfigurePreviewBody>
-            <AgentConfigureRightPanelChat
-              agentId={agentId}
-              answerActionPosition="below"
-              agentName={composerState?.agent?.name}
-              agentSoulConfig={buildDraft.agentSoulConfig}
-              clearChatList={clearPreviewChat}
-              controllerRef={rightPanelChatControllerRef}
-              conversationIds={conversationIds}
+        {!readOnly && (
+          <AgentConfigurePreviewSurface className="min-w-0 flex-1">
+            <AgentBuildPanelBackground visible={rightPanelMode === 'build'} />
+            <AgentPreviewHeader
               mode={rightPanelMode}
-              onClearChatListChange={setClearPreviewChat}
-              onConversationComplete={handleConversationComplete}
-              onConversationIdChange={handleConversationIdChange}
-              onSaveDraftBeforeRun={saveDraftBeforeChatRun}
-              onSendInterrupted={handleSendInterrupted}
+              previewEnabled={previewEnabled}
+              onModeChange={changeRightPanelMode}
+              onOpenWorkingDirectory={() => {
+                if (!buildDraft.id) return
+                workingDirectoryDialog.openWithPayload({
+                  type: 'agent',
+                  agentId,
+                  callerType: 'build_draft',
+                  callerId: buildDraft.id,
+                })
+              }}
+              onRefresh={restartCurrentChat}
+              refreshDisabled={isRestartCurrentChatDisabled}
+              showWorkingDirectoryAction={showWorkingDirectoryAction}
             />
-          </AgentConfigurePreviewBody>
-        </AgentConfigurePreviewSurface>
+            <AgentConfigurePreviewBody>
+              <AgentConfigureRightPanelChat
+                agentId={agentId}
+                answerActionPosition="below"
+                agentName={composerState?.agent?.name}
+                agentSoulConfig={buildDraft.agentSoulConfig}
+                clearChatList={clearPreviewChat}
+                controllerRef={rightPanelChatControllerRef}
+                conversationIds={conversationIds}
+                mode={rightPanelMode}
+                onClearChatListChange={setClearPreviewChat}
+                onConversationComplete={handleConversationComplete}
+                onConversationIdChange={handleConversationIdChange}
+                onSaveDraftBeforeRun={saveDraftBeforeChatRun}
+                onSendInterrupted={handleSendInterrupted}
+              />
+            </AgentConfigurePreviewBody>
+          </AgentConfigurePreviewSurface>
+        )}
       </section>
-      {buildDraft.id && (
-        <AgentWorkingDirectoryPanel
-          source={{ type: 'agent', agentId, callerType: 'build_draft', callerId: buildDraft.id }}
-          open={showWorkingDirectory}
-          onOpenChange={setShowWorkingDirectory}
-        />
-      )}
-      <AgentConfigureClearSessionConfirmDialog
-        open={showSwitchToPreviewConfirm}
-        title={tAgent(($) => $['agentDetail.configure.switchToPreviewConfirm.title'])}
-        onOpenChange={setShowSwitchToPreviewConfirm}
-        onConfirm={confirmSwitchToPreview}
+      <AgentDraftDiscardDialog
+        hasDraftConflict={hasDraftConflict}
+        discardAndClose={discardAndClose}
+        onStay={() => setDiscardAndClose(undefined)}
       />
+      <Dialog handle={workingDirectoryDialog}>
+        {({ payload }) => <AgentWorkingDirectoryDialogContent source={payload} />}
+      </Dialog>
+      <AlertDialog
+        handle={switchToPreviewConfirmDialog}
+        onOpenChange={(open, details) => {
+          if (!open && details.reason !== 'imperative-action' && isConfirmingSwitchToPreview)
+            details.cancel()
+        }}
+      >
+        <ClearSessionConfirmDialogContent
+          isConfirming={isConfirmingSwitchToPreview}
+          title={tAgent(($) => $['agentDetail.configure.switchToPreviewConfirm.title'])}
+          onConfirm={() => {
+            void confirmSwitchToPreview()
+          }}
+        />
+      </AlertDialog>
     </>
   )
 }
 
 function WorkflowInlineAgentConfigureMoreAction({
+  disabled,
   onSaveInlineToRoster,
 }: {
+  disabled: boolean
   onSaveInlineToRoster: () => void
 }) {
   const { t } = useTranslation(['common', 'agentRoster'])
@@ -641,8 +793,12 @@ function WorkflowInlineAgentConfigureMoreAction({
           </IconButton>
         }
       />
-      <MenuContent align="end" className="w-max min-w-44">
-        <MenuItem className="gap-2 whitespace-nowrap" onClick={onSaveInlineToRoster}>
+      <MenuContent align="end" className="min-w-44">
+        <MenuItem
+          disabled={disabled}
+          className="gap-2 whitespace-nowrap"
+          onClick={onSaveInlineToRoster}
+        >
           <span
             aria-hidden
             className="i-ri-inbox-archive-line size-4 shrink-0 text-text-tertiary"

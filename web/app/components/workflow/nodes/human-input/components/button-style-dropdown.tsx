@@ -1,25 +1,22 @@
-import type { FC } from 'react'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton, iconButtonVariants } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
-import { RiFontSize } from '@remixicon/react'
-import * as React from 'react'
 import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { UserActionButtonType } from '../types'
 
 const i18nPrefix = 'nodes.humanInput'
 
-type Props = Readonly<{
+type Props = {
   text: string
   data: UserActionButtonType
   onChange: (state: UserActionButtonType) => void
   readonly?: boolean
-}>
+}
 
-const ButtonStyleDropdown: FC<Props> = ({ text = 'Button Text', data, onChange, readonly }) => {
+const ButtonStyleDropdown = ({ text = 'Button Text', data, onChange, readonly }: Props) => {
   const { t } = useTranslation(['workflowHumanInput'])
   const [open, setOpen] = useState(false)
   const titleId = useId()
@@ -65,7 +62,7 @@ const ButtonStyleDropdown: FC<Props> = ({ text = 'Button Text', data, onChange, 
                 'pointer-events-none',
               )}
             >
-              <RiFontSize className="size-4" />
+              <span aria-hidden="true" className="i-ri-font-size size-4" />
             </span>
           </IconButton>
         }

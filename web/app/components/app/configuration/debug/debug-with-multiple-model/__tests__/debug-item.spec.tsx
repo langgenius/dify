@@ -10,7 +10,8 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDebugConfigurationFixture } from '@/test/fixtures/debug-configuration'
 import { DebugWithMultipleModelContext } from '../context'
 import DebugItem from '../debug-item'
@@ -54,8 +55,8 @@ function renderItems({
     const [configs, setConfigs] = useState(models)
     const [single, setSingle] = useState<ModelAndParameter>()
     return (
-      <DebugConfigurationContext.Provider value={createDebugConfigurationFixture({ mode })}>
-        <DebugWithMultipleModelContext.Provider
+      <DebugConfigurationContext value={createDebugConfigurationFixture({ mode })}>
+        <DebugWithMultipleModelContext
           value={{
             multipleModelConfigs: configs,
             onMultipleModelConfigsChange: (_, next) => setConfigs(next),
@@ -73,8 +74,8 @@ function renderItems({
               </section>
             ))
           )}
-        </DebugWithMultipleModelContext.Provider>
-      </DebugConfigurationContext.Provider>
+        </DebugWithMultipleModelContext>
+      </DebugConfigurationContext>
     )
   }
   const queryClient = createConsoleQueryClient()

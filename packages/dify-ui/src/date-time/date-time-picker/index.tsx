@@ -5,6 +5,8 @@ import type {
   PickerClearProps,
   PickerContentProps,
   PickerFieldProps,
+  PickerGroupProps,
+  PickerIconProps,
   PickerLabelProps,
   PickerTriggerProps,
   PickerValueProps,
@@ -16,6 +18,7 @@ import type {
 } from '../internal/use-picker-value'
 import type { ZonedWallTime } from './zoned-value'
 import { createChangeEventDetails } from '@base-ui/react/internals/createBaseUIEventDetails'
+import { useValueChanged } from '@base-ui/react/internals/useValueChanged'
 import { enUS } from '@daypicker/react/locale/en-US'
 import * as React from 'react'
 import { Button } from '../../button'
@@ -25,6 +28,8 @@ import { PickerPanel, PickerPanelHeader } from '../internal/picker-panel'
 import {
   PickerClear,
   PickerContent,
+  PickerGroup,
+  PickerIcon,
   PickerLabel,
   PickerRoot,
   PickerTrigger,
@@ -81,8 +86,8 @@ type ContextValue = Omit<
   commit: (value: Date | null, details: DateTimePickerChangeEventDetails) => boolean
 }
 const Context = React.createContext<ContextValue | null>(null)
-function useContext() {
-  const context = React.useContext(Context)
+function useDateTimePickerContext() {
+  const context = React.use(Context)
   if (!context) throw new Error('DateTimePicker parts require DateTimePicker.')
   return context
 }
@@ -145,7 +150,7 @@ function DateTimePicker({
   const labels = { ...defaultLabels, ...props.labels }
 
   return (
-    <Context.Provider value={{ ...props, value, commit, labels }}>
+    <Context value={{ ...props, value, commit, labels }}>
       <PickerRoot
         {...props}
         invalid={props.invalid || unavailable}
@@ -172,7 +177,7 @@ function DateTimePicker({
       >
         {children}
       </PickerRoot>
-    </Context.Provider>
+    </Context>
   )
 }
 type DateTimePickerTriggerProps = PickerTriggerProps
@@ -182,10 +187,20 @@ type DateTimePickerLabelProps = PickerLabelProps
 type DateTimePickerValueProps = PickerValueProps
 const DateTimePickerTrigger = PickerTrigger
 const DateTimePickerClear = PickerClear
+type DateTimePickerGroupProps = PickerGroupProps
+type DateTimePickerIconProps = PickerIconProps
+const DateTimePickerGroup = PickerGroup
+/**
+ * The decorative trailing icon of a custom Trigger, hidden while Clear takes its place.
+ * Renders a `<span>` element.
+ */
+function DateTimePickerIcon(props: DateTimePickerIconProps) {
+  return <PickerIcon {...props} glyph="i-dify-ui-ri-calendar-line" />
+}
 const DateTimePickerLabel = PickerLabel
 const DateTimePickerValue = PickerValue
 function DateTimePickerContent(props: DateTimePickerContentProps) {
-  const { value, timeZone, labels } = useContext()
+  const { value, timeZone, labels } = useDateTimePickerContext()
   return (
     <PickerContent {...props} closeLabel={labels.close}>
       <Session key={`${value?.getTime() ?? ''}-${timeZone}`} />
@@ -204,7 +219,7 @@ function Session() {
     isTimeUnavailable,
     labels,
     hourCycle,
-  } = useContext()
+  } = useDateTimePickerContext()
   const { close, canEdit, readOnly } = usePickerContext()
   const [draft, setDraft] = React.useState(() => getZonedWallTime(value ?? new Date(), timeZone))
   const [displayMonth, setDisplayMonth] = React.useState(() =>
@@ -239,18 +254,15 @@ function Session() {
     setDisplayMonth(getInitialMonth(next.date, minDate, maxDate))
   }
   const errorId = React.useId()
-  const previousViewRef = React.useRef(view)
-  React.useLayoutEffect(() => {
-    // PickerContent owns initial focus; this effect handles only internal view changes.
-    if (previousViewRef.current === view) return
-    previousViewRef.current = view
+  // PickerContent owns initial focus; this handles only internal view changes.
+  useValueChanged(view, () => {
     const target =
       ref.current?.querySelector<HTMLElement>(
         '[role="grid"] button[tabindex="0"], [role="option"][aria-selected="true"]',
       ) ?? ref.current?.querySelector<HTMLElement>('button:not(:disabled)')
     target?.focus({ preventScroll: true })
     target?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
-  }, [view])
+  })
   function changeView(next: 'date' | 'time') {
     ref.current?.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true })
     setView(next)
@@ -259,7 +271,7 @@ function Session() {
     <Button
       variant="primary"
       className="min-w-16"
-      size="small"
+      size="sm"
       disabled={unavailable}
       aria-describedby={unavailable ? errorId : undefined}
       onClick={(event) => {
@@ -298,21 +310,21 @@ function Session() {
           footer={
             <React.Fragment>
               <Button
-                size="small"
+                size="sm"
                 variant="secondary-accent"
                 className="gap-1 px-1.5"
                 aria-label={`${labels.pickTime}: ${timeText}`}
                 onClick={() => changeView('time')}
               >
                 <span
-                  className="i-ri-time-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+                  className="i-dify-ui-ri-time-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
                   aria-hidden="true"
                 />
                 {timeText}
               </Button>
               {!readOnly && (
                 <div className="flex gap-1">
-                  <Button size="small" variant="ghost-accent" onClick={setNow}>
+                  <Button size="sm" variant="ghost-accent" onClick={setNow}>
                     {labels.now}
                   </Button>
                   {apply}
@@ -327,20 +339,20 @@ function Session() {
           footer={
             <React.Fragment>
               <Button
-                size="small"
+                size="sm"
                 variant="secondary-accent"
                 className="gap-1 px-1.5"
                 onClick={() => changeView('date')}
               >
                 <span
                   aria-hidden="true"
-                  className="i-ri-calendar-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+                  className="i-dify-ui-ri-calendar-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
                 />
                 {labels.backToDate}
               </Button>
               {!readOnly && (
                 <div className="flex gap-1">
-                  <Button size="small" variant="ghost-accent" onClick={setNow}>
+                  <Button size="sm" variant="ghost-accent" onClick={setNow}>
                     {labels.now}
                   </Button>
                   {apply}
@@ -379,6 +391,8 @@ export {
   DateTimePicker,
   DateTimePickerClear,
   DateTimePickerContent,
+  DateTimePickerGroup,
+  DateTimePickerIcon,
   DateTimePickerLabel,
   DateTimePickerTrigger,
   DateTimePickerValue,
@@ -388,6 +402,8 @@ export type {
   DateTimePickerChangeEventReason,
   DateTimePickerClearProps,
   DateTimePickerContentProps,
+  DateTimePickerGroupProps,
+  DateTimePickerIconProps,
   DateTimePickerLabelProps,
   DateTimePickerProps,
   DateTimePickerTriggerProps,

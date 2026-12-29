@@ -1,5 +1,5 @@
 import type { Node } from 'reactflow'
-import { memo, useCallback, useState } from 'react'
+import { useState } from 'react'
 import { MiniMap } from 'reactflow'
 import UndoRedo from '../header/undo-redo'
 import { useStore } from '../store/workflow'
@@ -22,23 +22,23 @@ const Operator = ({ handleUndo, handleRedo }: OperatorProps) => {
   const controlMode = useStore((s) => s.controlMode)
   const isCommentMode = controlMode === ControlMode.Comment
 
-  const handleToggleMiniMap = useCallback(() => {
+  const handleToggleMiniMap = () => {
     setShowMiniMap((prev) => !prev)
-  }, [])
+  }
 
-  const handleToggleUserCursors = useCallback(() => {
+  const handleToggleUserCursors = () => {
     setShowUserCursors(!showUserCursors)
-  }, [showUserCursors, setShowUserCursors])
+  }
 
-  const handleToggleUserComments = useCallback(() => {
+  const handleToggleUserComments = () => {
     setShowUserComments(!showUserComments)
-  }, [showUserComments, setShowUserComments])
+  }
 
-  const getMiniMapNodeClassName = useCallback((node: Node) => {
+  const getMiniMapNodeClassName = (node: Node) => {
     return node.data?.selected
       ? 'bg-workflow-minimap-block border-components-option-card-option-selected-border'
       : 'bg-workflow-minimap-block'
-  }, [])
+  }
 
   return (
     <div className="px-1">
@@ -78,4 +78,4 @@ const Operator = ({ handleUndo, handleRedo }: OperatorProps) => {
   )
 }
 
-export default memo(Operator)
+export default Operator

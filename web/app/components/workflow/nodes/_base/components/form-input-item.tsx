@@ -1,6 +1,3 @@
-'use client'
-
-import type { FC } from 'react'
 import type { ResourceVarInputs } from '../types'
 import type { FormInputSchema } from './form-input-item.helpers'
 import type { FormOption } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -12,10 +9,12 @@ import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dif
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
@@ -26,7 +25,6 @@ import ModelParameterModal from '@/app/components/plugins/plugin-detail-panel/mo
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { ToolDatePicker } from '@/app/components/tools/parameters/tool-date-picker'
 import { ToolDateRangePicker } from '@/app/components/tools/parameters/tool-date-range-picker'
-import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
 import MixedVariableTextInput from '@/app/components/workflow/nodes/tool/components/mixed-variable-text-input'
 import { VarType } from '@/app/components/workflow/types'
@@ -48,8 +46,9 @@ import {
 } from './form-input-item.helpers'
 import { JsonEditorField, MultiSelectField } from './form-input-item.sections'
 import FormInputTypeSwitch from './form-input-type-switch'
+import VarReferencePicker from './variable/var-reference-picker'
 
-type Props = Readonly<{
+type Props = {
   readOnly: boolean
   labelId?: string
   nodeId: string
@@ -64,7 +63,7 @@ type Props = Readonly<{
   providerType?: 'tool' | 'trigger'
   staticSchema?: boolean
   disableVariableInsertion?: boolean
-}>
+}
 
 type FormInputValue =
   | string
@@ -75,7 +74,7 @@ type FormInputValue =
   | null
   | undefined
 
-const FormInputItem: FC<Props> = ({
+const FormInputItem = ({
   readOnly,
   labelId,
   nodeId,
@@ -90,7 +89,7 @@ const FormInputItem: FC<Props> = ({
   providerType,
   staticSchema = false,
   disableVariableInsertion = false,
-}) => {
+}: Props) => {
   const language = useLanguage()
   const [toolsOptions, setToolsOptions] = useState<FormOption[] | null>(null)
   const [isLoadingToolsOptions, setIsLoadingToolsOptions] = useState(false)
@@ -131,16 +130,7 @@ const FormInputItem: FC<Props> = ({
   })
 
   // Fetch dynamic options hook for tools
-  const { mutateAsync: fetchDynamicOptions } = useMutation(
-    pluginDynamicOptionsMutationOptions(
-      currentProvider?.plugin_id || '',
-      currentProvider?.name || '',
-      currentTool?.name || '',
-      variable || '',
-      providerType,
-      extraParams,
-    ),
-  )
+  const { mutateAsync: fetchDynamicOptions } = useMutation(pluginDynamicOptionsMutationOptions())
 
   // Fetch dynamic options hook for triggers
   const { data: triggerDynamicOptions, isLoading: isTriggerOptionsLoading } = useQuery({
@@ -173,6 +163,9 @@ const FormInputItem: FC<Props> = ({
       ? isTriggerOptionsLoading || isLoadingToolsOptions
       : isLoadingToolsOptions
 
+  const pluginId = currentProvider?.plugin_id || ''
+  const providerName = currentProvider?.name || ''
+  const toolName = currentTool?.name || ''
   const hasCurrentTool = Boolean(currentTool)
   const hasCurrentProvider = Boolean(currentProvider)
 
@@ -188,7 +181,14 @@ const FormInputItem: FC<Props> = ({
       ) {
         setIsLoadingToolsOptions(true)
         try {
-          const data = await fetchDynamicOptions()
+          const data = await fetchDynamicOptions({
+            plugin_id: pluginId,
+            provider: providerName,
+            action: toolName,
+            parameter: variable || '',
+            provider_type: providerType,
+            extra: extraParams,
+          })
           setToolsOptions(data?.options || [])
         } catch (error) {
           console.error('Failed to fetch dynamic options:', error)
@@ -205,8 +205,9 @@ const FormInputItem: FC<Props> = ({
     isDynamicSelect,
     hasCurrentTool,
     hasCurrentProvider,
-    currentTool?.name,
-    currentProvider?.name,
+    pluginId,
+    providerName,
+    toolName,
     variable,
     extraParams,
     providerType,
@@ -412,8 +413,11 @@ const FormInputItem: FC<Props> = ({
           disabled={readOnly}
           onValueChange={(value) => value && handleValueChange(value)}
         >
-          <SelectTrigger className="h-8 min-w-0 grow">
-            {selectedStaticOption?.name ?? placeholder?.[language] ?? placeholder?.en_US}
+          <SelectTrigger className="min-w-0 grow">
+            <SelectValue>
+              {selectedStaticOption?.name ?? placeholder?.[language] ?? placeholder?.en_US ?? ''}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {staticSelectItems.map((item) => (
@@ -442,9 +446,14 @@ const FormInputItem: FC<Props> = ({
           disabled={readOnly || isLoadingOptions}
           onValueChange={(value) => value && handleValueChange(value)}
         >
-          <SelectTrigger className="h-8 min-w-0 grow">
-            {selectedDynamicOption?.name ??
-              (isLoadingOptions ? 'Loading...' : (placeholder?.[language] ?? placeholder?.en_US))}
+          <SelectTrigger className="min-w-0 grow">
+            <SelectValue>
+              {selectedDynamicOption?.name ??
+                (isLoadingOptions
+                  ? 'Loading...'
+                  : (placeholder?.[language] ?? placeholder?.en_US ?? ''))}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {dynamicSelectItems.map((item) => (

@@ -1,34 +1,29 @@
 import importlib
 import uuid
-from types import ModuleType
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
+from dify_vdb_qdrant import qdrant_vector
 from qdrant_client.http import models
 
 from core.rag.models.document import Document
 
 
 @pytest.fixture
-def qdrant_module() -> ModuleType:
-    import dify_vdb_qdrant.qdrant_vector as module
-
-    return importlib.reload(module)
-
-
-@pytest.fixture
-def shared_vector(qdrant_module: ModuleType):
-    vector = qdrant_module.QdrantVector(
+def shared_vector(tmp_path: Path) -> Iterator[qdrant_vector.QdrantVector]:
+    # The sibling provider tests reload this module against a stub Qdrant SDK.
+    importlib.reload(qdrant_vector)
+    vector = qdrant_vector.QdrantVector(
         collection_name="shared",
         group_id="dataset-a",
-        config=qdrant_module.QdrantConfig(endpoint="http://unused.invalid"),
-    )
-    vector._client.close()
-    vector._client = qdrant_module.qdrant_client.QdrantClient(location=":memory:")
-    vector._client.create_collection(
-        collection_name="shared",
-        vectors_config=models.VectorParams(size=2, distance=models.Distance.COSINE),
+        config=qdrant_vector.QdrantConfig(endpoint=f"path:{tmp_path}"),
     )
     try:
+        vector._client.create_collection(
+            collection_name="shared",
+            vectors_config=models.VectorParams(size=2, distance=models.Distance.COSINE),
+        )
         yield vector
     finally:
         vector._client.close()
@@ -45,7 +40,9 @@ def _attachment(attachment_id: str, *, document_id: str | None = None) -> Docume
     )
 
 
-def test_shared_collection_namespaces_physical_ids_and_scopes_deletes(shared_vector) -> None:
+def test_shared_collection_namespaces_physical_ids_and_scopes_deletes(
+    shared_vector: qdrant_vector.QdrantVector,
+) -> None:
     attachment_id = str(uuid.uuid4())
 
     assert shared_vector.add_texts([_attachment(attachment_id)], [[1.0, 0.0]]) == [attachment_id]
@@ -75,7 +72,7 @@ def test_shared_collection_namespaces_physical_ids_and_scopes_deletes(shared_vec
     assert [hit.metadata["doc_id"] for hit in hits] == [attachment_id]
 
 
-def test_legacy_points_are_read_and_deleted_only_by_their_own_group(shared_vector) -> None:
+def test_legacy_points_are_read_and_deleted_only_by_their_own_group(shared_vector: qdrant_vector.QdrantVector) -> None:
     attachment_id = str(uuid.uuid4())
     shared_vector._client.upsert(
         collection_name="shared",
@@ -102,7 +99,7 @@ def test_legacy_points_are_read_and_deleted_only_by_their_own_group(shared_vecto
     assert shared_vector._client.retrieve(collection_name="shared", ids=[attachment_id]) == []
 
 
-def test_rewrite_migrates_only_the_current_groups_legacy_point(shared_vector) -> None:
+def test_rewrite_migrates_only_the_current_groups_legacy_point(shared_vector: qdrant_vector.QdrantVector) -> None:
     current_attachment_id = str(uuid.uuid4())
     other_attachment_id = str(uuid.uuid4())
     shared_vector._client.upsert(
@@ -136,7 +133,7 @@ def test_rewrite_migrates_only_the_current_groups_legacy_point(shared_vector) ->
     assert shared_vector.text_exists(current_attachment_id)
 
 
-def test_metadata_delete_is_group_scoped(shared_vector) -> None:
+def test_metadata_delete_is_group_scoped(shared_vector: qdrant_vector.QdrantVector) -> None:
     document_id = str(uuid.uuid4())
     dataset_a_attachment = str(uuid.uuid4())
     dataset_b_attachment = str(uuid.uuid4())
