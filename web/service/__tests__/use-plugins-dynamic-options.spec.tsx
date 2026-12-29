@@ -1,9 +1,9 @@
 import { toolDynamicOptionsQueryOptions } from '@/service/plugin-list-queries'
 import { createConsoleQueryClient } from '@/test/console/query-data'
 
-const { mockDynamicOptionsGet, mockDynamicTreeGet } = vi.hoisted(() => ({
-  mockDynamicOptionsGet: vi.fn(),
-  mockDynamicTreeGet: vi.fn(),
+const { mockDynamicOptionsPost, mockDynamicTreePost } = vi.hoisted(() => ({
+  mockDynamicOptionsPost: vi.fn(),
+  mockDynamicTreePost: vi.fn(),
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -12,10 +12,10 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.plugin.parameters.dynamicOptions.get': (input) =>
-        mockDynamicOptionsGet(input),
-      'workspaces.current.plugin.parameters.dynamicTreeOptions.get': (input) =>
-        mockDynamicTreeGet(input),
+      'workspaces.current.plugin.parameters.dynamicOptions.post': (input) =>
+        mockDynamicOptionsPost(input),
+      'workspaces.current.plugin.parameters.dynamicTreeOptions.post': (input) =>
+        mockDynamicTreePost(input),
     }),
   }
 })
@@ -26,7 +26,7 @@ describe('dynamic plugin option hooks', () => {
   })
 
   it('should request dynamic options with credential and sibling parameter values', async () => {
-    mockDynamicOptionsGet.mockResolvedValue({ options: [] })
+    mockDynamicOptionsPost.mockResolvedValue({ options: [] })
     const data = await createConsoleQueryClient().query(
       toolDynamicOptionsQueryOptions(
         {
@@ -43,21 +43,20 @@ describe('dynamic plugin option hooks', () => {
     )
 
     expect(data).toEqual([])
-    expect(mockDynamicOptionsGet).toHaveBeenCalledWith({
-      query: {
+    expect(mockDynamicOptionsPost).toHaveBeenCalledWith({
+      body: {
         plugin_id: 'plugin-1',
         provider: 'provider-1',
         action: 'search',
         parameter: 'region',
-        provider_type: 'tool',
         credential_id: 'credential-1',
-        parameter_values: JSON.stringify({ region: 'us' }),
+        parameter_values: { region: 'us' },
       },
     })
   })
 
   it('should omit empty credential and parameter values from dynamic option requests', async () => {
-    mockDynamicOptionsGet.mockResolvedValue({ options: [] })
+    mockDynamicOptionsPost.mockResolvedValue({ options: [] })
     const data = await createConsoleQueryClient().query(
       toolDynamicOptionsQueryOptions(
         {
@@ -73,19 +72,18 @@ describe('dynamic plugin option hooks', () => {
     )
 
     expect(data).toEqual([])
-    expect(mockDynamicOptionsGet).toHaveBeenCalledWith({
-      query: {
+    expect(mockDynamicOptionsPost).toHaveBeenCalledWith({
+      body: {
         plugin_id: 'plugin-1',
         provider: 'provider-1',
         action: 'search',
         parameter: 'region',
-        provider_type: 'tool',
       },
     })
   })
 
   it('should map tree option labels, icons, and nested children', async () => {
-    mockDynamicTreeGet.mockResolvedValue({
+    mockDynamicTreePost.mockResolvedValue({
       options: [
         {
           value: 'parent',
@@ -121,14 +119,14 @@ describe('dynamic plugin option hooks', () => {
       ),
     )
 
-    expect(mockDynamicTreeGet).toHaveBeenCalledWith({
-      query: {
+    expect(mockDynamicTreePost).toHaveBeenCalledWith({
+      body: {
         plugin_id: 'plugin-1',
         provider: 'provider-1',
         action: 'search',
         parameter: 'category',
         credential_id: 'credential-1',
-        parameter_values: JSON.stringify({ region: 'us' }),
+        parameter_values: { region: 'us' },
       },
     })
     expect(data).toEqual([

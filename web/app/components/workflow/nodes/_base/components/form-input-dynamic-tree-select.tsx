@@ -257,7 +257,12 @@ const FormInputDynamicTreeSelect = ({
           </button>
         }
       />
-      <PopoverContent sideOffset={4} className="max-h-80 w-(--anchor-width) overflow-auto p-1">
+      <PopoverContent
+        aria-labelledby={labelId}
+        aria-label={labelId ? undefined : fallbackPlaceholder}
+        sideOffset={4}
+        className="max-h-80 w-(--anchor-width) overflow-auto p-1"
+      >
         <div
           role="status"
           className={

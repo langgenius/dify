@@ -938,6 +938,17 @@ export type PluginDynamicOptionsResponse = {
   options: Array<PluginParameterOption>
 }
 
+export type PluginToolDynamicOptionsPayload = {
+  action: string
+  credential_id?: string | null
+  parameter: string
+  parameter_values?: {
+    [key: string]: unknown
+  }
+  plugin_id: string
+  provider: string
+}
+
 export type ParserDynamicOptionsWithCredentials = {
   action: string
   credential_id: string
@@ -7531,7 +7542,6 @@ export type GetWorkspacesCurrentPluginParametersDynamicOptionsData = {
     action: string
     credential_id?: string
     parameter: string
-    parameter_values?: string
     plugin_id: string
     provider: string
     provider_type: 'tool' | 'trigger'
@@ -7553,6 +7563,28 @@ export type GetWorkspacesCurrentPluginParametersDynamicOptionsResponses = {
 
 export type GetWorkspacesCurrentPluginParametersDynamicOptionsResponse =
   GetWorkspacesCurrentPluginParametersDynamicOptionsResponses[keyof GetWorkspacesCurrentPluginParametersDynamicOptionsResponses]
+
+export type PostWorkspacesCurrentPluginParametersDynamicOptionsData = {
+  body: PluginToolDynamicOptionsPayload
+  path?: never
+  query?: never
+  url: '/workspaces/current/plugin/parameters/dynamic-options'
+}
+
+export type PostWorkspacesCurrentPluginParametersDynamicOptionsErrors = {
+  400: PluginError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostWorkspacesCurrentPluginParametersDynamicOptionsError =
+  PostWorkspacesCurrentPluginParametersDynamicOptionsErrors[keyof PostWorkspacesCurrentPluginParametersDynamicOptionsErrors]
+
+export type PostWorkspacesCurrentPluginParametersDynamicOptionsResponses = {
+  200: PluginDynamicOptionsResponse
+}
+
+export type PostWorkspacesCurrentPluginParametersDynamicOptionsResponse =
+  PostWorkspacesCurrentPluginParametersDynamicOptionsResponses[keyof PostWorkspacesCurrentPluginParametersDynamicOptionsResponses]
 
 export type PostWorkspacesCurrentPluginParametersDynamicOptionsWithCredentialsData = {
   body: ParserDynamicOptionsWithCredentials
@@ -7583,7 +7615,6 @@ export type GetWorkspacesCurrentPluginParametersDynamicTreeOptionsData = {
     action: string
     credential_id?: string
     parameter: string
-    parameter_values?: string
     plugin_id: string
     provider: string
   }
@@ -7604,6 +7635,28 @@ export type GetWorkspacesCurrentPluginParametersDynamicTreeOptionsResponses = {
 
 export type GetWorkspacesCurrentPluginParametersDynamicTreeOptionsResponse =
   GetWorkspacesCurrentPluginParametersDynamicTreeOptionsResponses[keyof GetWorkspacesCurrentPluginParametersDynamicTreeOptionsResponses]
+
+export type PostWorkspacesCurrentPluginParametersDynamicTreeOptionsData = {
+  body: PluginToolDynamicOptionsPayload
+  path?: never
+  query?: never
+  url: '/workspaces/current/plugin/parameters/dynamic-tree-options'
+}
+
+export type PostWorkspacesCurrentPluginParametersDynamicTreeOptionsErrors = {
+  400: PluginError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostWorkspacesCurrentPluginParametersDynamicTreeOptionsError =
+  PostWorkspacesCurrentPluginParametersDynamicTreeOptionsErrors[keyof PostWorkspacesCurrentPluginParametersDynamicTreeOptionsErrors]
+
+export type PostWorkspacesCurrentPluginParametersDynamicTreeOptionsResponses = {
+  200: PluginDynamicOptionsResponse
+}
+
+export type PostWorkspacesCurrentPluginParametersDynamicTreeOptionsResponse =
+  PostWorkspacesCurrentPluginParametersDynamicTreeOptionsResponses[keyof PostWorkspacesCurrentPluginParametersDynamicTreeOptionsResponses]
 
 export type PostWorkspacesCurrentPluginPermissionChangeData = {
   body: ParserPermissionChange

@@ -1,6 +1,7 @@
 import type {
   PluginInstallationsResponse,
   PluginParameterOption,
+  PluginToolDynamicOptionsPayload,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { CollectionPluginsResponse } from '@dify/contracts/marketplace'
 import type { FormOption } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -72,25 +73,14 @@ const toDynamicOption = ({ value, label, icon, show_on }: PluginParameterOption)
   show_on: show_on ?? [],
 })
 
-type PluginDynamicParameterInput = {
-  plugin_id: string
-  provider: string
-  action: string
-  parameter: string
-  credential_id?: string | null
-  parameter_values?: Record<string, unknown>
-}
-
-const dynamicParameterQuery = ({
+const dynamicOptionsBody = ({
   credential_id,
   parameter_values,
-  ...query
-}: PluginDynamicParameterInput) => ({
-  ...query,
+  ...fields
+}: PluginToolDynamicOptionsPayload): PluginToolDynamicOptionsPayload => ({
+  ...fields,
   ...(credential_id ? { credential_id } : {}),
-  ...(parameter_values && Object.keys(parameter_values).length > 0
-    ? { parameter_values: JSON.stringify(parameter_values) }
-    : {}),
+  ...(parameter_values && Object.keys(parameter_values).length ? { parameter_values } : {}),
 })
 
 export const selectDynamicOptions = ({ options }: { options: PluginParameterOption[] }) =>
@@ -105,23 +95,25 @@ const selectDynamicTreeOptions = ({ options }: { options: PluginParameterOption[
   options.map(toTreeFormOption)
 
 export function toolDynamicOptionsQueryOptions(
-  input: PluginDynamicParameterInput | undefined,
+  input: PluginToolDynamicOptionsPayload | undefined,
   tree: boolean,
   enabled: boolean,
 ) {
   const parameters = consoleQuery.workspaces.current.plugin.parameters
-  const query = input && dynamicParameterQuery(input)
-  const config = { enabled: !!query && enabled, retry: false, staleTime: 0 }
+  const config = {
+    input: input ? { body: dynamicOptionsBody(input) } : skipToken,
+    enabled: !!input && enabled,
+    retry: false,
+    staleTime: 0,
+  } as const
   return tree
-    ? parameters.dynamicTreeOptions.get.queryOptions({
+    ? parameters.dynamicTreeOptions.post.queryOptions({
         ...config,
-        input: query ? { query } : skipToken,
         select: selectDynamicTreeOptions,
         meta: { errorToast: false },
       })
-    : parameters.dynamicOptions.get.queryOptions({
+    : parameters.dynamicOptions.post.queryOptions({
         ...config,
-        input: query ? { query: { ...query, provider_type: 'tool' } } : skipToken,
         select: selectDynamicOptions,
       })
 }

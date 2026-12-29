@@ -19357,8 +19357,6 @@ Recover the current account's active exports and undismissed results in its acti
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/plugin/parameters/dynamic-options
-**Require an admitted caller; reject malformed sibling values before daemon I/O**
-
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -19366,10 +19364,26 @@ Recover the current account's active exports and undismissed results in its acti
 | action | query |  | Yes | string |
 | credential_id | query |  | No | string |
 | parameter | query |  | Yes | string |
-| parameter_values | query |  | No | string |
 | plugin_id | query |  | Yes | string |
 | provider | query |  | Yes | string |
 | provider_type | query |  | Yes | string, <br>**Available values:** "tool", "trigger" |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success | **application/json**: [PluginDynamicOptionsResponse](#plugindynamicoptionsresponse)<br> |
+| 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /workspaces/current/plugin/parameters/dynamic-options
+**Read tool options with potentially large sibling values in the JSON body**
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [PluginToolDynamicOptionsPayload](#plugintooldynamicoptionspayload)<br> |
 
 #### Responses
 
@@ -19397,8 +19411,6 @@ Recover the current account's active exports and undismissed results in its acti
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/plugin/parameters/dynamic-tree-options
-**Require an admitted tool caller; return nested options with validated sibling values**
-
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -19406,9 +19418,25 @@ Recover the current account's active exports and undismissed results in its acti
 | action | query |  | Yes | string |
 | credential_id | query |  | No | string |
 | parameter | query |  | Yes | string |
-| parameter_values | query |  | No | string |
 | plugin_id | query |  | Yes | string |
 | provider | query |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success | **application/json**: [PluginDynamicOptionsResponse](#plugindynamicoptionsresponse)<br> |
+| 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /workspaces/current/plugin/parameters/dynamic-tree-options
+**Read tool options with potentially large sibling values in the JSON body**
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [PluginToolDynamicOptionsPayload](#plugintooldynamicoptionspayload)<br> |
 
 #### Responses
 
@@ -39315,7 +39343,6 @@ Enum class for parameter type.
 | action | string |  | Yes |
 | credential_id | string |  | No |
 | parameter | string |  | Yes |
-| parameter_values | string |  | No |
 | plugin_id | string |  | Yes |
 | provider | string |  | Yes |
 | provider_type | string, <br>**Available values:** "tool", "trigger" | *Enum:* `"tool"`, `"trigger"` | Yes |
@@ -40160,7 +40187,6 @@ Plaintext secret values are not allowed in Agent config.
 | action | string |  | Yes |
 | credential_id | string |  | No |
 | parameter | string |  | Yes |
-| parameter_values | string |  | No |
 | plugin_id | string |  | Yes |
 | provider | string |  | Yes |
 
@@ -40391,6 +40417,17 @@ configured value equals the given string literal.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | tasks | [ [PluginInstallTask](#plugininstalltask) ] |  | Yes |
+
+#### PluginToolDynamicOptionsPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| action | string |  | Yes |
+| credential_id | string |  | No |
+| parameter | string |  | Yes |
+| parameter_values | object |  | No |
+| plugin_id | string |  | Yes |
+| provider | string |  | Yes |
 
 #### PluginVerification
 

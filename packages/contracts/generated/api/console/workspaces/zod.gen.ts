@@ -902,6 +902,18 @@ export const zParserLatest = z.object({
 })
 
 /**
+ * PluginToolDynamicOptionsPayload
+ */
+export const zPluginToolDynamicOptionsPayload = z.object({
+  action: z.string(),
+  credential_id: z.string().nullish(),
+  parameter: z.string(),
+  parameter_values: z.record(z.string(), z.unknown()).optional(),
+  plugin_id: z.string(),
+  provider: z.string(),
+})
+
+/**
  * ParserDynamicOptionsWithCredentials
  */
 export const zParserDynamicOptionsWithCredentials = z.object({
@@ -7970,7 +7982,6 @@ export const zGetWorkspacesCurrentPluginParametersDynamicOptionsQuery = z.object
   action: z.string(),
   credential_id: z.string().optional(),
   parameter: z.string(),
-  parameter_values: z.string().optional(),
   plugin_id: z.string(),
   provider: z.string(),
   provider_type: z.enum(['tool', 'trigger']),
@@ -7980,6 +7991,15 @@ export const zGetWorkspacesCurrentPluginParametersDynamicOptionsQuery = z.object
  * Success
  */
 export const zGetWorkspacesCurrentPluginParametersDynamicOptionsResponse =
+  zPluginDynamicOptionsResponse
+
+export const zPostWorkspacesCurrentPluginParametersDynamicOptionsBody =
+  zPluginToolDynamicOptionsPayload
+
+/**
+ * Success
+ */
+export const zPostWorkspacesCurrentPluginParametersDynamicOptionsResponse =
   zPluginDynamicOptionsResponse
 
 export const zPostWorkspacesCurrentPluginParametersDynamicOptionsWithCredentialsBody =
@@ -7995,7 +8015,6 @@ export const zGetWorkspacesCurrentPluginParametersDynamicTreeOptionsQuery = z.ob
   action: z.string(),
   credential_id: z.string().optional(),
   parameter: z.string(),
-  parameter_values: z.string().optional(),
   plugin_id: z.string(),
   provider: z.string(),
 })
@@ -8004,6 +8023,15 @@ export const zGetWorkspacesCurrentPluginParametersDynamicTreeOptionsQuery = z.ob
  * Success
  */
 export const zGetWorkspacesCurrentPluginParametersDynamicTreeOptionsResponse =
+  zPluginDynamicOptionsResponse
+
+export const zPostWorkspacesCurrentPluginParametersDynamicTreeOptionsBody =
+  zPluginToolDynamicOptionsPayload
+
+/**
+ * Success
+ */
+export const zPostWorkspacesCurrentPluginParametersDynamicTreeOptionsResponse =
   zPluginDynamicOptionsResponse
 
 export const zPostWorkspacesCurrentPluginPermissionChangeBody = zParserPermissionChange

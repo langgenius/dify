@@ -13,8 +13,9 @@ const fake = setupFakeApi({
       current: {
         plugin: {
           parameters: {
+            dynamicTreeOptions: { post: () => ({ options: [] }) },
             dynamicOptions: {
-              get: () => ({ options: [{ value: 'us', label: { en_US: 'United States' } }] }),
+              post: () => ({ options: [{ value: 'us', label: { en_US: 'United States' } }] }),
             },
           },
         },
@@ -23,7 +24,11 @@ const fake = setupFakeApi({
   },
 })
 
-it('returns focus to the lazy multi-select when Escape closes it before options arrive', async () => {
+const message = 'x'.repeat(9000)
+
+function renderSelector(
+  type: typeof FormTypeEnum.dynamicSelect | typeof FormTypeEnum.dynamicTreeSelect,
+) {
   const provider = selectToolProvider(
     createToolProviderFixture({
       plugin_id: 'plugin-1',
@@ -37,8 +42,7 @@ it('returns focus to the lazy multi-select when Escape closes it before options 
       ],
     }),
   )
-  const request = hold(fake.console.workspaces.current.plugin.parameters.dynamicOptions.get)
-  const screen = await renderWorkflowBrowserComponent(
+  return renderWorkflowBrowserComponent(
     <ToolFormItem
       readOnly={false}
       nodeId="node-1"
@@ -47,7 +51,7 @@ it('returns focus to the lazy multi-select when Escape closes it before options 
       schema={{
         name: 'region',
         variable: 'region',
-        type: FormTypeEnum.dynamicSelect,
+        type,
         label: { en_US: 'Region', zh_Hans: '地区' },
         placeholder: { en_US: 'Choose regions', zh_Hans: '选择地区' },
         multiple: true,
@@ -55,13 +59,32 @@ it('returns focus to the lazy multi-select when Escape closes it before options 
         required: false,
         show_on: [],
       }}
-      value={{ region: { type: VarKindType.constant, value: [] } }}
+      value={{
+        region: { type: VarKindType.constant, value: [] },
+        message: { type: VarKindType.constant, value: message },
+      }}
       onChange={vi.fn()}
     />,
   )
+}
+
+it('names the tree dialog during loading and after options arrive', async () => {
+  const request = hold(fake.console.workspaces.current.plugin.parameters.dynamicTreeOptions.post)
+  const screen = await renderSelector(FormTypeEnum.dynamicTreeSelect)
+  await screen.getByRole('button', { name: 'Region Choose regions' }).click()
+  expect((await request.arrived).body.parameter_values).toEqual({ message })
+  const dialog = screen.getByRole('dialog', { name: 'Region', exact: true })
+  await expect.element(dialog.getByRole('status')).toHaveTextContent('common.dynamicSelect.loading')
+  request.release()
+  await expect.element(dialog.getByRole('status')).toHaveTextContent('common.dynamicSelect.noData')
+})
+
+it('returns focus to the lazy multi-select when Escape closes it before options arrive', async () => {
+  const request = hold(fake.console.workspaces.current.plugin.parameters.dynamicOptions.post)
+  const screen = await renderSelector(FormTypeEnum.dynamicSelect)
   const trigger = screen.getByRole('combobox', { name: 'Choose regions' })
   await trigger.click()
-  await request.arrived
+  expect((await request.arrived).body.parameter_values).toEqual({ message })
   await expect.element(trigger).toHaveAttribute('aria-expanded', 'true')
   await userEvent.keyboard('{Escape}')
   await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')

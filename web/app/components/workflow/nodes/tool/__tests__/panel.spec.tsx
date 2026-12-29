@@ -21,7 +21,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.plugin.parameters.dynamicTreeOptions.get': (input) =>
+      'workspaces.current.plugin.parameters.dynamicTreeOptions.post': (input) =>
         mockTreeOptions(input),
     }),
   }
@@ -114,7 +114,7 @@ describe('ToolPanel', () => {
     await user.click(screen.getByRole('button', { name: /^Categories / }))
     await user.click(await screen.findByRole('button', { name: 'Platform' }))
     expect(mockTreeOptions).toHaveBeenCalledExactlyOnceWith({
-      query: expect.objectContaining({ credential_id: 'node-credential', parameter: 'category' }),
+      body: expect.objectContaining({ credential_id: 'node-credential', parameter: 'category' }),
     })
     expect(data().tool_parameters.category).toEqual({
       type: VarKindType.constant,
@@ -124,8 +124,8 @@ describe('ToolPanel', () => {
 
   it('refreshes category choices when a setting changes without mixing the saved sections', async () => {
     const user = userEvent.setup()
-    mockTreeOptions.mockImplementation(({ query }) => {
-      const us = query.parameter_values === JSON.stringify({ region: 'us' })
+    mockTreeOptions.mockImplementation(({ body }) => {
+      const us = body.parameter_values?.region === 'us'
       return {
         options: us
           ? [{ value: 'platform', label: { en_US: 'Platform' } }]
@@ -168,7 +168,7 @@ describe('ToolPanel', () => {
     await user.click(await screen.findByRole('option', { name: 'EU' }))
     await waitFor(() =>
       expect(mockTreeOptions).toHaveBeenLastCalledWith({
-        query: expect.objectContaining({ parameter_values: JSON.stringify({ region: 'eu' }) }),
+        body: expect.objectContaining({ parameter_values: { region: 'eu' } }),
       }),
     )
     await user.click(trigger)

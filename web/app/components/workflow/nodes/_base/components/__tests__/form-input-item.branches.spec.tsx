@@ -31,9 +31,11 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.plugin.parameters.dynamicOptions.post': (input) =>
+        mockDynamicOptions(input),
       'workspaces.current.plugin.parameters.dynamicOptions.get': (input) =>
         mockDynamicOptions(input),
-      'workspaces.current.plugin.parameters.dynamicTreeOptions.get': (input) =>
+      'workspaces.current.plugin.parameters.dynamicTreeOptions.post': (input) =>
         mockDynamicTreeOptions(input),
     }),
   }
@@ -187,13 +189,12 @@ describe('FormInputItem selections', () => {
     await user.click(await screen.findByRole('option', { name: 'remote' }))
 
     expect(mockDynamicOptions).toHaveBeenCalledExactlyOnceWith({
-      query: {
+      body: {
         plugin_id: 'plugin-1',
         provider: 'provider-1',
         action: 'tool-1',
         parameter: 'field',
-        provider_type: 'tool',
-        parameter_values: JSON.stringify({ dependent_field: 'parent' }),
+        parameter_values: { dependent_field: 'parent' },
       },
     })
     expect(onChange).toHaveBeenLastCalledWith({
@@ -339,7 +340,7 @@ describe('FormInputItem selections', () => {
       if (lazy) await user.click(screen.getByRole('combobox'))
       await waitFor(() => expect(mockDynamicOptions).toHaveBeenCalledTimes(1))
       expect(mockDynamicOptions).toHaveBeenLastCalledWith({
-        query: expect.objectContaining({ parameter_values: JSON.stringify({ region: 'us' }) }),
+        body: expect.objectContaining({ parameter_values: { region: 'us' } }),
       })
       if (lazy) await user.keyboard('{Escape}')
       changeRegion('eu')
@@ -347,7 +348,7 @@ describe('FormInputItem selections', () => {
       if (lazy) await user.click(screen.getByRole('combobox'))
       await waitFor(() => expect(mockDynamicOptions).toHaveBeenCalledTimes(2))
       expect(mockDynamicOptions).toHaveBeenLastCalledWith({
-        query: expect.objectContaining({ parameter_values: JSON.stringify({ region: 'eu' }) }),
+        body: expect.objectContaining({ parameter_values: { region: 'eu' } }),
       })
     },
   )
@@ -413,13 +414,13 @@ describe('FormInputItem selections', () => {
     await user.click(screen.getByRole('button', { name: 'Field first' }))
     const second = await screen.findByRole('button', { name: 'Second' })
     expect(mockDynamicTreeOptions).toHaveBeenCalledWith({
-      query: {
+      body: {
         plugin_id: 'plugin-1',
         provider: 'provider-1',
         action: 'tool-1',
         parameter: 'field',
         credential_id: 'credential-1',
-        parameter_values: JSON.stringify({ region: 'us' }),
+        parameter_values: { region: 'us' },
       },
     })
     expect(screen.queryByRole('button', { name: 'Restricted' })).not.toBeInTheDocument()
