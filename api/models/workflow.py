@@ -95,11 +95,10 @@ SerializedWorkflowVariables = dict[str, SerializedWorkflowValue]
 def _resolve_workflow_app_tenant_id(session: Session, app_id: str) -> str:
     """Resolve the tenant that owns the workflow owner identified by ``app_id``.
 
-    ``app_id`` is polymorphic: it holds an app id, a RAG pipeline id or a snippet id.
-    Pipelines and snippets have no ``apps`` row, so when the app lookup misses, fall
-    back to the tenant recorded on the owner's workflow rows. A workflow belongs to
-    exactly one tenant, so that tenant is the owner. Raises ``ValueError`` when
-    neither lookup finds a tenant.
+    ``app_id`` holds an app id, a RAG pipeline id or a snippet id.
+    Pipelines and snippets have no ``apps`` row, so when the app lookup misses, look up
+    the tenant by primary key in ``pipelines``, then in ``customized_snippets``.
+    Raises ``ValueError`` when none of these lookups finds a tenant.
     """
     from .model import App
 
@@ -107,12 +106,15 @@ def _resolve_workflow_app_tenant_id(session: Session, app_id: str) -> str:
     if tenant_id:
         return tenant_id
 
-    tenant_id = session.scalar(
-        select(Workflow.tenant_id)
-        .where(Workflow.app_id == app_id)
-        .order_by((Workflow.version == Workflow.VERSION_DRAFT).desc())
-        .limit(1)
-    )
+    from .dataset import Pipeline
+
+    tenant_id = session.scalar(select(Pipeline.tenant_id).where(Pipeline.id == app_id))
+    if tenant_id:
+        return tenant_id
+
+    from .snippet import CustomizedSnippet
+
+    tenant_id = session.scalar(select(CustomizedSnippet.tenant_id).where(CustomizedSnippet.id == app_id))
     if tenant_id:
         return tenant_id
 

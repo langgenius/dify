@@ -35,8 +35,10 @@ from models import ConversationVariable
 from models import Workflow as _workflow_feature_compatibility_Workflow
 from models.account import Account
 from models.base import Base, TypeBase
+from models.dataset import Pipeline
 from models.enums import CreatorUserRole, EndUserType, ExecutionOffLoadType, WorkflowRunTriggeredFrom
 from models.model import App, AppMode, EndUser, UploadFile
+from models.snippet import CustomizedSnippet, SnippetType
 from models.tools import WorkflowToolProvider
 from models.workflow import (
     Workflow as _workflow_Workflow,
@@ -2265,26 +2267,17 @@ def _make_owner_workflow(
     )
 
 
-def test_resolve_workflow_app_tenant_id_falls_back_to_rag_pipeline_workflow(sqlite_session: Session) -> None:
-    # RAG pipelines keep their workflows under the pipeline id and have no apps row (#46195).
-    pipeline_id = str(uuid4())
-    tenant_id = str(uuid4())
-    sqlite_session.add(
-        _make_owner_workflow(
-            tenant_id=tenant_id,
-            app_id=pipeline_id,
-            workflow_type=ModelWorkflowType.RAG_PIPELINE,
-            version="draft",
-        )
-    )
-    sqlite_session.flush()
-
-    assert _resolve_workflow_app_tenant_id(sqlite_session, pipeline_id) == tenant_id
-
-
-def test_resolve_workflow_app_tenant_id_falls_back_to_snippet_workflow(sqlite_session: Session) -> None:
+def test_resolve_workflow_app_tenant_id_falls_back_to_snippet(sqlite_session: Session) -> None:
     snippet_id = str(uuid4())
     tenant_id = str(uuid4())
+    sqlite_session.add(
+        CustomizedSnippet(
+            id=snippet_id,
+            tenant_id=tenant_id,
+            name="Snippet",
+            type=SnippetType.NODE,
+        )
+    )
     sqlite_session.add(
         _make_owner_workflow(
             tenant_id=tenant_id,
@@ -2299,8 +2292,12 @@ def test_resolve_workflow_app_tenant_id_falls_back_to_snippet_workflow(sqlite_se
 
 
 def test_pipeline_file_draft_variable_decodes_with_pipeline_tenant(sqlite_session: Session) -> None:
+    # RAG pipelines keep their workflows under the pipeline id and have no apps row (#46195).
     pipeline_id = str(uuid4())
     tenant_id = str(uuid4())
+    pipeline = Pipeline(tenant_id=tenant_id, name="Pipeline", description="")
+    pipeline.id = pipeline_id
+    sqlite_session.add(pipeline)
     sqlite_session.add(
         _make_owner_workflow(
             tenant_id=tenant_id,
