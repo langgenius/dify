@@ -23,6 +23,7 @@ SERVER_RUNTIME_DEPENDENCIES = {
     "jsonschema>=4.23.0,<5.0.0",
     "jwcrypto>=1.5.6,<2",
     "logfire[fastapi,httpx,redis]>=4.37.0,<5.0.0",
+    "meteorjson[orjson]>=3.13.0,<4",
     "anthropic>=1.9.0,<2",
     "pydantic-ai-slim[anthropic,google,openai]==2.53.0",
     "pydantic-settings>=2.12.0,<3.0.0",
@@ -74,3 +75,11 @@ def test_project_declares_console_scripts() -> None:
     assert "shellctl" not in scripts
     assert "shellctl-sanitize-pty" not in scripts
     assert "shellctl-runner-exit" not in scripts
+
+
+def test_graphon_json_compatibility_does_not_install_two_providers() -> None:
+    lock = tomllib.loads((PROJECT_ROOT / "uv.lock").read_text(encoding="utf-8"))
+    packages = {package["name"] for package in lock["package"]}
+
+    assert {"meteorjson", "meteorjson-orjson"} <= packages
+    assert "orjson" not in packages

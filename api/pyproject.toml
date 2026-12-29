@@ -33,6 +33,7 @@ dependencies = [
     "flask-restx>=1.3.2,<2.0.0",
     "google-cloud-aiplatform>=2.1.0,<3.0.0",
     "httpx[socks]==0.28.1",
+    "meteorjson[orjson]>=3.13.0,<4",
     "opentelemetry-distro==0.65b0",
     "opentelemetry-instrumentation-celery==0.65b0",
     "opentelemetry-instrumentation-flask==0.65b0",
@@ -113,8 +114,11 @@ dify-trace-weave = { workspace = true }
 [tool.uv]
 default-groups = ["kms", "storage", "tools", "vdb-all", "trace-all"]
 package = false
+# meteorjson[orjson] provides the orjson import for Flask and Graphon.
+exclude-dependencies = ["orjson"]
 override-dependencies = [
-    "litellm>=1.100.4,<2.0.0",
+    "transformers>=5.25.0,<6.0.0",
+    "litellm>=1.101.3,<2.0.0",
     "pyarrow>=26.0.1,<27.0.0",
     "cryptography>=50.0.0,<51.0.0",
     "setuptools>=84.0.0,<85",

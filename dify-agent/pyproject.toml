@@ -26,6 +26,7 @@ server = [
     "jsonschema>=4.23.0,<5.0.0",
     "jwcrypto>=1.5.6,<2",
     "logfire[fastapi,httpx,redis]>=4.37.0,<5.0.0",
+    "meteorjson[orjson]>=3.13.0,<4",
     # Pydantic AI 2.53 allows Anthropic SDK 2.x, whose HTTP client API is incompatible here.
     "anthropic>=1.9.0,<2",
     "pydantic-ai-slim[anthropic,google,openai]==2.53.0",
@@ -64,6 +65,10 @@ target-version = "py312"
 include = ["src/**/*.py", "examples/**/*.py", "tests/**/*.py", "docs/**/*.py"]
 
 [tool.uv]
+# Graphon imports orjson through the meteorjson compatibility extra.
+exclude-dependencies = ["orjson"]
+constraint-dependencies = ["transformers>=5.25.0,<6.0.0"]
+
 # unstructured caps filelock<4; Agent FileLock/WeakFileLock compatibility was verified with 4.2.1.
 # Override the stale upper bound to take the required security fixes.
 # TODO: Remove this override once unstructured permits filelock>=4.2.1.
