@@ -214,7 +214,6 @@ extend-select = ["ANN401", "ARG"]
 "repositories/agent/test_agent_observability_repository.py" = ["ARG002", "ARG005"]
 "../helpers/unit/services/controller_api.py" = ["ARG002"]
 "../helpers/unit/services/dataset_service_test_helpers.py" = ["TID251"]
-"services/billing_client/test_transport.py" = ["TID251"] # Tests transport.request directly.
 "services/enterprise/test_account_deletion_sync.py" = ["ARG001"]
 "services/enterprise/test_base.py" = ["ARG002"]
 "../helpers/unit/services/hit_service.py" = ["TID251"]

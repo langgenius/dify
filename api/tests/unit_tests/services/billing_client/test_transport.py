@@ -39,7 +39,7 @@ class _VirtualClock:
 
 
 def _get(upstream: Upstream) -> _Reply:
-    return transport.request(
+    return transport.request(  # noqa: TID251 - Testing the transport directly.
         upstream,
         "GET",
         "/probe",
@@ -313,7 +313,7 @@ def test_invalid_body_is_reported_and_kept_raw_while_observed(
     )
 
     with caplog.at_level(logging.ERROR, logger=transport.__name__):
-        info = transport.request(
+        info = transport.request(  # noqa: TID251 - Testing the transport directly.
             Upstream.BILLING,
             "GET",
             "/probe",
@@ -355,7 +355,7 @@ def test_migrated_reads_reject_missing_required_fields(
     respond_with(httpx.Response(200, json={}))
 
     with pytest.raises(BillingUpstreamInvalidResponseError):
-        transport.request(
+        transport.request(  # noqa: TID251 - Testing the transport directly.
             Upstream.BILLING,
             "GET",
             path,
@@ -384,7 +384,7 @@ def test_quota_responses_reject_missing_required_fields(
     respond_with(httpx.Response(200, json={}))
 
     with pytest.raises(BillingUpstreamInvalidResponseError):
-        transport.request(
+        transport.request(  # noqa: TID251 - Testing the transport directly.
             Upstream.BILLING_QUOTA,
             method,
             path,
