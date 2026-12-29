@@ -1,19 +1,32 @@
+import contextlib
+import hmac
 import inspect
 import json
 import logging
+import time
+from asyncio import CancelledError
 from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
-from contextvars import ContextVar
+from contextlib import closing, contextmanager
+from contextvars import ContextVar, copy_context
 from typing import Any, cast
 from urllib.parse import unquote
 
 import httpx
+from opentelemetry import trace
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from pydantic import BaseModel, ValidationError
 from yarl import URL
 
 from clients.plugin.errors import PluginNotImplementedError
 from configs import dify_config
 from core.helper.http_client_pooling import get_pooled_http_client
+from core.logging.context import (
+    LoggingContext,
+    get_logging_context,
+    is_trace_correlation_suppressed,
+    use_logging_context,
+    validate_request_id,
+)
 from core.plugin.endpoint.exc import EndpointSetupFailedError
 from core.plugin.entities.plugin_daemon import (
     PluginDaemonBasicResponse,
@@ -70,6 +83,117 @@ _plugin_daemon_request_timeout_override: ContextVar[httpx.Timeout | None] = Cont
 )
 
 logger = logging.getLogger(__name__)
+
+_TRACE_CONTEXT = TraceContextTextMapPropagator()
+
+
+def _agent_state(tenant_id: str, invocation_id: str, trace_id: int) -> str:
+    """Bind the dispatch ID to its tenant and trace across a daemon that only forwards W3C headers."""
+    key = dify_config.PLUGIN_DAEMON_KEY
+    if not key or not trace_id or not validate_request_id(invocation_id):
+        return ""
+    message = f"dify-agent-v1:{tenant_id}:{invocation_id}:{trace_id:032x}".encode()
+    proof = hmac.digest(key.encode(), message, "sha256").hex()
+    return f"{invocation_id}.{proof}"
+
+
+def agent_parent_from_trace(tenant_id: str, parent: trace.SpanContext) -> str:
+    """Accept only a dispatch minted for this callback tenant and W3C trace."""
+    state = parent.trace_state.get("difyagent", "")
+    invocation_id, _, _ = state.rpartition(".")
+    expected = _agent_state(tenant_id, invocation_id, parent.trace_id)
+    return invocation_id if expected and hmac.compare_digest(state, expected) else ""
+
+
+@contextmanager
+def _plugin_scope(
+    name: str, snapshot: LoggingContext, attributes: Mapping[str, str], parent: trace.Span | None
+) -> Generator[None]:
+    """Record only allowlisted identifiers and outcomes, never exceptions or model content."""
+    from extensions.otel.instrumentation import set_correlation_span_attributes, should_start_span
+
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(use_logging_context(snapshot))
+        if parent is not None:
+            stack.enter_context(trace.use_span(parent, record_exception=False, set_status_on_exception=False))
+        span = None
+        if should_start_span():
+            span = stack.enter_context(
+                trace.get_tracer(__name__).start_as_current_span(
+                    name, record_exception=False, set_status_on_exception=False
+                )
+            )
+            set_correlation_span_attributes()
+            span.set_attributes({f"dify.{key}": value for key, value in attributes.items()})
+        started = time.perf_counter()
+        structured = dify_config.LOG_OUTPUT_FORMAT == "json"
+        if structured:
+            logger.info(name, extra={"attributes": {**attributes, "status": "started"}})
+        status = "succeeded"
+        outcome: dict[str, str | float] = {}
+        try:
+            yield
+        except BaseException as exc:
+            status = "cancelled" if isinstance(exc, GeneratorExit | CancelledError) else "failed"
+            outcome["error_class"] = type(exc).__name__
+            raise
+        finally:
+            outcome["status"] = status
+            outcome["duration_ms"] = round((time.perf_counter() - started) * 1000, 3)
+            if span is not None:
+                span.set_attributes({f"dify.{key}": value for key, value in outcome.items()})
+                span.set_status(trace.StatusCode.OK if status == "succeeded" else trace.StatusCode.ERROR)
+            if structured:
+                logger.info(name, extra={"attributes": {**attributes, **outcome}})
+
+
+def observe_plugin_call[T](
+    name: str,
+    snapshot: LoggingContext,
+    attributes: Mapping[str, str],
+    invoke: Callable[[], T],
+    *,
+    parent: trace.Span | None = None,
+) -> T | Generator[Any]:
+    """Run setup eagerly and isolate the full lifetime of a returned generator from its consumer."""
+    context = copy_context()
+
+    def execute() -> Generator[Any]:
+        with _plugin_scope(name, snapshot, attributes, parent):
+            result = invoke()
+            if isinstance(result, Generator):
+                with closing(result):
+                    yield result
+                    yield from result
+            else:
+                yield result
+
+    execution = execute()
+    result = context.run(next, execution)
+    if not isinstance(result, Generator):
+        context.run(next, execution, None)
+        return result
+
+    def forward() -> Generator[Any]:
+        try:
+            # Prime both generators so close() before the first chunk also releases the span.
+            yield None
+            while True:
+                try:
+                    chunk = context.run(next, execution)
+                except StopIteration:
+                    return
+                yield chunk
+        except BaseException as exc:
+            context.run(execution.throw, exc)
+            raise
+        finally:
+            context.run(execution.close)
+
+    stream = forward()
+    next(stream)
+    return stream
+
 
 PLUGIN_DAEMON_MAX_PATH_LENGTH = 4096
 PLUGIN_DAEMON_MAX_PATH_DECODE_DEPTH = 8
@@ -227,10 +351,10 @@ class BasePluginClient:
         This ensures trace context is propagated to plugin daemon even if
         HTTPXClientInstrumentor doesn't cover module-level httpx functions.
         """
-        if not dify_config.ENABLE_OTEL:
-            return
+        from extensions.otel.runtime import is_instrument_flag_enabled
 
-        import contextlib
+        if not (dify_config.ENABLE_OTEL or is_instrument_flag_enabled()) or is_trace_correlation_suppressed():
+            return
 
         # Skip if already present (case-insensitive check)
         for key in headers:
@@ -239,6 +363,14 @@ class BasePluginClient:
 
         # Inject traceparent - works as fallback when OTEL instrumentation doesn't cover this call
         with contextlib.suppress(Exception):
+            span = trace.get_current_span().get_span_context()
+            if span.is_valid:
+                _TRACE_CONTEXT.inject(headers)
+                if invocation_id := headers.get("X-Dify-Invocation-Id"):
+                    state = _agent_state(get_logging_context().identity.tenant_id, invocation_id, span.trace_id)
+                    if state:
+                        headers["tracestate"] = span.trace_state.update("difyagent", state).to_header()
+                return
             from core.helper.trace_id_helper import generate_traceparent_header
 
             traceparent = generate_traceparent_header()
@@ -293,7 +425,7 @@ class BasePluginClient:
                 raise PluginDaemonClientSideError(description=description) from exc
             raise PluginDaemonInternalServerError(description=description) from exc
         except httpx.RequestError as exc:
-            logger.exception("Stream request to Plugin Daemon Service failed")
+            logger.log(logging.ERROR, "Stream request to Plugin Daemon Service failed: %s", type(exc).__name__)
             raise PluginDaemonInnerError(code=-500, message="Request to Plugin Daemon Service failed") from exc
 
     def _stream_request_with_model[T: BaseModel | dict[str, Any] | list[Any] | bool | str](
