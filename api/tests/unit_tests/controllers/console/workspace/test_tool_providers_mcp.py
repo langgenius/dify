@@ -15,6 +15,7 @@ from flask import Flask
 from pydantic import TypeAdapter
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import QueuePool
 
 from controllers.console.workspace.tool_providers import (
     MCPAuthPayload,
@@ -208,10 +209,17 @@ class _StaticToolsMCPService(MCPToolManageService):
 
 
 class _TransactionObservingMCPService(MCPToolManageService):
-    def __init__(self, session: Session, tools: list[Tool], observed_transactions: list[bool]) -> None:
+    def __init__(
+        self,
+        session: Session,
+        tools: list[Tool],
+        observed_transactions: list[bool],
+        observed_checked_out: list[int],
+    ) -> None:
         super().__init__(session=session)
         self._tools = tools
         self._observed_transactions = observed_transactions
+        self._observed_checked_out = observed_checked_out
 
     @override
     def _retrieve_remote_mcp_tools(
@@ -221,6 +229,9 @@ class _TransactionObservingMCPService(MCPToolManageService):
         provider_entity: MCPProviderEntity,
     ) -> list[Tool]:
         self._observed_transactions.append(self._session.in_transaction())
+        bind = self._session.get_bind()
+        pool = bind.pool if isinstance(bind, Engine) else None
+        self._observed_checked_out.append(pool.checkedout() if isinstance(pool, QueuePool) else -1)
         return list(self._tools)
 
 
@@ -233,11 +244,13 @@ def test_tool_mcp_update_refreshes_tools_outside_caller_transaction(
 
     discovered = [Tool(name="search_docs", description="Search documentation", inputSchema={"type": "object"})]
     observed_transactions: list[bool] = []
-    service = _TransactionObservingMCPService(sqlite_session, discovered, observed_transactions)
+    observed_checked_out: list[int] = []
+    service = _TransactionObservingMCPService(sqlite_session, discovered, observed_transactions, observed_checked_out)
 
     response = service.list_provider_tools(tenant_id=TENANT_ID, provider_id=PROVIDER_ID)
 
     assert observed_transactions == [False]
+    assert observed_checked_out == [0]
     assert [tool.name for tool in response.tools] == ["search_docs"]
     with sqlite_session_factory() as verify_session:
         persisted = verify_session.get(MCPToolProvider, PROVIDER_ID)
