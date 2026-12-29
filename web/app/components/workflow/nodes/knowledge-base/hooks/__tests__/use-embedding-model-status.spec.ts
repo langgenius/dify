@@ -6,7 +6,8 @@ import {
 } from '@/app/components/workflow/__tests__/model-provider-fixtures'
 import { consoleQuery } from '@/service/console'
 import { createModelCreditsFixture } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import { useEmbeddingModelStatus } from '../use-embedding-model-status'
 
 const providerSummaryFixture = {

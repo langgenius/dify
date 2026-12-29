@@ -1,10 +1,9 @@
-import type { RefObject } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
 import type { LLMNodeType } from './types'
 import type { Props as FormProps } from '@/app/components/workflow/nodes/_base/components/before-run-form/form'
 import type { InputVar, PromptItem, Var, Variable } from '@/app/components/workflow/types'
 import { noop } from 'es-toolkit/function'
 import { useAtomValue } from 'jotai'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   editorResourceKindAtom,
@@ -26,16 +25,14 @@ type Params = {
   id: string
   payload: LLMNodeType
   runInputData: Record<string, any>
-  runInputDataRef: RefObject<Record<string, any>>
   getInputVars: (textList: string[]) => InputVar[]
-  setRunInputData: (data: Record<string, any>) => void
+  setRunInputData: Dispatch<SetStateAction<Record<string, any>>>
   toVarInputs: (variables: Variable[]) => InputVar[]
 }
 const useSingleRunFormParams = ({
   id,
   payload,
   runInputData,
-  runInputDataRef,
   getInputVars,
   setRunInputData,
   toVarInputs,
@@ -48,26 +45,14 @@ const useSingleRunFormParams = ({
   const isSnippetFlow = resourceKind === 'snippet'
 
   const contexts = runInputData['#context#']
-  const setContexts = useCallback(
-    (newContexts: string[]) => {
-      setRunInputData?.({
-        ...runInputDataRef.current,
-        '#context#': newContexts,
-      })
-    },
-    [runInputDataRef, setRunInputData],
-  )
+  const setContexts = (newContexts: string[]) => {
+    setRunInputData?.((previous) => ({ ...previous, '#context#': newContexts }))
+  }
 
   const visionFiles = runInputData['#files#']
-  const setVisionFiles = useCallback(
-    (newFiles: any[]) => {
-      setRunInputData?.({
-        ...runInputDataRef.current,
-        '#files#': newFiles,
-      })
-    },
-    [runInputDataRef, setRunInputData],
-  )
+  const setVisionFiles = (newFiles: any[]) => {
+    setRunInputData?.((previous) => ({ ...previous, '#files#': newFiles }))
+  }
 
   // model
   const model = inputs.model
@@ -87,7 +72,7 @@ const useSingleRunFormParams = ({
     return (inputs.prompt_template as PromptItem).edition_type === EditionType.jinja2
   })()
 
-  const filterMemoryPromptVar = useCallback((varPayload: Var) => {
+  const filterMemoryPromptVar = (varPayload: Var) => {
     const supportedVariableTypes: readonly VarType[] = [
       VarType.arrayObject,
       VarType.array,
@@ -101,7 +86,7 @@ const useSingleRunFormParams = ({
     ]
 
     return supportedVariableTypes.includes(varPayload.type)
-  }, [])
+  }
 
   const { availableVars } = useAvailableVarList(id, {
     onlyLeafNodeVar: false,
@@ -143,17 +128,13 @@ const useSingleRunFormParams = ({
     return vars
   })()
 
-  const setInputVarValues = useCallback(
-    (newPayload: Record<string, any>) => {
-      const newVars = {
-        ...newPayload,
-        '#context#': runInputDataRef.current['#context#'],
-        '#files#': runInputDataRef.current['#files#'],
-      }
-      setRunInputData?.(newVars)
-    },
-    [runInputDataRef, setRunInputData],
-  )
+  const setInputVarValues = (newPayload: Record<string, any>) => {
+    setRunInputData?.((previous) => ({
+      ...newPayload,
+      '#context#': previous['#context#'],
+      '#files#': previous['#files#'],
+    }))
+  }
 
   const forms = (() => {
     const forms: FormProps[] = []

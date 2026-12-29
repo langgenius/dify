@@ -5,6 +5,7 @@ from typing import Any, cast
 import httpx
 import pytest
 from dify_agent.adapters.llm.model import _get_stop_sequences, _map_model_settings_to_parameters
+from dify_agent.layers.config import DifyConfigLayerConfig
 from dify_agent.layers.dify_core_tools import DifyCoreToolConfig, DifyCoreToolsLayerConfig
 from dify_agent.layers.dify_plugin import DifyPluginLLMLayerConfig, DifyPluginToolConfig, DifyPluginToolsLayerConfig
 from dify_agent.layers.execution_context import ApplicationTracingContext, DifyExecutionContextLayerConfig
@@ -26,6 +27,7 @@ from pydantic import JsonValue, ValidationError
 
 from clients.agent_backend import (
     AGENT_SOUL_PROMPT_LAYER_ID,
+    DIFY_CONFIG_LAYER_ID,
     DIFY_CORE_TOOLS_LAYER_ID,
     DIFY_EXECUTION_CONTEXT_LAYER_ID,
     DIFY_KNOWLEDGE_BASE_LAYER_ID,
@@ -526,6 +528,28 @@ def test_per_tool_call_limits_survive_both_run_request_contracts(mode: str, limi
         assert isinstance(core_tool, dict)
         assert "max_calls_per_run" not in plugin_tool
         assert "max_calls_per_run" not in core_tool
+
+
+@pytest.mark.parametrize("mode", ["agent_app", "workflow_node"])
+def test_config_enables_shell_independently_of_history(mode: str) -> None:
+    """With only config requesting a shell, eager pulls and media share the same workspace."""
+    run_input = _agent_app_input() if mode == "agent_app" else _run_input()
+    run_input.config_layer_config = DifyConfigLayerConfig(note="Review the report")
+    run_input.include_history = False
+
+    builder = AgentBackendRunRequestBuilder()
+    request = (
+        builder.build_for_agent_app(run_input)
+        if isinstance(run_input, AgentBackendAgentAppRunInput)
+        else builder.build_for_workflow_node(run_input)
+    )
+
+    names = [layer.name for layer in request.composition.layers]
+    assert DIFY_AGENT_HISTORY_LAYER_ID not in names
+    assert names.index("runtime") < names.index(DIFY_SHELL_LAYER_ID) < names.index(DIFY_CONFIG_LAYER_ID)
+    layers = {layer.name: layer.config for layer in request.composition.layers}
+    assert layers[DIFY_CONFIG_LAYER_ID]["shell"] == DIFY_SHELL_LAYER_ID
+    assert layers["read_media"]["shell"] == DIFY_SHELL_LAYER_ID
 
 
 def test_workflow_request_builder_omits_shell_layer_by_default() -> None:

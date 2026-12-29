@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   SkillDetailResponse,
   SkillFileResponse,
@@ -31,7 +29,7 @@ import {
 } from './transfer'
 import { setSkillFileDragPreview } from './tree-drag-preview'
 
-export const skillFileMenuPopupClassName = 'w-[168px] data-ending-style:transition-none'
+export const skillFileMenuPopupClassName = 'w-42 data-ending-style:transition-none'
 
 export function FileTreeNameInput({
   file,
@@ -594,7 +592,7 @@ export function FileTreeItem({
             >
               <button
                 type="button"
-                className="flex h-full w-0 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-start system-xs-regular outline-hidden transition-colors group-hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+                className="flex h-full w-0 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-start system-xs-regular outline-hidden outline-offset-0 outline-state-accent-solid transition-colors group-hover:text-text-primary focus-visible:outline-2 focus-visible:outline-solid"
                 title={node.path}
                 onClick={(event) => onItemSelect(node, event)}
                 onDoubleClick={() => onToggleFolder(node.path)}
@@ -711,7 +709,7 @@ export function FileTreeItem({
         >
           <button
             type="button"
-            className="flex h-full w-0 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-start system-xs-regular outline-hidden transition-colors group-hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+            className="flex h-full w-0 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-start system-xs-regular outline-hidden outline-offset-0 outline-state-accent-solid transition-colors group-hover:text-text-primary focus-visible:outline-2 focus-visible:outline-solid"
             title={node.path}
             onClick={(event) => {
               onItemSelect(node, event)

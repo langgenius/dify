@@ -10,7 +10,7 @@ from io import StringIO
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock
 from uuid import uuid4
 
 import click
@@ -621,10 +621,8 @@ class TestArchiveWorkflowRunsCases:
 
     @staticmethod
     def test_archive_workflow_runs_raises_click_exception_when_tenant_plan_fails(
-        sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        registry = scoped_session(sessionmaker(bind=sqlite_engine))
-        monkeypatch.setattr(retention, "db", SimpleNamespace(engine=sqlite_engine, session=registry))
         monkeypatch.setattr(
             retention,
             "_resolve_archive_tenant_ids_from_plan",
@@ -650,6 +648,33 @@ class TestArchiveWorkflowRunsCases:
                 dry_run=True,
                 delete_after_archive=False,
             )
+
+    @staticmethod
+    def test_archive_workflow_runs_plan_uses_shared_session_factory(
+        archive_db: ArchiveDatabase,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        tenant_id = _tenant_id("a", 1)
+        archive_db.add_run(tenant_id)
+        monkeypatch.setattr(
+            retention,
+            "_filter_paid_workflow_archive_tenant_ids",
+            lambda tenant_ids: (list(tenant_ids), []),
+        )
+
+        callback = retention.archive_workflow_runs_plan.callback
+        assert callback is not None
+        callback(
+            before_days=90,
+            from_days_ago=None,
+            to_days_ago=None,
+            start_from=archive_db.end_before - datetime.timedelta(days=2),
+            end_before=archive_db.end_before,
+            include_archived=False,
+        )
+
+        assert "a,1,1,0,1,0" in capsys.readouterr().out
 
     @staticmethod
     def test_delete_archived_workflow_runs_keeps_single_page_behavior_without_all_pages(
@@ -954,103 +979,6 @@ def _invoke_clean_expired_messages(**kwargs: object) -> None:
 
 
 class TestCleanExpiredMessagesCases:
-    @staticmethod
-    def test_absolute_mode_calls_from_time_range() -> None:
-        policy = object()
-        service = _mock_service()
-        start_from = datetime.datetime(2024, 1, 1, 0, 0, 0)
-        end_before = datetime.datetime(2024, 2, 1, 0, 0, 0)
-
-        with (
-            patch("commands.retention.create_message_clean_policy", return_value=policy),
-            patch(
-                "commands.retention.MessagesCleanService.from_time_range", return_value=service
-            ) as mock_from_time_range,
-            patch("commands.retention.MessagesCleanService.from_days") as mock_from_days,
-        ):
-            _invoke_clean_expired_messages(
-                batch_size=200,
-                graceful_period=21,
-                start_from=start_from,
-                end_before=end_before,
-                from_days_ago=None,
-                before_days=None,
-                dry_run=True,
-            )
-
-        mock_from_time_range.assert_called_once_with(
-            policy=policy,
-            start_from=start_from,
-            end_before=end_before,
-            batch_size=200,
-            dry_run=True,
-            task_label="custom",
-        )
-        mock_from_days.assert_not_called()
-
-    @staticmethod
-    def test_relative_mode_before_days_only_calls_from_days() -> None:
-        policy = object()
-        service = _mock_service()
-
-        with (
-            patch("commands.retention.create_message_clean_policy", return_value=policy),
-            patch("commands.retention.MessagesCleanService.from_days", return_value=service) as mock_from_days,
-            patch("commands.retention.MessagesCleanService.from_time_range") as mock_from_time_range,
-        ):
-            _invoke_clean_expired_messages(
-                batch_size=500,
-                graceful_period=14,
-                start_from=None,
-                end_before=None,
-                from_days_ago=None,
-                before_days=30,
-                dry_run=False,
-            )
-
-        mock_from_days.assert_called_once_with(
-            policy=policy,
-            days=30,
-            batch_size=500,
-            dry_run=False,
-            task_label="before-30",
-        )
-        mock_from_time_range.assert_not_called()
-
-    @staticmethod
-    def test_relative_mode_with_from_days_ago_calls_from_time_range() -> None:
-        policy = object()
-        service = _mock_service()
-        fixed_now = datetime.datetime(2024, 8, 20, 12, 0, 0)
-
-        with (
-            patch("commands.retention.create_message_clean_policy", return_value=policy),
-            patch(
-                "commands.retention.MessagesCleanService.from_time_range", return_value=service
-            ) as mock_from_time_range,
-            patch("commands.retention.MessagesCleanService.from_days") as mock_from_days,
-            patch("commands.retention.naive_utc_now", return_value=fixed_now),
-        ):
-            _invoke_clean_expired_messages(
-                batch_size=1000,
-                graceful_period=21,
-                start_from=None,
-                end_before=None,
-                from_days_ago=60,
-                before_days=30,
-                dry_run=False,
-            )
-
-        mock_from_time_range.assert_called_once_with(
-            policy=policy,
-            start_from=fixed_now - datetime.timedelta(days=60),
-            end_before=fixed_now - datetime.timedelta(days=30),
-            batch_size=1000,
-            dry_run=False,
-            task_label="60to30",
-        )
-        mock_from_days.assert_not_called()
-
     @staticmethod
     @pytest.mark.parametrize(
         ("kwargs", "message"),

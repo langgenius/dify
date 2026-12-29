@@ -1,9 +1,9 @@
 import Cookies from 'js-cookie'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { I18nClientProvider } from '@/app/components/provider/i18n'
 import { LOCALE_COOKIE_NAME } from '@/config'
 import { setLocaleOnClient } from '@/i18n/client'
+import { I18nClientProvider } from '@/test/i18n-provider'
 import { createZendeskRuntime } from '../runtime'
 import { ZendeskScript } from '../script'
 

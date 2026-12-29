@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { ConfigurableTracingProvider } from './providers'
 import { cn } from '@langgenius/dify-ui/cn'
