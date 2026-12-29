@@ -221,3 +221,74 @@ func TestHostedWorkerPoolReusesPIDAcrossGRPC(t *testing.T) {
 		t.Fatalf("expected hosted runs to reuse same worker PID across gRPC RPCs, got %v", pids)
 	}
 }
+
+type pluginModelStub struct {
+	rt.UnimplementedModelServiceServer
+	seenProvider string
+	seenModel    string
+}
+
+func (m *pluginModelStub) InvokeModelStream(req *rt.InvokeModelRequest, stream grpc.ServerStreamingServer[rt.ModelChunk]) error {
+	m.seenProvider = req.GetModel().GetProvider()
+	m.seenModel = req.GetModel().GetModel()
+	return stream.Send(&rt.ModelChunk{DeltaJson: []byte(`{"text":"hello from plugin model"}`)})
+}
+
+func TestHostedPluginProviderIDPreservedAcrossDSLInspect(t *testing.T) {
+	t.Setenv("INNER_API_KEY", "test-plugin-provider-key")
+	graphJSON := `{"kind":"graph","graph":{"nodes":[{"id":"start","data":{"type":"start","title":"Start","variables":[]}},{"id":"llm","data":{"type":"llm","title":"LLM","model":{"provider":"langgenius/deepseek/deepseek","name":"deepseek-flash","mode":"chat","completion_params":{}},"prompt_template":[{"role":"user","text":"hi"}],"context":{"enabled":false,"variable_selector":[]},"vision":{"enabled":false}}},{"id":"end","data":{"type":"end","title":"End","outputs":[{"variable":"out","value_selector":["llm","text"]}]}}],"edges":[{"id":"e1","source":"start","target":"llm"},{"id":"e2","source":"llm","target":"end"}]}}`
+	bundle, err := proto.Marshal(&rt.RevisionBundle{
+		RevisionId: "rev-plugin",
+		Dsl:        []byte(graphJSON),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(bundle)
+
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	modelStub := &pluginModelStub{}
+	srv := grpc.NewServer(grpc.Creds(local.NewCredentials()))
+	rt.RegisterExecutionStateServiceServer(srv, &hostedStateStub{bundleHash: digest[:]})
+	rt.RegisterModelServiceServer(srv, modelStub)
+	go srv.Serve(lis)
+	defer srv.Stop()
+
+	port := lis.Addr().(*net.TCPAddr).Port
+	pool, err := StartWithMaxRuns("python", 1, port, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	req := &app.InvokeRequest{
+		RunId:      "plugin-provider-run",
+		AppId:      "app-plugin-provider",
+		RevisionId: "rev-plugin",
+		Generation: 1,
+		InputsJson: []byte(`{}`),
+		Actor: &app.ActorContext{
+			TenantId:      "t1",
+			EnvironmentId: "default",
+			UserId:        "u1",
+			UserFrom:      "end-user",
+			InvokeFrom:    "service-api",
+		},
+	}
+	raw, err := pool.Run(ctx, req, bundle, func(string, []byte) {}, func() error { return nil })
+	if err != nil {
+		t.Fatalf("plugin provider run failed: %v", err)
+	}
+	if modelStub.seenProvider != "langgenius/deepseek/deepseek" || modelStub.seenModel != "deepseek-flash" {
+		t.Fatalf("expected full plugin provider ID preserved, got provider=%q model=%q", modelStub.seenProvider, modelStub.seenModel)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil || out["out"] != "hello from plugin model" {
+		t.Fatalf("unexpected output: %s err=%v", raw, err)
+	}
+}

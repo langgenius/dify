@@ -42,6 +42,66 @@ NODE_EVENTS = {
 }
 
 
+def _restore_raw_model_providers(source: str, graph: dict[str, object]) -> None:
+    """Restore full plugin model provider IDs stripped by graphon.dsl.inspect().
+
+    Graphon's DSL importer normalizes 3-segment plugin provider IDs such as
+    ``langgenius/deepseek/deepseek`` down to their canonical vendor suffix
+    (``deepseek``). RuntimeHost pins models against the raw workflow graph, so
+    keep the original provider string on LLM / QuestionClassifier /
+    ParameterExtractor nodes before building the engine.
+    """
+    raw_doc: object = None
+    stripped = source.lstrip()
+    if stripped.startswith("{"):
+        try:
+            raw_doc = json.loads(source)
+        except json.JSONDecodeError:
+            return
+    else:
+        try:
+            import yaml
+
+            raw_doc = yaml.safe_load(source)
+        except Exception:  # noqa: BLE001
+            return
+    if not isinstance(raw_doc, dict):
+        return
+    raw_graph = (
+        raw_doc.get("graph")
+        if isinstance(raw_doc.get("graph"), dict)
+        else (raw_doc.get("workflow") or {}).get("graph")
+        if isinstance(raw_doc.get("workflow"), dict)
+        else None
+    )
+    raw_nodes = raw_graph.get("nodes") if isinstance(raw_graph, dict) else None
+    if not isinstance(raw_nodes, list):
+        return
+    raw_providers: dict[str, str] = {}
+    for node in raw_nodes:
+        if not isinstance(node, dict):
+            continue
+        node_id = node.get("id")
+        data = node.get("data")
+        model = data.get("model") if isinstance(data, dict) else None
+        provider = model.get("provider") if isinstance(model, dict) else None
+        if isinstance(node_id, str) and isinstance(provider, str) and provider:
+            raw_providers[node_id] = provider
+    if not raw_providers:
+        return
+    nodes = graph.get("nodes")
+    if not isinstance(nodes, list):
+        return
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        raw_provider = raw_providers.get(node.get("id", ""))
+        data = node.get("data")
+        model = data.get("model") if isinstance(data, dict) else None
+        if raw_provider and isinstance(model, dict):
+            model["provider"] = raw_provider
+
+
 def execute(
     request: InvokeRequest,
     context: StartRunContext,
@@ -149,6 +209,7 @@ def execute(
         graph = plan.document.graph_config
         if not graph:
             raise ValueError("invalid workflow")
+        _restore_raw_model_providers(source, graph)
         kinds = {node["data"]["type"] for node in graph["nodes"]}
         if request.pause_before_start and kinds - LOCAL_NODES:
             raise ValueError("Scheduling requires a self-contained graph")
