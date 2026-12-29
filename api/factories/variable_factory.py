@@ -106,18 +106,18 @@ def _build_variable_from_mapping(*, mapping: Mapping[str, Any], selector: Sequen
             result = StringVariable.model_validate(mapping)
         case SegmentType.SECRET:
             result = SecretVariable.model_validate(mapping)
-        case SegmentType.NUMBER | SegmentType.INTEGER if isinstance(value, int):
+        case SegmentType.NUMBER | SegmentType.INTEGER | SegmentType.FLOAT:
+            if isinstance(value, bool) or not isinstance(value, int | float):
+                raise VariableError(f"invalid number value {value}")
             mapping = dict(mapping)
-            mapping["value_type"] = SegmentType.INTEGER
-            result = IntegerVariable.model_validate(mapping)
-        case SegmentType.NUMBER | SegmentType.FLOAT if isinstance(value, float):
-            mapping = dict(mapping)
-            mapping["value_type"] = SegmentType.FLOAT
-            result = FloatVariable.model_validate(mapping)
+            if isinstance(value, int):
+                mapping["value_type"] = SegmentType.INTEGER
+                result = IntegerVariable.model_validate(mapping)
+            else:
+                mapping["value_type"] = SegmentType.FLOAT
+                result = FloatVariable.model_validate(mapping)
         case SegmentType.BOOLEAN:
             result = BooleanVariable.model_validate(mapping)
-        case SegmentType.NUMBER if not isinstance(value, float | int):
-            raise VariableError(f"invalid number value {value}")
         case SegmentType.OBJECT if isinstance(value, dict):
             result = ObjectVariable.model_validate(mapping)
         case SegmentType.ARRAY_STRING if isinstance(value, list):

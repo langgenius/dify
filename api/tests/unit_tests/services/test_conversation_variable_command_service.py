@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from factories import variable_factory
+from graphon.variables import FloatVariable, IntegerVariable, VariableBase
 from graphon.variables.exc import VariableError
 from libs.datetime_utils import naive_utc_now
 from models import ConversationVariable
@@ -112,6 +113,38 @@ def test_update_validates_and_persists_value_without_changing_metadata(
         assert persisted.to_variable() == result.variable
 
 
+@pytest.mark.parametrize(
+    ("value_type", "original", "replacement", "expected_class"),
+    [
+        ("integer", 1, 1.5, FloatVariable),
+        ("float", 1.5, 2, IntegerVariable),
+        ("float", 1.5, 0, IntegerVariable),
+    ],
+)
+def test_update_numeric_variable_switches_between_integer_and_float(
+    sqlite_session_factory: sessionmaker[Session],
+    ref: EndUserConversationRef,
+    commands: ConversationVariableCommandService,
+    value_type: str,
+    original: JsonValue,
+    replacement: JsonValue,
+    expected_class: type[VariableBase],
+) -> None:
+    row = _seed_variable(
+        sqlite_session_factory, ref=ref, value_type=value_type, value=original, logical_id=str(uuid4())
+    )
+    result = commands.update_value(ref=ref, variable_id=row.id, new_value=replacement)
+
+    assert type(result.variable) is expected_class
+    assert result.variable.value == replacement
+    assert result.variable.model_dump(exclude={"value", "value_type"}) == row.to_variable().model_dump(
+        exclude={"value", "value_type"}
+    )
+    with sqlite_session_factory() as session:
+        persisted = session.get_one(ConversationVariable, (row.id, ref.conversation_id))
+        assert persisted.to_variable() == result.variable
+
+
 def test_imported_logical_id_keeps_storage_uuid_for_pagination_and_updates(
     sqlite_session_factory: sessionmaker[Session],
     ref: EndUserConversationRef,
@@ -155,7 +188,11 @@ def test_imported_logical_id_keeps_storage_uuid_for_pagination_and_updates(
         ("string", "original", 42),
         ("string", "original", None),
         ("integer", 1, "wrong"),
+        ("integer", 1, True),
+        ("integer", 1, False),
         ("float", 1.5, "wrong"),
+        ("float", 1.5, True),
+        ("float", 1.5, False),
         ("boolean", True, "wrong"),
         ("object", {}, []),
         ("array[string]", ["original"], ["valid", 42]),
@@ -172,7 +209,7 @@ def test_type_mismatch_keeps_persisted_value_and_reports_expected_type(
     row = _seed_variable(
         sqlite_session_factory, ref=ref, value_type=value_type, value=original, logical_id=str(uuid4())
     )
-    expected_type = "number" if value_type == "integer" else value_type
+    expected_type = "number" if value_type in {"integer", "float"} else value_type
     with pytest.raises(ConversationVariableTypeMismatchError) as raised:
         commands.update_value(ref=ref, variable_id=row.id, new_value=invalid)
     assert f"variable 'topic' expects {expected_type}" in str(raised.value)
