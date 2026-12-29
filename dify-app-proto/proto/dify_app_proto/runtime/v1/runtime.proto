@@ -439,6 +439,8 @@ message KnowledgeRecord {
 
 message ListMetadataRequest {
   string dataset_id = 1;
+  string run_id = 2;
+  RunIdentity identity = 3;
 }
 
 message MetadataFieldsResponse {
@@ -467,6 +469,8 @@ message IndexPreviewResponse {
 
 message LoadAttachmentsRequest {
   repeated string segment_ids = 1;
+  string run_id = 2;
+  RunIdentity identity = 3;
 }
 
 message AttachmentList {
@@ -509,6 +513,9 @@ message FileGrant {
   string signed_url = 2;
   int64 expire_at_unix = 3;
   uint64 size_bytes = 4;
+  string filename = 5;
+  string mime_type = 6;
+  string extension = 7;
 }
 
 message ReadFileRequest {
@@ -535,6 +542,8 @@ message WriteToolFileChunk {
 message ToolFileHeader {
   string name = 1;
   string mime_type = 2;
+  string run_id = 3;
+  RunIdentity identity = 4;
 }
 
 message StoredFile {

@@ -20,6 +20,8 @@ from services.app_runtime import (
     ExecuteCode,
     HttpProxy,
     HttpProxyRequestData,
+    ListMetadataFieldsFn,
+    LoadAttachmentsFn,
     Message,
     MissingPublicationError,
     ModelChunkData,
@@ -40,9 +42,11 @@ from services.app_runtime import (
     StreamModel,
     StreamTool,
     Terminal,
+    ToolOutputEvent,
     UnsupportedWorkflowError,
     Upload,
     UsageSummary,
+    WriteToolFileFn,
     code_node_spec,
     http_node_spec,
     selected_model,
@@ -145,6 +149,9 @@ class RuntimeHost(
         count_tokens: CountTokensFn | None = None,
         moderate_input: ModerateInputFn | None = None,
         moderate_output: ModerateOutputFn | None = None,
+        list_metadata_fields: ListMetadataFieldsFn | None = None,
+        load_attachments: LoadAttachmentsFn | None = None,
+        write_tool_file: WriteToolFileFn | None = None,
     ) -> None:
         """Fail closed on a missing key or characters invalid for gRPC metadata."""
         if not key or not key.isascii() or not key.isprintable() or " " in key:
@@ -161,6 +168,9 @@ class RuntimeHost(
         self._count_tokens = count_tokens
         self._moderate_input = moderate_input
         self._moderate_output = moderate_output
+        self._list_metadata_fields = list_metadata_fields
+        self._load_attachments = load_attachments
+        self._write_tool_file = write_tool_file
         self._read_storage = read_storage
         self._max_depth = max_depth
 
@@ -188,7 +198,18 @@ class RuntimeHost(
             files = self._uploads(
                 run, request.local_task_id, list(request.file_ids), tuple(request.workflow_tool_path), request.node_id
             )
-            return rt.RunFileContext(grants=[rt.FileGrant(file_id=f.file_id, size_bytes=f.size) for f in files])
+            return rt.RunFileContext(
+                grants=[
+                    rt.FileGrant(
+                        file_id=f.file_id,
+                        size_bytes=f.size,
+                        filename=f.filename,
+                        mime_type=f.mime_type,
+                        extension=f.extension,
+                    )
+                    for f in files
+                ]
+            )
 
     @override
     def ReadFileStream(self, request: rt.ReadFileRequest, context: grpc.ServicerContext) -> Iterator[rt.FileChunk]:
@@ -339,7 +360,7 @@ class RuntimeHost(
 
     @override
     def InvokeTool(self, request: rt.InvokeToolRequest, context: grpc.ServicerContext) -> Iterator[rt.ToolEvent]:
-        """Require exact snapshot selectors and arguments before dispatch; only bounded text crosses the wire."""
+        """Require exact snapshot selectors before dispatch; support text and structured tool events."""
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
             if self._stream_tool is None:
@@ -347,22 +368,76 @@ class RuntimeHost(
             path = tuple(request.workflow_tool_path)
             if len(path) > min(32, self._max_depth) or any(not node or len(node) > 256 for node in path):
                 raise ValueError("Invalid Workflow Tool path")
-            spec, parameters = self._store.active_tool(run, path)
-            if (
-                (request.node_id, request.provider_type, request.provider, request.tool_name)
-                != (spec.node_id, spec.provider_type, spec.provider_id, spec.tool_name)
-                or len(request.parameters_json) > 65536
-                or TypeAdapter(dict[str, str]).validate_json(request.parameters_json) != parameters
+            spec, bound_parameters = self._store.active_tool(run, path, request.node_id)
+            if (request.node_id, request.provider_type, request.provider, request.tool_name) != (
+                spec.node_id,
+                spec.provider_type,
+                spec.provider_id,
+                spec.tool_name,
             ):
                 raise UnsupportedWorkflowError("Tool binding mismatch")
-            remaining = 1 << 20
-            for text in self._stream_tool(run, spec, parameters):
+            if spec.allow_dynamic_params:
+                if len(request.parameters_json) > 262144:
+                    raise ValueError("Tool parameters too large")
+                parameters: dict[str, JsonValue] = _object.validate_json(request.parameters_json or b"{}")
+            else:
+                if (
+                    len(request.parameters_json) > 65536
+                    or TypeAdapter(dict[str, str]).validate_json(request.parameters_json) != bound_parameters
+                ):
+                    raise UnsupportedWorkflowError("Tool binding mismatch")
+                parameters = dict(bound_parameters or {})
+            remaining = 2 << 20
+            for item in self._stream_tool(run, spec, parameters):
                 if not context.is_active():
                     return
-                remaining -= len(text.encode())
-                if remaining < 0:
-                    raise UnsupportedWorkflowError("Tool output too large")
-                yield rt.ToolEvent(event_type="text", text=text)
+                if isinstance(item, ToolOutputEvent):
+                    payload_bytes = (
+                        json.dumps(item.payload, ensure_ascii=False, allow_nan=False).encode()
+                        if item.payload is not None
+                        else b""
+                    )
+                    remaining -= len(item.text.encode()) + len(payload_bytes)
+                    if remaining < 0:
+                        raise UnsupportedWorkflowError("Tool output too large")
+                    yield rt.ToolEvent(event_type=item.event_type, text=item.text, payload_json=payload_bytes)
+                else:
+                    remaining -= len(item.encode())
+                    if remaining < 0:
+                        raise UnsupportedWorkflowError("Tool output too large")
+                    yield rt.ToolEvent(event_type="text", text=item)
+
+    @override
+    def WriteToolFileStream(
+        self, request_iterator: Iterator[rt.WriteToolFileChunk], context: grpc.ServicerContext
+    ) -> rt.StoredFile:
+        """Accept a bounded header-first file stream from an active run and persist via the host."""
+        with _boundary(context):
+            if self._write_tool_file is None:
+                raise UnsupportedWorkflowError("Tool file upload disabled")
+            first = next(request_iterator, None)
+            if first is None or first.WhichOneof("part") != "header":
+                raise ValueError("Expected ToolFileHeader as first chunk")
+            header = first.header
+            run = self._run(context, header.run_id, header.identity)
+            self._store.active_graph(run, local_task_id=None, tool_path=())
+            if not header.name or len(header.name) > 255 or len(header.mime_type) > 255:
+                raise ValueError("Invalid tool file header")
+            buf = bytearray()
+            max_bytes = 15 << 20
+            for chunk in request_iterator:
+                if chunk.WhichOneof("part") != "data":
+                    raise ValueError("Unexpected chunk after header")
+                if len(buf) + len(chunk.data) > max_bytes:
+                    raise UnsupportedWorkflowError("Tool file too large")
+                buf.extend(chunk.data)
+            stored = self._write_tool_file(run, header.name, header.mime_type or "application/octet-stream", bytes(buf))
+            return rt.StoredFile(
+                file_id=stored.file_id,
+                name=stored.name,
+                mime_type=stored.mime_type,
+                size_bytes=stored.size_bytes,
+            )
 
     @override
     def ExecuteSandboxCode(
@@ -479,17 +554,30 @@ class RuntimeHost(
 
     @override
     def RetrieveKnowledge(self, request: rt.KnowledgeQuery, context: grpc.ServicerContext) -> rt.KnowledgeResult:
-        """Require an exact saved query; never accept dataset overrides, attachments or provider configuration."""
+        """Require host-pinned datasets and config; never accept dataset overrides or provider config."""
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
             if self._retrieve is None or request.dataset_ids or request.retrieval_config_json or request.file_ids:
                 raise UnsupportedWorkflowError("Unsupported knowledge query")
-            spec, query = self._store.active_search(run)
-            if request.node_id != spec.node_id or request.query != query:
+            if not request.node_id or len(request.node_id) > 255:
+                raise ValueError("Invalid knowledge node_id")
+            try:
+                spec, expected_query = self._store.active_search(run, request.node_id)
+            except UnsupportedWorkflowError:
+                raise UnsupportedWorkflowError("Knowledge query mismatch") from None
+            if request.node_id != spec.node_id:
                 raise UnsupportedWorkflowError("Knowledge query mismatch")
+            if expected_query is not None:
+                if request.query != expected_query:
+                    raise UnsupportedWorkflowError("Knowledge query mismatch")
+                query = expected_query
+            else:
+                query = request.query
+                if not query or not query.strip() or len(query.encode()) > 16384:
+                    raise ValueError("Invalid knowledge query")
             hits = self._retrieve(run, spec, query)
             allowed = {str(uid) for uid in spec.dataset_ids}
-            if len(hits) > spec.multiple_retrieval_config.top_k or any(hit.dataset_id not in allowed for hit in hits):
+            if len(hits) > spec.effective_top_k or any(hit.dataset_id not in allowed for hit in hits):
                 raise UnsupportedWorkflowError("Invalid knowledge response")
             result = rt.KnowledgeResult(
                 records=[
@@ -499,6 +587,9 @@ class RuntimeHost(
                         segment_id=h.segment_id,
                         content=h.content,
                         score=h.score,
+                        metadata_json=json.dumps(h.metadata, ensure_ascii=False).encode()
+                        if h.metadata is not None
+                        else b"",
                         title=h.title,
                         dataset_name=h.dataset_name,
                         document_name=h.document_name,
@@ -511,6 +602,47 @@ class RuntimeHost(
             if result.ByteSize() > 1 << 20:
                 raise UnsupportedWorkflowError("Knowledge result too large")
             return result
+
+    @override
+    def ListMetadataFields(
+        self, request: rt.ListMetadataRequest, context: grpc.ServicerContext
+    ) -> rt.MetadataFieldsResponse:
+        """List metadata field definitions for a dataset bound to the active run."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            dataset_id = str(UUID(request.dataset_id))
+            self._store.verify_dataset_binding(run, dataset_id)
+            if self._list_metadata_fields is None:
+                return rt.MetadataFieldsResponse()
+            fields = self._list_metadata_fields(run, dataset_id)
+            return rt.MetadataFieldsResponse(
+                fields=[rt.MetadataField(id=f.id, name=f.name, type=f.type) for f in fields]
+            )
+
+    @override
+    def LoadRetrieverAttachments(
+        self, request: rt.LoadAttachmentsRequest, context: grpc.ServicerContext
+    ) -> rt.AttachmentList:
+        """Return authorized attachment descriptors for retrieved segment IDs."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            self._store.active_graph(run, local_task_id=None, tool_path=())
+            if self._load_attachments is None or not request.segment_ids:
+                return rt.AttachmentList()
+            if len(request.segment_ids) > 64:
+                raise ValueError("Too many segment IDs")
+            files = self._load_attachments(run, list(request.segment_ids))
+            return rt.AttachmentList(
+                files=[
+                    rt.StoredFile(
+                        file_id=f.file_id,
+                        name=f.name,
+                        mime_type=f.mime_type,
+                        size_bytes=f.size_bytes,
+                    )
+                    for f in files
+                ]
+            )
 
     def _authenticate(self, context: grpc.ServicerContext) -> None:
         """Require one matching service key; ignore unrelated headers."""
@@ -697,7 +829,16 @@ class RuntimeHost(
                 conversation_id=started.conversation_id,
                 message_id=started.message_id,
                 files=rt.RunFileContext(
-                    grants=[rt.FileGrant(file_id=f.file_id, size_bytes=f.size) for f in started.uploads]
+                    grants=[
+                        rt.FileGrant(
+                            file_id=f.file_id,
+                            size_bytes=f.size,
+                            filename=f.filename,
+                            mime_type=f.mime_type,
+                            extension=f.extension,
+                        )
+                        for f in started.uploads
+                    ]
                 ),
                 history=rt.ConversationHistory(
                     messages=[

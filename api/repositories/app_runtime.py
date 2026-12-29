@@ -92,8 +92,10 @@ from services.app_runtime import (
     Upload,
     is_standalone_pause_key,
     knowledge_graph,
+    knowledge_node_spec,
     published_dsl,
     text_tool,
+    tool_node_spec,
 )
 
 
@@ -249,12 +251,9 @@ class SQLRuntimeStore:
         self._allow_sandbox = self._policy.allow_sandbox
         self._allow_http = self._policy.allow_http
 
-    def _check_search(self, session: Session, tenant: str, app_id: str, graph: str) -> tuple[KnowledgeSearch, bytes]:
-        """Require every published dataset to remain internal, tenant-owned and bound to the application."""
-        if not self._allow_knowledge:
-            raise UnsupportedWorkflowError("Knowledge retrieval disabled")
-        spec, dsl = knowledge_graph(graph)
-        ids = {str(uid) for uid in spec.dataset_ids}
+    def _verify_datasets(self, session: Session, tenant: str, app_id: str, dataset_ids: set[str]) -> None:
+        if not dataset_ids:
+            return
         bound = session.scalars(
             select(Dataset.id)
             .join(AppDatasetJoin, AppDatasetJoin.dataset_id == Dataset.id)
@@ -262,17 +261,40 @@ class SQLRuntimeStore:
             .where(
                 App.id == app_id,
                 App.tenant_id == tenant,
-                App.mode == AppMode.WORKFLOW,
+                App.mode.in_((AppMode.WORKFLOW, AppMode.ADVANCED_CHAT)),
                 App.enable_api.is_(True),
                 App.status == AppStatus.NORMAL,
                 Dataset.tenant_id == tenant,
                 Dataset.provider == "vendor",
-                Dataset.id.in_(ids),
+                Dataset.id.in_(dataset_ids),
             )
         )
-        if set(bound) != ids:
+        if set(bound) != dataset_ids:
             raise MissingPublicationError("Knowledge binding unavailable")
+
+    def _check_search(self, session: Session, tenant: str, app_id: str, graph: str) -> tuple[KnowledgeSearch, bytes]:
+        """Require every published dataset to remain internal, tenant-owned and bound to the application."""
+        if not self._allow_knowledge:
+            raise UnsupportedWorkflowError("Knowledge retrieval disabled")
+        spec, dsl = knowledge_graph(graph)
+        self._verify_datasets(session, tenant, app_id, {str(uid) for uid in spec.dataset_ids})
         return spec, dsl
+
+    def _check_knowledge_node(
+        self, session: Session, tenant: str, app_id: str, graph: str, node_id: str
+    ) -> KnowledgeSearch:
+        if not self._allow_knowledge:
+            raise UnsupportedWorkflowError("Knowledge retrieval disabled")
+        spec = knowledge_node_spec(graph, node_id)
+        self._verify_datasets(session, tenant, app_id, {str(uid) for uid in spec.dataset_ids})
+        return spec
+
+    def verify_dataset_binding(self, run: Run, dataset_id: str) -> None:
+        with self._sessions() as session:
+            row = self._active_snapshot(session, run)
+            if not self._allow_knowledge:
+                raise UnsupportedWorkflowError("Knowledge retrieval disabled")
+            self._verify_datasets(session, row.tenant_id, row.app_id, {dataset_id})
 
     def _publication_data(self, session: Session, workflow: Workflow, inputs: str | None = None) -> Publication:
         """Project an owned publication under the same policy at fetch and admission."""
@@ -290,14 +312,32 @@ class SQLRuntimeStore:
             ):
                 raise UnsupportedWorkflowError("Unsupported approval context")
             return approval_graph(workflow.graph)[0]
-        if any(n.get("data", {}).get("type") == "knowledge-retrieval" for n in nodes):
-            if workflow.resolved_kind != WorkflowKind.STANDARD or json.loads(workflow._environment_variables or "{}"):
-                raise UnsupportedWorkflowError("Knowledge environment unsupported")
-            spec, dsl = self._check_search(session, workflow.tenant_id, workflow.app_id, workflow.graph)
-            if inputs is not None:
-                spec.query(inputs)
-            return Publication(dsl, {})
-        return load_publication(session, workflow, policy=self._policy)
+        kr_nodes = [n for n in nodes if n.get("data", {}).get("type") == "knowledge-retrieval"]
+        if kr_nodes:
+            if not self._allow_knowledge:
+                raise UnsupportedWorkflowError("Knowledge retrieval disabled")
+            if len(nodes) == 3 and len(kr_nodes) == 1 and workflow.type == WorkflowType.WORKFLOW:
+                try:
+                    if workflow.resolved_kind != WorkflowKind.STANDARD or json.loads(
+                        workflow._environment_variables or "{}"
+                    ):
+                        raise UnsupportedWorkflowError("Knowledge environment unsupported")
+                    spec, dsl = self._check_search(session, workflow.tenant_id, workflow.app_id, workflow.graph)
+                    if inputs is not None:
+                        spec.query(inputs)
+                    return Publication(dsl, {})
+                except UnsupportedWorkflowError:
+                    pass
+            for kr in kr_nodes:
+                self._check_knowledge_node(session, workflow.tenant_id, workflow.app_id, workflow.graph, str(kr["id"]))
+        tool_nodes = [n for n in nodes if n.get("data", {}).get("type") == "tool"]
+        if tool_nodes:
+            if any(n.get("data", {}).get("provider_type") == "workflow" for n in tool_nodes):
+                return load_publication(session, workflow, policy=self._policy)
+            if not self._allow_tools:
+                return load_publication(session, workflow, policy=self._policy)
+            return Publication(published_dsl(workflow.graph, policy=self._policy), {})
+        return Publication(published_dsl(workflow.graph, policy=self._policy), {})
 
     def _scheduling_graph(self, session: Session, run: Run) -> Publication:
         """Require the original enabled owner and a self-contained root graph, even after republishing."""
@@ -549,10 +589,13 @@ class SQLRuntimeStore:
                 raise MissingPublicationError("Local pause unavailable")
             return LocalPause(row.state_object_key, row.graph)
 
-    def active_search(self, run: Run) -> tuple[KnowledgeSearch, str]:
-        """An active standalone root may search only its saved text against still-bound datasets."""
+    def active_search(self, run: Run, node_id: str = "") -> tuple[KnowledgeSearch, str | None]:
+        """An active standalone root may search only against still-bound datasets."""
         with self._sessions() as session:
             row = self._active_snapshot(session, run)
+            if node_id:
+                spec = self._check_knowledge_node(session, row.tenant_id, row.app_id, row.graph, node_id)
+                return spec, spec.query(row.inputs) if spec.strict_start_query else None
             spec, _ = self._check_search(session, row.tenant_id, row.app_id, row.graph)
             return spec, spec.query(row.inputs)
 
@@ -572,8 +615,8 @@ class SQLRuntimeStore:
             raise MissingPublicationError("Active run unavailable")
         return row
 
-    def active_tool(self, run: Run, path: tuple[str, ...]) -> tuple[TextTool, dict[str, str]]:
-        """Recheck actor and running task before resolving arguments from its immutable snapshot."""
+    def active_tool(self, run: Run, path: tuple[str, ...], node_id: str = "") -> tuple[TextTool, dict[str, str] | None]:
+        """Recheck actor and running task before resolving tool metadata from its immutable snapshot."""
         with self._sessions() as session:
             row = self._active_snapshot(session, run)
             graph, app_id, inputs = row.graph, row.app_id, row.inputs
@@ -581,8 +624,63 @@ class SQLRuntimeStore:
                 if not self._allow_tools:
                     raise MissingPublicationError("Workflow Tool unavailable")
                 graph, app_id, inputs = resolve_text_inputs(session, run.revision, graph, inputs, path)
+            elif self._allow_tools and node_id:
+                return tool_node_spec(graph, node_id, app_id), None
             spec, _ = text_tool(graph, self._read_only_tools, app_id)
             return spec, spec.arguments(inputs)
+
+    @staticmethod
+    def _collect_input_file_ids(graph: str, inputs: str) -> set[str]:
+        """Collect local upload_file_ids from declared Start file/file-list inputs and sys.files."""
+        parsed = json.loads(inputs or "{}")
+        if not isinstance(parsed, dict):
+            return set()
+        file_ids: set[str] = set()
+        start_file_vars: set[str] = set()
+        for node in json.loads(graph).get("nodes", []):
+            if isinstance(node, dict) and node.get("data", {}).get("type") == "start":
+                for var in node["data"].get("variables", []):
+                    if isinstance(var, dict) and var.get("type") in ("file", "file-list"):
+                        name = var.get("variable")
+                        if isinstance(name, str):
+                            start_file_vars.add(name)
+
+        def _extract_id(item: object) -> None:
+            if not isinstance(item, dict):
+                return
+            if item.get("transfer_method") == "local_file":
+                fid = item.get("upload_file_id") or resolve_local_file_record_id(item)
+                if isinstance(fid, str) and fid:
+                    file_ids.add(fid)
+
+        for key in (*start_file_vars, "sys.files"):
+            val = parsed.get(key)
+            if isinstance(val, dict):
+                _extract_id(val)
+            elif isinstance(val, list):
+                for entry in val:
+                    _extract_id(entry)
+        return file_ids
+
+    def _run_uploads(self, session: Session, run: Run, ids: set[str]) -> list[Upload]:
+        """Return bounded, tenant- and actor-owned uploads of any allowed format."""
+        if not ids:
+            return []
+        if not self._allow_uploads or len(ids) > 32:
+            raise UnsupportedWorkflowError("Standalone uploads unavailable")
+        rows = session.scalars(
+            select(UploadFile).where(
+                UploadFile.tenant_id == run.revision.tenant_id,
+                UploadFile.created_by_role == CreatorUserRole.END_USER,
+                UploadFile.created_by == run.end_user_id,
+                UploadFile.id.in_(ids),
+                UploadFile.size.between(0, 32 << 20),
+            )
+        )
+        uploads = [Upload(f.id, f.key, f.size, f.name or "", f.mime_type or "", f.extension or "") for f in rows]
+        if len(uploads) != len(ids):
+            raise MissingPublicationError("Upload unavailable")
+        return uploads
 
     def _text_uploads(self, session: Session, run: Run, ids: set[str]) -> list[Upload]:
         """Return bounded, tenant- and actor-owned text uploads or reject the entire set."""
@@ -617,11 +715,29 @@ class SQLRuntimeStore:
                     WorkflowRun.stop_requested_at.is_(None),
                 )
             )
-            if not record or not record.graph or not record.inputs or not self._allow_tools or not self._allow_uploads:
+            if not record or not record.graph or not record.inputs or not self._allow_uploads:
                 raise MissingPublicationError("Upload unavailable")
-            if extractor_upload(session, run.revision, record.graph, record.inputs, path, node_id) != file_id:
+            if path:
+                if not self._allow_tools:
+                    raise MissingPublicationError("Upload unavailable")
+                if extractor_upload(session, run.revision, record.graph, record.inputs, path, node_id) != file_id:
+                    raise MissingPublicationError("Upload unavailable")
+                return self._text_uploads(session, run, {file_id})[0]
+            # Direct root graph access (document-extractor, http-request, llm vision):
+            nodes = {
+                n.get("id"): n.get("data", {}) for n in json.loads(record.graph).get("nodes", []) if isinstance(n, dict)
+            }
+            node_data = nodes.get(node_id)
+            if not isinstance(node_data, dict) or node_data.get("type") not in {
+                "document-extractor",
+                "http-request",
+                "llm",
+            }:
+                raise MissingPublicationError("Upload node unavailable")
+            allowed_ids = self._collect_input_file_ids(record.graph, record.inputs)
+            if file_id not in allowed_ids:
                 raise MissingPublicationError("Upload unavailable")
-            return self._text_uploads(session, run, {file_id})[0]
+            return self._run_uploads(session, run, {file_id})[0]
 
     def publication(self, revision: Revision) -> Publication:
         """Return a scoped cacheable graph with validated child versions or fail closed."""
@@ -842,11 +958,11 @@ class SQLRuntimeStore:
             workflow = _publication(session, rev, lock=True)
             actor = _require_actor(session, rev, run.end_user_id)
             publication = self._publication_data(session, workflow, inputs)
-            uploads = (
-                self._text_uploads(session, run, set(named_uploads(workflow.graph, inputs).values()))
-                if publication.tools
-                else []
-            )
+            if publication.tools:
+                uploads = self._text_uploads(session, run, set(named_uploads(workflow.graph, inputs).values()))
+            else:
+                input_file_ids = self._collect_input_file_ids(workflow.graph, inputs)
+                uploads = self._run_uploads(session, run, input_file_ids) if input_file_ids else []
             variables = load_environment_variables(
                 tenant_id=rev.tenant_id,
                 serialized_variables=workflow._environment_variables,

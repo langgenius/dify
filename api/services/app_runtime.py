@@ -216,15 +216,24 @@ type HttpProxy = Callable[[Run, HttpProxyRequestData], HttpProxyResponseData]
 
 
 class RetrievalSettings(BaseModel):
-    """Only bounded multi-dataset text search without reranking is admitted."""
+    """Multi-dataset retrieval settings including optional reranking."""
 
-    model_config = ConfigDict(frozen=True, strict=True)
-    top_k: int = Field(ge=1, le=20)
+    model_config = ConfigDict(frozen=True)
+    top_k: int = Field(default=4, ge=1, le=50)
     score_threshold: float | None = Field(default=None, ge=0, le=1)
-    reranking_enable: Literal[False]
-    reranking_model: None = None
-    weights: None = None
-    reranking_mode: Literal["reranking_model"] = "reranking_model"
+    reranking_enable: bool = False
+    reranking_model: dict[str, JsonValue] | None = None
+    weights: dict[str, JsonValue] | None = None
+    reranking_mode: str = "reranking_model"
+
+
+class SingleRetrievalSettings(BaseModel):
+    """Single-dataset model-routed retrieval settings."""
+
+    model_config = ConfigDict(frozen=True)
+    model: dict[str, JsonValue]
+    top_k: int = Field(default=4, ge=1, le=50)
+    score_threshold: float | None = Field(default=None, ge=0, le=1)
 
 
 class KnowledgeSearch(BaseModel):
@@ -232,13 +241,23 @@ class KnowledgeSearch(BaseModel):
 
     model_config = ConfigDict(frozen=True)
     node_id: str = Field(min_length=1, max_length=255)
-    query_variable_selector: tuple[str, str]
-    dataset_ids: tuple[UUID, ...] = Field(min_length=1, max_length=16)
-    multiple_retrieval_config: RetrievalSettings
-    retrieval_mode: Literal["multiple"]
-    metadata_filtering_mode: Literal["disabled"] = "disabled"
-    metadata_filtering_conditions: None = None
-    metadata_model_config: None = None
+    query_variable_selector: tuple[str, ...] = Field(min_length=2, max_length=4)
+    dataset_ids: tuple[UUID, ...] = Field(min_length=1, max_length=32)
+    multiple_retrieval_config: RetrievalSettings | None = None
+    single_retrieval_config: SingleRetrievalSettings | None = None
+    retrieval_mode: Literal["multiple", "single"] = "multiple"
+    metadata_filtering_mode: Literal["disabled", "automatic", "manual"] = "disabled"
+    metadata_filtering_conditions: dict[str, JsonValue] | None = None
+    metadata_model_config: dict[str, JsonValue] | None = None
+    strict_start_query: bool = False
+
+    @property
+    def effective_top_k(self) -> int:
+        if self.retrieval_mode == "single" and self.single_retrieval_config is not None:
+            return self.single_retrieval_config.top_k
+        if self.multiple_retrieval_config is not None:
+            return self.multiple_retrieval_config.top_k
+        return 4
 
     def query(self, inputs: str) -> str:
         """Require the original nonblank text input, bounded before invoking the search adapter."""
@@ -249,8 +268,41 @@ class KnowledgeSearch(BaseModel):
 
 
 @dataclass(frozen=True)
+class MetadataFieldData:
+    """Dataset metadata field descriptor returned by ListMetadataFields."""
+
+    id: str
+    name: str
+    type: str
+
+
+@dataclass(frozen=True)
+class StoredFileData:
+    """Stored file descriptor returned by WriteToolFileStream or LoadRetrieverAttachments."""
+
+    file_id: str
+    name: str
+    mime_type: str
+    size_bytes: int
+
+
+@dataclass(frozen=True)
+class ToolOutputEvent:
+    """Structured tool invocation event emitted by host tools."""
+
+    event_type: str
+    text: str = ""
+    payload: dict[str, JsonValue] | None = None
+
+
+type ListMetadataFieldsFn = Callable[[Run, str], list[MetadataFieldData]]
+type LoadAttachmentsFn = Callable[[Run, list[str]], list[StoredFileData]]
+type WriteToolFileFn = Callable[[Run, str, str, bytes], StoredFileData]
+
+
+@dataclass(frozen=True)
 class KnowledgeHit:
-    """Public text and citation fields only; host storage keys and attachments cannot be represented."""
+    """Public text and citation fields returned from host knowledge retrieval."""
 
     dataset_id: str
     document_id: str
@@ -262,9 +314,32 @@ class KnowledgeHit:
     document_name: str
     data_source_type: str
     summary: str | None
+    metadata: dict[str, JsonValue] | None = None
 
 
 type RetrieveKnowledge = Callable[[Run, KnowledgeSearch, str], list[KnowledgeHit]]
+
+
+def knowledge_node_spec(graph: str, node_id: str) -> KnowledgeSearch:
+    """Extract and validate one knowledge-retrieval node from any workflow or chatflow graph."""
+    try:
+        doc = json.loads(graph)
+        nodes = doc["nodes"]
+        (node,) = (
+            n
+            for n in nodes
+            if isinstance(n, dict) and n.get("id") == node_id and n.get("data", {}).get("type") == "knowledge-retrieval"
+        )
+        data = node["data"]
+        starts = [n["id"] for n in nodes if isinstance(n, dict) and n.get("data", {}).get("type") == "start"]
+        selector = tuple(data["query_variable_selector"])
+        strict_start = len(nodes) == 3 and bool(starts) and selector[0] == starts[0]
+        spec = KnowledgeSearch.model_validate({**data, "node_id": node_id, "strict_start_query": strict_start})
+        if len(set(spec.dataset_ids)) != len(spec.dataset_ids):
+            raise ValueError
+        return spec
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise UnsupportedWorkflowError("Unsupported knowledge retrieval node") from None
 
 
 def knowledge_graph(graph: str) -> tuple[KnowledgeSearch, bytes]:
@@ -277,7 +352,7 @@ def knowledge_graph(graph: str) -> tuple[KnowledgeSearch, bytes]:
         (end,) = (n for n in nodes if n["data"]["type"] == "end")
         s, k, e = start["id"], search["id"], end["id"]
         data = search["data"]
-        spec = KnowledgeSearch.model_validate({**data, "node_id": k})
+        spec = KnowledgeSearch.model_validate({**data, "node_id": k, "strict_start_query": True})
         (variable,) = start["data"]["variables"]
         outputs = end["data"]["outputs"]
         if (
@@ -338,15 +413,18 @@ def knowledge_graph(graph: str) -> tuple[KnowledgeSearch, bytes]:
 
 
 class TextTool(BaseModel):
-    """Only direct Start bindings are accepted. Provider credentials stay in the host."""
+    """Host-resolved tool specification. Provider credentials stay strictly in the host."""
 
     model_config = ConfigDict(frozen=True)
     source_app_id: str = Field(min_length=1)
     node_id: str = Field(min_length=1, max_length=255)
-    provider_type: str = Field(pattern="^(builtin|plugin)$")
+    provider_type: str = Field(pattern="^(builtin|plugin|api|mcp)$")
     provider_id: str = Field(min_length=1, max_length=255)
     tool_name: str = Field(min_length=1, max_length=255)
-    bindings: dict[str, str] = Field(max_length=32)
+    bindings: dict[str, str] = Field(default_factory=dict, max_length=64)
+    credential_id: str | None = None
+    tool_configurations: dict[str, JsonValue] = Field(default_factory=dict)
+    allow_dynamic_params: bool = False
 
     def arguments(self, inputs: str) -> dict[str, str]:
         """Rebuild arguments from the admitted root inputs; reject absent or non-text values."""
@@ -356,7 +434,38 @@ class TextTool(BaseModel):
         return {key: values[name] for key, name in self.bindings.items()}
 
 
-type StreamTool = Callable[[Run, TextTool, dict[str, str]], Iterator[str]]
+type StreamTool = Callable[[Run, TextTool, dict[str, JsonValue]], Iterator[str | ToolOutputEvent]]
+
+
+_HOSTED_TOOL_PROVIDER_TYPES = frozenset({"builtin", "plugin", "api", "mcp"})
+
+
+def tool_node_spec(graph: str, node_id: str, source_app_id: str) -> TextTool:
+    """Resolve any non-workflow tool node (builtin, plugin, api, mcp) from the saved graph."""
+    try:
+        doc = json.loads(graph)
+        (node,) = (
+            n
+            for n in doc["nodes"]
+            if isinstance(n, dict) and n.get("id") == node_id and n.get("data", {}).get("type") == "tool"
+        )
+        data = node["data"]
+        provider_type = data["provider_type"]
+        if provider_type not in _HOSTED_TOOL_PROVIDER_TYPES:
+            raise ValueError
+        configs = data.get("tool_configurations")
+        return TextTool(
+            source_app_id=source_app_id,
+            node_id=node_id,
+            provider_type=provider_type,
+            provider_id=str(data["provider_id"]),
+            tool_name=str(data["tool_name"]),
+            credential_id=data.get("credential_id") or None,
+            tool_configurations=configs if isinstance(configs, dict) else {},
+            allow_dynamic_params=True,
+        )
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise UnsupportedWorkflowError("Unsupported tool node") from None
 
 
 def text_tool(graph: str, allowed: ToolAllowlist, source_app_id: str) -> tuple[TextTool, bytes]:
@@ -483,6 +592,9 @@ class Upload:
     file_id: str
     key: str
     size: int
+    filename: str = ""
+    mime_type: str = ""
+    extension: str = ""
 
 
 @dataclass(frozen=True)
@@ -573,16 +685,20 @@ class RuntimeStore(Protocol):
         """Resolve a live embedded pause without claiming it or following a newer publication."""
         ...
 
-    def active_search(self, run: Run) -> tuple[KnowledgeSearch, str]:
+    def active_search(self, run: Run, node_id: str = "") -> tuple[KnowledgeSearch, str | None]:
         """Recheck active ownership and all application dataset bindings before returning the frozen query."""
         ...
 
-    def active_tool(self, run: Run, path: tuple[str, ...]) -> tuple[TextTool, dict[str, str]]:
-        """Return the allowlisted tool and bound arguments for a live standalone owner, or deny."""
+    def active_tool(self, run: Run, path: tuple[str, ...], node_id: str = "") -> tuple[TextTool, dict[str, str] | None]:
+        """Return the admitted tool and optional bound arguments for a live standalone owner, or deny."""
         ...
 
     def extractor_file(self, run: Run, path: tuple[str, ...], node_id: str, file_id: str) -> Upload:
-        """Return a named upload only for a live, authorized extractor binding."""
+        """Return a named upload only for a live, authorized extractor or run file binding."""
+        ...
+
+    def verify_dataset_binding(self, run: Run, dataset_id: str) -> None:
+        """Verify that dataset_id is tenant-owned and bound to the active run's application."""
         ...
 
     def publication(self, revision: Revision) -> Publication:
@@ -702,21 +818,12 @@ def _validate_template_config(node_id: str, config: dict[str, JsonValue]) -> Tem
 def _validate_http_config(node_id: str, config: dict[str, JsonValue]) -> HttpNodeSpec:
     method = config.get("method")
     auth = config.get("authorization")
-    body = config.get("body")
     raw_ssl_verify = config.get("ssl_verify")
     ssl_verify = True if raw_ssl_verify is None else raw_ssl_verify
     if not isinstance(method, str) or method.lower() not in _http_methods:
         raise UnsupportedWorkflowError("Unsupported HTTP method")
     if isinstance(auth, dict) and auth.get("type", "no-auth") != "no-auth":
         raise UnsupportedWorkflowError("Authenticated HTTP nodes require host secret resolution")
-    if isinstance(body, dict):
-        body_type = body.get("type", "none")
-        if body_type == "binary":
-            raise UnsupportedWorkflowError("Binary HTTP request bodies are unsupported")
-        if body_type == "form-data":
-            items = body.get("data")
-            if isinstance(items, list) and any(isinstance(i, dict) and i.get("type") == "file" for i in items):
-                raise UnsupportedWorkflowError("File HTTP request bodies are unsupported")
     if not isinstance(ssl_verify, bool):
         raise UnsupportedWorkflowError("Invalid HTTP SSL verify flag")
     return HttpNodeSpec(node_id=node_id, method=method.lower(), ssl_verify=ssl_verify)
@@ -771,6 +878,9 @@ def published_dsl(
     """Export admitted workflow nodes and edges, excluding host variables and provider secrets."""
     effective_sandbox = policy.allow_sandbox if policy is not None else allow_sandbox
     effective_http = policy.allow_http if policy is not None else allow_http
+    effective_knowledge = policy.allow_knowledge if policy is not None else False
+    effective_tools = policy.allow_tools if policy is not None else False
+    effective_uploads = policy.allow_uploads if policy is not None else False
     try:
         data = _object.validate_json(graph)
     except ValidationError:
@@ -796,6 +906,55 @@ def published_dsl(
             _validate_template_config(node_id, config)
         elif kind == "http-request" and effective_http and isinstance(config, dict) and isinstance(node_id, str):
             _validate_http_config(node_id, config)
+        elif (
+            kind == "knowledge-retrieval"
+            and effective_knowledge
+            and isinstance(config, dict)
+            and isinstance(node_id, str)
+        ):
+            spec = knowledge_node_spec(graph, node_id)
+            node = {
+                "id": node_id,
+                "data": {
+                    "type": "knowledge-retrieval",
+                    "title": config.get("title") or "Knowledge Retrieval",
+                    "query_variable_selector": list(spec.query_variable_selector),
+                },
+            }
+        elif (
+            kind == "tool"
+            and effective_tools
+            and isinstance(config, dict)
+            and isinstance(node_id, str)
+            and config.get("provider_type") in _HOSTED_TOOL_PROVIDER_TYPES
+        ):
+            projected_tool: dict[str, JsonValue] = {
+                k: v
+                for k, v in config.items()
+                if k
+                in {
+                    "type",
+                    "title",
+                    "version",
+                    "provider_type",
+                    "provider_id",
+                    "provider_name",
+                    "tool_name",
+                    "tool_label",
+                    "tool_parameters",
+                    "tool_node_version",
+                    "error_strategy",
+                    "default_value",
+                    "retry_config",
+                }
+            }
+            projected_tool["tool_configurations"] = {}
+            node = {"id": node_id, "data": projected_tool}
+        elif (
+            kind == "document-extractor" and effective_uploads and isinstance(config, dict) and isinstance(node_id, str)
+        ):
+            if not isinstance(config.get("variable_selector"), list) or len(config["variable_selector"]) < 2:
+                raise UnsupportedWorkflowError("Invalid document extractor selector")
         elif not isinstance(kind, str) or kind not in _local_nodes:
             raise UnsupportedWorkflowError("Unsupported node")
         exported_nodes.append(node)

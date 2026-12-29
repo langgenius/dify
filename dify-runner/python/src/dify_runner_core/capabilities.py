@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
 
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 
@@ -19,6 +19,7 @@ CountTokens = Callable[[rt.CountTokensRequest], rt.CountTokensResponse]
 ModerateContent = Callable[[rt.ModerateRequest], rt.ModerateResponse]
 KnowledgeRetrieve = Callable[[rt.KnowledgeQuery], rt.KnowledgeResult]
 ReadTextFile = Callable[[tuple[str, ...], str, str], str]
+ReadBinaryFile = Callable[[tuple[str, ...], str, str], tuple[bytes, str, str, str]]
 UpdateConvVar = Callable[[rt.UpdateConvVarRequest], rt.Empty]
 SaveChatMessage = Callable[[rt.SaveChatMessageRequest], rt.Empty]
 LoadHistory = Callable[[rt.LoadHistoryRequest], rt.ConversationHistory]
@@ -58,6 +59,8 @@ class HostCapabilities:
     render_template: RenderTemplateCallback | None = None
     http_proxy: HttpProxyCallback | None = None
     read_text: ReadTextFile | None = None
+    read_bytes: ReadBinaryFile | None = None
+    file_grants: Mapping[str, tuple[int, str, str, str]] = field(default_factory=dict)
     approval: rt.FormOutcome | None = None
     update_conv_var: UpdateConvVar | None = None
     save_chat_message: SaveChatMessage | None = None
@@ -86,4 +89,6 @@ class HostCapabilities:
             hosted.add("template-transform")
         if self.http_proxy is not None:
             hosted.add("http-request")
+        if self.read_bytes is not None or self.read_text is not None:
+            hosted.add("document-extractor")
         return hosted

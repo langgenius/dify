@@ -3476,6 +3476,8 @@ func (x *KnowledgeRecord) GetSummary() string {
 type ListMetadataRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	DatasetId     string                 `protobuf:"bytes,1,opt,name=dataset_id,json=datasetId,proto3" json:"dataset_id,omitempty"`
+	RunId         string                 `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	Identity      *RunIdentity           `protobuf:"bytes,3,opt,name=identity,proto3" json:"identity,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3515,6 +3517,20 @@ func (x *ListMetadataRequest) GetDatasetId() string {
 		return x.DatasetId
 	}
 	return ""
+}
+
+func (x *ListMetadataRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *ListMetadataRequest) GetIdentity() *RunIdentity {
+	if x != nil {
+		return x.Identity
+	}
+	return nil
 }
 
 type MetadataFieldsResponse struct {
@@ -3772,6 +3788,8 @@ func (x *IndexPreviewResponse) GetPreviewJson() []byte {
 type LoadAttachmentsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SegmentIds    []string               `protobuf:"bytes,1,rep,name=segment_ids,json=segmentIds,proto3" json:"segment_ids,omitempty"`
+	RunId         string                 `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	Identity      *RunIdentity           `protobuf:"bytes,3,opt,name=identity,proto3" json:"identity,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3809,6 +3827,20 @@ func (*LoadAttachmentsRequest) Descriptor() ([]byte, []int) {
 func (x *LoadAttachmentsRequest) GetSegmentIds() []string {
 	if x != nil {
 		return x.SegmentIds
+	}
+	return nil
+}
+
+func (x *LoadAttachmentsRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *LoadAttachmentsRequest) GetIdentity() *RunIdentity {
+	if x != nil {
+		return x.Identity
 	}
 	return nil
 }
@@ -4152,6 +4184,9 @@ type FileGrant struct {
 	SignedUrl     string                 `protobuf:"bytes,2,opt,name=signed_url,json=signedUrl,proto3" json:"signed_url,omitempty"`
 	ExpireAtUnix  int64                  `protobuf:"varint,3,opt,name=expire_at_unix,json=expireAtUnix,proto3" json:"expire_at_unix,omitempty"`
 	SizeBytes     uint64                 `protobuf:"varint,4,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	Filename      string                 `protobuf:"bytes,5,opt,name=filename,proto3" json:"filename,omitempty"`
+	MimeType      string                 `protobuf:"bytes,6,opt,name=mime_type,json=mimeType,proto3" json:"mime_type,omitempty"`
+	Extension     string                 `protobuf:"bytes,7,opt,name=extension,proto3" json:"extension,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4212,6 +4247,27 @@ func (x *FileGrant) GetSizeBytes() uint64 {
 		return x.SizeBytes
 	}
 	return 0
+}
+
+func (x *FileGrant) GetFilename() string {
+	if x != nil {
+		return x.Filename
+	}
+	return ""
+}
+
+func (x *FileGrant) GetMimeType() string {
+	if x != nil {
+		return x.MimeType
+	}
+	return ""
+}
+
+func (x *FileGrant) GetExtension() string {
+	if x != nil {
+		return x.Extension
+	}
+	return ""
 }
 
 type ReadFileRequest struct {
@@ -4429,6 +4485,8 @@ type ToolFileHeader struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	MimeType      string                 `protobuf:"bytes,2,opt,name=mime_type,json=mimeType,proto3" json:"mime_type,omitempty"`
+	RunId         string                 `protobuf:"bytes,3,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	Identity      *RunIdentity           `protobuf:"bytes,4,opt,name=identity,proto3" json:"identity,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4475,6 +4533,20 @@ func (x *ToolFileHeader) GetMimeType() string {
 		return x.MimeType
 	}
 	return ""
+}
+
+func (x *ToolFileHeader) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *ToolFileHeader) GetIdentity() *RunIdentity {
+	if x != nil {
+		return x.Identity
+	}
+	return nil
 }
 
 type StoredFile struct {
@@ -5370,10 +5442,12 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	"\asummary\x18\v \x01(\tH\x01R\asummary\x88\x01\x01B\b\n" +
 	"\x06_scoreB\n" +
 	"\n" +
-	"\b_summary\"4\n" +
+	"\b_summary\"\x85\x01\n" +
 	"\x13ListMetadataRequest\x12\x1d\n" +
 	"\n" +
-	"dataset_id\x18\x01 \x01(\tR\tdatasetId\"P\n" +
+	"dataset_id\x18\x01 \x01(\tR\tdatasetId\x12\x15\n" +
+	"\x06run_id\x18\x02 \x01(\tR\x05runId\x128\n" +
+	"\bidentity\x18\x03 \x01(\v2\x1c.dify.runtime.v1.RunIdentityR\bidentity\"P\n" +
 	"\x16MetadataFieldsResponse\x126\n" +
 	"\x06fields\x18\x01 \x03(\v2\x1e.dify.runtime.v1.MetadataFieldR\x06fields\"G\n" +
 	"\rMetadataField\x12\x0e\n" +
@@ -5388,10 +5462,12 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	"\x16IndexKnowledgeResponse\x12!\n" +
 	"\fdocument_ids\x18\x01 \x03(\tR\vdocumentIds\"9\n" +
 	"\x14IndexPreviewResponse\x12!\n" +
-	"\fpreview_json\x18\x01 \x01(\fR\vpreviewJson\"9\n" +
+	"\fpreview_json\x18\x01 \x01(\fR\vpreviewJson\"\x8a\x01\n" +
 	"\x16LoadAttachmentsRequest\x12\x1f\n" +
 	"\vsegment_ids\x18\x01 \x03(\tR\n" +
-	"segmentIds\"C\n" +
+	"segmentIds\x12\x15\n" +
+	"\x06run_id\x18\x02 \x01(\tR\x05runId\x128\n" +
+	"\bidentity\x18\x03 \x01(\v2\x1c.dify.runtime.v1.RunIdentityR\bidentity\"C\n" +
 	"\x0eAttachmentList\x121\n" +
 	"\x05files\x18\x01 \x03(\v2\x1b.dify.runtime.v1.StoredFileR\x05files\"\xb2\x02\n" +
 	"\x11InvokeToolRequest\x12\x1a\n" +
@@ -5416,14 +5492,17 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	"\x12workflow_tool_path\x18\x05 \x03(\tR\x10workflowToolPath\x12\x17\n" +
 	"\anode_id\x18\x06 \x01(\tR\x06nodeId\"D\n" +
 	"\x0eRunFileContext\x122\n" +
-	"\x06grants\x18\x01 \x03(\v2\x1a.dify.runtime.v1.FileGrantR\x06grants\"\x88\x01\n" +
+	"\x06grants\x18\x01 \x03(\v2\x1a.dify.runtime.v1.FileGrantR\x06grants\"\xdf\x01\n" +
 	"\tFileGrant\x12\x17\n" +
 	"\afile_id\x18\x01 \x01(\tR\x06fileId\x12\x1d\n" +
 	"\n" +
 	"signed_url\x18\x02 \x01(\tR\tsignedUrl\x12$\n" +
 	"\x0eexpire_at_unix\x18\x03 \x01(\x03R\fexpireAtUnix\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x04 \x01(\x04R\tsizeBytes\"\xe6\x01\n" +
+	"size_bytes\x18\x04 \x01(\x04R\tsizeBytes\x12\x1a\n" +
+	"\bfilename\x18\x05 \x01(\tR\bfilename\x12\x1b\n" +
+	"\tmime_type\x18\x06 \x01(\tR\bmimeType\x12\x1c\n" +
+	"\textension\x18\a \x01(\tR\textension\"\xe6\x01\n" +
 	"\x0fReadFileRequest\x12\x17\n" +
 	"\afile_id\x18\x01 \x01(\tR\x06fileId\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x128\n" +
@@ -5436,10 +5515,12 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	"\x12WriteToolFileChunk\x129\n" +
 	"\x06header\x18\x01 \x01(\v2\x1f.dify.runtime.v1.ToolFileHeaderH\x00R\x06header\x12\x14\n" +
 	"\x04data\x18\x02 \x01(\fH\x00R\x04dataB\x06\n" +
-	"\x04part\"A\n" +
+	"\x04part\"\x92\x01\n" +
 	"\x0eToolFileHeader\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
-	"\tmime_type\x18\x02 \x01(\tR\bmimeType\"u\n" +
+	"\tmime_type\x18\x02 \x01(\tR\bmimeType\x12\x15\n" +
+	"\x06run_id\x18\x03 \x01(\tR\x05runId\x128\n" +
+	"\bidentity\x18\x04 \x01(\v2\x1c.dify.runtime.v1.RunIdentityR\bidentity\"u\n" +
 	"\n" +
 	"StoredFile\x12\x17\n" +
 	"\afile_id\x18\x01 \x01(\tR\x06fileId\x12\x12\n" +
@@ -5676,96 +5757,99 @@ var file_dify_app_proto_runtime_v1_runtime_proto_depIdxs = []int32{
 	1,  // 41: dify.runtime.v1.ModerateRequest.identity:type_name -> dify.runtime.v1.RunIdentity
 	1,  // 42: dify.runtime.v1.KnowledgeQuery.identity:type_name -> dify.runtime.v1.RunIdentity
 	48, // 43: dify.runtime.v1.KnowledgeResult.records:type_name -> dify.runtime.v1.KnowledgeRecord
-	51, // 44: dify.runtime.v1.MetadataFieldsResponse.fields:type_name -> dify.runtime.v1.MetadataField
-	66, // 45: dify.runtime.v1.AttachmentList.files:type_name -> dify.runtime.v1.StoredFile
-	1,  // 46: dify.runtime.v1.InvokeToolRequest.identity:type_name -> dify.runtime.v1.RunIdentity
-	1,  // 47: dify.runtime.v1.AuthorizeFilesRequest.identity:type_name -> dify.runtime.v1.RunIdentity
-	61, // 48: dify.runtime.v1.RunFileContext.grants:type_name -> dify.runtime.v1.FileGrant
-	1,  // 49: dify.runtime.v1.ReadFileRequest.identity:type_name -> dify.runtime.v1.RunIdentity
-	65, // 50: dify.runtime.v1.WriteToolFileChunk.header:type_name -> dify.runtime.v1.ToolFileHeader
-	1,  // 51: dify.runtime.v1.ExecuteCodeRequest.identity:type_name -> dify.runtime.v1.RunIdentity
-	1,  // 52: dify.runtime.v1.RenderTemplateRequest.identity:type_name -> dify.runtime.v1.RunIdentity
-	71, // 53: dify.runtime.v1.HttpProxyReq.headers:type_name -> dify.runtime.v1.HttpHeader
-	1,  // 54: dify.runtime.v1.HttpProxyReq.identity:type_name -> dify.runtime.v1.RunIdentity
-	71, // 55: dify.runtime.v1.HttpProxyResp.headers:type_name -> dify.runtime.v1.HttpHeader
-	9,  // 56: dify.runtime.v1.RevisionBundle.WorkflowToolsEntry.value:type_name -> dify.runtime.v1.WorkflowTemplate
-	5,  // 57: dify.runtime.v1.RuntimeDiscoveryService.Describe:input_type -> dify.runtime.v1.DescribeRuntimeRequest
-	6,  // 58: dify.runtime.v1.RevisionService.FetchRevisionBundle:input_type -> dify.runtime.v1.FetchRevisionBundleRequest
-	10, // 59: dify.runtime.v1.ExecutionStateService.StartRun:input_type -> dify.runtime.v1.StartRunRequest
-	12, // 60: dify.runtime.v1.ExecutionStateService.FinishRun:input_type -> dify.runtime.v1.FinishRunRequest
-	14, // 61: dify.runtime.v1.ExecutionStateService.SaveNodeExecution:input_type -> dify.runtime.v1.SaveNodeExecutionRequest
-	15, // 62: dify.runtime.v1.ExecutionStateService.BatchSaveNodeExecutions:input_type -> dify.runtime.v1.BatchSaveNodeExecutionsRequest
-	16, // 63: dify.runtime.v1.ExecutionStateService.LoadNodeExecutions:input_type -> dify.runtime.v1.LoadNodeExecutionsRequest
-	18, // 64: dify.runtime.v1.ExecutionStateService.LoadConversationHistory:input_type -> dify.runtime.v1.LoadHistoryRequest
-	21, // 65: dify.runtime.v1.ExecutionStateService.InitConversationVariables:input_type -> dify.runtime.v1.InitConvVarsRequest
-	22, // 66: dify.runtime.v1.ExecutionStateService.UpdateConversationVariable:input_type -> dify.runtime.v1.UpdateConvVarRequest
-	23, // 67: dify.runtime.v1.ExecutionStateService.SaveChatMessage:input_type -> dify.runtime.v1.SaveChatMessageRequest
-	24, // 68: dify.runtime.v1.ExecutionStateService.LoadDraftVariables:input_type -> dify.runtime.v1.LoadDraftVarsRequest
-	26, // 69: dify.runtime.v1.ExecutionStateService.SaveDraftVariables:input_type -> dify.runtime.v1.SaveDraftVarsRequest
-	27, // 70: dify.runtime.v1.ExecutionStateService.SaveAppLog:input_type -> dify.runtime.v1.SaveAppLogRequest
-	28, // 71: dify.runtime.v1.PauseService.PauseRun:input_type -> dify.runtime.v1.PauseRunRequest
-	30, // 72: dify.runtime.v1.PauseService.LoadResumeContext:input_type -> dify.runtime.v1.LoadResumeRequest
-	33, // 73: dify.runtime.v1.PauseService.CancelPause:input_type -> dify.runtime.v1.CancelPauseRequest
-	35, // 74: dify.runtime.v1.ModelService.InvokeModel:input_type -> dify.runtime.v1.InvokeModelRequest
-	35, // 75: dify.runtime.v1.ModelService.InvokeModelStream:input_type -> dify.runtime.v1.InvokeModelRequest
-	38, // 76: dify.runtime.v1.ModelService.StartModelPolling:input_type -> dify.runtime.v1.StartPollingRequest
-	40, // 77: dify.runtime.v1.ModelService.CheckModelPolling:input_type -> dify.runtime.v1.CheckPollingRequest
-	42, // 78: dify.runtime.v1.ModelService.CountTokens:input_type -> dify.runtime.v1.CountTokensRequest
-	44, // 79: dify.runtime.v1.ModelService.ModerateInput:input_type -> dify.runtime.v1.ModerateRequest
-	44, // 80: dify.runtime.v1.ModelService.ModerateOutput:input_type -> dify.runtime.v1.ModerateRequest
-	46, // 81: dify.runtime.v1.KnowledgeService.RetrieveKnowledge:input_type -> dify.runtime.v1.KnowledgeQuery
-	49, // 82: dify.runtime.v1.KnowledgeService.ListMetadataFields:input_type -> dify.runtime.v1.ListMetadataRequest
-	52, // 83: dify.runtime.v1.KnowledgeService.IndexKnowledge:input_type -> dify.runtime.v1.IndexKnowledgeRequest
-	52, // 84: dify.runtime.v1.KnowledgeService.PreviewKnowledgeIndex:input_type -> dify.runtime.v1.IndexKnowledgeRequest
-	55, // 85: dify.runtime.v1.KnowledgeService.LoadRetrieverAttachments:input_type -> dify.runtime.v1.LoadAttachmentsRequest
-	57, // 86: dify.runtime.v1.ToolAndComputeService.InvokeTool:input_type -> dify.runtime.v1.InvokeToolRequest
-	59, // 87: dify.runtime.v1.ToolAndComputeService.AuthorizeFiles:input_type -> dify.runtime.v1.AuthorizeFilesRequest
-	62, // 88: dify.runtime.v1.ToolAndComputeService.ReadFileStream:input_type -> dify.runtime.v1.ReadFileRequest
-	64, // 89: dify.runtime.v1.ToolAndComputeService.WriteToolFileStream:input_type -> dify.runtime.v1.WriteToolFileChunk
-	67, // 90: dify.runtime.v1.ToolAndComputeService.ExecuteSandboxCode:input_type -> dify.runtime.v1.ExecuteCodeRequest
-	69, // 91: dify.runtime.v1.ToolAndComputeService.RenderSandboxTemplate:input_type -> dify.runtime.v1.RenderTemplateRequest
-	72, // 92: dify.runtime.v1.ToolAndComputeService.HttpProxyRequest:input_type -> dify.runtime.v1.HttpProxyReq
-	3,  // 93: dify.runtime.v1.RuntimeDiscoveryService.Describe:output_type -> dify.runtime.v1.RuntimeDescriptor
-	7,  // 94: dify.runtime.v1.RevisionService.FetchRevisionBundle:output_type -> dify.runtime.v1.BundleChunk
-	11, // 95: dify.runtime.v1.ExecutionStateService.StartRun:output_type -> dify.runtime.v1.StartRunContext
-	4,  // 96: dify.runtime.v1.ExecutionStateService.FinishRun:output_type -> dify.runtime.v1.Empty
-	4,  // 97: dify.runtime.v1.ExecutionStateService.SaveNodeExecution:output_type -> dify.runtime.v1.Empty
-	4,  // 98: dify.runtime.v1.ExecutionStateService.BatchSaveNodeExecutions:output_type -> dify.runtime.v1.Empty
-	17, // 99: dify.runtime.v1.ExecutionStateService.LoadNodeExecutions:output_type -> dify.runtime.v1.NodeExecutionList
-	19, // 100: dify.runtime.v1.ExecutionStateService.LoadConversationHistory:output_type -> dify.runtime.v1.ConversationHistory
-	4,  // 101: dify.runtime.v1.ExecutionStateService.InitConversationVariables:output_type -> dify.runtime.v1.Empty
-	4,  // 102: dify.runtime.v1.ExecutionStateService.UpdateConversationVariable:output_type -> dify.runtime.v1.Empty
-	4,  // 103: dify.runtime.v1.ExecutionStateService.SaveChatMessage:output_type -> dify.runtime.v1.Empty
-	25, // 104: dify.runtime.v1.ExecutionStateService.LoadDraftVariables:output_type -> dify.runtime.v1.DraftVariables
-	4,  // 105: dify.runtime.v1.ExecutionStateService.SaveDraftVariables:output_type -> dify.runtime.v1.Empty
-	4,  // 106: dify.runtime.v1.ExecutionStateService.SaveAppLog:output_type -> dify.runtime.v1.Empty
-	29, // 107: dify.runtime.v1.PauseService.PauseRun:output_type -> dify.runtime.v1.PauseRunResponse
-	31, // 108: dify.runtime.v1.PauseService.LoadResumeContext:output_type -> dify.runtime.v1.ResumeContext
-	4,  // 109: dify.runtime.v1.PauseService.CancelPause:output_type -> dify.runtime.v1.Empty
-	36, // 110: dify.runtime.v1.ModelService.InvokeModel:output_type -> dify.runtime.v1.InvokeModelResponse
-	37, // 111: dify.runtime.v1.ModelService.InvokeModelStream:output_type -> dify.runtime.v1.ModelChunk
-	39, // 112: dify.runtime.v1.ModelService.StartModelPolling:output_type -> dify.runtime.v1.StartPollingResponse
-	41, // 113: dify.runtime.v1.ModelService.CheckModelPolling:output_type -> dify.runtime.v1.CheckPollingResponse
-	43, // 114: dify.runtime.v1.ModelService.CountTokens:output_type -> dify.runtime.v1.CountTokensResponse
-	45, // 115: dify.runtime.v1.ModelService.ModerateInput:output_type -> dify.runtime.v1.ModerateResponse
-	45, // 116: dify.runtime.v1.ModelService.ModerateOutput:output_type -> dify.runtime.v1.ModerateResponse
-	47, // 117: dify.runtime.v1.KnowledgeService.RetrieveKnowledge:output_type -> dify.runtime.v1.KnowledgeResult
-	50, // 118: dify.runtime.v1.KnowledgeService.ListMetadataFields:output_type -> dify.runtime.v1.MetadataFieldsResponse
-	53, // 119: dify.runtime.v1.KnowledgeService.IndexKnowledge:output_type -> dify.runtime.v1.IndexKnowledgeResponse
-	54, // 120: dify.runtime.v1.KnowledgeService.PreviewKnowledgeIndex:output_type -> dify.runtime.v1.IndexPreviewResponse
-	56, // 121: dify.runtime.v1.KnowledgeService.LoadRetrieverAttachments:output_type -> dify.runtime.v1.AttachmentList
-	58, // 122: dify.runtime.v1.ToolAndComputeService.InvokeTool:output_type -> dify.runtime.v1.ToolEvent
-	60, // 123: dify.runtime.v1.ToolAndComputeService.AuthorizeFiles:output_type -> dify.runtime.v1.RunFileContext
-	63, // 124: dify.runtime.v1.ToolAndComputeService.ReadFileStream:output_type -> dify.runtime.v1.FileChunk
-	66, // 125: dify.runtime.v1.ToolAndComputeService.WriteToolFileStream:output_type -> dify.runtime.v1.StoredFile
-	68, // 126: dify.runtime.v1.ToolAndComputeService.ExecuteSandboxCode:output_type -> dify.runtime.v1.ExecuteCodeResponse
-	70, // 127: dify.runtime.v1.ToolAndComputeService.RenderSandboxTemplate:output_type -> dify.runtime.v1.RenderTemplateResponse
-	73, // 128: dify.runtime.v1.ToolAndComputeService.HttpProxyRequest:output_type -> dify.runtime.v1.HttpProxyResp
-	93, // [93:129] is the sub-list for method output_type
-	57, // [57:93] is the sub-list for method input_type
-	57, // [57:57] is the sub-list for extension type_name
-	57, // [57:57] is the sub-list for extension extendee
-	0,  // [0:57] is the sub-list for field type_name
+	1,  // 44: dify.runtime.v1.ListMetadataRequest.identity:type_name -> dify.runtime.v1.RunIdentity
+	51, // 45: dify.runtime.v1.MetadataFieldsResponse.fields:type_name -> dify.runtime.v1.MetadataField
+	1,  // 46: dify.runtime.v1.LoadAttachmentsRequest.identity:type_name -> dify.runtime.v1.RunIdentity
+	66, // 47: dify.runtime.v1.AttachmentList.files:type_name -> dify.runtime.v1.StoredFile
+	1,  // 48: dify.runtime.v1.InvokeToolRequest.identity:type_name -> dify.runtime.v1.RunIdentity
+	1,  // 49: dify.runtime.v1.AuthorizeFilesRequest.identity:type_name -> dify.runtime.v1.RunIdentity
+	61, // 50: dify.runtime.v1.RunFileContext.grants:type_name -> dify.runtime.v1.FileGrant
+	1,  // 51: dify.runtime.v1.ReadFileRequest.identity:type_name -> dify.runtime.v1.RunIdentity
+	65, // 52: dify.runtime.v1.WriteToolFileChunk.header:type_name -> dify.runtime.v1.ToolFileHeader
+	1,  // 53: dify.runtime.v1.ToolFileHeader.identity:type_name -> dify.runtime.v1.RunIdentity
+	1,  // 54: dify.runtime.v1.ExecuteCodeRequest.identity:type_name -> dify.runtime.v1.RunIdentity
+	1,  // 55: dify.runtime.v1.RenderTemplateRequest.identity:type_name -> dify.runtime.v1.RunIdentity
+	71, // 56: dify.runtime.v1.HttpProxyReq.headers:type_name -> dify.runtime.v1.HttpHeader
+	1,  // 57: dify.runtime.v1.HttpProxyReq.identity:type_name -> dify.runtime.v1.RunIdentity
+	71, // 58: dify.runtime.v1.HttpProxyResp.headers:type_name -> dify.runtime.v1.HttpHeader
+	9,  // 59: dify.runtime.v1.RevisionBundle.WorkflowToolsEntry.value:type_name -> dify.runtime.v1.WorkflowTemplate
+	5,  // 60: dify.runtime.v1.RuntimeDiscoveryService.Describe:input_type -> dify.runtime.v1.DescribeRuntimeRequest
+	6,  // 61: dify.runtime.v1.RevisionService.FetchRevisionBundle:input_type -> dify.runtime.v1.FetchRevisionBundleRequest
+	10, // 62: dify.runtime.v1.ExecutionStateService.StartRun:input_type -> dify.runtime.v1.StartRunRequest
+	12, // 63: dify.runtime.v1.ExecutionStateService.FinishRun:input_type -> dify.runtime.v1.FinishRunRequest
+	14, // 64: dify.runtime.v1.ExecutionStateService.SaveNodeExecution:input_type -> dify.runtime.v1.SaveNodeExecutionRequest
+	15, // 65: dify.runtime.v1.ExecutionStateService.BatchSaveNodeExecutions:input_type -> dify.runtime.v1.BatchSaveNodeExecutionsRequest
+	16, // 66: dify.runtime.v1.ExecutionStateService.LoadNodeExecutions:input_type -> dify.runtime.v1.LoadNodeExecutionsRequest
+	18, // 67: dify.runtime.v1.ExecutionStateService.LoadConversationHistory:input_type -> dify.runtime.v1.LoadHistoryRequest
+	21, // 68: dify.runtime.v1.ExecutionStateService.InitConversationVariables:input_type -> dify.runtime.v1.InitConvVarsRequest
+	22, // 69: dify.runtime.v1.ExecutionStateService.UpdateConversationVariable:input_type -> dify.runtime.v1.UpdateConvVarRequest
+	23, // 70: dify.runtime.v1.ExecutionStateService.SaveChatMessage:input_type -> dify.runtime.v1.SaveChatMessageRequest
+	24, // 71: dify.runtime.v1.ExecutionStateService.LoadDraftVariables:input_type -> dify.runtime.v1.LoadDraftVarsRequest
+	26, // 72: dify.runtime.v1.ExecutionStateService.SaveDraftVariables:input_type -> dify.runtime.v1.SaveDraftVarsRequest
+	27, // 73: dify.runtime.v1.ExecutionStateService.SaveAppLog:input_type -> dify.runtime.v1.SaveAppLogRequest
+	28, // 74: dify.runtime.v1.PauseService.PauseRun:input_type -> dify.runtime.v1.PauseRunRequest
+	30, // 75: dify.runtime.v1.PauseService.LoadResumeContext:input_type -> dify.runtime.v1.LoadResumeRequest
+	33, // 76: dify.runtime.v1.PauseService.CancelPause:input_type -> dify.runtime.v1.CancelPauseRequest
+	35, // 77: dify.runtime.v1.ModelService.InvokeModel:input_type -> dify.runtime.v1.InvokeModelRequest
+	35, // 78: dify.runtime.v1.ModelService.InvokeModelStream:input_type -> dify.runtime.v1.InvokeModelRequest
+	38, // 79: dify.runtime.v1.ModelService.StartModelPolling:input_type -> dify.runtime.v1.StartPollingRequest
+	40, // 80: dify.runtime.v1.ModelService.CheckModelPolling:input_type -> dify.runtime.v1.CheckPollingRequest
+	42, // 81: dify.runtime.v1.ModelService.CountTokens:input_type -> dify.runtime.v1.CountTokensRequest
+	44, // 82: dify.runtime.v1.ModelService.ModerateInput:input_type -> dify.runtime.v1.ModerateRequest
+	44, // 83: dify.runtime.v1.ModelService.ModerateOutput:input_type -> dify.runtime.v1.ModerateRequest
+	46, // 84: dify.runtime.v1.KnowledgeService.RetrieveKnowledge:input_type -> dify.runtime.v1.KnowledgeQuery
+	49, // 85: dify.runtime.v1.KnowledgeService.ListMetadataFields:input_type -> dify.runtime.v1.ListMetadataRequest
+	52, // 86: dify.runtime.v1.KnowledgeService.IndexKnowledge:input_type -> dify.runtime.v1.IndexKnowledgeRequest
+	52, // 87: dify.runtime.v1.KnowledgeService.PreviewKnowledgeIndex:input_type -> dify.runtime.v1.IndexKnowledgeRequest
+	55, // 88: dify.runtime.v1.KnowledgeService.LoadRetrieverAttachments:input_type -> dify.runtime.v1.LoadAttachmentsRequest
+	57, // 89: dify.runtime.v1.ToolAndComputeService.InvokeTool:input_type -> dify.runtime.v1.InvokeToolRequest
+	59, // 90: dify.runtime.v1.ToolAndComputeService.AuthorizeFiles:input_type -> dify.runtime.v1.AuthorizeFilesRequest
+	62, // 91: dify.runtime.v1.ToolAndComputeService.ReadFileStream:input_type -> dify.runtime.v1.ReadFileRequest
+	64, // 92: dify.runtime.v1.ToolAndComputeService.WriteToolFileStream:input_type -> dify.runtime.v1.WriteToolFileChunk
+	67, // 93: dify.runtime.v1.ToolAndComputeService.ExecuteSandboxCode:input_type -> dify.runtime.v1.ExecuteCodeRequest
+	69, // 94: dify.runtime.v1.ToolAndComputeService.RenderSandboxTemplate:input_type -> dify.runtime.v1.RenderTemplateRequest
+	72, // 95: dify.runtime.v1.ToolAndComputeService.HttpProxyRequest:input_type -> dify.runtime.v1.HttpProxyReq
+	3,  // 96: dify.runtime.v1.RuntimeDiscoveryService.Describe:output_type -> dify.runtime.v1.RuntimeDescriptor
+	7,  // 97: dify.runtime.v1.RevisionService.FetchRevisionBundle:output_type -> dify.runtime.v1.BundleChunk
+	11, // 98: dify.runtime.v1.ExecutionStateService.StartRun:output_type -> dify.runtime.v1.StartRunContext
+	4,  // 99: dify.runtime.v1.ExecutionStateService.FinishRun:output_type -> dify.runtime.v1.Empty
+	4,  // 100: dify.runtime.v1.ExecutionStateService.SaveNodeExecution:output_type -> dify.runtime.v1.Empty
+	4,  // 101: dify.runtime.v1.ExecutionStateService.BatchSaveNodeExecutions:output_type -> dify.runtime.v1.Empty
+	17, // 102: dify.runtime.v1.ExecutionStateService.LoadNodeExecutions:output_type -> dify.runtime.v1.NodeExecutionList
+	19, // 103: dify.runtime.v1.ExecutionStateService.LoadConversationHistory:output_type -> dify.runtime.v1.ConversationHistory
+	4,  // 104: dify.runtime.v1.ExecutionStateService.InitConversationVariables:output_type -> dify.runtime.v1.Empty
+	4,  // 105: dify.runtime.v1.ExecutionStateService.UpdateConversationVariable:output_type -> dify.runtime.v1.Empty
+	4,  // 106: dify.runtime.v1.ExecutionStateService.SaveChatMessage:output_type -> dify.runtime.v1.Empty
+	25, // 107: dify.runtime.v1.ExecutionStateService.LoadDraftVariables:output_type -> dify.runtime.v1.DraftVariables
+	4,  // 108: dify.runtime.v1.ExecutionStateService.SaveDraftVariables:output_type -> dify.runtime.v1.Empty
+	4,  // 109: dify.runtime.v1.ExecutionStateService.SaveAppLog:output_type -> dify.runtime.v1.Empty
+	29, // 110: dify.runtime.v1.PauseService.PauseRun:output_type -> dify.runtime.v1.PauseRunResponse
+	31, // 111: dify.runtime.v1.PauseService.LoadResumeContext:output_type -> dify.runtime.v1.ResumeContext
+	4,  // 112: dify.runtime.v1.PauseService.CancelPause:output_type -> dify.runtime.v1.Empty
+	36, // 113: dify.runtime.v1.ModelService.InvokeModel:output_type -> dify.runtime.v1.InvokeModelResponse
+	37, // 114: dify.runtime.v1.ModelService.InvokeModelStream:output_type -> dify.runtime.v1.ModelChunk
+	39, // 115: dify.runtime.v1.ModelService.StartModelPolling:output_type -> dify.runtime.v1.StartPollingResponse
+	41, // 116: dify.runtime.v1.ModelService.CheckModelPolling:output_type -> dify.runtime.v1.CheckPollingResponse
+	43, // 117: dify.runtime.v1.ModelService.CountTokens:output_type -> dify.runtime.v1.CountTokensResponse
+	45, // 118: dify.runtime.v1.ModelService.ModerateInput:output_type -> dify.runtime.v1.ModerateResponse
+	45, // 119: dify.runtime.v1.ModelService.ModerateOutput:output_type -> dify.runtime.v1.ModerateResponse
+	47, // 120: dify.runtime.v1.KnowledgeService.RetrieveKnowledge:output_type -> dify.runtime.v1.KnowledgeResult
+	50, // 121: dify.runtime.v1.KnowledgeService.ListMetadataFields:output_type -> dify.runtime.v1.MetadataFieldsResponse
+	53, // 122: dify.runtime.v1.KnowledgeService.IndexKnowledge:output_type -> dify.runtime.v1.IndexKnowledgeResponse
+	54, // 123: dify.runtime.v1.KnowledgeService.PreviewKnowledgeIndex:output_type -> dify.runtime.v1.IndexPreviewResponse
+	56, // 124: dify.runtime.v1.KnowledgeService.LoadRetrieverAttachments:output_type -> dify.runtime.v1.AttachmentList
+	58, // 125: dify.runtime.v1.ToolAndComputeService.InvokeTool:output_type -> dify.runtime.v1.ToolEvent
+	60, // 126: dify.runtime.v1.ToolAndComputeService.AuthorizeFiles:output_type -> dify.runtime.v1.RunFileContext
+	63, // 127: dify.runtime.v1.ToolAndComputeService.ReadFileStream:output_type -> dify.runtime.v1.FileChunk
+	66, // 128: dify.runtime.v1.ToolAndComputeService.WriteToolFileStream:output_type -> dify.runtime.v1.StoredFile
+	68, // 129: dify.runtime.v1.ToolAndComputeService.ExecuteSandboxCode:output_type -> dify.runtime.v1.ExecuteCodeResponse
+	70, // 130: dify.runtime.v1.ToolAndComputeService.RenderSandboxTemplate:output_type -> dify.runtime.v1.RenderTemplateResponse
+	73, // 131: dify.runtime.v1.ToolAndComputeService.HttpProxyRequest:output_type -> dify.runtime.v1.HttpProxyResp
+	96, // [96:132] is the sub-list for method output_type
+	60, // [60:96] is the sub-list for method input_type
+	60, // [60:60] is the sub-list for extension type_name
+	60, // [60:60] is the sub-list for extension extendee
+	0,  // [0:60] is the sub-list for field type_name
 }
 
 func init() { file_dify_app_proto_runtime_v1_runtime_proto_init() }

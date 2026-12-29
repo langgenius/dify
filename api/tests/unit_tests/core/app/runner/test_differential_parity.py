@@ -88,7 +88,10 @@ from services.app_runtime import (
     HttpProxy,
     HttpProxyRequestData,
     HttpProxyResponseData,
+    ListMetadataFieldsFn,
+    LoadAttachmentsFn,
     Message,
+    MetadataFieldData,
     ModelChunkData,
     ModerateInputFn,
     ModerateOutputFn,
@@ -96,8 +99,12 @@ from services.app_runtime import (
     RenderTemplate,
     RetrieveKnowledge,
     Run,
+    StoredFileData,
     StreamModel,
     StreamTool,
+    TextTool,
+    ToolOutputEvent,
+    WriteToolFileFn,
 )
 from services.human_input_v2.form_service import handle_form_timeouts
 from services.human_input_v2.submission_service import HumanInputSubmissionService, ServiceAPIFormActor
@@ -398,6 +405,9 @@ def _standalone_runner(
     count_tokens: CountTokensFn | None = None,
     moderate_input: ModerateInputFn | None = None,
     moderate_output: ModerateOutputFn | None = None,
+    list_metadata_fields: ListMetadataFieldsFn | None = None,
+    load_attachments: LoadAttachmentsFn | None = None,
+    write_tool_file: WriteToolFileFn | None = None,
     monkeypatch: pytest.MonkeyPatch | None = None,
     delegate_embedded_model: bool = False,
 ) -> Generator[tuple[GrpcApplication, str, int]]:
@@ -414,6 +424,9 @@ def _standalone_runner(
         count_tokens=count_tokens,
         moderate_input=moderate_input,
         moderate_output=moderate_output,
+        list_metadata_fields=list_metadata_fields,
+        load_attachments=load_attachments,
+        write_tool_file=write_tool_file,
     )
     host_port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
     server.start()
@@ -2414,3 +2427,400 @@ def test_m4_question_classifier_and_parameter_extractor(
         assert resp.status == "SUCCEEDED", resp.error
         assert json.loads(resp.outputs_json) == {"cls": "Billing", "customer": "Alice", "amount": 42}
         assert resp.total_tokens == 30
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_m5_generalized_plugin_tool_credentials_structured_outputs_and_file_write(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Generalized plugin/api/mcp tools run in multi-node graphs with host creds, mixed params, and JSON outputs."""
+    from dify_app_proto.runtime.v1 import runtime_pb2 as rt
+    from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
+
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_WORKFLOW_TOOLS_ENABLED", True)
+    seen_specs: list[tuple[str, str | None, dict[str, JsonValue], dict[str, JsonValue]]] = []
+
+    def plugin_tool_stream(
+        _run: Run, spec: TextTool, parameters: dict[str, JsonValue]
+    ) -> Iterator[str | ToolOutputEvent]:
+        seen_specs.append((spec.provider_type, spec.credential_id, dict(spec.tool_configurations), dict(parameters)))
+        yield f"ok:{parameters['query']}:{parameters['mode']}"
+        yield ToolOutputEvent(event_type="json", payload={"json_object": {"found": True, "query": parameters["query"]}})
+
+    written_files: list[tuple[str, str, bytes]] = []
+
+    def write_file(_run: Run, name: str, mime_type: str, data: bytes) -> StoredFileData:
+        written_files.append((name, mime_type, data))
+        return StoredFileData(file_id="tf-123", name=name, mime_type=mime_type, size_bytes=len(data))
+
+    ids = _Ids.fresh()
+    graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"type": "text-input", "variable": "q", "label": "Q", "required": True}],
+                },
+            },
+            {
+                "id": "t",
+                "data": {
+                    "type": "tool",
+                    "title": "PluginSearch",
+                    "provider_type": "plugin",
+                    "provider_id": "acme/search",
+                    "provider_name": "acme/search",
+                    "tool_name": "web_search",
+                    "tool_label": "WebSearch",
+                    "credential_id": "cred-secret-1",
+                    "tool_configurations": {"region": "us-east"},
+                    "tool_parameters": {
+                        "query": {"type": "mixed", "value": "search:{{#s.q#}}"},
+                        "mode": {"type": "constant", "value": "fast"},
+                    },
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [
+                        {"variable": "text", "value_selector": ["t", "text"]},
+                        {"variable": "data", "value_selector": ["t", "json"]},
+                    ],
+                },
+            },
+        ],
+        "edges": [{"source": "s", "target": "t"}, {"source": "t", "target": "e"}],
+    }
+    _seed_graph(sqlite_session_factory, ids, graph)
+    with _standalone_runner(
+        sqlite_session_factory,
+        stream_tool=plugin_tool_stream,
+        write_tool_file=write_file,
+        monkeypatch=monkeypatch,
+    ) as (remote, _, host_port):
+        # Verify credential_id is never exported in FetchRevisionBundle
+        with grpc.secure_channel(f"127.0.0.1:{host_port}", grpc.local_channel_credentials()) as host:
+            headers = (("x-inner-api-key", _KEY),)
+            bundle = b"".join(
+                c.data
+                for c in rpc.RevisionServiceStub(host).FetchRevisionBundle(
+                    rt.FetchRevisionBundleRequest(
+                        tenant_id=ids.tenant,
+                        app_id=ids.app,
+                        revision_id=ids.rev,
+                        environment_id="default",
+                        generation=1,
+                    ),
+                    metadata=headers,
+                    timeout=5,
+                )
+            )
+            assert b"cred-secret-1" not in bundle
+            assert b"us-east" not in bundle
+
+        run_id = str(uuid4())
+        resp = remote.invoke(_embedded(sqlite_session_factory, ids, run_id, {"q": "dify"}).request())
+        assert resp.status == "SUCCEEDED", resp.error
+        assert json.loads(resp.outputs_json) == {
+            "text": "ok:search:dify:fast",
+            "data": [{"found": True, "query": "search:dify"}],
+        }
+        assert seen_specs == [
+            ("plugin", "cred-secret-1", {"region": "us-east"}, {"query": "search:dify", "mode": "fast"})
+        ]
+
+        # Verify WriteToolFileStream RPC on an active run
+        with grpc.secure_channel(f"127.0.0.1:{host_port}", grpc.local_channel_credentials()) as host:
+            headers = (("x-inner-api-key", _KEY),)
+            active_run = str(uuid4())
+            ident = rt.RunIdentity(
+                scope=rt.RuntimeScope(
+                    tenant_id=ids.tenant, app_id=ids.app, revision_id=ids.rev, environment_id="default", generation=1
+                ),
+                end_user_id=ids.user,
+            )
+            rpc.ExecutionStateServiceStub(host).StartRun(
+                rt.StartRunRequest(run_id=active_run, identity=ident, inputs_json=b'{"q":"x"}'),
+                metadata=headers,
+                timeout=5,
+            )
+            stored = rpc.ToolAndComputeServiceStub(host).WriteToolFileStream(
+                iter(
+                    [
+                        rt.WriteToolFileChunk(
+                            header=rt.ToolFileHeader(
+                                name="report.bin",
+                                mime_type="application/octet-stream",
+                                run_id=active_run,
+                                identity=ident,
+                            )
+                        ),
+                        rt.WriteToolFileChunk(data=b"hello "),
+                        rt.WriteToolFileChunk(data=b"bytes"),
+                    ]
+                ),
+                metadata=headers,
+                timeout=5,
+            )
+            assert stored.file_id == "tf-123"
+            assert stored.size_bytes == 11
+            assert written_files == [("report.bin", "application/octet-stream", b"hello bytes")]
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_m5_knowledge_chatflow_rerank_metadata_filter_and_list_fields(
+    app: Flask, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Chatflow mixes KnowledgeRetrieval (rerank + manual metadata filter) with LLM & Answer + ListMetadataFields."""
+    from dify_app_proto.runtime.v1 import runtime_pb2 as rt
+    from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
+
+    from core.app.runner.embedded import chatflow_request
+
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_KNOWLEDGE_ENABLED", True)
+
+    ids = _Ids.fresh()
+    dataset_id = str(uuid4())
+    graph: dict[str, object] = {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "k",
+                "data": {
+                    "type": "knowledge-retrieval",
+                    "title": "Search",
+                    "dataset_ids": [dataset_id],
+                    "retrieval_mode": "multiple",
+                    "query_variable_selector": ["sys", "query"],
+                    "multiple_retrieval_config": {
+                        "top_k": 5,
+                        "reranking_enable": True,
+                        "reranking_mode": "reranking_model",
+                        "reranking_model": {"provider": "cohere", "model": "rerank-v3"},
+                        "score_threshold": 0.2,
+                    },
+                    "metadata_filtering_mode": "manual",
+                    "metadata_filtering_conditions": {
+                        "logical_operator": "and",
+                        "conditions": [
+                            {"name": "category", "comparison_operator": "is", "value": "guide"},
+                        ],
+                    },
+                },
+            },
+            {
+                "id": "m",
+                "data": {
+                    "type": "llm",
+                    "title": "AnswerLLM",
+                    "model": {"provider": "test", "name": "demo", "mode": "chat", "completion_params": {}},
+                    "prompt_template": [{"role": "user", "text": "ctx={{#context#}};q={{#sys.query#}}"}],
+                    "context": {"enabled": True, "variable_selector": ["k", "result"]},
+                    "vision": {"enabled": False},
+                },
+            },
+            {"id": "ans", "data": {"type": "answer", "title": "Answer", "answer": "{{#m.text#}}"}},
+        ],
+        "edges": [{"source": "s", "target": "k"}, {"source": "k", "target": "m"}, {"source": "m", "target": "ans"}],
+    }
+    with sqlite_session_factory.begin() as db:
+        app_row = App(
+            tenant_id=ids.tenant,
+            name="RAGChat",
+            mode=AppMode.ADVANCED_CHAT,
+            enable_site=True,
+            enable_api=True,
+            workflow_id=ids.rev,
+        )
+        app_row.id = ids.app
+        workflow = Workflow.new(
+            tenant_id=ids.tenant,
+            app_id=ids.app,
+            type=WorkflowType.CHAT,
+            version="2026-12-29 12:00:00",
+            graph=json.dumps(graph),
+            features="{}",
+            created_by=ids.user,
+            environment_variables=[],
+            conversation_variables=[],
+            rag_pipeline_variables=[],
+        )
+        workflow.id = ids.rev
+        end_user = EndUser(
+            tenant_id=ids.tenant,
+            app_id=ids.app,
+            type=EndUserType.SERVICE_API,
+            session_id="rag-user",
+        )
+        end_user.id = ids.user
+        db.add_all(
+            [
+                app_row,
+                workflow,
+                end_user,
+                AppDatasetJoin(app_id=ids.app, dataset_id=dataset_id),
+                make_dataset(dataset_id=dataset_id, tenant_id=ids.tenant, provider="vendor", created_by=ids.user),
+            ]
+        )
+
+    retriever = RecordingKnowledgeRetriever()
+    retriever.result.sources.append(
+        Source(
+            title="RerankedDoc",
+            content="Reranked knowledge content",
+            summary=None,
+            metadata=SourceMetadata(
+                dataset_id=dataset_id,
+                dataset_name="KB",
+                document_id="doc-9",
+                document_name="RerankedDoc",
+                segment_id="seg-9",
+                score=0.95,
+                data_source_type="upload_file",
+                doc_metadata={"category": "guide"},
+            ),
+        )
+    )
+
+    def list_fields(_run: Run, ds_id: str) -> list[MetadataFieldData]:
+        assert ds_id == dataset_id
+        return [MetadataFieldData(id="mf-1", name="category", type="string")]
+
+    with _standalone_runner(
+        sqlite_session_factory,
+        retrieve=build_search(app, retriever),
+        list_metadata_fields=list_fields,
+        monkeypatch=monkeypatch,
+    ) as (remote, _, host_port):
+        with sqlite_session_factory() as db:
+            app_row = db.get_one(App, ids.app)
+            workflow = db.get_one(Workflow, ids.rev)
+            end_user = db.get_one(EndUser, ids.user)
+
+        run_id = str(uuid4())
+        resp = remote.invoke(
+            chatflow_request(
+                app=app_row,
+                workflow=workflow,
+                user=end_user,
+                args={"inputs": {}, "query": "how to deploy"},
+                run_id=run_id,
+            )
+        )
+        assert resp.status == "SUCCEEDED", resp.error
+        assert "Reranked knowledge content" in resp.answer
+        assert "how to deploy" in resp.answer
+        ((search_req, _),) = retriever.requests
+        assert search_req.reranking_enable is True
+        assert search_req.reranking_model == {"reranking_provider_name": "cohere", "reranking_model_name": "rerank-v3"}
+        assert search_req.metadata_filtering_mode == "manual"
+        assert search_req.metadata_filtering_conditions is not None
+        assert search_req.query == "how to deploy"
+
+        # Verify ListMetadataFields RPC scoped to active run & bound dataset
+        with grpc.secure_channel(f"127.0.0.1:{host_port}", grpc.local_channel_credentials()) as host:
+            headers = (("x-inner-api-key", _KEY),)
+            active_run = str(uuid4())
+            ident = rt.RunIdentity(
+                scope=rt.RuntimeScope(
+                    tenant_id=ids.tenant, app_id=ids.app, revision_id=ids.rev, environment_id="default", generation=1
+                ),
+                end_user_id=ids.user,
+            )
+            rpc.ExecutionStateServiceStub(host).StartRun(
+                rt.StartRunRequest(run_id=active_run, identity=ident, inputs_json=b"{}", query="q"),
+                metadata=headers,
+                timeout=5,
+            )
+            fields_resp = rpc.KnowledgeServiceStub(host).ListMetadataFields(
+                rt.ListMetadataRequest(dataset_id=dataset_id, run_id=active_run, identity=ident),
+                metadata=headers,
+                timeout=5,
+            )
+            assert [(f.id, f.name, f.type) for f in fields_resp.fields] == [("mf-1", "category", "string")]
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_m5_root_document_extractor_rich_json_and_csv_uploads(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Root workflow DocumentExtractor extracts non-txt (.json and .csv) host-authorized uploads via ReadFileStream."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_UPLOADS_ENABLED", True)
+
+    json_payload = b'{"product": "Dify Runner", "status": "ready"}'
+    monkeypatch.setattr(storage, "load_stream", lambda _key: iter([json_payload]))
+
+    ids = _Ids.fresh()
+    graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [
+                        {
+                            "type": "file",
+                            "variable": "doc",
+                            "label": "Doc",
+                            "required": True,
+                            "allowed_file_types": ["document"],
+                            "allowed_file_extensions": [".json"],
+                            "allowed_file_upload_methods": ["local_file"],
+                        }
+                    ],
+                },
+            },
+            {
+                "id": "x",
+                "data": {
+                    "type": "document-extractor",
+                    "title": "Extract",
+                    "variable_selector": ["s", "doc"],
+                    "is_array_file": False,
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "extracted", "value_selector": ["x", "text"]}],
+                },
+            },
+        ],
+        "edges": [{"source": "s", "target": "x"}, {"source": "x", "target": "e"}],
+    }
+    _seed_graph(sqlite_session_factory, ids, graph)
+    with sqlite_session_factory.begin() as db:
+        upload = make_upload_file(
+            tenant_id=ids.tenant,
+            created_by=ids.user,
+            created_by_role=CreatorUserRole.END_USER,
+            name="config.json",
+            extension="json",
+            mime_type="application/json",
+            size=len(json_payload),
+        )
+        db.add(upload)
+        upload_id = upload.id
+
+    with _standalone_runner(sqlite_session_factory, monkeypatch=monkeypatch) as (remote, _, _):
+        run_id = str(uuid4())
+        req = _embedded(sqlite_session_factory, ids, run_id, {}).request()
+        req.inputs_json = json.dumps(
+            {"doc": {"type": "document", "transfer_method": "local_file", "upload_file_id": upload_id}}
+        ).encode()
+        resp = remote.invoke(req)
+        assert resp.status == "SUCCEEDED", resp.error
+        extracted = json.loads(resp.outputs_json)["extracted"]
+        assert "Dify Runner" in extracted
+        assert "ready" in extracted

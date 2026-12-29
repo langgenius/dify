@@ -43,7 +43,9 @@ from graphon.model_runtime.entities.message_entities import (
 )
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.nodes.code.entities import CodeLanguage
+from graphon.nodes.llm.entities import ModelConfig
 from graphon.template_rendering import TemplateRenderError
+from models.dataset import DatasetMetadata
 from models.workflow import Workflow
 from services.app_runtime import (
     ChatModel,
@@ -53,7 +55,9 @@ from services.app_runtime import (
     HttpProxyResponseData,
     KnowledgeHit,
     KnowledgeSearch,
+    ListMetadataFieldsFn,
     Message,
+    MetadataFieldData,
     ModelChunkData,
     ModerateInputFn,
     ModerateOutputFn,
@@ -62,11 +66,16 @@ from services.app_runtime import (
     RetrieveKnowledge,
     Run,
     RuntimeExecutionError,
+    StoredFileData,
     StreamTool,
     TextTool,
+    ToolOutputEvent,
     UnsupportedWorkflowError,
+    WriteToolFileFn,
 )
+from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.retrieval import KnowledgeRetrievalRequest, RetrievalMode
+from services.knowledge.entities.retrieval_settings import RerankingModelDict, WeightsDict
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 
@@ -194,6 +203,8 @@ def main() -> None:
         count_tokens=count_tokens,
         moderate_input=build_input_moderator(app, sessions),
         moderate_output=build_output_moderator(app, sessions),
+        list_metadata_fields=build_list_metadata_fields(sessions),
+        write_tool_file=build_write_tool_file(app, sessions),
     )
     server.add_secure_port(f"127.0.0.1:{args.port}", grpc.local_server_credentials())
     server.start()
@@ -205,11 +216,66 @@ def main() -> None:
 
 
 def build_search(app: Flask, retriever: KnowledgeRetriever) -> RetrieveKnowledge:
-    """Reuse the API retrieval service, including its rate limits and tenant-scoped search."""
+    """Reuse the API retrieval service, including reranking, metadata filters, and single/multiple modes."""
 
     def search(run: Run, spec: KnowledgeSearch, query: str) -> list[KnowledgeHit]:
-        """Accept only admitted settings; return text citations without files, traces or custom metadata."""
-        config = spec.multiple_retrieval_config
+        """Forward validated host retrieval settings to KnowledgeRetriever."""
+        if spec.retrieval_mode == "single" and spec.single_retrieval_config is not None:
+            single = spec.single_retrieval_config
+            model_cfg = single.model
+            mode = RetrievalMode.SINGLE
+            top_k = single.top_k
+            score_threshold = single.score_threshold or 0.0
+            reranking_enable = False
+            reranking_mode = "reranking_model"
+            reranking_model = None
+            weights = None
+            model_provider = str(model_cfg.get("provider", "")) or None
+            model_name = str(model_cfg.get("name", "")) or None
+            model_mode = str(model_cfg.get("mode", "chat")) or None
+            raw_cp = model_cfg.get("completion_params")
+            completion_params = dict(raw_cp) if isinstance(raw_cp, dict) else None
+        else:
+            config = spec.multiple_retrieval_config
+            mode = RetrievalMode.MULTIPLE
+            top_k = config.top_k if config else 4
+            score_threshold = (config.score_threshold or 0.0) if config else 0.0
+            reranking_enable = bool(config.reranking_enable) if config else False
+            reranking_mode = config.reranking_mode if config else "reranking_model"
+            reranking_model = (
+                TypeAdapter(RerankingModelDict).validate_python(
+                    {
+                        "reranking_provider_name": str(
+                            config.reranking_model.get("reranking_provider_name")
+                            or config.reranking_model.get("provider")
+                            or ""
+                        ),
+                        "reranking_model_name": str(
+                            config.reranking_model.get("reranking_model_name")
+                            or config.reranking_model.get("model")
+                            or ""
+                        ),
+                    }
+                )
+                if config and config.reranking_model
+                else None
+            )
+            weights = (
+                TypeAdapter(WeightsDict).validate_python(config.weights)
+                if config and config.weights
+                else None
+            )
+            model_provider = model_name = model_mode = None
+            completion_params = None
+
+        metadata_conditions = (
+            MetadataFilteringCondition.model_validate(spec.metadata_filtering_conditions)
+            if spec.metadata_filtering_conditions
+            else None
+        )
+        metadata_model = (
+            ModelConfig.model_validate(spec.metadata_model_config) if spec.metadata_model_config else None
+        )
         with app.app_context():
             result = retriever.retrieve(
                 KnowledgeRetrievalRequest(
@@ -219,10 +285,20 @@ def build_search(app: Flask, retriever: KnowledgeRetriever) -> RetrieveKnowledge
                     user_from="end-user",
                     dataset_ids=[str(uid) for uid in spec.dataset_ids],
                     query=query,
-                    retrieval_mode=RetrievalMode.MULTIPLE,
-                    top_k=config.top_k,
-                    score_threshold=config.score_threshold or 0.0,
-                    reranking_enable=False,
+                    retrieval_mode=mode,
+                    model_provider=model_provider,
+                    model_name=model_name,
+                    model_mode=model_mode,
+                    completion_params=completion_params,
+                    metadata_filtering_mode=spec.metadata_filtering_mode,
+                    metadata_filtering_conditions=metadata_conditions,
+                    metadata_model_config=metadata_model,
+                    top_k=top_k,
+                    score_threshold=score_threshold,
+                    reranking_enable=reranking_enable,
+                    reranking_mode=reranking_mode,
+                    reranking_model=reranking_model,
+                    weights=weights,
                 ),
                 request_metadata={"app_id": run.revision.app_id, "app_type": "workflow"},
             )
@@ -238,11 +314,53 @@ def build_search(app: Flask, retriever: KnowledgeRetriever) -> RetrieveKnowledge
                     document_name=s.metadata.document_name,
                     data_source_type=s.metadata.data_source_type,
                     summary=s.summary,
+                    metadata=None if spec.strict_start_query else s.metadata.doc_metadata,
                 )
                 for s in result.sources
             ]
 
     return search
+
+
+def build_list_metadata_fields(sessions: sessionmaker[Session]) -> ListMetadataFieldsFn:
+    """Return DatasetMetadata fields for an authorized dataset."""
+
+    def list_fields(run: Run, dataset_id: str) -> list[MetadataFieldData]:
+        with sessions() as session:
+            rows = session.scalars(
+                select(DatasetMetadata).where(
+                    DatasetMetadata.tenant_id == run.revision.tenant_id,
+                    DatasetMetadata.dataset_id == dataset_id,
+                )
+            ).all()
+            return [MetadataFieldData(id=r.id, name=r.name, type=r.type) for r in rows]
+
+    return list_fields
+
+
+def build_write_tool_file(app: Flask, sessions: sessionmaker[Session]) -> WriteToolFileFn:
+    """Persist a worker-produced tool file in host storage and return its ToolFile record."""
+    from core.tools.tool_file_manager import ToolFileManager
+
+    def write_file(run: Run, name: str, mime_type: str, data: bytes) -> StoredFileData:
+        with app.app_context():
+            manager = ToolFileManager()
+            tool_file = manager.create_file_by_raw(
+                user_id=run.end_user_id,
+                tenant_id=run.revision.tenant_id,
+                conversation_id=None,
+                file_binary=data,
+                mimetype=mime_type,
+                filename=name,
+            )
+            return StoredFileData(
+                file_id=tool_file.id,
+                name=tool_file.name,
+                mime_type=tool_file.mimetype,
+                size_bytes=len(data),
+            )
+
+    return write_file
 
 
 def _load_moderation_rule(sessions: sessionmaker[Session], run: Run) -> tuple[str, dict[str, JsonValue]] | None:
@@ -309,8 +427,8 @@ def build_output_moderator(app: Flask, sessions: sessionmaker[Session]) -> Moder
 def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool:
     """Bind the API context and session factory; release the DB session before streaming tool I/O."""
 
-    def stream_tool(run: Run, spec: TextTool, parameters: dict[str, str]) -> Iterator[str]:
-        """Resolve a reviewed provider in this tenant; reject runtime schema drift and non-text results."""
+    def stream_tool(run: Run, spec: TextTool, parameters: dict[str, JsonValue]) -> Iterator[str | ToolOutputEvent]:
+        """Resolve provider credentials in this tenant via ToolManager and stream text/structured tool outputs."""
         with app.app_context():
             tool = ToolManager.get_tool_runtime(
                 provider_type=ToolProviderType(spec.provider_type),
@@ -320,29 +438,60 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
                 user_id=run.end_user_id,
                 invoke_from=InvokeFrom.SERVICE_API,
                 tool_invoke_from=ToolInvokeFrom.WORKFLOW,
+                credential_id=spec.credential_id,
             )
-            schema = tool.get_merged_runtime_parameters() or []
-            if (
-                any(p.type != "string" or p.form != "llm" for p in schema)
-                or {p.name for p in schema} != parameters.keys()
-            ):
-                raise UnsupportedWorkflowError("Unsupported tool schema")
+            if not spec.allow_dynamic_params:
+                schema = tool.get_merged_runtime_parameters() or []
+                if (
+                    any(p.type != "string" or p.form != "llm" for p in schema)
+                    or {p.name for p in schema} != parameters.keys()
+                ):
+                    raise UnsupportedWorkflowError("Unsupported tool schema")
+            merged_params = dict(spec.tool_configurations)
+            merged_params.update(parameters)
             with sessions() as session:
                 messages = ToolEngine.generic_invoke(
                     session=session,
                     tool=tool,
-                    tool_parameters=parameters,
+                    tool_parameters=merged_params,
                     user_id=run.end_user_id,
                     app_id=spec.source_app_id,
                     workflow_call_depth=0,
                     workflow_tool_callback=DifyWorkflowCallbackHandler(),
                 )
             for message in messages:
-                if message.type != ToolInvokeMessage.MessageType.TEXT or not isinstance(
+                if message.type == ToolInvokeMessage.MessageType.TEXT and isinstance(
                     message.message, ToolInvokeMessage.TextMessage
                 ):
+                    yield message.message.text
+                elif not spec.allow_dynamic_params:
                     raise UnsupportedWorkflowError("Expected text tool output")
-                yield message.message.text
+                elif message.type == ToolInvokeMessage.MessageType.JSON and isinstance(
+                    message.message, ToolInvokeMessage.JsonMessage
+                ):
+                    yield ToolOutputEvent(
+                        event_type="json",
+                        payload={"json_object": message.message.json_object},
+                    )
+                elif message.type == ToolInvokeMessage.MessageType.LINK and isinstance(
+                    message.message, ToolInvokeMessage.TextMessage
+                ):
+                    yield ToolOutputEvent(event_type="link", text=message.message.text)
+                elif message.type == ToolInvokeMessage.MessageType.VARIABLE and isinstance(
+                    message.message, ToolInvokeMessage.VariableMessage
+                ):
+                    yield ToolOutputEvent(
+                        event_type="variable",
+                        payload={
+                            "variable_name": message.message.variable_name,
+                            "variable_value": message.message.variable_value,
+                            "stream": message.message.stream,
+                        },
+                    )
+                elif message.type == ToolInvokeMessage.MessageType.IMAGE_LINK and isinstance(
+                    message.message, ToolInvokeMessage.TextMessage
+                ):
+                    yield ToolOutputEvent(event_type="image_link", text=message.message.text)
 
     return stream_tool
 

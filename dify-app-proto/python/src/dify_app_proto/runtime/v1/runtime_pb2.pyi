@@ -1442,13 +1442,21 @@ class ListMetadataRequest(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
     DATASET_ID_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
     dataset_id: builtins.str
+    run_id: builtins.str
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
         dataset_id: builtins.str = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["dataset_id", b"dataset_id"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["dataset_id", b"dataset_id", "identity", b"identity", "run_id", b"run_id"]) -> None: ...
 
 global___ListMetadataRequest = ListMetadataRequest
 
@@ -1546,14 +1554,22 @@ class LoadAttachmentsRequest(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
     SEGMENT_IDS_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
+    run_id: builtins.str
     @property
     def segment_ids(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
         segment_ids: collections.abc.Iterable[builtins.str] | None = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["segment_ids", b"segment_ids"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["identity", b"identity", "run_id", b"run_id", "segment_ids", b"segment_ids"]) -> None: ...
 
 global___LoadAttachmentsRequest = LoadAttachmentsRequest
 
@@ -1695,10 +1711,16 @@ class FileGrant(google.protobuf.message.Message):
     SIGNED_URL_FIELD_NUMBER: builtins.int
     EXPIRE_AT_UNIX_FIELD_NUMBER: builtins.int
     SIZE_BYTES_FIELD_NUMBER: builtins.int
+    FILENAME_FIELD_NUMBER: builtins.int
+    MIME_TYPE_FIELD_NUMBER: builtins.int
+    EXTENSION_FIELD_NUMBER: builtins.int
     file_id: builtins.str
     signed_url: builtins.str
     expire_at_unix: builtins.int
     size_bytes: builtins.int
+    filename: builtins.str
+    mime_type: builtins.str
+    extension: builtins.str
     def __init__(
         self,
         *,
@@ -1706,8 +1728,11 @@ class FileGrant(google.protobuf.message.Message):
         signed_url: builtins.str = ...,
         expire_at_unix: builtins.int = ...,
         size_bytes: builtins.int = ...,
+        filename: builtins.str = ...,
+        mime_type: builtins.str = ...,
+        extension: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["expire_at_unix", b"expire_at_unix", "file_id", b"file_id", "signed_url", b"signed_url", "size_bytes", b"size_bytes"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["expire_at_unix", b"expire_at_unix", "extension", b"extension", "file_id", b"file_id", "filename", b"filename", "mime_type", b"mime_type", "signed_url", b"signed_url", "size_bytes", b"size_bytes"]) -> None: ...
 
 global___FileGrant = FileGrant
 
@@ -1788,15 +1813,23 @@ class ToolFileHeader(google.protobuf.message.Message):
 
     NAME_FIELD_NUMBER: builtins.int
     MIME_TYPE_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
     name: builtins.str
     mime_type: builtins.str
+    run_id: builtins.str
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
         name: builtins.str = ...,
         mime_type: builtins.str = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["mime_type", b"mime_type", "name", b"name"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["identity", b"identity", "mime_type", b"mime_type", "name", b"name", "run_id", b"run_id"]) -> None: ...
 
 global___ToolFileHeader = ToolFileHeader
 

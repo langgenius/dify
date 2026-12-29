@@ -20,6 +20,8 @@ from services.app_runtime import (
     CountTokensFn,
     ExecuteCode,
     HttpProxy,
+    ListMetadataFieldsFn,
+    LoadAttachmentsFn,
     ModerateInputFn,
     ModerateOutputFn,
     RenderTemplate,
@@ -28,6 +30,7 @@ from services.app_runtime import (
     StreamModel,
     StreamTool,
     UnsupportedWorkflowError,
+    WriteToolFileFn,
 )
 from services.human_input_v2.delivery_service import HumanInputDeliveryService
 from services.human_input_v2.form_service import EndUserInitiator, FormExecutionContext, HumanInputFormService
@@ -46,6 +49,9 @@ def build_runtime_server(
     count_tokens: CountTokensFn | None = None,
     moderate_input: ModerateInputFn | None = None,
     moderate_output: ModerateOutputFn | None = None,
+    list_metadata_fields: ListMetadataFieldsFn | None = None,
+    load_attachments: LoadAttachmentsFn | None = None,
+    write_tool_file: WriteToolFileFn | None = None,
 ) -> grpc.Server:
     """Wire scoped persistence and transport. Missing adapters or an empty allowlist disable tool dispatch."""
     policy = runtime_policy_from_config(
@@ -91,7 +97,7 @@ def build_runtime_server(
         stream_model,
         storage.load_stream,
         dify_config.WORKFLOW_CALL_MAX_DEPTH,
-        stream_tool if allowed else None,
+        stream_tool if (allowed or policy.allow_tools) else None,
         search,
         policy.allow_human_input,
         execute_code=code_fn,
@@ -100,6 +106,9 @@ def build_runtime_server(
         count_tokens=count_tokens,
         moderate_input=moderate_input,
         moderate_output=moderate_output,
+        list_metadata_fields=list_metadata_fields,
+        load_attachments=load_attachments,
+        write_tool_file=write_tool_file,
     )
     server = grpc.server(ThreadPoolExecutor(max_workers=8), maximum_concurrent_rpcs=32)
     rpc.add_RuntimeDiscoveryServiceServicer_to_server(host, server)

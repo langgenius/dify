@@ -366,14 +366,12 @@ def handle(
                             except grpc_mod.RpcError:
                                 raise ValueError("Hosted HTTP proxy failed") from None
 
-                        def read_text(path, node_id, file_id):
-                            """Use the admitted byte count and reauthorize every read against its caller path."""
-                            from dify_runner_core.tool_files import MAX_TEXT_BYTES
-
+                        def read_bytes(path, node_id, file_id):
+                            """Stream host-authorized bytes bounded to the grant size and return file metadata."""
                             (grant,) = (
                                 g for g in context.files.grants if g.file_id == file_id
                             )
-                            if grant.size_bytes > MAX_TEXT_BYTES:
+                            if grant.size_bytes > 32 << 20:
                                 raise ValueError("Oversized document")
                             stream = client.compute.ReadFileStream(
                                 rt.ReadFileRequest(
@@ -396,9 +394,26 @@ def handle(
                                     content.extend(chunk.data)
                                 if len(content) != grant.size_bytes:
                                     raise ValueError("Incomplete document")
-                                return content.decode("utf-8")
+                                return (
+                                    bytes(content),
+                                    grant.filename,
+                                    grant.mime_type,
+                                    grant.extension,
+                                )
                             finally:
                                 stream.cancel()
+
+                        def read_text(path, node_id, file_id):
+                            """Use the admitted byte count and reauthorize every read against its caller path."""
+                            from dify_runner_core.tool_files import MAX_TEXT_BYTES
+
+                            (grant,) = (
+                                g for g in context.files.grants if g.file_id == file_id
+                            )
+                            if grant.size_bytes > MAX_TEXT_BYTES:
+                                raise ValueError("Oversized document")
+                            raw, _, _, _ = read_bytes(path, node_id, file_id)
+                            return raw.decode("utf-8")
 
                         def save_nodes(entries):
                             client.state.BatchSaveNodeExecutions(
@@ -467,6 +482,16 @@ def handle(
                             render_template=render_template if client else None,
                             http_proxy=http_proxy if client else None,
                             read_text=read_text if client else None,
+                            read_bytes=read_bytes if client else None,
+                            file_grants={
+                                g.file_id: (
+                                    g.size_bytes,
+                                    g.filename,
+                                    g.mime_type,
+                                    g.extension,
+                                )
+                                for g in context.files.grants
+                            },
                             approval=resume.form
                             if resume and resume.HasField("form")
                             else None,

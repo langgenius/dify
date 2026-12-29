@@ -1,5 +1,6 @@
 """Standalone-only Graphon node. Dataset selection and authorization stay in the API."""
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, override
@@ -16,7 +17,7 @@ from .knowledge_retrieval import run_retrieval
 
 
 class SearchData(BaseNodeData):
-    query_variable_selector: tuple[str, str]
+    query_variable_selector: tuple[str, ...]
 
 
 class Citation(BaseModel):
@@ -53,26 +54,30 @@ class HostKnowledgeNode(Node[SearchData]):
         response = self._retrieve(
             rt.KnowledgeQuery(node_id=self.id, query=variables["query"])
         )
-        sources = [
-            Citation(
-                title=r.title,
-                content=r.content,
-                summary=r.summary if r.HasField("summary") else None,
-                metadata={
-                    "_source": "knowledge",
-                    "dataset_id": r.dataset_id,
-                    "dataset_name": r.dataset_name,
-                    "document_id": r.document_id,
-                    "document_name": r.document_name,
-                    "segment_id": r.segment_id or None,
-                    "data_source_type": r.data_source_type,
-                    "score": r.score,
-                    "retriever_from": "workflow",
-                    "position": index,
-                },
+        sources = []
+        for index, r in enumerate(response.records, 1):
+            meta: dict[str, Any] = {
+                "_source": "knowledge",
+                "dataset_id": r.dataset_id,
+                "dataset_name": r.dataset_name,
+                "document_id": r.document_id,
+                "document_name": r.document_name,
+                "segment_id": r.segment_id or None,
+                "data_source_type": r.data_source_type,
+                "score": r.score,
+                "retriever_from": "workflow",
+                "position": index,
+            }
+            if r.metadata_json:
+                meta["doc_metadata"] = json.loads(r.metadata_json)
+            sources.append(
+                Citation(
+                    title=r.title,
+                    content=r.content,
+                    summary=r.summary if r.HasField("summary") else None,
+                    metadata=meta,
+                )
             )
-            for index, r in enumerate(response.records, 1)
-        ]
         return SearchResult(sources, LLMUsage.empty_usage())
 
     @override

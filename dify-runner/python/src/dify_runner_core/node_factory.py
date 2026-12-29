@@ -25,6 +25,10 @@ from graphon.nodes.base.node import Node
 from graphon.nodes.code.code_node import CodeNode
 from graphon.nodes.code.entities import CodeNodeData
 from graphon.nodes.code.limits import CodeNodeLimits
+from graphon.nodes.document_extractor import (
+    DocumentExtractorNode,
+    DocumentExtractorNodeData,
+)
 from graphon.nodes.http_request import build_http_request_config
 from graphon.nodes.http_request.entities import HttpRequestNodeData
 from graphon.nodes.http_request.node import HttpRequestNode, HttpRequestNodeDependencies
@@ -199,18 +203,22 @@ class RunnerNodeFactory(SlimDslNodeFactory):
 
     def _text_tool(self, payload):
         data = ToolNodeData.model_validate(payload)
-        if (
-            self.tool_stream is None
-            or data.provider_type not in {"builtin", "plugin"}
-            or data.credential_id
-            or data.tool_configurations
-            or any(p.type != "variable" for p in data.tool_parameters.values())
-        ):
+        if self.tool_stream is None or data.provider_type not in {
+            "builtin",
+            "plugin",
+            "api",
+            "mcp",
+        }:
             raise ValueError("Unsupported hosted tool")
         return data
 
     def validate_node(self, node_config):
         req = self._node_request(node_config)
+        if req.node_type == "document-extractor":
+            if self.capabilities.read_bytes is None and self.capabilities.read_text is None:
+                raise ValueError("Missing host document reader")
+            DocumentExtractorNodeData.model_validate(req.data_payload)
+            return DocumentExtractorNode.execution_type
         if req.node_type == "code":
             if self.execute_code is None:
                 raise ValueError("Missing host code executor")
@@ -258,6 +266,29 @@ class RunnerNodeFactory(SlimDslNodeFactory):
 
     def create_node(self, node_config):
         req = self._node_request(node_config)
+        if req.node_type == "document-extractor":
+            from .nodes.text_extractor import TextExtractor
+
+            read_bytes = self.capabilities.read_bytes
+            read_text = self.capabilities.read_text
+            if read_bytes is None and read_text is None:
+                raise ValueError("Missing host document reader")
+            return TextExtractor(
+                node_id=req.node_id,
+                data=DocumentExtractorNodeData.model_validate(req.data_payload),
+                init_params=self.init_params,
+                runtime_state=self.runtime_state,
+                read_bytes=(
+                    (lambda file_id: read_bytes(self.path, req.node_id, file_id))
+                    if read_bytes is not None
+                    else None
+                ),
+                read_text=(
+                    (lambda file_id: read_text(self.path, req.node_id, file_id))
+                    if read_text is not None
+                    else None
+                ),
+            )
         if req.node_type == "code":
             if self.execute_code is None:
                 raise ValueError("Missing host code executor")
@@ -520,8 +551,41 @@ def chat_engine(
         )
     (root,) = [node["id"] for node in graph["nodes"] if node["data"]["type"] == "start"]
     pool = VariablePool()
+
+    def _hydrate_file(raw: object) -> object:
+        if not isinstance(raw, dict) or raw.get("transfer_method") != "local_file":
+            return raw
+        fid = raw.get("upload_file_id") or raw.get("related_id")
+        if not isinstance(fid, str) or fid not in capabilities.file_grants:
+            return raw
+        from graphon.file import File, FileTransferMethod, FileType
+
+        size, filename, mime_type, extension = capabilities.file_grants[fid]
+        raw_type = str(raw.get("type", "document"))
+        try:
+            file_type = FileType(raw_type)
+        except ValueError:
+            file_type = FileType.DOCUMENT
+        return File(
+            file_type=file_type,
+            transfer_method=FileTransferMethod.LOCAL_FILE,
+            related_id=fid,
+            filename=filename or raw.get("filename"),
+            extension=f".{extension.lstrip('.')}" if extension else raw.get("extension"),
+            mime_type=mime_type or raw.get("mime_type"),
+            size=size,
+        )
+
     for key, value in inputs.items():
-        pool.add((root, key), value)
+        if isinstance(value, dict) and value.get("transfer_method") == "local_file":
+            pool.add((root, key), _hydrate_file(value))
+        elif isinstance(value, list) and value and all(
+            isinstance(item, dict) and item.get("transfer_method") == "local_file"
+            for item in value
+        ):
+            pool.add((root, key), [_hydrate_file(item) for item in value])
+        else:
+            pool.add((root, key), value)
     state = RuntimeState(
         variable_pool=pool, start_at=time.time(), workflow_id=workflow_id
     )

@@ -18,7 +18,7 @@ from models.enums import EndUserType
 from models.model import App, AppMode, EndUser
 from models.workflow import Workflow, WorkflowType
 from repositories.workflow.runtime_forms import approval_graph
-from services.app_runtime import RuntimePolicy, UnsupportedWorkflowError, knowledge_graph, published_dsl, text_tool
+from services.app_runtime import RuntimePolicy, UnsupportedWorkflowError, published_dsl, text_tool
 
 
 def _has_unsupported_env_vars(workflow: Workflow) -> bool:
@@ -49,32 +49,33 @@ def _admitted_graph(app: App, workflow: Workflow, args: Mapping[str, Any], polic
             return True
         except UnsupportedWorkflowError:
             return False
-    if "knowledge-retrieval" in node_types:
-        if not policy.allow_knowledge or workflow.resolved_kind != WorkflowKind.STANDARD or has_env:
-            return False
-        try:
-            knowledge_graph(workflow.graph)
-            return True
-        except UnsupportedWorkflowError:
-            return False
-    if "tool" in node_types:
-        if policy.read_only_tools:
-            try:
-                text_tool(workflow.graph, policy.read_only_tools, app.id)
-                return True
-            except UnsupportedWorkflowError:
-                pass
-        if policy.allow_tools:
-            # Workflow tool graphs contain tool nodes with provider_type == "workflow" alongside admitted nodes.
-            tool_nodes = [n for n in nodes if isinstance(n.get("data"), dict) and n["data"].get("type") == "tool"]
-            if tool_nodes and all(n["data"].get("provider_type") == "workflow" for n in tool_nodes):
-                return True
+    if "knowledge-retrieval" in node_types and not policy.allow_knowledge:
         return False
+    if "tool" in node_types:
+        tool_nodes = [n for n in nodes if isinstance(n.get("data"), dict) and n["data"].get("type") == "tool"]
+        if any(n["data"].get("provider_type") == "workflow" for n in tool_nodes):
+            return policy.allow_tools and all(n["data"].get("provider_type") == "workflow" for n in tool_nodes)
+        if not policy.allow_tools:
+            if policy.read_only_tools:
+                try:
+                    text_tool(workflow.graph, policy.read_only_tools, app.id)
+                    return True
+                except UnsupportedWorkflowError:
+                    return False
+            return False
     try:
         published_dsl(workflow.graph, policy=policy)
         return True
     except UnsupportedWorkflowError:
         return False
+
+
+def _has_invalid_moderation(workflow: Workflow) -> bool:
+    """Admit valid enabled moderation rules; route malformed/incomplete moderation configs to embedded."""
+    rule = workflow.features_dict.get("sensitive_word_avoidance")
+    if not isinstance(rule, dict) or not rule.get("enabled"):
+        return False
+    return not isinstance(rule.get("type"), str) or not rule["type"]
 
 
 def select_backend(
@@ -85,19 +86,19 @@ def select_backend(
     args: Mapping[str, Any],
 ) -> routing.BackendKind.ValueType:
     """Choose embedded or standalone backend for a new Service API request without selecting a runner instance."""
+    policy = runtime_policy_from_config()
     if (
         dify_config.WORKFLOW_RUNTIME_BACKEND != "apprunner"
         or (app.tenant_id, app.id, workflow.id) not in dify_config.APP_RUNNER_ROUTES
         or workflow.id != app.workflow_id
         or workflow.version == Workflow.VERSION_DRAFT
         or user.type != EndUserType.SERVICE_API
-        or args.get("files")
-        or (workflow.features_dict.get("sensitive_word_avoidance") or {}).get("enabled")
+        or (args.get("files") and not policy.allow_uploads)
+        or _has_invalid_moderation(workflow)
         or (workflow.features_dict.get("annotation_reply") or {}).get("enabled")
         or _has_unsupported_env_vars(workflow)
     ):
         return routing.BACKEND_KIND_EMBEDDED
-    policy = runtime_policy_from_config()
     if not _admitted_graph(app, workflow, args, policy):
         return routing.BACKEND_KIND_EMBEDDED
     starts = [
@@ -109,8 +110,8 @@ def select_backend(
         and n["data"].get("type") == "start"
     ]
     allowed_var_types = {"text-input", "paragraph", "number", "select", "checkbox"}
-    if policy.allow_uploads and policy.allow_tools:
-        allowed_var_types.add("file")
+    if policy.allow_uploads:
+        allowed_var_types.update({"file", "file-list"})
     if len(starts) != 1 or any(v.get("type") not in allowed_var_types for v in starts[0].get("variables", [])):
         return routing.BACKEND_KIND_EMBEDDED
     return routing.BACKEND_KIND_STANDALONE

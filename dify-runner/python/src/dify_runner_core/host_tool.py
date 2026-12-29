@@ -49,11 +49,39 @@ class HostTool:
                 ).encode(),
             )
             for event in self.stream(call):
-                if event.event_type != "text" or event.payload_json:
+                if event.event_type == "text" and not event.payload_json:
+                    yield ToolRuntimeMessage(
+                        type=ToolRuntimeMessage.MessageType.TEXT,
+                        message=ToolRuntimeMessage.TextMessage(text=event.text),
+                    )
+                elif event.event_type == "json" and event.payload_json:
+                    payload = json.loads(event.payload_json)
+                    obj = payload.get("json_object") if isinstance(payload, dict) else payload
+                    yield ToolRuntimeMessage(
+                        type=ToolRuntimeMessage.MessageType.JSON,
+                        message=ToolRuntimeMessage.JsonMessage(json_object=obj),
+                    )
+                elif event.event_type == "link":
+                    yield ToolRuntimeMessage(
+                        type=ToolRuntimeMessage.MessageType.LINK,
+                        message=ToolRuntimeMessage.TextMessage(text=event.text),
+                    )
+                elif event.event_type == "image_link":
+                    yield ToolRuntimeMessage(
+                        type=ToolRuntimeMessage.MessageType.IMAGE_LINK,
+                        message=ToolRuntimeMessage.TextMessage(text=event.text),
+                    )
+                elif event.event_type == "variable" and event.payload_json:
+                    payload = json.loads(event.payload_json)
+                    yield ToolRuntimeMessage(
+                        type=ToolRuntimeMessage.MessageType.VARIABLE,
+                        message=ToolRuntimeMessage.VariableMessage(
+                            variable_name=str(payload["variable_name"]),
+                            variable_value=payload.get("variable_value"),
+                            stream=bool(payload.get("stream", False)),
+                        ),
+                    )
+                else:
                     raise ValueError("Unexpected tool event")
-                yield ToolRuntimeMessage(
-                    type=ToolRuntimeMessage.MessageType.TEXT,
-                    message=ToolRuntimeMessage.TextMessage(text=event.text),
-                )
         except Exception as exc:
             raise ToolRuntimeInvocationError("Hosted tool failed") from exc

@@ -111,23 +111,13 @@ def execute(
             and bool(context.bundle_sha256)
             and (caps.approval is not None if checkpoint else request.allow_pause)
         )
-        if (
-            not plan.loadable
-            and not form_graph
-            and not (
-                caps.retrieve
-                and request.revision_id
-                and context.bundle_sha256
-                and len(graph["nodes"]) == 3
-                and kinds == {"start", "knowledge-retrieval", "end"}
-            )
-        ):
-            raise ValueError("invalid workflow")
         hosted = caps.hosted_node_types(
             has_revision=bool(request.revision_id),
             has_bundle=bool(context.bundle_sha256),
             allow_form=form_graph,
         )
+        if not plan.loadable and not form_graph and not (kinds & hosted):
+            raise ValueError("invalid workflow")
         if kinds - LOCAL_NODES - hosted:
             emit("workflow_failed", error="unsupported node type")
             return
