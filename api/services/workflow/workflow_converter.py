@@ -63,6 +63,10 @@ class _MultipleRetrievalConfig(TypedDict):
     weights: WeightsDict | None
 
 
+class _TemplateVariable(TypedDict):
+    variable: str
+
+
 class WorkflowConverter:
     """
     App Convert to Workflow Mode
@@ -519,7 +523,7 @@ class WorkflowConverter:
         if not conditions or (not variables and not external_data_variable_node_mapping):
             return metadata_filtering_conditions
 
-        variable_dicts = [{"variable": v.variable} for v in variables] if variables else []
+        variable_dicts: list[_TemplateVariable] = [{"variable": v.variable} for v in variables] if variables else []
         converted_conditions: list[Condition] = []
         for condition in conditions:
             value = condition.value
@@ -699,7 +703,10 @@ class WorkflowConverter:
         }
 
     def _replace_template_variables(
-        self, template: str, variables: list[dict], external_data_variable_node_mapping: dict[str, str] | None = None
+        self,
+        template: str,
+        variables: list[_TemplateVariable],
+        external_data_variable_node_mapping: dict[str, str] | None = None,
     ) -> str:
         """
         Replace Template Variables

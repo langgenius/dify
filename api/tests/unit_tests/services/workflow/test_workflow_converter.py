@@ -1290,10 +1290,11 @@ def test_convert_to_llm_node_should_use_empty_text_for_advanced_completion_witho
 
 def test_replace_template_variables_should_replace_start_and_external_references(converter: WorkflowConverter) -> None:
     template = "Hello {{name}} from {{city}} with {{weather}}"
-    variables = [{"variable": "name"}, {"variable": "city"}]
     external_mapping = {"weather": "code_1"}
 
-    result = converter._replace_template_variables(template, variables, external_mapping)
+    result = converter._replace_template_variables(
+        template, [{"variable": "name"}, {"variable": "city"}], external_mapping
+    )
 
     assert result == "Hello {{#start.name#}} from {{#start.city#}} with {{#code_1.result#}}"
 
