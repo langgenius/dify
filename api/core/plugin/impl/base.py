@@ -21,6 +21,7 @@ from yarl import URL
 from clients.plugin.errors import PluginNotImplementedError
 from configs import dify_config
 from core.helper.http_client_pooling import get_pooled_http_client
+from core.logging import security_audit
 from core.logging.context import (
     LoggingContext,
     get_logging_context,
@@ -86,6 +87,12 @@ _plugin_daemon_request_timeout_override: ContextVar[httpx.Timeout | None] = Cont
 logger = logging.getLogger(__name__)
 
 _TRACE_CONTEXT = TraceContextTextMapPropagator()
+
+
+def _log_daemon_failure(error: Exception) -> None:
+    """Preserve the model audit event without putting an exception or URL on the shared transport logger."""
+    event = "model.dependency_error" if security_audit._protected.get() else "plugin.dependency_error"
+    security_audit.failure(logger, event, error)
 
 
 def _agent_state(tenant_id: str, invocation_id: str, trace_id: int) -> str:
@@ -297,7 +304,7 @@ class BasePluginClient:
             with self._inject_trace_headers(headers):
                 response = self._http_client.request(**request_kwargs)
         except httpx.RequestError as caught_error:
-            logger.exception("Request to Plugin Daemon Service failed")
+            _log_daemon_failure(caught_error)
             raise PluginDaemonInnerError(code=-500, message="Request to Plugin Daemon Service failed") from caught_error
 
         return response
@@ -433,7 +440,7 @@ class BasePluginClient:
                 raise PluginDaemonClientSideError(description=description) from exc
             raise PluginDaemonInternalServerError(description=description) from exc
         except httpx.RequestError as exc:
-            logger.log(logging.ERROR, "Stream request to Plugin Daemon Service failed: %s", type(exc).__name__)
+            _log_daemon_failure(exc)
             raise PluginDaemonInnerError(code=-500, message="Request to Plugin Daemon Service failed") from exc
 
     def _stream_request_with_model[T: BaseModel | dict[str, Any] | list[Any] | bool | str](
@@ -514,14 +521,16 @@ class BasePluginClient:
             response = self._request(method, path, headers, data, params, files)
             response.raise_for_status()
         except httpx.HTTPStatusError as e:
-            logger.exception("Failed to request plugin daemon, status: %s, url: %s", e.response.status_code, path)
+            _log_daemon_failure(e)
             if e.response.status_code < 500:
                 raise PluginDaemonClientSideError(description=str(e)) from e
             else:
                 raise PluginDaemonInternalServerError(description=str(e)) from e
         except Exception as e:
             msg = f"Failed to request plugin daemon, url: {path}"
-            logger.exception("Failed to request plugin daemon, url: %s", path)
+            # _request already reported the underlying transport error.
+            if not isinstance(e, PluginDaemonInnerError):
+                _log_daemon_failure(e)
             raise ValueError(msg) from e
 
         return response
@@ -548,7 +557,7 @@ class BasePluginClient:
                 f"Failed to parse response from plugin daemon to PluginDaemonBasicResponse [{str(type_.__name__)}],"
                 f" url: {path}"
             )
-            logger.exception(msg)
+            _log_daemon_failure(e)
             raise ValueError(msg) from e
 
         if rep.code != 0:

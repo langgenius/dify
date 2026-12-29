@@ -14,6 +14,7 @@ from pydantic import BaseModel, JsonValue
 from pytest_mock import MockerFixture
 
 from core.logging.context import get_logging_context, task_logging_context, workflow_logging_context
+from core.logging.structured_formatter import StructuredJSONFormatter
 from core.plugin.endpoint.exc import EndpointSetupFailedError
 from core.plugin.entities.plugin_daemon import (
     PluginDaemonBasicResponse,
@@ -139,6 +140,32 @@ class TestBasePluginClientImpl:
 
         with pytest.raises(ValueError, match="Failed to request plugin daemon"):
             client._request_with_plugin_daemon_response("GET", "plugin/tenant/path", bool)
+
+    @pytest.mark.parametrize(
+        ("status", "expected", "error_class"),
+        [
+            (None, ValueError, "ConnectError"),
+            (502, PluginDaemonInternalServerError, "HTTPStatusError"),
+            (200, ValueError, "JSONDecodeError"),
+        ],
+    )
+    def test_daemon_failure_logs_only_the_original_error_class_once(
+        self, status: int | None, expected: type[Exception], error_class: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        def respond(request: httpx.Request) -> httpx.Response:
+            if status is None:
+                raise httpx.ConnectError("https://private-host/?token=private-value", request=request)
+            return httpx.Response(status, text="private-response")
+
+        with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+            plugin = BasePluginClient(httpx_client=client)
+            with pytest.raises(expected):
+                plugin._request_with_plugin_daemon_response("GET", "plugin/private-tenant/path", bool)
+        (record,) = [record for record in caplog.records if record.name == BasePluginClient.__module__]
+        assert record.getMessage() == "plugin.dependency_error"
+        assert vars(record)["attributes"]["error_class"] == error_class
+        assert record.exc_info is None
+        assert "private-" not in StructuredJSONFormatter().format(record)
 
     def test_request_with_plugin_daemon_response_applies_typed_transformer_and_preserves_unknown_keys(self) -> None:
         payload = {
