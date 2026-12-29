@@ -1327,8 +1327,7 @@ class EvaluationService:
         evaluation_instance = EvaluationManager.get_evaluation_instance(run_snapshot.evaluation_framework)
         if evaluation_instance is None:
             raise EvaluationFrameworkNotConfiguredError()
-        run_request = EvaluationRunRequest.model_validate(run_snapshot.model_dump(exclude={"dataset_input_types"}))
-        if customized_metrics := run_request.customized_metrics:
+        if customized_metrics := run_snapshot.customized_metrics:
             evaluator_app = session.scalar(
                 select(App).where(
                     App.id == customized_metrics.evaluation_workflow_id,
@@ -1369,7 +1368,7 @@ class EvaluationService:
             raise EvaluationDatasetInvalidError("The persisted evaluation dataset no longer matches the run.")
         cls._validate_dataset_expected_outputs(
             items,
-            run_request.default_metrics,
+            run_snapshot.default_metrics,
             evaluation_instance=evaluation_instance,
         )
         if target_type in {EvaluationTargetType.KNOWLEDGE_BASE.value, EvaluationTargetType.AGENTS.value}:
@@ -1388,11 +1387,11 @@ class EvaluationService:
             target_workflow_version_id=run.target_workflow_version_id,
             target_agent_config_snapshot_id=run.target_agent_config_snapshot_id,
             evaluation_framework=run_snapshot.evaluation_framework,
-            evaluation_model_provider=run_request.evaluation_model_provider,
-            evaluation_model=run_request.evaluation_model,
-            default_metrics=run_request.default_metrics,
-            customized_metrics=run_request.customized_metrics,
-            judgment_config=run_request.judgment_config,
+            evaluation_model_provider=run_snapshot.evaluation_model_provider,
+            evaluation_model=run_snapshot.evaluation_model,
+            default_metrics=run_snapshot.default_metrics,
+            customized_metrics=run_snapshot.customized_metrics,
+            judgment_config=run_snapshot.judgment_config,
             llm_context_node_mapping=cls._extract_llm_context_node_mapping(pinned_workflow),
             llm_context_selector_mapping=cls._extract_llm_context_selector_mapping(pinned_workflow),
             input_list=items,

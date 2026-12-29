@@ -2049,6 +2049,7 @@ def test_retry_failed_run_rechecks_customized_evaluator_permission(
 ) -> None:
     config_overrides(RBAC_ENABLED=True)
     evaluator_app, workflow = _persist_customized_evaluator(sqlite_session)
+    dataset = b"index,query,enabled\n1,hello,true\n"
     run_snapshot = EvaluationRunSnapshot(
         file_id="file-1",
         evaluation_framework=EvaluationFrameworkEnum.DEEPEVAL,
@@ -2058,7 +2059,12 @@ def test_retry_failed_run_rechecks_customized_evaluator_permission(
             input_fields={},
             output_fields=[CustomizedMetricOutputField(variable="score", value_type="number")],
         ),
-        dataset_input_types={"query": "string"},
+        judgment_config=JudgmentConfig(
+            conditions=[
+                JudgmentCondition(variable_selector=[evaluator_app.id, "score"], comparison_operator=">", value="0.5")
+            ]
+        ),
+        dataset_input_types={"query": "string", "enabled": "boolean"},
     )
     run = EvaluationRun(
         tenant_id="tenant-1",
@@ -2088,7 +2094,7 @@ def test_retry_failed_run_rechecks_customized_evaluator_permission(
             target_id=run.target_id,
             run_id=run.id,
             account_id="new-caller",
-            dataset_file_content=b"index,query\n1,hello\n",
+            dataset_file_content=dataset,
             dataset_filename="dataset.csv",
         )
 
@@ -2106,12 +2112,17 @@ def test_retry_failed_run_rechecks_customized_evaluator_permission(
         target_id=run.target_id,
         run_id=run.id,
         account_id="new-caller",
-        dataset_file_content=b"index,query\n1,hello\n",
+        dataset_file_content=dataset,
         dataset_filename="dataset.csv",
     )
 
     assert retried.status == EvaluationRunStatus.PENDING
-    assert len(dispatched) == 1
+    payload = _dispatched_payload(dispatched)
+    snapshot = run_snapshot.model_dump(mode="json")
+    assert _dispatched_inputs(payload)[0]["inputs"] == {"query": "hello", "enabled": True}
+    assert "dataset_input_types" not in payload
+    assert payload["customized_metrics"] == snapshot["customized_metrics"]
+    assert payload["judgment_config"] == snapshot["judgment_config"]
 
 
 def test_retry_failed_run_redispatches_snapshot_and_keeps_checkpoints(
@@ -2192,6 +2203,9 @@ def test_retry_failed_run_redispatches_snapshot_and_keeps_checkpoints(
         {"query": "second"},
     ]
     assert dispatched_payload["evaluation_framework"] == "deepeval"
+    assert dispatched_payload["evaluation_model_provider"] == run_request.evaluation_model_provider
+    assert dispatched_payload["evaluation_model"] == run_request.evaluation_model
+    assert dispatched_payload["default_metrics"] == run.config_snapshot_dict["default_metrics"]
     assert EvaluationManager.get_evaluation_instance(EvaluationFrameworkEnum.DEEPEVAL) is not None
 
     with pytest.raises(ValueError, match="Only failed"):
