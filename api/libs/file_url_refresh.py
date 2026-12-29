@@ -58,7 +58,7 @@ class _EncodedFileReference(BaseModel):
 class SerializedFilePayload(BaseModel):
     """Boundary schema for a serialized ``graphon.file.File`` mapping."""
 
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="ignore")
 
     dify_model_identity: str = FILE_MODEL_IDENTITY
     id: str | None = None
@@ -68,10 +68,12 @@ class SerializedFilePayload(BaseModel):
     related_id: str | None = None
     upload_file_id: str | None = None
     tool_file_id: str | None = None
+    datasource_file_id: str | None = None
     remote_url: str | None = None
     filename: str | None = None
     extension: str | None = None
     mime_type: str | None = None
+    size: int | None = None
     url: str | None = None
 
     @field_validator("transfer_method", mode="before")
@@ -151,9 +153,9 @@ def _refresh_file_mapping(
 ) -> dict[str, FileUrlPayloadValue]:
     file_payload = SerializedFilePayload.model_validate(file_mapping)
     refreshed_url = _sign_file_url(file_payload, signer=signer)
-    if refreshed_url is None:
-        return dict(file_mapping)
-    return {**file_mapping, "url": refreshed_url}
+    if refreshed_url is not None:
+        file_payload = file_payload.model_copy(update={"url": refreshed_url})
+    return file_payload.model_dump(mode="json", exclude_unset=True)
 
 
 @overload
