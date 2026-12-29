@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from configs import dify_config
 from core.db.session_factory import session_factory
+from core.logging import security_audit
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from enums import DeploymentEdition
 from extensions.application_services.rag_pipeline import build_rag_pipeline_service
@@ -30,6 +31,7 @@ from services.knowledge.indexing.locks import (
     KnowledgeIndexingLockBusyError,
     document_index_lock_name,
 )
+from tasks.document_indexing_task import document_indexing_context
 from tasks.indexing_task_retry import (
     is_terminal_failure,
     mark_document_indexing_error,
@@ -191,6 +193,7 @@ def _run_retry_document_indexing(
                         lease.assert_owned()
 
                     document_ref = DatasetRef(document.tenant_id, document.dataset_id).document(document.id)
+                    batch_id = document.batch
                     session.commit()
 
                     runtime_mode = dataset.runtime_mode
@@ -209,7 +212,8 @@ def _run_retry_document_indexing(
                         indexing_service = build_document_indexing_service(
                             session_factory=session_factory.get_session_maker(), enforce_vector_space_admission=True
                         )
-                        indexing_service.run([document_ref], owned_leases={document_id: lease})
+                        with document_indexing_context(document_ref, batch_id):
+                            indexing_service.run([document_ref], owned_leases={document_id: lease})
                     lease.assert_owned()
                 except KnowledgeIndexingLeaseLostError:
                     session.rollback()
@@ -232,15 +236,12 @@ def _run_retry_document_indexing(
                         session.add(document)
                         lease.assert_owned()
                         session.commit()
-                    logger.info(click.style(str(ex), fg="yellow"))
-                    logger.exception("retry_document_indexing_task failed, document_id: %s", document_id)
+                    security_audit.failure(logger, "rag.retry_failed", ex, document_id=document_id)
                 lease.assert_owned()
             end_at = time.perf_counter()
             logger.info(click.style(f"Retry dataset: {dataset_id} latency: {end_at - start_at}", fg="green"))
-        except Exception:
-            logger.exception(
-                "retry_document_indexing_task failed, dataset_id: %s, document_ids: %s", dataset_id, document_ids
-            )
+        except Exception as exc:
+            security_audit.failure(logger, "rag.retry_failed", exc, dataset_id=dataset_id)
             raise
 
 
@@ -323,10 +324,6 @@ def retry_document_indexing_task(
             )
     except Exception as error:
         if is_terminal_failure(self, error, retryable=_RETRYABLE_ERRORS, max_retries=self.max_retries):
-            logger.exception(
-                "Document retry indexing failed terminally: dataset_id=%s document_ids=%s",
-                dataset_id,
-                active_document_ids,
-            )
+            security_audit.failure(logger, "rag.retry_failed", error, dataset_id=dataset_id)
             _fail_unstarted_retries(preflight_generations, error)
         raise

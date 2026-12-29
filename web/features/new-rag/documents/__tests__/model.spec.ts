@@ -60,6 +60,7 @@ describe('new Knowledge document model', () => {
     expect(taskVersionIsAfter('2026-07-20T10:00:00Z', '2026-07-20T10:00:00.000001Z')).toBe(false)
   })
 
+  // spec: knowledge-documents/rebuild-fails-or-is-interrupted
   it.each([
     ['dispatch_pending', 'queued'],
     ['queued', 'queued'],

@@ -6,6 +6,7 @@ import re
 import sqlite3
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 from json import JSONDecodeError
 from typing import Any, Self, override
 
@@ -36,6 +37,7 @@ from core.helper.model_provider_cache import (
     ProviderCredentialsCache,
     ProviderCredentialsCacheType,
 )
+from core.logging import security_audit
 from core.plugin.impl.model_runtime_factory import create_model_type_instance, create_plugin_model_assembly
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
 from graphon.model_runtime.entities.provider_entities import (
@@ -65,6 +67,14 @@ from models.provider_ids import ModelProviderID
 logger = logging.getLogger(__name__)
 
 original_provider_configurate_methods: dict[str, list[ConfigurateMethod]] = {}
+
+
+@dataclass(slots=True)
+class CredentialSource:
+    """Selection output owned by one model instance. None denotes unavailable provenance or no saved record."""
+
+    provider_type: ProviderType | None = None
+    credential_id: str | None = None
 
 
 def _is_activation_insert_conflict(
@@ -326,13 +336,13 @@ class ProviderConfiguration(BaseModel):
             if setting.model == model and setting.model_type == model_type and not setting.enabled:
                 raise ValueError(f"Model {model} is disabled.")
 
-    def get_current_credentials(self, model_type: ModelType, model: str) -> dict[str, Any] | None:
-        """
-        Get current credentials.
+    def get_current_credentials(
+        self, model_type: ModelType, model: str, *, source: CredentialSource | None = None
+    ) -> dict[str, Any] | None:
+        """Return the enabled model's credentials, or None when unavailable.
 
-        :param model_type: model type
-        :param model: model name
-        :return:
+        A caller may supply a fresh source to capture the exact selection after policy checks.
+        The returned dictionary and policy behavior are unchanged. No history is consulted.
         """
         self._require_model_enabled(model_type, model)
 
@@ -351,6 +361,9 @@ class ProviderConfiguration(BaseModel):
                         and restrict_model.base_model_name
                     ):
                         copy_credentials["base_model_name"] = restrict_model.base_model_name
+            if source is not None:
+                source.provider_type = ProviderType.SYSTEM
+                source.credential_id = None
             return copy_credentials
         else:
             credentials = None
@@ -374,6 +387,9 @@ class ProviderConfiguration(BaseModel):
                 if self.custom_configuration.provider:
                     for credential_configuration in self.custom_configuration.provider.available_credentials:
                         self._check_credential_policy_once(credential_configuration.credential_id)
+            if source is not None:
+                source.provider_type = ProviderType.CUSTOM
+                source.credential_id = current_credential_id
             return credentials
 
     def _check_credential_policy_once(self, credential_id: str) -> None:
@@ -471,8 +487,8 @@ class ProviderConfiguration(BaseModel):
             if key in credentials and credentials[key] is not None:
                 try:
                     credentials[key] = encrypter.decrypt_token(tenant_id=self.tenant_id, token=credentials[key])
-                except Exception:
-                    logger.exception("Failed to decrypt credential secret variable %s", key)
+                except Exception as exc:
+                    security_audit.failure(logger, "credential.decrypt_failed", exc)
 
         return self.obfuscated_credentials(
             credentials=credentials,
@@ -523,48 +539,55 @@ class ProviderConfiguration(BaseModel):
         :param credential_id: (Optional)If provided, can use existing credential's hidden api key to validate
         :return:
         """
-        provider_credential_secret_variables = self.extract_secret_variables(
-            self.provider.provider_credential_schema.credential_form_schemas
-            if self.provider.provider_credential_schema
-            else []
-        )
+        with security_audit.validation(
+            "provider",
+            tenant_id=self.tenant_id,
+            provider=self.provider.provider,
+        ) as audit:
+            provider_credential_secret_variables = self.extract_secret_variables(
+                self.provider.provider_credential_schema.credential_form_schemas
+                if self.provider.provider_credential_schema
+                else []
+            )
 
-        if credential_id:
-            with Session(db.engine) as session:
-                try:
-                    stmt = select(ProviderCredential).where(
-                        ProviderCredential.tenant_id == self.tenant_id,
-                        ProviderCredential.provider_name.in_(self._get_provider_names()),
-                        ProviderCredential.id == credential_id,
-                    )
-                    credential_record = session.execute(stmt).scalar_one_or_none()
-                    if credential_record and credential_record.encrypted_config:
-                        if not credential_record.encrypted_config.startswith("{"):
-                            original_credentials = {"openai_api_key": credential_record.encrypted_config}
-                        else:
-                            original_credentials = json.loads(credential_record.encrypted_config)
-                    else:
-                        original_credentials = {}
-                except JSONDecodeError:
-                    original_credentials = {}
-
-            for key, value in credentials.items():
-                if key in provider_credential_secret_variables:
-                    if value == HIDDEN_VALUE and key in original_credentials:
-                        credentials[key] = encrypter.decrypt_token(
-                            tenant_id=self.tenant_id, token=original_credentials[key]
+            if credential_id:
+                with Session(db.engine) as session:
+                    try:
+                        stmt = select(ProviderCredential).where(
+                            ProviderCredential.tenant_id == self.tenant_id,
+                            ProviderCredential.provider_name.in_(self._get_provider_names()),
+                            ProviderCredential.id == credential_id,
                         )
+                        credential_record = session.execute(stmt).scalar_one_or_none()
+                        if credential_record is not None:
+                            audit.enrich(credential_id=credential_record.id)
+                        if credential_record and credential_record.encrypted_config:
+                            if not credential_record.encrypted_config.startswith("{"):
+                                original_credentials = {"openai_api_key": credential_record.encrypted_config}
+                            else:
+                                original_credentials = json.loads(credential_record.encrypted_config)
+                        else:
+                            original_credentials = {}
+                    except JSONDecodeError:
+                        original_credentials = {}
 
-        model_provider_factory = self.get_model_provider_factory()
-        validated_credentials = model_provider_factory.provider_credentials_validate(
-            provider=self.provider.provider, credentials=credentials
-        )
+                for key, value in credentials.items():
+                    if key in provider_credential_secret_variables:
+                        if value == HIDDEN_VALUE and key in original_credentials:
+                            credentials[key] = encrypter.decrypt_token(
+                                tenant_id=self.tenant_id, token=original_credentials[key]
+                            )
 
-        for key, value in validated_credentials.items():
-            if key in provider_credential_secret_variables and isinstance(value, str):
-                validated_credentials[key] = encrypter.encrypt_token(self.tenant_id, value)
+            model_provider_factory = self.get_model_provider_factory()
+            validated_credentials = model_provider_factory.provider_credentials_validate(
+                provider=self.provider.provider, credentials=credentials
+            )
 
-        return validated_credentials
+            for key, value in validated_credentials.items():
+                if key in provider_credential_secret_variables and isinstance(value, str):
+                    validated_credentials[key] = encrypter.encrypt_token(self.tenant_id, value)
+
+            return validated_credentials
 
     def _generate_provider_credential_name(self, session) -> str:
         """
@@ -620,8 +643,8 @@ class ProviderConfiguration(BaseModel):
             next_number = max(numbers, default=0) + 1
             return f"API KEY {next_number}"
 
-        except Exception:
-            logger.warning("Error generating next credential name", exc_info=True)
+        except Exception as exc:
+            security_audit.emit("credential.name_failed", error_class=type(exc).__name__)
             return "API KEY 1"
 
     def _get_provider_names(self):
@@ -1095,8 +1118,8 @@ class ProviderConfiguration(BaseModel):
             if key in credentials and credentials[key] is not None:
                 try:
                     credentials[key] = encrypter.decrypt_token(tenant_id=self.tenant_id, token=credentials[key])
-                except Exception:
-                    logger.exception("Failed to decrypt model credential secret variable %s", key)
+                except Exception as exc:
+                    security_audit.failure(logger, "credential.decrypt_failed", exc)
 
         current_credential_id = credential_record.id
         current_credential_name = credential_record.credential_name
@@ -1185,48 +1208,57 @@ class ProviderConfiguration(BaseModel):
         :param credential_id: (Optional)If provided, can use existing credential's hidden api key to validate
         :return:
         """
-        provider_credential_secret_variables = self.extract_secret_variables(
-            self.provider.model_credential_schema.credential_form_schemas
-            if self.provider.model_credential_schema
-            else []
-        )
+        with security_audit.validation(
+            "model",
+            tenant_id=self.tenant_id,
+            provider=self.provider.provider,
+            model_type=model_type,
+            model=model,
+        ) as audit:
+            provider_credential_secret_variables = self.extract_secret_variables(
+                self.provider.model_credential_schema.credential_form_schemas
+                if self.provider.model_credential_schema
+                else []
+            )
 
-        if credential_id:
-            with Session(db.engine) as session:
-                try:
-                    stmt = select(ProviderModelCredential).where(
-                        ProviderModelCredential.id == credential_id,
-                        ProviderModelCredential.tenant_id == self.tenant_id,
-                        ProviderModelCredential.provider_name.in_(self._get_provider_names()),
-                        ProviderModelCredential.model_name == model,
-                        ProviderModelCredential.model_type == model_type,
-                    )
-                    credential_record = session.execute(stmt).scalar_one_or_none()
-                    original_credentials = (
-                        json.loads(credential_record.encrypted_config)
-                        if credential_record and credential_record.encrypted_config
-                        else {}
-                    )
-                except JSONDecodeError:
-                    original_credentials = {}
-
-            for key, value in credentials.items():
-                if key in provider_credential_secret_variables:
-                    if value == HIDDEN_VALUE and key in original_credentials:
-                        credentials[key] = encrypter.decrypt_token(
-                            tenant_id=self.tenant_id, token=original_credentials[key]
+            if credential_id:
+                with Session(db.engine) as session:
+                    try:
+                        stmt = select(ProviderModelCredential).where(
+                            ProviderModelCredential.id == credential_id,
+                            ProviderModelCredential.tenant_id == self.tenant_id,
+                            ProviderModelCredential.provider_name.in_(self._get_provider_names()),
+                            ProviderModelCredential.model_name == model,
+                            ProviderModelCredential.model_type == model_type,
                         )
+                        credential_record = session.execute(stmt).scalar_one_or_none()
+                        if credential_record is not None:
+                            audit.enrich(credential_id=credential_record.id)
+                        original_credentials = (
+                            json.loads(credential_record.encrypted_config)
+                            if credential_record and credential_record.encrypted_config
+                            else {}
+                        )
+                    except JSONDecodeError:
+                        original_credentials = {}
 
-        model_provider_factory = self.get_model_provider_factory()
-        validated_credentials = model_provider_factory.model_credentials_validate(
-            provider=self.provider.provider, model_type=model_type, model=model, credentials=credentials
-        )
+                for key, value in credentials.items():
+                    if key in provider_credential_secret_variables:
+                        if value == HIDDEN_VALUE and key in original_credentials:
+                            credentials[key] = encrypter.decrypt_token(
+                                tenant_id=self.tenant_id, token=original_credentials[key]
+                            )
 
-        for key, value in validated_credentials.items():
-            if key in provider_credential_secret_variables and isinstance(value, str):
-                validated_credentials[key] = encrypter.encrypt_token(self.tenant_id, value)
+            model_provider_factory = self.get_model_provider_factory()
+            validated_credentials = model_provider_factory.model_credentials_validate(
+                provider=self.provider.provider, model_type=model_type, model=model, credentials=credentials
+            )
 
-        return validated_credentials
+            for key, value in validated_credentials.items():
+                if key in provider_credential_secret_variables and isinstance(value, str):
+                    validated_credentials[key] = encrypter.encrypt_token(self.tenant_id, value)
+
+            return validated_credentials
 
     def create_custom_model_credential(
         self, model_type: ModelType, model: str, credentials: dict[str, Any], credential_name: str | None
@@ -2069,7 +2101,7 @@ class ProviderConfiguration(BaseModel):
                 model_type=deployment.model_type, model=deployment.model, credentials=credentials
             )
         except Exception as ex:
-            logger.warning("get custom model schema failed, %s", ex)
+            security_audit.failure(logger, "model.schema_failed", ex, level=logging.WARNING, model=deployment.model)
             return None
         return schema.model_copy(update={"fetch_from": FetchFrom.PREDEFINED_MODEL}) if schema else None
 
@@ -2160,7 +2192,9 @@ class ProviderConfiguration(BaseModel):
                     credentials=model_configuration.credentials,
                 )
             except Exception as ex:
-                logger.warning("get custom model schema failed, %s", ex)
+                security_audit.failure(
+                    logger, "model.schema_failed", ex, level=logging.WARNING, model=model_configuration.model
+                )
                 continue
 
             if not custom_model_schema:
