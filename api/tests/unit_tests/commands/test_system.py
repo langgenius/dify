@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import commands
 from commands import system as system_commands
+from core.db import session_factory as session_factory_mod
 from core.tools.entities.tool_entities import ApiProviderSchemaType
 from enums import DeploymentEdition
 from graphon.model_runtime.entities.model_entities import ModelType
@@ -370,13 +371,11 @@ def _encrypted_rows(tenant_id: str, *, suffix: str = "1") -> tuple[object, ...]:
 
 
 def _bind_command_to_sqlite(monkeypatch: pytest.MonkeyPatch, session: Session) -> None:
-    engine = session.get_bind()
-    maker = sessionmaker(bind=engine, expire_on_commit=False)
-    monkeypatch.setattr(system_commands, "db", SimpleNamespace(engine=engine))
+    monkeypatch.setattr(system_commands, "db", SimpleNamespace(engine=session.get_bind()))
     monkeypatch.setattr(
-        system_commands,
-        "session_factory",
-        SimpleNamespace(get_session_maker=lambda: maker, create_session=maker),
+        session_factory_mod,
+        "_session_maker",
+        sessionmaker(bind=session.get_bind(), expire_on_commit=False),
     )
 
 
