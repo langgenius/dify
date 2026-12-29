@@ -644,7 +644,7 @@ class CandidateSearch:
                 else 4
             )
         )
-        if dataset.summary_index_setting and dataset.summary_index_setting.get("enable"):
+        if dataset.summary_index_setting and dataset.summary_index_setting.get("enable") and effective_top_k > 0:
             effective_top_k = max(effective_top_k, top_k)
         physical_document_ids = (
             list(document_filter.physical_document_ids)
