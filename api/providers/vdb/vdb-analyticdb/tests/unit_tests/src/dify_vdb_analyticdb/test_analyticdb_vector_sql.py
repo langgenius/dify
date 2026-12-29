@@ -78,7 +78,9 @@ def test_sql_config_rejects_min_connection_greater_than_max_connection() -> None
         AnalyticdbVectorBySqlConfig.model_validate(values)
 
 
-def test_initialize_skips_when_cache_exists(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_initialize_skips_when_cache_exists(
+    monkeypatch: pytest.MonkeyPatch, sql_vector_and_cursor: _SqlVectorAndCursor
+) -> None:
     lock = MagicMock()
     lock.__enter__.return_value = None
     lock.__exit__.return_value = None
@@ -86,8 +88,7 @@ def test_initialize_skips_when_cache_exists(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(sql_module.redis_client, "get", MagicMock(return_value=1))
     monkeypatch.setattr(sql_module.redis_client, "set", MagicMock())
 
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.config = AnalyticdbVectorBySqlConfig.model_validate(_config_values())
+    vector, _ = sql_vector_and_cursor
     vector._initialize_vector_database = MagicMock()
 
     vector._initialize()
@@ -193,13 +194,13 @@ def test_create_connection_pool_uses_psycopg2_pool(monkeypatch: pytest.MonkeyPat
 
 
 def test_get_cursor_context_manager_handles_connection_lifecycle() -> None:
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
     cursor = MagicMock()
     connection = MagicMock()
     connection.cursor.return_value = cursor
     pool = MagicMock()
     pool.getconn.return_value = connection
-    vector.pool = pool
+    config = AnalyticdbVectorBySqlConfig.model_validate(_config_values())
+    vector = AnalyticdbVectorBySql("collection", config, initialized_pool=pool)
 
     with vector._get_cursor() as cur:
         assert cur is cursor
@@ -261,9 +262,8 @@ def test_delete_by_metadata_field_handles_missing_table_error(sql_vector_and_cur
 
 
 @pytest.mark.parametrize("invalid_top_k", [0, "x", -1])
-def test_search_by_vector_validates_top_k(invalid_top_k: str | int) -> None:
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.table_name = "dify.collection"
+def test_search_by_vector_validates_top_k(sql_vector_and_cursor: _SqlVectorAndCursor, invalid_top_k: str | int) -> None:
+    vector, _ = sql_vector_and_cursor
 
     with pytest.raises(ValueError, match="top_k must be a positive integer"):
         vector.search_by_vector([0.1, 0.2], top_k=invalid_top_k)
@@ -315,9 +315,10 @@ def test_search_by_vector_returns_documents_above_threshold(
 
 
 @pytest.mark.parametrize("invalid_top_k", [0, "x", -1])
-def test_search_by_full_text_validates_top_k(invalid_top_k: str | int) -> None:
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.table_name = "dify.collection"
+def test_search_by_full_text_validates_top_k(
+    sql_vector_and_cursor: _SqlVectorAndCursor, invalid_top_k: str | int
+) -> None:
+    vector, _ = sql_vector_and_cursor
 
     with pytest.raises(ValueError, match="top_k must be a positive integer"):
         vector.search_by_full_text("query", top_k=invalid_top_k)
@@ -377,10 +378,9 @@ def test_init_normalizes_collection_name_and_creates_pool_when_missing(monkeypat
 
 def test_initialize_vector_database_handles_existing_database_and_search_config(
     monkeypatch: pytest.MonkeyPatch,
+    sql_vector_and_cursor: _SqlVectorAndCursor,
 ) -> None:
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.config = AnalyticdbVectorBySqlConfig.model_validate(_config_values())
-    vector.databaseName = "knowledgebase"
+    vector, _ = sql_vector_and_cursor
 
     bootstrap_cursor = MagicMock()
     bootstrap_connection = MagicMock()
@@ -416,10 +416,11 @@ def test_initialize_vector_database_handles_existing_database_and_search_config(
     assert any("CREATE SCHEMA IF NOT EXISTS dify" in call.args[0] for call in worker_cursor.execute.call_args_list)
 
 
-def test_initialize_vector_database_raises_runtime_error_when_zhparser_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.config = AnalyticdbVectorBySqlConfig.model_validate(_config_values())
-    vector.databaseName = "knowledgebase"
+def test_initialize_vector_database_raises_runtime_error_when_zhparser_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    sql_vector_and_cursor: _SqlVectorAndCursor,
+) -> None:
+    vector, _ = sql_vector_and_cursor
 
     bootstrap_cursor = MagicMock()
     bootstrap_connection = MagicMock()

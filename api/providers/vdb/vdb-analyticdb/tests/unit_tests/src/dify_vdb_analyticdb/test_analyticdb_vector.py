@@ -158,8 +158,10 @@ def test_vector_methods_delegate_to_underlying_implementation(monkeypatch: pytes
     ]
 
 
-def test_get_type_is_analyticdb() -> None:
-    vector = AnalyticdbVector.__new__(AnalyticdbVector)
+def test_get_type_is_analyticdb(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = RecordingRunner()
+    monkeypatch.setattr(analyticdb_module, "AnalyticdbVectorBySql", lambda _collection_name, _config: runner)
+    vector = AnalyticdbVector("COLLECTION", api_config=None, sql_config=_sql_config())
     assert vector.get_type() == "analyticdb"
 
 
