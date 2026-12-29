@@ -433,15 +433,15 @@ def test_workflow_generate_returns_service_result(app: Flask, monkeypatch: pytes
     ):
         response = method(api, WorkflowGeneratePayload.model_validate(request.get_json()), "t1")
 
-    assert response == WorkflowGenerateResponse(
-        graph=WorkflowGraph.model_validate(graph),
-        message="Summarize",
-        app_name="",
-        icon="",
-        error="",
-        errors=[],
-        mode=None,
-    ).model_dump(mode="json")
+    assert response == {
+        "graph": WorkflowGraph.model_validate(graph).model_dump(mode="json"),
+        "message": "Summarize",
+        "app_name": "",
+        "icon": "",
+        "error": "",
+        "errors": [],
+        "mode": None,
+    }
     assert response["graph"]["nodes"][0]["parentId"] == "container-1"
 
 
