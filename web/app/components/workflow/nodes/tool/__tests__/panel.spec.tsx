@@ -182,6 +182,12 @@ describe('ToolPanel', () => {
     })
     await user.click(screen.getByRole('button', { name: 'Quality' }))
     expect(trigger).toHaveAccessibleName('Categories common.dynamicSelect.selected:{"count":3}')
+    await user.click(screen.getByRole('button', { name: 'common.operation.remove platform' }))
+    expect(trigger).toHaveAccessibleName('Categories Operations, Quality')
+    expect(data()).toMatchObject({
+      tool_parameters: { category: { type: VarKindType.constant, value: ['ops', 'qa'] } },
+      tool_configurations: { region: { type: VarKindType.constant, value: 'eu' } },
+    })
   })
 
   it('saves input and settings independently and collapses the real settings form', async () => {

@@ -1,6 +1,7 @@
 import type { FormOption } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -22,26 +23,20 @@ type Props = {
 const getOptionLabel = (option: FormOption, language: string) =>
   option.label?.[language] || option.label?.en_US || option.value
 
-const findNodeByValue = (options: FormOption[], value: string): FormOption | undefined => {
-  for (const option of options) {
-    if (option.value === value) return option
-    if (option.children?.length) {
-      const target = findNodeByValue(option.children, value)
-      if (target) return target
+const indexOptions = (options: FormOption[]) => {
+  const byValue = new Map<string, FormOption>()
+  const expandable: string[] = []
+  const visit = (nodes: FormOption[]) => {
+    for (const node of nodes) {
+      if (!byValue.has(node.value)) byValue.set(node.value, node)
+      if (node.children?.length) {
+        expandable.push(node.value)
+        visit(node.children)
+      }
     }
   }
-  return undefined
-}
-
-const collectExpandableValues = (options: FormOption[]): string[] => {
-  const values: string[] = []
-  for (const option of options) {
-    if (option.children?.length) {
-      values.push(option.value)
-      values.push(...collectExpandableValues(option.children))
-    }
-  }
-  return values
+  visit(options)
+  return { byValue, expandable }
 }
 
 const normalizeValues = (value?: string[]) => {
@@ -159,10 +154,12 @@ const FormInputDynamicTreeSelect = ({
   const [collapsedValues, setCollapsedValues] = useState<Set<string>>(() => new Set())
   const selectedValues = useMemo(() => normalizeValues(value), [value])
   const selectedValueSet = useMemo(() => new Set(selectedValues), [selectedValues])
-  const expandedValues = useMemo(() => {
-    const expandableValues = collectExpandableValues(options)
-    return new Set(expandableValues.filter((value) => !collapsedValues.has(value)))
-  }, [collapsedValues, options])
+  const { byValue, expandable } = useMemo(() => indexOptions(options), [options])
+  const expandedValues = useMemo(
+    () => new Set(expandable.filter((value) => !collapsedValues.has(value))),
+    [collapsedValues, expandable],
+  )
+  const missingValues = isLoading ? [] : selectedValues.filter((value) => !byValue.has(value))
 
   const fallbackPlaceholder = placeholder || t(($) => $['placeholder.select'])
 
@@ -176,11 +173,11 @@ const FormInputDynamicTreeSelect = ({
 
     return selectedValues
       .map((value) => {
-        const node = findNodeByValue(options, value)
+        const node = byValue.get(value)
         return node ? getOptionLabel(node, language) : value
       })
       .join(', ')
-  }, [fallbackPlaceholder, isLoading, language, options, selectedValues, t])
+  }, [byValue, fallbackPlaceholder, isLoading, language, selectedValues, t])
 
   const toggleExpand = (optionValue: string) => {
     setCollapsedValues((prev) => {
@@ -191,10 +188,11 @@ const FormInputDynamicTreeSelect = ({
     })
   }
 
+  const removeValue = (value: string) => onChange(selectedValues.filter((item) => item !== value))
+
   const handleSelect = (nextValue: string) => {
     if (multiple) {
-      if (selectedValueSet.has(nextValue))
-        onChange(selectedValues.filter((item) => item !== nextValue))
+      if (selectedValueSet.has(nextValue)) removeValue(nextValue)
       else onChange([...selectedValues, nextValue])
       return
     }
@@ -273,6 +271,18 @@ const FormInputDynamicTreeSelect = ({
         >
           {status}
         </div>
+        {missingValues.map((value) => (
+          <PopoverClose
+            key={value}
+            disabled={disabled}
+            render={<Button variant="ghost" size="sm" className="w-full justify-start" />}
+            onClick={() => removeValue(value)}
+          >
+            <span aria-hidden className="i-ri-close-line size-4 shrink-0" />
+            <span className="shrink-0">{t(($) => $['operation.remove'])}</span>
+            <span className="truncate">{value}</span>
+          </PopoverClose>
+        ))}
         {options.length > 0 && (
           <div
             role="group"

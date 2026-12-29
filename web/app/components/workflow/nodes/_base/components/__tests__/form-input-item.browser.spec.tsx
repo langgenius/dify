@@ -28,6 +28,8 @@ const message = 'x'.repeat(9000)
 
 function renderSelector(
   type: typeof FormTypeEnum.dynamicSelect | typeof FormTypeEnum.dynamicTreeSelect,
+  selected: string[] = [],
+  onChange = vi.fn(),
 ) {
   const provider = selectToolProvider(
     createToolProviderFixture({
@@ -60,23 +62,33 @@ function renderSelector(
         show_on: [],
       }}
       value={{
-        region: { type: VarKindType.constant, value: [] },
+        region: { type: VarKindType.constant, value: selected },
         message: { type: VarKindType.constant, value: message },
       }}
-      onChange={vi.fn()}
+      onChange={onChange}
     />,
   )
 }
 
-it('names the tree dialog during loading and after options arrive', async () => {
+it('keeps a saved selection while loading and lets the user remove it after an empty result', async () => {
   const request = hold(fake.console.workspaces.current.plugin.parameters.dynamicTreeOptions.post)
-  const screen = await renderSelector(FormTypeEnum.dynamicTreeSelect)
-  await screen.getByRole('button', { name: 'Region Choose regions' }).click()
+  const onChange = vi.fn()
+  const screen = await renderSelector(FormTypeEnum.dynamicTreeSelect, ['us'], onChange)
+  const trigger = screen.getByRole('button', { name: 'Region us' })
+  await trigger.click()
   expect((await request.arrived).body.parameter_values).toEqual({ message })
   const dialog = screen.getByRole('dialog', { name: 'Region', exact: true })
   await expect.element(dialog.getByRole('status')).toHaveTextContent('common.dynamicSelect.loading')
   request.release()
   await expect.element(dialog.getByRole('status')).toHaveTextContent('common.dynamicSelect.noData')
+  expect(onChange).not.toHaveBeenCalled()
+  await dialog.getByRole('button', { name: 'common.operation.remove us' }).click()
+  expect(onChange).toHaveBeenCalledWith(
+    expect.objectContaining({
+      region: { type: VarKindType.constant, value: [] },
+    }),
+  )
+  await expect.element(trigger).toHaveFocus()
 })
 
 it('returns focus to the lazy multi-select when Escape closes it before options arrive', async () => {
