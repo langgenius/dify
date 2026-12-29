@@ -1,6 +1,8 @@
+import hmac
 import json
 import logging
 import time
+from collections.abc import MutableMapping
 from typing import NotRequired, TypedDict
 
 import flask
@@ -8,14 +10,15 @@ import werkzeug.http
 from flask import Flask, g
 from flask.signals import request_finished, request_started
 from opentelemetry import propagate, trace
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from configs import dify_config
 from core.logging.context import (
+    WireRequestID,
     clear_request_context,
     get_logging_context,
     get_trace_id,
     start_http_request,
-    validate_request_id,
 )
 from core.network_access.client_ip import is_trusted_proxy_peer
 from extensions.otel.instrumentation import set_correlation_span_attributes
@@ -24,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 # Avoid reading a signed lookup before authentication or persisting its sealed credential.
 _BINDING_PATH = "/inner/api/knowledge-fs/tidb-binding"
+_PROOF_HEADER = "HTTP_X_DIFY_REQUEST_ID_PROOF"
 
 AccessLogAttributes = TypedDict(
     "AccessLogAttributes",
@@ -46,11 +50,47 @@ def _is_content_type_json(content_type: str) -> bool:
     return content_type_no_option.lower() == "application/json"
 
 
+class _RequestIDHeaders(BaseModel):
+    """Read WSGI header aliases without exposing the environment on validation failure."""
+
+    model_config = ConfigDict(hide_input_in_errors=True)
+    request_id: WireRequestID = Field(alias="HTTP_X_REQUEST_ID")
+
+
+class _SignedRequestIDHeaders(_RequestIDHeaders):
+    proof: str = Field(alias=_PROOF_HEADER, strict=True, pattern=r"\Av1=[0-9a-f]{64}\z", repr=False, exclude=True)
+
+
+def _consume_request_id(environ: MutableMapping[str, object]) -> str:
+    """Consume the WSGI proof and return a safe ID only if every configured check passes.
+
+    An empty result requires a fresh local ID. CIDR-only deployments ignore the proof entirely.
+    """
+    secret = dify_config.REQUEST_ID_TRUSTED_PROXY_SECRET.strip()
+    cidrs = dify_config.REQUEST_ID_TRUSTED_PROXY_CIDRS.strip()
+    try:
+        if not secret and not cidrs:
+            return ""
+        if cidrs and not is_trusted_proxy_peer(environ, cidrs):
+            return ""
+        if not secret:
+            return _RequestIDHeaders.model_validate(environ).request_id
+
+        headers = _SignedRequestIDHeaders.model_validate(environ)
+        message = f"dify-request-id-v1:{headers.request_id}".encode()
+        digest = hmac.digest(secret.encode(), message, "sha256").hex()
+        return headers.request_id if hmac.compare_digest(headers.proof, f"v1={digest}") else ""
+    except (ValidationError, UnicodeEncodeError):
+        return ""
+    finally:
+        # Flask instrumentation and webhook handlers can capture all remaining headers.
+        environ.pop(_PROOF_HEADER, None)
+
+
 def _start_request(_sender: Flask, **_extra: object) -> None:
-    """Resolve the gateway ID before Flask invokes any admission or logging hook."""
+    """Bind a verified gateway ID or a fresh UUID before Flask admission and logging."""
     request = flask.request
-    trusted_proxy = is_trusted_proxy_peer(request.environ, dify_config.REQUEST_ID_TRUSTED_PROXY_CIDRS)
-    request_id = validate_request_id(request.headers.get("X-Request-ID")) if trusted_proxy else ""
+    request_id = _consume_request_id(request.environ)
     parent = trace.get_current_span(propagate.extract(request.headers)).get_span_context()
     # A trusted Gateway can still forward a caller's W3C/B3 trace ID.
     start_http_request(request_id, has_incoming_trace=bool(parent.trace_id))
