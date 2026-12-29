@@ -13,8 +13,9 @@ import os
 import secrets
 import subprocess
 import threading
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal, cast
 from uuid import uuid4
@@ -35,20 +36,46 @@ from extensions.application_services.app_runtime import build_runtime_server
 from extensions.ext_database import db
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.http.response import HttpResponse
+from graphon.variables.variables import VariableBase
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
-from models.enums import ApiTokenType
+from models.dataset import AppDatasetJoin, Dataset
+from models.enums import ApiTokenType, WorkflowRunTriggeredFrom
 from models.model import ApiToken, App, AppMode, Conversation, Message
 from models.workflow import (
     Workflow,
     WorkflowAppLog,
     WorkflowAppLogCreatedFrom,
+    WorkflowDraftVariable,
     WorkflowNodeExecutionModel,
     WorkflowRun,
     WorkflowRunRoute,
     WorkflowType,
 )
-from services.app_runtime import HttpProxyRequestData, HttpProxyResponseData, Run
+from services.app_runtime import (
+    ChatModel,
+    CodeLanguageName,
+    HttpProxyRequestData,
+    HttpProxyResponseData,
+    KnowledgeHit,
+    KnowledgeSearch,
+    MetadataFieldData,
+    ModelChunkData,
+    ModerateResult,
+    Run,
+    RuntimeExecutionError,
+    StoredFileData,
+    TextTool,
+    ToolOutputEvent,
+)
+from services.app_runtime import (
+    Message as RuntimeMessage,
+)
 from tasks.app_generate import workflow_execute_task as workflow_task_module
+from tests.e2e_tests.containers.controllers.console.helpers import (
+    authenticate_console_client,
+    create_console_account_and_tenant,
+    create_console_app,
+)
 from tests.helpers.unit.config_override import config_overrides_context
 
 type RuntimeMode = Literal["embedded", "dedicated"]
@@ -80,10 +107,20 @@ def _resolve_runner_binary() -> Path | None:
 
 
 def _controlled_sandbox(*, language: object, code: str, inputs: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
-    _ = code
     lang = getattr(language, "value", str(language))
     if lang == "jinja2":
+        if "x" in inputs:
+            return {"result": f"item:{inputs['x']}"}
+        if "topic" in inputs:
+            return {"result": f"Proposal:{inputs['topic']}"}
+        if "val" in inputs:
+            return {"result": f"draft:{inputs['val']}"}
         return {"result": f"Result: [{inputs['greeting']}] (len={inputs['length']})"}
+    if "raise_boom" in code:
+        raise CodeExecutionError("controlled retryable failure")
+    if "seed" in inputs:
+        seed = str(inputs["seed"])
+        return {"items": [f"{seed}1", f"{seed}2"]}
     name = str(inputs["name"])
     if name == "boom":
         raise CodeExecutionError("controlled sandbox failure")
@@ -275,10 +312,11 @@ def dedicated_runner(flask_app_with_containers: Flask) -> Generator[_DedicatedRu
     with flask_app_with_containers.app_context():
         sessions = sessionmaker(db.engine, expire_on_commit=False)
 
-    def exec_code(
-        _run: Run, lang: Literal["python3", "javascript"], code: str, inputs: dict[str, JsonValue]
-    ) -> dict[str, JsonValue]:
-        return _controlled_sandbox(language=lang, code=code, inputs=inputs)
+    def exec_code(_run: Run, lang: CodeLanguageName, code: str, inputs: dict[str, JsonValue]) -> dict[str, JsonValue]:
+        try:
+            return _controlled_sandbox(language=lang, code=code, inputs=inputs)
+        except CodeExecutionError as exc:
+            raise RuntimeExecutionError(str(exc)) from exc
 
     def render_tpl(_run: Run, template: str, inputs: dict[str, JsonValue]) -> str:
         return str(_controlled_sandbox(language="jinja2", code=template, inputs=inputs)["result"])
@@ -291,18 +329,102 @@ def dedicated_runner(flask_app_with_containers: Flask) -> Generator[_DedicatedRu
             body=resp.content,
         )
 
+    def stream_model(_run: Run, model: ChatModel, messages: list[RuntimeMessage]) -> Iterator[ModelChunkData]:
+        prompt_text = " ".join(str(m.content) for m in messages)
+        last_text = str(messages[-1].content) if messages else ""
+        if model.runtime_options.get("json_schema"):
+            text = '{"summary": "itest-ok", "score": 9}'
+        elif "c_billing" in prompt_text or "category_id" in prompt_text:
+            text = '{"keywords": ["invoice"], "category_id": "c_billing", "category_name": "Billing"}'
+        elif "customer" in prompt_text and "amount" in prompt_text:
+            text = '{"customer": "Alice", "amount": 42}'
+        elif "trigger_output_mod" in last_text:
+            text = "SECRET_LEAK_CONTENT"
+        else:
+            text = f"LLM({len(messages)}):{last_text}"
+        yield ModelChunkData(
+            text=text,
+            usage={
+                "prompt_tokens": 12,
+                "completion_tokens": 8,
+                "total_tokens": 20,
+                "total_price": "0.0020",
+                "currency": "USD",
+            },
+        )
+
+    def count_tokens(_run: Run, _model: ChatModel, messages: list[RuntimeMessage]) -> int:
+        return max(1, len(messages) * 10)
+
+    def moderate_input(_run: Run, text: str, _inputs: dict[str, JsonValue]) -> ModerateResult:
+        if "FORBIDDEN_INPUT" in text:
+            return ModerateResult(blocked=True, reason="direct_output", replacement="Blocked by input guard")
+        return ModerateResult(blocked=False)
+
+    def moderate_output(_run: Run, text: str) -> ModerateResult:
+        if "SECRET_LEAK_CONTENT" in text:
+            return ModerateResult(blocked=False, reason="overridden", replacement="Redacted by output guard")
+        return ModerateResult(blocked=False)
+
+    def retrieve_knowledge(_run: Run, spec: KnowledgeSearch, query: str) -> list[KnowledgeHit]:
+        ds_id = str(spec.dataset_ids[0])
+        rerank_tag = (
+            "reranked"
+            if spec.multiple_retrieval_config is not None and spec.multiple_retrieval_config.reranking_enable
+            else "plain"
+        )
+        filter_tag = spec.metadata_filtering_mode
+        return [
+            KnowledgeHit(
+                dataset_id=ds_id,
+                document_id=str(uuid4()),
+                segment_id="seg-1",
+                content=f"hit:{query}:{rerank_tag}:{filter_tag}",
+                score=0.95,
+                title="Doc1",
+                dataset_name="ITestKB",
+                document_name="guide.txt",
+                data_source_type="upload_file",
+                summary=None,
+                metadata={"category": "docs"},
+            )
+        ]
+
+    def list_metadata_fields(_run: Run, _dataset_id: str) -> list[MetadataFieldData]:
+        return [MetadataFieldData(id="mf-1", name="category", type="string")]
+
+    def stream_tool(_run: Run, spec: TextTool, parameters: dict[str, JsonValue]) -> Iterator[str | ToolOutputEvent]:
+        yield f"tool:{spec.provider_type}:{spec.tool_name}:{parameters.get('query', '')}:{parameters.get('mode', '')}"
+        yield ToolOutputEvent(
+            event_type="json",
+            payload={"json_object": {"provider": spec.provider_id, "query": parameters.get("query", "")}},
+        )
+
+    def write_tool_file(_run: Run, name: str, mime_type: str, data: bytes) -> StoredFileData:
+        return StoredFileData(file_id=str(uuid4()), name=name, mime_type=mime_type, size_bytes=len(data))
+
     with config_overrides_context(
         INNER_API_KEY=key,
         APP_RUNTIME_SANDBOX_ENABLED=True,
         APP_RUNTIME_HTTP_ENABLED=True,
+        APP_RUNTIME_KNOWLEDGE_ENABLED=True,
+        APP_RUNTIME_HUMAN_INPUT_ENABLED=True,
+        APP_RUNTIME_WORKFLOW_TOOLS_ENABLED=True,
     ):
         server = build_runtime_server(
             sessions,
             key,
-            lambda *_a: iter(()),
+            stream_model,
+            stream_tool=stream_tool,
+            retrieve=retrieve_knowledge,
             execute_code=exec_code,
             render_template=render_tpl,
             http_proxy=proxy_http,
+            count_tokens=count_tokens,
+            moderate_input=moderate_input,
+            moderate_output=moderate_output,
+            list_metadata_fields=list_metadata_fields,
+            write_tool_file=write_tool_file,
         )
     host_port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
     server.start()
@@ -602,7 +724,7 @@ def test_service_api_workflow_runs_across_embedded_and_dedicated_runtimes(
 
 
 def _seed_published_chatflow(app: Flask) -> _SeededWorkflow:
-    graph = {
+    graph: dict[str, object] = {
         "nodes": [
             {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
             {
@@ -805,3 +927,769 @@ def test_service_api_chatflow_runs_across_embedded_and_dedicated_runtimes(
         dedicated_runner,
         monkeypatch,
     )
+
+
+def _seed_custom_published_app(
+    app: Flask,
+    *,
+    mode: AppMode,
+    workflow_type: WorkflowType,
+    graph: dict[str, object],
+    conversation_variables: Sequence[VariableBase] | None = None,
+    with_dataset: bool = False,
+) -> tuple[_SeededWorkflow, str | None]:
+    with app.app_context():
+        session = db.session
+        account = Account(
+            email=f"custom-itest-{uuid4().hex[:8]}@example.com",
+            name="Custom Integration",
+            interface_language="en-US",
+        )
+        session.add(account)
+        tenant = Tenant(name=f"Custom Tenant {uuid4().hex[:6]}")
+        session.add(tenant)
+        session.flush()
+        session.add(TenantAccountJoin(tenant_id=tenant.id, account_id=account.id, role=TenantAccountRole.OWNER))
+
+        workflow_id = str(uuid4())
+        app_model = App(
+            tenant_id=tenant.id,
+            name="Custom Dual-Mode Integration",
+            mode=mode,
+            enable_site=True,
+            enable_api=True,
+            created_by=account.id,
+            updated_by=account.id,
+        )
+        session.add(app_model)
+        session.flush()
+
+        dataset_id: str | None = None
+        if with_dataset:
+            dataset = Dataset(
+                tenant_id=tenant.id,
+                name="ITestKB",
+                provider="vendor",
+                created_by=account.id,
+            )
+            session.add(dataset)
+            session.flush()
+            dataset_id = dataset.id
+            session.add(AppDatasetJoin(app_id=app_model.id, dataset_id=dataset.id))
+            # Patch placeholder dataset ID in graph if present
+            raw_graph = json.dumps(graph).replace("__DATASET_ID__", dataset.id)
+        else:
+            raw_graph = json.dumps(graph)
+
+        workflow = Workflow.new(
+            tenant_id=tenant.id,
+            app_id=app_model.id,
+            type=workflow_type.value,
+            version="2026-12-29 10:00:00",
+            graph=raw_graph,
+            features=json.dumps({}),
+            created_by=account.id,
+            environment_variables=[],
+            conversation_variables=conversation_variables or [],
+            rag_pipeline_variables=[],
+        )
+        workflow.id = workflow_id
+        session.add(workflow)
+        app_model.workflow_id = workflow.id
+
+        token_value = f"app-{secrets.token_urlsafe(18)}"
+        session.add(
+            ApiToken(
+                app_id=app_model.id,
+                tenant_id=tenant.id,
+                type=ApiTokenType.APP,
+                token=token_value,
+            )
+        )
+        session.commit()
+        return (
+            _SeededWorkflow(
+                tenant_id=tenant.id,
+                app_id=app_model.id,
+                workflow_id=workflow.id,
+                api_token=token_value,
+            ),
+            dataset_id,
+        )
+
+
+def test_service_api_control_flow_and_partial_succeeded_across_runtimes(
+    flask_app_with_containers: Flask,
+    test_client_with_containers: FlaskClient,
+    dedicated_runner: _DedicatedRunnerHandle | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """M2: Iteration + Loop + VariableAssigner + Parallel Retry/Default-Value (PARTIAL_SUCCEEDED) on both runtimes."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(CodeExecutor, "execute_workflow_code_template", staticmethod(_controlled_sandbox))
+
+    graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"type": "text-input", "variable": "seed", "label": "Seed", "required": True}],
+                },
+            },
+            {
+                "id": "mk_arr",
+                "data": {
+                    "type": "code",
+                    "title": "MakeArray",
+                    "code_language": "python3",
+                    "code": "def main(seed): return {'items': [seed + '1', seed + '2']}",
+                    "variables": [{"variable": "seed", "value_selector": ["s", "seed"]}],
+                    "outputs": {"items": {"type": "array[string]"}},
+                },
+            },
+            {
+                "id": "iter",
+                "data": {
+                    "type": "iteration",
+                    "title": "Iter",
+                    "start_node_id": "iter_start",
+                    "iterator_selector": ["mk_arr", "items"],
+                    "output_selector": ["iter_tpl", "output"],
+                    "is_parallel": False,
+                },
+            },
+            {
+                "id": "iter_start",
+                "parentId": "iter",
+                "data": {"type": "iteration-start", "title": "IterStart", "isInIteration": True},
+            },
+            {
+                "id": "iter_tpl",
+                "parentId": "iter",
+                "data": {
+                    "type": "template-transform",
+                    "title": "IterTpl",
+                    "isInIteration": True,
+                    "iteration_id": "iter",
+                    "template": "item:{{ x }}",
+                    "variables": [{"variable": "x", "value_selector": ["iter", "item"]}],
+                },
+            },
+            {
+                "id": "lp",
+                "data": {
+                    "type": "loop",
+                    "title": "Loop",
+                    "start_node_id": "lp_start",
+                    "loop_count": 3,
+                    "logical_operator": "and",
+                    "break_conditions": [
+                        {
+                            "id": "bc1",
+                            "varType": "number",
+                            "variable_selector": ["lp", "cnt"],
+                            "comparison_operator": "≥",
+                            "value": "3",
+                        }
+                    ],
+                    "loop_variables": [{"label": "cnt", "var_type": "number", "value_type": "constant", "value": 0}],
+                },
+            },
+            {
+                "id": "lp_start",
+                "parentId": "lp",
+                "data": {"type": "loop-start", "title": "LoopStart", "isInLoop": True},
+            },
+            {
+                "id": "lp_assign",
+                "parentId": "lp",
+                "data": {
+                    "type": "assigner",
+                    "version": "2",
+                    "title": "Inc",
+                    "isInLoop": True,
+                    "loop_id": "lp",
+                    "items": [
+                        {
+                            "variable_selector": ["lp", "cnt"],
+                            "input_type": "constant",
+                            "operation": "+=",
+                            "value": 1,
+                        }
+                    ],
+                },
+            },
+            {
+                "id": "flaky",
+                "data": {
+                    "type": "code",
+                    "title": "FlakyCode",
+                    "code_language": "python3",
+                    "code": "def main(): raise_boom()",
+                    "variables": [],
+                    "outputs": {"val": {"type": "string"}},
+                    "retry_config": {"retry_enabled": True, "max_retries": 1, "retry_interval": 1},
+                    "error_strategy": "default-value",
+                    "default_value": [{"key": "val", "type": "string", "value": "fallback-ok"}],
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [
+                        {"variable": "items", "value_selector": ["iter", "output"]},
+                        {"variable": "cnt", "value_selector": ["lp", "cnt"]},
+                        {"variable": "fallback", "value_selector": ["flaky", "val"]},
+                    ],
+                },
+            },
+        ],
+        "edges": [
+            {"id": "e1", "source": "s", "target": "mk_arr", "sourceHandle": "source"},
+            {"id": "e2", "source": "mk_arr", "target": "iter", "sourceHandle": "source"},
+            {
+                "id": "e3",
+                "source": "iter_start",
+                "target": "iter_tpl",
+                "sourceHandle": "source",
+                "data": {"isInIteration": True, "iteration_id": "iter"},
+            },
+            {"id": "e4", "source": "iter", "target": "lp", "sourceHandle": "source"},
+            {
+                "id": "e5",
+                "source": "lp_start",
+                "target": "lp_assign",
+                "sourceHandle": "source",
+                "data": {"isInLoop": True, "loop_id": "lp"},
+            },
+            {"id": "e6", "source": "s", "target": "flaky", "sourceHandle": "source"},
+            {"id": "e7", "source": "lp", "target": "e", "sourceHandle": "source"},
+            {"id": "e8", "source": "flaky", "target": "e", "sourceHandle": "source"},
+        ],
+    }
+
+    modes: list[RuntimeMode] = ["embedded"]
+    if dedicated_runner is not None:
+        modes.append("dedicated")
+
+    expected_outputs = {"items": ["item:v1", "item:v2"], "cnt": 3, "fallback": "fallback-ok"}
+    for mode in modes:
+        seeded, _ = _seed_custom_published_app(
+            flask_app_with_containers, mode=AppMode.WORKFLOW, workflow_type=WorkflowType.WORKFLOW, graph=graph
+        )
+        headers = {"Authorization": f"Bearer {seeded.api_token}"}
+        threads = _install_inline_celery_stream_worker(flask_app_with_containers, monkeypatch)
+        overrides: dict[str, object] = {"APP_RUNTIME_SANDBOX_ENABLED": True}
+        if mode == "dedicated":
+            assert dedicated_runner is not None
+            overrides.update(
+                {
+                    "INNER_API_KEY": dedicated_runner.key,
+                    "WORKFLOW_RUNTIME_BACKEND": "apprunner",
+                    "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint,
+                    "APP_RUNNER_ROUTES": frozenset({(seeded.tenant_id, seeded.app_id, seeded.workflow_id)}),
+                }
+            )
+        else:
+            overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy", "APP_RUNNER_ROUTES": frozenset()})
+
+        with config_overrides_context(**overrides):
+            # Blocking run
+            resp = test_client_with_containers.post(
+                "/v1/workflows/run",
+                headers=headers,
+                json={"inputs": {"seed": "v"}, "response_mode": "blocking", "user": f"m2-{mode}"},
+            )
+            assert resp.status_code == 200, resp.get_data(as_text=True)
+            body = resp.get_json()
+            assert body["data"]["status"] == "partial-succeeded"
+            assert body["data"]["outputs"] == expected_outputs
+            block_run_id = body["workflow_run_id"]
+
+            # Streaming run
+            sresp = test_client_with_containers.post(
+                "/v1/workflows/run",
+                headers=headers,
+                json={"inputs": {"seed": "v"}, "response_mode": "streaming", "user": f"m2-stream-{mode}"},
+            )
+            assert sresp.status_code == 200, sresp.get_data(as_text=True)
+            events = _parse_sse(sresp.get_data())
+            for t in threads:
+                t.join(timeout=15)
+
+            ev_types = {e["event"] for e in events}
+            assert {
+                "iteration_started",
+                "iteration_completed",
+                "loop_started",
+                "loop_completed",
+                "node_retry",
+            } <= ev_types
+            finished = [e for e in events if e["event"] == "workflow_finished"]
+            assert len(finished) == 1
+            fin_data = cast(dict[str, object], finished[0]["data"])
+            assert fin_data["status"] == "partial-succeeded"
+            assert fin_data["outputs"] == expected_outputs
+
+        with flask_app_with_containers.app_context():
+            run = db.session.get(WorkflowRun, block_run_id)
+            assert run is not None
+            assert run.status == WorkflowExecutionStatus.PARTIAL_SUCCEEDED
+
+
+def test_service_api_model_structured_output_moderation_and_billing_dedicated(
+    flask_app_with_containers: Flask,
+    test_client_with_containers: FlaskClient,
+    dedicated_runner: _DedicatedRunnerHandle | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """M4: Structured output, QuestionClassifier, ParameterExtractor, Chatflow Memory, Moderation & Billing via HTTP."""
+    if dedicated_runner is None:
+        pytest.skip("dify-runner binary not built")
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+
+    # 1. Workflow: QuestionClassifier -> ParameterExtractor -> Structured Output LLM + total_tokens in PG
+    wf_graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"type": "text-input", "variable": "q", "label": "Q", "required": True}],
+                },
+            },
+            {
+                "id": "qc",
+                "data": {
+                    "type": "question-classifier",
+                    "title": "Classify",
+                    "query_variable_selector": ["s", "q"],
+                    "model": {"provider": "test", "name": "demo", "mode": "chat", "completion_params": {}},
+                    "classes": [{"id": "c_billing", "name": "Billing"}, {"id": "c_support", "name": "Support"}],
+                },
+            },
+            {
+                "id": "pe",
+                "data": {
+                    "type": "parameter-extractor",
+                    "title": "Extract",
+                    "query": ["s", "q"],
+                    "model": {"provider": "test", "name": "demo", "mode": "chat", "completion_params": {}},
+                    "parameters": [
+                        {"name": "customer", "type": "string", "description": "Customer", "required": True},
+                        {"name": "amount", "type": "number", "description": "Amount", "required": True},
+                    ],
+                    "reasoning_mode": "prompt",
+                },
+            },
+            {
+                "id": "llm_s",
+                "data": {
+                    "type": "llm",
+                    "title": "Structured",
+                    "model": {"provider": "test", "name": "demo", "mode": "chat", "completion_params": {}},
+                    "prompt_template": [{"role": "user", "text": "Summarize {{#pe.customer#}}"}],
+                    "context": {"enabled": False},
+                    "vision": {"enabled": False},
+                    "structured_output_enabled": True,
+                    "structured_output": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {"summary": {"type": "string"}, "score": {"type": "number"}},
+                            "required": ["summary", "score"],
+                        }
+                    },
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [
+                        {"variable": "cls", "value_selector": ["qc", "class_name"]},
+                        {"variable": "customer", "value_selector": ["pe", "customer"]},
+                        {"variable": "amount", "value_selector": ["pe", "amount"]},
+                        {"variable": "structured", "value_selector": ["llm_s", "structured_output"]},
+                    ],
+                },
+            },
+        ],
+        "edges": [
+            {"source": "s", "target": "qc"},
+            {"source": "qc", "sourceHandle": "c_billing", "target": "pe"},
+            {"source": "pe", "target": "llm_s"},
+            {"source": "llm_s", "target": "e"},
+        ],
+    }
+    wf_seed, _ = _seed_custom_published_app(
+        flask_app_with_containers, mode=AppMode.WORKFLOW, workflow_type=WorkflowType.WORKFLOW, graph=wf_graph
+    )
+    with config_overrides_context(
+        INNER_API_KEY=dedicated_runner.key,
+        WORKFLOW_RUNTIME_BACKEND="apprunner",
+        APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
+        APP_RUNNER_ROUTES=frozenset({(wf_seed.tenant_id, wf_seed.app_id, wf_seed.workflow_id)}),
+    ):
+        resp = test_client_with_containers.post(
+            "/v1/workflows/run",
+            headers={"Authorization": f"Bearer {wf_seed.api_token}"},
+            json={"inputs": {"q": "Invoice Alice 42"}, "response_mode": "blocking", "user": "m4-wf"},
+        )
+        assert resp.status_code == 200, resp.get_data(as_text=True)
+        body = resp.get_json()
+        assert body["data"]["outputs"] == {
+            "cls": "Billing",
+            "customer": "Alice",
+            "amount": 42,
+            "structured": {"summary": "itest-ok", "score": 9},
+        }
+        wf_run_id = body["workflow_run_id"]
+
+    with flask_app_with_containers.app_context():
+        wf_run = db.session.get(WorkflowRun, wf_run_id)
+        assert wf_run is not None
+        assert wf_run.total_tokens == 60  # 3 LLM calls x 20 tokens
+
+    # 2. Chatflow: Memory + Input Moderation + Output Moderation (message_replace) + Message billing in PG
+    chat_graph: dict[str, object] = {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "m",
+                "data": {
+                    "type": "llm",
+                    "title": "MemoryLLM",
+                    "model": {"provider": "test", "name": "demo", "mode": "chat", "completion_params": {}},
+                    "prompt_template": [{"role": "user", "text": "{{#sys.query#}}"}],
+                    "memory": {"window": {"enabled": True, "size": 5}, "query_prompt_template": "{{#sys.query#}}"},
+                    "context": {"enabled": False},
+                    "vision": {"enabled": False},
+                },
+            },
+            {"id": "ans", "data": {"type": "answer", "title": "Answer", "answer": "{{#m.text#}}"}},
+        ],
+        "edges": [{"source": "s", "target": "m"}, {"source": "m", "target": "ans"}],
+    }
+    chat_seed, _ = _seed_custom_published_app(
+        flask_app_with_containers, mode=AppMode.ADVANCED_CHAT, workflow_type=WorkflowType.CHAT, graph=chat_graph
+    )
+    chat_headers = {"Authorization": f"Bearer {chat_seed.api_token}"}
+    with config_overrides_context(
+        INNER_API_KEY=dedicated_runner.key,
+        WORKFLOW_RUNTIME_BACKEND="apprunner",
+        APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
+        APP_RUNNER_ROUTES=frozenset({(chat_seed.tenant_id, chat_seed.app_id, chat_seed.workflow_id)}),
+    ):
+        # Turn 1: normal blocking + billing
+        t1 = test_client_with_containers.post(
+            "/v1/chat-messages",
+            headers=chat_headers,
+            json={"inputs": {}, "query": "hi-mem", "response_mode": "blocking", "user": "m4-chat"},
+        )
+        assert t1.status_code == 200, t1.get_data(as_text=True)
+        b1 = t1.get_json()
+        conv_id = b1["conversation_id"]
+        msg1_id = b1["message_id"]
+        assert b1["answer"] == "LLM(2):hi-mem"
+
+        # Turn 2: memory injects Turn 1 (message count grows from 2 -> 4)
+        t2 = test_client_with_containers.post(
+            "/v1/chat-messages",
+            headers=chat_headers,
+            json={
+                "inputs": {},
+                "query": "follow-up",
+                "conversation_id": conv_id,
+                "response_mode": "blocking",
+                "user": "m4-chat",
+            },
+        )
+        assert t2.status_code == 200, t2.get_data(as_text=True)
+        assert t2.get_json()["answer"] == "LLM(4):follow-up"
+
+        # Turn 3: input moderation blocks before LLM
+        t3 = test_client_with_containers.post(
+            "/v1/chat-messages",
+            headers=chat_headers,
+            json={
+                "inputs": {},
+                "query": "contains FORBIDDEN_INPUT",
+                "conversation_id": conv_id,
+                "response_mode": "blocking",
+                "user": "m4-chat",
+            },
+        )
+        assert t3.status_code == 200, t3.get_data(as_text=True)
+        assert t3.get_json()["answer"] == "Blocked by input guard"
+
+        # Turn 4: streaming output moderation emits message_replace
+        t4 = test_client_with_containers.post(
+            "/v1/chat-messages",
+            headers=chat_headers,
+            json={
+                "inputs": {},
+                "query": "trigger_output_mod",
+                "conversation_id": conv_id,
+                "response_mode": "streaming",
+                "user": "m4-chat",
+            },
+        )
+        assert t4.status_code == 200, t4.get_data(as_text=True)
+        events4 = _parse_sse(t4.get_data())
+        replaces = [e for e in events4 if e.get("event") == "message_replace"]
+        assert replaces
+        assert replaces[0]["answer"] == "Redacted by output guard"
+
+    with flask_app_with_containers.app_context():
+        msg1 = db.session.get(Message, msg1_id)
+        assert msg1 is not None
+        assert msg1.message_tokens == 12
+        assert msg1.answer_tokens == 8
+        assert msg1.total_price == Decimal("0.0020")
+        assert msg1.currency == "USD"
+
+
+def test_service_api_knowledge_rerank_and_generalized_tool_dedicated(
+    flask_app_with_containers: Flask,
+    test_client_with_containers: FlaskClient,
+    dedicated_runner: _DedicatedRunnerHandle | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """M5: Knowledge Retrieval (rerank + metadata filtering) + Generalized Plugin Tool in one graph via HTTP."""
+    if dedicated_runner is None:
+        pytest.skip("dify-runner binary not built")
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+
+    graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"type": "text-input", "variable": "q", "label": "Q", "required": True}],
+                },
+            },
+            {
+                "id": "kr",
+                "data": {
+                    "type": "knowledge-retrieval",
+                    "title": "Retrieve",
+                    "query_variable_selector": ["s", "q"],
+                    "dataset_ids": ["__DATASET_ID__"],
+                    "retrieval_mode": "multiple",
+                    "multiple_retrieval_config": {
+                        "top_k": 3,
+                        "score_threshold": 0.5,
+                        "reranking_enable": True,
+                        "reranking_mode": "reranking_model",
+                        "reranking_model": {"provider": "cohere", "model": "rerank-v3"},
+                    },
+                    "metadata_filtering_mode": "manual",
+                    "metadata_filtering_conditions": {
+                        "logical_operator": "and",
+                        "conditions": [{"name": "category", "comparison_operator": "is", "value": "docs"}],
+                    },
+                },
+            },
+            {
+                "id": "t",
+                "data": {
+                    "type": "tool",
+                    "title": "PluginTool",
+                    "provider_type": "plugin",
+                    "provider_id": "acme/search",
+                    "provider_name": "acme/search",
+                    "tool_name": "web_search",
+                    "tool_label": "WebSearch",
+                    "credential_id": "cred-1",
+                    "tool_configurations": {"region": "us"},
+                    "tool_parameters": {
+                        "query": {"type": "mixed", "value": "find:{{#s.q#}}"},
+                        "mode": {"type": "constant", "value": "deep"},
+                    },
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [
+                        {"variable": "kb", "value_selector": ["kr", "result"]},
+                        {"variable": "tool_text", "value_selector": ["t", "text"]},
+                        {"variable": "tool_json", "value_selector": ["t", "json"]},
+                    ],
+                },
+            },
+        ],
+        "edges": [
+            {"source": "s", "target": "kr"},
+            {"source": "kr", "target": "t"},
+            {"source": "t", "target": "e"},
+        ],
+    }
+    seeded, _ = _seed_custom_published_app(
+        flask_app_with_containers,
+        mode=AppMode.WORKFLOW,
+        workflow_type=WorkflowType.WORKFLOW,
+        graph=graph,
+        with_dataset=True,
+    )
+    with config_overrides_context(
+        INNER_API_KEY=dedicated_runner.key,
+        WORKFLOW_RUNTIME_BACKEND="apprunner",
+        APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
+        APP_RUNNER_ROUTES=frozenset({(seeded.tenant_id, seeded.app_id, seeded.workflow_id)}),
+        APP_RUNTIME_KNOWLEDGE_ENABLED=True,
+        APP_RUNTIME_WORKFLOW_TOOLS_ENABLED=True,
+    ):
+        resp = test_client_with_containers.post(
+            "/v1/workflows/run",
+            headers={"Authorization": f"Bearer {seeded.api_token}"},
+            json={"inputs": {"q": "runner-docs"}, "response_mode": "blocking", "user": "m5-user"},
+        )
+        assert resp.status_code == 200, resp.get_data(as_text=True)
+        out = resp.get_json()["data"]["outputs"]
+        assert out["kb"][0]["content"] == "hit:runner-docs:reranked:manual"
+        assert out["tool_text"] == "tool:plugin:web_search:find:runner-docs:deep"
+        assert out["tool_json"] == [{"provider": "acme/search", "query": "find:runner-docs"}]
+
+
+def test_console_studio_draft_debug_and_node_details_across_runtimes(
+    flask_app_with_containers: Flask,
+    test_client_with_containers: FlaskClient,
+    dedicated_runner: _DedicatedRunnerHandle | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """M6: Console /workflows/draft/run persists full node details & WorkflowDraftVariables across both runtimes."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(CodeExecutor, "execute_workflow_code_template", staticmethod(_controlled_sandbox))
+
+    graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"type": "text-input", "variable": "val", "label": "Val", "required": True}],
+                },
+            },
+            {
+                "id": "tpl",
+                "data": {
+                    "type": "template-transform",
+                    "title": "FormatDraft",
+                    "template": "draft:{{ val }}",
+                    "variables": [{"variable": "val", "value_selector": ["s", "val"]}],
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "result", "value_selector": ["tpl", "output"]}],
+                },
+            },
+        ],
+        "edges": [
+            {"id": "e1", "source": "s", "target": "tpl", "sourceHandle": "source"},
+            {"id": "e2", "source": "tpl", "target": "e", "sourceHandle": "source"},
+        ],
+    }
+
+    modes: list[RuntimeMode] = ["embedded"]
+    if dedicated_runner is not None:
+        modes.append("dedicated")
+
+    for mode in modes:
+        with flask_app_with_containers.app_context():
+            session = db.session()
+            account, tenant = create_console_account_and_tenant(session)
+            app_model = create_console_app(session, tenant.id, account.id, AppMode.WORKFLOW)
+            draft_wf = Workflow.new(
+                tenant_id=tenant.id,
+                app_id=app_model.id,
+                type=WorkflowType.WORKFLOW.value,
+                version=Workflow.VERSION_DRAFT,
+                graph=json.dumps(graph),
+                features=json.dumps({}),
+                created_by=account.id,
+                environment_variables=[],
+                conversation_variables=[],
+                rag_pipeline_variables=[],
+            )
+            db.session.add(draft_wf)
+            db.session.commit()
+            app_id, tenant_id, draft_wf_id, account_id = app_model.id, tenant.id, draft_wf.id, account.id
+            headers = authenticate_console_client(test_client_with_containers, account)
+
+        threads = _install_inline_celery_stream_worker(flask_app_with_containers, monkeypatch)
+        overrides: dict[str, object] = {"APP_RUNTIME_SANDBOX_ENABLED": True}
+        if mode == "dedicated":
+            assert dedicated_runner is not None
+            overrides.update(
+                {
+                    "INNER_API_KEY": dedicated_runner.key,
+                    "WORKFLOW_RUNTIME_BACKEND": "apprunner",
+                    "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint,
+                    "APP_RUNNER_ROUTES": frozenset({(tenant_id, app_id, draft_wf_id)}),
+                }
+            )
+        else:
+            overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy", "APP_RUNNER_ROUTES": frozenset()})
+
+        with config_overrides_context(**overrides):
+            resp = test_client_with_containers.post(
+                f"/console/api/apps/{app_id}/workflows/draft/run",
+                headers=headers,
+                json={"inputs": {"val": f"studio-{mode}"}},
+            )
+            assert resp.status_code == 200, resp.get_data(as_text=True)
+            events = _parse_sse(resp.get_data())
+            for t in threads:
+                t.join(timeout=15)
+
+            finished = [e for e in events if e.get("event") == "workflow_finished"]
+            assert len(finished) == 1
+            fin_data = cast(dict[str, object], finished[0]["data"])
+            assert fin_data["status"] == "succeeded"
+            assert fin_data["outputs"] == {"result": f"draft:studio-{mode}"}
+            run_id = str(finished[0]["workflow_run_id"])
+
+        with flask_app_with_containers.app_context():
+            wf_run = db.session.get(WorkflowRun, run_id)
+            assert wf_run is not None
+            assert wf_run.version == Workflow.VERSION_DRAFT
+            assert wf_run.triggered_from == WorkflowRunTriggeredFrom.DEBUGGING
+            node_rows = {
+                r.node_id: r
+                for r in db.session.scalars(
+                    select(WorkflowNodeExecutionModel).where(WorkflowNodeExecutionModel.workflow_run_id == run_id)
+                ).all()
+            }
+            assert set(node_rows) == {"s", "tpl", "e"}
+            assert json.loads(node_rows["tpl"].outputs or "{}") == {"output": f"draft:studio-{mode}"}
+            draft_vars = db.session.scalars(
+                select(WorkflowDraftVariable).where(
+                    WorkflowDraftVariable.app_id == app_id,
+                    WorkflowDraftVariable.user_id == account_id,
+                    WorkflowDraftVariable.node_id == "tpl",
+                )
+            ).all()
+            assert len(draft_vars) == 1
+            assert draft_vars[0].get_value(session=db.session()).to_object() == f"draft:studio-{mode}"
+            route = db.session.get(WorkflowRunRoute, run_id)
+            if mode == "dedicated":
+                assert route is not None
+                assert route.backend == "standalone"
+            else:
+                assert route is None
