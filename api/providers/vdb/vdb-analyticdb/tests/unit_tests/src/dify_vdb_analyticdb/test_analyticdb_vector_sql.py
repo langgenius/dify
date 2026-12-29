@@ -264,9 +264,13 @@ def test_delete_by_metadata_field_handles_missing_table_error(sql_vector_and_cur
 @pytest.mark.parametrize("invalid_top_k", [0, "x", -1])
 def test_search_by_vector_validates_top_k(sql_vector_and_cursor: _SqlVectorAndCursor, invalid_top_k: str | int) -> None:
     vector, _ = sql_vector_and_cursor
-
-    with pytest.raises(ValueError, match="top_k must be a positive integer"):
-        vector.search_by_vector([0.1, 0.2], top_k=invalid_top_k)
+    assert vector.pool is not None
+    borrowed = vector.pool.getconn()
+    try:
+        with pytest.raises(ValueError, match="top_k must be a positive integer"):
+            vector.search_by_vector([0.1, 0.2], top_k=invalid_top_k)
+    finally:
+        vector.pool.putconn(borrowed)
 
 
 @pytest.mark.parametrize(
@@ -319,9 +323,13 @@ def test_search_by_full_text_validates_top_k(
     sql_vector_and_cursor: _SqlVectorAndCursor, invalid_top_k: str | int
 ) -> None:
     vector, _ = sql_vector_and_cursor
-
-    with pytest.raises(ValueError, match="top_k must be a positive integer"):
-        vector.search_by_full_text("query", top_k=invalid_top_k)
+    assert vector.pool is not None
+    borrowed = vector.pool.getconn()
+    try:
+        with pytest.raises(ValueError, match="top_k must be a positive integer"):
+            vector.search_by_full_text("query", top_k=invalid_top_k)
+    finally:
+        vector.pool.putconn(borrowed)
 
 
 def test_search_by_full_text_returns_documents(sql_vector_and_cursor: _SqlVectorAndCursor) -> None:
@@ -381,6 +389,7 @@ def test_initialize_vector_database_handles_existing_database_and_search_config(
     sql_vector_and_cursor: _SqlVectorAndCursor,
 ) -> None:
     vector, _ = sql_vector_and_cursor
+    vector.pool = None
 
     bootstrap_cursor = MagicMock()
     bootstrap_connection = MagicMock()
@@ -421,6 +430,7 @@ def test_initialize_vector_database_raises_runtime_error_when_zhparser_fails(
     sql_vector_and_cursor: _SqlVectorAndCursor,
 ) -> None:
     vector, _ = sql_vector_and_cursor
+    vector.pool = None
 
     bootstrap_cursor = MagicMock()
     bootstrap_connection = MagicMock()
