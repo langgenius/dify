@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 from collections.abc import Callable, Mapping
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -90,6 +91,22 @@ class HostTemplateRenderer(Jinja2TemplateRenderer):
             raise TemplateRenderError(str(exc)) from exc
 
 
+def _encode_multipart_form_data(data: object) -> tuple[bytes, str]:
+    """Encode text-only form-data fields as RFC 7578 multipart/form-data."""
+    boundary = f"dify-runner-{secrets.token_hex(16)}"
+    items = list(data.items()) if isinstance(data, Mapping) else list(data)  # type: ignore[arg-type]
+    parts: list[bytes] = []
+    for key, value in items:
+        safe_name = str(key).replace('"', "%22").replace("\r", "").replace("\n", "")
+        parts.append(
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="{safe_name}"\r\n\r\n'
+            f"{value}\r\n".encode()
+        )
+    parts.append(f"--{boundary}--\r\n".encode())
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
 def _merge_query_params(url: str, params: object) -> str:
     if not params:
         return url
@@ -146,9 +163,21 @@ class HostHttpClient:
             elif isinstance(data, str):
                 body = data.encode("utf-8")
             else:
-                body = urlencode(data, doseq=True).encode("utf-8")
-                if "content-type" not in lower_names:
-                    raw_headers["Content-Type"] = "application/x-www-form-urlencoded"
+                ct_key = next(
+                    (k for k in raw_headers if str(k).lower() == "content-type"), None
+                )
+                ct_val = str(raw_headers[ct_key]).lower() if ct_key is not None else ""
+                if ct_val.startswith("multipart/form-data"):
+                    body, multipart_ct = _encode_multipart_form_data(data)
+                    if ct_key is not None:
+                        del raw_headers[ct_key]
+                    raw_headers["Content-Type"] = multipart_ct
+                else:
+                    body = urlencode(data, doseq=True).encode("utf-8")
+                    if "content-type" not in lower_names:
+                        raw_headers["Content-Type"] = (
+                            "application/x-www-form-urlencoded"
+                        )
         timeout = kwargs.get("timeout")
         connect = read = write = 0
         if isinstance(timeout, (tuple, list)) and len(timeout) >= 3:

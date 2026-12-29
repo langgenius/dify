@@ -396,6 +396,7 @@ class StartRunContext(google.protobuf.message.Message):
     BUNDLE_SHA256_FIELD_NUMBER: builtins.int
     WORKFLOW_CALL_MAX_DEPTH_FIELD_NUMBER: builtins.int
     PERSIST_WORKFLOW_TOOL_NODES_FIELD_NUMBER: builtins.int
+    SYSTEM_VARIABLES_JSON_FIELD_NUMBER: builtins.int
     conversation_id: builtins.str
     message_id: builtins.str
     environment_variables_json: builtins.bytes
@@ -411,6 +412,8 @@ class StartRunContext(google.protobuf.message.Message):
     workflow_call_max_depth: builtins.int
     persist_workflow_tool_nodes: builtins.bool
     """Host validates parent links and source pins."""
+    system_variables_json: builtins.bytes
+    """Host-authorized sys.* overrides (e.g. user_id, query, dialogue_count)."""
     @property
     def files(self) -> global___RunFileContext: ...
     @property
@@ -434,9 +437,10 @@ class StartRunContext(google.protobuf.message.Message):
         bundle_sha256: builtins.bytes = ...,
         workflow_call_max_depth: builtins.int = ...,
         persist_workflow_tool_nodes: builtins.bool = ...,
+        system_variables_json: builtins.bytes = ...,
     ) -> None: ...
     def HasField(self, field_name: typing.Literal["authorized_scope", b"authorized_scope", "files", b"files", "history", b"history"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["authorized_scope", b"authorized_scope", "bundle_sha256", b"bundle_sha256", "conversation_id", b"conversation_id", "conversation_variables_json", b"conversation_variables_json", "environment_variables_json", b"environment_variables_json", "files", b"files", "history", b"history", "message_id", b"message_id", "persist_node_executions", b"persist_node_executions", "persist_workflow_tool_nodes", b"persist_workflow_tool_nodes", "task_id", b"task_id", "workflow_call_max_depth", b"workflow_call_max_depth"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["authorized_scope", b"authorized_scope", "bundle_sha256", b"bundle_sha256", "conversation_id", b"conversation_id", "conversation_variables_json", b"conversation_variables_json", "environment_variables_json", b"environment_variables_json", "files", b"files", "history", b"history", "message_id", b"message_id", "persist_node_executions", b"persist_node_executions", "persist_workflow_tool_nodes", b"persist_workflow_tool_nodes", "system_variables_json", b"system_variables_json", "task_id", b"task_id", "workflow_call_max_depth", b"workflow_call_max_depth"]) -> None: ...
 
 global___StartRunContext = StartRunContext
 

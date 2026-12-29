@@ -19,23 +19,25 @@ import (
 // Events are immutable. A reader waits on changed without holding the lock
 // during network writes, so slow or disconnected observers cannot block a run.
 type session struct {
-	tenantID    string
-	appID       string
-	revisionID  string
-	resume      []byte
-	resumed     bool
-	pauseID     string
-	formID      string
-	formNode    string
-	cancel      context.CancelFunc
-	mu          sync.Mutex
-	state       *app.RunStatusResponse
-	events      []*app.ApplicationEvent
-	replayBytes int
-	changed     chan struct{}
-	done        chan struct{}
-	sealed      bool
-	termination error
+	tenantID         string
+	appID            string
+	revisionID       string
+	resume           []byte
+	resumed          bool
+	pauseID          string
+	formID           string
+	formNode         string
+	partialSucceeded bool
+	exceptionsCount  int64
+	cancel           context.CancelFunc
+	mu               sync.Mutex
+	state            *app.RunStatusResponse
+	events           []*app.ApplicationEvent
+	replayBytes      int
+	changed          chan struct{}
+	done             chan struct{}
+	sealed           bool
+	termination      error
 }
 
 var payloadMarshaler = protojson.MarshalOptions{UseProtoNames: true}
@@ -129,12 +131,16 @@ func (r *session) appendLocked(kind string, payload []byte) {
 		}
 		event.Event = &app.ApplicationEvent_WorkflowStarted{WorkflowStarted: start}
 	case "workflow_finished", "workflow_failed", "workflow_stopped":
-		end := &app.WorkflowFinished{Id: &event.RunId, Status: proto.String(strings.ToLower(r.state.Status)), OutputsJson: r.state.OutputsJson, FinishedAt: proto.Int64(event.TimestampMs / 1000)}
+		endStatus := strings.ReplaceAll(strings.ToLower(r.state.Status), "_", "-")
+		end := &app.WorkflowFinished{Id: &event.RunId, Status: proto.String(endStatus), OutputsJson: r.state.OutputsJson, FinishedAt: proto.Int64(event.TimestampMs / 1000)}
 		if r.revisionID != "" {
 			end.WorkflowId = proto.String(r.revisionID)
 		}
 		if r.state.Error != "" {
 			end.Error = proto.String(r.state.Error)
+		}
+		if r.exceptionsCount > 0 {
+			end.ExceptionsCount = proto.Int64(r.exceptionsCount)
 		}
 		if len(r.state.OutputsJson) == 0 {
 			event.NullFields = append(event.NullFields, "outputs")
@@ -187,6 +193,16 @@ func (r *session) emit(kind string, payload []byte) {
 		if json.Unmarshal(payload, &pause) == nil {
 			r.pauseID = pause.ID
 			r.formID, r.formNode = pause.Form, pause.Node
+		}
+		return
+	}
+	if kind == "partial_succeeded" {
+		var partial struct {
+			ExceptionsCount int64 `json:"exceptions_count"`
+		}
+		if json.Unmarshal(payload, &partial) == nil {
+			r.partialSucceeded = true
+			r.exceptionsCount = partial.ExceptionsCount
 		}
 		return
 	}
@@ -254,7 +270,12 @@ func (r *session) finish(outputs []byte, err error) {
 			r.state.PausedNodes = []string{r.formNode}
 		}
 	default:
-		r.state.Status, r.state.OutputsJson = "SUCCEEDED", outputs
+		if r.partialSucceeded {
+			r.state.Status = "PARTIAL_SUCCEEDED"
+		} else {
+			r.state.Status = "SUCCEEDED"
+		}
+		r.state.OutputsJson = outputs
 	}
 	r.state.ActiveNodeIds = nil
 	r.state.State = app.RunState(app.RunState_value["RUN_STATE_"+r.state.Status])

@@ -60,6 +60,7 @@ from extensions.application_services.app_runtime import build_runtime_server
 from extensions.ext_storage import storage
 from graphon.enums import WorkflowExecutionStatus
 from graphon.http.response import HttpResponse
+from graphon.nodes.code.entities import CodeLanguage
 from libs.datetime_utils import naive_utc_now
 from models.dataset import AppDatasetJoin
 from models.enums import EndUserType
@@ -1582,3 +1583,298 @@ def test_differential_http_request(
     _seed_graph(sqlite_session_factory, ids, graph)
     with _standalone_runner(sqlite_session_factory, http_proxy=host_proxy, monkeypatch=monkeypatch) as (remote, _, _):
         _assert_blocking_and_streaming_parity(sqlite_session_factory, ids, remote, {"msg": "hello"})
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_differential_iteration_with_template(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Iteration node with inner Template Transform matches across EmbeddedApplication and GrpcApplication."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_SANDBOX_ENABLED", True)
+
+    def host_template(_run: Run, _template: str, inputs: dict[str, JsonValue]) -> str:
+        return f"item:{inputs['x']}"
+
+    ids = _Ids.fresh()
+    graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"type": "text-input", "variable": "seed", "label": "Seed", "required": True}],
+                },
+            },
+            {
+                "id": "c_arr",
+                "data": {
+                    "type": "code",
+                    "title": "MakeArray",
+                    "code_language": "python3",
+                    "code": "def main(seed): return {'items': [seed + '1', seed + '2']}",
+                    "variables": [{"variable": "seed", "value_selector": ["s", "seed"]}],
+                    "outputs": {"items": {"type": "array[string]"}},
+                },
+            },
+            {
+                "id": "iter",
+                "data": {
+                    "type": "iteration",
+                    "title": "Iter",
+                    "start_node_id": "iter_start",
+                    "iterator_selector": ["c_arr", "items"],
+                    "output_selector": ["iter_tpl", "output"],
+                    "is_parallel": False,
+                },
+            },
+            {
+                "id": "iter_start",
+                "parentId": "iter",
+                "data": {"type": "iteration-start", "title": "IterStart", "isInIteration": True},
+            },
+            {
+                "id": "iter_tpl",
+                "parentId": "iter",
+                "data": {
+                    "type": "template-transform",
+                    "title": "IterTpl",
+                    "isInIteration": True,
+                    "iteration_id": "iter",
+                    "template": "item:{{ x }}",
+                    "variables": [{"variable": "x", "value_selector": ["iter", "item"]}],
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "out", "value_selector": ["iter", "output"]}],
+                },
+            },
+        ],
+        "edges": [
+            {"source": "s", "target": "c_arr"},
+            {"source": "c_arr", "target": "iter"},
+            {"source": "iter_start", "target": "iter_tpl", "data": {"isInIteration": True, "iteration_id": "iter"}},
+            {"source": "iter", "target": "e"},
+        ],
+    }
+
+    def fake_code_or_tpl(*, language: CodeLanguage, code: str, inputs: Mapping[str, object]) -> dict[str, object]:
+        _ = code
+        if language == CodeLanguage.PYTHON3:
+            seed = str(inputs["seed"])
+            return {"items": [f"{seed}1", f"{seed}2"]}
+        return {"result": f"item:{inputs['x']}"}
+
+    monkeypatch.setattr(CodeExecutor, "execute_workflow_code_template", staticmethod(fake_code_or_tpl))
+
+    def host_code(_run: Run, _lang: str, _code: str, inputs: dict[str, JsonValue]) -> dict[str, JsonValue]:
+        seed = str(inputs["seed"])
+        return {"items": [f"{seed}1", f"{seed}2"]}
+
+    _seed_graph(sqlite_session_factory, ids, graph)
+    with _standalone_runner(
+        sqlite_session_factory, execute_code=host_code, render_template=host_template, monkeypatch=monkeypatch
+    ) as (remote, _, _):
+        emb = _embedded(sqlite_session_factory, ids, str(uuid4()), {"seed": "v"})
+        emb_res = emb.invoke(emb.request())
+        rem_res = remote.invoke(_embedded(sqlite_session_factory, ids, str(uuid4()), {"seed": "v"}).request())
+        assert emb_res.status == rem_res.status == "SUCCEEDED", (emb_res.error, rem_res.error)
+        assert json.loads(emb_res.outputs_json) == json.loads(rem_res.outputs_json) == {"out": ["item:v1", "item:v2"]}
+
+        rem_stream_events = list(
+            remote.invoke_stream(_embedded(sqlite_session_factory, ids, str(uuid4()), {"seed": "v"}).request())
+        )
+        rem_types = [e.WhichOneof("event") for e in rem_stream_events]
+        assert "iteration_started" in rem_types
+        assert "iteration_next" in rem_types
+        assert "iteration_completed" in rem_types
+        assert json.loads(rem_stream_events[-1].workflow_finished.outputs_json) == {"out": ["item:v1", "item:v2"]}
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_differential_loop_with_variable_assigner(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Loop node + VariableAssigner v2 matches across EmbeddedApplication and GrpcApplication."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    ids = _Ids.fresh()
+    graph: dict[str, object] = {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "lp",
+                "data": {
+                    "type": "loop",
+                    "title": "Loop",
+                    "start_node_id": "lp_start",
+                    "loop_count": 3,
+                    "logical_operator": "and",
+                    "break_conditions": [
+                        {
+                            "id": "bc1",
+                            "varType": "number",
+                            "variable_selector": ["lp", "cnt"],
+                            "comparison_operator": "≥",
+                            "value": "3",
+                        }
+                    ],
+                    "loop_variables": [{"label": "cnt", "var_type": "number", "value_type": "constant", "value": 0}],
+                },
+            },
+            {
+                "id": "lp_start",
+                "parentId": "lp",
+                "data": {"type": "loop-start", "title": "LoopStart", "isInLoop": True},
+            },
+            {
+                "id": "lp_assign",
+                "parentId": "lp",
+                "data": {
+                    "type": "assigner",
+                    "version": "2",
+                    "title": "Inc",
+                    "isInLoop": True,
+                    "loop_id": "lp",
+                    "items": [
+                        {
+                            "variable_selector": ["lp", "cnt"],
+                            "input_type": "constant",
+                            "operation": "+=",
+                            "value": 1,
+                        }
+                    ],
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "cnt", "value_selector": ["lp", "cnt"]}],
+                },
+            },
+        ],
+        "edges": [
+            {"source": "s", "target": "lp"},
+            {"source": "lp_start", "target": "lp_assign", "data": {"isInLoop": True, "loop_id": "lp"}},
+            {"source": "lp", "target": "e"},
+        ],
+    }
+    _seed_graph(sqlite_session_factory, ids, graph)
+    with _standalone_runner(sqlite_session_factory, monkeypatch=monkeypatch) as (remote, _, _):
+        emb = _embedded(sqlite_session_factory, ids, str(uuid4()), {})
+        emb_res = emb.invoke(emb.request())
+        rem_res = remote.invoke(_embedded(sqlite_session_factory, ids, str(uuid4()), {}).request())
+        assert emb_res.status == rem_res.status == "SUCCEEDED", (emb_res.error, rem_res.error)
+        assert json.loads(emb_res.outputs_json) == json.loads(rem_res.outputs_json) == {"cnt": 3}
+
+        rem_events = list(remote.invoke_stream(_embedded(sqlite_session_factory, ids, str(uuid4()), {}).request()))
+        rem_types = [e.WhichOneof("event") for e in rem_events]
+        assert "loop_started" in rem_types
+        assert "loop_next" in rem_types
+        assert "loop_completed" in rem_types
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_differential_parallel_branches_and_partial_succeeded_retry(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Parallel branches + retry + default-value error strategy (PARTIAL_SUCCEEDED) match across runtimes."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_SANDBOX_ENABLED", True)
+    from core.helper.code_executor.code_executor import CodeExecutionError
+    from services.app_runtime import RuntimeExecutionError
+
+    def fake_exec(*, language: CodeLanguage, code: str, inputs: Mapping[str, object]) -> dict[str, object]:
+        _ = code
+        if language == CodeLanguage.PYTHON3:
+            raise CodeExecutionError("boom")
+        return {"result": f"sys:{inputs['a']}:{inputs['u']}"}
+
+    monkeypatch.setattr(CodeExecutor, "execute_workflow_code_template", staticmethod(fake_exec))
+
+    def host_code(_run: Run, _lang: str, _code: str, _inputs: dict[str, JsonValue]) -> dict[str, JsonValue]:
+        raise RuntimeExecutionError("boom")
+
+    def host_tpl(_run: Run, _tpl: str, inputs: dict[str, JsonValue]) -> str:
+        return f"sys:{inputs['a']}:{inputs['u']}"
+
+    ids = _Ids.fresh()
+    graph: dict[str, object] = {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "b1",
+                "data": {
+                    "type": "template-transform",
+                    "title": "SysTpl",
+                    "template": "sys:{{ a }}:{{ u }}",
+                    "variables": [
+                        {"variable": "a", "value_selector": ["sys", "app_id"]},
+                        {"variable": "u", "value_selector": ["sys", "user_id"]},
+                    ],
+                },
+            },
+            {
+                "id": "b2",
+                "data": {
+                    "type": "code",
+                    "title": "FlakyCode",
+                    "code_language": "python3",
+                    "code": "def main(): return {'val': 'ok'}",
+                    "variables": [],
+                    "outputs": {"val": {"type": "string"}},
+                    "retry_config": {"retry_enabled": True, "max_retries": 1, "retry_interval": 1},
+                    "error_strategy": "default-value",
+                    "default_value": [{"key": "val", "type": "string", "value": "fallback"}],
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [
+                        {"variable": "sys_out", "value_selector": ["b1", "output"]},
+                        {"variable": "code_out", "value_selector": ["b2", "val"]},
+                    ],
+                },
+            },
+        ],
+        "edges": [
+            {"source": "s", "target": "b1"},
+            {"source": "s", "target": "b2"},
+            {"source": "b1", "target": "e"},
+            {"source": "b2", "target": "e"},
+        ],
+    }
+    _seed_graph(sqlite_session_factory, ids, graph)
+    with _standalone_runner(
+        sqlite_session_factory, execute_code=host_code, render_template=host_tpl, monkeypatch=monkeypatch
+    ) as (remote, _, _):
+        emb_id, rem_id = str(uuid4()), str(uuid4())
+        emb_res = _embedded(sqlite_session_factory, ids, emb_id, {}).invoke(
+            _embedded(sqlite_session_factory, ids, emb_id, {}).request()
+        )
+        rem_res = remote.invoke(_embedded(sqlite_session_factory, ids, rem_id, {}).request())
+        assert emb_res.status == rem_res.status == "PARTIAL_SUCCEEDED"
+        assert emb_res.state == rem_res.state == app.RUN_STATE_PARTIAL_SUCCEEDED
+        expected_out = {"sys_out": f"sys:{ids.app}:diff-parity", "code_out": "fallback"}
+        assert json.loads(emb_res.outputs_json) == json.loads(rem_res.outputs_json) == expected_out
+
+        with sqlite_session_factory() as db:
+            assert db.get_one(WorkflowRun, emb_id).status == WorkflowExecutionStatus.PARTIAL_SUCCEEDED
+            assert db.get_one(WorkflowRun, rem_id).status == WorkflowExecutionStatus.PARTIAL_SUCCEEDED
+
+        rem_stream_id = str(uuid4())
+        rem_events = list(remote.invoke_stream(_embedded(sqlite_session_factory, ids, rem_stream_id, {}).request()))
+        rem_types = [e.WhichOneof("event") for e in rem_events]
+        assert "node_retry" in rem_types
+        assert rem_events[-1].workflow_finished.status == "partial-succeeded"
+        assert rem_events[-1].workflow_finished.exceptions_count >= 1
+        assert json.loads(rem_events[-1].workflow_finished.outputs_json) == expected_out

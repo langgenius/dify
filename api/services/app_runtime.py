@@ -38,6 +38,7 @@ class RuntimeExecutionError(AppRuntimeError):
 
 class Terminal(StrEnum):
     SUCCEEDED = "SUCCEEDED"
+    PARTIAL_SUCCEEDED = "PARTIAL_SUCCEEDED"
     FAILED = "FAILED"
     STOPPED = "STOPPED"
 
@@ -56,6 +57,7 @@ class CodeLanguageName(StrEnum):
 class NodeExecutionOutcome(StrEnum):
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+    EXCEPTION = "exception"
 
 
 STANDALONE_PAUSE_KEY_PREFIX = "runner-pause/"
@@ -494,6 +496,16 @@ class StandaloneResume:
     approval: ApprovalOutcome | None = None
 
 
+@dataclass(frozen=True)
+class StartRunData:
+    """Host-authorized context returned when starting a standalone run."""
+
+    environment: bytes
+    publication: Publication
+    uploads: list[Upload]
+    system_variables: bytes = b"{}"
+
+
 class RuntimeStore(Protocol):
     def pause(self, run: Run, checkpoint: bytes, last_seq: int, node_id: str) -> tuple[str, str]:
         """Persist the pause and return its ID plus the host-created form ID, empty for scheduling."""
@@ -540,8 +552,8 @@ class RuntimeStore(Protocol):
         """Read only the owner's current API-enabled publication."""
         ...
 
-    def start(self, run: Run, inputs: str, owner: RunnerOwner | None = None) -> tuple[bytes, Publication, list[Upload]]:
-        """Recheck publication and actor, insert once and return environment JSON and admitted graphs."""
+    def start(self, run: Run, inputs: str, owner: RunnerOwner | None = None) -> StartRunData:
+        """Recheck publication and actor, insert once and return environment JSON, system vars, and admitted graphs."""
         ...
 
     def finish(self, run: Run, result: Result) -> None:

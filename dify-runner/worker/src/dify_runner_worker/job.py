@@ -93,17 +93,20 @@ def run_graph(
             event_pb: ApplicationEvent = payload["event_pb"]
             variant = event_pb.WhichOneof("event")
             if save_nodes and variant == "node_started":
-                indices[event_pb.node_started.id] = offset + len(indices) + 1
+                node_exec_id = event_pb.node_started.id
+                if node_exec_id not in indices:
+                    indices[node_exec_id] = offset + len(indices) + 1
             elif save_nodes and variant == "node_finished":
                 node = event_pb.node_finished
-                stage(
-                    rt.NodeExecution(
-                        execution_id=node.id,
-                        node_id=node.node_id,
-                        index=indices[node.id],
-                        status=node.status or "succeeded",
+                if node.id in indices:
+                    stage(
+                        rt.NodeExecution(
+                            execution_id=node.id,
+                            node_id=node.node_id,
+                            index=indices[node.id],
+                            status=node.status or "succeeded",
+                        )
                     )
-                )
             public_events += 1
             conn.sendall(
                 encode(
@@ -510,7 +513,9 @@ def handle(
                 frame = encode(kind, payload)
             if client and claimed:
                 statuses = {
-                    "workflow_finished": "SUCCEEDED",
+                    "workflow_finished": "PARTIAL_SUCCEEDED"
+                    if payload.get("status") == "PARTIAL_SUCCEEDED"
+                    else "SUCCEEDED",
                     "workflow_failed": "FAILED",
                     "workflow_stopped": "STOPPED",
                 }
@@ -534,6 +539,20 @@ def handle(
                 except grpc_mod.RpcError:
                     frame = encode("workflow_failed", {"error": "FinishRun failed"})
             if decision:
+                if (
+                    kind == "workflow_finished"
+                    and payload.get("status") == "PARTIAL_SUCCEEDED"
+                ):
+                    conn.sendall(
+                        encode(
+                            "partial_succeeded",
+                            {
+                                "exceptions_count": int(
+                                    payload.get("exceptions_count", 0)
+                                )
+                            },
+                        )
+                    )
                 conn.sendall(frame)
         finally:
             if client and claimed and not settled:

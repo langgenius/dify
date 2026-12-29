@@ -611,15 +611,18 @@ class RuntimeHost(
             ):
                 raise UnsupportedWorkflowError("Only published workflow runs are supported")
             owner = _runner_owner(request.runner if request.HasField("runner") else None)
-            environment, publication, uploads = self._store.start(run, _json_object(request.inputs_json), owner=owner)
+            started = self._store.start(run, _json_object(request.inputs_json), owner=owner)
             return rt.StartRunContext(
-                files=rt.RunFileContext(grants=[rt.FileGrant(file_id=f.file_id, size_bytes=f.size) for f in uploads]),
-                bundle_sha256=hashlib.sha256(_bundle(rev, publication)).digest(),
+                files=rt.RunFileContext(
+                    grants=[rt.FileGrant(file_id=f.file_id, size_bytes=f.size) for f in started.uploads]
+                ),
+                bundle_sha256=hashlib.sha256(_bundle(rev, started.publication)).digest(),
                 workflow_call_max_depth=min(self._max_depth, 32),
                 persist_node_executions=True,
-                persist_workflow_tool_nodes=bool(publication.tools),
+                persist_workflow_tool_nodes=bool(started.publication.tools),
                 task_id=run.task_id,
-                environment_variables_json=environment,
+                environment_variables_json=started.environment,
+                system_variables_json=started.system_variables,
                 authorized_scope=rt.RuntimeScope(
                     tenant_id=rev.tenant_id,
                     app_id=rev.app_id,

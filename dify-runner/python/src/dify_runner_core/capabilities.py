@@ -22,7 +22,19 @@ ReadTextFile = Callable[[tuple[str, ...], str, str], str]
 # Shared between the API publisher/selector and the standalone runner worker so
 # adding a self-contained Graphon node requires updating only one allowlist.
 LOCAL_NODES: frozenset[str] = frozenset(
-    {"start", "end", "if-else", "variable-aggregator", "list-operator"}
+    {
+        "start",
+        "end",
+        "if-else",
+        "variable-aggregator",
+        "list-operator",
+        "iteration",
+        "iteration-start",
+        "loop",
+        "loop-start",
+        "loop-end",
+        "assigner",
+    }
 )
 
 

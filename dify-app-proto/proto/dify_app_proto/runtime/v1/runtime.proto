@@ -165,6 +165,7 @@ message StartRunContext {
   bytes bundle_sha256 = 10;
   uint32 workflow_call_max_depth = 11;
   bool persist_workflow_tool_nodes = 12; // Host validates parent links and source pins.
+  bytes system_variables_json = 13; // Host-authorized sys.* overrides (e.g. user_id, query, dialogue_count).
 }
 
 message FinishRunRequest {

@@ -72,6 +72,7 @@ from services.app_runtime import (
     RunnerOwner,
     RuntimePolicy,
     StandaloneResume,
+    StartRunData,
     TextTool,
     ToolAllowlist,
     UnsupportedWorkflowError,
@@ -105,10 +106,10 @@ def _publication(session: Session, revision: Revision, *, lock: bool) -> Workflo
     return workflow
 
 
-def _require_actor(session: Session, revision: Revision, end_user_id: str) -> None:
+def _require_actor(session: Session, revision: Revision, end_user_id: str) -> EndUser:
     """Reject a missing or foreign service API end user in the caller's transaction."""
     actor = session.scalar(
-        select(EndUser.id).where(
+        select(EndUser).where(
             EndUser.tenant_id == revision.tenant_id,
             EndUser.app_id == revision.app_id,
             EndUser.id == end_user_id,
@@ -117,6 +118,7 @@ def _require_actor(session: Session, revision: Revision, end_user_id: str) -> No
     )
     if actor is None:
         raise MissingPublicationError("Actor unavailable")
+    return actor
 
 
 def _node_result(row: NodeRow) -> NodeResult:
@@ -808,12 +810,12 @@ class SQLRuntimeStore:
         existing.runner_epoch = owner.runner_epoch if owner else 0
         existing.updated_at = now
 
-    def start(self, run: Run, inputs: str, owner: RunnerOwner | None = None) -> tuple[bytes, Publication, list[Upload]]:
+    def start(self, run: Run, inputs: str, owner: RunnerOwner | None = None) -> StartRunData:
         """Insert RUNNING once after scoped publication and end-user checks; failures roll back."""
         rev = run.revision
         with self._sessions.begin() as session:
             workflow = _publication(session, rev, lock=True)
-            _require_actor(session, rev, run.end_user_id)
+            actor = _require_actor(session, rev, run.end_user_id)
             publication = self._publication_data(session, workflow, inputs)
             uploads = (
                 self._text_uploads(session, run, set(named_uploads(workflow.graph, inputs).values()))
@@ -828,6 +830,7 @@ class SQLRuntimeStore:
             if any(isinstance(variable, LLMEnvironmentVariable) for variable in variables):
                 raise UnsupportedWorkflowError("Model variables are unsupported")
             environment = json.dumps({v.name: v.value for v in variables}, allow_nan=False).encode()
+            system_variables = json.dumps({"user_id": actor.session_id}, allow_nan=False).encode()
             started_at = naive_utc_now()
             record = WorkflowRun(
                 id=run.run_id,
@@ -862,7 +865,12 @@ class SQLRuntimeStore:
             app_log.created_at = started_at
             session.add(app_log)
             self._upsert_route(session, run, owner)
-            return environment, publication, uploads
+            return StartRunData(
+                environment=environment,
+                publication=publication,
+                uploads=uploads,
+                system_variables=system_variables,
+            )
 
     def active_graph(self, run: Run, *, local_task_id: str | None, tool_path: tuple[str, ...]) -> str:
         """Check live ownership before resolving child edges. Local tasks can only access the root."""
@@ -906,7 +914,7 @@ class SQLRuntimeStore:
     def finish(self, run: Run, result: Result) -> None:
         """Settle only a matching running record, even if the publication has since changed."""
         owner = self._owner(run)
-        terminal = WorkflowExecutionStatus(result.status.value.lower())
+        terminal = WorkflowExecutionStatus[result.status.value]
         with self._sessions.begin() as session:
             row = session.scalar(select(WorkflowRun).where(*owner).with_for_update())
             if row is None:

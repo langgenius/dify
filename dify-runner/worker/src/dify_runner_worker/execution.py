@@ -1,6 +1,7 @@
 """Graphon execution without any host transport or credential dependency."""
 
 import json
+import time
 from collections.abc import Callable
 
 from dify_app_proto.application.v1.application_pb2 import InvokeRequest
@@ -9,6 +10,8 @@ from dify_runner_core.capabilities import LOCAL_NODES, HostCapabilities
 from dify_runner_core.graphon_events import graphon_event_to_application_event
 from graphon import dsl
 from graphon.engine_events import (
+    GraphRunFailedEvent,
+    GraphRunPartialSucceededEvent,
     GraphRunPausedEvent,
     GraphRunStartedEvent,
     GraphRunSucceededEvent,
@@ -148,10 +151,22 @@ def execute(
         for name, value in values.items():
             pool.add((namespace, name), value)
     pool.add(("sys", "workflow_run_id"), request.run_id)
+    if request.app_id:
+        pool.add(("sys", "app_id"), request.app_id)
+    pool.add(("sys", "workflow_id"), request.revision_id or request.app_id)
+    if request.actor.user_id:
+        pool.add(("sys", "user_id"), request.actor.user_id)
+    if pool.get(("sys", "timestamp")) is None:
+        pool.add(("sys", "timestamp"), int(time.time()))
     if pool.get(("sys", "files")) is None:
         pool.add(("sys", "files"), [])
     if context.conversation_id:
         pool.add(("sys", "conversation_id"), context.conversation_id)
+    sys_overrides = json.loads(context.system_variables_json or b"{}")
+    if not isinstance(sys_overrides, dict):
+        raise TypeError("expected system variable object")
+    for name, value in sys_overrides.items():
+        pool.add(("sys", name), value)
     if request.pause_before_start:
         from graphon.entities.pause_reason import SchedulingPause
         from graphon.runtime.ready_queue import StartTask
@@ -184,6 +199,17 @@ def execute(
             ]
         elif isinstance(event, GraphRunSucceededEvent):
             emit("workflow_finished", outputs=event.outputs)
+            return
+        elif isinstance(event, GraphRunPartialSucceededEvent):
+            emit(
+                "workflow_finished",
+                outputs=event.outputs,
+                status="PARTIAL_SUCCEEDED",
+                exceptions_count=event.exceptions_count,
+            )
+            return
+        elif isinstance(event, GraphRunFailedEvent):
+            emit("workflow_failed", error=event.error or "graph execution failed")
             return
         elif (
             app_event := graphon_event_to_application_event(

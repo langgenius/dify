@@ -814,6 +814,7 @@ type StartRunContext struct {
 	BundleSha256             []byte `protobuf:"bytes,10,opt,name=bundle_sha256,json=bundleSha256,proto3" json:"bundle_sha256,omitempty"`
 	WorkflowCallMaxDepth     uint32 `protobuf:"varint,11,opt,name=workflow_call_max_depth,json=workflowCallMaxDepth,proto3" json:"workflow_call_max_depth,omitempty"`
 	PersistWorkflowToolNodes bool   `protobuf:"varint,12,opt,name=persist_workflow_tool_nodes,json=persistWorkflowToolNodes,proto3" json:"persist_workflow_tool_nodes,omitempty"` // Host validates parent links and source pins.
+	SystemVariablesJson      []byte `protobuf:"bytes,13,opt,name=system_variables_json,json=systemVariablesJson,proto3" json:"system_variables_json,omitempty"`                   // Host-authorized sys.* overrides (e.g. user_id, query, dialogue_count).
 	unknownFields            protoimpl.UnknownFields
 	sizeCache                protoimpl.SizeCache
 }
@@ -930,6 +931,13 @@ func (x *StartRunContext) GetPersistWorkflowToolNodes() bool {
 		return x.PersistWorkflowToolNodes
 	}
 	return false
+}
+
+func (x *StartRunContext) GetSystemVariablesJson() []byte {
+	if x != nil {
+		return x.SystemVariablesJson
+	}
+	return nil
 }
 
 type FinishRunRequest struct {
@@ -5084,7 +5092,7 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	" \x01(\tR\n" +
 	"revisionId\x128\n" +
 	"\bidentity\x18\v \x01(\v2\x1c.dify.runtime.v1.RunIdentityR\bidentity\x124\n" +
-	"\x06runner\x18\f \x01(\v2\x1c.dify.runtime.v1.RunnerOwnerR\x06runner\"\x84\x05\n" +
+	"\x06runner\x18\f \x01(\v2\x1c.dify.runtime.v1.RunnerOwnerR\x06runner\"\xb8\x05\n" +
 	"\x0fStartRunContext\x12'\n" +
 	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12\x1d\n" +
 	"\n" +
@@ -5099,7 +5107,8 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	"\rbundle_sha256\x18\n" +
 	" \x01(\fR\fbundleSha256\x125\n" +
 	"\x17workflow_call_max_depth\x18\v \x01(\rR\x14workflowCallMaxDepth\x12=\n" +
-	"\x1bpersist_workflow_tool_nodes\x18\f \x01(\bR\x18persistWorkflowToolNodes\"\x83\x02\n" +
+	"\x1bpersist_workflow_tool_nodes\x18\f \x01(\bR\x18persistWorkflowToolNodes\x122\n" +
+	"\x15system_variables_json\x18\r \x01(\fR\x13systemVariablesJson\"\x83\x02\n" +
 	"\x10FinishRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12!\n" +
