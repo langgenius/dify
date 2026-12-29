@@ -253,13 +253,20 @@ While a re-index is running the view SHALL say so, SHALL keep showing the curren
 
 ### Requirement: Keep the last ready revision available after a failure
 
-When the latest processing of a document failed, the system SHALL show "Re-indexing failed. The last ready revision remains available." with a link to the task, SHALL keep displaying the last ready revision's content, and SHALL label the header action "Re-index again". When the text is published but graph processing is pending or failed, the view SHALL say that the text is searchable and the knowledge graph is being completed or is incomplete.
+When the latest processing of a document failed, the system SHALL show "Re-indexing failed. The last ready revision remains available." with a link to the task, SHALL keep displaying the last ready revision's content, and SHALL label the header action "Re-index again". For a legacy publication with separate graph work, the view SHALL identify the searchable text and distinguish an unfinished graph from a failed repair.
 
 #### Scenario: Re-index fails
 
 - **GIVEN** a document with a published revision 2
 - **WHEN** a re-index of that document fails
 - **THEN** the failure notice is shown, revision 2 content is still displayed, and the action reads "Re-index again"
+
+#### Scenario: A separate graph repair finishes
+
+- **GIVEN** a published document reports a successful task with graph work still pending
+- **WHEN** the member opens the document
+- **THEN** the view shows the pending graph notice without offering to cancel a re-index
+- **AND** when the service reports the graph ready, the notice disappears
 
 #### Scenario: Write permission revoked during an action
 

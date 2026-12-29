@@ -173,7 +173,7 @@ writes fail. When a read fails, end its loading state and ensure retrying issues
 request instead of replaying a cached error. When a write's outcome is unknown after a lost
 response, reconcile server state or rely on replay guarantees under
 [DIFY-FE-ASYNC-06](async-and-streaming.md#dify-fe-async-06) and
-[DIFY-EXT-09](../external-services-and-contracts.md#dify-ext-09) rather than blindly issuing
+[DIFY-EXT-14](../external-services-and-contracts.md#dify-ext-14) rather than blindly issuing
 a duplicate write.
 
 **Why.** Rolling back a whole cached object wipes unrelated fields updated in the meantime,

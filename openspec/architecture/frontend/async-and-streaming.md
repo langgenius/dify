@@ -2,7 +2,7 @@
 
 Use these rules when requests overlap, a remote task outlives its view or events can be
 replayed. See [data fetching and streaming](../../../.agents/skills/frontend-data-fetching/SKILL.md).
-For the service boundary, see [safe retries](../external-services-and-contracts.md#dify-ext-09)
+For the service boundary, see [safe retries](../external-services-and-contracts.md#dify-ext-14)
 and [stream decoding](../external-services-and-contracts.md#dify-ext-13).
 
 ## Rules

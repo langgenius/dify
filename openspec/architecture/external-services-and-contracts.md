@@ -165,60 +165,59 @@ and that the client can read the refusal.
 
 <a name="dify-ext-09"></a>
 
-### DIFY-EXT-09 — Retry only when both the input and the effect are replayable
+### DIFY-EXT-09 — Preserve the authorised scope and deadline across full-text searches
 
-**Rule.** One layer MUST own retries within the original deadline. Retry a transient failure
-only when the input can be reproduced and the operation is idempotent, the receiver deduplicates
-the same request identity or the protocol confirms execution never began. Preserve confirmed
-steps when resuming partial work.
+**Rule.** When a search spans multiple windows, each window MUST stay within the caller's
+authorised scope and the original deadline. Validate returned IDs and scores against the
+request. Distinguish an unavailable index from a successful search with no matches.
 
-**Why.** A lost reply can follow a committed write. A second attempt can duplicate the effect,
-and nested retry loops multiply the number of sends.
+**Why.** A broader search can disclose another space's evidence. An empty response for an
+unavailable index falsely tells the caller that nothing matched. Restarting the deadline for
+each window can keep a search running after its caller has stopped waiting.
 
-**Evidence.** [0cd3824608d] stopped automatic write retries after transport failures.
-[0be453d27b2] stopped replaying a whole batch once the receiver had accepted part of it.
+**Evidence.** [75237553065] added [scoped full-text search](#full-text-search) and
+checked the remaining time while retrieving results.
 
-**Check.** Drop the response after a write commits. Compare a receiver with deduplication to
-one without it. Verify one effect, the same identity on permitted retries and an
-explicit unknown outcome when completion cannot be confirmed.
+**Check.** Search two spaces with overlapping content. Return an out-of-scope ID in a later
+window and verify rejection. Stall that window on a second request and confirm the original
+deadline ends the search and releases the resources.
 
 <a name="dify-ext-10"></a>
 
-### DIFY-EXT-10 — Translate supported versions at the boundary
+### DIFY-EXT-10 — Authorise tenant storage separately from admitting each write
 
-**Rule.** Readers MUST recognise supported versions or shapes explicitly and convert them to
-one validated internal representation. Keep the preferred version separate from the supported
-set. Limit compatibility handling to the affected operation. Reject unsupported input before
-changing state. Writers honour the negotiated format.
+**Rule.** Resolve storage only for the authenticated tenant. Reads MUST NOT provision
+storage. Require fresh admission for every quota-controlled write, including writes on
+cached connections. An admission-only request MUST NOT return credentials.
 
-**Why.** Raising a preferred version can strand older clients during rollout. A broad fallback
-can interpret malformed data as an empty collection and overwrite valid state.
+**Why.** Reusing a connection across requests must not bypass quota checks, provision
+storage during a read or give one workspace another workspace's data.
 
-**Evidence.** [905f6b77829] retained the previous version when the preferred version advanced.
-[ba5e7d76fd8] accepted legacy list formats only for the operation that had emitted them.
+**Evidence.** [75237553065] separated [storage assignment and write admission](#tenant-storage-and-write-admission).
+[9d9f694cd41] verified that concurrent first writes obtain one assignment.
 
-**Check.** Replay old and current writers' output through each reader that can run during
-rollout or rollback. Compare decoded values and verify an unknown version or malformed legacy
-record leaves the last valid state intact.
+**Check.** Start two first writes for one tenant and verify a single allocation. Deny the next
+batch while the connection is warm. Confirm that nothing is written and that the admission
+response contains no credentials. Replay the original lookup and verify rejection.
 
 <a name="dify-ext-11"></a>
 
-### DIFY-EXT-11 — Preserve input identity across batch operations
+### DIFY-EXT-11 — Invalidate affected tenant credentials only after the binding change commits
 
-**Rule.** Batch adapters MUST retain each input's key or position before splitting, filtering,
-caching or parallel execution. Validate returned keys or positional counts for each request
-before caching results. Preserve duplicate positions and missing slots where the contract
-requires them. Reassemble output in the promised order.
+**Rule.** Invalidate affected credentials after the outer transaction commits. Include
+both owners of a reassignment and exclude rolled-back changes. Mark the shared entry stale
+before notifying readers. A delivery failure MUST leave the committed change intact.
 
-**Why.** A short reply and an extra result in another batch can cancel out in the total.
-Misassigned results can then persist under the wrong cache keys.
+**Why.** Early invalidation can reload the previous password. Missing either owner on
+reassignment can leave a process using credentials for a cluster the tenant no longer owns.
 
-**Evidence.** [a1cd043fdc1] restored original positions when combining cache hits and misses.
-[8d81c30003c] grouped results by input before combining parallel work.
+**Evidence.** [75237553065] tied [credential invalidation](#credential-invalidation) to
+transaction completion and covered rollback and reassignment.
 
-**Check.** Mix repeated inputs, hits and misses with a short final batch. Finish workers in
-reverse order. Compare cold and warm results by position, then return an extra item and
-verify the invalid reply never enters the cache.
+**Check.** Reassign a binding inside a savepoint and roll it back. Verify no notification.
+Commit a reassignment while a lookup is in flight. Verify both owners are invalidated once
+and the old result cannot repopulate the cache. Fail delivery and verify the new owner
+remains authoritative.
 
 <a name="dify-ext-12"></a>
 
@@ -260,6 +259,63 @@ consumer control when reading continued.
 at every possible byte split. Compare the complete event sequence and payloads. Pause the
 consumer and confirm the buffered data stays bounded.
 
+<a name="dify-ext-14"></a>
+
+### DIFY-EXT-14 — Retry only when both the input and the effect are replayable
+
+**Rule.** One layer MUST own retries within the original deadline. Retry a transient failure
+only when the input can be reproduced and the operation is idempotent, the receiver deduplicates
+the same request identity or the protocol confirms execution never began. Preserve confirmed
+steps when resuming partial work.
+
+**Why.** A lost reply can follow a committed write. A second attempt can duplicate the effect,
+and nested retry loops multiply the number of sends.
+
+**Evidence.** [0cd3824608d] stopped automatic write retries after transport failures.
+[0be453d27b2] stopped replaying a whole batch once the receiver had accepted part of it.
+
+**Check.** Drop the response after a write commits. Compare a receiver with deduplication to
+one without it. Verify one effect, the same identity on permitted retries and an
+explicit unknown outcome when completion cannot be confirmed.
+
+<a name="dify-ext-15"></a>
+
+### DIFY-EXT-15 — Translate supported versions at the boundary
+
+**Rule.** Readers MUST recognise supported versions or shapes explicitly and convert them to
+one validated internal representation. Keep the preferred version separate from the supported
+set. Limit compatibility handling to the affected operation. Reject unsupported input before
+changing state. Writers honour the negotiated format.
+
+**Why.** Raising a preferred version can strand older clients during rollout. A broad fallback
+can interpret malformed data as an empty collection and overwrite valid state.
+
+**Evidence.** [905f6b77829] retained the previous version when the preferred version advanced.
+[ba5e7d76fd8] accepted legacy list formats only for the operation that had emitted them.
+
+**Check.** Replay old and current writers' output through each reader that can run during
+rollout or rollback. Compare decoded values and verify an unknown version or malformed legacy
+record leaves the last valid state intact.
+
+<a name="dify-ext-16"></a>
+
+### DIFY-EXT-16 — Preserve input identity across batch operations
+
+**Rule.** Batch adapters MUST retain each input's key or position before splitting, filtering,
+caching or parallel execution. Validate returned keys or positional counts for each request
+before caching results. Preserve duplicate positions and missing slots where the contract
+requires them. Reassemble output in the promised order.
+
+**Why.** A short reply and an extra result in another batch can cancel out in the total.
+Misassigned results can then persist under the wrong cache keys.
+
+**Evidence.** [a1cd043fdc1] restored original positions when combining cache hits and misses.
+[8d81c30003c] grouped results by input before combining parallel work.
+
+**Check.** Mix repeated inputs, hits and misses with a short final batch. Finish workers in
+reverse order. Compare cold and warm results by position, then return an extra item and
+verify the invalid reply never enters the cache.
+
 ## SaaS invocation contract
 
 The SaaS proxy enforces App Runs and RPM limits before requests reach `api/`.
@@ -299,6 +355,83 @@ any of the following changes.
 - Change per-channel CORS, OpenAPI frame-protection headers or how clients handle HTTP 429,
   HTTP 403 and MCP JSON-RPC limit errors returned by the proxy.
 
+## KnowledgeFS storage contract
+
+### Full-text search
+
+[DIFY-EXT-09](#dify-ext-09)
+
+When Dify serves a KnowledgeFS full-text request it MUST select the backend from
+deployment configuration and isolate the index by tenant, knowledge space and index version.
+The supplied text format MUST match that version. Each search window MUST stay within its
+authorised IDs, limit and remaining deadline. Reject foreign or duplicate matches and
+non-finite scores. A native filter may return IDs without scores. A missing index MUST fail
+the search. A pending index may signal a bounded retry. Reads and cleanup MUST NOT allocate
+a new tenant binding.
+
+**Test cases.** [test_text_store.py](../../api/tests/unit_tests/services/knowledge_fs/test_text_store.py) ›
+`test_scope_isolation_and_missing_search_fails_closed`,
+`test_raw_format_must_match_version_on_all_operations`,
+`test_unauthorized_duplicate_and_nonfinite_matches_rejected` and
+`test_raw_text_only_accepts_authorized_distinct_unscored_matches`.
+[test_texts.py](../../api/tests/unit_tests/controllers/inner_api/knowledge_fs/test_texts.py) ›
+`test_search_deadline_interrupts_stalled_backend_and_runs_cleanup`,
+`test_http_pending_response_preserves_retry_after_header` and
+`test_http_cleanup_after_interrupted_first_write_does_not_initialize_database`.
+
+### Tenant storage and write admission
+
+[DIFY-EXT-10](#dify-ext-10)
+
+Dify owns the tenant assignment and write admission for direct KnowledgeFS
+access to TiDB. A binding lookup MUST authenticate the caller and the signed request,
+reject stale or replayed requests and fail closed when replay protection is unavailable.
+Return credentials only for the requested tenant in a sealed, non-cacheable response
+bound to the request. Only a write may request allocation. Concurrent first writes MUST
+converge on one assignment. A missing SQL endpoint MUST NOT redirect a client to another
+database or prevent use of an existing vector endpoint.
+
+Each vector batch MUST pass the tenant's quota check before allocation or writing, even
+when KnowledgeFS has cached credentials. An admission-only request MUST describe the batch
+and MUST NOT resolve or disclose credentials. Document content, queries, vectors and lists
+of authorised IDs stay outside this exchange. KnowledgeFS executes the direct storage
+operations. The binding grants no authority over the service's metadata database.
+
+**Test cases.** [test_tidb_binding.py](../../api/tests/unit_tests/controllers/inner_api/knowledge_fs/test_tidb_binding.py) ›
+`test_issued_binding_is_authenticated_once_and_bound_to_request`,
+`test_nonce_storage_failure_is_not_an_authorization`,
+`test_resolver_owner_mismatch_cannot_issue_cross_tenant_credentials`,
+`test_admission_only_does_not_resolve_or_disclose_a_binding`,
+`test_quota_failure_is_sanitized_and_prevents_allocation` and
+`test_missing_cloud_metadata_allows_existing_vector_access`.
+[test_tidb_binding_service.py](../../api/tests/unit_tests/services/test_tidb_binding_service.py) ›
+`test_read_without_binding_never_allocates` and `test_concurrent_first_writes_create_once`.
+
+### Credential invalidation
+
+[DIFY-EXT-11](#dify-ext-11)
+
+With `VECTOR_STORE=tidb_on_qdrant`, Dify MUST track inserts, updates and
+deletes of TiDB binding instances through the ORM. For each affected tenant, invalidate
+credentials once after the outer transaction commits. A reassignment includes both the
+previous and new tenant. Discard rolled-back changes, including changes in a rolled-back
+savepoint. Mark the shared cache entry stale before notifying subscribers so an older
+lookup cannot overwrite that marker.
+Bulk imports, direct SQL updates and rotations outside the ORM require explicit
+invalidation of every affected tenant after commit.
+
+An invalidation failure MUST preserve the committed result and emit a warning without
+connection details. Delivery is best effort. KnowledgeFS owns credential expiry, local
+cache eviction, retirement of connections using old credentials and the bounded refresh
+after a storage authentication failure. See the credential rotation procedure in
+`knowledge-fs: docs/tidb-direct.md`.
+
+**Test cases.** [test_tidb_binding_invalidation.py](../../api/tests/unit_tests/extensions/test_tidb_binding_invalidation.py) ›
+`test_each_commit_flushes_affected_tenants_only`, `test_rollbacks_savepoints_and_reuse`
+and `test_failed_cache_invalidation_cannot_undo_an_authoritative_commit`.
+[test_tidb_binding.py](../../api/tests/unit_tests/controllers/inner_api/knowledge_fs/test_tidb_binding.py) ›
+`test_fresh_lookup_observes_changed_sql_endpoint`.
+
 [c01cb5d119a]: https://github.com/langgenius/dify/commit/c01cb5d119a69532df73ec20da8daa18cf44e0fb '2026-10-28'
 [fbb9c1c249b]: https://github.com/langgenius/dify/commit/fbb9c1c249b8e3a956a708975c2780a8abf0baa6 '2024-11-14'
 [d80a16f715c]: https://github.com/langgenius/dify/commit/d80a16f715c91d0dbeee21fa2c280fcd2a8c726b '2026-11-27'
@@ -314,6 +447,8 @@ any of the following changes.
 [61f39edfd35]: https://github.com/langgenius/dify/commit/61f39edfd35507bcd929c2014cf43f144d20c628 '2026-11-20'
 [64fab8ec0d6]: https://github.com/langgenius/dify/commit/64fab8ec0d6ce76d011e59cbd55f57cd0a6519ff '2026-11-19'
 [09fea62ca9e]: https://github.com/langgenius/dify/commit/09fea62ca9e09b56f6d914c78f7cce21e22cec1b '2026-12-22'
+[75237553065]: https://github.com/langgenius/dify/commit/75237553065ae5e9924c4c69858e8850d7bf4d18 '2026-12-17'
+[9d9f694cd41]: https://github.com/langgenius/dify/commit/9d9f694cd41a661554719a4a672ea44dbb6ab98c '2026-12-28'
 [0cd3824608d]: https://github.com/langgenius/dify/commit/0cd3824608d5e518e3613b380aa111080b413fa7 '2026-10-06'
 [0be453d27b2]: https://github.com/langgenius/dify/commit/0be453d27b22f8495009bd1fd4ae4cd7f39773cd '2026-11-05'
 [905f6b77829]: https://github.com/langgenius/dify/commit/905f6b778290e445fa90fa23c95327e4ff98a78c '2026-10-14'

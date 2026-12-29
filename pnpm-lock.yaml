@@ -327,9 +327,6 @@ catalogs:
     '@tanstack/eslint-plugin-query':
       specifier: 5.108.9
       version: 5.108.9
-    '@tanstack/form-core':
-      specifier: 1.33.6
-      version: 1.33.6
     '@tanstack/query-core':
       specifier: 5.108.9
       version: 5.108.9
@@ -1247,27 +1244,6 @@ importers:
       '@types/picomatch':
         specifier: 'catalog:'
         version: 4.0.3
-      vite:
-        specifier: 'catalog:'
-        version: '@voidzero-dev/vite-plus-core@8.4.4001(@arethetypeswrong/core@0.18.5)(@types/node@24.19.5)(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(yaml@2.9.1)'
-      vite-plus:
-        specifier: 'catalog:'
-        version: 1.11.1(@arethetypeswrong/core@0.18.5)(@types/node@24.19.5)(@typescript/typescript6@6.0.2)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(esbuild@0.28.2)(happy-dom@21.0.4)(jiti@2.7.0)(playwright@1.66.1)(publint@0.3.25)(yaml@2.9.1)
-
-  packages/jotai-tanstack-form:
-    devDependencies:
-      '@dify/tsconfig':
-        specifier: workspace:*
-        version: link:../tsconfig
-      '@tanstack/form-core':
-        specifier: 'catalog:'
-        version: 1.33.6
-      jotai:
-        specifier: 'catalog:'
-        version: 3.1.0(@types/react@19.3.4)(react@19.3.1)
-      typescript:
-        specifier: 'catalog:'
-        version: '@typescript/typescript6@6.0.2'
       vite:
         specifier: 'catalog:'
         version: '@voidzero-dev/vite-plus-core@8.4.4001(@arethetypeswrong/core@0.18.5)(@types/node@24.19.5)(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(yaml@2.9.1)'
@@ -15788,7 +15764,6 @@ time:
   '@tailwindcss/postcss@4.3.5': '2026-11-06T15:17:07.736Z'
   '@tailwindcss/vite@4.3.5': '2026-11-06T15:16:27.506Z'
   '@tanstack/eslint-plugin-query@5.108.9': '2026-12-18T18:46:19.530Z'
-  '@tanstack/form-core@1.33.6': '2026-11-26T13:16:31.109Z'
   '@tanstack/query-core@5.108.9': '2026-12-18T18:46:51.212Z'
   '@tanstack/react-form@1.33.6': '2026-11-26T13:13:03.046Z'
   '@tanstack/react-hotkeys@1.0.1': '2026-12-17T20:02:42.189Z'

@@ -2,7 +2,7 @@
 
 Start with the resource, interaction or service boundary that changes. The
 [frontend index](frontend/README.md) groups 39 rules by topic. The
-[backend and cross-service list](#all-rules) covers 82 rules for the Python backend,
+[backend and cross-service list](#all-rules) covers 85 rules for the Python backend,
 service contracts, deployment and CI.
 
 Product behaviour belongs in the [capability specifications](../specs/). Keep package
@@ -16,7 +16,7 @@ conventions in their own guides. For frontend and design system changes, follow
 | [Layering and types](backend-layering-and-typing.md)                  |    12 | Dependency direction, decision ownership, validation, time and stored formats |
 | [Data access and concurrency](data-access-and-concurrency.md)         |    21 | Transaction scope, query cost, locking, caches, leases and recovery           |
 | [Security and authorisation](security-and-authorization.md)           |    16 | Access decisions, credentials, untrusted input and disclosure                 |
-| [External services and contracts](external-services-and-contracts.md) |    13 | Interface changes, failure handling, deadlines, retries and compatibility     |
+| [External services and contracts](external-services-and-contracts.md) |    16 | Interface changes, failure handling, deadlines, retries and compatibility     |
 | [Deployment and runtime](deployment-and-runtime.md)                   |     9 | Configuration, readiness, storage, workers, resource budgets and telemetry    |
 | [Testing and continuous integration](testing-and-ci.md)               |    11 | Test design, isolation, selection, build checks and release provenance        |
 | [Frontend](frontend/README.md)                                        |    39 | Navigation, editing, asynchronous work, interaction, rendering and testing    |
@@ -41,15 +41,15 @@ original rule. Record any narrower scope or exception with its reason and compen
   and [page order](data-access-and-concurrency.md#dify-data-08). Increase the number of
   references while keeping the [distinct keys](data-access-and-concurrency.md#dify-data-09)
   fixed. Compare [both the result and the work performed](testing-and-ci.md#dify-test-04).
-- **Retrying after a lost response.** Establish [whether replay is safe](external-services-and-contracts.md#dify-ext-09),
+- **Retrying after a lost response.** Establish [whether replay is safe](external-services-and-contracts.md#dify-ext-14),
   confirm [who can still publish](data-access-and-concurrency.md#dify-data-18) and reconcile
   [reserved capacity](deployment-and-runtime.md#dify-ops-06) before admitting more work.
-- **Changing a data format.** Read [older input](external-services-and-contracts.md#dify-ext-10)
+- **Changing a data format.** Read [older input](external-services-and-contracts.md#dify-ext-15)
   and compare [saved values](backend-layering-and-typing.md#dify-arch-12) across versions.
   Interrupt the [migration](data-access-and-concurrency.md#dify-data-16) and run it again.
 - **Retrying a form submission.** Prevent [duplicate submissions](frontend/interaction-and-focus.md#dify-fe-ui-02),
   identify [which steps committed](frontend/async-and-streaming.md#dify-fe-async-06) and
-  verify the service's [replay guarantee](external-services-and-contracts.md#dify-ext-09).
+  verify the service's [replay guarantee](external-services-and-contracts.md#dify-ext-14).
 
 ## Maintaining the standards
 
@@ -145,7 +145,7 @@ breaking references.
 </details>
 
 <details>
-<summary>External services and contracts (13)</summary>
+<summary>External services and contracts (16)</summary>
 
 - [DIFY-EXT-01 — Route calls through a typed client with explicit operations](external-services-and-contracts.md#dify-ext-01)
 - [DIFY-EXT-02 — Let the service that owns the state apply the change](external-services-and-contracts.md#dify-ext-02)
@@ -155,11 +155,14 @@ breaking references.
 - [DIFY-EXT-06 — Isolate failures of optional dependencies](external-services-and-contracts.md#dify-ext-06)
 - [DIFY-EXT-07 — Bound outbound waits and release each response](external-services-and-contracts.md#dify-ext-07)
 - [DIFY-EXT-08 — Coordinate backend app-invocation entry-point changes with the SaaS proxy](external-services-and-contracts.md#dify-ext-08)
-- [DIFY-EXT-09 — Retry only when both the input and the effect are replayable](external-services-and-contracts.md#dify-ext-09)
-- [DIFY-EXT-10 — Translate supported versions at the boundary](external-services-and-contracts.md#dify-ext-10)
-- [DIFY-EXT-11 — Preserve input identity across batch operations](external-services-and-contracts.md#dify-ext-11)
+- [DIFY-EXT-09 — Preserve the authorised scope and deadline across full-text searches](external-services-and-contracts.md#dify-ext-09)
+- [DIFY-EXT-10 — Authorise tenant storage separately from admitting each write](external-services-and-contracts.md#dify-ext-10)
+- [DIFY-EXT-11 — Invalidate affected tenant credentials only after the binding change commits](external-services-and-contracts.md#dify-ext-11)
 - [DIFY-EXT-12 — Resolve transferred references in the destination before writing](external-services-and-contracts.md#dify-ext-12)
 - [DIFY-EXT-13 — Decode streamed records independently of network chunks](external-services-and-contracts.md#dify-ext-13)
+- [DIFY-EXT-14 — Retry only when both the input and the effect are replayable](external-services-and-contracts.md#dify-ext-14)
+- [DIFY-EXT-15 — Translate supported versions at the boundary](external-services-and-contracts.md#dify-ext-15)
+- [DIFY-EXT-16 — Preserve input identity across batch operations](external-services-and-contracts.md#dify-ext-16)
 
 </details>
 
