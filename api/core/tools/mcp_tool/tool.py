@@ -12,7 +12,7 @@ from typing import Any, Protocol, Self, cast, override
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.db.session_factory import session_has_checked_out_connection, sessionmaker_for
+from core.db.session_factory import sessionmaker_for
 from core.entities.mcp_provider import IdentityMode, MCPProviderEntity
 from core.mcp.auth_client import MCPClientWithAuthRetry
 from core.mcp.error import MCPConnectionError
@@ -168,7 +168,7 @@ class MCPTool(Tool):
         prepared_invocation = self._prepare_remote_mcp_tool(
             tool_parameters, user_id=user_id, app_id=app_id, session=session
         )
-        yield from self._stream_remote_mcp_result(prepared_invocation)
+        return self._stream_remote_mcp_result(prepared_invocation)
 
     def _stream_remote_mcp_result(
         self, prepared_invocation: _PreparedRemoteMCPToolInvocation
@@ -420,13 +420,10 @@ class MCPTool(Tool):
                     loaded_headers["Authorization"] = f"{tokens.token_type.capitalize()} {tokens.access_token}"
             return provider_entity, provider_entity.decrypt_server_url(), loaded_headers
 
-        if session_has_checked_out_connection(session):
-            # The caller already owns a checked-out connection; reusing it avoids
-            # opening a nested session that can exhaust a one-connection pool.
-            provider_entity, server_url, headers = load_provider_credentials(session)
-        else:
-            with session_factory.begin() as read_session:
-                provider_entity, server_url, headers = load_provider_credentials(read_session)
+        provider_entity, server_url, headers = load_provider_credentials(session)
+        # End the read transaction so no caller connection stays checked out
+        # while the remote MCP server is called.
+        session.commit()
 
         return _PreparedRemoteMCPToolInvocation(
             server_url=server_url,

@@ -387,53 +387,20 @@ class MCPToolManageService:
 
     def list_provider_tools(self, *, tenant_id: str, provider_id: str) -> ToolProviderApiEntity:
         """List tools from remote MCP server."""
-        if self._session.in_transaction():
-            return self._list_provider_tools_in_caller_session(tenant_id=tenant_id, provider_id=provider_id)
-
-        session_factory = sessionmaker_for(self._session)
-
-        # Read the provider in a short session so the idle caller session
-        # does not hold a transaction open across remote I/O.
-        with session_factory() as read_session, read_session.begin():
-            read_service = MCPToolManageService(session=read_session)
-            db_provider = read_service.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
-            provider_entity = db_provider.to_entity()
-
-            # Verify authentication
-            if not provider_entity.authed:
-                raise ValueError("Please auth the tool first")
-
-            # Prepare headers with auth token
-            headers = self._prepare_auth_headers(provider_entity)
-            server_url = provider_entity.decrypt_server_url()
-
-        # Retrieve tools from remote server outside any database scope.
-        try:
-            tools = self._retrieve_remote_mcp_tools(server_url, headers, provider_entity)
-        except MCPError as e:
-            raise ValueError(f"Failed to connect to MCP server: {e}") from e
-
-        # Update database with retrieved tools in a subsequent short transaction.
-        with session_factory() as write_session, write_session.begin():
-            write_service = MCPToolManageService(session=write_session)
-            return write_service._store_and_build_tool_response(
-                provider_id=provider_id,
-                tenant_id=tenant_id,
-                provider_entity=provider_entity,
-                tools=tools,
-            )
-
-    def _list_provider_tools_in_caller_session(self, *, tenant_id: str, provider_id: str) -> ToolProviderApiEntity:
-        # The caller already owns a transaction and its connection; refresh in that
-        # scope instead of opening a second connection on the same bind.
         db_provider = self.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
         provider_entity = db_provider.to_entity()
 
+        # Verify authentication
         if not provider_entity.authed:
             raise ValueError("Please auth the tool first")
 
+        # Prepare headers with auth token
         headers = self._prepare_auth_headers(provider_entity)
         server_url = provider_entity.decrypt_server_url()
+
+        # End the read transaction so no connection is held across remote I/O.
+        self._session.commit()
+
         try:
             tools = self._retrieve_remote_mcp_tools(server_url, headers, provider_entity)
         except MCPError as e:

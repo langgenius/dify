@@ -248,6 +248,7 @@ def test_tool_mcp_update_refreshes_tools_outside_caller_transaction(
     service = _TransactionObservingMCPService(sqlite_session, discovered, observed_transactions, observed_checked_out)
 
     response = service.list_provider_tools(tenant_id=TENANT_ID, provider_id=PROVIDER_ID)
+    sqlite_session.commit()
 
     assert observed_transactions == [False]
     assert observed_checked_out == [0]

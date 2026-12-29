@@ -320,7 +320,8 @@ class McpProviderRefreshApi(Resource):
         list; the response reports the result. Answers 404 when `provider_id`
         names no provider.
         """
-        with _session() as session, _mcp_errors():
+        session = ctx.session
+        with _mcp_errors():
             _require_provider(session, ctx.workspace.id, provider_id)
             session.commit()
             _service(session).list_provider_tools(

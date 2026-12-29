@@ -20,19 +20,6 @@ def create_session() -> Session:
     return get_session_maker()()
 
 
-def session_has_checked_out_connection(session: Session) -> bool:
-    """Return whether ``session`` already holds a checked-out connection.
-
-    A logical ``Session.begin()`` does not acquire a connection until the first SQL
-    statement. Callers can use this to decide whether reusing the session avoids
-    a nested checkout on a bounded connection pool.
-    """
-    transaction = session.get_transaction()
-    if transaction is None:
-        return False
-    return bool(transaction._connections)
-
-
 def sessionmaker_for(session: Session) -> sessionmaker[Session]:
     """A maker for new sessions on the same bind as ``session``.
 

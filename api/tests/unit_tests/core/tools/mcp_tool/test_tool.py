@@ -15,7 +15,7 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
@@ -538,6 +538,12 @@ class TestMcpToolCases:
                 fake_client_factory = _FakeMCPClientFactory(
                     checked_out=caller_pool.checkedout,
                 )
+                provider_statements: list[str] = []
+
+                def record_statement(*args: object) -> None:
+                    provider_statements.append(str(args[2]))
+
+                event.listen(caller_engine, "before_cursor_execute", record_statement)
                 tool = MCPTool(
                     entity=ToolEntity(
                         identity=ToolIdentity(
@@ -557,39 +563,30 @@ class TestMcpToolCases:
                     mcp_client_factory=fake_client_factory,
                 )
 
-                messages = None
-                messages_generator = None
                 with caller_session_factory.begin() as caller_session:
                     assert caller_session.in_transaction()
                     if active_caller:
                         caller_session.execute(text("SELECT 1"))
                         assert caller_pool.checkedout() == 1
-                        prepared = tool._prepare_remote_mcp_tool(
-                            {"query": "hello"}, user_id="user-1", session=caller_session
-                        )
-                        assert prepared.server_url == caller_server_url
-                        assert caller_pool.checkedout() == 1
-                        messages_generator = tool.invoke(
-                            session=caller_session,
-                            user_id="user-1",
-                            tool_parameters={"query": "hello"},
-                        )
-                        assert caller_pool.checkedout() == 1
                     else:
                         assert caller_pool.checkedout() == 0
-                        messages = list(
-                            tool.invoke(
-                                session=caller_session,
-                                user_id="user-1",
-                                tool_parameters={"query": "hello"},
-                            )
-                        )
-                        assert caller_pool.checkedout() == 0
+                    provider_statements.clear()
+
+                    messages_generator = tool.invoke(
+                        session=caller_session,
+                        user_id="user-1",
+                        tool_parameters={"query": "hello"},
+                    )
+
+                    assert any("tool_mcp_providers" in statement for statement in provider_statements)
+                    assert fake_client_factory.server_urls == []
+                    assert caller_pool.checkedout() == 0
+
+                    messages = list(messages_generator)
+                    assert caller_pool.checkedout() == 0
 
                 assert caller_pool.checkedout() == 0
-                if messages is None:
-                    assert messages_generator is not None
-                    messages = list(messages_generator)
+                event.remove(caller_engine, "before_cursor_execute", record_statement)
 
                 assert [_text_message(message).text for message in messages] == ["ok"]
                 assert fake_client_factory.server_urls == [caller_server_url]
