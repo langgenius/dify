@@ -1,6 +1,7 @@
+import type { ComponentProps } from 'react'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
+import { createElement } from 'react'
 import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { toast } from '@/app/notifications'
 import { ChatVarType } from '../../type'
@@ -20,12 +21,12 @@ vi.mock('@/app/notifications', async (importOriginal) => ({
   },
 }))
 
-const renderVariableModal = (props?: Partial<React.ComponentProps<typeof VariableModal>>) => {
+const renderVariableModal = (props?: Partial<ComponentProps<typeof VariableModal>>) => {
   const onClose = vi.fn()
   const onSave = vi.fn()
 
   const result = renderWorkflowComponent(
-    React.createElement(VariableModal, {
+    createElement(VariableModal, {
       onClose,
       onSave,
       ...props,
@@ -116,7 +117,7 @@ describe('variable-modal', () => {
     expect(screen.getByDisplayValue('secret')).toBeInTheDocument()
     expect(screen.getByDisplayValue('30')).toBeInTheDocument()
 
-    const timeoutInput = screen.getByDisplayValue('30') as HTMLInputElement
+    const timeoutInput = screen.getByDisplayValue<HTMLInputElement>('30')
     await user.clear(screen.getByDisplayValue('secret'))
     await user.clear(timeoutInput)
     await user.type(timeoutInput, '5')
@@ -200,9 +201,9 @@ describe('variable-modal', () => {
   it('should stop invalid variable names before they are stored in local state', async () => {
     const user = userEvent.setup()
     const { onSave } = renderVariableModal()
-    const input = screen.getByPlaceholderText(
+    const input = screen.getByPlaceholderText<HTMLInputElement>(
       'workflow.chatVariable.modal.namePlaceholder',
-    ) as HTMLInputElement
+    )
 
     fireEvent.change(input, { target: { value: '1bad' } })
     await user.click(screen.getByText('common.operation.save'))

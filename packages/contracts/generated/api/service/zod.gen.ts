@@ -70,24 +70,6 @@ export const zAnnotationReplyActionPayload = z.object({
 export const zAnyJsonValue = z.unknown()
 
 /**
- * AgentThought
- */
-export const zAgentThought = z.object({
-  answer: z.string().nullish(),
-  chain_id: z.string().nullish(),
-  created_at: z.int().nullish(),
-  files: z.array(z.string()),
-  id: z.string(),
-  message_id: z.string(),
-  observation: z.string().nullish(),
-  position: z.int(),
-  thought: z.string().nullish(),
-  tool: z.string().nullish(),
-  tool_input: z.string().nullish(),
-  tool_labels: zAnyJsonValue,
-})
-
-/**
  * AppFeedbackResponse
  */
 export const zAppFeedbackResponse = z.object({
@@ -120,6 +102,20 @@ export const zAppInfoResponse = z.object({
   mode: z.string(),
   name: z.string(),
   tags: z.array(z.string()),
+})
+
+/**
+ * AttachmentInfoDict
+ *
+ * Published attachment metadata; MIME type may be null for legacy uploads.
+ */
+export const zAttachmentInfoDict = z.object({
+  extension: z.string(),
+  id: z.string(),
+  mime_type: z.string().nullable(),
+  name: z.string(),
+  size: z.int(),
+  source_url: z.string(),
 })
 
 /**
@@ -502,21 +498,6 @@ export const zConversationVariableInfiniteScrollPaginationResponse = z.object({
   data: z.array(zConversationVariableResponse),
   has_more: z.boolean(),
   limit: z.int(),
-})
-
-/**
- * ConversationVariableUpdatePayload
- */
-export const zConversationVariableUpdatePayload = z.object({
-  value: z.unknown(),
-})
-
-/**
- * ConversationVariableUpdatePayload
- */
-export const zConversationVariableUpdatePayloadWithUser = z.object({
-  user: z.string().optional(),
-  value: z.unknown(),
 })
 
 /**
@@ -964,6 +945,66 @@ export const zAgentNotPublishedError = zErrorResponse.and(
 )
 
 /**
+ * AgentVersionNotFoundError
+ *
+ * Agent config version not found.
+ */
+export const zAgentVersionNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('agent_version_not_found_error'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * AppAbnormalStatusError
+ *
+ * The app's status is abnormal.
+ */
+export const zAppAbnormalStatusError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_abnormal_status'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * AppApiDisabledError
+ *
+ * The app's API service has been disabled.
+ */
+export const zAppApiDisabledError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_api_disabled'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * AppNotFoundError
+ *
+ * The app no longer exists.
+ */
+export const zAppNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_not_found'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * AppSuggestedQuestionsAfterAnswerDisabledError
+ *
+ * The 'Suggested Questions After Answer' feature is disabled.
+ */
+export const zAppSuggestedQuestionsAfterAnswerDisabledError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_suggested_questions_after_answer_disabled'),
+    status: z.literal(403),
+  }),
+)
+
+/**
  * AppUnavailableError
  *
  * App unavailable, please check your app configurations.
@@ -1012,6 +1053,78 @@ export const zCompletionRequestError = zErrorResponse.and(
 )
 
 /**
+ * ConversationCursorNotFoundError
+ *
+ * The conversation cursor is not in the current list. Refresh the list and try again.
+ */
+export const zConversationCursorNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('conversation_cursor_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * ConversationFirstMessageNotFoundError
+ *
+ * The conversation has no message from which to generate a name.
+ */
+export const zConversationFirstMessageNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('conversation_first_message_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * ConversationNotFoundError
+ *
+ * The conversation was not found for this user and app.
+ */
+export const zConversationNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('conversation_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * ConversationVariableNotFoundError
+ *
+ * The conversation variable was not found for this conversation.
+ */
+export const zConversationVariableNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('conversation_variable_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * ConversationVariableTypeMismatchError
+ *
+ * The new value does not match the conversation variable's type.
+ */
+export const zConversationVariableTypeMismatchError = zErrorResponse.and(
+  z.object({
+    code: z.literal('conversation_variable_type_mismatch'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * DatasetConcurrentUpdateError
+ *
+ * The dataset changed while it was being updated. Please retry the request.
+ */
+export const zDatasetConcurrentUpdateError = zErrorResponse.and(
+  z.object({
+    code: z.literal('dataset_concurrent_update'),
+    status: z.literal(409),
+  }),
+)
+
+/**
  * DatasetNameDuplicateError
  *
  * The dataset name already exists. Please modify your dataset name.
@@ -1020,6 +1133,18 @@ export const zDatasetNameDuplicateError = zErrorResponse.and(
   z.object({
     code: z.literal('dataset_name_duplicate'),
     status: z.literal(409),
+  }),
+)
+
+/**
+ * DatasetNotInitializedError
+ *
+ * The dataset is still being initialized or indexing. Please wait a moment.
+ */
+export const zDatasetNotInitializedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('dataset_not_initialized'),
+    status: z.literal(400),
   }),
 )
 
@@ -1044,6 +1169,18 @@ export const zEventStreamResponse = z.string()
  * ExecutionContentType
  */
 export const zExecutionContentType = z.enum(['human_input'])
+
+/**
+ * ExternalHitTestingRecordResponse
+ */
+export const zExternalHitTestingRecordResponse = z
+  .object({
+    content: z.string().nullish(),
+    metadata: z.record(z.string(), z.unknown()).nullish(),
+    score: z.number().nullish(),
+    title: z.string().nullish(),
+  })
+  .strict()
 
 /**
  * FeedbackListQuery
@@ -1187,6 +1324,18 @@ export const zFilenameNotExistsError = zErrorResponse.and(
 )
 
 /**
+ * ForbiddenError
+ *
+ * You don't have the permission to access the requested resource.
+ */
+export const zForbiddenError = zErrorResponse.and(
+  z.object({
+    code: z.literal('forbidden'),
+    status: z.literal(403),
+  }),
+)
+
+/**
  * HitTestingChildChunk
  */
 export const zHitTestingChildChunk = z.object({
@@ -1205,6 +1354,17 @@ export const zHitTestingDocument = z.object({
   doc_type: z.string().nullable(),
   id: z.string(),
   name: z.string(),
+})
+
+/**
+ * HitTestingExternalRetrievalModel
+ *
+ * Optional per-request overrides for an external knowledge provider.
+ */
+export const zHitTestingExternalRetrievalModel = z.object({
+  score_threshold: z.number().nullish(),
+  score_threshold_enabled: z.boolean().nullish(),
+  top_k: z.int().nullish(),
 })
 
 /**
@@ -1272,7 +1432,39 @@ export const zHitTestingRecord = z.object({
  */
 export const zHitTestingResponse = z.object({
   query: zHitTestingQuery,
-  records: z.array(zHitTestingRecord),
+  records: z.array(z.union([zHitTestingRecord, zExternalHitTestingRecordResponse])),
+})
+
+/**
+ * HumanInputActionResponse
+ */
+export const zHumanInputActionResponse = z.object({
+  button_style: zButtonStyle,
+  id: z.string(),
+  title: z.string(),
+})
+
+/**
+ * HumanInputFileListResponse
+ */
+export const zHumanInputFileListResponse = z.object({
+  allowed_file_extensions: z.array(z.string()),
+  allowed_file_types: z.array(zFileType),
+  allowed_file_upload_methods: z.array(zFileTransferMethod),
+  number_limits: z.int(),
+  output_variable_name: z.string(),
+  type: z.literal('file-list'),
+})
+
+/**
+ * HumanInputFileResponse
+ */
+export const zHumanInputFileResponse = z.object({
+  allowed_file_extensions: z.array(z.string()),
+  allowed_file_types: z.array(zFileType),
+  allowed_file_upload_methods: z.array(zFileTransferMethod),
+  output_variable_name: z.string(),
+  type: z.literal('file'),
 })
 
 /**
@@ -1288,7 +1480,7 @@ export const zHumanInputFormExpiredError = zErrorResponse.and(
 /**
  * HumanInputFormSubmitResponse
  */
-export const zHumanInputFormSubmitResponse = z.record(z.string(), z.never())
+export const zHumanInputFormSubmitResponse = z.record(z.string(), z.unknown())
 
 /**
  * HumanInputFormSubmittedError
@@ -1378,6 +1570,21 @@ export const zJsonValueType = z.unknown()
 export const zJsonValue = z.unknown()
 
 /**
+ * ConversationVariableUpdatePayload
+ */
+export const zConversationVariableUpdatePayload = z.object({
+  value: zJsonValue,
+})
+
+/**
+ * ConversationVariableUpdatePayload
+ */
+export const zConversationVariableUpdatePayloadWithUser = z.object({
+  user: z.string().optional(),
+  value: zJsonValue,
+})
+
+/**
  * DocumentResponse
  */
 export const zDocumentResponse = z.object({
@@ -1440,6 +1647,8 @@ export const zHumanInputFormSubmissionData = z.object({
 
 /**
  * HumanInputFormSubmitPayload
+ *
+ * Legacy Human Input v1 submit payload shared by existing runtime surfaces.
  */
 export const zHumanInputFormSubmitPayload = z.object({
   action: z.string(),
@@ -1448,6 +1657,8 @@ export const zHumanInputFormSubmitPayload = z.object({
 
 /**
  * HumanInputFormSubmitPayload
+ *
+ * Legacy Human Input v1 submit payload shared by existing runtime surfaces.
  */
 export const zHumanInputFormSubmitPayloadWithUser = z.object({
   action: z.string(),
@@ -1855,6 +2066,13 @@ export const zKnowledgeFsEmbeddingSettingsResponse = z.object({
 })
 
 /**
+ * KnowledgeFSLogicalDocumentDeletePayload
+ */
+export const zKnowledgeFsLogicalDocumentDeletePayload = z.object({
+  expectedRevision: z.int().gte(0),
+})
+
+/**
  * KnowledgeFSOnlineDocumentWorkflowImportItemPayload
  */
 export const zKnowledgeFsOnlineDocumentWorkflowImportItemPayload = z.object({
@@ -1982,6 +2200,8 @@ export const zKnowledgeFsPublicFailureResponse = z.object({
     'DOCUMENT_PARSER_UNAVAILABLE',
     'DOCUMENT_PARSER_UNSUPPORTED_TYPE',
     'DOCUMENT_PDF_RENDER_FAILED',
+    'DOCUMENT_SEMANTIC_GROUNDING_FAILED',
+    'DOCUMENT_SOURCE_NOT_FOUND',
     'DURABLE_DELETION_IDEMPOTENCY_CONFLICT',
     'EMBEDDING_DIMENSION_INVALID',
     'EMBEDDING_DIMENSION_UNSUPPORTED',
@@ -2170,43 +2390,6 @@ export const zKnowledgeFsQueryImageReference = z.object({
 })
 
 /**
- * KnowledgeFSAdmittedQueryRequest
- */
-export const zKnowledgeFsAdmittedQueryRequest = z.object({
-  activeDocumentIds: z.array(z.string()).max(100).optional(),
-  activeEntityIds: z.array(z.string()).max(100).optional(),
-  knowledgeSpaceId: z.string().min(1),
-  mode: z.enum(['auto', 'deep', 'fast', 'research']).nullish(),
-  query: z.string().max(16000).nullish(),
-  queryImages: z.array(zKnowledgeFsQueryImageReference).max(4).optional(),
-  sessionId: z.string().nullish(),
-})
-
-/**
- * KnowledgeFSQueryAdmissionResponse
- */
-export const zKnowledgeFsQueryAdmissionResponse = z.object({
-  expires_at: z.iso.datetime(),
-  operation_id: z.literal('createQuery'),
-  request: zKnowledgeFsAdmittedQueryRequest,
-  token: z.string(),
-  trace_id: z.string(),
-  url: z.string(),
-})
-
-/**
- * KnowledgeFSQueryCreatePayload
- */
-export const zKnowledgeFsQueryCreatePayload = z.object({
-  activeDocumentIds: z.array(z.string()).max(100).optional(),
-  activeEntityIds: z.array(z.string()).max(100).optional(),
-  mode: z.enum(['auto', 'deep', 'fast', 'research']).nullish(),
-  query: z.string().max(16000).nullish(),
-  queryImages: z.array(zKnowledgeFsQueryImageReference).max(4).optional(),
-  sessionId: z.string().nullish(),
-})
-
-/**
  * KnowledgeFSQueryImageResponse
  *
  * One query image a retrieval run was asked with, enriched for console display.
@@ -2391,6 +2574,109 @@ export const zKnowledgeFsResolvedDocumentReferenceResponse = z.object({
 })
 
 /**
+ * KnowledgeFSRetrievalCustomMetadataCondition
+ */
+export const zKnowledgeFsRetrievalCustomMetadataCondition = z.object({
+  comparisonOperator: z.enum([
+    '<',
+    '=',
+    '>',
+    'after',
+    'before',
+    'contains',
+    'empty',
+    'end with',
+    'in',
+    'is',
+    'is not',
+    'not contains',
+    'not empty',
+    'not in',
+    'start with',
+    '≠',
+    '≤',
+    '≥',
+  ]),
+  fieldType: z.enum(['number', 'string', 'time']),
+  name: z
+    .string()
+    .min(1)
+    .max(255)
+    .regex(/^[a-z][a-z0-9_]*$/),
+  value: z.union([z.string(), z.int(), z.number()]).nullish(),
+})
+
+/**
+ * KnowledgeFSRetrievalCustomMetadataFilter
+ */
+export const zKnowledgeFsRetrievalCustomMetadataFilter = z.object({
+  conditions: z.array(zKnowledgeFsRetrievalCustomMetadataCondition).max(50).optional(),
+  logicalOperator: z.enum(['and', 'or']).optional().default('and'),
+})
+
+/**
+ * KnowledgeFSRetrievalMetadataFilters
+ *
+ * Accept workflow field names and public aliases, emitting only supplied filters on admission.
+ */
+export const zKnowledgeFsRetrievalMetadataFilters = z.object({
+  createdAfter: z.string().max(64).nullish(),
+  createdBefore: z.string().max(64).nullish(),
+  customMetadata: zKnowledgeFsRetrievalCustomMetadataFilter.nullish(),
+  documentTypes: z.array(z.string().min(1).max(512)).max(100).nullish(),
+  entities: z.array(z.string().min(1).max(512)).max(100).nullish(),
+  freshnessStatuses: z.array(z.string().min(1).max(512)).max(100).nullish(),
+  languages: z.array(z.string().min(1).max(512)).max(100).nullish(),
+  nodeKinds: z
+    .array(z.enum(['chunk', 'image', 'section', 'summary', 'table']))
+    .max(100)
+    .nullish(),
+  sourceIds: z.array(z.string().min(1).max(512)).max(100).nullish(),
+  tags: z.array(z.string().min(1).max(512)).max(100).nullish(),
+})
+
+/**
+ * KnowledgeFSAdmittedQueryRequest
+ */
+export const zKnowledgeFsAdmittedQueryRequest = z.object({
+  activeDocumentIds: z.array(z.string()).max(100).optional(),
+  activeEntityIds: z.array(z.string()).max(100).optional(),
+  filters: zKnowledgeFsRetrievalMetadataFilters.nullish(),
+  knowledgeSpaceId: z.string().min(1),
+  mode: z.enum(['auto', 'deep', 'fast', 'research']).nullish(),
+  query: z.string().max(16000).nullish(),
+  queryImages: z.array(zKnowledgeFsQueryImageReference).max(4).optional(),
+  sessionId: z.string().nullish(),
+})
+
+/**
+ * KnowledgeFSQueryAdmissionResponse
+ */
+export const zKnowledgeFsQueryAdmissionResponse = z.object({
+  expires_at: z.iso.datetime(),
+  operation_id: z.literal('createQuery'),
+  request: zKnowledgeFsAdmittedQueryRequest,
+  token: z.string(),
+  trace_id: z.string(),
+  url: z.string(),
+})
+
+/**
+ * KnowledgeFSQueryCreatePayload
+ *
+ * Public interactive query. Filters narrow one request and confer no permission.
+ */
+export const zKnowledgeFsQueryCreatePayload = z.object({
+  activeDocumentIds: z.array(z.string()).max(100).optional(),
+  activeEntityIds: z.array(z.string()).max(100).optional(),
+  filters: zKnowledgeFsRetrievalMetadataFilters.nullish(),
+  mode: z.enum(['auto', 'deep', 'fast', 'research']).nullish(),
+  query: z.string().max(16000).nullish(),
+  queryImages: z.array(zKnowledgeFsQueryImageReference).max(4).optional(),
+  sessionId: z.string().nullish(),
+})
+
+/**
  * KnowledgeFSRetrievalSettingsResponse
  */
 export const zKnowledgeFsRetrievalSettingsResponse = z.object({
@@ -2492,6 +2778,8 @@ export const zKnowledgeFsDocumentProcessingTaskResponse = z.object({
       'DOCUMENT_PARSER_UNAVAILABLE',
       'DOCUMENT_PARSER_UNSUPPORTED_TYPE',
       'DOCUMENT_PDF_RENDER_FAILED',
+      'DOCUMENT_SEMANTIC_GROUNDING_FAILED',
+      'DOCUMENT_SOURCE_NOT_FOUND',
       'DURABLE_DELETION_IDEMPOTENCY_CONFLICT',
       'EMBEDDING_DIMENSION_INVALID',
       'EMBEDDING_DIMENSION_UNSUPPORTED',
@@ -2825,6 +3113,8 @@ export const zKnowledgeFsSourceCredentialTestResponse = z.object({
       'DOCUMENT_PARSER_UNAVAILABLE',
       'DOCUMENT_PARSER_UNSUPPORTED_TYPE',
       'DOCUMENT_PDF_RENDER_FAILED',
+      'DOCUMENT_SEMANTIC_GROUNDING_FAILED',
+      'DOCUMENT_SOURCE_NOT_FOUND',
       'DURABLE_DELETION_IDEMPOTENCY_CONFLICT',
       'EMBEDDING_DIMENSION_INVALID',
       'EMBEDDING_DIMENSION_UNSUPPORTED',
@@ -3067,6 +3357,8 @@ export const zKnowledgeFsSourceImportFailureResponse = z.object({
     'DOCUMENT_PARSER_UNAVAILABLE',
     'DOCUMENT_PARSER_UNSUPPORTED_TYPE',
     'DOCUMENT_PDF_RENDER_FAILED',
+    'DOCUMENT_SEMANTIC_GROUNDING_FAILED',
+    'DOCUMENT_SOURCE_NOT_FOUND',
     'DURABLE_DELETION_IDEMPOTENCY_CONFLICT',
     'EMBEDDING_DIMENSION_INVALID',
     'EMBEDDING_DIMENSION_UNSUPPORTED',
@@ -3215,6 +3507,7 @@ export const zKnowledgeFsSourceImportResponse = z.object({
  * KnowledgeFSSourcePageResponse
  */
 export const zKnowledgeFsSourcePageResponse = z.object({
+  has_children: z.boolean().nullish(),
   last_edited_time: z.string().nullish(),
   page_id: z.string(),
   page_name: z.string(),
@@ -3228,6 +3521,8 @@ export const zKnowledgeFsSourcePageResponse = z.object({
 export const zKnowledgeFsSourcePagesQuery = z.object({
   cursor: z.string().min(1).max(4096).nullish(),
   limit: z.int().gte(1).lte(200).optional().default(50),
+  parentId: z.string().min(1).max(4096).nullish(),
+  view: z.literal('tree').nullish(),
 })
 
 /**
@@ -3368,6 +3663,8 @@ export const zKnowledgeFsSourceWorkflowResponse = z.object({
       'DOCUMENT_PARSER_UNAVAILABLE',
       'DOCUMENT_PARSER_UNSUPPORTED_TYPE',
       'DOCUMENT_PDF_RENDER_FAILED',
+      'DOCUMENT_SEMANTIC_GROUNDING_FAILED',
+      'DOCUMENT_SOURCE_NOT_FOUND',
       'DURABLE_DELETION_IDEMPOTENCY_CONFLICT',
       'EMBEDDING_DIMENSION_INVALID',
       'EMBEDDING_DIMENSION_UNSUPPORTED',
@@ -3681,18 +3978,26 @@ export const zBlockingRetrieverResourceResponse = z.object({
   data_source_type: z.string().nullish(),
   dataset_id: z.uuid().nullish(),
   dataset_name: z.string().nullish(),
+  doc_metadata: z.record(z.string(), zJsonValue).nullish(),
+  document_asset_id: z.string().nullish(),
   document_id: z.uuid().nullish(),
   document_name: z.string().nullish(),
+  document_revision: z.int().nullish(),
+  document_version: z.int().nullish(),
+  files: z.array(zAttachmentInfoDict).nullish(),
   hit_count: z.int().nullish(),
   id: z.uuid().nullish(),
   index_node_hash: z.string().nullish(),
   knowledge_fs_citation: zKnowledgeFsCitation.nullish(),
   message_id: z.uuid().nullish(),
+  page: z.int().nullish(),
   position: z.int(),
+  retriever_from: z.string().nullish(),
   score: z.number().nullish(),
   segment_id: z.uuid().nullish(),
   segment_position: z.int().nullish(),
   summary: z.string().nullish(),
+  title: z.string().nullish(),
   word_count: z.int().nullish(),
 })
 
@@ -3919,6 +4224,18 @@ export const zMessageFeedbackPayloadWithUser = z.object({
   rating: z.enum(['dislike', 'like']).nullish(),
   user: z.string(),
 })
+
+/**
+ * MessageFeedbackRatingRequiredError
+ *
+ * A rating is required when there is no existing feedback to remove.
+ */
+export const zMessageFeedbackRatingRequiredError = zErrorResponse.and(
+  z.object({
+    code: z.literal('message_feedback_rating_required'),
+    status: z.literal(400),
+  }),
+)
 
 /**
  * MessageFile
@@ -4249,7 +4566,7 @@ export const zPreProcessingRule = z.object({
 /**
  * ProcessRuleMode
  *
- * Dataset Process Rule Mode
+ * Dataset process-rule mode.
  */
 export const zProcessRuleMode = z.enum(['automatic', 'custom', 'hierarchical'])
 
@@ -4279,18 +4596,6 @@ export const zProviderModelWithStatusEntity = z.object({
 export const zProviderNotInitializeError = zErrorResponse.and(
   z.object({
     code: z.literal('provider_not_initialize'),
-    status: z.literal(400),
-  }),
-)
-
-/**
- * ProviderNotSupportSpeechToTextError
- *
- * Provider not support speech to text.
- */
-export const zProviderNotSupportSpeechToTextError = zErrorResponse.and(
-  z.object({
-    code: z.literal('provider_not_support_speech_to_text'),
     status: z.literal(400),
   }),
 )
@@ -4668,7 +4973,7 @@ export const zSegmentUpdatePayload = z.object({
  * Segmentation
  */
 export const zSegmentation = z.object({
-  chunk_overlap: z.int().optional().default(0),
+  chunk_overlap: z.int().gte(0).optional().default(0),
   max_tokens: z.int(),
   separator: z.string().optional().default('\n'),
 })
@@ -4690,6 +4995,55 @@ export const zProcessRule = z.object({
   mode: zProcessRuleMode,
   rules: zRule.nullish(),
 })
+
+export const zServiceSpeechPayload = z.intersection(
+  z.union([
+    z.object({
+      message_id: z.uuid(),
+      streaming: z.boolean().nullish(),
+      text: z.string().nullish(),
+      voice: z.string().nullish(),
+    }),
+    z.object({
+      message_id: z.uuid().nullish(),
+      streaming: z.boolean().nullish(),
+      text: z.string().regex(/.*\S.*/),
+      voice: z.string().nullish(),
+    }),
+  ]),
+  z.object({
+    message_id: z.uuid().nullish(),
+    streaming: z.boolean().nullish(),
+    text: z.string().nullish(),
+    voice: z.string().nullish(),
+  }),
+)
+
+export const zServiceSpeechPayloadWithUser = z.intersection(
+  z.union([
+    z.object({
+      message_id: z.uuid(),
+      streaming: z.boolean().nullish(),
+      text: z.string().nullish(),
+      user: z.string().optional(),
+      voice: z.string().nullish(),
+    }),
+    z.object({
+      message_id: z.uuid().nullish(),
+      streaming: z.boolean().nullish(),
+      text: z.string().regex(/.*\S.*/),
+      user: z.string().optional(),
+      voice: z.string().nullish(),
+    }),
+  ]),
+  z.object({
+    message_id: z.uuid().nullish(),
+    streaming: z.boolean().nullish(),
+    text: z.string().nullish(),
+    user: z.string().optional(),
+    voice: z.string().nullish(),
+  }),
+)
 
 /**
  * SimpleAccountResponse
@@ -4832,6 +5186,11 @@ export const zParameters = z.object({
   sensitive_word_avoidance: z.object({
     enabled: z.boolean().optional(),
   }),
+  show_thoughts: z
+    .object({
+      enabled: z.boolean().optional(),
+    })
+    .optional(),
   speech_to_text: z.object({
     enabled: z.boolean().optional(),
   }),
@@ -5189,27 +5548,6 @@ export const zTagUpdatePayload = z.object({
 })
 
 /**
- * TextToAudioPayload
- */
-export const zTextToAudioPayload = z.object({
-  message_id: z.uuid().nullish(),
-  streaming: z.boolean().nullish(),
-  text: z.string().nullish(),
-  voice: z.string().nullish(),
-})
-
-/**
- * TextToAudioPayload
- */
-export const zTextToAudioPayloadWithUser = z.object({
-  message_id: z.uuid().nullish(),
-  streaming: z.boolean().nullish(),
-  text: z.string().nullish(),
-  user: z.string().optional(),
-  voice: z.string().nullish(),
-})
-
-/**
  * TooManyFilesError
  *
  * Only one file is allowed.
@@ -5220,6 +5558,58 @@ export const zTooManyFilesError = zErrorResponse.and(
     status: z.literal(400),
   }),
 )
+
+/**
+ * ToolCallLimitMetadata
+ *
+ * Usage at this call's dispatch boundary and its authoritative disposition.
+ */
+export const zToolCallLimitMetadata = z.object({
+  execution_status: z.enum(['executed', 'not_executed', 'unconfirmed']),
+  limit: z.int().gt(0),
+  reason: z.enum(['call_limit_reached', 'duplicate_tool_call']).nullish(),
+  tool_identity: z.string().min(1),
+  used: z.int().gte(0),
+})
+
+/**
+ * AgentToolActivity
+ *
+ * One native tool call's application-owned, persistable display metadata.
+ *
+ * Native call identity is independent of its display name and the SQL thought
+ * row. Tool inputs, credentials and successful observations remain outside
+ * this sidecar; ``error`` is a bounded failure description for display.
+ * Missing metadata on older thoughts conveys no execution or quota claim.
+ */
+export const zAgentToolActivity = z.object({
+  call_limit: zToolCallLimitMetadata.nullish(),
+  error: z.string().nullish(),
+  id: z.string().min(1),
+  run_id: z.string().min(1),
+  status: z.enum(['cancelled', 'failed', 'not_executed', 'running', 'started', 'succeeded']),
+  tool_call_id: z.string().min(1),
+  tool_name: z.string().min(1),
+})
+
+/**
+ * AgentThought
+ */
+export const zAgentThought = z.object({
+  answer: z.string().nullish(),
+  chain_id: z.string().nullish(),
+  created_at: z.int().nullish(),
+  files: z.array(z.string()),
+  id: z.string(),
+  message_id: z.string(),
+  observation: z.string().nullish(),
+  position: z.int(),
+  thought: z.string().nullish(),
+  tool: z.string().nullish(),
+  tool_activity: zAgentToolActivity.nullish(),
+  tool_input: z.string().nullish(),
+  tool_labels: zAnyJsonValue,
+})
 
 /**
  * ToolIcon
@@ -5302,6 +5692,60 @@ export const zUserActionConfig = z.object({
 export const zValueSourceType = z.enum(['constant', 'variable'])
 
 /**
+ * HumanInputStringListSourceResponse
+ */
+export const zHumanInputStringListSourceResponse = z.object({
+  selector: z.array(z.string()),
+  type: zValueSourceType,
+  value: z.array(z.string()),
+})
+
+/**
+ * HumanInputSelectResponse
+ */
+export const zHumanInputSelectResponse = z.object({
+  option_source: zHumanInputStringListSourceResponse,
+  output_variable_name: z.string(),
+  type: z.literal('select'),
+})
+
+/**
+ * HumanInputStringSourceResponse
+ */
+export const zHumanInputStringSourceResponse = z.object({
+  selector: z.array(z.string()),
+  type: zValueSourceType,
+  value: z.string(),
+})
+
+/**
+ * HumanInputParagraphResponse
+ */
+export const zHumanInputParagraphResponse = z.object({
+  default: zHumanInputStringSourceResponse.nullable(),
+  output_variable_name: z.string(),
+  type: z.literal('paragraph'),
+})
+
+export const zHumanInputResponse = z.discriminatedUnion('type', [
+  zHumanInputParagraphResponse,
+  zHumanInputSelectResponse,
+  zHumanInputFileResponse,
+  zHumanInputFileListResponse,
+])
+
+/**
+ * HumanInputFormDefinitionResponse
+ */
+export const zHumanInputFormDefinitionResponse = z.object({
+  expiration_time: z.int().nullish(),
+  form_content: z.string(),
+  inputs: z.array(zHumanInputResponse),
+  resolved_default_values: z.record(z.string(), z.string()),
+  user_actions: z.array(zHumanInputActionResponse),
+})
+
+/**
  * StringListSource
  */
 export const zStringListSource = z.object({
@@ -5358,6 +5802,7 @@ export const zHumanInputFormDefinition = z.object({
   form_content: z.string(),
   form_id: z.string(),
   form_token: z.string().nullish(),
+  form_version: z.enum(['1', '2']).optional().default('1'),
   inputs: z.array(zFormInputConfig).optional(),
   node_id: z.string(),
   node_title: z.string(),
@@ -5373,17 +5818,6 @@ export const zHumanInputContent = z.object({
   submitted: z.boolean(),
   type: zExecutionContentType.optional().default('human_input'),
   workflow_run_id: z.string(),
-})
-
-/**
- * HumanInputFormDefinitionResponse
- */
-export const zHumanInputFormDefinitionResponse = z.object({
-  expiration_time: z.int().nullish(),
-  form_content: z.string(),
-  inputs: z.array(zFormInputConfig),
-  resolved_default_values: z.record(z.string(), z.string()),
-  user_actions: z.array(zUserActionConfig),
 })
 
 /**
@@ -5578,14 +6012,8 @@ export const zDocumentTextUpdate = z.intersection(
  * HitTestingPayload
  */
 export const zHitTestingPayload = z.object({
-  attachment_ids: z.array(z.string()).nullish(),
-  external_retrieval_model: z
-    .object({
-      score_threshold: z.number().optional(),
-      score_threshold_enabled: z.boolean().optional(),
-      top_k: z.int().optional(),
-    })
-    .nullish(),
+  attachment_ids: z.array(z.uuid()).nullish(),
+  external_retrieval_model: zHitTestingExternalRetrievalModel.nullish(),
   query: z.string().max(250),
   retrieval_model: zRetrievalModel.nullish(),
 })
@@ -5888,9 +6316,33 @@ export const zWorkflowVersionExecutionNotAllowedError = zErrorResponse.and(
 )
 
 /**
+ * WorkspaceArchivedError
+ *
+ * The workspace's status is archived.
+ */
+export const zWorkspaceArchivedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('workspace_archived'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * WorkspaceNotFoundError
+ *
+ * Tenant does not exist.
+ */
+export const zWorkspaceNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('workspace_not_found'),
+    status: z.literal(403),
+  }),
+)
+
+/**
  * HumanInputFormSubmitResponse
  */
-export const zHumanInputFormSubmitResponseWritable = z.record(z.string(), z.never())
+export const zHumanInputFormSubmitResponseWritable = z.record(z.string(), z.unknown())
 
 /**
  * MessageListItem
@@ -6087,7 +6539,7 @@ export const zGetConversationsQuery = z.object({
 })
 
 /**
- * Successfully retrieved conversations list.
+ * Conversations retrieved successfully.
  */
 export const zGetConversationsResponse = zConversationInfiniteScrollPagination
 
@@ -6109,7 +6561,7 @@ export const zPostConversationsByConversationIdNamePath = z.object({
 })
 
 /**
- * Conversation renamed successfully.
+ * Conversation renamed successfully; model failure preserves the existing name.
  */
 export const zPostConversationsByConversationIdNameResponse = zSimpleConversation
 
@@ -6125,7 +6577,7 @@ export const zGetConversationsByConversationIdVariablesQuery = z.object({
 })
 
 /**
- * Successfully retrieved conversation variables.
+ * Conversation variables retrieved successfully.
  */
 export const zGetConversationsByConversationIdVariablesResponse =
   zConversationVariableInfiniteScrollPaginationResponse
@@ -7086,6 +7538,26 @@ export const zGetKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsQuery = z.obje
 export const zGetKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsResponse =
   zKnowledgeFsLogicalDocumentListResponse
 
+export const zDeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdBody =
+  zKnowledgeFsLogicalDocumentDeletePayload
+
+export const zDeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdHeaders = z.object(
+  {
+    'Idempotency-Key': z.string().min(8).max(255),
+  },
+)
+
+export const zDeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdPath = z.object({
+  control_space_id: z.string(),
+  document_id: z.string(),
+})
+
+/**
+ * Agent Knowledge Base logical document deletion accepted
+ */
+export const zDeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdResponse =
+  zKnowledgeFsDurableDeletionAcceptedResponse
+
 export const zGetKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdPath = z.object({
   control_space_id: z.string(),
   document_id: z.string(),
@@ -7604,6 +8076,8 @@ export const zGetKnowledgeFsSpacesByControlSpaceIdSourcesBySourceIdPagesPath = z
 export const zGetKnowledgeFsSpacesByControlSpaceIdSourcesBySourceIdPagesQuery = z.object({
   cursor: z.string().min(1).max(4096).optional(),
   limit: z.int().gte(1).lte(200).optional().default(50),
+  parentId: z.string().min(1).max(4096).optional(),
+  view: z.string().optional(),
 })
 
 /**
@@ -7807,14 +8281,14 @@ export const zGetParametersResponse = zParameters
  */
 export const zGetSiteResponse = zSite
 
-export const zPostTextToAudioBody = zTextToAudioPayloadWithUser
+export const zPostTextToAudioBody = zServiceSpeechPayloadWithUser
 
 /**
  * Returns the generated audio. The `Content-Type` header reflects the provider audio container, verified from the response bytes when recognizable. The binary response can be AAC, FLAC, MP4, MP3, Ogg, WAV, or WebM.
  */
-export const zPostTextToAudioResponse = z.custom<Blob | File>(
-  (value) => value instanceof Blob || value instanceof File,
-)
+export const zPostTextToAudioResponse = z
+  .custom<Blob | File>((value) => value instanceof Blob || value instanceof File)
+  .nullable()
 
 export const zGetWorkflowByWorkflowRunIdEventsPath = z.object({
   workflow_run_id: z.string(),

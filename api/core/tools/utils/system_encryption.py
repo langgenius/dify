@@ -13,6 +13,8 @@ from configs import dify_config
 
 logger = logging.getLogger(__name__)
 
+_DICT_ADAPTER: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
+
 
 class EncryptionError(Exception):
     """Encryption/decryption specific error"""
@@ -66,7 +68,7 @@ class SystemEncrypter:
             cipher = AES.new(self.key, AES.MODE_CBC, iv)
 
             # Encrypt data
-            padded_data = pad(TypeAdapter(dict).dump_json(dict(params)), AES.block_size)
+            padded_data = pad(_DICT_ADAPTER.dump_json(dict(params)), AES.block_size)
             encrypted_data = cipher.encrypt(padded_data)
 
             # Combine IV and encrypted data
@@ -118,7 +120,7 @@ class SystemEncrypter:
             unpadded_data = unpad(decrypted_data, AES.block_size)
 
             # Parse JSON
-            params: Mapping[str, Any] = TypeAdapter(Mapping[str, Any]).validate_json(unpadded_data)
+            params: Mapping[str, Any] = _DICT_ADAPTER.validate_json(unpadded_data)
 
             if not isinstance(params, dict):
                 raise ValueError("Decrypted data is not a valid dictionary")

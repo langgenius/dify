@@ -3,22 +3,26 @@ import type {
   WorkflowFeaturesConfigPayload,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
-import type {
-  BlockEnum,
-  ConversationVariable,
-  EnvironmentVariable,
-} from '@/app/components/workflow/types'
-import type { FetchWorkflowDraftResponse, VarInInspect } from '@/types/workflow'
-import { consoleClient } from '@/service/console'
-import { get } from './base'
+import type { ConversationVariable, EnvironmentVariable } from '@/app/components/workflow/types'
+import type { FetchWorkflowDraftResponse, HumanInputFormData, VarInInspect } from '@/types/workflow'
+import { zConsoleHumanInputV2SubmitPayload } from '@dify/contracts/api/console/form/zod.gen'
+import { consoleClient } from './console'
 
 export type EnvironmentVariablePatch = {
   environmentVariables: EnvironmentVariable[]
   deletedEnvironmentVariableIds: string[]
 }
 
-export const fetchWorkflowDraft = (url: string) => {
-  return get(url, {}, { silent: true }) as Promise<FetchWorkflowDraftResponse>
+export const fetchAppWorkflowDraft = (appId: string) => {
+  return consoleClient.apps.byAppId.workflows.draft.get({
+    params: { app_id: appId },
+  }) as Promise<FetchWorkflowDraftResponse>
+}
+
+export const fetchPipelineWorkflowDraft = (pipelineId: string) => {
+  return consoleClient.rag.pipelines.byPipelineId.workflows.draft.get({
+    params: { pipeline_id: pipelineId },
+  }) as Promise<FetchWorkflowDraftResponse>
 }
 
 export const singleNodeRun = (
@@ -43,22 +47,6 @@ export const singleNodeRun = (
         body,
       })
   }
-}
-
-export const fetchNodeDefault = (appId: string, blockType: BlockEnum, query = {}) => {
-  return consoleClient.apps.byAppId.workflows.defaultWorkflowBlockConfigs.byBlockType.get({
-    params: { app_id: appId, block_type: blockType },
-    query: { q: JSON.stringify(query) },
-  })
-}
-
-export const fetchPipelineNodeDefault = (pipelineId: string, blockType: BlockEnum, query = {}) => {
-  return consoleClient.rag.pipelines.byPipelineId.workflows.defaultWorkflowBlockConfigs.byBlockType.get(
-    {
-      params: { pipeline_id: pipelineId, block_type: blockType },
-      query: { q: JSON.stringify(query) },
-    },
-  )
 }
 
 const fetchAllInspectVarsOnePage = (resource: EditorResource, page: number) => {
@@ -171,7 +159,14 @@ export const submitHumanInputForm = (
     inputs: Record<string, unknown>
     action: string
   },
+  formVersion?: HumanInputFormData['form_version'],
 ) => {
+  if (formVersion === '2') {
+    return consoleClient.form.humanInput.v2.byFormToken.post({
+      params: { form_token: token },
+      body: zConsoleHumanInputV2SubmitPayload.parse(data),
+    })
+  }
   return consoleClient.form.humanInput.byFormToken.post({
     params: { form_token: token },
     body: data,

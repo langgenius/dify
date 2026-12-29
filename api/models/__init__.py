@@ -8,6 +8,7 @@ from .account import (
     TenantAccountRole,
     TenantStatus,
 )
+from .account_webapp import AccountWebApp
 from .agent import (
     Agent,
     AgentConfigDraft,
@@ -30,6 +31,7 @@ from .agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
+from .agent_call import AgentCall, AgentCallContext, AgentCallMessage, AgentCallParentRun
 from .agent_sandbox_usage import AgentSandboxExecution, AgentSandboxUsageEvent
 from .api_based_extension import APIBasedExtension, APIBasedExtensionPoint
 from .application_trace import ApplicationTraceBatch, ApplicationTraceInvocation, ApplicationTraceRun
@@ -38,6 +40,7 @@ from .comment import (
     WorkflowCommentMention,
     WorkflowCommentReply,
 )
+from .composer_candidate import ComposerCandidateOperation, ComposerDraftRevision
 from .credential_permission import CredentialPermission
 from .credential_permission import CredentialType as CredentialPermissionType
 from .dataset import (
@@ -61,16 +64,76 @@ from .dataset import (
     TidbAuthBinding,
     Whitelist,
 )
+from .end_user_connection import AppConnection, EndUserConnection, SessionConnection
 from .enums import (
     AppTriggerStatus,
     AppTriggerType,
-    CreatorUserRole,
     PermissionEnum,
     WorkflowRunTriggeredFrom,
     WorkflowTriggerStatus,
 )
+from .evaluation import (
+    EvaluationConfiguration,
+    EvaluationRun,
+    EvaluationRunItem,
+    EvaluationRunItemStatus,
+    EvaluationRunStatus,
+    EvaluationTargetType,
+)
 from .execution_extra_content import ExecutionExtraContent, HumanInputContent
+from .external_agent import (
+    ExternalAgentCommand,
+    ExternalAgentConnectionRevision,
+    ExternalAgentContextSlot,
+    ExternalAgentFileLease,
+    ExternalAgentHead,
+    ExternalAgentInvocation,
+    ExternalAgentOperation,
+    ExternalAgentVerification,
+    ExternalWorkflowBudget,
+)
+from .external_agent_trace import (
+    ExternalAgentDataTombstone,
+    ExternalAgentTraceDelivery,
+    ExternalAgentTraceReceipt,
+    ExternalAgentTraceRecord,
+    ExternalAgentTraceStep,
+    ExternalAgentTraceTarget,
+    ExternalAgentTraceUsageSummary,
+    ExternalAgentTracingConfig,
+)
+from .file_scan import (
+    FileScanFallbackAction,
+    FileScanPolicy,
+    FileScanProvider,
+    FileScanProviderStatus,
+    FileScanRecord,
+    FileScanRecordStatus,
+)
+from .file_transfer import FileTransfer
 from .human_input import HumanInputForm, HumanInputFormUploadFile, HumanInputFormUploadToken
+from .human_input_v2 import (
+    ContactSubjectType,
+    HumanInputContactIdentity,
+    HumanInputEmailProvider,
+    HumanInputExternalContactProfile,
+    HumanInputIMBinding,
+    HumanInputIMChannel,
+    HumanInputIMIdentity,
+    HumanInputIMReconciliationChange,
+    HumanInputIMSyncResult,
+    HumanInputIMSyncRun,
+    HumanInputPlatformContactWorkspaceEntry,
+    IMBindingReconciliationSnapshot,
+    IMIdentityRawPayload,
+    IMIdentityReconciliationSnapshot,
+    IMMessageEvent,
+    IMSyncContactSnapshot,
+    IMSyncDirectoryEntryPayload,
+    IMSyncIdentitySnapshot,
+)
+from .installed_app_connection import InstalledAppConnectionConfiguration
+from .knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
 from .knowledge_fs import (
     AppKnowledgeFSSpaceJoin,
     KnowledgeFSApiCredential,
@@ -151,13 +214,20 @@ from .model import (
     Site,
     Tag,
     TagBinding,
-    TenantCreditPool,
     TraceAppConfig,
     TrialApp,
     UploadFile,
 )
-from .oauth import DatasourceOauthParamConfig, DatasourceProvider, OAuthAccessToken
+from .oauth import (
+    DatasourceOauthParamConfig,
+    DatasourceProvider,
+    OAuthAccessToken,
+    OAuthClient,
+    OAuthGrant,
+    OAuthRefreshToken,
+)
 from .onboarding import AccountStepByStepTourState
+from .personal_access_token import PersonalAccessToken
 from .provider import (
     LoadBalancingModelConfig,
     Provider,
@@ -221,7 +291,12 @@ __all__ = [
     "AccountStatus",
     "AccountStepByStepTourState",
     "AccountTrialAppRecord",
+    "AccountWebApp",
     "Agent",
+    "AgentCall",
+    "AgentCallContext",
+    "AgentCallMessage",
+    "AgentCallParentRun",
     "AgentConfigDraft",
     "AgentConfigDraftType",
     "AgentConfigRevision",
@@ -248,6 +323,7 @@ __all__ = [
     "App",
     "AppAnnotationHitHistory",
     "AppAnnotationSetting",
+    "AppConnection",
     "AppDatasetJoin",
     "AppKnowledgeFSSpaceJoin",
     "AppMCPServer",
@@ -263,9 +339,11 @@ __all__ = [
     "BuiltinToolProvider",
     "CeleryTask",
     "CeleryTaskSet",
+    "ComposerCandidateOperation",
+    "ComposerDraftRevision",
+    "ContactSubjectType",
     "Conversation",
     "ConversationVariable",
-    "CreatorUserRole",
     "CredentialPermission",
     "CredentialPermissionType",
     "CustomizedSnippet",
@@ -291,17 +369,68 @@ __all__ = [
     "DocumentSegment",
     "Embedding",
     "EndUser",
+    "EndUserConnection",
+    "EvaluationConfiguration",
+    "EvaluationRun",
+    "EvaluationRunItem",
+    "EvaluationRunItemStatus",
+    "EvaluationRunStatus",
+    "EvaluationTargetType",
     "ExecutionExtraContent",
     "ExporleBanner",
+    "ExternalAgentCommand",
+    "ExternalAgentConnectionRevision",
+    "ExternalAgentContextSlot",
+    "ExternalAgentDataTombstone",
+    "ExternalAgentFileLease",
+    "ExternalAgentHead",
+    "ExternalAgentInvocation",
+    "ExternalAgentOperation",
+    "ExternalAgentTraceDelivery",
+    "ExternalAgentTraceReceipt",
+    "ExternalAgentTraceRecord",
+    "ExternalAgentTraceStep",
+    "ExternalAgentTraceTarget",
+    "ExternalAgentTraceUsageSummary",
+    "ExternalAgentTracingConfig",
+    "ExternalAgentVerification",
     "ExternalKnowledgeApis",
     "ExternalKnowledgeBindings",
+    "ExternalWorkflowBudget",
+    "FileScanFallbackAction",
+    "FileScanPolicy",
+    "FileScanProvider",
+    "FileScanProviderStatus",
+    "FileScanRecord",
+    "FileScanRecordStatus",
+    "FileTransfer",
+    "HumanInputContactIdentity",
     "HumanInputContent",
+    "HumanInputEmailProvider",
+    "HumanInputExternalContactProfile",
     "HumanInputForm",
     "HumanInputFormUploadFile",
     "HumanInputFormUploadToken",
+    "HumanInputIMBinding",
+    "HumanInputIMChannel",
+    "HumanInputIMIdentity",
+    "HumanInputIMReconciliationChange",
+    "HumanInputIMSyncResult",
+    "HumanInputIMSyncRun",
+    "HumanInputPlatformContactWorkspaceEntry",
+    "IMBindingReconciliationSnapshot",
+    "IMIdentityRawPayload",
+    "IMIdentityReconciliationSnapshot",
+    "IMMessageEvent",
+    "IMSyncContactSnapshot",
+    "IMSyncDirectoryEntryPayload",
+    "IMSyncIdentitySnapshot",
     "IconType",
     "InstalledApp",
+    "InstalledAppConnectionConfiguration",
     "InvitationCode",
+    "KnowledgeAgentGrantSpace",
+    "KnowledgeAgentWorkspaceSetting",
     "KnowledgeFSApiCredential",
     "KnowledgeFSApiCredentialStatus",
     "KnowledgeFSAppSpaceJoinStatus",
@@ -353,8 +482,12 @@ __all__ = [
     "MessageFeedback",
     "MessageFile",
     "OAuthAccessToken",
+    "OAuthClient",
+    "OAuthGrant",
+    "OAuthRefreshToken",
     "OperationLog",
     "PermissionEnum",
+    "PersonalAccessToken",
     "PinnedConversation",
     "Provider",
     "ProviderModel",
@@ -367,6 +500,7 @@ __all__ = [
     "ResourceAccessTokenRelation",
     "ResourceAccessTokenResourceType",
     "SavedMessage",
+    "SessionConnection",
     "Site",
     "Skill",
     "SkillDraftFile",
@@ -379,7 +513,6 @@ __all__ = [
     "Tenant",
     "TenantAccountJoin",
     "TenantAccountRole",
-    "TenantCreditPool",
     "TenantDefaultModel",
     "TenantPreferredModelProvider",
     "TenantStatus",

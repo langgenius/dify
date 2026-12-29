@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import cast, override
 
-from sqlalchemy import case, select, update
+from sqlalchemy import Select, and_, case, exists, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
-from models.knowledge_fs import KnowledgeFSControlSpace, KnowledgeFSControlSpaceState
+from models.knowledge_fs import (
+    KnowledgeFSControlSpace,
+    KnowledgeFSControlSpacePermission,
+    KnowledgeFSControlSpacePermissionRole,
+    KnowledgeFSControlSpacePermissionStatus,
+    KnowledgeFSControlSpaceState,
+    KnowledgeFSControlSpaceVisibility,
+)
 from repositories.knowledge_fs_control_space_repository import (
     KnowledgeFSControlSpaceCASUpdate,
     KnowledgeFSControlSpaceRepository,
@@ -184,4 +192,108 @@ class SQLAlchemyKnowledgeFSControlSpaceRepository(KnowledgeFSControlSpaceReposit
         return tuple(self._session.scalars(statement).all())
 
 
-__all__ = ["SQLAlchemyKnowledgeFSControlSpaceRepository"]
+def visible_control_space_statement(*, tenant_id: str, account_id: str) -> Select[tuple[KnowledgeFSControlSpace]]:
+    """Build the admitted tenant's lifecycle and visibility filters before pagination or any KFS request."""
+
+    active_permission = exists().where(
+        KnowledgeFSControlSpacePermission.tenant_id == KnowledgeFSControlSpace.tenant_id,
+        KnowledgeFSControlSpacePermission.control_space_id == KnowledgeFSControlSpace.id,
+        KnowledgeFSControlSpacePermission.account_id == account_id,
+        KnowledgeFSControlSpacePermission.status == KnowledgeFSControlSpacePermissionStatus.ACTIVE,
+    )
+    return select(KnowledgeFSControlSpace).where(
+        KnowledgeFSControlSpace.tenant_id == tenant_id,
+        KnowledgeFSControlSpace.state.not_in(
+            (KnowledgeFSControlSpaceState.DELETING, KnowledgeFSControlSpaceState.DELETED)
+        ),
+        or_(
+            KnowledgeFSControlSpace.owner_account_id == account_id,
+            KnowledgeFSControlSpace.visibility == KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS,
+            and_(
+                KnowledgeFSControlSpace.visibility == KnowledgeFSControlSpaceVisibility.PARTIAL_MEMBERS,
+                active_permission,
+            ),
+        ),
+    )
+
+
+def resolve_local_role(
+    session: Session,
+    *,
+    control_space: KnowledgeFSControlSpace,
+    account_id: str,
+) -> KnowledgeFSControlSpacePermissionRole | None:
+    """Resolve an account's local role on an already scoped control space.
+
+    The caller owns the session and any transaction. A missing or inactive
+    explicit grant falls back to the current visibility policy. No writes occur.
+    """
+    if control_space.owner_account_id == account_id:
+        return KnowledgeFSControlSpacePermissionRole.OWNER
+    # Retain member selections for later sharing without granting access while private.
+    if control_space.visibility is KnowledgeFSControlSpaceVisibility.ONLY_ME:
+        return None
+    permission = session.scalar(
+        select(KnowledgeFSControlSpacePermission).where(
+            KnowledgeFSControlSpacePermission.tenant_id == control_space.tenant_id,
+            KnowledgeFSControlSpacePermission.control_space_id == control_space.id,
+            KnowledgeFSControlSpacePermission.account_id == account_id,
+            KnowledgeFSControlSpacePermission.status == KnowledgeFSControlSpacePermissionStatus.ACTIVE,
+        )
+    )
+    if permission is not None:
+        return permission.role
+    if control_space.visibility is KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS:
+        return KnowledgeFSControlSpacePermissionRole.VIEWER
+    return None
+
+
+def resolve_local_roles(
+    session: Session,
+    *,
+    control_spaces: Sequence[KnowledgeFSControlSpace],
+    account_id: str,
+) -> dict[str, KnowledgeFSControlSpacePermissionRole | None]:
+    """Return the account's local roles for the already scoped control spaces.
+
+    The caller owns the session. Query grants in one batch, honor each space's
+    visibility and return None for spaces without a role. No writes occur.
+    """
+    if not control_spaces:
+        return {}
+    control_space_ids = tuple(control_space.id for control_space in control_spaces)
+    tenant_ids = tuple({control_space.tenant_id for control_space in control_spaces})
+    explicit_roles = {
+        (permission.tenant_id, permission.control_space_id): permission.role
+        for permission in session.scalars(
+            select(KnowledgeFSControlSpacePermission).where(
+                KnowledgeFSControlSpacePermission.tenant_id.in_(tenant_ids),
+                KnowledgeFSControlSpacePermission.control_space_id.in_(control_space_ids),
+                KnowledgeFSControlSpacePermission.account_id == account_id,
+                KnowledgeFSControlSpacePermission.status == KnowledgeFSControlSpacePermissionStatus.ACTIVE,
+            )
+        )
+    }
+    return {
+        control_space.id: (
+            KnowledgeFSControlSpacePermissionRole.OWNER
+            if control_space.owner_account_id == account_id
+            else None
+            if control_space.visibility is KnowledgeFSControlSpaceVisibility.ONLY_ME
+            else explicit_roles.get((control_space.tenant_id, control_space.id))
+            or (
+                KnowledgeFSControlSpacePermissionRole.VIEWER
+                if control_space.visibility is KnowledgeFSControlSpaceVisibility.ALL_TEAM_MEMBERS
+                else None
+            )
+        )
+        for control_space in control_spaces
+    }
+
+
+__all__ = [
+    "SQLAlchemyKnowledgeFSControlSpaceRepository",
+    "resolve_local_role",
+    "resolve_local_roles",
+    "visible_control_space_statement",
+]

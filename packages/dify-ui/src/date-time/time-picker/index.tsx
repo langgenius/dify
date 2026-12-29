@@ -4,6 +4,8 @@ import type {
   PickerClearProps,
   PickerContentProps,
   PickerFieldProps,
+  PickerGroupProps,
+  PickerIconProps,
   PickerLabelProps,
   PickerTriggerProps,
   PickerValueProps,
@@ -21,6 +23,8 @@ import { PickerPanel, PickerPanelHeader } from '../internal/picker-panel'
 import {
   PickerClear,
   PickerContent,
+  PickerGroup,
+  PickerIcon,
   PickerLabel,
   PickerRoot,
   PickerTrigger,
@@ -33,6 +37,7 @@ import { usePickerValue } from '../internal/use-picker-value'
 
 type TimePickerLabels = TimePanelLabels & {
   title: string
+  close: string
   now: string
   apply: string
   unavailable: string
@@ -42,32 +47,56 @@ type TimePickerChangeEventDetails = PickerChangeEventDetails
 
 type TimePickerProps = PickerFieldProps &
   Pick<TimePanelProps, 'hourCycle' | 'minuteStep'> & {
-    /** A 24-hour HH:mm wall time, independent of a date or time zone. */
+    /**
+     * The controlled value, a 24-hour `HH:mm` wall time independent of a date or time zone;
+     * `null` represents an empty field.
+     *
+     * To render an uncontrolled time picker, use the `defaultValue` prop instead.
+     */
     value?: string | null
+    /**
+     * The uncontrolled value when the picker is initially rendered.
+     *
+     * To render a controlled time picker, use the `value` prop instead.
+     * @default null
+     */
     defaultValue?: string | null
     /** Called on OK, clearing or form reset; popup draft edits do not emit changes. */
     onValueChange?: (value: string | null, details: TimePickerChangeEventDetails) => void
+    /**
+     * Returns `true` for an `HH:mm` time that cannot be selected.
+     */
     isTimeUnavailable?: (value: string) => boolean
+    /**
+     * The locale used to format the displayed time.
+     * @default 'en-US'
+     */
     locale?: Intl.LocalesArgument
     /** IANA zone used for Now and the initial empty draft; it does not convert value. */
     timeZone?: string
+    /**
+     * Text for the built-in controls and messages, usually translated strings.
+     * Missing entries fall back to English.
+     */
     labels?: Partial<TimePickerLabels>
   }
 type ContextValue = Omit<
   TimePickerProps,
-  'value' | 'defaultValue' | 'onValueChange' | 'children'
+  'value' | 'defaultValue' | 'onValueChange' | 'children' | 'labels'
 > & {
+  labels: TimePickerLabels
   value: Exclude<TimePickerProps['value'], undefined>
   commit: (value: string | null, details: TimePickerChangeEventDetails) => boolean
 }
 const Context = React.createContext<ContextValue | null>(null)
-function useContext() {
-  const context = React.useContext(Context)
+function useTimePickerContext() {
+  const context = React.use(Context)
   if (!context) throw new Error('TimePicker parts require TimePicker.')
   return context
 }
 const defaultLabels: TimePickerLabels = {
   title: 'Pick Time',
+  close: 'Close',
   hour: 'Hour',
   minute: 'Minute',
   period: 'Period',
@@ -78,6 +107,13 @@ const defaultLabels: TimePickerLabels = {
   apply: 'OK',
 }
 
+/**
+ * Groups all parts of a wall-clock time picker storing a 24-hour `HH:mm` value.
+ * Doesn't render its own HTML element.
+ *
+ * Popup edits stay in a draft until confirmed with the apply button; `timeZone` affects only the
+ * "Now" shortcut and initial empty draft.
+ */
 function TimePicker({
   value: valueProp,
   defaultValue = null,
@@ -99,16 +135,14 @@ function TimePicker({
     (props.isTimeUnavailable?.(value) || Number(value.slice(3)) % (props.minuteStep ?? 1) !== 0),
   )
 
+  const labels = { ...defaultLabels, ...props.labels }
+
   return (
-    <Context.Provider value={{ ...props, value, commit }}>
+    <Context value={{ ...props, value, commit, labels }}>
       <PickerRoot
         {...props}
         invalid={props.invalid || unavailable}
-        validationMessage={
-          unavailable
-            ? (props.labels?.unavailable ?? defaultLabels.unavailable)
-            : props.validationMessage
-        }
+        validationMessage={unavailable ? labels.unavailable : props.validationMessage}
         placeholder={props.placeholder ?? 'Select time'}
         displayValue={
           value
@@ -127,7 +161,7 @@ function TimePicker({
       >
         {children}
       </PickerRoot>
-    </Context.Provider>
+    </Context>
   )
 }
 type TimePickerTriggerProps = PickerTriggerProps
@@ -135,28 +169,26 @@ type TimePickerContentProps = PickerContentProps
 type TimePickerClearProps = PickerClearProps
 type TimePickerLabelProps = PickerLabelProps
 type TimePickerValueProps = PickerValueProps
-function TimePickerTrigger({ children, ...props }: TimePickerTriggerProps) {
-  return (
-    <PickerTrigger {...props}>
-      {children ?? (
-        <React.Fragment>
-          <PickerValue />
-          <span
-            aria-hidden="true"
-            className="i-ri-time-line size-4 shrink-0 text-text-tertiary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
-          />
-        </React.Fragment>
-      )}
-    </PickerTrigger>
-  )
+function TimePickerTrigger(props: TimePickerTriggerProps) {
+  return <PickerTrigger {...props} glyph="i-dify-ui-ri-time-line" />
 }
 const TimePickerClear = PickerClear
+type TimePickerGroupProps = PickerGroupProps
+type TimePickerIconProps = PickerIconProps
+const TimePickerGroup = PickerGroup
+/**
+ * The decorative trailing icon of a custom Trigger, hidden while Clear takes its place.
+ * Renders a `<span>` element.
+ */
+function TimePickerIcon(props: TimePickerIconProps) {
+  return <PickerIcon {...props} glyph="i-dify-ui-ri-time-line" />
+}
 const TimePickerLabel = PickerLabel
 const TimePickerValue = PickerValue
 function TimePickerContent(props: TimePickerContentProps) {
-  const { value, timeZone } = useContext()
+  const { value, timeZone, labels } = useTimePickerContext()
   return (
-    <PickerContent {...props}>
+    <PickerContent {...props} closeLabel={labels.close}>
       <Session key={`${value ?? ''}-${timeZone ?? ''}`} />
     </PickerContent>
   )
@@ -178,10 +210,9 @@ function Session() {
     hourCycle,
     timeZone,
     minuteStep = 1,
-  } = useContext()
-  const { close, canEdit } = usePickerContext()
+  } = useTimePickerContext()
+  const { close, canEdit, readOnly } = usePickerContext()
   const [draft, setDraft] = React.useState(() => value ?? currentTime(timeZone, minuteStep))
-  const text = { ...defaultLabels, ...labels }
   const unavailable = Boolean(
     isTimeUnavailable?.(draft) || Number(draft.slice(3)) % minuteStep !== 0,
   )
@@ -189,46 +220,48 @@ function Session() {
   const errorId = React.useId()
   return (
     <PickerPanel
-      header={<PickerPanelHeader>{text.title}</PickerPanelHeader>}
+      header={<PickerPanelHeader>{labels.title}</PickerPanelHeader>}
       message={
         unavailable && (
           <p id={errorId} role="status" className="px-2 system-xs-regular text-text-destructive">
-            {text.unavailable}
+            {labels.unavailable}
           </p>
         )
       }
       footer={
-        <React.Fragment>
-          <Button
-            size="small"
-            variant="ghost-accent"
-            onClick={() => {
-              setDraft(currentTime(timeZone, minuteStep))
-              requestScroll()
-            }}
-          >
-            {text.now}
-          </Button>
-          <Button
-            variant="primary"
-            className="min-w-16"
-            size="small"
-            disabled={unavailable}
-            aria-describedby={unavailable ? errorId : undefined}
-            onClick={(event) => {
-              if (
-                canEdit() &&
-                commit(
-                  draft,
-                  createChangeEventDetails('item-press', event.nativeEvent, event.currentTarget),
+        !readOnly && (
+          <React.Fragment>
+            <Button
+              size="sm"
+              variant="ghost-accent"
+              onClick={() => {
+                setDraft(currentTime(timeZone, minuteStep))
+                requestScroll()
+              }}
+            >
+              {labels.now}
+            </Button>
+            <Button
+              variant="primary"
+              className="min-w-16"
+              size="sm"
+              disabled={unavailable}
+              aria-describedby={unavailable ? errorId : undefined}
+              onClick={(event) => {
+                if (
+                  canEdit() &&
+                  commit(
+                    draft,
+                    createChangeEventDetails('item-press', event.nativeEvent, event.currentTarget),
+                  )
                 )
-              )
-                close()
-            }}
-          >
-            {text.apply}
-          </Button>
-        </React.Fragment>
+                  close()
+              }}
+            >
+              {labels.apply}
+            </Button>
+          </React.Fragment>
+        )
       }
     >
       <TimePanel
@@ -236,7 +269,8 @@ function Session() {
         scrollRequest={scrollRequest}
         value={draft}
         onValueChange={setDraft}
-        labels={text}
+        readOnly={readOnly}
+        labels={labels}
         locale={locale}
         hourCycle={hourCycle}
       />
@@ -248,6 +282,8 @@ export {
   TimePicker,
   TimePickerClear,
   TimePickerContent,
+  TimePickerGroup,
+  TimePickerIcon,
   TimePickerLabel,
   TimePickerTrigger,
   TimePickerValue,
@@ -257,6 +293,8 @@ export type {
   TimePickerChangeEventReason,
   TimePickerClearProps,
   TimePickerContentProps,
+  TimePickerGroupProps,
+  TimePickerIconProps,
   TimePickerLabelProps,
   TimePickerProps,
   TimePickerTriggerProps,

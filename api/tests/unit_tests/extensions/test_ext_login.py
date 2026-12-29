@@ -1,21 +1,24 @@
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from typing import cast
 from unittest import mock
 
 import pytest
 from flask import Flask, Response, request
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from sqlalchemy.orm import Session
 
 from constants import COOKIE_NAME_ACCESS_TOKEN
-from core.logging.context import clear_request_context, get_identity_context
+from core.logging.context import clear_request_context, get_identity_context, get_logging_context, start_http_request
 from extensions import ext_login
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import unauthorized_handler
 from models.account import TenantAccountRole
+from models.enums import EndUserType
 
 
 @pytest.fixture(autouse=True)
-def _reset_logging_context():
+def _reset_logging_context() -> Generator[None]:
     clear_request_context()
     yield
     clear_request_context()
@@ -34,29 +37,41 @@ def test_unauthorized_handler_returns_json_response() -> None:
     }
 
 
-def test_on_user_logged_in_sets_account_logging_identity() -> None:
+def test_on_user_logged_in_sets_account_logging_identity(config_overrides: Callable[..., None]) -> None:
+    config_overrides(ENABLE_OTEL=True)
     account = ext_login.Account(name="Test Account", email="test@example.com")
     account.id = "account-id"
     account._current_tenant = ext_login.Tenant(name="Test Tenant")
     account._current_tenant.id = "tenant-id"
     clear_request_context()
 
-    ext_login.on_user_logged_in(None, account)
+    start_http_request("console-id")
+    with TracerProvider().get_tracer(__name__).start_as_current_span("console") as span:
+        ext_login.on_user_logged_in(None, account)
 
     assert get_identity_context() == ("tenant-id", "account-id", "account")
+    assert isinstance(span, ReadableSpan)
+    assert span.attributes is not None
+    assert span.attributes["dify.tenant_id"] == "tenant-id"
+    assert span.attributes["dify.user_type"] == "account"
+    assert span.attributes["dify.user_id"] == "account-id"
+    assert span.attributes["dify.request_id"] == "console-id"
+    assert "dify.app_id" not in span.attributes
 
 
 def test_on_user_logged_in_sets_end_user_logging_identity() -> None:
     end_user = ext_login.EndUser(
         id="end-user-id",
         tenant_id="tenant-id",
-        type="browser",
+        app_id="app-id",
+        type=EndUserType.BROWSER,
     )
     clear_request_context()
 
     ext_login.on_user_logged_in(None, end_user)
 
-    assert get_identity_context() == ("tenant-id", "end-user-id", "browser")
+    assert get_identity_context() == ("tenant-id", "end-user-id", "enduser")
+    assert get_logging_context().app_id == "app-id"
 
 
 def test_on_user_logged_in_does_not_break_auth_when_identity_is_unavailable(caplog: pytest.LogCaptureFixture) -> None:
@@ -126,3 +141,34 @@ def test_admin_api_key_header_takes_precedence_over_console_cookie(
 
     assert result is account
     assert account.current_tenant is tenant
+
+
+@pytest.mark.parametrize("route", ["personal", "inherited", "workspace", "function", "missing"])
+def test_console_account_loader_respects_handler_admission_metadata(
+    route: str, account_application_services: ApplicationServices
+) -> None:
+    from flask.views import MethodView
+
+    class PersonalView(MethodView):
+        def get(self) -> str:
+            return "ok"
+
+        get.__dict__[ext_login.ACCOUNT_ONLY_ADMISSION_ATTR] = True
+
+        def post(self) -> str:
+            return "ok"
+
+    class InheritedView(PersonalView):
+        pass
+
+    app = Flask(__name__)
+    app.add_url_rule("/personal", view_func=PersonalView.as_view("personal"))
+    app.add_url_rule("/inherited", view_func=InheritedView.as_view("inherited"))
+    app.add_url_rule("/function", view_func=lambda: "ok")
+    loader = account_application_services.accounts.identity.load_account
+    ext_login.bind_account_only_loader(app, loader)
+    path = "/personal" if route == "workspace" else f"/{route}"
+    method = "POST" if route == "workspace" else "GET"
+    with app.test_request_context(path, method=method):
+        expected = loader if route in {"personal", "inherited"} else ext_login.load_account
+        assert ext_login._console_account_loader() is expected

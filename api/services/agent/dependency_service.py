@@ -1,10 +1,13 @@
 """Plugin dependency discovery shared by portable Agent formats."""
 
+from collections.abc import Mapping
+
 from models.agent_config_entities import (
     AgentKnowledgeMetadataFilteringConfig,
     AgentKnowledgeRetrievalConfig,
     AgentSoulConfig,
 )
+from services.agent.dsl_entities import AgentPackage
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 
 
@@ -62,4 +65,14 @@ def extract_agent_soul_dependencies(soul: AgentSoulConfig) -> list[str]:
     return dependencies
 
 
-__all__ = ["extract_agent_soul_dependencies"]
+def extract_package_dependencies(packages: Mapping[str, AgentPackage]) -> list[str]:
+    """Collect plugin identifiers from portable packages without a database Session.
+
+    Preconditions: ``packages`` contains validated portable Agent packages.
+    Postconditions: returns plugin identifiers in package iteration order without
+    mutating inputs or performing persistence I/O.
+    """
+    return [dependency for package in packages.values() for dependency in extract_agent_soul_dependencies(package.soul)]
+
+
+__all__ = ["extract_agent_soul_dependencies", "extract_package_dependencies"]

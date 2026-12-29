@@ -5,7 +5,7 @@ entities, relations, and the chunk provenance links that keep graph hits
 citable back to ``document_segments``.
 
 Revision ID: c7a41f0b9d52
-Revises: b9d3f7a5c102
+Revises: 3cf8b601ae72
 Create Date: 2026-10-22 12:00:00.000000
 
 """
@@ -17,7 +17,7 @@ import models
 
 # revision identifiers, used by Alembic.
 revision = "c7a41f0b9d52"
-down_revision = "b9d3f7a5c102"
+down_revision = "3cf8b601ae72"
 branch_labels = None
 depends_on = None
 

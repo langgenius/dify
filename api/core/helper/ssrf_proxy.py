@@ -12,7 +12,14 @@ client.
 
 import logging
 import time
-from typing import Any
+import urllib.request
+from collections.abc import Callable, Generator, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from http.client import HTTPResponse
+from http.cookiejar import Cookie, CookieJar
+from types import MappingProxyType
+from typing import Any, Final, override
 
 import httpx
 from pydantic import TypeAdapter, ValidationError
@@ -42,9 +49,16 @@ _SSRF_CLIENT_LIMITS = httpx.Limits(
 
 
 class MaxRetriesExceededError(ValueError):
-    """Raised when the maximum number of retries is exceeded."""
+    """Raised when the maximum number of retries is exceeded.
 
-    pass
+    'status_code' is the status of the last response that was received, so a
+    caller can report what the upstream actually answered. It stays None when
+    every attempt failed before a response arrived.
+    """
+
+    def __init__(self, message: str, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 class ResponseLimitError(ValueError):
@@ -68,6 +82,43 @@ class UnsupportedResponseEncodingError(ResponseLimitError):
 request_error = httpx.RequestError
 max_retries_exceeded_error = MaxRetriesExceededError
 
+_send_cookie_jar: ContextVar[CookieJar | None] = ContextVar("ssrf_send_cookie_jar", default=None)
+
+
+class _SendScopedCookieJar(CookieJar):
+    """Client cookie jar that keeps response cookies only inside ``_send_cookie_scope``.
+
+    The pooled SSRF clients are shared by every tenant in the process, and httpx stores each response's
+    ``Set-Cookie`` in the client jar and replays it on later requests. While sending, httpx writes the client
+    jar only through ``extract_cookies`` and reads it only by iterating it, so both go to the jar of the current
+    scope: redirect hops inside one scope still carry cookies set by earlier hops, and nothing survives the
+    scope. Outside a scope the jar is empty and stores nothing. Cookies passed explicitly on a request never
+    enter this jar.
+    """
+
+    @override
+    def extract_cookies(self, response: HTTPResponse, request: urllib.request.Request) -> None:
+        scope_jar = _send_cookie_jar.get()
+        if scope_jar is not None:
+            scope_jar.extract_cookies(response, request)
+
+    @override
+    def __iter__(self) -> Iterator[Cookie]:
+        scope_jar = _send_cookie_jar.get()
+        if scope_jar is None:
+            return iter(())
+        return iter(scope_jar)
+
+
+@contextmanager
+def _send_cookie_scope() -> Generator[None]:
+    """Give one request attempt, including its redirect hops, a fresh cookie jar on the SSRF clients."""
+    token = _send_cookie_jar.set(CookieJar())
+    try:
+        yield
+    finally:
+        _send_cookie_jar.reset(token)
+
 
 def _create_proxy_mounts(verify: bool) -> dict[str, httpx.HTTPTransport]:
     """Build per-scheme proxy transports with the same TLS policy as the SSRF client."""
@@ -89,6 +140,7 @@ def _build_ssrf_client(verify: bool) -> httpx.Client:
             proxy=dify_config.SSRF_PROXY_ALL_URL,
             verify=verify,
             limits=_SSRF_CLIENT_LIMITS,
+            cookies=_SendScopedCookieJar(),
         )
 
     if dify_config.SSRF_PROXY_HTTP_URL and dify_config.SSRF_PROXY_HTTPS_URL:
@@ -96,9 +148,10 @@ def _build_ssrf_client(verify: bool) -> httpx.Client:
             mounts=_create_proxy_mounts(verify=verify),
             verify=verify,
             limits=_SSRF_CLIENT_LIMITS,
+            cookies=_SendScopedCookieJar(),
         )
 
-    return httpx.Client(verify=verify, limits=_SSRF_CLIENT_LIMITS)
+    return httpx.Client(verify=verify, limits=_SSRF_CLIENT_LIMITS, cookies=_SendScopedCookieJar())
 
 
 def _get_ssrf_client(ssl_verify_enabled: bool) -> httpx.Client:
@@ -169,6 +222,9 @@ def make_request(
 ) -> httpx.Response:
     """Send one SSRF-protected request with optional streaming.
 
+    Cookies set by responses are sent only on the redirect hops of the same attempt, never on later requests;
+    callers that need a cookie pass it explicitly. Retry warnings omit URLs and exception text.
+
     Args:
         method: HTTP method sent through the configured SSRF client.
         url: Absolute request URL.
@@ -224,6 +280,7 @@ def make_request(
         send_kwargs["follow_redirects"] = kwargs.pop("follow_redirects")
 
     retries = 0
+    last_status: int | None = None
     last_request_error: httpx.RequestError | None = None
     while retries <= max_retries:
         try:
@@ -233,21 +290,31 @@ def make_request(
             if user_provided_host is not None:
                 headers["host"] = user_provided_host
             kwargs["headers"] = headers
-            request = client.build_request(method=method, url=url, **kwargs)
-            if stream_response:
-                response = client.send(request, stream=True, **send_kwargs)
-            else:
-                response = client.send(request, **send_kwargs)
+            with _send_cookie_scope():
+                request = client.build_request(method=method, url=url, **kwargs)
+                if stream_response:
+                    response = client.send(request, stream=True, **send_kwargs)
+                else:
+                    response = client.send(request, **send_kwargs)
             last_request_error = None
+
+            last_status = response.status_code
 
             # Check for SSRF protection by Squid proxy
             if response.status_code in (401, 403):
-                # Check if this is a Squid SSRF rejection
+                # Only a response that Squid generated itself proves that the
+                # proxy denied the destination: such an error page carries
+                # ``X-Squid-Error`` and identifies Squid in ``Server``. Squid
+                # appends ``Via`` to *every* proxied response, so a Squid-based
+                # CDN forwards upstream 401/403s with a ``Via`` header too and
+                # matching it would misreport a public destination as blocked
+                # (issue #44785). ``Server`` is optional, so an absent origin
+                # header cannot turn ``Via`` alone into denial evidence.
                 server_header = response.headers.get("server", "").lower()
-                via_header = response.headers.get("via", "").lower()
+                squid_error_header = response.headers.get("x-squid-error", "").lower()
+                is_squid_denial = "squid" in server_header or "err_access_denied" in squid_error_header
 
-                # Squid typically identifies itself in Server or Via headers
-                if "squid" in server_header or "squid" in via_header:
+                if is_squid_denial:
                     # The deny ACL is usually ``to_private_networks`` (RFC1918 +
                     # loopback / link-local / CGN / IPv6 ULA, etc.). We don't know
                     # which specific ACL tripped from Squid's response alone, but
@@ -268,39 +335,48 @@ def make_request(
             if response.status_code not in STATUS_FORCELIST or max_retries == 0:
                 return response
             else:
-                logger.warning(
-                    "Received status code %s for URL %s which is in the force list",
-                    response.status_code,
-                    url,
-                )
+                logger.warning("HTTP request received retryable status code %s", response.status_code)
                 response.close()
 
         except httpx.RequestError as e:
             last_request_error = e
-            logger.warning("Request to URL %s failed on attempt %s: %s", url, retries + 1, e)
+            logger.warning("HTTP request failed on attempt %s: %s", retries + 1, type(e).__name__)
             if max_retries == 0:
                 raise
 
         retries += 1
         if retries <= max_retries:
             time.sleep(BACKOFF_FACTOR * (2 ** (retries - 1)))
-    error = MaxRetriesExceededError(f"Reached maximum retries ({max_retries}) for URL {url}")
+    error = MaxRetriesExceededError(
+        f"Reached maximum retries ({max_retries}) for URL {url}",
+        status_code=last_status,
+    )
     if last_request_error is not None:
         raise error from last_request_error
     raise error
 
 
-def buffer_response(response: httpx.Response, *, max_response_bytes: int) -> httpx.Response:
-    """Consume one open identity response under a decoded byte limit and close its stream."""
+# The pooled client offers gzip/br/zstd by default; requests read through buffer_response must ask for identity.
+IDENTITY_ENCODING_HEADERS: Final[Mapping[str, str]] = MappingProxyType({"Accept-Encoding": "identity"})
+
+
+def buffer_response(
+    response: httpx.Response, *, max_response_bytes: int, check_deadline: Callable[[], object] | None = None
+) -> httpx.Response:
+    """Buffer an open identity response within the byte limit; close it even if the caller's deadline check raises."""
     if max_response_bytes <= 0:
         raise ValueError("max_response_bytes must be positive")
 
     try:
+        if check_deadline is not None:
+            check_deadline()
         content_encoding = response.headers.get("content-encoding", "identity").strip().lower()
         if content_encoding not in {"", "identity"}:
             raise UnsupportedResponseEncodingError(f"content encoding {content_encoding} cannot be safely bounded")
         content = bytearray()
         for chunk in response.iter_bytes():
+            if check_deadline is not None:
+                check_deadline()
             if len(content) + len(chunk) > max_response_bytes:
                 raise ResponseTooLargeError(f"response exceeded {max_response_bytes} bytes")
             content.extend(chunk)

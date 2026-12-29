@@ -5,24 +5,40 @@ import { zAgentAppPartial } from '@dify/contracts/api/console/agent/zod.gen'
 import { zAppPartial } from '@dify/contracts/api/console/apps/zod.gen'
 import { zSkillResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { detectPlatform, useHotkey } from '@tanstack/react-hotkeys'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  configure,
+  fireEvent,
+  getConfig,
+  render as renderWithoutRouter,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { ThemeProvider } from 'next-themes'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { useReactFlow } from 'reactflow'
+import { SystemModelDialog } from '@/app/components/header/account-setting/model-provider-page/system-model-selector/dialog'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowFlowHook } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { useWorkflowSearch } from '@/app/components/workflow/hooks/use-workflow-search'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
+import { ThemeProvider } from '@/features/theme/provider'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
+import { TEST_AGENT_ID, TEST_APP_ID, TEST_DATASET_ID } from '@/test/console/ids'
+import { createModelCreditsFixture } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createPluginDeclarationFixture } from '@/test/fixtures/plugin'
-import { SYSTEM_MODELS_PATH } from '../actions/commands/models'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { GotoAnything } from '../index'
+
+const testNavigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, testNavigation)
 
 const api = vi.hoisted(() => ({
   apps: vi.fn<typeof consoleClient.apps.get>(),
@@ -31,17 +47,11 @@ const api = vi.hoisted(() => ({
   agents: vi.fn<typeof consoleClient.agent.get>(),
   marketplace: vi.fn<typeof marketplaceClient.searchAdvanced>(),
   install: vi.fn<typeof consoleClient.workspaces.current.plugin.install.marketplace.post>(),
-  push: vi.fn(),
-  refresh: vi.fn(),
   setLocale: vi.fn<(locale: string) => Promise<void>>(),
   agentEnabled: true,
-  pathname: '/',
 }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push: api.push, refresh: api.refresh }),
-  usePathname: () => api.pathname,
-  useParams: () => ({}),
+vi.mock('@langgenius/dify-ui/use-media-query', () => ({
+  useMediaQuery: (query: string) => query === '(width >= 48rem)',
 }))
 vi.mock('@/i18n/client', () => ({ setLocaleOnClient: api.setLocale }))
 vi.mock('@/features/agent-v2/feature-flag', () => ({
@@ -65,17 +75,18 @@ vi.mock('@/service/console', async (importOriginal) => {
       'agent.get': api.agents,
       'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
       'workspaces.current.models.modelTypes.byModelType.get': async () => ({ data: [] }),
+      'workspaces.current.modelProviders.credits.get': async () => createModelCreditsFixture(),
+      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
+      'workspaces.current.plugin.marketplace.pkg.get': async () => ({
+        manifest: createPluginDeclarationFixture(),
+      }),
+      'workspaces.current.plugin.install.marketplace.post': api.install,
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.permission.fetch.get': async () => ({
         install_permission: 'everyone',
         debug_permission: 'everyone',
       }),
-      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
-      'workspaces.current.plugin.marketplace.pkg.get': async () => ({
-        manifest: createPluginDeclarationFixture(),
-      }),
-      'workspaces.current.plugin.install.marketplace.post': api.install,
     }),
   }
 })
@@ -126,18 +137,31 @@ const plugin: MarketplacePlugin = {
   verification: { authorized_category: 'community' },
   from: 'marketplace',
 }
-const darkTheme = /app.gotoAnything.actions.themeDark/
+const darkTheme = /common.theme.dark/
 const isMac = detectPlatform() === 'mac'
 const triggerSearchShortcut = (target: HTMLElement = document.body) =>
   fireEvent.keyDown(target, { key: 'k', ctrlKey: !isMac, metaKey: isMac })
 
-function setup({ datasetOperator = false, enableSkill = true, canInstall = true } = {}) {
+function setup({
+  datasetOperator = false,
+  enableAppDeploy = false,
+  enableSkill = true,
+  canInstall = true,
+  canConfigureModels = true,
+  deploymentEdition = 'ENTERPRISE' as 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD',
+} = {}) {
   const { wrapper: ConsoleWrapper, queryClient } = createConsoleQueryWrapper({
     currentWorkspace: { role: datasetOperator ? 'dataset_operator' : 'owner' },
     features: { enable_skill: enableSkill },
     accountProfileMeta: { currentVersion: '1.0.0' },
-    workspacePermissionKeys: canInstall ? ['plugin.install'] : [],
+    workspacePermissionKeys: [
+      ...(canInstall ? ['plugin.install'] : []),
+      ...(canConfigureModels ? ['plugin.model_config'] : []),
+    ],
     systemFeatures: {
+      deployment_edition: deploymentEdition,
+      enable_app_deploy: enableAppDeploy,
+      enable_marketplace: true,
       rbac_enabled: true,
       plugin_installation_permission: {
         plugin_installation_scope: 'all',
@@ -146,20 +170,50 @@ function setup({ datasetOperator = false, enableSkill = true, canInstall = true 
     },
   })
   render(
-    <ConsoleWrapper>
-      <ThemeProvider defaultTheme="light" enableSystem={false}>
-        <GotoAnything />
-        <AppToaster timeout={0} />
-      </ThemeProvider>
-    </ConsoleWrapper>,
+    <NuqsTestingAdapter>
+      <ConsoleWrapper>
+        <ThemeProvider defaultPreference="light">
+          <GotoAnything />
+          <SystemModelDialog />
+          <AppToaster timeout={0} />
+        </ThemeProvider>
+      </ConsoleWrapper>
+    </NuqsTestingAdapter>,
   )
   return { user: userEvent.setup(), queryClient }
 }
+const systemModelDialogName = 'modelProvider.modelProvider.systemModelSettingsTitle'
+const findSystemModelDialog = () => screen.findByRole('dialog', { name: systemModelDialogName })
 async function openSearch() {
   triggerSearchShortcut()
   const input = await screen.findByRole('combobox', { name: 'app.gotoAnything.searchTitle' })
   await waitFor(() => expect(input).toHaveFocus())
   return input
+}
+async function typeAndFlushSearch(input: HTMLElement, text: string, whileDebouncing?: () => void) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const originalAsyncWrapper = getConfig().asyncWrapper
+  // RTL's default asyncWrapper drains a timer it only advances through Jest globals;
+  // wrap each keystroke directly in act() so scope-prefix commits flush before the next character.
+  configure({
+    asyncWrapper: async (callback) => {
+      let result: unknown
+      await act(async () => {
+        result = await callback()
+      })
+      return result
+    },
+  })
+  const user = userEvent.setup({ delay: null })
+  try {
+    await user.type(input, text)
+    whileDebouncing?.()
+    await act(() => vi.advanceTimersByTimeAsync(300))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+  } finally {
+    configure({ asyncWrapper: originalAsyncWrapper })
+    vi.useRealTimers()
+  }
 }
 
 beforeEach(() => {
@@ -171,39 +225,35 @@ beforeEach(() => {
     .mockResolvedValue({ ...page([]), publication_counts: { drafts: 0, published: 0 } })
   api.marketplace.mockReset().mockResolvedValue({ data: { plugins: [], total: 0 } })
   api.install.mockReset().mockResolvedValue({ all_installed: true, task_id: '' })
-  api.push.mockReset()
-  api.refresh.mockReset()
+  testNavigation.router.push.mockReset()
   api.setLocale.mockReset().mockResolvedValue(undefined)
   api.agentEnabled = true
-  api.pathname = '/'
+  testNavigation.navigate('/')
 })
 afterEach(() => {
   vi.restoreAllMocks()
   act(() => toast.dismiss())
 })
 
-it('switches language through the command palette before refreshing the current route', async () => {
+it('switches language through the command palette without leaving the current route', async () => {
   const languageChange = createDeferred()
   api.setLocale.mockReturnValueOnce(languageChange.promise)
   const { user } = setup()
-  await user.type(await openSearch(), '/language fa-IR')
-  await user.click(await screen.findByRole('option', { name: /Farsi \(Iran\)/ }))
-  expect(api.setLocale).toHaveBeenCalledExactlyOnceWith('fa-IR')
-  expect(api.refresh).not.toHaveBeenCalled()
+  await user.type(await openSearch(), '/language fr-FR')
+  await user.click(await screen.findByRole('option', { name: /Français \(France\)/ }))
+  expect(api.setLocale).toHaveBeenCalledExactlyOnceWith('fr-FR')
   await act(async () => languageChange.resolve())
-  await waitFor(() => expect(api.refresh).toHaveBeenCalledOnce())
-  expect(api.push).not.toHaveBeenCalled()
+  expect(testNavigation.router.push).not.toHaveBeenCalled()
 })
 
-it('does not refresh when a language command fails', async () => {
+it('reports a failed language command', async () => {
   api.setLocale.mockRejectedValueOnce(new Error('Language resources unavailable'))
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const { user } = setup()
-  await user.type(await openSearch(), '/language fa-IR')
-  await user.click(await screen.findByRole('option', { name: /Farsi \(Iran\)/ }))
+  await user.type(await openSearch(), '/language fr-FR')
+  await user.click(await screen.findByRole('option', { name: /Français \(France\)/ }))
   await screen.findByText('common.api.actionFailed')
-  expect(api.refresh).not.toHaveBeenCalled()
-  expect(api.push).not.toHaveBeenCalled()
+  expect(testNavigation.router.push).not.toHaveBeenCalled()
 })
 
 describe('search shortcut ownership', () => {
@@ -238,14 +288,14 @@ describe('search shortcut ownership', () => {
     expect(save).toHaveBeenCalledTimes(2)
   })
 
-  it('opens search, keeps the current query on a repeated shortcut, and clears it after closing', async () => {
+  it('opens search, keeps the query on a repeated shortcut, and resets term and scope after closing', async () => {
     const { user } = setup()
     const input = await openSearch()
-    expect(input).toHaveFocus()
-    await user.type(input, 'research')
+    await user.type(input, '@app research')
+    const scopedInput = screen.getByRole('combobox', { name: 'app.gotoAnything.groups.apps' })
     triggerSearchShortcut()
-    expect(input).toHaveValue('research')
-    expect(input).toHaveFocus()
+    expect(scopedInput).toHaveValue('research')
+    expect(scopedInput).toHaveFocus()
     await user.keyboard('{Escape}')
     await waitFor(() =>
       expect(
@@ -292,40 +342,25 @@ describe('search shortcut ownership', () => {
 })
 
 describe('real commands', () => {
-  it('lets shortcut controls select a prefix and return focus to typing', async () => {
-    const { user } = setup()
-    const input = await openSearch()
-    const commands = screen.getByRole('button', { name: 'app.gotoAnything.groups.commands' })
-    const scopes = screen.getByRole('button', { name: 'app.gotoAnything.selectSearchType' })
-    await user.tab()
-    expect(commands).toHaveFocus()
-    await user.tab()
-    expect(scopes).toHaveFocus()
-    await user.tab()
-    expect(input).toHaveFocus()
-    await user.click(commands)
-    expect(input).toHaveValue('/')
-    expect(input).toHaveFocus()
-    expect(screen.getByRole('gridcell', { name: /\/models/ })).toHaveTextContent(
-      'modelProvider.modelProvider.systemModelSettings',
-    )
-    await user.clear(input)
-    await user.click(screen.getByRole('button', { name: 'app.gotoAnything.selectSearchType' }))
-    expect(input).toHaveValue('@')
-    expect(input).toHaveFocus()
-    expect(screen.getByRole('gridcell', { name: /@kb/ })).toHaveTextContent(
-      'app.gotoAnything.actions.searchKnowledgeBasesDesc',
-    )
+  it('lists commands, then scopes, without search syntax on the desktop home view', async () => {
+    setup()
+    await openSearch()
+
+    const options = screen.getAllByRole('option')
+    const theme = screen.getByRole('option', { name: /app.gotoAnything.actions.themeCategoryDesc/ })
+    const apps = screen.getByRole('option', { name: 'app.gotoAnything.groups.apps' })
+    expect(theme).not.toHaveTextContent('/theme')
+    expect(apps).not.toHaveTextContent('@app')
+    expect(options.indexOf(theme)).toBeLessThan(options.indexOf(apps))
   })
 
-  it('commits a submenu before executing a real theme choice', async () => {
+  it('opens a command page before executing a real theme choice', async () => {
     const { user } = setup()
     const input = await openSearch()
-    await user.type(input, '/theme')
-    expect(screen.getByRole('gridcell', { name: /\/theme/ })).toBeInTheDocument()
-    expect(screen.queryByRole('option', { name: darkTheme })).not.toBeInTheDocument()
-    await user.keyboard('{Enter}')
-    expect(input).toHaveValue('/theme ')
+    await user.click(
+      screen.getByRole('option', { name: /app.gotoAnything.actions.themeCategoryDesc/ }),
+    )
+    expect(input).toHaveValue('')
     await user.click(await screen.findByRole('option', { name: darkTheme }))
     await waitFor(() =>
       expect(
@@ -338,24 +373,35 @@ describe('real commands', () => {
   it('executes a direct command once without a resource search', async () => {
     const { user } = setup()
     await user.type(await openSearch(), '/models')
-    await screen.findByRole('gridcell', { name: /\/models/ })
+    await screen.findByRole('option', { name: /modelProvider.modelProvider.systemModelSettings/ })
     await user.keyboard('{Enter}')
-    expect(api.push).toHaveBeenCalledExactlyOnceWith(SYSTEM_MODELS_PATH)
+    expect(await findSystemModelDialog()).toBeInTheDocument()
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
     expect(api.apps).not.toHaveBeenCalled()
   })
-
+  it('omits the models command without model configuration access', async () => {
+    const { user } = setup({ canConfigureModels: false })
+    await user.type(await openSearch(), '/')
+    expect(
+      await screen.findByRole('option', { name: /app.gotoAnything.actions.themeCategoryDesc/ }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('option', { name: /modelProvider.modelProvider.systemModelSettings/ }),
+    ).not.toBeInTheDocument()
+  })
   it('finds an action by name even when every remote provider fails', async () => {
     for (const request of [api.apps, api.datasets, api.skills, api.agents, api.marketplace])
       request.mockRejectedValue(new Error('Unavailable'))
     const { user } = setup()
-    await user.type(await openSearch(), 'models')
+    await typeAndFlushSearch(await openSearch(), 'models')
     await waitFor(() => expect(api.apps).toHaveBeenCalled())
     await user.click(
       await screen.findByRole('option', {
         name: /modelProvider.modelProvider.systemModelSettings/,
       }),
     )
-    expect(api.push).toHaveBeenCalledExactlyOnceWith(SYSTEM_MODELS_PATH)
+    expect(await findSystemModelDialog()).toBeInTheDocument()
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
   })
 
   it('keeps the selected command stable when remote results arrive', async () => {
@@ -363,7 +409,7 @@ describe('real commands', () => {
     api.apps.mockReturnValue(pending.promise)
     const { user } = setup()
     const input = await openSearch()
-    await user.type(input, 'models')
+    await typeAndFlushSearch(input, 'models')
     const command = await screen.findByRole('option', {
       name: /modelProvider.modelProvider.systemModelSettings/,
     })
@@ -373,7 +419,8 @@ describe('real commands', () => {
     await screen.findByRole('option', { name: /Models app/ })
     expect(input).toHaveAttribute('aria-activedescendant', command.id)
     await user.keyboard('{Enter}')
-    expect(api.push).toHaveBeenCalledExactlyOnceWith(SYSTEM_MODELS_PATH)
+    expect(await findSystemModelDialog()).toBeInTheDocument()
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
   })
 
   it('refreshes an open navigation submenu when workspace access changes', async () => {
@@ -385,7 +432,7 @@ describe('real commands', () => {
       expect(screen.queryByRole('option', { name: /Skills/ })).not.toBeInTheDocument(),
     )
     await user.click(screen.getByRole('option', { name: /Knowledge/ }))
-    expect(api.push).toHaveBeenCalledExactlyOnceWith('/datasets')
+    expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith('/datasets')
   })
 
   it('reports an external command failure and allows another attempt', async () => {
@@ -419,10 +466,10 @@ describe('real commands', () => {
 
 describe('resource search', () => {
   it.each([
-    ['app', '/app/app-1/configuration'],
-    ['knowledge', '/datasets/dataset-1/documents'],
+    ['app', `/app/${TEST_APP_ID}/configuration`],
+    ['knowledge', `/datasets/${TEST_DATASET_ID}/documents`],
     ['skill', '/skills/skill-1'],
-    ['agent', '/agents/agent-1/configure'],
+    ['agent', `/agents/${TEST_AGENT_ID}/configure`],
   ])('maps the %s response to its actual destination', async (kind, destination) => {
     api.apps.mockResolvedValue(page([app()]))
     api.datasets.mockResolvedValue(page([createDatasetFixture({ name: 'Research knowledge' })]))
@@ -445,9 +492,9 @@ describe('resource search', () => {
       publication_counts: { drafts: 0, published: 1 },
     })
     const { user } = setup()
-    await user.type(await openSearch(), 'research')
+    await typeAndFlushSearch(await openSearch(), 'research')
     await user.click(await screen.findByRole('option', { name: new RegExp(`Research ${kind}`) }))
-    expect(api.push).toHaveBeenCalledExactlyOnceWith(destination)
+    expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith(destination)
   })
 
   it('uses hit testing as the destination for external knowledge', async () => {
@@ -455,48 +502,87 @@ describe('resource search', () => {
       page([createDatasetFixture({ name: 'External knowledge', provider: 'external' })]),
     )
     const { user } = setup()
-    await user.type(await openSearch(), '@kb external')
+    await typeAndFlushSearch(await openSearch(), '@kb external')
     await user.click(await screen.findByRole('option', { name: /External knowledge/ }))
-    expect(api.push).toHaveBeenCalledExactlyOnceWith('/datasets/dataset-1/hitTesting')
+    expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith(
+      `/datasets/${TEST_DATASET_ID}/hitTesting`,
+    )
   })
 
-  it.each(['chat', 'workflow'] as const)(
-    'offers %s app sections only in scoped search',
-    async (mode) => {
-      api.apps.mockResolvedValue(page([{ ...app(), mode }]))
-      const { user } = setup()
-      const input = await openSearch()
-      await user.type(input, 'research')
-      await screen.findByRole('option', { name: /Research app/ })
-      expect(screen.queryByRole('option', { name: /Research app \/ Logs/ })).not.toBeInTheDocument()
-      await user.clear(input)
-      await user.type(input, '@app research')
-      expect(
-        await screen.findByRole('option', {
-          name: new RegExp(`Research app / ${mode === 'workflow' ? 'Workflow' : 'Configuration'}`),
-        }),
-      ).toBeInTheDocument()
-      await user.click(screen.getByRole('option', { name: /Research app \/ Logs/ }))
-      expect(api.push).toHaveBeenCalledExactlyOnceWith('/app/app-1/logs')
+  it.each([
+    ['ENTERPRISE' as const, `/app/${TEST_APP_ID}/access-config`],
+    ['CLOUD' as const, `/app/${TEST_APP_ID}/access-point`],
+  ])(
+    'resolves app search destination on %s with resource access config gating',
+    async (deploymentEdition, expectedDestination) => {
+      api.apps.mockResolvedValue(
+        page([
+          zAppPartial.parse(
+            createAppDetailFixture({
+              name: 'Access App',
+              permission_keys: ['app.acl.access_config', 'app.acl.access_point_view'],
+            }),
+          ),
+        ]),
+      )
+      const { user } = setup({ deploymentEdition })
+      await typeAndFlushSearch(await openSearch(), '@app access')
+      await user.click(await screen.findByRole('option', { name: /Access App/ }))
+      expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith(expectedDestination)
     },
   )
+
+  it.each([
+    ['workflow', false, '/apps'],
+    ['workflow', true, `/app/${TEST_APP_ID}/deploy`],
+    ['advanced-chat', false, '/apps'],
+    ['advanced-chat', true, `/app/${TEST_APP_ID}/deploy`],
+  ] as const)(
+    'resolves deploy-only %s search results with deployment enabled: %s',
+    async (mode, enableAppDeploy, destination) => {
+      api.apps.mockResolvedValue(page([{ ...app(), mode, permission_keys: ['app.acl.deploy'] }]))
+      const { user } = setup({ enableAppDeploy })
+      await typeAndFlushSearch(await openSearch(), '@app research')
+      await user.click(await screen.findByRole('option', { name: /Research app/ }))
+      expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith(destination)
+    },
+  )
+
+  it('shows only the apps themselves when the search is scoped to apps', async () => {
+    api.apps.mockResolvedValue(page([{ ...app(), mode: 'workflow' }]))
+    const { user } = setup()
+    await typeAndFlushSearch(await openSearch(), '@app research')
+    const appOption = await screen.findByRole('option', { name: /Research app/ })
+    expect(screen.getAllByRole('option')).toEqual([appOption])
+    await user.click(appOption)
+    expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith(
+      `/app/${TEST_APP_ID}/workflow`,
+    )
+  })
 
   it('navigates the highlighted resource with the keyboard', async () => {
     api.apps.mockResolvedValue(page([app('Unique keyboard result')]))
     const { user } = setup()
-    await user.type(await openSearch(), 'unique')
+    await typeAndFlushSearch(await openSearch(), 'unique')
     await screen.findByRole('option', { name: /Unique keyboard result/ })
     await user.keyboard('{ArrowDown}{Enter}')
-    expect(api.push).toHaveBeenCalledExactlyOnceWith('/app/app-1/configuration')
+    expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith(
+      `/app/${TEST_APP_ID}/configuration`,
+    )
   })
 
   it.each([{ datasetOperator: true }, { enableSkill: false }])(
     'hides and excludes skills when workspace capabilities disallow them: %j',
     async (options) => {
-      const { user } = setup(options)
+      setup(options)
       const input = await openSearch()
-      expect(screen.queryByRole('gridcell', { name: /@skill/ })).not.toBeInTheDocument()
-      await user.type(input, 'research')
+      expect(
+        screen.getByRole('option', { name: 'app.gotoAnything.groups.apps' }),
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole('option', { name: 'skill.skillManagement.title' }),
+      ).not.toBeInTheDocument()
+      await typeAndFlushSearch(input, 'research')
       await waitFor(() => expect(api.apps).toHaveBeenCalled())
       expect(api.skills).not.toHaveBeenCalled()
     },
@@ -504,13 +590,56 @@ describe('resource search', () => {
 
   it('hides and excludes agents when the feature is disabled', async () => {
     api.agentEnabled = false
-    const { user } = setup()
+    setup()
     const input = await openSearch()
-    expect(screen.queryByRole('gridcell', { name: /@agents/ })).not.toBeInTheDocument()
-    await user.type(input, 'research')
+    expect(screen.getByRole('option', { name: 'app.gotoAnything.groups.apps' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('option', { name: 'app.gotoAnything.groups.plugins' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('option', { name: 'agentRoster.roster.title' }),
+    ).not.toBeInTheDocument()
+    await typeAndFlushSearch(input, 'research')
     await waitFor(() => expect(api.apps).toHaveBeenCalled())
     expect(api.agents).not.toHaveBeenCalled()
   })
+
+  it('falls back to all resources when the selected scope becomes unavailable', async () => {
+    const { user, queryClient } = setup()
+    await user.type(await openSearch(), '@skill ')
+    const scopedInput = screen.getByRole('combobox', { name: 'skill.skillManagement.title' })
+
+    await act(() => seedCurrentWorkspaceQuery(queryClient, { role: 'dataset_operator' }))
+    await user.type(scopedInput, 'r')
+
+    const input = screen.getByRole('combobox', { name: 'app.gotoAnything.searchTitle' })
+    expect(input).toBe(scopedInput)
+    expect(input).toHaveValue('r')
+    expect(input).toHaveFocus()
+    await user.keyboard('{Backspace}{Backspace}')
+    expect(input).toHaveValue('')
+    expect(input).toHaveFocus()
+  })
+
+  it('leaves the scope behind when a command page opens', async () => {
+    const { user } = setup()
+    await user.type(await openSearch(), '@app /theme ')
+    const pageInput = await screen.findByRole('combobox', {
+      name: 'app.gotoAnything.actions.themeCategoryDesc',
+    })
+    await waitFor(() => expect(pageInput).toHaveFocus())
+
+    await typeAndFlushSearch(pageInput, 'zzz')
+    expect(await screen.findByText('app.gotoAnything.noResults')).toBeInTheDocument()
+
+    await user.clear(pageInput)
+    await user.keyboard('{Backspace}')
+    expect(
+      await screen.findByRole('combobox', { name: 'app.gotoAnything.searchTitle' }),
+    ).toBeInTheDocument()
+  })
+
+  const searchProviders = ['apps', 'datasets', 'skills', 'agents', 'marketplace'] as const
 
   it.each([
     ['@app', 'apps', { page: 1, name: 'research' }],
@@ -520,31 +649,41 @@ describe('resource search', () => {
   ] as const)(
     'searches only the selected %s provider with a trimmed term',
     async (scope, provider, query) => {
-      const { user } = setup()
-      await user.type(await openSearch(), `${scope} research `)
+      setup()
+      await typeAndFlushSearch(await openSearch(), `${scope} research `)
       await waitFor(() => expect(api[provider]).toHaveBeenCalledWith({ query }))
-      for (const other of ['apps', 'datasets', 'skills', 'agents', 'marketplace'] as const)
-        if (other !== provider) expect(api[other]).not.toHaveBeenCalled()
+      for (const other of searchProviders.filter((name) => name !== provider))
+        expect(api[other]).not.toHaveBeenCalled()
     },
   )
 
-  it('does not send a scope prefix as a remote query', async () => {
-    const { user } = setup()
-    const input = await openSearch()
-    await user.type(input, '@')
-    await user.click(screen.getByRole('gridcell', { name: /@app/ }))
-    expect(input).toHaveValue('@app ')
-    await user.type(input, 'research')
+  it('turns a typed scope prefix into a token and sends only the term to that provider', async () => {
+    setup()
+    await typeAndFlushSearch(await openSearch(), '@app research')
+    expect(screen.getByRole('combobox', { name: 'app.gotoAnything.groups.apps' })).toHaveValue(
+      'research',
+    )
     await waitFor(() =>
       expect(api.apps).toHaveBeenCalledWith({ query: { page: 1, name: 'research' } }),
     )
     expect(api.apps).toHaveBeenCalledTimes(1)
   })
+
+  it('lists only scopes for a bare @', async () => {
+    const { user } = setup()
+    await user.type(await openSearch(), '@')
+
+    expect(screen.getByRole('option', { name: 'app.gotoAnything.groups.apps' })).toBeInTheDocument()
+    expect(
+      screen.queryByRole('option', { name: /app.gotoAnything.actions.themeCategoryDesc/ }),
+    ).not.toBeInTheDocument()
+    expect(api.apps).not.toHaveBeenCalled()
+  })
 })
 
 describe('workflow node integration', () => {
   it('keeps local results aligned with the search term and selects the real graph node', async () => {
-    api.pathname = '/app/app-1/workflow'
+    testNavigation.navigate(`/app/${TEST_APP_ID}/workflow`)
     const { result } = renderWorkflowFlowHook(
       () => {
         useWorkflowSearch()
@@ -554,23 +693,24 @@ describe('workflow node integration', () => {
     )
     const { user } = setup()
     const input = await openSearch()
-    await user.type(input, 'stable')
+    await typeAndFlushSearch(input, 'stable')
     await screen.findByRole('option', { name: /Stable node/ })
     await waitFor(() =>
       expect(api.apps).toHaveBeenCalledWith({ query: { page: 1, name: 'stable' } }),
     )
-    await user.type(input, 'unknown')
-    expect(screen.getByRole('option', { name: /Stable node/ })).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('app.gotoAnything.searching')
+    await typeAndFlushSearch(input, 'unknown', () => {
+      expect(screen.getByRole('option', { name: /Stable node/ })).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent('app.gotoAnything.searching')
+    })
     await screen.findByText('app.gotoAnything.noResults')
     expect(screen.queryByRole('option', { name: /Stable node/ })).not.toBeInTheDocument()
     api.apps.mockClear()
     await user.clear(input)
-    await user.type(input, '@node stable')
+    await typeAndFlushSearch(input, '@node stable')
     await user.click(await screen.findByRole('option', { name: /Stable node/ }))
     expect(result.current.getNode('node-42')?.data.selected).toBe(true)
     expect(api.apps).not.toHaveBeenCalled()
-    expect(api.push).not.toHaveBeenCalled()
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
   })
 })
 
@@ -578,11 +718,11 @@ describe('pending and failed searches', () => {
   it('preserves results until the next response replaces them, then announces an empty result', async () => {
     const pending = createDeferred<Awaited<ReturnType<typeof api.apps>>>()
     api.apps.mockResolvedValueOnce(page([app('Stable result')])).mockReturnValue(pending.promise)
-    const { user } = setup()
+    setup()
     const input = await openSearch()
-    await user.type(input, 'stable')
+    await typeAndFlushSearch(input, 'stable')
     await screen.findByRole('option', { name: /Stable result/ })
-    await user.type(input, ' next')
+    await typeAndFlushSearch(input, ' next')
     await waitFor(() =>
       expect(api.apps).toHaveBeenCalledWith({ query: { page: 1, name: 'stable next' } }),
     )
@@ -599,7 +739,7 @@ describe('pending and failed searches', () => {
     api.apps.mockReturnValue(pending.promise)
     const { user } = setup()
     const input = await openSearch()
-    await user.type(input, 'research')
+    await typeAndFlushSearch(input, 'research')
     await waitFor(() => expect(api.apps).toHaveBeenCalled())
     await user.clear(input)
     await user.type(input, '/theme ')
@@ -609,15 +749,20 @@ describe('pending and failed searches', () => {
     expect(screen.getByRole('option', { name: darkTheme })).toBeInTheDocument()
   })
 
-  it('keeps submenu choices visible while a new argument is being debounced', async () => {
+  it('keeps page choices visible while a new argument is being debounced', async () => {
     const { user } = setup()
     const input = await openSearch()
-    await user.type(input, '/theme')
-    await screen.findByRole('gridcell', { name: /\/theme/ })
-    await user.keyboard('{Enter}')
-    await user.type(input, 'unknown')
-    expect(screen.getByRole('option', { name: darkTheme })).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('app.gotoAnything.searching')
+    await user.type(input, '/theme ')
+    const pageInput = await screen.findByRole('combobox', {
+      name: 'app.gotoAnything.actions.themeCategoryDesc',
+    })
+    await waitFor(() => expect(pageInput).toHaveFocus())
+    expect(pageInput).toHaveValue('')
+    await screen.findByRole('option', { name: darkTheme })
+    await typeAndFlushSearch(pageInput, 'unknown', () => {
+      expect(screen.getByRole('option', { name: darkTheme })).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent('app.gotoAnything.searching')
+    })
     expect(await screen.findByText('app.gotoAnything.noResults')).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: darkTheme })).not.toBeInTheDocument()
   })
@@ -625,8 +770,8 @@ describe('pending and failed searches', () => {
   it('announces a complete provider failure', async () => {
     for (const request of [api.apps, api.datasets, api.skills, api.agents, api.marketplace])
       request.mockRejectedValue(new Error('Unavailable'))
-    const { user } = setup()
-    await user.type(await openSearch(), 'zzzz')
+    setup()
+    await typeAndFlushSearch(await openSearch(), 'zzzz')
     await waitFor(() =>
       expect(screen.getByRole('status')).toHaveTextContent('app.gotoAnything.searchFailed'),
     )
@@ -637,69 +782,86 @@ describe('pending and failed searches', () => {
     api.apps.mockResolvedValue(page([app('Available result')]))
     api.marketplace.mockRejectedValue(new Error('Marketplace unavailable'))
     const { user } = setup()
-    await user.type(await openSearch(), 'available')
+    await typeAndFlushSearch(await openSearch(), 'available')
     await screen.findByRole('option', { name: /Available result/ })
     await waitFor(() =>
       expect(screen.getByRole('status')).toHaveTextContent(
         'app.gotoAnything.someServicesUnavailable',
       ),
     )
-    await user.click(screen.getByRole('option', { name: /Available result/ }))
-    expect(api.push).toHaveBeenCalledExactlyOnceWith('/app/app-1/configuration')
+    const result = screen.getByRole('option', { name: /Available result/ })
+    const notice = screen
+      .getAllByText('app.gotoAnything.someServicesUnavailable')
+      .find((element) => !screen.getByRole('status').contains(element))
+    expect(notice?.compareDocumentPosition(result)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    await user.click(result)
+    expect(testNavigation.router.push).toHaveBeenCalledExactlyOnceWith(
+      `/app/${TEST_APP_ID}/configuration`,
+    )
   })
 })
 
 describe('marketplace installation', () => {
-  it.each(['cancel', 'install'] as const)(
-    'opens the real installer and closes it after %s',
-    async (action) => {
-      api.marketplace.mockResolvedValue({ data: { plugins: [plugin], total: 1 } })
-      const { user } = setup()
-      await user.type(await openSearch(), '@plugin research')
-      await user.click(await screen.findByRole('option', { name: /Research plugin/ }))
-      const installer = await screen.findByRole('dialog', {
-        name: 'plugin.installModal.installPlugin',
-      })
-      expect(within(installer).getByText('Research plugin')).toBeInTheDocument()
-      expect(api.marketplace).toHaveBeenCalledWith({
-        params: { kind: 'plugins' },
-        body: { page: 1, page_size: 10, query: 'research' },
-      })
-      if (action === 'cancel') {
-        await user.click(within(installer).getByRole('button', { name: 'common.operation.cancel' }))
-        expect(api.install).not.toHaveBeenCalled()
-      } else {
-        const install = within(installer).getByRole('button', {
-          name: 'plugin.installModal.install',
-        })
-        await waitFor(() => expect(install).toBeEnabled())
-        await user.click(install)
-        await screen.findByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' })
-        expect(api.install).toHaveBeenCalledWith({
-          body: { plugin_unique_identifiers: [plugin.latest_package_identifier] },
-        })
-        await user.click(
-          within(
-            screen.getByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' }),
-          ).getByText('common.operation.close'),
-        )
-      }
-      await waitFor(() =>
-        expect(
-          screen.queryByRole('dialog', { name: /plugin.installModal/ }),
-        ).not.toBeInTheDocument(),
-      )
-    },
-  )
+  async function openPluginInstaller() {
+    api.marketplace.mockResolvedValue({ data: { plugins: [plugin], total: 1 } })
+    const { user } = setup()
+    await typeAndFlushSearch(await openSearch(), '@plugin research')
+    await user.click(await screen.findByRole('option', { name: /Research plugin/ }))
+    const installer = await screen.findByRole('dialog', {
+      name: 'plugin.installModal.installPlugin',
+    })
+    expect(within(installer).getByText('Research plugin')).toBeInTheDocument()
+    expect(api.marketplace).toHaveBeenCalledWith({
+      params: { kind: 'plugins' },
+      body: { page: 1, page_size: 10, query: 'research' },
+    })
+    return { user, installer }
+  }
 
-  it('does not open installation without workspace permission', async () => {
+  it('opens the real installer and closes it after cancel', async () => {
+    const { user, installer } = await openPluginInstaller()
+    await user.click(within(installer).getByRole('button', { name: 'common.operation.cancel' }))
+    expect(api.install).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /plugin.installModal/ })).not.toBeInTheDocument(),
+    )
+  })
+
+  it('opens the real installer and closes it after install', async () => {
+    const { user, installer } = await openPluginInstaller()
+    const install = within(installer).getByRole('button', {
+      name: 'plugin.installModal.install',
+    })
+    await waitFor(() => expect(install).toBeEnabled())
+    await user.click(install)
+    await screen.findByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' })
+    expect(api.install).toHaveBeenCalledWith({
+      body: { plugin_unique_identifiers: [plugin.latest_package_identifier] },
+    })
+    await user.click(
+      within(
+        screen.getByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' }),
+      ).getByText('common.operation.close'),
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /plugin.installModal/ })).not.toBeInTheDocument(),
+    )
+  })
+
+  it('does not search for plugins the member may not install', async () => {
     api.marketplace.mockResolvedValue({ data: { plugins: [plugin], total: 1 } })
     const { user } = setup({ canInstall: false })
-    await user.type(await openSearch(), '@plugin research')
-    await user.click(await screen.findByRole('option', { name: /Research plugin/ }))
+    const input = await openSearch()
+    await typeAndFlushSearch(input, 'research')
+    await waitFor(() => expect(api.apps).toHaveBeenCalled())
+    expect(api.marketplace).not.toHaveBeenCalled()
+    await user.clear(input)
+    await user.type(input, '@')
     expect(
-      screen.queryByRole('dialog', { name: 'plugin.installModal.installPlugin' }),
+      await screen.findByRole('option', { name: 'app.gotoAnything.groups.apps' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('option', { name: 'app.gotoAnything.groups.plugins' }),
     ).not.toBeInTheDocument()
-    expect(api.install).not.toHaveBeenCalled()
   })
 })
