@@ -781,7 +781,7 @@ class AppDslService:
         """Stage the requested App in the caller's transaction.
 
         For Agent imports validate the package and effective App identity
-        before staging either record, including overrides from the caller.
+        before locking uploads or staging either record, including caller overrides.
         """
         app_data = data.get("app", {})
         app_mode = app_data.get("mode")
@@ -848,6 +848,15 @@ class AppDslService:
                 previous_image_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
             if current_image_icon_id == previous_image_icon_id:
                 current_image_icon_id = None
+
+        resolved_name = name or app_data.get("name", app.name if app is not None else "")
+        resolved_background = icon_background or app_data.get(
+            "icon_background", app.icon_background if app is not None else "#FFFFFF"
+        )
+        if agent_package is not None:
+            AgentPackageMetadata(
+                name=resolved_name or agent_package.metadata.name, icon=icon, icon_background=resolved_background
+            )
         if current_image_icon_id is not None:
             lock_and_validate_owned_upload_files_in_session(
                 self._session,
@@ -857,11 +866,11 @@ class AppDslService:
 
         if app:
             # Update existing app
-            app.name = name or app_data.get("name", app.name)
+            app.name = resolved_name
             app.description = description or app_data.get("description", app.description)
             app.icon_type = resolved_icon_type
             app.icon = icon
-            app.icon_background = icon_background or app_data.get("icon_background", app.icon_background)
+            app.icon_background = resolved_background
             app.updated_by = account.id
             app.updated_at = naive_utc_now()
         else:
@@ -870,11 +879,11 @@ class AppDslService:
             app.id = import_app_id or str(uuid4())
             app.tenant_id = target_tenant_id
             app.mode = app_mode
-            app.name = name or app_data.get("name", "")
+            app.name = resolved_name
             app.description = description or app_data.get("description", "")
             app.icon_type = resolved_icon_type
             app.icon = icon
-            app.icon_background = icon_background or app_data.get("icon_background", "#FFFFFF")
+            app.icon_background = resolved_background
             app.enable_site = app_mode != AppMode.AGENT
             app.enable_api = app_mode != AppMode.AGENT
             app.use_icon_as_answer_icon = app_data.get("use_icon_as_answer_icon", False)
@@ -882,10 +891,6 @@ class AppDslService:
             app.maintainer = account.id
             app.updated_by = account.id
 
-            if agent_package is not None:
-                AgentPackageMetadata(
-                    name=app.name or agent_package.metadata.name, icon=app.icon, icon_background=app.icon_background
-                )
             self._session.add(app)
             self._session.flush()
             app_was_created.send(app, account=account, session=self._session)

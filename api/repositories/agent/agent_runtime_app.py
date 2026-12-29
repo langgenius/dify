@@ -47,6 +47,18 @@ def raise_for_agent_identity_truncation(error: DataError) -> None:
         ) from None
 
 
+def flush_agent_identity(session: Session) -> None:
+    """Flush a staged identity in the caller's transaction, translating only truncation.
+
+    The caller retains commit and rollback ownership, including after a failed flush.
+    """
+    try:
+        session.flush()
+    except DataError as exc:
+        raise_for_agent_identity_truncation(exc)
+        raise
+
+
 def create_hidden_backing_app(
     session: Session,
     *,
@@ -151,7 +163,7 @@ def create_workflow_only_agent(
         updated_by=account_id,
     )
     session.add(agent)
-    session.flush()
+    flush_agent_identity(session)
     lock_added_upload_file_references(
         session=session,
         tenant_id=tenant_id,
@@ -370,11 +382,7 @@ def create_backing_agent_for_app(
         updated_by=account_id,
     )
     session.add(agent)
-    try:
-        session.flush()
-    except DataError as exc:
-        raise_for_agent_identity_truncation(exc)
-        raise
+    flush_agent_identity(session)
 
     lock_added_upload_file_references(
         session=session,

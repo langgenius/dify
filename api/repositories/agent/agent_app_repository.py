@@ -88,6 +88,7 @@ from repositories.agent.agent_runtime_app import (
     create_backing_agent_for_app,
     ensure_workflow_agent_backing_app,
     find_existing_agent_runtime_app,
+    flush_agent_identity,
     resolve_agent_runtime_app,
 )
 from repositories.agent.agent_skill_bindings import copy_agent_bindings, publish_agent_bindings
@@ -330,6 +331,7 @@ class AgentAppRepository:
                     agent.icon_type = AgentIconType(metadata.icon_type)
                     agent.icon = metadata.icon
                     agent.icon_background = metadata.icon_background
+                    flush_agent_identity(session)
                 snapshot = session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
                 if snapshot is None:
                     raise RuntimeError("Imported Agent snapshot was not created")
