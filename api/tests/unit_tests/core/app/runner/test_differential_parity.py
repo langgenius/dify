@@ -68,6 +68,8 @@ from models.model import App, AppMode, EndUser
 from models.tools import WorkflowToolProvider
 from models.workflow import (
     Workflow,
+    WorkflowAppLog,
+    WorkflowAppLogCreatedFrom,
     WorkflowNodeExecutionModel,
     WorkflowNodeExecutionTriggeredFrom,
     WorkflowRun,
@@ -277,6 +279,12 @@ def _normalize_events(
 def _normalize_persisted_run(sessions: sessionmaker[Session], run_id: str) -> NormalizedPersistedRun:
     with sessions() as db:
         run = db.get_one(WorkflowRun, run_id)
+        if run.finished_at is not None:
+            assert run.finished_at >= run.created_at
+            assert (run.elapsed_time or 0.0) >= 0.0
+        app_log = db.scalar(select(WorkflowAppLog).where(WorkflowAppLog.workflow_run_id == run_id))
+        assert app_log is not None, f"Expected WorkflowAppLog for run {run_id}"
+        assert app_log.created_from == WorkflowAppLogCreatedFrom.SERVICE_API
         rows = db.scalars(
             select(WorkflowNodeExecutionModel)
             .where(WorkflowNodeExecutionModel.workflow_run_id == run_id)

@@ -337,6 +337,27 @@ successful claim. Automatic reconciliation remains pending.
 The API includes an opt-in [local host](../api/app_runtime_server.py).
 The HTTP and Celery entrypoints do not start it.
 
+### Debug Docker Compose orchestration
+
+To run the full Dify stack built from source together with `app_runtime`
+(`api/app_runtime_server.py` on `127.0.0.1:50052`) and `app_runner`
+(`dify-runner/Dockerfile` on `127.0.0.1:50051`) as loopback sidecars to `api`:
+
+```sh
+cd docker
+docker compose -f docker-compose.yaml -f docker-compose.app-runner.yaml up -d --build
+```
+
+The overlay uses isolated named volumes and disables host port `5003` on
+`plugin_daemon` so it does not collide with `dify-middlewares-dev`. Once you
+publish a workflow in the browser UI (`http://localhost`), route its
+`(tenant_id, app_id, workflow_id)` triple to `app_runner`:
+
+```sh
+APP_RUNNER_ROUTES='[["<tenant-id>","<app-id>","<workflow-id>"]]' \
+  docker compose -f docker-compose.yaml -f docker-compose.app-runner.yaml up -d api app_runtime app_runner
+```
+
 ### CE host and database smoke test
 
 With the API development environment already installed, run

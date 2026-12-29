@@ -35,6 +35,8 @@ from models.enums import AppStatus, EndUserType, WorkflowRunTriggeredFrom
 from models.model import App, AppMode, EndUser, UploadFile
 from models.workflow import (
     Workflow,
+    WorkflowAppLog,
+    WorkflowAppLogCreatedFrom,
     WorkflowNodeExecutionTriggeredFrom,
     WorkflowPause,
     WorkflowRun,
@@ -776,6 +778,7 @@ class SQLRuntimeStore:
             if any(isinstance(variable, LLMEnvironmentVariable) for variable in variables):
                 raise UnsupportedWorkflowError("Model variables are unsupported")
             environment = json.dumps({v.name: v.value for v in variables}, allow_nan=False).encode()
+            started_at = naive_utc_now()
             record = WorkflowRun(
                 id=run.run_id,
                 task_id=run.task_id,
@@ -791,11 +794,23 @@ class SQLRuntimeStore:
                 created_by=run.end_user_id,
                 status=WorkflowExecutionStatus.RUNNING,
             )
+            record.created_at = started_at
             session.add(record)
             try:
                 session.flush()
             except IntegrityError:
                 raise RunConflictError("Run already exists") from None
+            app_log = WorkflowAppLog(
+                tenant_id=rev.tenant_id,
+                app_id=rev.app_id,
+                workflow_id=rev.revision_id,
+                workflow_run_id=run.run_id,
+                created_from=WorkflowAppLogCreatedFrom.SERVICE_API,
+                created_by_role=CreatorUserRole.END_USER,
+                created_by=run.end_user_id,
+            )
+            app_log.created_at = started_at
+            session.add(app_log)
             self._upsert_route(session, run, owner)
             return environment, publication, uploads
 
@@ -849,6 +864,7 @@ class SQLRuntimeStore:
             if row.status == terminal and row.outputs == result.outputs and (row.error or "") == result.error:
                 return
             now = naive_utc_now()
+            finished_at = max(now, row.created_at)
             changed = session.execute(
                 update(WorkflowRun)
                 .where(*owner, WorkflowRun.status == WorkflowExecutionStatus.RUNNING)
@@ -856,8 +872,8 @@ class SQLRuntimeStore:
                     status=terminal,
                     outputs=result.outputs,
                     error=result.error or None,
-                    finished_at=now,
-                    elapsed_time=max(0.0, (now - row.created_at).total_seconds()),
+                    finished_at=finished_at,
+                    elapsed_time=max(0.0, (finished_at - row.created_at).total_seconds()),
                 )
             )
             if not isinstance(changed, CursorResult) or changed.rowcount != 1:

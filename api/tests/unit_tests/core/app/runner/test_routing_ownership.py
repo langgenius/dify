@@ -1,5 +1,6 @@
 """Unit tests for P0 routing, scheduling, unified dispatch, stale epochs and status reconciliation."""
 
+import json
 from collections.abc import Generator
 from contextlib import contextmanager
 from typing import TypedDict, cast, override
@@ -15,12 +16,14 @@ from core.app.router.local import LocalRouter
 from core.app.runner.application import GrpcApplication
 from core.app.runner.dispatch import dispatch_application
 from core.app.runner.remote import RemoteApplication, get_run_status, replay_remote, stop_remote
+from core.app.runner.selector import select_backend
 from core.app.scheduler.local import LocalScheduler
 from core.app.scheduler.protocol import StaleRunnerEpochError
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
-from models.enums import WorkflowRunTriggeredFrom
-from models.workflow import WorkflowPause, WorkflowRun, WorkflowRunRoute, WorkflowType
+from models.enums import EndUserType, WorkflowRunTriggeredFrom
+from models.model import App, EndUser
+from models.workflow import Workflow, WorkflowPause, WorkflowRun, WorkflowRunRoute, WorkflowType
 from services.app_runtime import Revision, Run
 
 
@@ -464,3 +467,107 @@ def test_stop_replay_and_status_reconcile_across_replicas_and_restarts(
     assert get_run_status(run, scheduler=scheduler, router=router, session_factory=sqlite_session_factory).last_seq == 7
     assert stop_remote(run, scheduler=scheduler, router=router, session_factory=sqlite_session_factory)
     assert list(replay_remote(run, scheduler=scheduler, router=router, session_factory=sqlite_session_factory)) == []
+
+
+def test_select_backend_honors_sandbox_and_http_feature_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Backend selector admits Code/Template/HTTP graphs only when matching runtime flags are enabled."""
+    tenant_id, app_id, workflow_id = str(uuid4()), str(uuid4()), str(uuid4())
+    graph = json.dumps(
+        {
+            "nodes": [
+                {
+                    "id": "s",
+                    "data": {
+                        "type": "start",
+                        "title": "Start",
+                        "variables": [{"type": "text-input", "variable": "name", "label": "Name", "required": True}],
+                    },
+                },
+                {
+                    "id": "c",
+                    "data": {
+                        "type": "code",
+                        "title": "Code",
+                        "code_language": "python3",
+                        "code": 'def main(name: str) -> dict:\n    return {"out": name}',
+                        "variables": [{"variable": "name", "value_selector": ["s", "name"]}],
+                        "outputs": {"out": {"type": "string"}},
+                    },
+                },
+                {
+                    "id": "t",
+                    "data": {
+                        "type": "template-transform",
+                        "title": "Tpl",
+                        "template": "{{ out }}",
+                        "variables": [{"variable": "out", "value_selector": ["c", "out"]}],
+                    },
+                },
+                {
+                    "id": "h",
+                    "data": {
+                        "type": "http-request",
+                        "title": "Http",
+                        "method": "get",
+                        "url": "https://example.test/echo?q={{#t.output#}}",
+                        "authorization": {"type": "no-auth"},
+                        "headers": "",
+                        "params": "",
+                        "body": {"type": "none"},
+                    },
+                },
+                {
+                    "id": "e",
+                    "data": {
+                        "type": "end",
+                        "title": "End",
+                        "outputs": [{"variable": "body", "value_selector": ["h", "body"]}],
+                    },
+                },
+            ],
+            "edges": [
+                {"source": "s", "target": "c"},
+                {"source": "c", "target": "t"},
+                {"source": "t", "target": "h"},
+                {"source": "h", "target": "e"},
+            ],
+        }
+    )
+    app_record = cast(App, type("AppStub", (), {"tenant_id": tenant_id, "id": app_id, "workflow_id": workflow_id})())
+    workflow = cast(
+        Workflow,
+        type(
+            "WorkflowStub",
+            (),
+            {
+                "id": workflow_id,
+                "version": "2026-12-29 10:00:00",
+                "graph": graph,
+                "graph_dict": json.loads(graph),
+                "features_dict": {},
+                "_environment_variables": "{}",
+            },
+        )(),
+    )
+    user = cast(EndUser, type("UserStub", (), {"type": EndUserType.SERVICE_API})())
+
+    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
+    monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({(tenant_id, app_id, workflow_id)}))
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_SANDBOX_ENABLED", False)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_HTTP_ENABLED", False)
+    assert (
+        select_backend(app=app_record, workflow=workflow, user=user, args={"inputs": {"name": "a"}})
+        == routing.BACKEND_KIND_EMBEDDED
+    )
+
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_SANDBOX_ENABLED", True)
+    assert (
+        select_backend(app=app_record, workflow=workflow, user=user, args={"inputs": {"name": "a"}})
+        == routing.BACKEND_KIND_EMBEDDED
+    )
+
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_HTTP_ENABLED", True)
+    assert (
+        select_backend(app=app_record, workflow=workflow, user=user, args={"inputs": {"name": "a"}})
+        == routing.BACKEND_KIND_STANDALONE
+    )

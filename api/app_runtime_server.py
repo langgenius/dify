@@ -1,6 +1,7 @@
 """Local CE runtime host authenticated with the API's configured INNER_API_KEY."""
 
 import argparse
+import logging
 from collections.abc import Iterator
 
 import grpc
@@ -97,6 +98,7 @@ def main() -> None:
     )
     server.add_secure_port(f"127.0.0.1:{args.port}", grpc.local_server_credentials())
     server.start()
+    logging.getLogger(__name__).info("app_runtime_server listening on 127.0.0.1:%d", args.port)
     try:
         server.wait_for_termination()
     finally:

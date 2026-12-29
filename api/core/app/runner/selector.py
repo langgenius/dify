@@ -36,7 +36,11 @@ def select_backend(
     ):
         return routing.BACKEND_KIND_EMBEDDED
     try:
-        published_dsl(workflow.graph)
+        published_dsl(
+            workflow.graph,
+            allow_sandbox=dify_config.APP_RUNTIME_SANDBOX_ENABLED,
+            allow_http=dify_config.APP_RUNTIME_HTTP_ENABLED,
+        )
     except UnsupportedWorkflowError:
         return routing.BACKEND_KIND_EMBEDDED
     starts = [n["data"] for n in workflow.graph_dict["nodes"] if n["data"]["type"] == "start"]
