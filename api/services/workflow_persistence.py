@@ -35,6 +35,7 @@ from graphon.engine_events import (
     GraphRunAbortedEvent,
     GraphRunFailedEvent,
     GraphRunPartialSucceededEvent,
+    GraphRunPausedEvent,
     GraphRunStartedEvent,
     GraphRunSucceededEvent,
     NodeEvent,
@@ -95,6 +96,7 @@ class WorkflowPersistenceLayer(Layer):
         self._trace_scope = trace_scope
 
         self._workflow_execution: WorkflowExecution | None = None
+        self._paused: bool = False
         self._node_execution_cache: dict[str, WorkflowNodeExecution] = {}
         self._node_run_indices: Mapping[str, int] = {}
         self._workflow_tool_layers: dict[tuple[str, str], WorkflowPersistenceLayer] = {}
@@ -178,6 +180,8 @@ class WorkflowPersistenceLayer(Layer):
                 self._handle_graph_run_failed(event)
             case GraphRunAbortedEvent():
                 self._handle_graph_run_aborted(event)
+            case GraphRunPausedEvent():
+                self._paused = True
             case NodeRunRetryEvent():
                 self._handle_node_retry(event)
             case NodeRunStartedEvent():
@@ -191,10 +195,27 @@ class WorkflowPersistenceLayer(Layer):
             case NodeRunPauseRequestedEvent():
                 self._handle_node_pause_requested(event)
 
+    @override
+    def on_graph_end(self, error: Exception | None) -> None:
+        execution = self._workflow_execution
+        if execution is None or execution.status != WorkflowExecutionStatus.RUNNING:
+            return
+
+        if error is not None:
+            message = str(error).strip() or type(error).__name__
+            self._handle_graph_run_failed(GraphRunFailedEvent(error=message))
+            return
+
+        if self._paused:
+            return
+
+        self._handle_graph_run_failed(GraphRunFailedEvent(error="Workflow execution ended before a terminal event"))
+
     # ------------------------------------------------------------------
     # Graph-level handlers
     # ------------------------------------------------------------------
     def _handle_graph_run_started(self) -> None:
+        self._paused = False
         execution_id = self._get_execution_id()
         timing = self._application_generate_entity.workflow_execution_timing
         timing.start()

@@ -22,10 +22,12 @@ from core.workflow.node_execution_process_data import (
     WORKFLOW_TOOL_INVOCATION_ID_KEY,
     WORKFLOW_TOOL_ROOT_APP_ID_KEY,
 )
-from core.workflow.system_variables import SystemVariableKey, build_system_variables
+from core.workflow.system_variables import SystemVariableKey, build_system_variables, system_variable_selector
 from domain.workflow.retry_history import RETRY_HISTORY_PROCESS_DATA_KEY
 from enums import WorkflowKind
 from extensions.tracing import bind_tracing
+from graphon.engine import Engine
+from graphon.engine.command import InMemoryChannel
 from graphon.engine.event.node_failure import NodeFailureHandler
 from graphon.engine.event.processor import NodeEventProcessor
 from graphon.engine.event.stream import EventStream
@@ -75,6 +77,7 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
 from services import workflow_persistence as persistence_mod
 from services.file_adapters import build_file_service
 from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
+from services.workflow_run_index import WorkflowRunIndex
 from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
 from tests.workflow_test_utils import build_test_graph_init_params
 
@@ -1258,3 +1261,92 @@ class TestPersistenceLayerCases:
             layer, _, _, _ = _make_layer()
             with pytest.raises(ValueError, match="Node execution not found"):
                 layer._get_node_execution("missing")
+
+        def test_on_graph_end_fails_execution_without_terminal_event(self):
+            layer, execution_repo, _, _ = _make_layer()
+            layer.on_event(GraphRunStartedEvent())
+
+            layer.on_graph_end(error=None)
+
+            execution = execution_repo.synchronously_saved[-1]
+            assert execution.status == WorkflowExecutionStatus.FAILED
+            assert execution.error_message == "Workflow execution ended before a terminal event"
+
+        def test_graph_engine_iterator_close_finalizes_execution(self):
+            from tests.helpers.workflow.table_runner import WorkflowRunner
+
+            workflow_runner = WorkflowRunner()
+            fixture = workflow_runner.load_fixture("simple_passthrough_workflow")
+            graph, graph_runtime_state = workflow_runner.create_graph_from_fixture(fixture, query="test")
+            graph_runtime_state.variable_pool.add(
+                system_variable_selector(SystemVariableKey.WORKFLOW_EXECUTION_ID), "run-id"
+            )
+
+            layer, execution_repo, _, _ = _make_layer()
+            index = WorkflowRunIndex(root_executions=())
+            layer.set_node_run_indices(index.indices)
+            engine = Engine(
+                graph=graph,
+                runtime_state=graph_runtime_state,
+                command_channel=InMemoryChannel(),
+                workers=1,
+            )
+            engine.add_layer(index)
+            engine.add_layer(layer)
+            events = engine.run()
+
+            next(events)
+            events.close()
+
+            execution = execution_repo.synchronously_saved[-1]
+            assert execution.status == WorkflowExecutionStatus.FAILED
+            assert execution.error_message == "Workflow execution ended before a terminal event"
+
+        def test_on_graph_end_fails_execution_when_engine_reports_error(self):
+            layer, execution_repo, _, _ = _make_layer()
+            layer.on_event(GraphRunStartedEvent())
+
+            layer.on_graph_end(error=RuntimeError("engine failed"))
+
+            execution = execution_repo.synchronously_saved[-1]
+            assert execution.status == WorkflowExecutionStatus.FAILED
+            assert execution.error_message == "engine failed"
+
+        def test_on_graph_end_keeps_failure_reason_for_empty_exception(self):
+            layer, execution_repo, _, _ = _make_layer()
+            layer.on_event(GraphRunStartedEvent())
+
+            layer.on_graph_end(error=RuntimeError())
+
+            execution = execution_repo.synchronously_saved[-1]
+            assert execution.status == WorkflowExecutionStatus.FAILED
+            assert execution.error_message == "RuntimeError"
+
+        def test_on_graph_end_ignores_uninitialized_execution(self):
+            layer, execution_repo, _, _ = _make_layer()
+
+            layer.on_graph_end(error=None)
+
+            assert execution_repo.synchronously_saved == []
+
+        def test_on_graph_end_preserves_terminal_execution(self):
+            layer, execution_repo, _, _ = _make_layer()
+            layer.on_event(GraphRunStartedEvent())
+            layer.on_event(GraphRunSucceededEvent(outputs={}))
+            saved_count = len(execution_repo.synchronously_saved)
+
+            layer.on_graph_end(error=None)
+
+            assert len(execution_repo.synchronously_saved) == saved_count
+            assert execution_repo.synchronously_saved[-1].status == WorkflowExecutionStatus.SUCCEEDED
+
+        def test_on_graph_end_preserves_paused_execution(self):
+            layer, execution_repo, _, _ = _make_layer()
+            layer.on_event(GraphRunStartedEvent())
+            layer.on_event(GraphRunPausedEvent(reasons=[SchedulingPause(message="pause")]))
+            saved_count = len(execution_repo.synchronously_saved)
+
+            layer.on_graph_end(error=None)
+
+            assert len(execution_repo.synchronously_saved) == saved_count
+            assert execution_repo.synchronously_saved[-1].status == WorkflowExecutionStatus.RUNNING
