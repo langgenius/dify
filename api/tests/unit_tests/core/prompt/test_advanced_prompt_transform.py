@@ -327,7 +327,7 @@ def test_chat_prompt_context_cannot_introduce_workflow_templates() -> None:
         inputs={"#node.name#": "john"},
         query=None,
         files=[],
-        context="chunk mentioning {{#node.name#}} and {{#context#}}",
+        context="chunk mentioning {{#node.name#}}, {{{#node.name#}}} and {{#context#}}",
         memory_config=None,
         memory=None,
         model_config=model_config,
@@ -337,7 +337,7 @@ def test_chat_prompt_context_cannot_introduce_workflow_templates() -> None:
     assert isinstance(messages[0], SystemPromptMessage)
     # The template's own reference resolves; references inside the retrieved
     # context are neutralized instead of resolving a second time.
-    assert messages[0].content == "sys=john ctx=chunk mentioning {#node.name#} and {#context#}"
+    assert messages[0].content == "sys=john ctx=chunk mentioning {#node.name#}, {#node.name#} and {#context#}"
 
 
 def test_chat_prompt_jinja2_branch() -> None:
