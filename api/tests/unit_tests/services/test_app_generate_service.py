@@ -736,6 +736,7 @@ class TestAppGenerateServiceCases:
             [InvokeFrom.OPENAPI, InvokeFrom.SERVICE_API, InvokeFrom.WEB_APP],
         )
         @pytest.mark.parametrize("node_type", ["trigger-plugin", "trigger-schedule", "trigger-webhook"])
+        # spec: workflow-execution/trigger-workflows-restrict-manual-execution-by-entry-point
         def test_trigger_workflow_rejects_manual_service_surfaces(
             self,
             invoke_from: InvokeFrom,
@@ -760,6 +761,7 @@ class TestAppGenerateServiceCases:
 
         @pytest.mark.parametrize("invoke_from", [InvokeFrom.TRIGGER, InvokeFrom.DEBUGGER])
         @pytest.mark.parametrize("node_type", ["trigger-plugin", "trigger-schedule", "trigger-webhook"])
+        # spec: workflow-execution/trigger-workflows-restrict-manual-execution-by-entry-point
         def test_trigger_workflow_allows_trigger_execution_and_draft_tests(
             self,
             invoke_from: InvokeFrom,

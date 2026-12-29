@@ -16,7 +16,7 @@ import { useClipboard } from 'foxact/use-clipboard'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import AppIcon from '@/app/components/base/app-icon'
+import { CallAgentAvatar } from '@/app/components/base/chat/call-agent-identity'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
@@ -125,17 +125,7 @@ function AgentPromptCallAgentIcon({
 }) {
   const { icon } = useCallAgentPresentation({ id: candidate.agent_id, kind: candidate.kind }, name)
   return (
-    <AppIcon
-      icon={icon}
-      size="xs"
-      shape="circle"
-      className="size-3.5 text-[11px]"
-      fallback={
-        candidate.kind === 'external'
-          ? { content: '🔗', background: 'var(--color-components-icon-bg-midnight-soft)' }
-          : { content: '🤖', background: 'var(--color-components-icon-bg-violet-soft)' }
-      }
-    />
+    <CallAgentAvatar kind={candidate.kind} icon={icon} size="xs" className="size-3.5 text-[11px]" />
   )
 }
 

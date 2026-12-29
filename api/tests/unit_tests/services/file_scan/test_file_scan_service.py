@@ -208,6 +208,7 @@ def test_clean_file_is_allowed_and_recorded(
     assert (record.allowed, record.engine, record.file_name) == (True, "Engine 1", "report.docx")
 
 
+# spec: file-handling/block-infected-uploads-and-remove-the-stored-original
 def test_malware_blocks_deletes_the_original_and_names_the_threat(
     sqlite_session_factory: sessionmaker[Session], storage: _Storage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -239,6 +240,30 @@ def test_malware_blocks_deletes_the_original_and_names_the_threat(
         "size_limit": None,
         "retryable": False,
     }
+
+
+# spec: file-handling/block-ingestion-when-deletion-of-an-infected-file-fails
+def test_failed_deletion_does_not_allow_an_infected_upload(
+    sqlite_session_factory: sessionmaker[Session],
+    storage: _Storage,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _use_scanner(monkeypatch, ScanVerdict.infected(["Test.Threat"]))
+    _, upload_file_id = _seed(sqlite_session_factory, storage, on_unavailable=FileScanFallbackAction.ALLOW)
+    service, _ = _service(sqlite_session_factory)
+
+    def fail_delete(_key: str) -> None:
+        raise OSError("storage unavailable")
+
+    monkeypatch.setattr(storage, "delete", fail_delete)
+    outcome = _scan(service, upload_file_id)
+
+    assert not outcome.allowed
+    assert outcome.code is ScanErrorCode.MALWARE_DETECTED
+    assert not outcome.retryable
+    assert f"upload_files/{upload_file_id}" in storage.objects
+    assert f"Failed to delete infected upload file {upload_file_id}" in caplog.text
 
 
 def test_one_bad_file_does_not_change_the_outcome_of_the_others(
@@ -290,6 +315,7 @@ def test_one_bad_file_does_not_change_the_outcome_of_the_others(
         (FileScanFallbackAction.ALLOW, True, None),
     ],
 )
+# spec: file-handling/clean-verdict-caching-and-policy-driven-failure-handling
 def test_unscannable_file_follows_the_policy(
     sqlite_session_factory: sessionmaker[Session],
     storage: _Storage,
@@ -316,6 +342,7 @@ def test_unscannable_file_follows_the_policy(
         (FileScanFallbackAction.ALLOW, True, None),
     ],
 )
+# spec: file-handling/clean-verdict-caching-and-policy-driven-failure-handling
 def test_unreachable_scanner_is_retried_then_follows_the_policy(
     sqlite_session_factory: sessionmaker[Session],
     storage: _Storage,
@@ -336,6 +363,7 @@ def test_unreachable_scanner_is_retried_then_follows_the_policy(
     assert len(_records(sqlite_session_factory)) == 1
 
 
+# spec: file-handling/clean-verdict-caching-and-policy-driven-failure-handling
 def test_scanner_that_recovers_during_retries_gives_a_normal_verdict(
     sqlite_session_factory: sessionmaker[Session], storage: _Storage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -354,6 +382,7 @@ def test_scanner_that_recovers_during_retries_gives_a_normal_verdict(
         (ScanProblem.QUOTA, ScanErrorCode.PROVIDER_QUOTA_EXCEEDED),
     ],
 )
+# spec: file-handling/clean-verdict-caching-and-policy-driven-failure-handling
 def test_invalid_key_and_exhausted_quota_stop_the_file_even_when_the_policy_allows(
     sqlite_session_factory: sessionmaker[Session],
     storage: _Storage,
@@ -389,6 +418,8 @@ def test_invalid_key_and_exhausted_quota_stop_the_file_even_when_the_policy_allo
         assert provider.last_error is None
 
 
+# spec: file-handling/block-infected-uploads-and-remove-the-stored-original
+# spec: file-handling/clean-verdict-caching-and-policy-driven-failure-handling
 def test_infected_verdict_is_reused_forever_and_clean_verdict_until_it_expires(
     sqlite_session_factory: sessionmaker[Session], storage: _Storage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -416,6 +447,7 @@ def test_infected_verdict_is_reused_forever_and_clean_verdict_until_it_expires(
     assert len(scanner.external_ids) == 2
 
 
+# spec: file-handling/clean-verdict-caching-and-policy-driven-failure-handling
 def test_file_without_a_hash_is_always_scanned(
     sqlite_session_factory: sessionmaker[Session], storage: _Storage, monkeypatch: pytest.MonkeyPatch
 ) -> None:

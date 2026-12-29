@@ -1722,7 +1722,7 @@ describe('consoleQuery agent mutation defaults', () => {
     })
   })
 
-  it('should drop invite option lists and leave the roster list to the fallback after publishing an agent config', async () => {
+  it('refreshes visible agent icons without clearing them and drops inactive invite lists on publication', async () => {
     const consoleQuery = await loadConsoleQuery()
     const queryClient = createQueryClient()
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
@@ -1776,6 +1776,20 @@ describe('consoleQuery agent mutation defaults', () => {
       page: 1,
       total: 1,
     })
+    const visibleOptions = consoleQuery.agent.inviteOptions.get.queryOptions({
+      input: { query: { limit: 100 } },
+      staleTime: Infinity,
+    })
+    const initial = queryClient.getQueryData(inviteOptionsQueryKey)
+    assert.isDefined(initial)
+    const retained = { ...initial, data: initial.data.map((agent) => ({ ...agent, icon: '🦊' })) }
+    const refresh = createDeferred<typeof initial>()
+    queryClient.setQueryData(visibleOptions.queryKey, retained)
+    const observer = new QueryObserver(queryClient, {
+      ...visibleOptions,
+      queryFn: () => refresh.promise,
+    })
+    onTestFinished(observer.subscribe(() => {}))
     const composerQueryKey = consoleQuery.agent.byAgentId.composer.get.queryKey({
       input: {
         params: {
@@ -1829,10 +1843,14 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.inviteOptions.get.key(),
     })
+    expect(queryClient.getQueryData(inviteOptionsQueryKey)).toBeUndefined()
+    expect(queryClient.getQueryData(visibleOptions.queryKey)).toEqual(retained)
+    refresh.resolve(initial)
+    await expect.poll(() => queryClient.getQueryData(visibleOptions.queryKey)).toEqual(initial)
     expect(removeQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.inviteOptions.get.key(),
+      type: 'inactive',
     })
-    expect(queryClient.getQueryData(inviteOptionsQueryKey)).toBeUndefined()
     expect(queryClient.getQueryData(composerQueryKey)).toEqual(
       expect.objectContaining({
         active_config_is_published: true,

@@ -1092,6 +1092,7 @@ class TestWorkflowToolContainerCases:
                 isinstance(event, NodeRunSucceededEvent) and event.node_id == "source-code" for event in persisted
             )
 
+    # spec: workflow-tools/engine-managed-workflow-tools-resume-after-legacy-human-input
     @staticmethod
     @pytest.mark.parametrize("outcome", ["paused", "resumed", "abort-on-resume", "stopped"])
     def test_workflow_tool_human_input_pauses_and_resumes_without_duplicate_form(

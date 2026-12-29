@@ -430,6 +430,7 @@ def test_to_system_configuration_never_returns_hosting_credentials_for_package_w
         (CloudPlan.SANDBOX, ProviderQuotaType.TRIAL, 100, 100, False),
     ],
 )
+# spec: model-providers/selected-hosted-bucket-does-not-borrow-from-another-bucket-when-exhausted
 def test_to_system_configuration_offers_only_the_plan_credit_pool(
     plan: CloudPlan,
     pool_type: ProviderQuotaType,
@@ -718,6 +719,7 @@ def test_to_system_configuration_falls_back_to_free_quota_instead_of_unmetered_h
     ] == [(ProviderQuotaType.FREE, 2, 10, True)]
 
 
+# spec: model-providers/a-valid-free-bucket-keeps-the-catalog-on-system-when-paid-credits-run-out
 def test_to_system_configuration_keeps_an_exhausted_plan_bucket_over_free_quota(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -1237,6 +1239,7 @@ def test_get_configurations_binds_manager_runtime_to_provider_configuration(
         (None, False, False, ProviderType.CUSTOM),
     ],
 )
+# spec: model-providers/exhausted-hosted-quota-falls-back-to-custom-only-when-custom-configuration-exists
 def test_get_configurations_resolves_system_preference_with_quota_and_custom_fallback(
     mock_provider_entity: ProviderEntity,
     quota_is_valid: bool | None,
@@ -1613,6 +1616,7 @@ def test_update_default_model_record_does_not_commit_the_callers_pending_work(
     assert persisted == {("tenant-id", "openai", "gpt-4")}
 
 
+# spec: model-providers/batch-default-update-atomically-replaces-and-clears-defaults
 @pytest.mark.parametrize("clear_all", [False, True])
 def test_replace_default_model_records_removes_omitted_types_only_for_current_tenant(
     sqlite_session: Session, clear_all: bool, sqlite_session_factory: sessionmaker[Session]
@@ -1682,6 +1686,7 @@ def test_replace_default_model_records_removes_omitted_types_only_for_current_te
         ("openai", "missing-model", "Model missing-model does not exist"),
     ],
 )
+# spec: model-providers/invalid-default-update-rejects-the-whole-batch-without-partial-writes
 def test_replace_default_model_records_preserves_defaults_when_validation_fails(
     sqlite_session: Session, provider: str, model: str, error: str, sqlite_session_factory: sessionmaker[Session]
 ) -> None:

@@ -50,6 +50,7 @@ def _scopes(policies: _Policies, *, enterprise: bool) -> tuple[TraceScopes, _Rec
     ],
     ids=["unset", "disabled", "no-provider"],
 )
+# spec: tracing-delivery/disabled-app-without-enterprise-telemetry-emits-no-trace-events
 def test_no_scope_exists_when_nothing_consumes_the_events(policy: AppTraceSettings) -> None:
     scopes, _ = _scopes(_Policies({}, fails=False), enterprise=False)
 
@@ -97,6 +98,7 @@ def test_app_scopes_without_an_app_depend_on_enterprise_telemetry() -> None:
     assert policies.lookups == []
 
 
+# spec: tracing-delivery/policy-lookup-failure-fails-open
 def test_a_failed_policy_lookup_stays_out_of_the_request() -> None:
     scopes, _ = _scopes(_Policies({}, fails=True), enterprise=True)
 

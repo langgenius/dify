@@ -1,6 +1,6 @@
+import type { CallInputGap } from '@dify/contracts/api/console/agent/types.gen'
 import { useTranslation } from 'react-i18next'
 import { AgentCallNotice } from './agent-call-notice'
-import { readTextField } from './agent-call-presentation'
 
 function artifactText(value: unknown): string {
   if (value == null) return ''
@@ -15,15 +15,13 @@ function artifactText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : JSON.stringify(value)
 }
 
-export function AgentCallInputGap({ gap }: { gap: object }) {
+export function AgentCallInputGap({ gap }: { gap: CallInputGap }) {
   const { t } = useTranslation(['agentV2'])
-  const missing = readTextField(gap, 'missing_input')
-  const completed = readTextField(gap, 'completed_work')
-  const artifacts =
-    'artifacts' in gap && Array.isArray(gap.artifacts) ? artifactText(gap.artifacts) : ''
+  const { missing_input: missing, completed_work: completed } = gap
+  const artifacts = artifactText(gap.artifacts)
 
   function reasonLabel() {
-    switch (readTextField(gap, 'reason')) {
+    switch (gap.reason) {
       case 'parent_input_unavailable':
         return t(($) => $['agentDetail.configure.answer.call.gapUnavailable'])
       case 'parent_input_timeout':

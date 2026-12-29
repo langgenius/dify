@@ -1,3 +1,4 @@
+import hmac
 import json
 import logging
 from collections.abc import Iterator
@@ -7,7 +8,7 @@ from unittest import mock
 from uuid import UUID
 
 import pytest
-from flask import Flask, Response, stream_with_context
+from flask import Flask, Response, request, request_finished, stream_with_context
 from opentelemetry import propagate
 from opentelemetry.instrumentation.flask import FlaskInstrumentor
 from opentelemetry.propagators.b3 import B3MultiFormat
@@ -19,14 +20,17 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.test import Client
 
+from controllers.openapi._audit import emit_personal_request
 from core.logging.context import (
     LoggingContext,
     get_logging_context,
     get_request_id,
     get_trace_context,
+    get_trace_id,
+    is_trace_correlation_suppressed,
     set_identity_context,
 )
-from extensions import ext_request_logging
+from extensions import ext_celery, ext_request_logging
 from extensions.ext_request_logging import _is_content_type_json, _log_request_finished, init_app
 from extensions.otel.instrumentation import bind_authenticated_context
 from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
@@ -397,6 +401,19 @@ def test_parallel_requests_and_cancelled_stream_clear_all_context(monkeypatch: p
     assert get_logging_context() == LoggingContext()
 
 
+@pytest.fixture(scope="module")
+def request_id_client() -> Client:
+    app = Flask(__name__)
+
+    @app.get("/")
+    def resolved_id() -> str:
+        assert "X-Dify-Request-ID-Proof" not in request.headers
+        return get_request_id()
+
+    init_app(app)
+    return Client(ProxyFix(app, x_for=1))
+
+
 @pytest.mark.parametrize(
     ("proxy_cidrs", "peer", "forwarded", "trusted"),
     [
@@ -406,22 +423,154 @@ def test_parallel_requests_and_cancelled_stream_clear_all_context(monkeypatch: p
         ("192.0.2.1/32,invalid", "192.0.2.1", "198.51.100.1", False),
     ],
 )
-def test_request_id_uses_transport_peer(proxy_cidrs: str, peer: str, forwarded: str, trusted: bool) -> None:
-    app = Flask(__name__)
-    client = Client(ProxyFix(app, x_for=1))
-    app.add_url_rule("/", view_func=get_request_id)
-    init_app(app)
-    with config_overrides_context(REQUEST_ID_TRUSTED_PROXY_CIDRS=proxy_cidrs):
-        response = client.get(
+def test_request_id_uses_transport_peer(
+    request_id_client: Client, proxy_cidrs: str, peer: str, forwarded: str, trusted: bool
+) -> None:
+    with config_overrides_context(REQUEST_ID_TRUSTED_PROXY_CIDRS=proxy_cidrs, REQUEST_ID_TRUSTED_PROXY_SECRET=""):
+        response = request_id_client.get(
             "/",
             headers={"X-Request-ID": "gateway-id", "X-Forwarded-For": forwarded},
             environ_overrides={"REMOTE_ADDR": peer},
         )
+    assert response.status_code == 200
     request_id = response.get_data(as_text=True)
     if trusted:
         assert request_id == "gateway-id"
     else:
         assert UUID(request_id).version == 4
+
+
+_SECRET = "test-shared-secret"
+_GATEWAY_ID = "11111111-2222-4333-8444-555555555555"
+_PROOF = "v1=af2b4bff434f544b44b714a67128bed474e7fc2f94a439226b1b608271e0cdb4"
+_PEER_CIDR = "192.0.2.1/32"
+
+
+@pytest.mark.parametrize(
+    ("secret", "cidrs", "incoming", "proof", "trusted"),
+    [
+        pytest.param(_SECRET, "", _GATEWAY_ID, _PROOF, True, id="gateway-v1-vector"),
+        (" \t" + _SECRET + " ", " ", _GATEWAY_ID, _PROOF, True),
+        (_SECRET, "", _GATEWAY_ID, None, False),
+        ("wrong-key", "", _GATEWAY_ID, _PROOF, False),
+        pytest.param("\udcff", "", _GATEWAY_ID, _PROOF, False, id="invalid-utf8-key"),
+        (_SECRET, "", "tampered", _PROOF, False),
+        (_SECRET, "", _GATEWAY_ID + " ", _PROOF, False),
+        (_SECRET, "", None, _PROOF, False),
+        (_SECRET, "", _GATEWAY_ID, "v2=" + _PROOF[3:], False),
+        (_SECRET, "", _GATEWAY_ID, "v1=" + _PROOF[3:].upper(), False),
+        (_SECRET, "", _GATEWAY_ID, _PROOF[:-1], False),
+        (_SECRET, "", _GATEWAY_ID, _PROOF + " ", False),
+        (_SECRET, "", _GATEWAY_ID, " " + _PROOF, False),
+        (_SECRET, "", _GATEWAY_ID, "v1=" + "é" * 64, False),
+        (_SECRET, "", _GATEWAY_ID, _PROOF + "," + _PROOF, False),
+        (_SECRET, _PEER_CIDR, _GATEWAY_ID, _PROOF, True),
+        (_SECRET, _PEER_CIDR, _GATEWAY_ID, None, False),
+        (_SECRET, _PEER_CIDR, _GATEWAY_ID, "v1=" + "0" * 64, False),
+        (_SECRET, "198.51.100.1/32", _GATEWAY_ID, _PROOF, False),
+        (_SECRET, _PEER_CIDR + ",invalid", _GATEWAY_ID, _PROOF, False),
+        (" \t", _PEER_CIDR, _GATEWAY_ID, "malformed", True),
+        ("", "", _GATEWAY_ID, _PROOF, False),
+    ],
+)
+def test_request_id_proxy_proof(
+    request_id_client: Client, secret: str, cidrs: str, incoming: str | None, proof: str | None, trusted: bool
+) -> None:
+    headers = {"X-Forwarded-For": "198.51.100.1"}
+    if incoming is not None:
+        headers["X-Request-ID"] = incoming
+    if proof is not None:
+        headers["X-Dify-Request-ID-Proof"] = proof
+    with config_overrides_context(REQUEST_ID_TRUSTED_PROXY_SECRET=secret, REQUEST_ID_TRUSTED_PROXY_CIDRS=cidrs):
+        response = request_id_client.get("/", headers=headers, environ_overrides={"REMOTE_ADDR": "192.0.2.1"})
+    assert response.status_code == 200
+    resolved = response.get_data(as_text=True)
+    if trusted:
+        assert resolved == incoming
+    else:
+        assert resolved != incoming
+        assert UUID(resolved).version == 4
+    assert get_logging_context() == LoggingContext()
+
+
+@pytest.mark.parametrize("incoming", ["gateway_Ab.01-Z", "unsafe/id", "x" * 129, " leading", "trailing "])
+def test_valid_proof_does_not_bypass_id_validation(request_id_client: Client, incoming: str) -> None:
+    secret = "密钥"
+    digest = hmac.new(secret.encode(), f"dify-request-id-v1:{incoming}".encode(), "sha256").hexdigest()
+    with config_overrides_context(REQUEST_ID_TRUSTED_PROXY_SECRET=secret, REQUEST_ID_TRUSTED_PROXY_CIDRS=""):
+        response = request_id_client.get(
+            "/", headers={"X-Request-ID": incoming, "X-Dify-Request-ID-Proof": f"v1={digest}"}
+        )
+    assert response.status_code == 200
+    resolved = response.get_data(as_text=True)
+    if incoming == "gateway_Ab.01-Z":
+        assert resolved == incoming
+    else:
+        assert UUID(resolved).version == 4
+
+
+@pytest.mark.parametrize("proof", [_PROOF, _PROOF + "-malformed", "v1=" + "0" * 64])
+@config_overrides_context(
+    ENABLE_OTEL=True,
+    ENABLE_REQUEST_LOGGING=True,
+    REQUEST_ID_TRUSTED_PROXY_SECRET=_SECRET,
+    REQUEST_ID_TRUSTED_PROXY_CIDRS="",
+)
+def test_proof_is_consumed_before_telemetry_and_task_publication(
+    instrumented_api: tuple[Flask, InMemorySpanExporter],
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    proof: str,
+) -> None:
+    app, exporter = instrumented_api
+    exporter.clear()
+    monkeypatch.setenv("OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_SERVER_REQUEST", "X-.*")
+    task_headers: dict[str, object] = {}
+
+    def publish_and_audit(_sender: Flask, response: Response) -> None:
+        ext_celery.before_task_publish.send(sender="test.publish", headers=task_headers)
+        emit_personal_request(
+            token_id="token",
+            account_id="account",
+            operation="item",
+            target_route="/items/<item>",
+            target_ids={},
+            http_status=response.status_code,
+            streaming=False,
+            trace_id=get_trace_id(),
+        )
+
+    headers = {
+        "X-Request-ID": _GATEWAY_ID,
+        "X-Dify-Request-ID-Proof": proof,
+        "X-Probe": "captured",
+        "traceparent": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
+    }
+    with request_finished.connected_to(publish_and_audit, app), caplog.at_level(logging.DEBUG):
+        response = app.test_client().post("/items/test", headers=headers)
+    assert response.status_code == 201
+    assert response.text == "private-response"
+    assert "X-Dify-Request-ID-Proof" not in response.headers
+    (record,) = _captured_records(caplog, logging.INFO)
+    resolved = vars(record)["attributes"]["request_id"]
+    if proof == _PROOF:
+        assert resolved == _GATEWAY_ID
+    else:
+        assert resolved != _GATEWAY_ID
+        assert UUID(resolved).version == 4
+    (audit,) = [r for r in caplog.records if vars(r).get("event") == "pat.request.openapi"]
+    assert vars(audit)["trace_id"] == ""
+    assert task_headers == {"X-Request-ID": resolved, "dify_suppress_trace_correlation": True}
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes is not None
+    assert span.attributes["dify.request_id"] == resolved
+    assert span.attributes["http.request.header.x_probe"] == ("captured",)
+    assert "http.request.header.x_dify_request_id_proof" not in span.attributes
+    outputs = str(([vars(r) for r in caplog.records], span.to_json(), response.headers, response.text, task_headers))
+    assert _SECRET not in outputs
+    assert proof not in outputs
+    assert get_logging_context() == LoggingContext()
+    assert not is_trace_correlation_suppressed()
 
 
 @pytest.mark.parametrize("format", ["w3c", "b3"])
