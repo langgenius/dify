@@ -5,7 +5,7 @@ from typing import override
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy import event, select, text
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from models.dataset import Dataset, DatasetKeywordTable, DocumentSegment
@@ -16,6 +16,7 @@ from repositories.knowledge.keyword_table_repository import (
     load_dataset_keyword_table_payload,
     load_keyword_table,
     persist_keyword_table,
+    read_dataset_keyword_table_payload,
     save_keyword_table,
 )
 
@@ -229,7 +230,7 @@ def test_load_dataset_keyword_table_preserves_caller_pending_writes(sqlite_sessi
         DatasetKeywordTable(dataset_id="dataset-1", data_source_type="file", keyword_table="legacy-pointer")
     )
     sqlite_session.commit()
-    sqlite_session.execute(text("UPDATE datasets SET name = 'Pending rename' WHERE id = 'dataset-1'"))
+    dataset.name = "Pending rename"
     key = keyword_file_key("tenant-1", "dataset-1")
     storage = KeywordStorage({key: b'{"__data__":{"table":{"term":["node-1"]}}}'})
 
@@ -238,6 +239,7 @@ def test_load_dataset_keyword_table_preserves_caller_pending_writes(sqlite_sessi
         commit.assert_not_called()
 
     assert payload == {"__data__": {"table": {"term": ["node-1"]}}}
+    assert dataset.name == "Pending rename"
     sqlite_session.rollback()
     sqlite_session.expire_all()
     persisted = sqlite_session.get(Dataset, "dataset-1")
@@ -247,18 +249,18 @@ def test_load_dataset_keyword_table_preserves_caller_pending_writes(sqlite_sessi
 
 @contextmanager
 def _active_database_transactions() -> Generator[Callable[[], int]]:
-    depths: dict[int, int] = {}
+    active_transactions: set[int] = set()
 
-    def after_begin(session: Session, _transaction: object, _connection: object) -> None:
-        depths[id(session)] = depths.get(id(session), 0) + 1
+    def after_begin(_session: Session, transaction: object, _connection: object) -> None:
+        active_transactions.add(id(transaction))
 
-    def after_transaction_end(session: Session, _transaction: object) -> None:
-        depths[id(session)] = max(0, depths.get(id(session), 0) - 1)
+    def after_transaction_end(_session: Session, transaction: object) -> None:
+        active_transactions.discard(id(transaction))
 
     event.listen(Session, "after_begin", after_begin)
     event.listen(Session, "after_transaction_end", after_transaction_end)
     try:
-        yield lambda: sum(1 for depth in depths.values() if depth > 0)
+        yield lambda: len(active_transactions)
     finally:
         event.remove(Session, "after_begin", after_begin)
         event.remove(Session, "after_transaction_end", after_transaction_end)
@@ -334,6 +336,97 @@ def test_load_dataset_keyword_table_reads_pending_row_rename_immediately_and_rol
     assert row.data_source_type == "file"
     sqlite_session.rollback()
     assert row.data_source_type == "database"
+
+
+def test_load_dataset_keyword_table_handles_expired_deleted_identity(
+    sqlite_session: Session,
+    sqlite_session_factory,
+) -> None:
+    dataset = Dataset(id="dataset-1", tenant_id="tenant-1", name="Test", created_by="author")
+    row = DatasetKeywordTable(
+        dataset_id="dataset-1",
+        data_source_type="database",
+        keyword_table='{"__data__":{"table":{}}}',
+    )
+    sqlite_session.add_all([dataset, row])
+    sqlite_session.commit()
+    loaded_row = sqlite_session.scalar(select(DatasetKeywordTable).where(DatasetKeywordTable.dataset_id == "dataset-1"))
+    assert loaded_row is not None
+    sqlite_session.expire(loaded_row)
+    with sqlite_session_factory() as writer:
+        writer_row = writer.scalar(select(DatasetKeywordTable).where(DatasetKeywordTable.dataset_id == "dataset-1"))
+        assert writer_row is not None
+        writer.delete(writer_row)
+        writer.commit()
+
+    assert load_dataset_keyword_table(dataset, storage=KeywordStorage({}), session=sqlite_session) is None
+
+
+def test_load_dataset_keyword_table_ignores_unrelated_expired_deleted_identity(
+    sqlite_session: Session,
+    sqlite_session_factory,
+) -> None:
+    dataset = Dataset(id="dataset-1", tenant_id="tenant-1", name="Test", created_by="author")
+    other_dataset = Dataset(id="dataset-2", tenant_id="tenant-1", name="Other", created_by="author")
+    row = DatasetKeywordTable(
+        dataset_id="dataset-1",
+        data_source_type="database",
+        keyword_table='{"__data__":{"table":{"term":["node-1"]}}}',
+    )
+    other_row = DatasetKeywordTable(
+        dataset_id="dataset-2",
+        data_source_type="database",
+        keyword_table='{"__data__":{"table":{}}}',
+    )
+    sqlite_session.add_all([dataset, other_dataset, row, other_row])
+    sqlite_session.commit()
+    unrelated_row = sqlite_session.scalar(
+        select(DatasetKeywordTable).where(DatasetKeywordTable.dataset_id == "dataset-2")
+    )
+    assert unrelated_row is not None
+    sqlite_session.expire(unrelated_row)
+    with sqlite_session_factory() as writer:
+        writer_row = writer.scalar(select(DatasetKeywordTable).where(DatasetKeywordTable.dataset_id == "dataset-2"))
+        assert writer_row is not None
+        writer.delete(writer_row)
+        writer.commit()
+
+    payload = load_dataset_keyword_table(dataset, storage=KeywordStorage({}), session=sqlite_session)
+    assert payload == {"__data__": {"table": {"term": ["node-1"]}}}
+
+
+def test_current_keyword_read_refreshes_stale_dirty_identity(
+    sqlite_session: Session,
+    sqlite_session_factory,
+) -> None:
+    dataset = Dataset(id="dataset-1", tenant_id="tenant-1", name="Test", created_by="author")
+    row = DatasetKeywordTable(
+        dataset_id="dataset-1",
+        data_source_type="database",
+        keyword_table='{"__data__":{"table":{"original":["node-1"]}}}',
+    )
+    sqlite_session.add_all([dataset, row])
+    sqlite_session.commit()
+    loaded = sqlite_session.scalar(select(DatasetKeywordTable).where(DatasetKeywordTable.dataset_id == "dataset-1"))
+    assert loaded is not None
+    sqlite_session.commit()
+
+    with sqlite_session_factory() as writer:
+        writer_row = writer.scalar(select(DatasetKeywordTable).where(DatasetKeywordTable.dataset_id == "dataset-1"))
+        assert writer_row is not None
+        writer_row.keyword_table = '{"__data__":{"table":{"renamed":["node-2"]}}}'
+        writer.commit()
+
+    loaded.keyword_table = '{"__data__":{"table":{"original":["node-1"]}}}'
+    payload = read_dataset_keyword_table_payload(
+        dataset,
+        storage=KeywordStorage({}),
+        session=sqlite_session,
+        current=True,
+    )
+
+    assert payload is not None
+    assert payload.data.table == {"renamed": ["node-2"]}
 
 
 def test_load_dataset_keyword_table_payload_rejects_missing_table() -> None:

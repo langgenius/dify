@@ -9,7 +9,7 @@ import meteorjson
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, SessionTransactionOrigin
 
 from core.db.session_factory import session_has_checked_out_connection, sessionmaker_for
 from models.dataset import Dataset, DatasetKeywordTable, DocumentSegment
@@ -170,6 +170,13 @@ def _dataset_id(dataset: Dataset) -> str:
     return str(identity[0]) if identity is not None else str(dataset.id)
 
 
+def _pending_column_changes(row: object) -> bool:
+    state = sa_inspect(row)
+    if state.deleted:
+        return False
+    return any(attribute.history.has_changes() for attribute in state.attrs)
+
+
 def _pending_keyword_location(
     dataset: Dataset,
     *,
@@ -177,44 +184,88 @@ def _pending_keyword_location(
 ) -> tuple[bool, DatasetKeywordTableLocation | None]:
     """Resolve uncommitted caller keyword-row state without flushing the caller.
 
-    Returns ``(found, location)`` where ``found`` distinguishes a pending delete
-    or pending row from the absence of pending keyword-row changes.
+    Only columns already present or explicitly assigned in the caller's ORM
+    state are read. Missing unchanged columns come from a short read session
+    that is closed before object-storage I/O, and only while the caller holds
+    no checked-out connection.
     """
 
     dataset_id = _dataset_id(dataset)
-    for candidate in session.deleted:
-        if isinstance(candidate, DatasetKeywordTable) and str(candidate.dataset_id) == dataset_id:
-            return True, None
-
     pending_row: DatasetKeywordTable | None = None
     for candidate in session.new:
-        if isinstance(candidate, DatasetKeywordTable) and str(candidate.dataset_id) == dataset_id:
-            pending_row = candidate
-            break
+        if isinstance(candidate, DatasetKeywordTable):
+            state = sa_inspect(candidate)
+            if state.dict.get("dataset_id") is not None and str(state.dict["dataset_id"]) == dataset_id:
+                pending_row = candidate
+                break
     if pending_row is None:
         for candidate in session.identity_map.values():
-            if (
-                isinstance(candidate, DatasetKeywordTable)
-                and str(candidate.dataset_id) == dataset_id
-                and sa_inspect(candidate).modified
-            ):
+            if not isinstance(candidate, DatasetKeywordTable):
+                continue
+            state = sa_inspect(candidate)
+            if state.deleted or state.dict.get("dataset_id") is None:
+                continue
+            if str(state.dict["dataset_id"]) != dataset_id:
+                continue
+            if _pending_column_changes(candidate):
                 pending_row = candidate
                 break
     if pending_row is None:
         return False, None
 
+    row_state = sa_inspect(pending_row)
+    missing = [name for name in ("data_source_type", "keyword_table") if name not in row_state.dict]
     tenant_id = sa_inspect(dataset).dict.get("tenant_id")
-    if tenant_id is None:
+    if (missing or tenant_id is None) and (
+        session.in_transaction()
+        or session.new
+        or session.dirty
+        or session.deleted
+        or session_has_checked_out_connection(session)
+    ):
+        # The caller already has an active transaction scope; fall back to it
+        # instead of opening a second session or snapshot.
+        return False, None
+
+    committed_storage_type: str | None = None
+    committed_data: str | None = None
+    if missing or tenant_id is None:
         with sessionmaker_for(session)() as read_session:
-            tenant_id = read_session.scalar(select(Dataset.tenant_id).where(Dataset.id == dataset_id))
+            if tenant_id is None:
+                tenant_id = read_session.scalar(select(Dataset.tenant_id).where(Dataset.id == dataset_id))
+            if missing:
+                committed = read_session.execute(
+                    select(DatasetKeywordTable.data_source_type, DatasetKeywordTable.keyword_table).where(
+                        DatasetKeywordTable.dataset_id == dataset_id
+                    )
+                ).one_or_none()
+                if committed is not None:
+                    committed_storage_type = committed.data_source_type
+                    committed_data = committed.keyword_table
+
     if tenant_id is None:
         tenant_id = dataset.tenant_id
+    storage_type = row_state.dict.get("data_source_type", committed_storage_type)
+    data = row_state.dict.get("keyword_table", committed_data)
     return True, DatasetKeywordTableLocation(
         tenant_id=str(tenant_id),
         dataset_id=dataset_id,
-        storage_type=pending_row.data_source_type,
-        data=pending_row.keyword_table,
+        storage_type=str(storage_type if storage_type is not None else "database"),
+        data=data if isinstance(data, str) else None,
     )
+
+
+def _caller_transaction_can_release(session: Session) -> bool:
+    transaction = session.get_transaction()
+    if transaction is None:
+        return True
+    if session.get_nested_transaction() is not None:
+        return False
+    if transaction.origin is not SessionTransactionOrigin.AUTOBEGIN:
+        return False
+    if session.new or session.deleted:
+        return False
+    return not any(_pending_column_changes(row) for row in session.dirty)
 
 
 def _read_location(
@@ -226,10 +277,14 @@ def _read_location(
     pending, location = _pending_keyword_location(dataset, session=session)
     if pending:
         return location
-    if session_has_checked_out_connection(session):
-        return read_dataset_keyword_table_location(dataset, session=session, current=current)
-    with sessionmaker_for(session)() as read_session:
-        return read_dataset_keyword_table_location(dataset, session=read_session, current=current)
+    release_caller_transaction = _caller_transaction_can_release(session)
+    location = read_dataset_keyword_table_location(dataset, session=session, current=current)
+    if release_caller_transaction:
+        # The caller had no pending work and did not open an explicit
+        # transaction. Release the read transaction so storage I/O runs with
+        # no active database transaction.
+        session.rollback()
+    return location
 
 
 def load_dataset_keyword_table(
