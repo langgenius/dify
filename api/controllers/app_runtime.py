@@ -6,6 +6,7 @@ import json
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from typing import Literal, override
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import grpc
@@ -24,6 +25,7 @@ from services.app_runtime import (
     Revision,
     Run,
     RunConflictError,
+    RunnerOwner,
     RuntimeStore,
     StreamModel,
     StreamTool,
@@ -87,6 +89,19 @@ def _boundary(context: grpc.ServicerContext) -> Generator[None]:
 def _json_object(raw: bytes) -> str:
     """Reject malformed/non-object payloads and canonicalize terminal retries."""
     return json.dumps(_object.validate_json(raw or b"{}"), sort_keys=True, allow_nan=False)
+
+
+def _runner_owner(raw: rt.RunnerOwner | None) -> RunnerOwner | None:
+    """Validate optional runner ownership metadata without trusting malformed endpoints or negative epochs."""
+    if raw is None or (not raw.runner_id and not raw.endpoint and not raw.runner_epoch):
+        return None
+    if len(raw.runner_id) > 255 or len(raw.endpoint) > 255 or not 0 <= raw.runner_epoch < 2**63:
+        raise ValueError("Invalid runner ownership metadata")
+    if raw.endpoint:
+        address = urlsplit("//" + raw.endpoint)
+        if not address.hostname or not address.port or address.netloc != raw.endpoint or "@" in raw.endpoint:
+            raise ValueError("Invalid runner endpoint")
+    return RunnerOwner(runner_id=raw.runner_id, endpoint=raw.endpoint, runner_epoch=raw.runner_epoch)
 
 
 class RuntimeHost(
@@ -398,7 +413,8 @@ class RuntimeHost(
             run = self._run(context, request.run_id, request.identity)
             if not request.local_task_id:
                 pause_id = str(UUID(request.pause_id))
-                resume = self._store.claim_pause(run, pause_id, request.pause_type or "scheduled_pause")
+                owner = _runner_owner(request.runner if request.HasField("runner") else None)
+                resume = self._store.claim_pause(run, pause_id, request.pause_type or "scheduled_pause", owner=owner)
                 outcome = resume.approval
                 bundle = _bundle(run.revision, resume.publication)
                 return rt.ResumeContext(
@@ -462,7 +478,8 @@ class RuntimeHost(
                 or (request.conversation_id or request.parent_message_id or request.query or request.root_node_id)
             ):
                 raise UnsupportedWorkflowError("Only published workflow runs are supported")
-            environment, publication, uploads = self._store.start(run, _json_object(request.inputs_json))
+            owner = _runner_owner(request.runner if request.HasField("runner") else None)
+            environment, publication, uploads = self._store.start(run, _json_object(request.inputs_json), owner=owner)
             return rt.StartRunContext(
                 files=rt.RunFileContext(grants=[rt.FileGrant(file_id=f.file_id, size_bytes=f.size) for f in uploads]),
                 bundle_sha256=hashlib.sha256(_bundle(rev, publication)).digest(),

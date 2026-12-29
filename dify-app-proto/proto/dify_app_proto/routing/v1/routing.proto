@@ -1,0 +1,177 @@
+syntax = "proto3";
+
+package dify.routing.v1;
+
+option go_package = "github.com/langgenius/dify/dify-app-proto/go/routing/v1;routingv1";
+
+// Internal callers authenticate with x-inner-api-key in gRPC metadata.
+// Never place shared keys or provider credentials in protobuf messages.
+
+enum BackendKind {
+  BACKEND_KIND_UNSPECIFIED = 0;
+  BACKEND_KIND_EMBEDDED = 1;
+  BACKEND_KIND_STANDALONE = 2;
+}
+
+message RoutingScope {
+  string tenant_id = 1;
+  string environment_id = 2;
+  string app_id = 3;
+  string deployment_id = 4;
+  string revision_id = 5;
+  int64 generation = 6;
+}
+
+message RunnerEndpoint {
+  string runner_id = 1;
+  string endpoint = 2; // host:port
+  int64 runner_epoch = 3;
+  bool serving = 4;
+  string pool = 5;
+}
+
+message RunRoute {
+  string run_id = 1;
+  string tenant_id = 2;
+  string app_id = 3;
+  string revision_id = 4;
+  int64 generation = 5;
+  string task_id = 6;
+  string attempt_id = 7;
+  BackendKind backend = 8;
+  RunnerEndpoint target = 9;
+  int64 updated_at_unix = 10;
+}
+
+// Instance readiness and placement for standalone execution.
+service SchedulerService {
+  // Select or prepare a serving runner instance for one invocation or resume.
+  rpc EnsureReady(EnsureReadyRequest) returns (EnsureReadyResponse);
+  // Probe a specific runner instance and verify its serving epoch.
+  rpc CheckRunner(CheckRunnerRequest) returns (CheckRunnerResponse);
+  // Pre-warm a published revision bundle on an eligible runner instance.
+  rpc WarmupRevision(WarmupRevisionRequest) returns (WarmupRevisionResponse);
+}
+
+// Address and persisted run-ownership resolution, independent of rollout policy.
+service RouterService {
+  // Resolve the configured runner endpoint for a scope before readiness checks.
+  rpc ResolveEndpoint(ResolveEndpointRequest) returns (ResolveEndpointResponse);
+  // Resolve the persisted execution owner for status, Stop and replay.
+  rpc ResolveRun(ResolveRunRequest) returns (ResolveRunResponse);
+  // Resolve the persisted pause owner and target endpoint for resumption.
+  rpc ResolveResume(ResolveResumeRequest) returns (ResolveResumeResponse);
+}
+
+// Internal sink used by schedulers and runtime hosts to publish route state.
+service RouteSinkService {
+  rpc UpsertRunRoute(UpsertRunRouteRequest) returns (UpsertRunRouteResponse);
+  rpc DeleteRunRoute(DeleteRunRouteRequest) returns (DeleteRunRouteResponse);
+  rpc UpsertRunnerEndpoint(UpsertRunnerEndpointRequest) returns (UpsertRunnerEndpointResponse);
+  rpc DrainRunner(DrainRunnerRequest) returns (DrainRunnerResponse);
+}
+
+message EnsureReadyRequest {
+  RoutingScope scope = 1;
+  string run_id = 2;
+  string pause_id = 3;
+  string execution_mode = 4;
+}
+
+message EnsureReadyResponse {
+  RunnerEndpoint target = 1;
+}
+
+message CheckRunnerRequest {
+  string endpoint = 1;
+  string runner_id = 2;
+  int64 expected_runner_epoch = 3;
+}
+
+message CheckRunnerResponse {
+  RunnerEndpoint target = 1;
+}
+
+message WarmupRevisionRequest {
+  RoutingScope scope = 1;
+}
+
+message WarmupRevisionResponse {
+  bool ready = 1;
+  RunnerEndpoint target = 2;
+}
+
+message ResolveEndpointRequest {
+  RoutingScope scope = 1;
+  string execution_mode = 2;
+}
+
+message ResolveEndpointResponse {
+  RunnerEndpoint target = 1;
+}
+
+message ResolveRunRequest {
+  string tenant_id = 1;
+  string app_id = 2;
+  string run_id = 3;
+  string task_id = 4;
+}
+
+message ResolveRunResponse {
+  bool found = 1;
+  RunRoute route = 2;
+}
+
+message ResolveResumeRequest {
+  RoutingScope scope = 1;
+  string run_id = 2;
+  string pause_id = 3;
+  string task_id = 4;
+}
+
+message ResolveResumeResponse {
+  bool found = 1;
+  RunRoute route = 2;
+}
+
+message UpsertRunRouteRequest {
+  RunRoute route = 1;
+  int64 expected_runner_epoch = 2;
+  string previous_task_id = 3;
+}
+
+message UpsertRunRouteResponse {
+  bool applied = 1;
+}
+
+message DeleteRunRouteRequest {
+  string tenant_id = 1;
+  string app_id = 2;
+  string run_id = 3;
+  string task_id = 4;
+  int64 expected_runner_epoch = 5;
+}
+
+message DeleteRunRouteResponse {
+  bool deleted = 1;
+}
+
+message UpsertRunnerEndpointRequest {
+  RoutingScope scope = 1;
+  RunnerEndpoint target = 2;
+  int64 ttl_seconds = 3;
+}
+
+message UpsertRunnerEndpointResponse {
+  bool applied = 1;
+}
+
+message DrainRunnerRequest {
+  string runner_id = 1;
+  string endpoint = 2;
+  int64 runner_epoch = 3;
+}
+
+message DrainRunnerResponse {
+  bool accepted = 1;
+}

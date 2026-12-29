@@ -538,11 +538,10 @@ class HumanInputSubmissionService:
                 form.id,
             )
 
-    @staticmethod
-    def _resume(form: Form, target: StandaloneApproval | None) -> None:
+    def _resume(self, form: Form, target: StandaloneApproval | None) -> None:
         """After commit, dispatch to the captured owner once. Delivery tests have no run to resume."""
         if target is not None:
-            target.dispatch(frozenset({form.id}))
+            target.dispatch(frozenset({form.id}), session_factory=self._session_factory)
         elif form.workflow_run_id is not None:
             from tasks.app_generate.workflow_execute_task import resume_app_execution
 

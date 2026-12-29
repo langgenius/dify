@@ -53,6 +53,10 @@ class GrpcApplication:
         """Query the configured runner once; propagate transport errors to the caller."""
         return self._stub.HealthCheck(app.HealthCheckRequest(), metadata=self._metadata, timeout=5)
 
+    def warmup(self, request: app.WarmupRequest) -> app.WarmupResponse:
+        """Pre-warm a published revision bundle on the configured runner."""
+        return self._stub.Warmup(request, metadata=self._metadata, timeout=15)
+
     def start(self, request: app.InvokeRequest) -> app.StartResponse:
         """Admit once and return the epoch needed for Stop. A timeout leaves admission uncertain."""
         return self._stub.Start(request, metadata=self._metadata, timeout=self._timeout)

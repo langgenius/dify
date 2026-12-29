@@ -38,6 +38,7 @@ from models.workflow import (
     WorkflowNodeExecutionTriggeredFrom,
     WorkflowPause,
     WorkflowRun,
+    WorkflowRunRoute,
     WorkflowType,
 )
 from models.workflow import (
@@ -63,6 +64,7 @@ from services.app_runtime import (
     Revision,
     Run,
     RunConflictError,
+    RunnerOwner,
     StandaloneResume,
     TextTool,
     ToolAllowlist,
@@ -395,7 +397,9 @@ class SQLRuntimeStore:
             raise MissingPublicationError("Scheduling pause unavailable")
         return pause
 
-    def claim_pause(self, run: Run, pause_id: str, pause_type: str) -> StandaloneResume:
+    def claim_pause(
+        self, run: Run, pause_id: str, pause_type: str, owner: RunnerOwner | None = None
+    ) -> StandaloneResume:
         """Verify stored bytes before claiming. Only one caller can rotate the attempt and resume the old revision."""
         with self._sessions() as session:
             self._scheduling_graph(session, run)
@@ -422,6 +426,7 @@ class SQLRuntimeStore:
                 session, run, WorkflowExecutionStatus.PAUSED, WorkflowExecutionStatus.RUNNING, successor=successor
             )
             pause.resumed_at = naive_utc_now()
+            self._upsert_route(session, successor, owner)
         return StandaloneResume(
             successor, state.serialized_graph_runtime_state.encode(), state.last_seq, publication, approval
         )
@@ -706,7 +711,41 @@ class SQLRuntimeStore:
                 _require_actor(session, revision, end_user_id)
             return _publication(session, revision, lock=False).graph
 
-    def start(self, run: Run, inputs: str) -> tuple[bytes, Publication, list[Upload]]:
+    @staticmethod
+    def _upsert_route(session: Session, run: Run, owner: RunnerOwner | None) -> None:
+        """Persist current standalone attempt ownership atomically with the run state transition."""
+        rev = run.revision
+        now = naive_utc_now()
+        existing = session.get(WorkflowRunRoute, run.run_id)
+        if existing is None:
+            session.add(
+                WorkflowRunRoute(
+                    workflow_run_id=run.run_id,
+                    tenant_id=rev.tenant_id,
+                    app_id=rev.app_id,
+                    workflow_id=rev.revision_id,
+                    generation=rev.generation,
+                    task_id=run.task_id,
+                    attempt_id=run.attempt_id,
+                    backend="standalone",
+                    runner_endpoint=owner.endpoint if owner else "",
+                    runner_id=owner.runner_id if owner else "",
+                    runner_epoch=owner.runner_epoch if owner else 0,
+                    updated_at=now,
+                )
+            )
+            return
+        existing.workflow_id = rev.revision_id
+        existing.generation = rev.generation
+        existing.task_id = run.task_id
+        existing.attempt_id = run.attempt_id
+        existing.backend = "standalone"
+        existing.runner_endpoint = owner.endpoint if owner else ""
+        existing.runner_id = owner.runner_id if owner else ""
+        existing.runner_epoch = owner.runner_epoch if owner else 0
+        existing.updated_at = now
+
+    def start(self, run: Run, inputs: str, owner: RunnerOwner | None = None) -> tuple[bytes, Publication, list[Upload]]:
         """Insert RUNNING once after scoped publication and end-user checks; failures roll back."""
         rev = run.revision
         with self._sessions.begin() as session:
@@ -746,6 +785,7 @@ class SQLRuntimeStore:
                 session.flush()
             except IntegrityError:
                 raise RunConflictError("Run already exists") from None
+            self._upsert_route(session, run, owner)
             return environment, publication, uploads
 
     def active_graph(self, run: Run, *, local_task_id: str | None, tool_path: tuple[str, ...]) -> str:

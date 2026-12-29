@@ -31,11 +31,14 @@ from core.app.layers.pause_state_persist_layer import (
     WorkflowResumptionContext,
     _WorkflowGenerateEntityWrapper,
 )
-from core.app.router.local import owns_initial_run
+from core.app.router.local import LocalRouter, owns_initial_run
 from core.app.runner.application import GrpcApplication
 from core.app.runner.embedded import EmbeddedApplication
 from core.app.runner.events import stream_response
+from core.app.runner.remote import get_run_status, replay_remote, stop_remote
 from core.app.runner.selector import selected_request
+from core.app.scheduler.local import LocalScheduler
+from core.app.scheduler.protocol import StaleRunnerEpochError
 from core.helper import encrypter
 from core.human_input_v2.shared.values import TenantId
 from core.workflow.human_input_policy import HumanInputSurface
@@ -57,6 +60,7 @@ from models.workflow import (
     WorkflowNodeExecutionTriggeredFrom,
     WorkflowPause,
     WorkflowRun,
+    WorkflowRunRoute,
     WorkflowType,
 )
 from repositories.sqlalchemy_api_workflow_run_repository import (
@@ -1007,6 +1011,122 @@ def test_scheduling_handoff_to_another_runner(
 
 
 @pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_cross_replica_resume_reconciles_stale_status_and_enforces_epoch_fence(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Persisted ownership routes across replicas and rollback, reconciles stale PAUSED, and rejects stale epochs."""
+    sessions = sqlite_session_factory
+    _seed(sessions)
+    objects: dict[str, bytes] = {}
+    monkeypatch.setattr(storage, "save", objects.__setitem__)
+    monkeypatch.setattr(storage, "load", objects.__getitem__)
+    monkeypatch.setattr(dify_config, "INNER_API_KEY", _KEY)
+    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "legacy")
+    monkeypatch.setattr(dify_config, "APP_RUNNER_ENDPOINT", None)
+
+    runner_dir = Path(__file__).resolve().parents[4] / "dify-runner"
+    server = build_runtime_server(sessions, _KEY, _chat)
+    host_port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
+    server.start()
+
+    def spawn(runner_id: str) -> tuple[subprocess.Popen[str], str]:
+        proc = subprocess.Popen(
+            [
+                os.environ["DIFY_RUNNER_TEST_BINARY"],
+                "-port",
+                "0",
+                "-runner-id",
+                runner_id,
+                "-runtime-port",
+                str(host_port),
+            ],
+            cwd=runner_dir,
+            env={**os.environ, "INNER_API_KEY": _KEY},
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        assert proc.stderr is not None
+        ready = proc.stderr.readline()
+        assert "local runner listening on" in ready, ready
+        return proc, ready.split()[-1]
+
+    p1, addr1 = spawn("replica-1")
+    p2, addr2 = spawn("replica-2")
+    try:
+        run_id = str(uuid4())
+        request = _local(sessions, run_id, "across replicas").request()
+        request.allow_pause = True
+        request.pause_before_start = True
+        with grpc.insecure_channel(addr1) as ch1, grpc.insecure_channel(addr2) as ch2:
+            app1 = GrpcApplication(ch1, key=_KEY, timeout=15)
+            app2 = GrpcApplication(ch2, key=_KEY, timeout=15)
+            h1, h2 = app1.health_check(), app2.health_check()
+            assert (h1.runner_id, h2.runner_id) == ("replica-1", "replica-2")
+
+            paused_events = list(app1.invoke_stream(request))
+            pause_id = paused_events[-1].workflow_paused.pause_id
+            with sessions() as db:
+                route0 = db.get_one(WorkflowRunRoute, run_id)
+                assert route0.runner_id == "replica-1"
+                assert route0.runner_endpoint == addr1
+                assert route0.runner_epoch == h1.runner_epoch
+                assert route0.attempt_id == ""
+                task0 = route0.task_id
+
+            # Cross-process resume on replica-2 while replica-1 remains alive with stale PAUSED status.
+            resumed = list(
+                app2.resume_run(
+                    app.ResumeRunRequest(
+                        app_id=_APP,
+                        run_id=run_id,
+                        pause_id=pause_id,
+                        revision_id=_REV,
+                        actor=request.actor,
+                        generation=request.generation,
+                        pause_type="scheduled_pause",
+                    )
+                )
+            )
+            assert resumed[-1].event_type == "workflow_finished"
+            # Replica-1 still reports stale PAUSED for task0.
+            stale_r1 = app1.get_run_status(app.GetRunStatusRequest(app_id=_APP, run_id=run_id))
+            assert stale_r1.status == "PAUSED"
+            assert stale_r1.task_id == task0
+
+            with sessions() as db:
+                run = db.get_one(WorkflowRun, run_id)
+                route1 = db.get_one(WorkflowRunRoute, run_id)
+                assert route1.runner_id == "replica-2"
+                assert route1.runner_endpoint == addr2
+                assert route1.runner_epoch == h2.runner_epoch
+                assert route1.attempt_id
+                assert route1.task_id == run.task_id != task0
+
+            # Routed status queries replica-2 (even with rollback and no global endpoint) without stale PAUSED.
+            router = LocalRouter(session_factory=sessions)
+            scheduler = LocalScheduler(router=router)
+            status = get_run_status(run, scheduler=scheduler, router=router, session_factory=sessions)
+            assert status.status == "SUCCEEDED"
+            assert status.task_id == run.task_id
+            assert status.last_seq == resumed[-1].seq
+
+            # Simulate replica-2 restart/epoch drift: replay rejects stale epoch, status reconciles cleanly from DB.
+            with sessions.begin() as db:
+                db.get_one(WorkflowRunRoute, run_id).runner_epoch = h2.runner_epoch - 1
+            with pytest.raises(StaleRunnerEpochError):
+                list(replay_remote(run, scheduler=scheduler, router=router, session_factory=sessions))
+            reconciled = get_run_status(run, scheduler=scheduler, router=router, session_factory=sessions)
+            assert reconciled.status == "SUCCEEDED"
+            assert reconciled.task_id == run.task_id
+            assert json.loads(reconciled.outputs_json) == {"answer": "across replicas"}
+    finally:
+        for proc in (p1, p2):
+            proc.terminate()
+            proc.wait(timeout=10)
+        server.stop(0).wait()
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
 def test_rollback_keeps_running_attempt_on_runner(
     sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1053,6 +1173,16 @@ def test_rollback_keeps_running_attempt_on_runner(
                     )
 
                 assert not stop(str(uuid4()))
+                with pytest.raises(StaleRunnerEpochError):
+                    stop_remote(
+                        run,
+                        expected_runner_epoch=1,
+                        router=LocalRouter(session_factory=sessions),
+                        scheduler=LocalScheduler(router=LocalRouter(session_factory=sessions)),
+                        session_factory=sessions,
+                    )
+                # Clear global APP_RUNNER_ENDPOINT to prove persisted WorkflowRunRoute still routes Stop on rollback.
+                monkeypatch.setattr(dify_config, "APP_RUNNER_ENDPOINT", None)
                 assert stop(_USER)
                 release.set()
                 last = list(stream)[-1]

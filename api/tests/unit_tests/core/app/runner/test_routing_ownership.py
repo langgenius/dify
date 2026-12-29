@@ -1,0 +1,466 @@
+"""Unit tests for P0 routing, scheduling, unified dispatch, stale epochs and status reconciliation."""
+
+from collections.abc import Generator
+from contextlib import contextmanager
+from typing import TypedDict, cast, override
+from uuid import uuid4
+
+import pytest
+from dify_app_proto.application.v1 import application_pb2 as app
+from dify_app_proto.routing.v1 import routing_pb2 as routing
+from sqlalchemy.orm import Session, sessionmaker
+
+from configs import dify_config
+from core.app.router.local import LocalRouter
+from core.app.runner.application import GrpcApplication
+from core.app.runner.dispatch import dispatch_application
+from core.app.runner.remote import RemoteApplication, get_run_status, replay_remote, stop_remote
+from core.app.scheduler.local import LocalScheduler
+from core.app.scheduler.protocol import StaleRunnerEpochError
+from enums.creator import CreatorUserRole
+from graphon.enums import WorkflowExecutionStatus
+from models.enums import WorkflowRunTriggeredFrom
+from models.workflow import WorkflowPause, WorkflowRun, WorkflowRunRoute, WorkflowType
+from services.app_runtime import Revision, Run
+
+
+class _RouteSpec(TypedDict, total=False):
+    task_id: str
+    generation: int
+    attempt_id: str
+    backend: str
+    endpoint: str
+    runner_id: str
+    runner_epoch: int
+
+
+class _FakeRunnerClient:
+    """In-memory Application client simulating runner health, status, Stop, Replay and Invoke."""
+
+    def __init__(
+        self,
+        *,
+        runner_id: str = "runner-a",
+        epoch: int = 100,
+        serving: bool = True,
+        status: app.RunStatusResponse | None = None,
+        events: list[app.ApplicationEvent] | None = None,
+        invoke_result: app.InvokeResponse | None = None,
+        invoke_error: Exception | None = None,
+        warmup_ready: bool = True,
+    ) -> None:
+        self.runner_id = runner_id
+        self.epoch = epoch
+        self.serving = serving
+        self.status = status
+        self.events = events or []
+        self.invoke_result = invoke_result
+        self.invoke_error = invoke_error
+        self.warmup_ready = warmup_ready
+        self.invoke_calls = 0
+        self.stop_requests: list[app.StopRequest] = []
+        self.attach_requests: list[app.AttachStreamRequest] = []
+        self.warmup_requests: list[app.WarmupRequest] = []
+
+    def health_check(self) -> app.HealthCheckResponse:
+        return app.HealthCheckResponse(serving=self.serving, runner_id=self.runner_id, runner_epoch=self.epoch)
+
+    def warmup(self, request: app.WarmupRequest) -> app.WarmupResponse:
+        self.warmup_requests.append(request)
+        return app.WarmupResponse(ready=self.warmup_ready)
+
+    def invoke(self, _request: app.InvokeRequest) -> app.InvokeResponse:
+        self.invoke_calls += 1
+        if self.invoke_error is not None:
+            raise self.invoke_error
+        assert self.invoke_result is not None
+        return self.invoke_result
+
+    def invoke_stream(self, _request: app.InvokeRequest) -> Generator[app.ApplicationEvent]:
+        self.invoke_calls += 1
+        if self.invoke_error is not None:
+            raise self.invoke_error
+        yield from self.events
+
+    def get_run_status(self, _request: app.GetRunStatusRequest) -> app.RunStatusResponse:
+        if self.status is None:
+            raise RuntimeError("missing run")
+        return self.status
+
+    def stop(self, request: app.StopRequest) -> app.StopResponse:
+        self.stop_requests.append(request)
+        if request.expected_runner_epoch != self.epoch:
+            raise StaleRunnerEpochError("runner epoch mismatch")
+        return app.StopResponse(accepted=True)
+
+    def attach_event_stream(self, request: app.AttachStreamRequest) -> Generator[app.ApplicationEvent]:
+        self.attach_requests.append(request)
+        yield from self.events
+
+
+def _seed_run(
+    sessions: sessionmaker[Session],
+    *,
+    status: WorkflowExecutionStatus = WorkflowExecutionStatus.RUNNING,
+    task_id: str | None = None,
+    outputs: str = "{}",
+    route: _RouteSpec | None = None,
+    pause_key: str | None = None,
+) -> tuple[WorkflowRun, str | None]:
+    tenant_id, app_id, workflow_id, run_id, user_id = (str(uuid4()) for _ in range(5))
+    effective_task = task_id or Run(Revision(tenant_id, app_id, workflow_id, 0), run_id, user_id).task_id
+    pause_id: str | None = None
+    with sessions.begin() as db:
+        run = WorkflowRun(
+            id=run_id,
+            task_id=effective_task,
+            tenant_id=tenant_id,
+            app_id=app_id,
+            workflow_id=workflow_id,
+            type=WorkflowType.WORKFLOW,
+            version="2026-12-29",
+            graph="{}",
+            inputs="{}",
+            outputs=outputs,
+            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+            created_by_role=CreatorUserRole.END_USER,
+            created_by=user_id,
+            status=status,
+        )
+        db.add(run)
+        if route is not None:
+            db.add(
+                WorkflowRunRoute(
+                    workflow_run_id=run_id,
+                    tenant_id=tenant_id,
+                    app_id=app_id,
+                    workflow_id=workflow_id,
+                    task_id=route.get("task_id", effective_task),
+                    generation=route.get("generation", 0),
+                    attempt_id=route.get("attempt_id", ""),
+                    backend=route.get("backend", "standalone"),
+                    runner_endpoint=route.get("endpoint", "127.0.0.1:50051"),
+                    runner_id=route.get("runner_id", "replica-1"),
+                    runner_epoch=route.get("runner_epoch", 101),
+                )
+            )
+        if pause_key is not None:
+            pause = WorkflowPause(workflow_id=workflow_id, workflow_run_id=run_id, state_object_key=pause_key)
+            pause_id = str(uuid4())
+            pause.id = pause_id
+            db.add(pause)
+    with sessions() as db:
+        return db.get_one(WorkflowRun, run_id), pause_id
+
+
+def test_local_router_persisted_ownership_and_cas_sink(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Router resolves persisted ownership across attempts and rollback, and enforces CAS on sink updates."""
+    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "legacy")
+    monkeypatch.setattr(dify_config, "APP_RUNNER_ENDPOINT", "127.0.0.1:50099")
+    monkeypatch.setattr(dify_config, "APP_RUNNER_RESUME_ENDPOINT", None)
+
+    attempt_id = str(uuid4())
+    resumed_task = str(uuid4())
+    run, pause_id = _seed_run(
+        sqlite_session_factory,
+        status=WorkflowExecutionStatus.PAUSED,
+        task_id=resumed_task,
+        route={
+            "task_id": resumed_task,
+            "generation": 3,
+            "attempt_id": attempt_id,
+            "endpoint": "127.0.0.1:50062",
+            "runner_id": "replica-2",
+            "runner_epoch": 202,
+        },
+        pause_key="runner-pause/example/abc.json",
+    )
+    router = LocalRouter(session_factory=sqlite_session_factory)
+
+    resolved = router.resolve_run(
+        routing.ResolveRunRequest(tenant_id=run.tenant_id, app_id=run.app_id, run_id=run.id, task_id=resumed_task)
+    )
+    assert resolved.found
+    assert resolved.route.backend == routing.BACKEND_KIND_STANDALONE
+    assert resolved.route.generation == 3
+    assert resolved.route.attempt_id == attempt_id
+    assert resolved.route.target.endpoint == "127.0.0.1:50062"
+    assert resolved.route.target.runner_id == "replica-2"
+    assert resolved.route.target.runner_epoch == 202
+
+    # Stale task_id or foreign tenant must not resolve.
+    assert not router.resolve_run(
+        routing.ResolveRunRequest(tenant_id=run.tenant_id, app_id=run.app_id, run_id=run.id, task_id=str(uuid4()))
+    ).found
+    assert not router.resolve_run(
+        routing.ResolveRunRequest(tenant_id=str(uuid4()), app_id=run.app_id, run_id=run.id)
+    ).found
+
+    # Without APP_RUNNER_RESUME_ENDPOINT, standalone resume returns an empty endpoint for explicit ResumeRun.
+    res = router.resolve_resume(
+        routing.ResolveResumeRequest(
+            scope=routing.RoutingScope(tenant_id=run.tenant_id, app_id=run.app_id, revision_id=run.workflow_id),
+            run_id=run.id,
+            pause_id=pause_id or "",
+        )
+    )
+    assert res.found
+    assert res.route.backend == routing.BACKEND_KIND_STANDALONE
+    assert res.route.target.endpoint == ""
+
+    # RouteSink CAS rejects stale epoch and stale previous_task_id, then applies matching transition.
+    next_task = str(uuid4())
+    updated = routing.RunRoute(
+        run_id=run.id,
+        tenant_id=run.tenant_id,
+        app_id=run.app_id,
+        revision_id=run.workflow_id,
+        generation=3,
+        task_id=next_task,
+        attempt_id=str(uuid4()),
+        backend=routing.BACKEND_KIND_STANDALONE,
+        target=routing.RunnerEndpoint(runner_id="replica-3", endpoint="127.0.0.1:50063", runner_epoch=303),
+    )
+    assert not router.upsert_run_route(
+        routing.UpsertRunRouteRequest(route=updated, expected_runner_epoch=999, previous_task_id=resumed_task)
+    ).applied
+    assert not router.upsert_run_route(
+        routing.UpsertRunRouteRequest(route=updated, expected_runner_epoch=202, previous_task_id=str(uuid4()))
+    ).applied
+    assert router.upsert_run_route(
+        routing.UpsertRunRouteRequest(route=updated, expected_runner_epoch=202, previous_task_id=resumed_task)
+    ).applied
+    assert not router.delete_run_route(
+        routing.DeleteRunRouteRequest(
+            tenant_id=run.tenant_id, app_id=run.app_id, run_id=run.id, expected_runner_epoch=202
+        )
+    ).deleted
+    assert router.delete_run_route(
+        routing.DeleteRunRouteRequest(
+            tenant_id=run.tenant_id, app_id=run.app_id, run_id=run.id, expected_runner_epoch=303
+        )
+    ).deleted
+
+
+def test_local_scheduler_checks_readiness_warmup_and_rejects_stale_epoch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Scheduler probes readiness and warmup, and fails closed on non-serving instances or stale epochs."""
+    monkeypatch.setattr(dify_config, "APP_RUNNER_ENDPOINT", "127.0.0.1:50051")
+    fake = _FakeRunnerClient(runner_id="replica-1", epoch=42, serving=True)
+
+    @contextmanager
+    def probe_factory(endpoint: str, _key: str) -> Generator[_FakeRunnerClient]:
+        assert endpoint == "127.0.0.1:50051"
+        yield fake
+
+    scheduler = LocalScheduler(router=LocalRouter(), key="secret", probe_factory=probe_factory)
+    ready = scheduler.ensure_ready(routing.EnsureReadyRequest())
+    assert (ready.runner_id, ready.endpoint, ready.runner_epoch, ready.serving) == (
+        "replica-1",
+        "127.0.0.1:50051",
+        42,
+        True,
+    )
+
+    with pytest.raises(StaleRunnerEpochError):
+        scheduler.check_runner(
+            routing.CheckRunnerRequest(endpoint="127.0.0.1:50051", runner_id="replica-1", expected_runner_epoch=41)
+        )
+    with pytest.raises(StaleRunnerEpochError):
+        scheduler.check_runner(
+            routing.CheckRunnerRequest(endpoint="127.0.0.1:50051", runner_id="other", expected_runner_epoch=42)
+        )
+
+    warmed = scheduler.warmup_revision(
+        routing.WarmupRevisionRequest(
+            scope=routing.RoutingScope(tenant_id="t", app_id="a", revision_id="r", generation=1)
+        )
+    )
+    assert warmed.ready
+    assert warmed.target.runner_epoch == 42
+    assert len(fake.warmup_requests) == 1
+
+    fake.serving = False
+    with pytest.raises(RuntimeError, match="Runner unavailable"):
+        scheduler.ensure_ready(routing.EnsureReadyRequest())
+
+
+def test_unified_dispatch_separates_instance_selection_and_never_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RemoteApplication selects an instance via Scheduler and never retries a failed invocation."""
+    monkeypatch.setattr(dify_config, "APP_RUNNER_ENDPOINT", "127.0.0.1:50071")
+    fake = _FakeRunnerClient(
+        runner_id="replica-1",
+        epoch=55,
+        invoke_result=app.InvokeResponse(
+            run_id="run-1",
+            task_id="task-1",
+            workflow_id="rev-1",
+            status="SUCCEEDED",
+            state=app.RUN_STATE_SUCCEEDED,
+            outputs_json=b'{"answer":"ok"}',
+        ),
+    )
+
+    @contextmanager
+    def app_factory(endpoint: str, _key: str) -> Generator[GrpcApplication]:
+        assert endpoint == "127.0.0.1:50071"
+        yield cast(GrpcApplication, fake)
+
+    router = LocalRouter()
+    scheduler = LocalScheduler(router=router, key="secret", probe_factory=app_factory)
+    application = RemoteApplication(scheduler=scheduler, router=router, key="secret", application_factory=app_factory)
+    request = app.InvokeRequest(
+        app_id="app-1",
+        revision_id="rev-1",
+        run_id="run-1",
+        actor=app.ActorContext(tenant_id="tenant-1", environment_id="default", user_id="user-1"),
+    )
+
+    result = dispatch_application(application, request, streaming=False)
+    assert isinstance(result, dict)
+    assert result["data"]["outputs"] == {"answer": "ok"}
+    assert fake.invoke_calls == 1
+
+    fake.invoke_error = RuntimeError("transport timeout")
+    with pytest.raises(RuntimeError, match="transport timeout"):
+        dispatch_application(application, request, streaming=False)
+    assert fake.invoke_calls == 2
+
+
+def test_stop_replay_and_status_reconcile_across_replicas_and_restarts(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stop and replay reject stale epochs; status reconciles stale PAUSED after cross-process resume or restart."""
+    monkeypatch.setattr(dify_config, "APP_RUNNER_ENDPOINT", None)
+    task_t0 = str(uuid4())
+    task_t1 = str(uuid4())
+    run, _ = _seed_run(
+        sqlite_session_factory,
+        status=WorkflowExecutionStatus.RUNNING,
+        task_id=task_t1,
+        outputs='{"answer":"resumed"}',
+        route={
+            "task_id": task_t1,
+            "attempt_id": str(uuid4()),
+            "endpoint": "127.0.0.1:50082",
+            "runner_id": "replica-2",
+            "runner_epoch": 200,
+        },
+    )
+
+    # Replica-1 still holds stale PAUSED for T0; Replica-2 has restarted with a new epoch 201 (losing in-memory state).
+    runners = {
+        "127.0.0.1:50081": _FakeRunnerClient(
+            runner_id="replica-1",
+            epoch=100,
+            status=app.RunStatusResponse(
+                run_id=run.id,
+                workflow_id=run.workflow_id,
+                task_id=task_t0,
+                status="PAUSED",
+                state=app.RUN_STATE_PAUSED,
+            ),
+        ),
+        "127.0.0.1:50082": _FakeRunnerClient(
+            runner_id="replica-2",
+            epoch=201,
+            status=app.RunStatusResponse(
+                run_id=run.id,
+                workflow_id=run.workflow_id,
+                task_id=task_t1,
+                status="RUNNING",
+                state=app.RUN_STATE_RUNNING,
+                last_seq=7,
+            ),
+        ),
+    }
+
+    @contextmanager
+    def app_factory(endpoint: str, _key: str) -> Generator[GrpcApplication]:
+        yield cast(GrpcApplication, runners[endpoint])
+
+    router = LocalRouter(session_factory=sqlite_session_factory)
+    scheduler = LocalScheduler(router=router, key="secret", probe_factory=app_factory)
+    remote = RemoteApplication(
+        scheduler=scheduler,
+        router=router,
+        tenant_id=run.tenant_id,
+        key="secret",
+        session_factory=sqlite_session_factory,
+        application_factory=app_factory,
+    )
+
+    # Stop and replay must reject replica-2's restarted epoch (201 != persisted 200).
+    with pytest.raises(StaleRunnerEpochError):
+        remote.stop_for_run(run)
+    with pytest.raises(StaleRunnerEpochError):
+        list(remote.attach_for_run(run))
+
+    # Status reconciles cleanly to persisted DB state when replica-2 restarted.
+    reconciled = remote.get_status_for_run(run)
+    assert reconciled.status == "RUNNING"
+    assert reconciled.task_id == task_t1
+    assert reconciled.last_seq == 0
+
+    # When replica-2 matches its persisted epoch, status returns live cursor and Stop accepts with exact epoch.
+    runners["127.0.0.1:50082"].epoch = 200
+    live = remote.get_status_for_run(run)
+    assert live.status == "RUNNING"
+    assert live.last_seq == 7
+    with pytest.raises(StaleRunnerEpochError):
+        remote.stop_for_run(run, expected_runner_epoch=199)
+    assert remote.stop_for_run(run)
+    assert runners["127.0.0.1:50082"].stop_requests[-1].expected_runner_epoch == 200
+
+    # Even if a stale cached router initially points to replica-1 (which still reports PAUSED for T0),
+    # status detects the stale attempt and reconciles by refreshing persisted ownership to replica-2!
+    class _StaleThenFreshRouter(LocalRouter):
+        def __init__(self) -> None:
+            super().__init__(session_factory=sqlite_session_factory)
+            self._calls = 0
+
+        @override
+        def resolve_run(self, request: routing.ResolveRunRequest) -> routing.ResolveRunResponse:
+            self._calls += 1
+            if self._calls == 1:
+                return routing.ResolveRunResponse(
+                    found=True,
+                    route=routing.RunRoute(
+                        run_id=run.id,
+                        tenant_id=run.tenant_id,
+                        app_id=run.app_id,
+                        revision_id=run.workflow_id,
+                        task_id=task_t0,
+                        backend=routing.BACKEND_KIND_STANDALONE,
+                        target=routing.RunnerEndpoint(
+                            runner_id="replica-1", endpoint="127.0.0.1:50081", runner_epoch=100
+                        ),
+                    ),
+                )
+            return super().resolve_run(request)
+
+    stale_router = _StaleThenFreshRouter()
+    stale_remote = RemoteApplication(
+        scheduler=LocalScheduler(router=stale_router, key="secret", probe_factory=app_factory),
+        router=stale_router,
+        tenant_id=run.tenant_id,
+        key="secret",
+        session_factory=sqlite_session_factory,
+        application_factory=app_factory,
+    )
+    refreshed = stale_remote.get_status_for_run(run)
+    assert refreshed.status == "RUNNING"
+    assert refreshed.task_id == task_t1
+    assert refreshed.last_seq == 7
+
+    # Smoke-check module helpers accept injected router/scheduler.
+    monkeypatch.setattr("core.app.runner.remote.runner_application", app_factory)
+    monkeypatch.setattr(dify_config, "INNER_API_KEY", "secret")
+    assert get_run_status(run, scheduler=scheduler, router=router, session_factory=sqlite_session_factory).last_seq == 7
+    assert stop_remote(run, scheduler=scheduler, router=router, session_factory=sqlite_session_factory)
+    assert list(replay_remote(run, scheduler=scheduler, router=router, session_factory=sqlite_session_factory)) == []

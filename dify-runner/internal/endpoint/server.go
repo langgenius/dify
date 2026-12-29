@@ -24,6 +24,7 @@ type Executor interface {
 type Server struct {
 	app.UnimplementedApplicationServiceServer
 	RunnerID  string
+	Endpoint  string
 	Epoch     int64
 	executor  Executor
 	timeout   time.Duration

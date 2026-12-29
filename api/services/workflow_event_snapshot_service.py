@@ -113,11 +113,28 @@ def build_workflow_event_stream(
         and workflow_run.tenant_id == tenant_id
         and workflow_run.app_id == app_id
     ):
-        from core.app.router.local import owns_initial_run
-        from core.app.runner.remote import replay_remote
+        from dify_app_proto.routing.v1 import routing_pb2 as routing
 
-        if owns_initial_run(workflow_run):
-            return replay_remote(workflow_run)
+        from core.app.router.local import LocalRouter
+        from core.app.runner.remote import replay_remote
+        from core.app.scheduler.local import LocalScheduler
+
+        router = LocalRouter(session_factory=session_maker)
+        resolved = router.resolve_run(
+            routing.ResolveRunRequest(
+                tenant_id=tenant_id,
+                app_id=app_id,
+                run_id=workflow_run.id,
+                task_id=workflow_run.task_id or "",
+            )
+        )
+        if resolved.found and resolved.route.backend == routing.BACKEND_KIND_STANDALONE:
+            return replay_remote(
+                workflow_run,
+                router=router,
+                scheduler=LocalScheduler(router=router),
+                session_factory=session_maker,
+            )
     topic = MessageGenerator.get_response_topic(app_mode, workflow_run.id)
     workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
     node_execution_repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(session_maker)

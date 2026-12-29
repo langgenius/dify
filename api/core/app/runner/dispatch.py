@@ -3,17 +3,44 @@
 from collections.abc import Generator, Mapping
 from typing import Any
 
+from dify_app_proto.application.v1 import application_pb2 as pb
+
 from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-from core.app.runner.application import generate
+from core.app.router.protocol import Router
+from core.app.runner.application import Application, generate
 from core.app.runner.embedded import EmbeddedApplication
+from core.app.runner.remote import RemoteApplication
+from core.app.scheduler.protocol import Scheduler
 from models.account import Account
 from models.enums import EndUserType
 from models.model import App, EndUser
 from models.workflow import Workflow
 from services.workflow_execution_identity import build_workflow_execution_identity
+
+
+def dispatch_application(
+    application: Application,
+    request: pb.InvokeRequest,
+    *,
+    streaming: bool,
+) -> dict[str, Any] | Generator[dict[str, Any] | str]:
+    """Run one embedded or remote Application invocation once. Never retry on another backend."""
+    return generate(application, request, streaming=streaming)
+
+
+def dispatch_remote(
+    request: pb.InvokeRequest,
+    *,
+    streaming: bool,
+    scheduler: Scheduler | None = None,
+    router: Router | None = None,
+) -> dict[str, Any] | Generator[dict[str, Any] | str]:
+    """Dispatch a backend-selected standalone request through the unified Application boundary."""
+    application = RemoteApplication(scheduler=scheduler, router=router, tenant_id=request.actor.tenant_id)
+    return dispatch_application(application, request, streaming=streaming)
 
 
 def generate_workflow(
@@ -51,7 +78,7 @@ def generate_workflow(
             root_node_id=root_node_id,
             call_depth=call_depth,
         )
-        return generate(application, application.request(), streaming=streaming)
+        return dispatch_application(application, application.request(), streaming=streaming)
     return generator.generate(
         app_model=app_model,
         workflow=workflow,

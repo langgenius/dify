@@ -58,6 +58,15 @@ class Run:
 
 
 @dataclass(frozen=True)
+class RunnerOwner:
+    """Runner instance identity recorded for a standalone attempt."""
+
+    runner_id: str = ""
+    endpoint: str = ""
+    runner_epoch: int = 0
+
+
+@dataclass(frozen=True)
 class Result:
     status: Terminal
     outputs: str
@@ -404,7 +413,9 @@ class RuntimeStore(Protocol):
         """Persist the pause and return its ID plus the host-created form ID, empty for scheduling."""
         ...
 
-    def claim_pause(self, run: Run, pause_id: str, pause_type: str) -> StandaloneResume:
+    def claim_pause(
+        self, run: Run, pause_id: str, pause_type: str, owner: RunnerOwner | None = None
+    ) -> StandaloneResume:
         """Claim a paused snapshot once, fencing the previous writer before returning state."""
         ...
 
@@ -443,7 +454,7 @@ class RuntimeStore(Protocol):
         """Read only the owner's current API-enabled publication."""
         ...
 
-    def start(self, run: Run, inputs: str) -> tuple[bytes, Publication, list[Upload]]:
+    def start(self, run: Run, inputs: str, owner: RunnerOwner | None = None) -> tuple[bytes, Publication, list[Upload]]:
         """Recheck publication and actor, insert once and return environment JSON and admitted graphs."""
         ...
 

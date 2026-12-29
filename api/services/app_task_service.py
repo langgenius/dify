@@ -312,11 +312,28 @@ class AppTaskService:
         if run is None:
             return False
         if run.status == WorkflowExecutionStatus.RUNNING and app_mode == AppMode.WORKFLOW:
-            from core.app.router.local import owns_initial_run
-            from core.app.runner.remote import stop_remote
+            from dify_app_proto.routing.v1 import routing_pb2 as routing
 
-            if owns_initial_run(run):
-                return stop_remote(run)
+            from core.app.router.local import LocalRouter
+            from core.app.runner.remote import stop_remote
+            from core.app.scheduler.local import LocalScheduler
+
+            router = LocalRouter(session_factory=get_session_maker)
+            resolved = router.resolve_run(
+                routing.ResolveRunRequest(
+                    tenant_id=tenant_id,
+                    app_id=app_id,
+                    run_id=run.id,
+                    task_id=task_id,
+                )
+            )
+            if resolved.found and resolved.route.backend == routing.BACKEND_KIND_STANDALONE:
+                return stop_remote(
+                    run,
+                    router=router,
+                    scheduler=LocalScheduler(router=router),
+                    session_factory=get_session_maker,
+                )
         # The durable Workflow stop already verified app and caller. Close the
         # exact run's delegate tree even if the graph worker is paused or gone.
         from extensions.ext_application_services import application_agent_call_launch

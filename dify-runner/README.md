@@ -147,10 +147,20 @@ and cancellation reset.
 
 ### CE Service API canary
 
-The [backend selector](../api/core/app/runner/selector.py) applies only to new requests.
-The [CE router](../api/core/app/router/local.py) resolves configured endpoints and identifies
-initial standalone runs. The [local scheduler](../api/core/app/scheduler/local.py) checks
-runner readiness and obtains the epoch for Stop. Cloud retains its existing Celery path.
+The [backend selector](../api/core/app/runner/selector.py) applies only to new requests
+and is kept separate from instance selection. The [CE router](../api/core/app/router/local.py)
+(`LocalRouter`) resolves configured endpoints and persisted run ownership from
+`workflow_run_routes` (falling back to generation-zero task IDs for earlier runs).
+The [local scheduler](../api/core/app/scheduler/local.py) (`LocalScheduler`) checks
+runner readiness, enforces epoch fencing on Stop/replay, and reconciles stale status
+after cross-process resume or restarts. Both embedded and standalone executions dispatch
+through the shared [Application interface](../api/core/app/runner/application.py).
+Cloud retains its existing Celery path.
+
+Apply API migration `f4a9c2e18b7d` before routing runs so `workflow_run_routes` records
+the owning runner endpoint, runner ID, epoch and attempt identity on `StartRun` and
+rotates them atomically on `LoadResumeContext`. Pass `-runner-id` and optional `-advertise`
+to `dify-runner` when running multiple local replicas.
 
 The API defaults to `WORKFLOW_RUNTIME_BACKEND=legacy`. For a single
 stable runner, configure the same `INNER_API_KEY` on the API, runner and

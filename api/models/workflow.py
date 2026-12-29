@@ -181,6 +181,29 @@ class WorkflowToolPin(TypeBase):
     graph_sha256: Mapped[str] = mapped_column(String(64))
 
 
+class WorkflowRunRoute(TypeBase):
+    """Persisted execution ownership for one workflow run across rollbacks, attempts and replicas."""
+
+    __tablename__ = "workflow_run_routes"
+    __table_args__ = (
+        PrimaryKeyConstraint("workflow_run_id", name="workflow_run_routes_pkey"),
+        sa.Index("workflow_run_routes_task_idx", "tenant_id", "app_id", "task_id"),
+    )
+
+    workflow_run_id: Mapped[str] = mapped_column(StringUUID)
+    tenant_id: Mapped[str] = mapped_column(StringUUID)
+    app_id: Mapped[str] = mapped_column(StringUUID)
+    workflow_id: Mapped[str] = mapped_column(StringUUID)
+    task_id: Mapped[str] = mapped_column(StringUUID)
+    generation: Mapped[int] = mapped_column(sa.BigInteger, default=0)
+    attempt_id: Mapped[str] = mapped_column(String(255), default="")
+    backend: Mapped[str] = mapped_column(String(32), default="standalone")
+    runner_endpoint: Mapped[str] = mapped_column(String(255), default="")
+    runner_id: Mapped[str] = mapped_column(String(255), default="")
+    runner_epoch: Mapped[int] = mapped_column(sa.BigInteger, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default_factory=naive_utc_now)
+
+
 class Workflow(TypeBase):
     """
     Workflow, for `Workflow App` and `Chat App workflow mode`.

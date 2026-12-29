@@ -49,6 +49,9 @@ func (s *Server) ResumeRun(req *app.ResumeRunRequest, stream grpc.ServerStreamin
 		Scope:     &rt.RuntimeScope{TenantId: req.Actor.TenantId, EnvironmentId: req.Actor.EnvironmentId, AppId: req.AppId, RevisionId: req.RevisionId, Generation: req.Generation},
 		EndUserId: req.Actor.UserId, AttemptId: req.AttemptId,
 	}}
+	if s.RunnerID != "" || s.Endpoint != "" || s.Epoch != 0 {
+		claim.Runner = &rt.RunnerOwner{RunnerId: s.RunnerID, Endpoint: s.Endpoint, RunnerEpoch: s.Epoch}
+	}
 	result, err := s.pauses.LoadResumeContext(metadata.AppendToOutgoingContext(ctx, "x-inner-api-key", s.innerKey), claim)
 	var data []byte
 	if err == nil && (result.GetPauseId() != req.PauseId || result.GetRevisionId() != req.RevisionId ||

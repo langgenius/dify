@@ -1,11 +1,18 @@
 """Choose the approval's execution owner under the run lock; contact it only after commit."""
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 
+from dify_app_proto.routing.v1 import routing_pb2 as routing
+from sqlalchemy.orm import Session, sessionmaker
+
 from configs import dify_config
-from core.app.router.local import resolve_resume_endpoint
+from core.app.router.local import LocalRouter
+from core.app.router.protocol import Router
 from core.app.runner.runtime import resume_approval
+from core.app.scheduler.local import LocalScheduler
+from core.app.scheduler.protocol import Scheduler
 from extensions.ext_storage import storage
 from graphon.enums import WorkflowExecutionStatus
 from models.workflow import WorkflowRun
@@ -40,16 +47,42 @@ class StandaloneApproval:
             raise ValueError("Inactive standalone approval")
         return cls(run.tenant_id, run.app_id, run.workflow_id, run.id, pause.id, run.created_by, pause.state_object_key)
 
-    def dispatch(self, form_ids: frozenset[str]) -> None:
+    def dispatch(
+        self,
+        form_ids: frozenset[str],
+        *,
+        session_factory: sessionmaker[Session] | Callable[[], sessionmaker[Session]] | None = None,
+        router: Router | None = None,
+        scheduler: Scheduler | None = None,
+    ) -> None:
         """After commit, request admission once. A missing endpoint leaves explicit ResumeRun available.
 
         A transport error cannot undo an accepted decision. Record the affected pause for reconciliation;
         never retry against another runner or publish a Celery task.
         """
-        endpoint = resolve_resume_endpoint()
-        if not endpoint:
+        effective_router: Router = router if router is not None else LocalRouter(session_factory=session_factory)
+        effective_scheduler: Scheduler = scheduler if scheduler is not None else LocalScheduler(router=effective_router)
+        resolved = effective_router.resolve_resume(
+            routing.ResolveResumeRequest(
+                scope=routing.RoutingScope(
+                    tenant_id=self.tenant_id,
+                    environment_id="default",
+                    app_id=self.app_id,
+                    revision_id=self.revision_id,
+                ),
+                run_id=self.run_id,
+                pause_id=self.pause_id,
+            )
+        )
+        if (
+            not resolved.found
+            or resolved.route.backend != routing.BACKEND_KIND_STANDALONE
+            or not resolved.route.target.endpoint
+        ):
             return
+        endpoint = resolved.route.target.endpoint
         try:
+            effective_scheduler.check_runner(routing.CheckRunnerRequest(endpoint=endpoint))
             resume_approval(
                 endpoint=endpoint,
                 key=dify_config.INNER_API_KEY or "",

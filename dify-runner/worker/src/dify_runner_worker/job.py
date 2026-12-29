@@ -190,6 +190,17 @@ def handle(
                 identity = resume.identity
                 context = resume.context
             else:
+                runner = None
+                if (
+                    request.metadata.get("runner_id")
+                    or request.metadata.get("runner_endpoint")
+                    or request.metadata.get("runner_epoch")
+                ):
+                    runner = rt.RunnerOwner(
+                        runner_id=request.metadata.get("runner_id", ""),
+                        endpoint=request.metadata.get("runner_endpoint", ""),
+                        runner_epoch=int(request.metadata.get("runner_epoch", "0")),
+                    )
                 try:
                     context = client.state.StartRun(
                         rt.StartRunRequest(
@@ -199,6 +210,7 @@ def handle(
                             execution_mode=request.execution_mode,
                             root_node_id=request.root_node_id,
                             trigger_delivery_id=request.trigger_delivery_id,
+                            runner=runner,
                         ),
                         timeout=5,
                     )

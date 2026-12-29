@@ -22,6 +22,8 @@ import (
 
 func main() {
 	port := flag.Int("port", 50051, "loopback gRPC port")
+	runnerID := flag.String("runner-id", "local", "stable identifier for this runner instance")
+	advertise := flag.String("advertise", "", "advertised host:port for persisted run ownership (defaults to listen address)")
 	limit := flag.Int("workers", 2, "maximum simultaneous Graphon processes")
 	timeout := flag.Duration("timeout", 2*time.Minute, "deadline per execution")
 	python := flag.String("python", "worker/.venv/bin/python", "worker Python interpreter")
@@ -55,7 +57,12 @@ func main() {
 		log.Fatal(err)
 	}
 	defer pool.Close()
-	runner := endpoint.New("local", time.Now().UnixNano(), pool, *limit, *timeout)
+	runner := endpoint.New(*runnerID, time.Now().UnixNano(), pool, *limit, *timeout)
+	runner.Endpoint = listener.Addr().String()
+	if *advertise != "" {
+		runner.Endpoint = *advertise
+	}
+	pool.SetOwner(runner.RunnerID, runner.Endpoint, runner.Epoch)
 	if revisions != nil {
 		runner.WithRevisions(revisions)
 		runner.WithPauses(pauses, key)

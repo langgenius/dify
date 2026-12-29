@@ -1,6 +1,6 @@
 # Dify application and runtime contracts
 
-The two proto3 files under `proto/dify_app_proto/` are the wire contract.
+The three proto3 files under `proto/dify_app_proto/` are the wire contract.
 Both sides consume the checked-in Go module (`go/`) and installable Python
 package (`python/`, including `.pyi` files). Neither depends on the API or runner.
 
@@ -9,10 +9,12 @@ package (`python/`, including `.pyi` files). Neither depends on the API or runne
 | [ApplicationService](proto/dify_app_proto/application/v1/application.proto) | Host after endpoint resolution | Runner Go shell |
 | [RevisionService](proto/dify_app_proto/runtime/v1/runtime.proto) | Go shell on cache miss or warmup | Host |
 | Other runtime services | Python worker via `GrpcRuntimeClient` | Host |
+| [SchedulerService / RouterService / RouteSinkService](proto/dify_app_proto/routing/v1/routing.proto) | Control plane / scheduler / runtime host | Scheduler / router |
 
 The host is `dify-api` for CE and Cloud, or the enterprise runtime for managed
-environments. Scheduling, routing and deployment readiness stay outside these
-services.
+environments. CE injects local in-process `LocalScheduler` and `LocalRouter`
+implementations; EE and Cloud can plug in external gRPC services behind the
+same contracts.
 
 ## Development
 

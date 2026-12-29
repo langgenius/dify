@@ -25,6 +25,8 @@ from adapters.agent_call_target_access import ConsoleAgentCallTargetAccess
 from adapters.agent_call_tracing import AgentCallTracing
 from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
+from core.app.router.local import LocalRouter
+from core.app.scheduler.local import LocalScheduler
 from core.db.session_factory import get_session_maker
 from core.plugin.impl.trigger import PluginTriggerClient
 from core.plugin.plugin_service import PluginService
@@ -849,7 +851,13 @@ def build_application_services(
         subscription_limits=FeatureService.has_knowledge_subscription_limits(deployment_edition=deployment_edition),
         retire_workflow_agents=workflow_agent_retirement.retire_unowned,
     )
-    app_generation = AppGenerateService(knowledge_retrieval=knowledge.retrieval)
+    app_router = LocalRouter(session_factory=database_client)
+    app_scheduler = LocalScheduler(router=app_router)
+    app_generation = AppGenerateService(
+        knowledge_retrieval=knowledge.retrieval,
+        scheduler=app_scheduler,
+        router=app_router,
+    )
     app_scoped_end_user_repository = AppScopedEndUserRepo(session_factory=database_client)
     app_scoped_end_users = AppScopedEndUserServices(
         commands=AppScopedEndUserService(end_users=app_scoped_end_user_repository),

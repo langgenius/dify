@@ -71,6 +71,29 @@ class RunIdentity(google.protobuf.message.Message):
 global___RunIdentity = RunIdentity
 
 @typing.final
+class RunnerOwner(google.protobuf.message.Message):
+    """Identifies the runner instance executing or claiming an attempt."""
+
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    RUNNER_ID_FIELD_NUMBER: builtins.int
+    ENDPOINT_FIELD_NUMBER: builtins.int
+    RUNNER_EPOCH_FIELD_NUMBER: builtins.int
+    runner_id: builtins.str
+    endpoint: builtins.str
+    runner_epoch: builtins.int
+    def __init__(
+        self,
+        *,
+        runner_id: builtins.str = ...,
+        endpoint: builtins.str = ...,
+        runner_epoch: builtins.int = ...,
+    ) -> None: ...
+    def ClearField(self, field_name: typing.Literal["endpoint", b"endpoint", "runner_epoch", b"runner_epoch", "runner_id", b"runner_id"]) -> None: ...
+
+global___RunnerOwner = RunnerOwner
+
+@typing.final
 class RuntimeDescriptor(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
@@ -319,6 +342,7 @@ class StartRunRequest(google.protobuf.message.Message):
     ROOT_NODE_ID_FIELD_NUMBER: builtins.int
     REVISION_ID_FIELD_NUMBER: builtins.int
     IDENTITY_FIELD_NUMBER: builtins.int
+    RUNNER_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     conversation_id: builtins.str
     parent_message_id: builtins.str
@@ -333,6 +357,8 @@ class StartRunRequest(google.protobuf.message.Message):
     def file_ids(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
     @property
     def identity(self) -> global___RunIdentity: ...
+    @property
+    def runner(self) -> global___RunnerOwner: ...
     def __init__(
         self,
         *,
@@ -347,9 +373,10 @@ class StartRunRequest(google.protobuf.message.Message):
         root_node_id: builtins.str = ...,
         revision_id: builtins.str = ...,
         identity: global___RunIdentity | None = ...,
+        runner: global___RunnerOwner | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["conversation_id", b"conversation_id", "execution_mode", b"execution_mode", "file_ids", b"file_ids", "identity", b"identity", "inputs_json", b"inputs_json", "parent_message_id", b"parent_message_id", "query", b"query", "revision_id", b"revision_id", "root_node_id", b"root_node_id", "run_id", b"run_id", "trigger_delivery_id", b"trigger_delivery_id"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity", "runner", b"runner"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["conversation_id", b"conversation_id", "execution_mode", b"execution_mode", "file_ids", b"file_ids", "identity", b"identity", "inputs_json", b"inputs_json", "parent_message_id", b"parent_message_id", "query", b"query", "revision_id", b"revision_id", "root_node_id", b"root_node_id", "run_id", b"run_id", "runner", b"runner", "trigger_delivery_id", b"trigger_delivery_id"]) -> None: ...
 
 global___StartRunRequest = StartRunRequest
 
@@ -856,6 +883,7 @@ class LoadResumeRequest(google.protobuf.message.Message):
     PAUSE_ID_FIELD_NUMBER: builtins.int
     LOCAL_TASK_ID_FIELD_NUMBER: builtins.int
     PAUSE_TYPE_FIELD_NUMBER: builtins.int
+    RUNNER_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     pause_id: builtins.str
     local_task_id: builtins.str
@@ -864,6 +892,8 @@ class LoadResumeRequest(google.protobuf.message.Message):
     """Empty retains the original scheduled_pause behavior."""
     @property
     def identity(self) -> global___RunIdentity: ...
+    @property
+    def runner(self) -> global___RunnerOwner: ...
     def __init__(
         self,
         *,
@@ -872,9 +902,10 @@ class LoadResumeRequest(google.protobuf.message.Message):
         pause_id: builtins.str = ...,
         local_task_id: builtins.str = ...,
         pause_type: builtins.str = ...,
+        runner: global___RunnerOwner | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["identity", b"identity", "local_task_id", b"local_task_id", "pause_id", b"pause_id", "pause_type", b"pause_type", "run_id", b"run_id"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity", "runner", b"runner"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["identity", b"identity", "local_task_id", b"local_task_id", "pause_id", b"pause_id", "pause_type", b"pause_type", "run_id", b"run_id", "runner", b"runner"]) -> None: ...
 
 global___LoadResumeRequest = LoadResumeRequest
 

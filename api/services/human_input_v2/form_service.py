@@ -476,7 +476,7 @@ def handle_form_timeouts(
                 target = StandaloneApproval.from_locked_run(run)
                 due_ids = frozenset(form.id for form in node_timeouts)
     if target is not None:
-        target.dispatch(due_ids)
+        target.dispatch(due_ids, session_factory=session_factory)
     elif resume:
         _enqueue_resume(workflow_run_id)
 

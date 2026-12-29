@@ -19,10 +19,13 @@ from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import RateLimit
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-from core.app.runner import remote as remote_runner
-from core.app.runner.dispatch import generate_workflow
+from core.app.router.local import LocalRouter
+from core.app.router.protocol import Router
+from core.app.runner.dispatch import dispatch_remote, generate_workflow
 from core.app.runner.embedded import CeleryStarter, workflow_request
 from core.app.runner.selector import selected_request
+from core.app.scheduler.local import LocalScheduler
+from core.app.scheduler.protocol import Scheduler
 from core.db import session_factory
 from enums import CloudPlan, DeploymentEdition, QuotaType
 from extensions.otel import AppGenerateHandler, trace_span
@@ -91,8 +94,16 @@ def _release_session_connection(session: Session) -> None:
 
 
 class AppGenerateService:
-    def __init__(self, *, knowledge_retrieval: KnowledgeRetriever) -> None:
+    def __init__(
+        self,
+        *,
+        knowledge_retrieval: KnowledgeRetriever,
+        scheduler: Scheduler | None = None,
+        router: Router | None = None,
+    ) -> None:
         self._knowledge_retrieval = knowledge_retrieval
+        self._router: Router = router if router is not None else LocalRouter()
+        self._scheduler: Scheduler = scheduler if scheduler is not None else LocalScheduler(router=self._router)
 
     @staticmethod
     def _build_streaming_task_on_subscribe(
@@ -485,7 +496,12 @@ class AppGenerateService:
                         _release_session_connection(session)
                         return rate_limit.generate(
                             WorkflowAppGenerator.convert_to_event_stream(
-                                remote_runner.dispatch(remote, streaming=streaming)
+                                dispatch_remote(
+                                    remote,
+                                    streaming=streaming,
+                                    scheduler=self._scheduler,
+                                    router=self._router,
+                                )
                             ),
                             request_id,
                         )

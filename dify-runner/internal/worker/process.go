@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"strconv"
 	"sync"
 	"time"
 
@@ -31,6 +32,13 @@ func (p *Pool) Run(ctx context.Context, req *app.InvokeRequest, bundle []byte, e
 			job.Actor = &app.ActorContext{TenantId: req.Actor.GetTenantId(), EnvironmentId: req.Actor.GetEnvironmentId(), UserId: req.Actor.GetUserId()}
 			job.Generation = req.Generation
 			job.AllowPause, job.PauseBeforeStart = req.AllowPause, req.PauseBeforeStart
+		}
+		if p.runnerID != "" || p.endpoint != "" || p.epoch != 0 {
+			job.Metadata = map[string]string{
+				"runner_id":       p.runnerID,
+				"runner_endpoint": p.endpoint,
+				"runner_epoch":    strconv.FormatInt(p.epoch, 10),
+			}
 		}
 	}
 	input, err := proto.Marshal(job)
