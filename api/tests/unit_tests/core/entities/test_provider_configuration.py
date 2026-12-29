@@ -990,7 +990,8 @@ class TestEntitiesProviderConfigurationCases:
                     model_setting_map={},
                 )
 
-        assert "get custom model schema failed, boom" in caplog.messages
+        assert "model.schema_failed" in caplog.messages
+        assert "boom" not in caplog.text
         assert any(model.model == "ok-custom" for model in models)
         assert all(model.model != "none-custom" for model in models)
 
@@ -1020,7 +1021,10 @@ class TestEntitiesProviderConfigurationCases:
         )
 
     @staticmethod
-    def test_validate_provider_credentials_reuses_hidden_secret(sqlite_provider_session: Session) -> None:
+    def test_validate_provider_credentials_reuses_hidden_secret(
+        sqlite_provider_session: Session, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level(logging.INFO, logger="core.logging.security_audit")
         configuration = _build_provider_configuration()
         configuration.provider.provider_credential_schema = _build_secret_provider_schema()
         credential = _provider_credential(sqlite_provider_session, encrypted_config='{"openai_api_key":"enc-old"}')
@@ -1036,6 +1040,10 @@ class TestEntitiesProviderConfigurationCases:
                 {"openai_api_key": HIDDEN_VALUE}, credential_id=credential.id
             )
         assert result == {"openai_api_key": "enc-new"}
+        (event,) = [vars(r)["attributes"] for r in caplog.records if r.message == "credential.validation"]
+        assert event["credential_id"] == credential.id
+        assert event["validation_scope"] == "provider"
+        assert "enc-old" not in caplog.text
 
     @staticmethod
     def test_preferred_provider_state_updates_and_is_tenant_scoped(sqlite_provider_session: Session) -> None:
@@ -1301,7 +1309,10 @@ class TestEntitiesProviderConfigurationCases:
             configuration._get_specific_provider_credential("missing")
 
     @staticmethod
-    def test_validate_custom_model_credentials_reuses_hidden_secret(sqlite_provider_session: Session) -> None:
+    def test_validate_custom_model_credentials_reuses_hidden_secret(
+        sqlite_provider_session: Session, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level(logging.INFO, logger="core.logging.security_audit")
         configuration = _build_provider_configuration()
         configuration.provider.model_credential_schema = _build_secret_model_schema()
         credential = _model_credential(sqlite_provider_session, encrypted_config='{"openai_api_key":"enc-old"}')
@@ -1320,6 +1331,10 @@ class TestEntitiesProviderConfigurationCases:
                 credential_id=credential.id,
             )
         assert result == {"openai_api_key": "enc-new"}
+        (event,) = [vars(r)["attributes"] for r in caplog.records if r.message == "credential.validation"]
+        assert event["credential_id"] == credential.id
+        assert event["validation_scope"] == "model"
+        assert "enc-old" not in caplog.text
 
     @staticmethod
     def test_specific_custom_model_credential_preserves_secret_when_decryption_fails(
@@ -1350,7 +1365,9 @@ class TestEntitiesProviderConfigurationCases:
             "current_credential_name": "Main",
             "credentials": {"openai_api_key": "enc-secret"},
         }
-        assert caplog.messages.count("Failed to decrypt model credential secret variable openai_api_key") == 1
+        assert caplog.messages.count("credential.decrypt_failed") == 1
+        assert "boom" not in caplog.text
+        assert "openai_api_key" not in caplog.text
 
     @staticmethod
     def test_create_update_and_delete_custom_model_credential(sqlite_provider_session: Session) -> None:
