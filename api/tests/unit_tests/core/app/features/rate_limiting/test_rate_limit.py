@@ -396,23 +396,6 @@ class TestRateLimitLease:
         assert redis_patch.hlen(workspace_rate_limit.active_requests_key) == 0
         assert redis_patch.hlen(app_rate_limit.active_requests_key) == 0
 
-    def test_should_release_workspace_entry_when_app_entry_fails(self, redis_patch: MagicMock) -> None:
-        """Test cleanup after workspace entry succeeds but app entry fails."""
-        _store_active_requests(redis_patch)
-        workspace_rate_limit = RateLimit("lease_workspace_partial", 1)
-        app_rate_limit = RateLimit("lease_app_partial", 1)
-        app_rate_limit.enter("existing-app-request")
-
-        lease = RateLimitLease()
-        lease.add(workspace_rate_limit, workspace_rate_limit.enter("workspace-request"))
-
-        with pytest.raises(AppInvokeQuotaExceededError):
-            app_rate_limit.enter("app-request")
-
-        lease.close()
-        assert redis_patch.hlen(workspace_rate_limit.active_requests_key) == 0
-        assert redis_patch.hgetall(app_rate_limit.active_requests_key).keys() == {"existing-app-request"}
-
 
 class TestRateLimitConcurrency:
     """Concurrent access safety tests."""

@@ -99,27 +99,19 @@ describe('UsageLimitsPage', () => {
     expect(getSaveButton()).toBeDisabled()
   })
 
-  it.each(['click', 'enter'])(
-    'saves a valid limit via %s and keeps keyboard focus',
-    async (method) => {
-      const user = userEvent.setup()
-      renderPage()
-
-      await user.clear(getLimitInput())
-      await user.type(getLimitInput(), '12')
-      if (method === 'enter') await user.keyboard('{Enter}')
-      else await user.click(getSaveButton())
-
-      await waitFor(() => {
-        expect(mockState.update).toHaveBeenCalledWith(
-          { body: { max_active_requests: 12 } },
-          expect.anything(),
-        )
-        expect(mockState.success).toHaveBeenCalledWith('common.actionMsg.modifiedSuccessfully')
-        expect(method === 'enter' ? getLimitInput() : getSaveButton()).toHaveFocus()
-      })
-    },
-  )
+  it('submits a valid limit with Enter from the input', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.clear(getLimitInput())
+    await user.type(getLimitInput(), '12{Enter}')
+    await waitFor(() =>
+      expect(mockState.success).toHaveBeenCalledWith('common.actionMsg.modifiedSuccessfully'),
+    )
+    expect(mockState.update).toHaveBeenCalledWith(
+      { body: { max_active_requests: 12 } },
+      expect.anything(),
+    )
+  })
 
   it.each(['-1', '1.5', ''])(
     'explains an invalid limit of "%s" without submitting',

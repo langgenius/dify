@@ -862,9 +862,21 @@ class TestAppGenerateServiceCases:
             assert "connection_context" in forwarded
 
     class TestStreamingRateLimit(_RealSessionTest):
-        @pytest.mark.parametrize("app_mode", [AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-        @pytest.mark.parametrize("termination", ["finish", "error", "close"])
-        @pytest.mark.parametrize("workspace_limit", [0, 1])
+        # With two workspace slots, the second request enters the workspace before the app rejects it.
+        @pytest.mark.parametrize(
+            ("app_mode", "termination", "workspace_limit"),
+            [
+                (AppMode.ADVANCED_CHAT, "finish", 0),
+                (AppMode.WORKFLOW, "error", 0),
+                (AppMode.ADVANCED_CHAT, "close", 0),
+                (AppMode.WORKFLOW, "finish", 1),
+                (AppMode.ADVANCED_CHAT, "error", 1),
+                (AppMode.WORKFLOW, "close", 1),
+                (AppMode.ADVANCED_CHAT, "finish", 2),
+                (AppMode.WORKFLOW, "error", 2),
+                (AppMode.ADVANCED_CHAT, "close", 2),
+            ],
+        )
         def test_single_slot_is_held_until_stream_ends(
             self,
             monkeypatch: pytest.MonkeyPatch,
