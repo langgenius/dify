@@ -138,11 +138,14 @@ def _discard_pending_provider_cache_writes(session: Session) -> None:
 
 
 def _discard_uncommitted_provider_cache_writes(session: Session, transaction: SessionTransaction) -> None:
-    if transaction.parent is not None:
-        return
     state = _has_pending_provider_cache_writes(session)
-    if state is not None:
-        state.pending.clear()
+    if state is None:
+        return
+    state.pending = [
+        pending_write
+        for pending_write in state.pending
+        if not _transaction_in_scope(_dereference_transaction(pending_write.transaction), transaction)
+    ]
 
 
 def _queue_provider_cache_write(session: Session, cache_key: str, timestamp: datetime) -> None:
