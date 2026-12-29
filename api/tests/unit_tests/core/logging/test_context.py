@@ -7,6 +7,8 @@ from contextvars import Context, copy_context
 import pytest
 
 from core.logging.context import (
+    IdentityContext,
+    LoggingContext,
     clear_request_context,
     get_identity_context,
     get_logging_context,
@@ -15,7 +17,9 @@ from core.logging.context import (
     init_request_context,
     set_identity_context,
     start_http_request,
+    use_logging_context,
     validate_request_id,
+    workflow_logging_context,
 )
 
 
@@ -119,3 +123,44 @@ class TestLoggingContext:
         clear_request_context()
 
         assert get_identity_context() == ("", "", "")
+
+
+def test_nested_run_keeps_only_its_caller_and_unwinds_after_failure() -> None:
+    caller = LoggingContext(
+        request_id="request",
+        identity=IdentityContext("tenant"),
+        workflow_id="outer",
+        workflow_run_id="outer-run",
+        node_id="tool",
+        node_execution_id="call",
+        node_attempt_id="try",
+        invocation_id="agent",
+        parent_invocation_id="parent",
+    )
+
+    def fail_nested_run() -> None:
+        with workflow_logging_context(
+            tenant_id="tenant", app_id="inner-app", workflow_id="inner", workflow_run_id="inner-run"
+        ):
+            assert get_logging_context().execution_attributes() == {
+                "request_id": "request",
+                "app_id": "inner-app",
+                "workflow_id": "inner",
+                "workflow_run_id": "inner-run",
+                "caller_workflow_id": "outer",
+                "caller_node_execution_id": "call",
+                "invocation_id": "agent",
+                "parent_invocation_id": "parent",
+            }
+            raise RuntimeError("failure")
+
+    with use_logging_context(caller):
+        with pytest.raises(RuntimeError, match="failure"):
+            fail_nested_run()
+        assert get_logging_context() is caller
+        set_identity_context(tenant_id="another", user_id="bound")
+        assert get_logging_context().execution_attributes() == {"request_id": "request"}
+    assert get_logging_context() == LoggingContext()
+    with use_logging_context(caller):
+        clear_request_context()
+        assert get_logging_context() == LoggingContext()

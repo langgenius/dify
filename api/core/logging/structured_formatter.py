@@ -10,7 +10,7 @@ from typing import Any, NotRequired, TypedDict, override
 import orjson
 
 from configs import dify_config
-from core.logging.context import get_logging_context, get_trace_context
+from core.logging.context import IdentityContext, get_logging_context, get_trace_context
 
 _API_ROOT = Path(__file__).parents[2]
 
@@ -102,16 +102,15 @@ class StructuredJSONFormatter(logging.Formatter):
             log_dict["trace_id"] = trace_id
             log_dict["span_id"] = span_id
 
-        # Identity context (from IdentityContextFilter)
-        identity = self._extract_identity(record)
+        context = fields.get("_dify_logging_context") or get_logging_context()
+        identity = self._extract_identity(record, context.identity)
         if identity:
             log_dict["identity"] = identity
 
         # Preserve business extras without mutating a mapping shared by handlers.
         extras = fields.get("attributes")
         attributes = dict(extras) if isinstance(extras, Mapping) else {}
-        context = fields.get("_dify_logging_context") or get_logging_context()
-        attributes.update(context.attributes())
+        attributes.update(context.execution_attributes())
         if attributes:
             log_dict["attributes"] = attributes
 
@@ -123,10 +122,15 @@ class StructuredJSONFormatter(logging.Formatter):
 
         return log_dict
 
-    def _extract_identity(self, record: logging.LogRecord) -> IdentityDict | None:
-        tenant_id = getattr(record, "tenant_id", None)
-        user_id = getattr(record, "user_id", None)
-        user_type = getattr(record, "user_type", None)
+    def _extract_identity(self, record: logging.LogRecord, snapshot: IdentityContext) -> IdentityDict | None:
+        """Use the emission snapshot as a unit when the identity filter is absent."""
+        fields = vars(record)
+        if fields.keys().isdisjoint(("tenant_id", "user_id", "user_type")):
+            tenant_id, user_id, user_type = snapshot
+        else:
+            tenant_id = fields.get("tenant_id")
+            user_id = fields.get("user_id")
+            user_type = fields.get("user_type")
 
         if not any([tenant_id, user_id, user_type]):
             return None

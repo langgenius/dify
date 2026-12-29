@@ -62,10 +62,10 @@ class TestObservabilityCases:
         assert get_current_span() is parent
 
     @staticmethod
-    @pytest.mark.usefixtures("mock_is_instrument_flag_enabled_true", "tracer_provider_with_memory_exporter")
+    @pytest.mark.usefixtures("tracer_provider_with_memory_exporter")
     def test_instrument_flag_enables_workflow_node_spans(memory_span_exporter, config_overrides, monkeypatch):
         config_overrides(ENABLE_OTEL=False, GRAPH_ENGINE_MAX_WORKERS=1)
-        monkeypatch.setattr("core.workflow.workflow_entry.is_instrument_flag_enabled", lambda: True)
+        monkeypatch.setenv("ENABLE_OTEL_FOR_INSTRUMENT", "true")
         state = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0)
         node = StartNode(
             node_id="start",
@@ -498,10 +498,10 @@ class TestObservabilityLayerExtraCases:
             assert "start failed" in caplog.text
 
 
-@pytest.mark.usefixtures("mock_is_instrument_flag_enabled_true", "tracer_provider_with_memory_exporter")
+@pytest.mark.usefixtures("tracer_provider_with_memory_exporter")
 def test_instrument_flag_enables_workflow_node_spans(memory_span_exporter, config_overrides, monkeypatch):
     config_overrides(ENABLE_OTEL=False, GRAPH_ENGINE_MAX_WORKERS=1)
-    monkeypatch.setattr("core.workflow.workflow_entry.is_instrument_flag_enabled", lambda: True)
+    monkeypatch.setenv("ENABLE_OTEL_FOR_INSTRUMENT", "true")
     state = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0)
     node = StartNode(
         node_id="start",

@@ -28,6 +28,16 @@ class DifySpanAttributes:
     WORKFLOW_ID = "dify.workflow_id"
     """Workflow identifier."""
 
+    NODE_ID = "dify.node_id"
+    NODE_EXECUTION_ID = "dify.node_execution_id"
+    NODE_ATTEMPT_ID = "dify.node_attempt_id"
+    CALLER_WORKFLOW_ID = "dify.caller_workflow_id"
+    CALLER_NODE_EXECUTION_ID = "dify.caller_node_execution_id"
+    INVOCATION_ID = "dify.invocation_id"
+    PARENT_INVOCATION_ID = "dify.parent_invocation_id"
+    CALLBACK_ATTEMPT_ID = "dify.callback_attempt_id"
+    ERROR_CLASS = "dify.error_class"
+
     WORKFLOW_ABORT_REASON = "dify.workflow.abort.reason"
     """Reason recorded when a workflow run is aborted."""
 
