@@ -149,6 +149,10 @@ const Answer = ({
   }
 
   const contentIsEmpty = typeof content === 'string' && content.trim() === ''
+  // Completion can remove the last activity, so a plain reply keeps the renderer it streamed with.
+  const usesAgentRenderer =
+    hasAgentContent ||
+    (!!renderAgentContent && !contentIsEmpty && !item.isError && !item.isOpeningStatement)
   const agentContentNode =
     logAnswer ||
     (renderAgentContent ? (
@@ -303,8 +307,8 @@ const Answer = ({
                     responding={responding}
                   />
                 )}
-                {!contentIsEmpty && !hasAgentContent && <BasicContent item={item} />}
-                {hasAgentContent && agentContentNode}
+                {!contentIsEmpty && !usesAgentRenderer && <BasicContent item={item} />}
+                {usesAgentRenderer && agentContentNode}
                 {!!allFiles?.length && (
                   <FileList
                     className="my-1"
@@ -403,8 +407,8 @@ const Answer = ({
                   responding={responding}
                 />
               )}
-              {!contentIsEmpty && !hasAgentContent && <BasicContent item={item} />}
-              {hasAgentContent && agentContentNode}
+              {!contentIsEmpty && !usesAgentRenderer && <BasicContent item={item} />}
+              {usesAgentRenderer && agentContentNode}
               {!!allFiles?.length && (
                 <FileList
                   className="my-1"
