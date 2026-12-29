@@ -11,7 +11,11 @@ class _StubResponse:
     def __init__(self, status_code: int, chunks: list[bytes]) -> None:
         self.status_code = status_code
         self.iter_bytes_called = False
+        self.closed = False
         self._chunks = chunks
+
+    def close(self) -> None:
+        self.closed = True
 
     def iter_bytes(self) -> Iterator[bytes]:
         self.iter_bytes_called = True
@@ -25,7 +29,10 @@ def test_download_with_size_limit_returns_content(mocker: MockerFixture) -> None
     content = download_with_size_limit("https://example.com/a.txt", max_download_size=6, timeout=10)
 
     assert content == b"abcdef"
-    mock_get.assert_called_once_with("GET", "https://example.com/a.txt", follow_redirects=True, timeout=10)
+    mock_get.assert_called_once_with(
+        "GET", "https://example.com/a.txt", follow_redirects=True, timeout=10, stream_response=True
+    )
+    assert response.closed
 
 
 def test_download_with_size_limit_raises_for_404(mocker: MockerFixture) -> None:
@@ -36,6 +43,7 @@ def test_download_with_size_limit_raises_for_404(mocker: MockerFixture) -> None:
         download_with_size_limit("https://example.com/missing.txt", max_download_size=10)
 
     assert not response.iter_bytes_called
+    assert response.closed
 
 
 @pytest.mark.parametrize("status_code", [403, 429, 500, 503])
@@ -47,6 +55,7 @@ def test_download_with_size_limit_raises_for_error_status(mocker: MockerFixture,
         download_with_size_limit("https://marketplace.example.com/api/v1/plugins/download-url", max_download_size=1024)
 
     assert not response.iter_bytes_called
+    assert response.closed
 
 
 @pytest.mark.parametrize("status_code", [429, 503])
@@ -63,29 +72,31 @@ def test_download_with_size_limit_reports_an_exhausted_status(mocker: MockerFixt
 def test_download_with_size_limit_keeps_a_transport_failure(mocker: MockerFixture) -> None:
     mocker.patch(
         "core.file.remote_fetcher.make_request",
-        side_effect=MaxRetriesExceededError("Reached maximum retries (3) for URL u"),
+        side_effect=MaxRetriesExceededError("Reached maximum retries (3) for URL u: ConnectError"),
     )
 
-    with pytest.raises(MaxRetriesExceededError):
-        download_with_size_limit("https://marketplace.example.com/api/v1/plugins/download-url", max_download_size=1024)
+    with pytest.raises(MaxRetriesExceededError, match="ConnectError"):
+        download_with_size_limit("https://example.com/a.txt", max_download_size=1024)
 
 
 def test_download_with_size_limit_raises_when_size_exceeds_limit(
     mocker: MockerFixture,
 ) -> None:
-    response = _StubResponse(status_code=200, chunks=[b"abc", b"de"])
+    response = _StubResponse(status_code=200, chunks=[b"abc", b"def"])
     mocker.patch("core.file.remote_fetcher.make_request", return_value=response)
 
     with pytest.raises(ValueError, match="Max file size reached"):
         download_with_size_limit("https://example.com/large.bin", max_download_size=4)
 
+    assert response.closed
+
 
 def test_download_with_size_limit_accepts_content_equal_to_limit(
     mocker: MockerFixture,
 ) -> None:
-    response = _StubResponse(status_code=200, chunks=[b"ab", b"cd"])
+    response = _StubResponse(status_code=200, chunks=[b"abc", b"def"])
     mocker.patch("core.file.remote_fetcher.make_request", return_value=response)
 
-    content = download_with_size_limit("https://example.com/exact.bin", max_download_size=4)
+    content = download_with_size_limit("https://example.com/exact.bin", max_download_size=6)
 
-    assert content == b"abcd"
+    assert content == b"abcdef"
