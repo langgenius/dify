@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from flask import has_request_context, request
 from opentelemetry import trace
+from opentelemetry.instrumentation.utils import suppress_instrumentation
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from pydantic import BaseModel
 
@@ -75,33 +76,26 @@ def _json_compatible(value: Any) -> Any:
     return value
 
 
-def _daemon_headers() -> Mapping[str, str]:
-    """Limit bridge metadata to the authenticated daemon. Never read model input as correlation."""
+def _is_daemon_request() -> bool:
+    """Read bridge identifiers only after authenticating the active request."""
     if not has_request_context() or not dify_config.PLUGIN_DAEMON_KEY:
-        return {}
+        return False
     supplied = request.headers.get("X-Inner-Api-Key", "")
-    if not supplied or not hmac.compare_digest(supplied.encode(), dify_config.INNER_API_KEY_FOR_PLUGIN.encode()):
-        return {}
-    return {
-        key: value
-        for key in (
-            "traceparent",
-            "tracestate",
-            "X-Dify-Invocation-Id",
-            "X-Dify-App-Id",
-            "X-Dify-Workflow-Id",
-            "X-Dify-Workflow-Run-Id",
-            "X-Dify-Node-Id",
-            "X-Dify-Node-Execution-Id",
-            "X-Dify-Node-Attempt-Id",
-            "X-Dify-Caller-Workflow-Id",
-            "X-Dify-Caller-Node-Execution-Id",
-            "X-Dify-Request-Id",
-            "X-Session-Id",
-            "X-Backwards-Request-Id",
-        )
-        if (value := request.headers.get(key))
-    }
+    return bool(supplied) and hmac.compare_digest(supplied.encode(), dify_config.INNER_API_KEY_FOR_PLUGIN.encode())
+
+
+def _daemon_trace(traceparent: str, tracestate: str) -> tuple[trace.Span, bool]:
+    """Keep track of a signed claim even when the W3C parser discards the entire state."""
+    claims = [
+        member.strip(" \t") for member in tracestate.split(",") if member.partition("=")[0].strip() == "difyagent"
+    ]
+    # OTel can echo malformed members in warnings. Extract just the sampling
+    # decision and trace IDs when our own wire format is already invalid.
+    carrier = {"traceparent": traceparent}
+    if not claims or (len(claims) == 1 and re.fullmatch(r"difyagent=[A-Za-z0-9._-]{1,128}\.[a-f0-9]{64}", claims[0])):
+        carrier["tracestate"] = tracestate
+    remote = trace.get_current_span(TraceContextTextMapPropagator().extract(carrier))
+    return remote, bool(claims) or "difyagent" in remote.get_span_context().trace_state
 
 
 def _observe_model[T](
@@ -109,36 +103,44 @@ def _observe_model[T](
 ) -> T | Generator[Any]:
     """Scope one callback attempt to trusted lineage, keeping quota metadata and responses intact."""
     current = get_logging_context().for_tenant(tenant_id)
-    headers = _daemon_headers()
+    bridge: dict[str, str] = {}
     parent = None
     verified_parent = ""
+    suppress_sampling = False
     invocation_id = current.invocation_id or current.parent_invocation_id
-    if headers and not invocation_id:
-        remote = trace.get_current_span(TraceContextTextMapPropagator().extract(headers))
+    if _is_daemon_request():
+        headers = request.headers
+        bridge["session_id"] = validate_request_id(headers.get("X-Session-Id"))
+        bridge["backwards_request_id"] = validate_request_id(headers.get("X-Backwards-Request-Id"))
+        remote, declared = _daemon_trace(headers.get("traceparent", ""), headers.get("tracestate", ""))
         remote_context = remote.get_span_context()
         verified_parent = agent_parent_from_trace(tenant_id, remote_context)
-        invocation_id = verified_parent
-        if "difyagent" not in remote_context.trace_state:
-            invocation_id = validate_request_id(headers.get("X-Dify-Invocation-Id"))
-        if "difyagent" in remote_context.trace_state and not verified_parent:
-            # A rejected dispatch must not join a span tree belonging to a different tenant.
+        if declared and not verified_parent:
+            # Detach even if HTTP instrumentation already created a local child.
+            # An unsampled request must not become a new sampled root on rejection.
+            invocation_id = ""
             parent = trace.INVALID_SPAN
-        elif (
-            remote_context.is_valid and remote_context.trace_id != trace.get_current_span().get_span_context().trace_id
-        ):
-            parent = remote
-        if invocation_id:
-            current = replace(
-                current,
-                app_id=validate_request_id(headers.get("X-Dify-App-Id")) or current.app_id,
-                workflow_id=validate_request_id(headers.get("X-Dify-Workflow-Id")),
-                workflow_run_id=validate_request_id(headers.get("X-Dify-Workflow-Run-Id")),
-                node_id=validate_request_id(headers.get("X-Dify-Node-Id")),
-                node_execution_id=validate_request_id(headers.get("X-Dify-Node-Execution-Id")),
-                node_attempt_id=validate_request_id(headers.get("X-Dify-Node-Attempt-Id")),
-                caller_workflow_id=validate_request_id(headers.get("X-Dify-Caller-Workflow-Id")),
-                caller_node_execution_id=validate_request_id(headers.get("X-Dify-Caller-Node-Execution-Id")),
-            )
+            suppress_sampling = remote_context.is_valid and not remote_context.trace_flags.sampled
+        elif not invocation_id:
+            invocation_id = verified_parent or validate_request_id(headers.get("X-Dify-Invocation-Id"))
+            if (
+                remote_context.is_valid
+                and remote_context.trace_id != trace.get_current_span().get_span_context().trace_id
+            ):
+                parent = remote
+            if invocation_id:
+                bridge["parent_request_id"] = validate_request_id(headers.get("X-Dify-Request-Id"))
+                current = replace(
+                    current,
+                    app_id=validate_request_id(headers.get("X-Dify-App-Id")) or current.app_id,
+                    workflow_id=validate_request_id(headers.get("X-Dify-Workflow-Id")),
+                    workflow_run_id=validate_request_id(headers.get("X-Dify-Workflow-Run-Id")),
+                    node_id=validate_request_id(headers.get("X-Dify-Node-Id")),
+                    node_execution_id=validate_request_id(headers.get("X-Dify-Node-Execution-Id")),
+                    node_attempt_id=validate_request_id(headers.get("X-Dify-Node-Attempt-Id")),
+                    caller_workflow_id=validate_request_id(headers.get("X-Dify-Caller-Workflow-Id")),
+                    caller_node_execution_id=validate_request_id(headers.get("X-Dify-Caller-Node-Execution-Id")),
+                )
     snapshot = replace(
         current,
         identity=IdentityContext(
@@ -156,15 +158,16 @@ def _observe_model[T](
             "model_type": payload.model_type.value,
             "app_type": payload.app_type.value if payload.app_type else "",
             "created_by": payload.created_by.value if payload.created_by else "",
-            "session_id": validate_request_id(headers.get("X-Session-Id")),
-            "backwards_request_id": validate_request_id(headers.get("X-Backwards-Request-Id")),
-            "parent_request_id": validate_request_id(headers.get("X-Dify-Request-Id")),
+            **bridge,
         }.items()
         if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_./-]{0,127}", value)
     }
     # The request hook suppresses arbitrary incoming W3C IDs. Only this verified
     # daemon hop may re-enable trace IDs in the isolated callback context.
-    with task_logging_context(snapshot.request_id) if verified_parent else nullcontext():
+    with (
+        task_logging_context(snapshot.request_id) if verified_parent else nullcontext(),
+        suppress_instrumentation() if suppress_sampling else nullcontext(),
+    ):
         return observe_plugin_call("plugin.model.callback", snapshot, attributes, invoke, parent=parent)
 
 

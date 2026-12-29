@@ -874,6 +874,7 @@ def test_daemon_cannot_reuse_signed_parent_across_tenants(
     assert "X-Dify-Node-Execution-Id" not in headers
     headers["X-Inner-Api-Key"] = dify_config.INNER_API_KEY_FOR_PLUGIN
     headers["X-Dify-Node-Execution-Id"] = "foreign-node"
+    headers["X-Dify-Request-Id"] = "foreign-request"
     with app.test_request_context(headers=headers), task_logging_context("callback", suppress_trace_correlation=True):
         model = _callback_model(monkeypatch, ModelType.TEXT_EMBEDDING)
         monkeypatch.setattr(model, "invoke_text_embedding", lambda **_kwargs: [])
@@ -888,6 +889,9 @@ def test_daemon_cannot_reuse_signed_parent_across_tenants(
     spans = plugin_telemetry.get_finished_spans()
     assert len(spans) == 2
     assert spans[-1].parent is None
+    assert "parent_request_id" not in events[-1]["attributes"]
+    assert "dify.parent_request_id" not in (spans[-1].attributes or {})
+    assert "foreign-request" not in json.dumps(events) + spans[-1].to_json()
 
 
 def test_dispatch_error_and_cancellation_are_sanitized(
@@ -909,3 +913,101 @@ def test_dispatch_error_and_cancellation_are_sanitized(
     spans = plugin_telemetry.get_finished_spans()
     assert len(spans) == 2
     assert "secret-" not in caplog.text + json.dumps(events) + "".join(span.to_json() for span in spans)
+
+
+_SAMPLED_PARENT = f"00-{123:032x}-{456:016x}-01"
+
+
+@pytest.mark.parametrize(
+    ("traceparent", "tracestate"),
+    [
+        (None, f"difyagent=missing.{'a' * 64}"),
+        ("invalid", f"vendor=one, difyagent=bad.{'b' * 64}"),
+        (_SAMPLED_PARENT, "vendor=one, difyagent=forged=bad"),
+        (_SAMPLED_PARENT, "difyagent="),
+        (_SAMPLED_PARENT, "difyagent=bad\x01value"),
+        (_SAMPLED_PARENT, "difyagent=a.b,difyagent=c.d"),
+        (f"00-{123:032x}-{456:016x}-00", f"difyagent=invalid.{'c' * 64}"),
+    ],
+)
+def test_rejected_agent_state_never_falls_back_to_unsigned_ids(
+    traceparent: str | None,
+    tracestate: str,
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    plugin_telemetry: InMemorySpanExporter,
+) -> None:
+    headers = {
+        "X-Inner-Api-Key": dify_config.INNER_API_KEY_FOR_PLUGIN,
+        "tracestate": tracestate,
+        "X-Dify-Invocation-Id": "spoofed-invocation",
+        "X-Dify-Request-Id": "spoofed-request",
+        "X-Dify-Workflow-Run-Id": "spoofed-run",
+        "X-Dify-Node-Execution-Id": "spoofed-node",
+        "X-Dify-App-Id": "spoofed-app",
+    }
+    if traceparent:
+        headers["traceparent"] = traceparent
+    model = _callback_model(monkeypatch, ModelType.TEXT_EMBEDDING)
+
+    def embed(**_kwargs: object) -> list[float]:
+        assert trace.get_current_span().get_span_context().trace_id != 123
+        return []
+
+    monkeypatch.setattr(model, "invoke_text_embedding", embed)
+    ambient = trace.NonRecordingSpan(trace.SpanContext(123, 789, False, trace.TraceFlags(1)))
+    with (
+        app.test_request_context(headers=headers),
+        trace.use_span(ambient),
+        task_logging_context("callback", suppress_trace_correlation=True),
+    ):
+        PluginModelBackwardsInvocation.invoke_text_embedding(
+            "user-1", _tenant(), RequestInvokeTextEmbedding(provider="provider", model="chosen", texts=["input"])
+        )
+        assert trace.get_current_span() is ambient
+    events = _plugin_events(caplog)
+    assert len(events) == 2
+    for event in events:
+        assert event["attributes"]["parent_invocation_id"] == "unknown"
+        assert "parent_request_id" not in event["attributes"]
+        assert "trace_id" not in event
+    spans = plugin_telemetry.get_finished_spans()
+    if traceparent and traceparent.endswith("-00"):
+        assert not spans
+    else:
+        (span,) = spans
+        assert span.parent is None
+        assert span.context
+        assert span.context.trace_id != 123
+    assert "spoofed-" not in json.dumps(events) + "".join(span.to_json() for span in spans)
+    assert "difyagent=" not in caplog.text
+
+
+def test_authenticated_daemon_without_signed_claim_can_supply_parent_ids(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    plugin_telemetry: InMemorySpanExporter,
+) -> None:
+    headers = {
+        "X-Inner-Api-Key": dify_config.INNER_API_KEY_FOR_PLUGIN,
+        "traceparent": _SAMPLED_PARENT,
+        "tracestate": "vendor=difyagent",
+        "X-Dify-Invocation-Id": "accepted",
+        "X-Dify-Request-Id": "upstream",
+    }
+    model = _callback_model(monkeypatch, ModelType.TEXT_EMBEDDING)
+    monkeypatch.setattr(model, "invoke_text_embedding", lambda **_kwargs: [])
+    with app.test_request_context(headers=headers):
+        PluginModelBackwardsInvocation.invoke_text_embedding(
+            "user-1", _tenant(), RequestInvokeTextEmbedding(provider="provider", model="chosen", texts=["input"])
+        )
+    started, finished = _plugin_events(caplog)
+    for event in (started, finished):
+        assert event["attributes"]["parent_invocation_id"] == "accepted"
+        assert event["attributes"]["parent_request_id"] == "upstream"
+    (span,) = plugin_telemetry.get_finished_spans()
+    assert span.parent is not None
+    assert span.parent.span_id == 456
+    assert (span.attributes or {})["dify.parent_request_id"] == "upstream"

@@ -13,6 +13,7 @@ from urllib.parse import unquote
 
 import httpx
 from opentelemetry import trace
+from opentelemetry.instrumentation.utils import is_instrumentation_enabled
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from pydantic import BaseModel, ValidationError
 from yarl import URL
@@ -90,7 +91,7 @@ _TRACE_CONTEXT = TraceContextTextMapPropagator()
 def _agent_state(tenant_id: str, invocation_id: str, trace_id: int) -> str:
     """Bind the dispatch ID to its tenant and trace across a daemon that only forwards W3C headers."""
     key = dify_config.PLUGIN_DAEMON_KEY
-    if not key or not trace_id or not validate_request_id(invocation_id):
+    if not key or not tenant_id or not trace_id or not validate_request_id(invocation_id):
         return ""
     message = f"dify-agent-v1:{tenant_id}:{invocation_id}:{trace_id:032x}".encode()
     proof = hmac.digest(key.encode(), message, "sha256").hex()
@@ -117,7 +118,7 @@ def _plugin_scope(
         if parent is not None:
             stack.enter_context(trace.use_span(parent, record_exception=False, set_status_on_exception=False))
         span = None
-        if should_start_span():
+        if is_instrumentation_enabled() and should_start_span():
             span = stack.enter_context(
                 trace.get_tracer(__name__).start_as_current_span(
                     name, record_exception=False, set_status_on_exception=False
@@ -276,9 +277,7 @@ class BasePluginClient:
         params: dict[str, Any] | None = None,
         files: dict[str, Any] | None = None,
     ) -> httpx.Response:
-        """
-        Make a request to the plugin daemon inner API.
-        """
+        """Send prepared data to the daemon and restore the caller's span even on failure."""
         url, headers, prepared_data, params, files = self._prepare_request(path, headers, data, params, files)
 
         request_kwargs: dict[str, Any] = {
@@ -295,7 +294,8 @@ class BasePluginClient:
             request_kwargs["content"] = prepared_data
 
         try:
-            response = self._http_client.request(**request_kwargs)
+            with self._inject_trace_headers(headers):
+                response = self._http_client.request(**request_kwargs)
         except httpx.RequestError as caught_error:
             logger.exception("Request to Plugin Daemon Service failed")
             raise PluginDaemonInnerError(code=-500, message="Request to Plugin Daemon Service failed") from caught_error
@@ -333,9 +333,6 @@ class BasePluginClient:
 
         prepare_dispatch_identity(path, prepared_headers, self._plugin_unique_identifier)
 
-        # Inject traceparent header for distributed tracing
-        self._inject_trace_headers(prepared_headers)
-
         prepared_data: bytes | dict[str, Any] | str | None = (
             data if isinstance(data, (bytes, str, dict)) or data is None else None
         )
@@ -344,38 +341,49 @@ class BasePluginClient:
 
         return str(url), prepared_headers, prepared_data, params, files
 
-    def _inject_trace_headers(self, headers: dict[str, str]) -> None:
-        """
-        Inject W3C traceparent header for distributed tracing.
+    def _inject_trace_headers(self, headers: dict[str, str]) -> contextlib.AbstractContextManager[trace.Span | None]:
+        """Inject W3C headers and return the context to enter while sending the prepared request.
 
-        This ensures trace context is propagated to plugin daemon even if
-        HTTPXClientInstrumentor doesn't cover module-level httpx functions.
+        HTTPX reinjects its own client span before sending. Give that span the same
+        signed state as the explicit headers without changing the dispatch span ID.
         """
         from extensions.otel.runtime import is_instrument_flag_enabled
 
-        if not (dify_config.ENABLE_OTEL or is_instrument_flag_enabled()) or is_trace_correlation_suppressed():
-            return
-
-        # Skip if already present (case-insensitive check)
-        for key in headers:
-            if key.lower() == "traceparent":
-                return
+        if (
+            not (dify_config.ENABLE_OTEL or is_instrument_flag_enabled())
+            or is_trace_correlation_suppressed()
+            or not is_instrumentation_enabled()
+            or any(key.lower() == "traceparent" for key in headers)
+        ):
+            return contextlib.nullcontext()
 
         # Inject traceparent - works as fallback when OTEL instrumentation doesn't cover this call
         with contextlib.suppress(Exception):
             span = trace.get_current_span().get_span_context()
-            if span.is_valid:
-                _TRACE_CONTEXT.inject(headers)
-                if invocation_id := headers.get("X-Dify-Invocation-Id"):
-                    state = _agent_state(get_logging_context().identity.tenant_id, invocation_id, span.trace_id)
-                    if state:
-                        headers["tracestate"] = span.trace_state.update("difyagent", state).to_header()
-                return
-            from core.helper.trace_id_helper import generate_traceparent_header
+            if not span.is_valid:
+                from core.helper.trace_id_helper import generate_traceparent_header
 
-            traceparent = generate_traceparent_header()
-            if traceparent:
-                headers["traceparent"] = traceparent
+                traceparent = generate_traceparent_header()
+                if traceparent:
+                    headers["traceparent"] = traceparent
+                return contextlib.nullcontext()
+
+            _TRACE_CONTEXT.inject(headers)
+            invocation_id = headers.get("X-Dify-Invocation-Id")
+            if not invocation_id:
+                return contextlib.nullcontext()
+            state = _agent_state(get_logging_context().identity.tenant_id, invocation_id, span.trace_id)
+            if state:
+                upstream = span.trace_state
+                if len(upstream) >= 32 and "difyagent" not in upstream:
+                    upstream = trace.TraceState(list(upstream.items())[:31])
+                updated = upstream.update("difyagent", state)
+                headers["tracestate"] = updated.to_header()
+                dispatch = trace.SpanContext(span.trace_id, span.span_id, False, span.trace_flags, updated)
+                return trace.use_span(
+                    trace.NonRecordingSpan(dispatch), record_exception=False, set_status_on_exception=False
+                )
+        return contextlib.nullcontext()
 
     def _stream_request(
         self,
@@ -386,9 +394,7 @@ class BasePluginClient:
         data: bytes | dict[str, Any] | None = None,
         files: dict[str, Any] | None = None,
     ) -> Generator[str]:
-        """
-        Make a stream request to the plugin daemon inner API
-        """
+        """Send the daemon request under its dispatch context, then yield lines in the caller's context."""
         url, headers, prepared_data, params, files = self._prepare_request(path, headers, data, params, files)
 
         stream_kwargs: dict[str, Any] = {
@@ -405,7 +411,9 @@ class BasePluginClient:
             stream_kwargs["content"] = prepared_data
 
         try:
-            with self._http_client.stream(**stream_kwargs) as response:
+            with contextlib.ExitStack() as stream:
+                with self._inject_trace_headers(headers):
+                    response = stream.enter_context(self._http_client.stream(**stream_kwargs))
                 response.raise_for_status()
                 # httpx.Response.iter_lines() yields already decoded str; decode nothing here.
                 for raw_line in response.iter_lines():
