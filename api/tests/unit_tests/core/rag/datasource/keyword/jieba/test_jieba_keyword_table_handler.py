@@ -141,9 +141,8 @@ def test_extract_keywords_keeps_words_of_non_cjk_alphabets_whole(text: str, expe
     keywords = JiebaKeywordTableHandler().extract_keywords(text, max_keywords_per_chunk=10)
 
     assert expected <= keywords
-    # No fragments such as "caf" or "ngloksf" from jieba splitting at non-ASCII letters.
-    assert all(keyword in text for keyword in keywords)
-    assert not any(keyword.startswith("dfykw") for keyword in keywords)
+    # Only whole words of the input, no fragments such as "caf" or "ngloksf".
+    assert keywords <= set(text.split())
 
 
 def test_extract_keywords_keeps_combining_marks_inside_one_word() -> None:
