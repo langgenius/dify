@@ -127,8 +127,8 @@ func (s *Server) admit(req *app.InvokeRequest) (*session, error) {
 		if s.revisions == nil {
 			return nil, status.Error(codes.Unimplemented, "revision service unavailable")
 		}
-		if !revisionKey(req).Valid() || req.ExecutionMode == "draft" {
-			return nil, status.Error(codes.InvalidArgument, "published execution requires valid revision selectors")
+		if !revisionKey(req).Valid() {
+			return nil, status.Error(codes.InvalidArgument, "published or draft execution requires valid revision selectors")
 		}
 	}
 	if len(req.RunId) > 256 || len(req.AppId) > 256 {

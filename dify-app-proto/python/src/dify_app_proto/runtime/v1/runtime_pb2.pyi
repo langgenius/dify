@@ -1024,12 +1024,14 @@ class FormOutcome(google.protobuf.message.Message):
     ACTION_TITLE_FIELD_NUMBER: builtins.int
     CONTENT_FIELD_NUMBER: builtins.int
     TIMEOUT_UNIX_FIELD_NUMBER: builtins.int
+    FORM_DATA_JSON_FIELD_NUMBER: builtins.int
     node_id: builtins.str
     execution_id: builtins.str
     action_id: builtins.str
     action_title: builtins.str
     content: builtins.str
     timeout_unix: builtins.int
+    form_data_json: builtins.bytes
     def __init__(
         self,
         *,
@@ -1039,9 +1041,10 @@ class FormOutcome(google.protobuf.message.Message):
         action_title: builtins.str = ...,
         content: builtins.str = ...,
         timeout_unix: builtins.int | None = ...,
+        form_data_json: builtins.bytes = ...,
     ) -> None: ...
     def HasField(self, field_name: typing.Literal["_timeout_unix", b"_timeout_unix", "timeout_unix", b"timeout_unix"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["_timeout_unix", b"_timeout_unix", "action_id", b"action_id", "action_title", b"action_title", "content", b"content", "execution_id", b"execution_id", "node_id", b"node_id", "timeout_unix", b"timeout_unix"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["_timeout_unix", b"_timeout_unix", "action_id", b"action_id", "action_title", b"action_title", "content", b"content", "execution_id", b"execution_id", "form_data_json", b"form_data_json", "node_id", b"node_id", "timeout_unix", b"timeout_unix"]) -> None: ...
     def WhichOneof(self, oneof_group: typing.Literal["_timeout_unix", b"_timeout_unix"]) -> typing.Literal["timeout_unix"] | None: ...
 
 global___FormOutcome = FormOutcome

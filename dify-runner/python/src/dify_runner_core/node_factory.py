@@ -215,7 +215,10 @@ class RunnerNodeFactory(SlimDslNodeFactory):
     def validate_node(self, node_config):
         req = self._node_request(node_config)
         if req.node_type == "document-extractor":
-            if self.capabilities.read_bytes is None and self.capabilities.read_text is None:
+            if (
+                self.capabilities.read_bytes is None
+                and self.capabilities.read_text is None
+            ):
                 raise ValueError("Missing host document reader")
             DocumentExtractorNodeData.model_validate(req.data_payload)
             return DocumentExtractorNode.execution_type
@@ -496,8 +499,9 @@ def restore_engine(
     run_id: str,
     checkpoint: bytes,
     approval: rt.FormOutcome | None = None,
+    capabilities: HostCapabilities | None = None,
 ) -> Engine:
-    """Rebind a self-contained scheduling snapshot to its pinned graph without replaying Start."""
+    """Rebind a paused snapshot to its pinned graph (including downstream hosted nodes) without replaying Start."""
     from graphon.variables import StringSegment
 
     state = RuntimeState.from_snapshot(checkpoint.decode())
@@ -510,8 +514,10 @@ def restore_engine(
     ):
         raise ValueError("Invalid resume snapshot")
     (root,) = [node["id"] for node in graph["nodes"] if node["data"]["type"] == "start"]
+    caps = capabilities if capabilities is not None else HostCapabilities()
     factory = RunnerNodeFactory(
-        invoke=lambda _: (),
+        capabilities=caps,
+        invoke=caps.invoke or (lambda _: ()),
         approval=approval,
         graph_config=graph,
         init_params=InitParams(
@@ -537,6 +543,9 @@ def chat_engine(
     execute_code=None,
     render_template=None,
     http_proxy=None,
+    *,
+    root_node_id: str | None = None,
+    draft_vars: Mapping[str, Mapping[str, Any]] | None = None,
 ):
     if isinstance(capabilities_or_invoke, HostCapabilities):
         capabilities = capabilities_or_invoke
@@ -549,8 +558,16 @@ def chat_engine(
             render_template=render_template,
             http_proxy=http_proxy,
         )
-    (root,) = [node["id"] for node in graph["nodes"] if node["data"]["type"] == "start"]
+    (start_id,) = [
+        node["id"] for node in graph["nodes"] if node["data"]["type"] == "start"
+    ]
+    entry_id = root_node_id or start_id
     pool = VariablePool()
+
+    if draft_vars:
+        for node_id, node_outputs in draft_vars.items():
+            for var_name, var_value in node_outputs.items():
+                pool.add((node_id, var_name), var_value)
 
     def _hydrate_file(raw: object) -> object:
         if not isinstance(raw, dict) or raw.get("transfer_method") != "local_file":
@@ -571,21 +588,27 @@ def chat_engine(
             transfer_method=FileTransferMethod.LOCAL_FILE,
             related_id=fid,
             filename=filename or raw.get("filename"),
-            extension=f".{extension.lstrip('.')}" if extension else raw.get("extension"),
+            extension=f".{extension.lstrip('.')}"
+            if extension
+            else raw.get("extension"),
             mime_type=mime_type or raw.get("mime_type"),
             size=size,
         )
 
     for key, value in inputs.items():
         if isinstance(value, dict) and value.get("transfer_method") == "local_file":
-            pool.add((root, key), _hydrate_file(value))
-        elif isinstance(value, list) and value and all(
-            isinstance(item, dict) and item.get("transfer_method") == "local_file"
-            for item in value
+            pool.add((start_id, key), _hydrate_file(value))
+        elif (
+            isinstance(value, list)
+            and value
+            and all(
+                isinstance(item, dict) and item.get("transfer_method") == "local_file"
+                for item in value
+            )
         ):
-            pool.add((root, key), [_hydrate_file(item) for item in value])
+            pool.add((start_id, key), [_hydrate_file(item) for item in value])
         else:
-            pool.add((root, key), value)
+            pool.add((start_id, key), value)
     state = RuntimeState(
         variable_pool=pool, start_at=time.time(), workflow_id=workflow_id
     )
@@ -600,6 +623,11 @@ def chat_engine(
         capabilities=capabilities,
     )
     return Engine(
-        graph=Graph.init(graph_config=graph, node_factory=factory, root_node_id=root),
+        graph=Graph.init(
+            graph_config=graph,
+            node_factory=factory,
+            root_node_id=entry_id,
+            skip_validation=bool(root_node_id),
+        ),
         runtime_state=state,
     )

@@ -2377,6 +2377,7 @@ type FormOutcome struct {
 	ActionTitle   string                 `protobuf:"bytes,4,opt,name=action_title,json=actionTitle,proto3" json:"action_title,omitempty"`
 	Content       string                 `protobuf:"bytes,5,opt,name=content,proto3" json:"content,omitempty"`
 	TimeoutUnix   *int64                 `protobuf:"varint,6,opt,name=timeout_unix,json=timeoutUnix,proto3,oneof" json:"timeout_unix,omitempty"`
+	FormDataJson  []byte                 `protobuf:"bytes,7,opt,name=form_data_json,json=formDataJson,proto3" json:"form_data_json,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2451,6 +2452,13 @@ func (x *FormOutcome) GetTimeoutUnix() int64 {
 		return *x.TimeoutUnix
 	}
 	return 0
+}
+
+func (x *FormOutcome) GetFormDataJson() []byte {
+	if x != nil {
+		return x.FormDataJson
+	}
+	return nil
 }
 
 type CancelPauseRequest struct {
@@ -5343,14 +5351,15 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	"\bidentity\x18\t \x01(\v2\x1c.dify.runtime.v1.RunIdentityR\bidentity\x12'\n" +
 	"\x0frevision_bundle\x18\n" +
 	" \x01(\fR\x0erevisionBundle\x120\n" +
-	"\x04form\x18\v \x01(\v2\x1c.dify.runtime.v1.FormOutcomeR\x04form\"\xdc\x01\n" +
+	"\x04form\x18\v \x01(\v2\x1c.dify.runtime.v1.FormOutcomeR\x04form\"\x82\x02\n" +
 	"\vFormOutcome\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12!\n" +
 	"\fexecution_id\x18\x02 \x01(\tR\vexecutionId\x12\x1b\n" +
 	"\taction_id\x18\x03 \x01(\tR\bactionId\x12!\n" +
 	"\faction_title\x18\x04 \x01(\tR\vactionTitle\x12\x18\n" +
 	"\acontent\x18\x05 \x01(\tR\acontent\x12&\n" +
-	"\ftimeout_unix\x18\x06 \x01(\x03H\x00R\vtimeoutUnix\x88\x01\x01B\x0f\n" +
+	"\ftimeout_unix\x18\x06 \x01(\x03H\x00R\vtimeoutUnix\x88\x01\x01\x12$\n" +
+	"\x0eform_data_json\x18\a \x01(\fR\fformDataJsonB\x0f\n" +
 	"\r_timeout_unix\"\x80\x01\n" +
 	"\x12CancelPauseRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x19\n" +

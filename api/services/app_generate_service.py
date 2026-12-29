@@ -23,7 +23,7 @@ from core.app.router.local import LocalRouter
 from core.app.router.protocol import Router
 from core.app.runner.dispatch import dispatch_remote, generate_workflow
 from core.app.runner.embedded import CeleryStarter, workflow_request
-from core.app.runner.selector import selected_chatflow_request, selected_request
+from core.app.runner.selector import selected_chatflow_request, selected_draft_request, selected_request
 from core.app.scheduler.local import LocalScheduler
 from core.app.scheduler.protocol import Scheduler
 from core.db import session_factory
@@ -384,6 +384,30 @@ class AppGenerateService:
                         }
                     }
 
+                if invoke_from == InvokeFrom.DEBUGGER and isinstance(user, Account) and connection_context is None:
+                    remote = selected_draft_request(
+                        app=app_model,
+                        workflow=workflow,
+                        account=user,
+                        args=args,
+                        run_id=streamed_run_id if streaming and streamed_run_id else workflow_run_id,
+                        root_node_id=root_node_id,
+                    )
+                    if remote is not None:
+                        _release_session_connection(session)
+                        return rate_limit.generate(
+                            AdvancedChatAppGenerator.convert_to_event_stream(
+                                dispatch_remote(
+                                    remote,
+                                    streaming=streaming,
+                                    chat=True,
+                                    scheduler=self._scheduler,
+                                    router=self._router,
+                                )
+                            ),
+                            request_id=request_id,
+                        )
+
                 if invoke_from == InvokeFrom.SERVICE_API and isinstance(user, EndUser) and connection_context is None:
                     remote = selected_chatflow_request(
                         app=app_model,
@@ -502,6 +526,28 @@ class AppGenerateService:
                             "_installed_workspace_id",
                         }
                     }
+                if invoke_from == InvokeFrom.DEBUGGER and isinstance(user, Account) and connection_context is None:
+                    remote = selected_draft_request(
+                        app=app_model,
+                        workflow=workflow,
+                        account=user,
+                        args=args,
+                        run_id=streamed_run_id if streaming and streamed_run_id else workflow_run_id,
+                        root_node_id=root_node_id,
+                    )
+                    if remote is not None:
+                        _release_session_connection(session)
+                        return rate_limit.generate(
+                            WorkflowAppGenerator.convert_to_event_stream(
+                                dispatch_remote(
+                                    remote,
+                                    streaming=streaming,
+                                    scheduler=self._scheduler,
+                                    router=self._router,
+                                )
+                            ),
+                            request_id=request_id,
+                        )
                 if (
                     invoke_from == InvokeFrom.SERVICE_API
                     and isinstance(user, EndUser)

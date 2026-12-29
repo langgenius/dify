@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from dify_app_proto.application.v1 import application_pb2 as app_pb
 from graphon.engine_events import (
     NodeRunExceptionEvent,
@@ -20,7 +22,56 @@ from graphon.engine_events import (
     NodeRunStreamChunkEvent,
     NodeRunSucceededEvent,
 )
+from graphon.file import File
 from graphon.runtime.execution import ROOT_FRAME_ID
+from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
+
+_CONVERTER = WorkflowRuntimeTypeConverter()
+
+
+def _safe_json_value(value: object) -> object:
+    if isinstance(value, File):
+        return {
+            "dify_model_identity": "__dify__file__",
+            "type": value.type.value
+            if hasattr(value.type, "value")
+            else str(value.type),
+            "transfer_method": value.transfer_method.value
+            if hasattr(value.transfer_method, "value")
+            else str(value.transfer_method),
+            "related_id": value.related_id,
+            "filename": value.filename,
+            "extension": value.extension,
+            "mime_type": value.mime_type,
+            "size": value.size,
+        }
+    if isinstance(value, dict):
+        return {str(k): _safe_json_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_safe_json_value(item) for item in value]
+    return value
+
+
+def _encode_mapping(raw: object, *, limit: int = 262144) -> bytes:
+    if not raw:
+        return b""
+    try:
+        encoded = json.dumps(
+            _CONVERTER.to_json_encodable(_safe_json_value(raw)),
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode()
+        return encoded if len(encoded) <= limit else b""
+    except Exception:  # noqa: BLE001 - never fail node execution on optional trace encoding
+        return b""
+
+
+def _elapsed_seconds(event: object) -> float | None:
+    start_at = getattr(event, "start_at", None)
+    finished_at = getattr(event, "finished_at", None)
+    if start_at is not None and finished_at is not None:
+        return max(0.0, (finished_at - start_at).total_seconds())
+    return None
 
 
 def graphon_event_to_application_event(
@@ -60,6 +111,7 @@ def graphon_event_to_application_event(
             ),
         )
     if isinstance(event, NodeRunSucceededEvent):
+        res = event.node_run_result
         return app_pb.ApplicationEvent(
             event_type="node_finished",
             node_finished=app_pb.NodeEvent(
@@ -67,9 +119,15 @@ def graphon_event_to_application_event(
                 node_id=event.node_id,
                 node_type=str(event.node_type),
                 status="succeeded",
+                inputs_json=_encode_mapping(res.inputs),
+                outputs_json=_encode_mapping(res.outputs),
+                process_data_json=_encode_mapping(res.process_data),
+                execution_metadata_json=_encode_mapping(res.metadata),
+                elapsed_time=_elapsed_seconds(event),
             ),
         )
     if isinstance(event, NodeRunExceptionEvent):
+        res = event.node_run_result
         return app_pb.ApplicationEvent(
             event_type="node_finished",
             node_finished=app_pb.NodeEvent(
@@ -77,10 +135,16 @@ def graphon_event_to_application_event(
                 node_id=event.node_id,
                 node_type=str(event.node_type),
                 status="exception",
+                inputs_json=_encode_mapping(res.inputs),
+                outputs_json=_encode_mapping(res.outputs),
+                process_data_json=_encode_mapping(res.process_data),
+                execution_metadata_json=_encode_mapping(res.metadata),
+                elapsed_time=_elapsed_seconds(event),
                 error=event.error or "",
             ),
         )
     if isinstance(event, NodeRunFailedEvent):
+        res = event.node_run_result
         return app_pb.ApplicationEvent(
             event_type="node_failed",
             node_finished=app_pb.NodeEvent(
@@ -88,6 +152,11 @@ def graphon_event_to_application_event(
                 node_id=event.node_id,
                 node_type=str(event.node_type),
                 status="failed",
+                inputs_json=_encode_mapping(res.inputs),
+                outputs_json=_encode_mapping(res.outputs),
+                process_data_json=_encode_mapping(res.process_data),
+                execution_metadata_json=_encode_mapping(res.metadata),
+                elapsed_time=_elapsed_seconds(event),
                 error=event.error or "",
             ),
         )

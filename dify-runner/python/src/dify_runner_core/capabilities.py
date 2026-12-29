@@ -23,6 +23,8 @@ ReadBinaryFile = Callable[[tuple[str, ...], str, str], tuple[bytes, str, str, st
 UpdateConvVar = Callable[[rt.UpdateConvVarRequest], rt.Empty]
 SaveChatMessage = Callable[[rt.SaveChatMessageRequest], rt.Empty]
 LoadHistory = Callable[[rt.LoadHistoryRequest], rt.ConversationHistory]
+LoadDraftVars = Callable[[rt.LoadDraftVarsRequest], rt.DraftVariables]
+SaveDraftVars = Callable[[rt.SaveDraftVarsRequest], rt.Empty]
 
 # Pure Graphon node types that require no host callback or external adapter.
 # Shared between the API publisher/selector and the standalone runner worker so
@@ -65,6 +67,8 @@ class HostCapabilities:
     update_conv_var: UpdateConvVar | None = None
     save_chat_message: SaveChatMessage | None = None
     load_history: LoadHistory | None = None
+    load_draft_vars: LoadDraftVars | None = None
+    save_draft_vars: SaveDraftVars | None = None
     initial_history: tuple[rt.ChatMessage, ...] = ()
     conversation_id: str = ""
 

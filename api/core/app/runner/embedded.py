@@ -1,5 +1,6 @@
 """Bind one authorized Service API workflow to the in-process Application interface."""
 
+import hashlib
 import json
 from collections import deque
 from collections.abc import Callable, Generator, Mapping
@@ -15,6 +16,7 @@ from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.app.runner.application import run_state
 from enums.creator import CreatorUserRole
+from models.account import Account
 from models.enums import EndUserType, WorkflowRunTriggeredFrom
 from models.model import App, EndUser
 from models.workflow import Workflow
@@ -105,6 +107,50 @@ def chatflow_request(
             user_id=user.id,
             user_from=UserFrom.END_USER,
             invoke_from=InvokeFrom.SERVICE_API,
+        ),
+        inputs_json=json.dumps(args["inputs"], ensure_ascii=False, allow_nan=False).encode(),
+    )
+
+
+def draft_workflow_request(
+    *,
+    app: App,
+    workflow: Workflow,
+    account: Account,
+    args: Mapping[str, Any],
+    run_id: str,
+    root_node_id: str | None = None,
+) -> pb.InvokeRequest:
+    """Snapshot an authorized Studio draft debugging invocation (workflow or chatflow, full or single-node)."""
+    if (
+        workflow.tenant_id != app.tenant_id
+        or workflow.app_id != app.id
+        or workflow.version != Workflow.VERSION_DRAFT
+        or not run_id
+        or not isinstance(args.get("inputs"), Mapping)
+    ):
+        raise ValueError("Invalid Studio draft scope")
+    # Derive generation from graph content so Studio edits automatically bypass Go's revision cache.
+    generation = max(1, int(hashlib.sha256(workflow.graph.encode()).hexdigest()[:12], 16))
+    query = args.get("query")
+    return pb.InvokeRequest(
+        app_id=app.id,
+        revision_id=workflow.id,
+        generation=generation,
+        run_id=run_id,
+        execution_mode="draft",
+        root_node_id=root_node_id or "",
+        conversation_id=str(args.get("conversation_id") or ""),
+        parent_message_id=str(args.get("parent_message_id") or ""),
+        query=query.replace("\x00", "") if isinstance(query, str) else "",
+        allow_pause=True,
+        detail_view=True,
+        actor=pb.ActorContext(
+            tenant_id=app.tenant_id,
+            environment_id="default",
+            user_id=account.id,
+            user_from=UserFrom.ACCOUNT,
+            invoke_from=InvokeFrom.DEBUGGER,
         ),
         inputs_json=json.dumps(args["inputs"], ensure_ascii=False, allow_nan=False).encode(),
     )

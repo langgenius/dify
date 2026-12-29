@@ -11,13 +11,13 @@ from configs import dify_config
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-from core.app.runner.embedded import chatflow_request, workflow_request
+from core.app.runner.embedded import chatflow_request, draft_workflow_request, workflow_request
 from core.app.runner.policy import runtime_policy_from_config
-from enums import WorkflowKind
+from models.account import Account
 from models.enums import EndUserType
 from models.model import App, AppMode, EndUser
 from models.workflow import Workflow, WorkflowType
-from repositories.workflow.runtime_forms import approval_graph
+from repositories.workflow.runtime_forms import human_input_node_data
 from services.app_runtime import RuntimePolicy, UnsupportedWorkflowError, published_dsl, text_tool
 
 
@@ -39,16 +39,15 @@ def _admitted_graph(app: App, workflow: Workflow, args: Mapping[str, Any], polic
     """Mirror SQLRuntimeStore._publication_data admission rules across standard, HITL, knowledge, and tool graphs."""
     nodes = [n for n in workflow.graph_dict.get("nodes", []) if isinstance(n, dict) and n.get("type") != "custom-note"]
     node_types = {n.get("data", {}).get("type") for n in nodes if isinstance(n.get("data"), dict)}
-    has_env = bool(json.loads(workflow._environment_variables or "{}"))
-    inputs = args.get("inputs")
     if "human-input" in node_types:
-        if not policy.allow_human_input or workflow.resolved_kind != WorkflowKind.STANDARD or has_env or bool(inputs):
+        if not policy.allow_human_input:
             return False
-        try:
-            approval_graph(workflow.graph)
-            return True
-        except UnsupportedWorkflowError:
-            return False
+        for node in nodes:
+            if isinstance(node.get("data"), dict) and node["data"].get("type") == "human-input":
+                try:
+                    human_input_node_data(workflow.graph, str(node["id"]))
+                except UnsupportedWorkflowError:
+                    return False
     if "knowledge-retrieval" in node_types and not policy.allow_knowledge:
         return False
     if "tool" in node_types:
@@ -175,4 +174,40 @@ def selected_chatflow_request(
             "query": query,
         },
         run_id=run_id,
+    )
+
+
+def selected_draft_request(
+    *,
+    app: App,
+    workflow: Workflow,
+    account: Account,
+    args: Mapping[str, Any],
+    run_id: str,
+    root_node_id: str | None = None,
+) -> pb.InvokeRequest | None:
+    """Build an InvokeRequest for an opted-in Studio Draft debugging run (Workflow or Chatflow), or None."""
+    policy = runtime_policy_from_config()
+    if (
+        dify_config.WORKFLOW_RUNTIME_BACKEND != "apprunner"
+        or (app.tenant_id, app.id, workflow.id) not in dify_config.APP_RUNNER_ROUTES
+        or workflow.version != Workflow.VERSION_DRAFT
+        or app.mode not in {AppMode.WORKFLOW, AppMode.ADVANCED_CHAT}
+        or (args.get("files") and not policy.allow_uploads)
+        or _has_invalid_moderation(workflow)
+        or (workflow.features_dict.get("annotation_reply") or {}).get("enabled")
+        or _has_unsupported_env_vars(workflow)
+        or not _admitted_graph(app, workflow, args, policy)
+    ):
+        return None
+    inputs = args.get("inputs")
+    if not isinstance(inputs, Mapping):
+        raise ValueError("Invalid workflow inputs")
+    return draft_workflow_request(
+        app=app,
+        workflow=workflow,
+        account=account,
+        args=args,
+        run_id=run_id,
+        root_node_id=root_node_id,
     )

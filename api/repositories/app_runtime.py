@@ -5,6 +5,7 @@ import json
 import logging
 from dataclasses import replace
 from decimal import Decimal
+from typing import cast
 from uuid import uuid4
 
 from dify_runner_core.file_reference import resolve_local_file_record_id
@@ -32,8 +33,9 @@ from graphon.entities.pause_reason import (
 )
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.runtime import RuntimeState
-from graphon.variables import StringSegment
+from graphon.variables import StringSegment, build_segment
 from libs.datetime_utils import naive_utc_now
+from models.account import Account, TenantAccountJoin
 from models.dataset import AppDatasetJoin, Dataset
 from models.enums import (
     AppStatus,
@@ -51,6 +53,7 @@ from models.workflow import (
     Workflow,
     WorkflowAppLog,
     WorkflowAppLogCreatedFrom,
+    WorkflowDraftVariable,
     WorkflowNodeExecutionTriggeredFrom,
     WorkflowPause,
     WorkflowRun,
@@ -61,7 +64,13 @@ from models.workflow import (
     WorkflowNodeExecutionModel as NodeRow,
 )
 from repositories.app_definition_query_repository import load_published_workflow
-from repositories.workflow.runtime_forms import CreateApproval, approval_execution, approval_graph, settled_approval
+from repositories.workflow.runtime_forms import (
+    CreateApproval,
+    approval_execution,
+    approval_graph,
+    human_input_node_data,
+    settled_approval,
+)
 from repositories.workflow.runtime_pins import (
     extractor_upload,
     load_publication,
@@ -122,6 +131,43 @@ def _publication(session: Session, revision: Revision, *, lock: bool) -> Workflo
     if workflow.type != expected_type:
         raise MissingPublicationError("Publication unavailable")
     return workflow
+
+
+def _draft_publication(session: Session, revision: Revision, *, lock: bool) -> Workflow:
+    """Return an active Studio draft workflow/chatflow owned by this tenant and app."""
+    query = (
+        select(Workflow)
+        .join(App, App.id == Workflow.app_id)
+        .where(
+            App.tenant_id == revision.tenant_id,
+            App.id == revision.app_id,
+            App.mode.in_((AppMode.WORKFLOW, AppMode.ADVANCED_CHAT)),
+            App.status == AppStatus.NORMAL,
+            Workflow.id == revision.revision_id,
+            Workflow.tenant_id == revision.tenant_id,
+            Workflow.app_id == revision.app_id,
+            Workflow.version == Workflow.VERSION_DRAFT,
+        )
+    )
+    workflow = session.scalar(query.with_for_update() if lock else query)
+    if workflow is None:
+        raise MissingPublicationError("Draft workflow unavailable")
+    return workflow
+
+
+def _require_account(session: Session, revision: Revision, account_id: str) -> Account:
+    """Verify an Account belongs to revision.tenant_id for Studio draft debugging."""
+    account = session.scalar(
+        select(Account)
+        .join(TenantAccountJoin, TenantAccountJoin.account_id == Account.id)
+        .where(
+            TenantAccountJoin.tenant_id == revision.tenant_id,
+            Account.id == account_id,
+        )
+    )
+    if account is None:
+        raise MissingPublicationError("Account unavailable")
+    return account
 
 
 def _require_actor(session: Session, revision: Revision, end_user_id: str) -> EndUser:
@@ -303,15 +349,18 @@ class SQLRuntimeStore:
             for n in json.loads(workflow.graph).get("nodes", [])
             if isinstance(n, dict) and n.get("type") != "custom-note"
         ]
-        if any(n.get("data", {}).get("type") == "human-input" for n in nodes):
-            if (
-                not self._create_approval
-                or workflow.resolved_kind != WorkflowKind.STANDARD
-                or json.loads(workflow._environment_variables or "{}")
-                or json.loads(inputs or "{}")
-            ):
-                raise UnsupportedWorkflowError("Unsupported approval context")
-            return approval_graph(workflow.graph)[0]
+        hi_nodes = [n for n in nodes if n.get("data", {}).get("type") == "human-input"]
+        if hi_nodes:
+            if not self._create_approval:
+                raise UnsupportedWorkflowError("Human input disabled")
+            if workflow.type == WorkflowType.WORKFLOW and not json.loads(workflow._environment_variables or "{}"):
+                try:
+                    if not json.loads(inputs or "{}"):
+                        return approval_graph(workflow.graph)[0]
+                except UnsupportedWorkflowError:
+                    pass
+            for hi in hi_nodes:
+                human_input_node_data(workflow.graph, str(hi["id"]))
         kr_nodes = [n for n in nodes if n.get("data", {}).get("type") == "knowledge-retrieval"]
         if kr_nodes:
             if not self._allow_knowledge:
@@ -428,12 +477,17 @@ class SQLRuntimeStore:
                 raise UnsupportedWorkflowError("Mismatched pause type")
             created = session.scalar(select(WorkflowRun.created_at).where(*self._owner(run)))
         if node_id:
-            _, expected, definition = approval_graph(row.graph)
-            if not self._create_approval or not created or node_id != expected or last_seq != 5:
+            if not self._create_approval or not created:
                 raise UnsupportedWorkflowError("Invalid approval pause")
+            try:
+                _, expected, definition = approval_graph(row.graph)
+                if node_id != expected or last_seq != 5:
+                    raise UnsupportedWorkflowError("Invalid approval pause")
+            except UnsupportedWorkflowError:
+                definition = human_input_node_data(row.graph, node_id)
             snapshot = RuntimeState.from_snapshot(checkpoint.decode())
             execution_id = approval_execution(snapshot, node_id)
-            form_id = self._create_approval(run, created, execution_id, definition)
+            form_id = self._create_approval(run, created, execution_id, definition, snapshot.variable_pool)
             # Reconnect uses the same run-scoped v2 lookup as Celery. Never save a delivery token.
             snapshot.graph_execution.pause_reasons[:] = [
                 HitlRequired(  # pyrefly: ignore[deprecated]
@@ -600,19 +654,28 @@ class SQLRuntimeStore:
             return spec, spec.query(row.inputs)
 
     def _active_snapshot(self, session: Session, run: Run):
-        """Read the actor-owned running publication and its saved inputs; fail on stop or missing snapshot."""
-        _require_actor(session, run.revision, run.end_user_id)
+        """Read the actor-owned running publication/draft and its saved inputs; fail on stop or missing snapshot."""
         row = session.execute(
-            select(WorkflowRun.graph, WorkflowRun.inputs, WorkflowRun.app_id, WorkflowRun.tenant_id).where(
+            select(
+                WorkflowRun.graph,
+                WorkflowRun.inputs,
+                WorkflowRun.app_id,
+                WorkflowRun.tenant_id,
+                WorkflowRun.version,
+                WorkflowRun.triggered_from,
+            ).where(
                 *self._owner(run),
                 WorkflowRun.status == WorkflowExecutionStatus.RUNNING,
                 WorkflowRun.stop_requested_at.is_(None),
                 WorkflowRun.type.in_((WorkflowType.WORKFLOW, WorkflowType.CHAT)),
-                WorkflowRun.version != Workflow.VERSION_DRAFT,
             )
         ).one_or_none()
         if not row or not row.graph or not row.inputs:
             raise MissingPublicationError("Active run unavailable")
+        if row.version == Workflow.VERSION_DRAFT and row.triggered_from == WorkflowRunTriggeredFrom.DEBUGGING:
+            _require_account(session, run.revision, run.end_user_id)
+        else:
+            _require_actor(session, run.revision, run.end_user_id)
         return row
 
     def active_tool(self, run: Run, path: tuple[str, ...], node_id: str = "") -> tuple[TextTool, dict[str, str] | None]:
@@ -740,9 +803,13 @@ class SQLRuntimeStore:
             return self._run_uploads(session, run, {file_id})[0]
 
     def publication(self, revision: Revision) -> Publication:
-        """Return a scoped cacheable graph with validated child versions or fail closed."""
+        """Return a scoped cacheable graph (published or Studio draft) with validated child versions."""
         with self._sessions() as session:
-            return self._publication_data(session, _publication(session, revision, lock=False))
+            try:
+                workflow = _publication(session, revision, lock=False)
+            except MissingPublicationError:
+                workflow = _draft_publication(session, revision, lock=False)
+            return self._publication_data(session, workflow)
 
     def uploads(self, run: Run, task_id: str, file_ids: list[str]) -> list[Upload]:
         """Return only owned uploads explicitly present in the running local task's saved system files."""
@@ -847,6 +914,29 @@ class SQLRuntimeStore:
                 if existing.get(item.execution_id) != item:
                     if item.index in indices or item.execution_id in existing:
                         raise RunConflictError("Conflicting node execution")
+                    detail = item.detail or {}
+                    node_inputs = (
+                        json.dumps(detail["inputs"], ensure_ascii=False, allow_nan=False)
+                        if "inputs" in detail
+                        else None
+                    )
+                    node_outputs = (
+                        json.dumps(detail["outputs"], ensure_ascii=False, allow_nan=False)
+                        if "outputs" in detail
+                        else None
+                    )
+                    node_process_data = process_data
+                    if node_process_data is None and "process_data" in detail:
+                        node_process_data = json.dumps(detail["process_data"], ensure_ascii=False, allow_nan=False)
+                    node_metadata = (
+                        json.dumps(detail["execution_metadata"], ensure_ascii=False, allow_nan=False)
+                        if "execution_metadata" in detail
+                        else None
+                    )
+                    raw_elapsed = detail.get("elapsed_time")
+                    node_elapsed = float(raw_elapsed) if isinstance(raw_elapsed, (int, float)) else 0.0
+                    raw_err = detail.get("error")
+                    node_error = str(raw_err) if isinstance(raw_err, str) and raw_err else None
                     session.add(
                         NodeRow(
                             tenant_id=record.tenant_id,
@@ -858,7 +948,12 @@ class SQLRuntimeStore:
                             else WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
                             triggered_from_workflow_id=caller_id,
                             triggered_from_node_execution_id=item.parent_execution_id or None,
-                            process_data=process_data,
+                            inputs=node_inputs,
+                            outputs=node_outputs,
+                            process_data=node_process_data,
+                            execution_metadata=node_metadata,
+                            elapsed_time=node_elapsed,
+                            error=node_error,
                             node_execution_id=item.execution_id,
                             node_id=item.node_id,
                             index=item.index,
@@ -951,12 +1046,41 @@ class SQLRuntimeStore:
         conversation_id: str = "",
         parent_message_id: str = "",
         query: str = "",
+        execution_mode: str = "",
+        root_node_id: str = "",
     ) -> StartRunData:
-        """Insert RUNNING once after scoped publication and end-user checks; failures roll back."""
+        """Insert RUNNING once after scoped publication/draft and actor checks; failures roll back."""
         rev = run.revision
+        is_draft = execution_mode == "draft"
         with self._sessions.begin() as session:
-            workflow = _publication(session, rev, lock=True)
-            actor = _require_actor(session, rev, run.end_user_id)
+            if is_draft:
+                workflow = _draft_publication(session, rev, lock=True)
+                account = _require_account(session, rev, run.end_user_id)
+                actor_user_id = account.id
+                created_by_role = CreatorUserRole.ACCOUNT
+                triggered_from = WorkflowRunTriggeredFrom.DEBUGGING
+                invoke_from_enum = ModelInvokeFrom.DEBUGGER
+                conv_from_source = ConversationFromSource.CONSOLE
+                from_end_user_id = None
+                from_account_id = account.id
+            else:
+                workflow = _publication(session, rev, lock=True)
+                actor = _require_actor(session, rev, run.end_user_id)
+                actor_user_id = actor.session_id
+                created_by_role = CreatorUserRole.END_USER
+                triggered_from = WorkflowRunTriggeredFrom.APP_RUN
+                invoke_from_enum = ModelInvokeFrom.SERVICE_API
+                conv_from_source = ConversationFromSource.API
+                from_end_user_id = run.end_user_id
+                from_account_id = None
+            if root_node_id:
+                node_ids = {
+                    n.get("id")
+                    for n in json.loads(workflow.graph).get("nodes", [])
+                    if isinstance(n, dict) and n.get("type") != "custom-note"
+                }
+                if root_node_id not in node_ids:
+                    raise MissingPublicationError("Root node unavailable")
             publication = self._publication_data(session, workflow, inputs)
             if publication.tools:
                 uploads = self._text_uploads(session, run, set(named_uploads(workflow.graph, inputs).values()))
@@ -971,7 +1095,7 @@ class SQLRuntimeStore:
             if any(isinstance(variable, LLMEnvironmentVariable) for variable in variables):
                 raise UnsupportedWorkflowError("Model variables are unsupported")
             environment = json.dumps({v.name: v.value for v in variables}, allow_nan=False).encode()
-            sys_vars: dict[str, JsonValue] = {"user_id": actor.session_id}
+            sys_vars: dict[str, JsonValue] = {"user_id": actor_user_id}
             started_at = naive_utc_now()
             is_chat = workflow.type == WorkflowType.CHAT
             parsed_inputs = json.loads(inputs or "{}")
@@ -982,20 +1106,25 @@ class SQLRuntimeStore:
 
             if is_chat:
                 clean_query = query.replace("\x00", "")
-                if not clean_query:
+                if not clean_query and not root_node_id:
                     raise ValueError("query is required for chatflow")
                 conversation: Conversation | None = None
                 if conversation_id:
+                    conv_filter = (
+                        Conversation.from_account_id == run.end_user_id
+                        if is_draft
+                        else Conversation.from_end_user_id == run.end_user_id
+                    )
                     conversation = session.scalar(
                         select(Conversation).where(
                             Conversation.id == conversation_id,
                             Conversation.app_id == rev.app_id,
-                            Conversation.from_end_user_id == run.end_user_id,
+                            conv_filter,
                             Conversation.is_deleted.is_(False),
                         )
                     )
                 if conversation is None:
-                    conv_name = (clean_query[:20] + "…") if len(clean_query) > 20 else clean_query
+                    conv_name = (clean_query[:20] + "…") if len(clean_query) > 20 else (clean_query or "Draft")
                     conversation = Conversation(
                         app_id=rev.app_id,
                         app_model_config_id=None,
@@ -1009,10 +1138,10 @@ class SQLRuntimeStore:
                         system_instruction="",
                         system_instruction_tokens=0,
                         status=ConversationStatus.NORMAL,
-                        invoke_from=ModelInvokeFrom.SERVICE_API,
-                        from_source=ConversationFromSource.API,
-                        from_end_user_id=run.end_user_id,
-                        from_account_id=None,
+                        invoke_from=invoke_from_enum,
+                        from_source=conv_from_source,
+                        from_end_user_id=from_end_user_id,
+                        from_account_id=from_account_id,
                     )
                     session.add(conversation)
                     session.flush()
@@ -1020,7 +1149,7 @@ class SQLRuntimeStore:
                     conversation.updated_at = started_at
                 conv_id = conversation.id
 
-                # Initialize / sync conversation variables from the published chatflow definition.
+                # Initialize / sync conversation variables from the chatflow definition.
                 existing_cv = list(
                     session.scalars(
                         select(ConversationVariable).where(
@@ -1043,7 +1172,6 @@ class SQLRuntimeStore:
                 conv_vars_map = {cv.to_variable().name: cv.to_variable().value for cv in existing_cv}
                 conv_vars_json = json.dumps(conv_vars_map, ensure_ascii=False, allow_nan=False).encode()
 
-                # Compute dialogue_count and recent chronological history before inserting the new Message.
                 dialogue_count = int(
                     session.scalar(select(func.count(Message.id)).where(Message.conversation_id == conv_id)) or 0
                 )
@@ -1086,10 +1214,10 @@ class SQLRuntimeStore:
                     provider_response_latency=0,
                     total_price=Decimal(0),
                     currency="USD",
-                    invoke_from=ModelInvokeFrom.SERVICE_API,
-                    from_source=ConversationFromSource.API,
-                    from_end_user_id=run.end_user_id,
-                    from_account_id=None,
+                    invoke_from=invoke_from_enum,
+                    from_source=conv_from_source,
+                    from_end_user_id=from_end_user_id,
+                    from_account_id=from_account_id,
                     app_mode=AppMode.ADVANCED_CHAT,
                 )
                 message.created_at = started_at
@@ -1109,7 +1237,7 @@ class SQLRuntimeStore:
                         **parsed_inputs,
                         "sys.query": clean_query,
                         "sys.conversation_id": conv_id,
-                        "sys.user_id": actor.session_id,
+                        "sys.user_id": actor_user_id,
                         "sys.dialogue_count": dialogue_count,
                         "sys.app_id": rev.app_id,
                         "sys.workflow_id": rev.revision_id,
@@ -1134,8 +1262,8 @@ class SQLRuntimeStore:
                 version=workflow.version,
                 graph=workflow.graph,
                 inputs=run_inputs_json,
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-                created_by_role=CreatorUserRole.END_USER,
+                triggered_from=triggered_from,
+                created_by_role=created_by_role,
                 created_by=run.end_user_id,
                 status=WorkflowExecutionStatus.RUNNING,
             )
@@ -1145,17 +1273,18 @@ class SQLRuntimeStore:
                 session.flush()
             except IntegrityError:
                 raise RunConflictError("Run already exists") from None
-            app_log = WorkflowAppLog(
-                tenant_id=rev.tenant_id,
-                app_id=rev.app_id,
-                workflow_id=rev.revision_id,
-                workflow_run_id=run.run_id,
-                created_from=WorkflowAppLogCreatedFrom.SERVICE_API,
-                created_by_role=CreatorUserRole.END_USER,
-                created_by=run.end_user_id,
-            )
-            app_log.created_at = started_at
-            session.add(app_log)
+            if not is_draft:
+                app_log = WorkflowAppLog(
+                    tenant_id=rev.tenant_id,
+                    app_id=rev.app_id,
+                    workflow_id=rev.revision_id,
+                    workflow_run_id=run.run_id,
+                    created_from=WorkflowAppLogCreatedFrom.SERVICE_API,
+                    created_by_role=CreatorUserRole.END_USER,
+                    created_by=run.end_user_id,
+                )
+                app_log.created_at = started_at
+                session.add(app_log)
             self._upsert_route(session, run, owner)
             return StartRunData(
                 environment=environment,
@@ -1167,6 +1296,56 @@ class SQLRuntimeStore:
                 conversation_variables=conv_vars_json,
                 history=tuple(history),
             )
+
+    def load_draft_variables(self, run: Run, node_ids: list[str]) -> dict[str, dict[str, JsonValue]]:
+        """Load persisted Studio draft variables scoped to the active draft run's app and Account."""
+        with self._sessions() as session:
+            row = self._active_snapshot(session, run)
+            if row.version != Workflow.VERSION_DRAFT:
+                raise UnsupportedWorkflowError("Draft variables require a draft run")
+            stmt = select(WorkflowDraftVariable).where(
+                WorkflowDraftVariable.app_id == run.revision.app_id,
+                WorkflowDraftVariable.user_id == run.end_user_id,
+            )
+            if node_ids:
+                stmt = stmt.where(WorkflowDraftVariable.node_id.in_(node_ids))
+            result: dict[str, dict[str, JsonValue]] = {}
+            for draft_var in session.scalars(stmt).all():
+                seg = draft_var.get_value(session=session)
+                result.setdefault(draft_var.node_id, {})[draft_var.name] = cast(JsonValue, seg.to_object())
+            return result
+
+    def save_draft_variables(self, run: Run, variables_by_node: dict[str, dict[str, JsonValue]]) -> None:
+        """Upsert Studio draft node outputs for the active draft run's app and Account."""
+        with self._sessions.begin() as session:
+            row = self._active_snapshot(session, run)
+            if row.version != Workflow.VERSION_DRAFT:
+                raise UnsupportedWorkflowError("Draft variables require a draft run")
+            for node_id, values in variables_by_node.items():
+                for name, raw_value in values.items():
+                    segment = build_segment(raw_value)
+                    existing = session.scalar(
+                        select(WorkflowDraftVariable).where(
+                            WorkflowDraftVariable.app_id == run.revision.app_id,
+                            WorkflowDraftVariable.user_id == run.end_user_id,
+                            WorkflowDraftVariable.node_id == node_id,
+                            WorkflowDraftVariable.name == name,
+                        )
+                    )
+                    if existing is not None:
+                        existing.set_value(segment)
+                        existing.updated_at = naive_utc_now()
+                    else:
+                        session.add(
+                            WorkflowDraftVariable.new_node_variable(
+                                app_id=run.revision.app_id,
+                                user_id=run.end_user_id,
+                                node_id=node_id,
+                                name=name,
+                                value=segment,
+                                node_execution_id=run.run_id,
+                            )
+                        )
 
     def update_conversation_variable(
         self, run: Run, conversation_id: str, variable_name: str, value: JsonValue
@@ -1276,7 +1455,6 @@ class SQLRuntimeStore:
                 select(WorkflowRun.graph).where(
                     *self._owner(run, local_task_id=local_task_id),
                     WorkflowRun.status == WorkflowExecutionStatus.RUNNING,
-                    WorkflowRun.version != Workflow.VERSION_DRAFT,
                     WorkflowRun.type.in_((WorkflowType.WORKFLOW, WorkflowType.CHAT)),
                     WorkflowRun.stop_requested_at.is_(None),
                 )
@@ -1291,17 +1469,31 @@ class SQLRuntimeStore:
 
     @staticmethod
     def _owner(run: Run, *, local_task_id: str | None = None):
-        """Bind callbacks to the same persisted workflow and actor."""
+        """Bind callbacks to the same persisted workflow and actor (Service API EndUser or Studio Draft Account)."""
         rev = run.revision
+        if local_task_id is not None:
+            actor_match = (
+                (WorkflowRun.created_by_role == CreatorUserRole.END_USER)
+                & (WorkflowRun.triggered_from == WorkflowRunTriggeredFrom.APP_RUN)
+                & (WorkflowRun.version != Workflow.VERSION_DRAFT)
+            )
+        else:
+            actor_match = or_(
+                (WorkflowRun.created_by_role == CreatorUserRole.END_USER)
+                & (WorkflowRun.triggered_from == WorkflowRunTriggeredFrom.APP_RUN)
+                & (WorkflowRun.version != Workflow.VERSION_DRAFT),
+                (WorkflowRun.created_by_role == CreatorUserRole.ACCOUNT)
+                & (WorkflowRun.triggered_from == WorkflowRunTriggeredFrom.DEBUGGING)
+                & (WorkflowRun.version == Workflow.VERSION_DRAFT),
+            )
         return (
             WorkflowRun.id == run.run_id,
             WorkflowRun.task_id == (local_task_id or run.task_id),
             WorkflowRun.tenant_id == rev.tenant_id,
             WorkflowRun.app_id == rev.app_id,
             WorkflowRun.workflow_id == rev.revision_id,
-            WorkflowRun.created_by_role == CreatorUserRole.END_USER,
             WorkflowRun.created_by == run.end_user_id,
-            WorkflowRun.triggered_from == WorkflowRunTriggeredFrom.APP_RUN,
+            actor_match,
         )
 
     def finish(self, run: Run, result: Result) -> None:

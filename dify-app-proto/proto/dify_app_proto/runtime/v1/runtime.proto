@@ -328,6 +328,7 @@ message FormOutcome {
   string action_title = 4;
   string content = 5;
   optional int64 timeout_unix = 6;
+  bytes form_data_json = 7;
 }
 
 message CancelPauseRequest {

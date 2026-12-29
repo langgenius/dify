@@ -232,10 +232,27 @@ class RuntimeHost(
                 raise ValueError("Incomplete file")
 
     def _save_nodes(self, run: Run, entries: list[rt.NodeExecution]) -> rt.Empty:
-        """Reject opaque details and oversized batches before opening a write transaction."""
-        if not 1 <= len(entries) <= 128 or any(e.detail_json for e in entries):
+        """Validate batch size and optional bounded execution details before opening a write transaction."""
+        if not 1 <= len(entries) <= 128:
             raise ValueError("Invalid node batch")
-        self._store.save_nodes(run, [NodeResult.model_validate(e, from_attributes=True) for e in entries])
+        allowed_detail_keys = frozenset(
+            {"inputs", "outputs", "process_data", "execution_metadata", "elapsed_time", "error"}
+        )
+        parsed: list[NodeResult] = []
+        for entry in entries:
+            detail: dict[str, JsonValue] | None = None
+            if entry.detail_json:
+                if len(entry.detail_json) > 262144:
+                    raise ValueError("Node detail payload too large")
+                raw_detail = _object.validate_json(entry.detail_json)
+                if not raw_detail.keys() <= allowed_detail_keys:
+                    raise ValueError("Invalid node detail keys")
+                detail = raw_detail
+            node = NodeResult.model_validate(entry, from_attributes=True)
+            if detail is not None:
+                node = node.model_copy(update={"detail": detail})
+            parsed.append(node)
+        self._store.save_nodes(run, parsed)
         return rt.Empty()
 
     @override
@@ -303,7 +320,7 @@ class RuntimeHost(
                 if not context.is_active():
                     return
                 if isinstance(item, ModelChunkData):
-                    delta: dict[str, JsonValue] = {"text": item.text}
+                    delta: dict[str, object] = {"text": item.text}
                     if item.tool_calls:
                         delta["tool_calls"] = item.tool_calls
                     yield rt.ModelChunk(
@@ -761,6 +778,9 @@ class RuntimeHost(
                         action_id=outcome.action_id,
                         action_title=outcome.action_title,
                         timeout_unix=outcome.timeout_unix,
+                        form_data_json=json.dumps(outcome.form_data, ensure_ascii=False).encode()
+                        if outcome.form_data
+                        else b"",
                     )
                     if outcome
                     else None,
@@ -807,13 +827,10 @@ class RuntimeHost(
                 raise ValueError("StartRun cannot select a resume attempt")
             if request.revision_id and request.revision_id != rev.revision_id:
                 raise ValueError("Conflicting revision selectors")
-            if (
-                request.execution_mode not in ("", "normal")
-                or request.trigger_delivery_id
-                or request.file_ids
-                or request.root_node_id
-            ):
-                raise UnsupportedWorkflowError("Only published workflow and chatflow runs are supported")
+            if request.execution_mode not in ("", "normal", "draft") or request.trigger_delivery_id or request.file_ids:
+                raise UnsupportedWorkflowError("Only published and draft workflow/chatflow runs are supported")
+            if request.root_node_id and (len(request.root_node_id) > 255 or request.execution_mode != "draft"):
+                raise UnsupportedWorkflowError("root_node_id requires draft execution mode")
             owner = _runner_owner(request.runner if request.HasField("runner") else None)
             conv_id = str(UUID(request.conversation_id)) if request.conversation_id else ""
             parent_msg_id = str(UUID(request.parent_message_id)) if request.parent_message_id else ""
@@ -824,6 +841,8 @@ class RuntimeHost(
                 conversation_id=conv_id,
                 parent_message_id=parent_msg_id,
                 query=request.query,
+                execution_mode=request.execution_mode,
+                root_node_id=request.root_node_id,
             )
             return rt.StartRunContext(
                 conversation_id=started.conversation_id,
@@ -916,6 +935,41 @@ class RuntimeHost(
                     for turn in turns
                 ]
             )
+
+    @override
+    def LoadDraftVariables(self, request: rt.LoadDraftVarsRequest, context: grpc.ServicerContext) -> rt.DraftVariables:
+        """Load persisted Studio draft variables for an active draft run."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            if len(request.node_ids) > 128 or any(not nid or len(nid) > 255 for nid in request.node_ids):
+                raise ValueError("Invalid draft variable node_ids")
+            loaded = self._store.load_draft_variables(run, list(request.node_ids))
+            return rt.DraftVariables(
+                variables_json_by_node={
+                    node_id: json.dumps(values, ensure_ascii=False, allow_nan=False).encode()
+                    for node_id, values in loaded.items()
+                }
+            )
+
+    @override
+    def SaveDraftVariables(self, request: rt.SaveDraftVarsRequest, context: grpc.ServicerContext) -> rt.Empty:
+        """Persist Studio draft variables produced by an active draft run."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            raw_map = request.variables.variables_json_by_node
+            if len(raw_map) > 128:
+                raise ValueError("Too many draft variable nodes")
+            parsed: dict[str, dict[str, JsonValue]] = {}
+            total_bytes = 0
+            for node_id, raw_bytes in raw_map.items():
+                if not node_id or len(node_id) > 255 or len(raw_bytes) > 262144:
+                    raise ValueError("Invalid draft variable entry")
+                total_bytes += len(raw_bytes)
+                if total_bytes > 2 << 20:
+                    raise ValueError("Draft variables payload too large")
+                parsed[node_id] = _object.validate_json(raw_bytes or b"{}")
+            self._store.save_draft_variables(run, parsed)
+            return rt.Empty()
 
     @override
     def FinishRun(self, request: rt.FinishRunRequest, context: grpc.ServicerContext) -> rt.Empty:

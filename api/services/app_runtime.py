@@ -568,7 +568,7 @@ def text_tool(graph: str, allowed: ToolAllowlist, source_app_id: str) -> tuple[T
 
 
 class NodeResult(BaseModel):
-    """Terminal metadata only. Node titles and types come from the host's snapshot."""
+    """Terminal node metadata plus optional bounded execution details for Studio run tracing."""
 
     execution_id: str = Field(min_length=1, max_length=255)
     node_id: str = Field(min_length=1, max_length=255)
@@ -577,6 +577,7 @@ class NodeResult(BaseModel):
     parent_execution_id: str = Field(default="", max_length=255)
     source_workflow_id: str = Field(default="", max_length=36)
     workflow_tool_invocation_id: str = Field(default="", max_length=255)
+    detail: dict[str, JsonValue] | None = Field(default=None, exclude=True)
 
     @model_validator(mode="after")
     def validate_origin(self) -> Self:
@@ -621,7 +622,7 @@ class LocalPause:
 
 @dataclass(frozen=True)
 class ApprovalOutcome:
-    """Only frozen text and a settled action or timeout cross the host boundary."""
+    """Only frozen text, submitted editable inputs, and a settled action or timeout cross the host boundary."""
 
     node_id: str
     execution_id: str
@@ -629,6 +630,7 @@ class ApprovalOutcome:
     action_id: str = ""
     action_title: str = ""
     timeout_unix: int | None = None
+    form_data: dict[str, JsonValue] | None = None
 
 
 @dataclass(frozen=True)
@@ -725,8 +727,18 @@ class RuntimeStore(Protocol):
         conversation_id: str = "",
         parent_message_id: str = "",
         query: str = "",
+        execution_mode: str = "",
+        root_node_id: str = "",
     ) -> StartRunData:
-        """Recheck publication and actor, insert once and return environment JSON, system vars, and admitted graphs."""
+        """Recheck publication/draft and actor, insert once and return environment JSON, system vars, and graphs."""
+        ...
+
+    def load_draft_variables(self, run: Run, node_ids: list[str]) -> dict[str, dict[str, JsonValue]]:
+        """Load persisted Studio draft variables for the requested node IDs (or all nodes when empty)."""
+        ...
+
+    def save_draft_variables(self, run: Run, variables_by_node: dict[str, dict[str, JsonValue]]) -> None:
+        """Persist Studio draft node outputs for subsequent single-node or draft debug runs."""
         ...
 
     def update_conversation_variable(
@@ -881,6 +893,7 @@ def published_dsl(
     effective_knowledge = policy.allow_knowledge if policy is not None else False
     effective_tools = policy.allow_tools if policy is not None else False
     effective_uploads = policy.allow_uploads if policy is not None else False
+    effective_human_input = policy.allow_human_input if policy is not None else False
     try:
         data = _object.validate_json(graph)
     except ValidationError:
@@ -888,7 +901,7 @@ def published_dsl(
     nodes = data.get("nodes")
     if not isinstance(nodes, list) or not nodes:
         raise UnsupportedWorkflowError("Missing nodes")
-    exported_nodes: list[JsonValue] = []
+    exported_nodes: list[object] = []
     for node in nodes:
         if isinstance(node, dict) and node.get("type") == "custom-note":
             continue
@@ -950,6 +963,21 @@ def published_dsl(
             }
             projected_tool["tool_configurations"] = {}
             node = {"id": node_id, "data": projected_tool}
+        elif (
+            kind == "human-input"
+            and effective_human_input
+            and isinstance(config, dict)
+            and isinstance(node_id, str)
+            and config.get("version") == "2"
+        ):
+            node = {
+                "id": node_id,
+                "data": {
+                    "type": "human-input",
+                    "title": config.get("title") or "Human Input",
+                    "version": "2",
+                },
+            }
         elif (
             kind == "document-extractor" and effective_uploads and isinstance(config, dict) and isinstance(node_id, str)
         ):

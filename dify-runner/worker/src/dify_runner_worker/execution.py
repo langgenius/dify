@@ -103,10 +103,9 @@ def execute(
         kinds = {node["data"]["type"] for node in graph["nodes"]}
         if request.pause_before_start and kinds - LOCAL_NODES:
             raise ValueError("Scheduling requires a self-contained graph")
-        # Graphon's default factory cannot load the host-only retrieval node.
-        # Only the verified three-node projection uses our factory instead.
+        # Allow Human Input v2 in any workflow or chatflow graph when pause/approval is enabled.
         form_graph = (
-            kinds == {"start", "human-input", "end"}
+            "human-input" in kinds
             and bool(request.revision_id)
             and bool(context.bundle_sha256)
             and (caps.approval is not None if checkpoint else request.allow_pause)
@@ -122,18 +121,38 @@ def execute(
             emit("workflow_failed", error="unsupported node type")
             return
         stream_text = "llm" in kinds
+        is_draft = request.execution_mode == "draft"
+        draft_vars: dict[str, dict[str, object]] = {}
+        if is_draft and request.root_node_id and caps.load_draft_vars is not None:
+            loaded_draft = caps.load_draft_vars(rt.LoadDraftVarsRequest())
+            for nid, raw_bytes in loaded_draft.variables_json_by_node.items():
+                parsed_node_vars = json.loads(raw_bytes or b"{}")
+                if isinstance(parsed_node_vars, dict):
+                    draft_vars[nid] = parsed_node_vars
         if checkpoint:
             from dify_runner_core.node_factory import restore_engine
 
-            if kinds - LOCAL_NODES and not form_graph:
+            if kinds - LOCAL_NODES - hosted:
                 raise ValueError("Unsupported resume graph")
             engine = restore_engine(
-                graph, request.revision_id, request.run_id, checkpoint, caps.approval
+                graph,
+                request.revision_id,
+                request.run_id,
+                checkpoint,
+                caps.approval,
+                capabilities=caps,
             )
-        elif kinds & hosted:
+        elif (kinds & hosted) or (is_draft and (draft_vars or request.root_node_id)):
             from dify_runner_core.node_factory import chat_engine
 
-            engine = chat_engine(graph, request.revision_id, inputs, caps)
+            engine = chat_engine(
+                graph,
+                request.revision_id or request.app_id,
+                inputs,
+                caps,
+                root_node_id=request.root_node_id or None,
+                draft_vars=draft_vars or None,
+            )
         else:
             engine = dsl.loads(
                 source,
@@ -188,7 +207,11 @@ def execute(
         previous_steps -= 1
     is_chatflow = not (bundle and bundle.workflow_tools) and "answer" in kinds
     effective_query = request.query
-    if caps.moderate_input is not None and not checkpoint and not request.pause_before_start:
+    if (
+        caps.moderate_input is not None
+        and not checkpoint
+        and not request.pause_before_start
+    ):
         mod = caps.moderate_input(
             rt.ModerateRequest(
                 text=effective_query,
@@ -293,6 +316,25 @@ def execute(
         else engine.run()
     )
     paused_node = None
+    draft_outputs_by_node: dict[str, dict[str, object]] = {}
+    is_draft_run = request.execution_mode == "draft"
+    converter = WorkflowRuntimeTypeConverter()
+
+    def _save_draft_outputs() -> None:
+        if is_draft_run and caps.save_draft_vars is not None and draft_outputs_by_node:
+            caps.save_draft_vars(
+                rt.SaveDraftVarsRequest(
+                    variables=rt.DraftVariables(
+                        variables_json_by_node={
+                            nid: json.dumps(
+                                vals, ensure_ascii=False, allow_nan=False
+                            ).encode()
+                            for nid, vals in draft_outputs_by_node.items()
+                        }
+                    )
+                )
+            )
+
     for event in event_stream:
         if isinstance(event, GraphRunStartedEvent):
             emit("workflow_started", previous_steps=previous_steps)
@@ -301,9 +343,17 @@ def execute(
             and request.allow_pause
             and not checkpoint
         ):
-            (paused_node,) = [
+            hi_ids = {
                 n["id"] for n in graph["nodes"] if n["data"]["type"] == "human-input"
-            ]
+            }
+            deferred = engine.runtime_state.take_deferred_ready_tasks()
+            for task in deferred:
+                engine.runtime_state.defer_ready_task(task)
+            matched = [t.node_id for t in deferred if t.node_id in hi_ids]
+            if matched:
+                paused_node = matched[0]
+            elif len(hi_ids) == 1:
+                paused_node = next(iter(hi_ids))
         elif (
             isinstance(event, NodeRunVariableUpdatedEvent)
             and is_chatflow
@@ -336,20 +386,18 @@ def execute(
                     ),
                 )
         elif isinstance(event, GraphRunSucceededEvent):
+            _save_draft_outputs()
             _finalize_chat_answer()
-            encoded_outputs = WorkflowRuntimeTypeConverter().to_json_encodable(
-                event.outputs or {}
-            )
+            encoded_outputs = converter.to_json_encodable(event.outputs or {})
             finish_kwargs: dict[str, object] = {"outputs": encoded_outputs}
             if usage := _usage_payload():
                 finish_kwargs["usage"] = usage
             emit("workflow_finished", **finish_kwargs)
             return
         elif isinstance(event, GraphRunPartialSucceededEvent):
+            _save_draft_outputs()
             _finalize_chat_answer()
-            encoded_outputs = WorkflowRuntimeTypeConverter().to_json_encodable(
-                event.outputs or {}
-            )
+            encoded_outputs = converter.to_json_encodable(event.outputs or {})
             finish_kwargs = {
                 "outputs": encoded_outputs,
                 "status": "PARTIAL_SUCCEEDED",
@@ -360,6 +408,7 @@ def execute(
             emit("workflow_finished", **finish_kwargs)
             return
         elif isinstance(event, GraphRunFailedEvent):
+            _save_draft_outputs()
             emit("workflow_failed", error=event.error or "graph execution failed")
             return
         elif (
@@ -367,6 +416,16 @@ def execute(
                 event, stream_text=stream_text, root_frame_id=ROOT_FRAME_ID
             )
         ) is not None:
+            if (
+                is_draft_run
+                and isinstance(event, NodeRunSucceededEvent)
+                and event.node_run_result.outputs
+            ):
+                encoded_node_out = converter.to_json_encodable(
+                    event.node_run_result.outputs
+                )
+                if isinstance(encoded_node_out, dict):
+                    draft_outputs_by_node[event.node_id] = encoded_node_out
             emit("app_event", event_pb=app_event)
     if paused_node:
         # Graphon releases its snapshot lock only after the engine iterator drains.

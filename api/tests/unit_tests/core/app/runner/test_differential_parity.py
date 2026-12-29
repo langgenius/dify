@@ -2824,3 +2824,286 @@ def test_m5_root_document_extractor_rich_json_and_csv_uploads(
         extracted = json.loads(resp.outputs_json)["extracted"]
         assert "Dify Runner" in extracted
         assert "ready" in extracted
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_m6_studio_draft_debugging_single_node_and_node_tracing(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Studio draft debugging persists node traces & draft vars, and runs single-node subgraphs via root_node_id."""
+    from core.app.runner.embedded import draft_workflow_request
+    from models.account import Account, TenantAccountJoin
+    from models.enums import WorkflowRunTriggeredFrom
+    from models.workflow import WorkflowDraftVariable
+
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_SANDBOX_ENABLED", True)
+
+    def render_tpl(_run: Run, _tpl: str, inputs: dict[str, JsonValue]) -> str:
+        return f"prep:{inputs['name']}"
+
+    ids = _Ids.fresh()
+    account_id = str(uuid4())
+    graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"type": "text-input", "variable": "name", "label": "Name", "required": True}],
+                },
+            },
+            {
+                "id": "t1",
+                "data": {
+                    "type": "template-transform",
+                    "title": "Prepare",
+                    "template": "prep:{{ name }}",
+                    "variables": [{"variable": "name", "value_selector": ["s", "name"]}],
+                },
+            },
+            {
+                "id": "m1",
+                "data": {
+                    "type": "llm",
+                    "title": "DraftLLM",
+                    "model": {"provider": "test", "name": "demo", "mode": "chat", "completion_params": {}},
+                    "prompt_template": [{"role": "user", "text": "echo:{{#t1.output#}}"}],
+                    "context": {"enabled": False},
+                    "vision": {"enabled": False},
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "answer", "value_selector": ["m1", "text"]}],
+                },
+            },
+        ],
+        "edges": [
+            {"source": "s", "target": "t1"},
+            {"source": "t1", "target": "m1"},
+            {"source": "m1", "target": "e"},
+        ],
+    }
+    with sqlite_session_factory.begin() as db:
+        account = Account(name="Studio Dev", email=f"{account_id}@example.test")
+        account.id = account_id
+        join = TenantAccountJoin(tenant_id=ids.tenant, account_id=account_id, role="owner", current=True)
+        app_row = App(
+            tenant_id=ids.tenant,
+            name="DraftApp",
+            mode=AppMode.WORKFLOW,
+            enable_site=False,
+            enable_api=False,
+            workflow_id=None,
+        )
+        app_row.id = ids.app
+        draft_wf = Workflow(
+            id=ids.rev,
+            tenant_id=ids.tenant,
+            app_id=ids.app,
+            type=WorkflowType.WORKFLOW,
+            version=Workflow.VERSION_DRAFT,
+            graph=json.dumps(graph),
+            _features="{}",
+            created_by=account_id,
+        )
+        db.add_all([account, join, app_row, draft_wf])
+
+    with _standalone_runner(sqlite_session_factory, render_template=render_tpl, monkeypatch=monkeypatch) as (
+        remote,
+        _,
+        _,
+    ):
+        with sqlite_session_factory() as db:
+            app_row = db.get_one(App, ids.app)
+            draft_wf = db.get_one(Workflow, ids.rev)
+            account = db.get_one(Account, account_id)
+
+        # 1. Full Studio Draft debug run
+        run1 = str(uuid4())
+        req1 = draft_workflow_request(
+            app=app_row, workflow=draft_wf, account=account, args={"inputs": {"name": "studio"}}, run_id=run1
+        )
+        resp1 = remote.invoke(req1)
+        assert resp1.status == "SUCCEEDED", resp1.error
+        assert json.loads(resp1.outputs_json) == {"answer": "Hello echo:prep:studio"}
+
+        with sqlite_session_factory() as db:
+            wf_run = db.get_one(WorkflowRun, run1)
+            assert wf_run.version == Workflow.VERSION_DRAFT
+            assert wf_run.triggered_from == WorkflowRunTriggeredFrom.DEBUGGING
+            assert wf_run.created_by_role == CreatorUserRole.ACCOUNT
+            assert wf_run.created_by == account_id
+            # Verify full node tracing payloads (inputs & outputs) persisted on NodeRow
+            node_rows = {
+                r.node_id: r
+                for r in db.scalars(
+                    select(WorkflowNodeExecutionModel).where(WorkflowNodeExecutionModel.workflow_run_id == run1)
+                ).all()
+            }
+            assert set(node_rows) == {"s", "t1", "m1", "e"}
+            assert json.loads(node_rows["t1"].outputs or "{}") == {"output": "prep:studio"}
+            assert json.loads(node_rows["m1"].outputs or "{}")["text"] == "Hello echo:prep:studio"
+            # Verify WorkflowDraftVariable persisted for upstream node t1
+            draft_vars = db.scalars(
+                select(WorkflowDraftVariable).where(
+                    WorkflowDraftVariable.app_id == ids.app,
+                    WorkflowDraftVariable.user_id == account_id,
+                    WorkflowDraftVariable.node_id == "t1",
+                )
+            ).all()
+            assert len(draft_vars) == 1
+            assert draft_vars[0].name == "output"
+            assert draft_vars[0].get_value(session=db).to_object() == "prep:studio"
+
+        # 2. Subgraph / single-node run starting from m1 (hydrating t1.output via LoadDraftVariables!)
+        run2 = str(uuid4())
+        req2 = draft_workflow_request(
+            app=app_row,
+            workflow=draft_wf,
+            account=account,
+            args={"inputs": {}},
+            run_id=run2,
+            root_node_id="m1",
+        )
+        resp2 = remote.invoke(req2)
+        assert resp2.status == "SUCCEEDED", resp2.error
+        assert json.loads(resp2.outputs_json) == {"answer": "Hello echo:prep:studio"}
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_m6_human_input_v2_multinode_template_and_editable_inputs(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Human Input v2 runs inside multi-node graphs with templated form_content, editable inputs, and downstream LLM."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_HUMAN_INPUT_ENABLED", True)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_SANDBOX_ENABLED", True)
+
+    objects: dict[str, bytes] = {}
+    monkeypatch.setattr(storage, "save", objects.__setitem__)
+    monkeypatch.setattr(storage, "load", objects.__getitem__)
+    monkeypatch.setattr(encrypter, "encrypt_token", lambda _tenant_id, token: token)
+    monkeypatch.setattr(encrypter, "decrypt_token", lambda _tenant_id, token: token)
+
+    def render_tpl(_run: Run, _tpl: str, inputs: dict[str, JsonValue]) -> str:
+        return f"Proposal:{inputs['topic']}"
+
+    ids = _Ids.fresh()
+    graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"type": "text-input", "variable": "topic", "label": "Topic", "required": True}],
+                },
+            },
+            {
+                "id": "prep",
+                "data": {
+                    "type": "template-transform",
+                    "title": "Prepare",
+                    "template": "Proposal:{{ topic }}",
+                    "variables": [{"variable": "topic", "value_selector": ["s", "topic"]}],
+                },
+            },
+            {
+                "id": "h",
+                "data": {
+                    "type": "human-input",
+                    "version": "2",
+                    "title": "Review",
+                    "form_content": "Please review {{#prep.output#}}\n\nNote: {{#$output.reviewer_note#}}",
+                    "inputs": [
+                        {
+                            "type": "paragraph",
+                            "output_variable_name": "reviewer_note",
+                            "default": {"type": "constant", "value": "default"},
+                        }
+                    ],
+                    "recipients_spec": [{"type": "initiator"}],
+                    "message_template": {"subject": "Review", "body": "Open {{#url#}}"},
+                    "debug_mode": {"enabled": False, "channels": []},
+                    "user_actions": [{"id": "approve", "title": "Approve"}],
+                },
+            },
+            {
+                "id": "m",
+                "data": {
+                    "type": "llm",
+                    "title": "Finalize",
+                    "model": {"provider": "test", "name": "demo", "mode": "chat", "completion_params": {}},
+                    "prompt_template": [{"role": "user", "text": "note={{#h.reviewer_note#}}"}],
+                    "context": {"enabled": False},
+                    "vision": {"enabled": False},
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [
+                        {"variable": "note", "value_selector": ["h", "reviewer_note"]},
+                        {"variable": "reply", "value_selector": ["m", "text"]},
+                        {"variable": "rendered", "value_selector": ["h", "__rendered_content"]},
+                    ],
+                },
+            },
+        ],
+        "edges": [
+            {"source": "s", "target": "prep"},
+            {"source": "prep", "target": "h"},
+            {"source": "h", "sourceHandle": "approve", "target": "m"},
+            {"source": "m", "target": "e"},
+        ],
+    }
+    _seed_graph(sqlite_session_factory, ids, graph)
+    with _standalone_runner(sqlite_session_factory, render_template=render_tpl, monkeypatch=monkeypatch) as (
+        remote,
+        _,
+        _,
+    ):
+        run_id = str(uuid4())
+        req = _embedded(sqlite_session_factory, ids, run_id, {"topic": "M6-Release"}).request()
+        req.allow_pause = True
+        paused_events = list(remote.invoke_stream(req))
+        assert paused_events[-1].event_type == "workflow_paused", paused_events
+        paused = paused_events[-1].workflow_paused
+        assert paused.form_id
+
+        repo = DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory)
+        entity = repo.get_workflow_pause(run_id)
+        assert entity is not None
+        prepared = load_workflow_pause_snapshot(entity, session_factory=sqlite_session_factory).v2_forms[paused.form_id]
+        assert prepared.form_token is not None
+        token = prepared.form_token.get_secret_value()
+
+        # Submit editable form input + action, which resumes the multi-node run on the standalone runner!
+        service = HumanInputSubmissionService(session_factory=sqlite_session_factory)
+        service.submit_service_api_form(
+            actor=ServiceAPIFormActor(TenantId(ids.tenant), ids.app),
+            end_user_id=ids.user,
+            form_token=token,
+            action="approve",
+            inputs={"reviewer_note": "Ship it!"},
+        )
+        resumed = list(
+            remote.attach_event_stream(
+                app.AttachStreamRequest(
+                    app_id=ids.app, run_id=run_id, after_seq=paused_events[-1].seq, tenant_id=ids.tenant
+                )
+            )
+        )
+        assert resumed[-1].event_type == "workflow_finished", resumed
+        final_outputs = json.loads(resumed[-1].workflow_finished.outputs_json)
+        assert final_outputs["note"] == "Ship it!"
+        assert final_outputs["reply"] == "Hello note=Ship it!"
+        assert "Proposal:M6-Release" in final_outputs["rendered"]

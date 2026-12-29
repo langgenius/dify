@@ -10,13 +10,38 @@ from sqlalchemy.orm import Session
 from core.human_input_v2.shared.values import TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData, Initiator
-from graphon.runtime import RuntimeState
+from graphon.runtime import RuntimeState, VariablePool
 from graphon.runtime.execution import ROOT_FRAME_ID
 from graphon.runtime.ready_queue import StartTask
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from services.app_runtime import ApprovalOutcome, Publication, Run, UnsupportedWorkflowError
 
-type CreateApproval = Callable[[Run, datetime, str, HumanInputNodeData], str]
+type CreateApproval = Callable[[Run, datetime, str, HumanInputNodeData, VariablePool], str]
+
+
+def human_input_node_data(graph: str, node_id: str) -> HumanInputNodeData:
+    """Validate any Human Input v2 node (supporting templates, editable inputs, and delivery channels)."""
+    try:
+        doc = json.loads(graph)
+        (node,) = [
+            n
+            for n in doc["nodes"]
+            if isinstance(n, dict) and n.get("id") == node_id and n.get("data", {}).get("type") == "human-input"
+        ]
+        if node["data"].get("version") != "2":
+            raise ValueError
+        data = HumanInputNodeData.model_validate_json(json.dumps(node["data"]))
+        actions = {a.id for a in data.user_actions}
+        if (
+            not 1 <= len(actions) <= 8
+            or "__timeout" in actions
+            or len(data.form_content.encode()) > 65536
+            or not 1 <= data.timeout <= 365
+        ):
+            raise ValueError
+        return data
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise UnsupportedWorkflowError("Unsupported human-input v2 node") from None
 
 
 def approval_graph(graph: str) -> tuple[Publication, str, HumanInputNodeData]:
@@ -99,15 +124,13 @@ def approval_graph(graph: str) -> tuple[Publication, str, HumanInputNodeData]:
 
 
 def approval_execution(state: RuntimeState, node_id: str) -> str:
-    """Only a single deferred reentry of the published root approval can request a form."""
+    """Require a deferred reentry task for node_id and a valid node execution UUID."""
     tasks = state.take_deferred_ready_tasks()
-    if (
-        state.node_run_steps != 2
-        or tasks != [StartTask(frame_id=ROOT_FRAME_ID, node_id=node_id)]
-        or state.ready_queue.qsize()
-    ):
+    expected = StartTask(frame_id=ROOT_FRAME_ID, node_id=node_id)
+    if expected not in tasks or state.ready_queue.qsize():
         raise UnsupportedWorkflowError("Invalid approval queue")
-    state.defer_ready_task(tasks[0])
+    for task in tasks:
+        state.defer_ready_task(task)
     execution = state.graph_execution.node_executions.get((ROOT_FRAME_ID, node_id))
     if not execution or str(UUID(execution.execution_id)) != execution.execution_id:
         raise UnsupportedWorkflowError("Missing approval execution")
@@ -115,7 +138,7 @@ def approval_execution(state: RuntimeState, node_id: str) -> str:
 
 
 def settled_approval(session: Session, run: Run, node_id: str, execution_id: str, form_id: str) -> ApprovalOutcome:
-    """Read the exact run-bound submission or persisted timeout. Waiting and expired forms cannot be claimed."""
+    """Read the exact run-bound submission (including editable form inputs) or persisted timeout."""
     form = SQLAlchemyFormRepository(session, TenantId(run.revision.tenant_id), run.revision.app_id).get_form(
         run.run_id, execution_id
     )
@@ -130,4 +153,5 @@ def settled_approval(session: Session, run: Run, node_id: str, execution_id: str
         raise UnsupportedWorkflowError("Approval not settled")
     selected = form.submission.selected_action_id
     action = next(a for a in form.resolved_form.actions if a.id == selected)
-    return ApprovalOutcome(node_id, execution_id, content, action.id, action.title)
+    submitted_inputs = dict(form.submission.raw_submission_inputs) if form.submission.raw_submission_inputs else None
+    return ApprovalOutcome(node_id, execution_id, content, action.id, action.title, form_data=submitted_inputs)

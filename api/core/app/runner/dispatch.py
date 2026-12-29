@@ -26,21 +26,23 @@ def dispatch_application(
     request: pb.InvokeRequest,
     *,
     streaming: bool,
+    chat: bool = False,
 ) -> dict[str, Any] | Generator[dict[str, Any] | str]:
     """Run one embedded or remote Application invocation once. Never retry on another backend."""
-    return generate(application, request, streaming=streaming)
+    return generate(application, request, streaming=streaming, chat=chat)
 
 
 def dispatch_remote(
     request: pb.InvokeRequest,
     *,
     streaming: bool,
+    chat: bool = False,
     scheduler: Scheduler | None = None,
     router: Router | None = None,
 ) -> dict[str, Any] | Generator[dict[str, Any] | str]:
     """Dispatch a backend-selected standalone request through the unified Application boundary."""
     application = RemoteApplication(scheduler=scheduler, router=router, tenant_id=request.actor.tenant_id)
-    return dispatch_application(application, request, streaming=streaming)
+    return dispatch_application(application, request, streaming=streaming, chat=chat)
 
 
 def generate_workflow(

@@ -66,8 +66,14 @@ def build_runtime_server(
     template_fn = render_template if policy.allow_sandbox else None
     http_fn = http_proxy if policy.allow_http else None
 
-    def create_approval(run: Run, created: datetime, execution_id: str, data: HumanInputNodeData) -> str:
-        """Create an initiator-only grant for an admitted run. Its plaintext token never reaches the worker."""
+    def create_approval(
+        run: Run,
+        created: datetime,
+        execution_id: str,
+        data: HumanInputNodeData,
+        variable_pool: VariablePool,
+    ) -> str:
+        """Create a host-managed Human Input v2 form using runtime variables; plaintext tokens stay in the API."""
         context = FormExecutionContext(
             tenant_id=TenantId(run.revision.tenant_id),
             app_id=run.revision.app_id,
@@ -81,9 +87,9 @@ def build_runtime_server(
             form_service=HumanInputFormService(session_factory=sessions, context=context),
             delivery_service=HumanInputDeliveryService(session_factory=sessions, email_client=None),
         )
-        prepared = runtime.prepare_form(node_execution_id=execution_id, node_data=data, variable_pool=VariablePool())
-        if not prepared.form_token:
-            raise UnsupportedWorkflowError("Initiator delivery unavailable")
+        prepared = runtime.prepare_form(node_execution_id=execution_id, node_data=data, variable_pool=variable_pool)
+        if not prepared.form.id:
+            raise UnsupportedWorkflowError("Human input form creation failed")
         return prepared.form.id
 
     # grpcio supplies concrete UNIMPLEMENTED handlers for unused RPCs; mypy-protobuf marks them abstract.

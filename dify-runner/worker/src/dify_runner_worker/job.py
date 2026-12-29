@@ -99,12 +99,35 @@ def run_graph(
             elif save_nodes and variant == "node_finished":
                 node = event_pb.node_finished
                 if node.id in indices:
+                    detail: dict[str, object] = {}
+                    if node.inputs_json:
+                        detail["inputs"] = json.loads(node.inputs_json)
+                    if node.outputs_json:
+                        detail["outputs"] = json.loads(node.outputs_json)
+                    if node.process_data_json:
+                        detail["process_data"] = json.loads(node.process_data_json)
+                    if node.execution_metadata_json:
+                        detail["execution_metadata"] = json.loads(
+                            node.execution_metadata_json
+                        )
+                    if node.HasField("elapsed_time"):
+                        detail["elapsed_time"] = node.elapsed_time
+                    if node.HasField("error") and node.error:
+                        detail["error"] = node.error
+                    detail_bytes = (
+                        json.dumps(detail, ensure_ascii=False, allow_nan=False).encode()
+                        if detail
+                        else b""
+                    )
+                    if len(detail_bytes) > 262144:
+                        detail_bytes = b""
                     stage(
                         rt.NodeExecution(
                             execution_id=node.id,
                             node_id=node.node_id,
                             index=indices[node.id],
                             status=node.status or "succeeded",
+                            detail_json=detail_bytes,
                         )
                     )
             public_events += 1
@@ -474,6 +497,16 @@ def handle(
                                     return rt.ModerateResponse(blocked=False)
                                 raise
 
+                        def load_draft_vars(call):
+                            call.identity.CopyFrom(identity)
+                            call.run_id = request.run_id
+                            return client.state.LoadDraftVariables(call, timeout=5)
+
+                        def save_draft_vars(call):
+                            call.identity.CopyFrom(identity)
+                            call.run_id = request.run_id
+                            return client.state.SaveDraftVariables(call, timeout=5)
+
                         capabilities = HostCapabilities(
                             invoke=invoke if client else None,
                             tool_stream=tool_stream if client else None,
@@ -498,6 +531,8 @@ def handle(
                             update_conv_var=update_conv_var if client else None,
                             save_chat_message=save_chat_message if client else None,
                             load_history=load_history if client else None,
+                            load_draft_vars=load_draft_vars if client else None,
+                            save_draft_vars=save_draft_vars if client else None,
                             count_tokens=count_tokens if client else None,
                             moderate_input=moderate_input if client else None,
                             moderate_output=moderate_output if client else None,
@@ -630,10 +665,14 @@ def handle(
                 except grpc_mod.RpcError:
                     frame = encode("workflow_failed", {"error": "FinishRun failed"})
             if decision:
-                if kind == "workflow_finished" and isinstance(payload.get("usage"), dict):
+                if kind == "workflow_finished" and isinstance(
+                    payload.get("usage"), dict
+                ):
                     total_tokens = int(payload["usage"].get("total_tokens", 0))
                     if total_tokens > 0:
-                        conn.sendall(encode("run_usage", {"total_tokens": total_tokens}))
+                        conn.sendall(
+                            encode("run_usage", {"total_tokens": total_tokens})
+                        )
                 if (
                     kind == "workflow_finished"
                     and payload.get("status") == "PARTIAL_SUCCEEDED"

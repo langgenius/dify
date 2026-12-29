@@ -1,5 +1,6 @@
 """A root approval waits for the API to bind its form during PauseRun."""
 
+import json
 from datetime import UTC, datetime
 from typing import override
 
@@ -13,6 +14,7 @@ from graphon.entities.pause_reason import SchedulingPause
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType
 from graphon.node_events.node import PauseRequestedEvent
 from graphon.nodes.base.node import Node
+from graphon.variables import build_segment
 
 from .human_input import TimedOut, run_form
 
@@ -61,12 +63,20 @@ class HostApproval(Node[ApprovalData]):
                     ),
                     result.content,
                 )
+            raw_submitted = (
+                json.loads(result.form_data_json) if result.form_data_json else {}
+            )
+            submitted_data = (
+                {str(k): build_segment(v) for k, v in raw_submitted.items()}
+                if isinstance(raw_submitted, dict)
+                else {}
+            )
             return NodeRunHumanInputFormFilledEvent(
                 **fields,
                 action_id=result.action_id,
                 action_text=result.action_title,
                 rendered_content=result.content,
-                submitted_data={},
+                submitted_data=submitted_data,
             )
 
         yield from run_form(outcome, self.runtime_state.graph_execution.abort)
