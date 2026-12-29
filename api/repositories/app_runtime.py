@@ -18,6 +18,7 @@ from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext,
 from core.workflow.environment_variables import load_environment_variables
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from core.workflow.node_execution_process_data import WORKFLOW_TOOL_INVOCATION_ID_KEY, WORKFLOW_TOOL_ROOT_APP_ID_KEY
+from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input.session_binding import default_session_binding
 from enums import WorkflowKind
 from enums.creator import CreatorUserRole
@@ -32,6 +33,7 @@ from graphon.variables import StringSegment
 from libs.datetime_utils import naive_utc_now
 from models.dataset import AppDatasetJoin, Dataset
 from models.enums import AppStatus, EndUserType, WorkflowRunTriggeredFrom
+from models.human_input_v2 import HumanInputForm as HumanInputV2Form
 from models.model import App, AppMode, EndUser, UploadFile
 from models.workflow import (
     Workflow,
@@ -319,6 +321,26 @@ class SQLRuntimeStore:
         except Exception:
             logging.getLogger(__name__).exception("Could not clean standalone pause storage")
 
+    def _expire_orphaned_form(self, run: Run, form_id: str) -> None:
+        """Mark an uncommitted pause's WAITING HITL v2 form as EXPIRED so it cannot be submitted."""
+        if not form_id:
+            return
+        try:
+            with self._sessions.begin() as session:
+                session.execute(
+                    update(HumanInputV2Form)
+                    .where(
+                        HumanInputV2Form.id == form_id,
+                        HumanInputV2Form.tenant_id == run.revision.tenant_id,
+                        HumanInputV2Form.app_id == run.revision.app_id,
+                        HumanInputV2Form.workflow_run_id == run.run_id,
+                        HumanInputV2Form.status == HumanInputFormStatus.WAITING,
+                    )
+                    .values(status=HumanInputFormStatus.EXPIRED)
+                )
+        except Exception:
+            logging.getLogger(__name__).exception("Could not expire orphaned approval form")
+
     def pause(self, run: Run, checkpoint: bytes, last_seq: int, node_id: str) -> tuple[str, str]:
         """Validate the running owner before delivery. Only a committed pause enables submission or claim.
 
@@ -373,6 +395,7 @@ class SQLRuntimeStore:
                 session.add(pause)
         except Exception:
             self._remove_unreferenced(key)
+            self._expire_orphaned_form(run, state.form_id)
             raise
         if previous_key:
             self._remove_unreferenced(previous_key)
@@ -737,7 +760,9 @@ class SQLRuntimeStore:
         """Persist current standalone attempt ownership atomically with the run state transition."""
         rev = run.revision
         now = naive_utc_now()
-        existing = session.get(WorkflowRunRoute, run.run_id)
+        existing = session.scalar(
+            select(WorkflowRunRoute).where(WorkflowRunRoute.workflow_run_id == run.run_id).with_for_update()
+        )
         if existing is None:
             session.add(
                 WorkflowRunRoute(
@@ -756,6 +781,8 @@ class SQLRuntimeStore:
                 )
             )
             return
+        if existing.tenant_id != rev.tenant_id or existing.app_id != rev.app_id:
+            raise RunConflictError("Run route scope mismatch")
         existing.workflow_id = rev.revision_id
         existing.generation = rev.generation
         existing.task_id = run.task_id

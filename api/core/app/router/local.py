@@ -4,7 +4,8 @@ from collections.abc import Callable
 from typing import cast
 
 from dify_app_proto.routing.v1 import routing_pb2 as routing
-from sqlalchemy import select
+from sqlalchemy import CursorResult, delete, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
@@ -218,22 +219,50 @@ class LocalRouter(Router, RouteSink):
         )
 
     def upsert_run_route(self, request: routing.UpsertRunRouteRequest) -> routing.UpsertRunRouteResponse:
-        """Persist or rotate run ownership with optional epoch and task compare-and-swap fencing."""
+        """Persist or rotate run ownership with atomic epoch and task compare-and-swap fencing."""
         item = request.route
         if not item.run_id or not item.tenant_id or not item.app_id or not item.revision_id or not item.task_id:
             raise ValueError("Incomplete run route")
         backend = _backend_name(item.backend)
         now = naive_utc_now()
-        with self._sessions().begin() as session:
-            existing = session.get(WorkflowRunRoute, item.run_id)
-            if existing is None:
-                if request.expected_runner_epoch or request.previous_task_id:
-                    return routing.UpsertRunRouteResponse(applied=False)
-                session.add(
-                    WorkflowRunRoute(
-                        workflow_run_id=item.run_id,
-                        tenant_id=item.tenant_id,
-                        app_id=item.app_id,
+        try:
+            with self._sessions().begin() as session:
+                existing = session.scalar(
+                    select(WorkflowRunRoute).where(WorkflowRunRoute.workflow_run_id == item.run_id).with_for_update()
+                )
+                if existing is None:
+                    if request.expected_runner_epoch or request.previous_task_id:
+                        return routing.UpsertRunRouteResponse(applied=False)
+                    session.add(
+                        WorkflowRunRoute(
+                            workflow_run_id=item.run_id,
+                            tenant_id=item.tenant_id,
+                            app_id=item.app_id,
+                            workflow_id=item.revision_id,
+                            generation=item.generation,
+                            task_id=item.task_id,
+                            attempt_id=item.attempt_id,
+                            backend=backend,
+                            runner_endpoint=item.target.endpoint,
+                            runner_id=item.target.runner_id,
+                            runner_epoch=item.target.runner_epoch,
+                            updated_at=now,
+                        )
+                    )
+                    return routing.UpsertRunRouteResponse(applied=True)
+                predicates = [
+                    WorkflowRunRoute.workflow_run_id == item.run_id,
+                    WorkflowRunRoute.tenant_id == item.tenant_id,
+                    WorkflowRunRoute.app_id == item.app_id,
+                ]
+                if request.expected_runner_epoch:
+                    predicates.append(WorkflowRunRoute.runner_epoch == request.expected_runner_epoch)
+                if request.previous_task_id:
+                    predicates.append(WorkflowRunRoute.task_id == request.previous_task_id)
+                changed = session.execute(
+                    update(WorkflowRunRoute)
+                    .where(*predicates)
+                    .values(
                         workflow_id=item.revision_id,
                         generation=item.generation,
                         task_id=item.task_id,
@@ -245,37 +274,25 @@ class LocalRouter(Router, RouteSink):
                         updated_at=now,
                     )
                 )
-                return routing.UpsertRunRouteResponse(applied=True)
-            if existing.tenant_id != item.tenant_id or existing.app_id != item.app_id:
-                return routing.UpsertRunRouteResponse(applied=False)
-            if request.expected_runner_epoch and existing.runner_epoch != request.expected_runner_epoch:
-                return routing.UpsertRunRouteResponse(applied=False)
-            if request.previous_task_id and existing.task_id != request.previous_task_id:
-                return routing.UpsertRunRouteResponse(applied=False)
-            existing.workflow_id = item.revision_id
-            existing.generation = item.generation
-            existing.task_id = item.task_id
-            existing.attempt_id = item.attempt_id
-            existing.backend = backend
-            existing.runner_endpoint = item.target.endpoint
-            existing.runner_id = item.target.runner_id
-            existing.runner_epoch = item.target.runner_epoch
-            existing.updated_at = now
-        return routing.UpsertRunRouteResponse(applied=True)
+                applied = isinstance(changed, CursorResult) and changed.rowcount == 1
+                return routing.UpsertRunRouteResponse(applied=applied)
+        except IntegrityError:
+            return routing.UpsertRunRouteResponse(applied=False)
 
     def delete_run_route(self, request: routing.DeleteRunRouteRequest) -> routing.DeleteRunRouteResponse:
-        """Delete a persisted route only when scope, task and epoch fences match."""
+        """Delete a persisted route atomically only when scope, task and epoch fences match."""
         if not request.tenant_id or not request.app_id or not request.run_id:
             return routing.DeleteRunRouteResponse(deleted=False)
+        predicates = [
+            WorkflowRunRoute.workflow_run_id == request.run_id,
+            WorkflowRunRoute.tenant_id == request.tenant_id,
+            WorkflowRunRoute.app_id == request.app_id,
+        ]
+        if request.task_id:
+            predicates.append(WorkflowRunRoute.task_id == request.task_id)
+        if request.expected_runner_epoch:
+            predicates.append(WorkflowRunRoute.runner_epoch == request.expected_runner_epoch)
         with self._sessions().begin() as session:
-            existing = session.get(WorkflowRunRoute, request.run_id)
-            if (
-                existing is None
-                or existing.tenant_id != request.tenant_id
-                or existing.app_id != request.app_id
-                or (request.task_id and existing.task_id != request.task_id)
-                or (request.expected_runner_epoch and existing.runner_epoch != request.expected_runner_epoch)
-            ):
-                return routing.DeleteRunRouteResponse(deleted=False)
-            session.delete(existing)
-        return routing.DeleteRunRouteResponse(deleted=True)
+            result = session.execute(delete(WorkflowRunRoute).where(*predicates))
+            deleted = isinstance(result, CursorResult) and result.rowcount == 1
+        return routing.DeleteRunRouteResponse(deleted=deleted)

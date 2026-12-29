@@ -195,13 +195,15 @@ class WorkflowRunRoute(TypeBase):
     app_id: Mapped[str] = mapped_column(StringUUID)
     workflow_id: Mapped[str] = mapped_column(StringUUID)
     task_id: Mapped[str] = mapped_column(StringUUID)
-    generation: Mapped[int] = mapped_column(sa.BigInteger, default=0)
-    attempt_id: Mapped[str] = mapped_column(String(255), default="")
-    backend: Mapped[str] = mapped_column(String(32), default="standalone")
-    runner_endpoint: Mapped[str] = mapped_column(String(255), default="")
-    runner_id: Mapped[str] = mapped_column(String(255), default="")
-    runner_epoch: Mapped[int] = mapped_column(sa.BigInteger, default=0)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default_factory=naive_utc_now)
+    generation: Mapped[int] = mapped_column(sa.BigInteger, default=0, server_default=sa.text("0"))
+    attempt_id: Mapped[str] = mapped_column(String(255), default="", server_default=sa.text("''"))
+    backend: Mapped[str] = mapped_column(String(32), default="standalone", server_default=sa.text("'standalone'"))
+    runner_endpoint: Mapped[str] = mapped_column(String(255), default="", server_default=sa.text("''"))
+    runner_id: Mapped[str] = mapped_column(String(255), default="", server_default=sa.text("''"))
+    runner_epoch: Mapped[int] = mapped_column(sa.BigInteger, default=0, server_default=sa.text("0"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default_factory=naive_utc_now, server_default=sa.func.current_timestamp()
+    )
 
 
 class Workflow(TypeBase):

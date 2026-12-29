@@ -2334,3 +2334,140 @@ def test_standalone_sandbox_and_http_authorization(
                 timeout=5,
             )
         assert auth_denied.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+
+
+def test_m1b_http_proxy_streaming_error_mapping_and_route_hardening(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    import app_runtime_server as server_mod
+    from core.helper.code_executor.code_executor import CodeExecutionError
+    from core.helper.ssrf_proxy import MaxRetriesExceededError
+    from core.tools.errors import ToolSSRFError
+    from graphon.template_rendering import TemplateRenderError
+    from repositories.app_runtime import SQLRuntimeStore
+    from services.app_runtime import (
+        HttpProxyRequestData,
+        Revision,
+        Run,
+        RunConflictError,
+        RunnerOwner,
+        RuntimeExecutionError,
+        http_node_spec,
+    )
+
+    # 1. ssl_verify=None defaults safely to True instead of raising UnsupportedWorkflowError.
+    graph_null_ssl = json.dumps(
+        {"nodes": [{"id": "h", "data": {"type": "http-request", "method": "get", "ssl_verify": None}}]}
+    )
+    assert http_node_spec(graph_null_ssl, "h").ssl_verify is True
+
+    # 2. build_http_proxy streams with 2 MiB incremental cap, preserves multi-valued headers, and floors retries.
+    dummy_run = Run(Revision(_TENANT, _APP, _REV, 0), str(uuid4()), _USER)
+    captured_kwargs: dict[str, object] = {}
+
+    class _FakeStreamResponse:
+        def __init__(self, chunks: list[bytes]) -> None:
+            self.status_code = 200
+            self.headers = httpx.Headers([("set-cookie", "a=1"), ("set-cookie", "b=2"), ("x-test", "ok")])
+            self._chunks = chunks
+            self.closed = False
+
+        def iter_bytes(self):
+            yield from self._chunks
+
+        def close(self) -> None:
+            self.closed = True
+
+    ok_resp = _FakeStreamResponse([b"hello ", b"world"])
+
+    def fake_make_request(**kwargs: object):
+        captured_kwargs.clear()
+        captured_kwargs.update(kwargs)
+        return ok_resp
+
+    monkeypatch.setattr(server_mod, "make_request", fake_make_request)
+    proxy = server_mod.build_http_proxy()
+    resp = proxy(
+        dummy_run,
+        HttpProxyRequestData(
+            method="get",
+            url="https://example.test/ok",
+            headers=(("Accept", "text/plain"), ("Accept", "application/json"), ("Cookie", "a=1"), ("Cookie", "b=2")),
+            body=b"",
+            timeout=(5.0, 10.0, 5.0),
+            ssl_verify=True,
+            max_retries=-5,
+        ),
+    )
+    assert ok_resp.closed
+    assert captured_kwargs["stream_response"] is True
+    assert captured_kwargs["max_retries"] == 0
+    assert captured_kwargs["headers"] == {"Accept": "text/plain, application/json", "Cookie": "a=1; b=2"}
+    assert resp.body == b"hello world"
+    assert [v for k, v in resp.headers if k == "set-cookie"] == ["a=1", "b=2"]
+
+    big_resp = _FakeStreamResponse([b"x" * (1 << 20), b"y" * ((1 << 20) + 1)])
+    monkeypatch.setattr(server_mod, "make_request", lambda **_kwargs: big_resp)
+    with pytest.raises(RuntimeExecutionError, match="too large"):
+        proxy(
+            dummy_run,
+            HttpProxyRequestData(
+                method="get",
+                url="https://example.test/big",
+                headers=(),
+                body=b"",
+                timeout=(5.0, 10.0, 5.0),
+                ssl_verify=True,
+                max_retries=0,
+            ),
+        )
+    assert big_resp.closed
+
+    for err, expected in [
+        (ToolSSRFError("private IP 10.0.0.1"), "SSRF policy"),
+        (MaxRetriesExceededError("retry secret URL", status_code=502), "maximum retries"),
+    ]:
+        monkeypatch.setattr(server_mod, "make_request", lambda _e=err, **_kwargs: (_ for _ in ()).throw(_e))
+        with pytest.raises(RuntimeExecutionError, match=expected):
+            proxy(
+                dummy_run,
+                HttpProxyRequestData(
+                    method="get",
+                    url="https://example.test/err",
+                    headers=(),
+                    body=b"",
+                    timeout=(5.0, 10.0, 5.0),
+                    ssl_verify=True,
+                    max_retries=1,
+                ),
+            )
+
+    # 3. CodeExecutionError and TemplateRenderError map to sanitized RuntimeExecutionError.
+    monkeypatch.setattr(
+        server_mod.CodeExecutor,
+        "execute_workflow_code_template",
+        staticmethod(lambda **_kwargs: (_ for _ in ()).throw(CodeExecutionError("internal traceback"))),
+    )
+    with pytest.raises(RuntimeExecutionError, match="Code execution failed"):
+        server_mod.build_code_executor()(dummy_run, "python3", "def main(): return {}", {})
+
+    monkeypatch.setattr(
+        server_mod.CodeExecutorJinja2TemplateRenderer,
+        "render_template",
+        lambda _self, _tpl, _vars: (_ for _ in ()).throw(TemplateRenderError("internal sandbox error")),
+    )
+    with pytest.raises(RuntimeExecutionError, match="Template rendering failed"):
+        server_mod.build_template_renderer()(dummy_run, "{{ x }}", {})
+
+    # 4. _upsert_route rejects cross-tenant/app overwrite of an existing workflow_run_id route.
+    _seed(sqlite_session_factory)
+    run_id = str(uuid4())
+    run_a = Run(Revision(_TENANT, _APP, _REV, 0), run_id, _USER)
+    run_b = Run(Revision(str(uuid4()), _APP, _REV, 0), run_id, _USER)
+    with sqlite_session_factory.begin() as db:
+        SQLRuntimeStore._upsert_route(db, run_a, RunnerOwner("r1", "127.0.0.1:50051", 1))
+    with pytest.raises(RunConflictError, match="scope mismatch"):
+        with sqlite_session_factory.begin() as db:
+            SQLRuntimeStore._upsert_route(db, run_b, RunnerOwner("r2", "127.0.0.1:50052", 2))

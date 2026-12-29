@@ -30,6 +30,7 @@ from services.app_runtime import (
     Run,
     RunConflictError,
     RunnerOwner,
+    RuntimeExecutionError,
     RuntimeStore,
     StreamModel,
     StreamTool,
@@ -86,6 +87,8 @@ def _boundary(context: grpc.ServicerContext) -> Generator[None]:
     except RunConflictError as error:
         context.abort(grpc.StatusCode.ALREADY_EXISTS, str(error))
     except UnsupportedWorkflowError as error:
+        context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
+    except RuntimeExecutionError as error:
         context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(error))
     except (ValueError, TypeError):
         context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid runtime payload")
@@ -391,7 +394,7 @@ class RuntimeHost(
                     body=request.body,
                     timeout=timeout,
                     ssl_verify=ssl_verify,
-                    max_retries=min(request.max_retries, 3),
+                    max_retries=max(0, min(request.max_retries, 3)),
                 ),
             )
             if not 100 <= response.status_code <= 599 or len(response.body) > 2 << 20:

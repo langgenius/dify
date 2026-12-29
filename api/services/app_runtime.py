@@ -32,6 +32,10 @@ class UnsupportedWorkflowError(AppRuntimeError):
     """The published graph needs an unavailable adapter."""
 
 
+class RuntimeExecutionError(AppRuntimeError):
+    """Sanitized operational error from host sandbox, template, or HTTP proxy execution."""
+
+
 class Terminal(StrEnum):
     SUCCEEDED = "SUCCEEDED"
     FAILED = "FAILED"
@@ -592,7 +596,8 @@ def _validate_http_config(node_id: str, config: dict[str, JsonValue]) -> HttpNod
     method = config.get("method")
     auth = config.get("authorization")
     body = config.get("body")
-    ssl_verify = config.get("ssl_verify", True)
+    raw_ssl_verify = config.get("ssl_verify")
+    ssl_verify = True if raw_ssl_verify is None else raw_ssl_verify
     if not isinstance(method, str) or method.lower() not in _http_methods:
         raise UnsupportedWorkflowError("Unsupported HTTP method")
     if isinstance(auth, dict) and auth.get("type", "no-auth") != "no-auth":

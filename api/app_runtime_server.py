@@ -5,6 +5,7 @@ import logging
 from collections.abc import Iterator
 
 import grpc
+import httpx
 from flask import Flask
 from pydantic import JsonValue, TypeAdapter
 from sqlalchemy.orm import Session, sessionmaker
@@ -13,10 +14,11 @@ from app_factory import create_app
 from configs import dify_config
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
-from core.helper.code_executor.code_executor import CodeExecutor
-from core.helper.ssrf_proxy import graphon_ssrf_proxy
+from core.helper.code_executor.code_executor import CodeExecutionError, CodeExecutor
+from core.helper.ssrf_proxy import MaxRetriesExceededError, make_request
 from core.model_manager import ModelManager
 from core.tools.entities.tool_entities import ToolInvokeFrom, ToolInvokeMessage, ToolProviderType
+from core.tools.errors import ToolSSRFError
 from core.tools.tool_engine import ToolEngine
 from core.tools.tool_manager import ToolManager
 from core.workflow.template_rendering import CodeExecutorJinja2TemplateRenderer
@@ -26,10 +28,12 @@ from extensions.ext_application_services import application_services
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
     SystemPromptMessage,
+    TextPromptMessageContent,
     UserPromptMessage,
 )
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.nodes.code.entities import CodeLanguage
+from graphon.template_rendering import TemplateRenderError
 from services.app_runtime import (
     ChatModel,
     ExecuteCode,
@@ -42,6 +46,7 @@ from services.app_runtime import (
     RenderTemplate,
     RetrieveKnowledge,
     Run,
+    RuntimeExecutionError,
     StreamTool,
     TextTool,
     UnsupportedWorkflowError,
@@ -83,8 +88,13 @@ def main() -> None:
                 stream=True,
             ):
                 content = chunk.delta.message.content
-                if isinstance(content, str) and content:
-                    yield content
+                if isinstance(content, str):
+                    if content:
+                        yield content
+                elif isinstance(content, list):
+                    for part in content:
+                        if isinstance(part, TextPromptMessageContent) and part.data:
+                            yield part.data
 
     server = build_runtime_server(
         sessions,
@@ -147,11 +157,11 @@ def build_search(app: Flask, retriever: KnowledgeRetriever) -> RetrieveKnowledge
 
 
 def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool:
-    """Bind the API context and session factory; each admitted call owns one transaction."""
+    """Bind the API context and session factory; release the DB session before streaming tool I/O."""
 
     def stream_tool(run: Run, spec: TextTool, parameters: dict[str, str]) -> Iterator[str]:
         """Resolve a reviewed provider in this tenant; reject runtime schema drift and non-text results."""
-        with app.app_context(), sessions.begin() as session:
+        with app.app_context():
             tool = ToolManager.get_tool_runtime(
                 provider_type=ToolProviderType(spec.provider_type),
                 provider_id=spec.provider_id,
@@ -167,15 +177,17 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
                 or {p.name for p in schema} != parameters.keys()
             ):
                 raise UnsupportedWorkflowError("Unsupported tool schema")
-            for message in ToolEngine.generic_invoke(
-                session=session,
-                tool=tool,
-                tool_parameters=parameters,
-                user_id=run.end_user_id,
-                app_id=spec.source_app_id,
-                workflow_call_depth=0,
-                workflow_tool_callback=DifyWorkflowCallbackHandler(),
-            ):
+            with sessions() as session:
+                messages = ToolEngine.generic_invoke(
+                    session=session,
+                    tool=tool,
+                    tool_parameters=parameters,
+                    user_id=run.end_user_id,
+                    app_id=spec.source_app_id,
+                    workflow_call_depth=0,
+                    workflow_tool_callback=DifyWorkflowCallbackHandler(),
+                )
+            for message in messages:
                 if message.type != ToolInvokeMessage.MessageType.TEXT or not isinstance(
                     message.message, ToolInvokeMessage.TextMessage
                 ):
@@ -189,11 +201,14 @@ def build_code_executor() -> ExecuteCode:
     """Delegate validated Code nodes to the API's configured sandbox CodeExecutor."""
 
     def execute(_run: Run, language: str, code: str, inputs: dict[str, JsonValue]) -> dict[str, JsonValue]:
-        result = CodeExecutor.execute_workflow_code_template(
-            language=CodeLanguage(language),
-            code=code,
-            inputs=inputs,
-        )
+        try:
+            result = CodeExecutor.execute_workflow_code_template(
+                language=CodeLanguage(language),
+                code=code,
+                inputs=inputs,
+            )
+        except CodeExecutionError as exc:
+            raise RuntimeExecutionError("Code execution failed") from exc
         return dict(result)
 
     return execute
@@ -204,29 +219,75 @@ def build_template_renderer() -> RenderTemplate:
     renderer = CodeExecutorJinja2TemplateRenderer()
 
     def render(_run: Run, template: str, inputs: dict[str, JsonValue]) -> str:
-        return renderer.render_template(template, inputs)
+        try:
+            return renderer.render_template(template, inputs)
+        except TemplateRenderError as exc:
+            raise RuntimeExecutionError("Template rendering failed") from exc
 
     return render
 
 
+_MAX_HTTP_PROXY_RESPONSE_BYTES = 2 << 20
+
+
+def _merge_request_headers(headers: tuple[tuple[str, str], ...]) -> dict[str, str]:
+    """Preserve multi-valued outbound request headers per RFC 9110 before passing to httpx."""
+    merged: dict[str, str] = {}
+    canonical_keys: dict[str, str] = {}
+    for name, value in headers:
+        lower = name.lower()
+        existing_key = canonical_keys.get(lower)
+        if existing_key is None:
+            canonical_keys[lower] = name
+            merged[name] = value
+        else:
+            sep = "; " if lower == "cookie" else ", "
+            merged[existing_key] = f"{merged[existing_key]}{sep}{value}"
+    return merged
+
+
 def build_http_proxy() -> HttpProxy:
-    """Delegate validated HTTP Request nodes to the API's SSRF-protected proxy client."""
+    """Delegate validated HTTP Request nodes to the API's SSRF-protected proxy with bounded streaming."""
 
     def proxy(_run: Run, request: HttpProxyRequestData) -> HttpProxyResponseData:
-        method_fn = getattr(graphon_ssrf_proxy, request.method)
-        response = method_fn(
-            url=request.url,
-            headers=dict(request.headers),
-            content=request.body or None,
-            timeout=request.timeout,
-            ssl_verify=request.ssl_verify,
-            follow_redirects=True,
-            max_retries=request.max_retries,
-        )
+        connect_t, read_t, write_t = request.timeout
+        timeout = httpx.Timeout(timeout=read_t, connect=connect_t, read=read_t, write=write_t)
+        try:
+            response = make_request(
+                method=request.method.upper(),
+                url=request.url,
+                max_retries=max(0, request.max_retries),
+                stream_response=True,
+                headers=_merge_request_headers(request.headers),
+                content=request.body or None,
+                timeout=timeout,
+                ssl_verify=request.ssl_verify,
+                follow_redirects=True,
+            )
+        except ToolSSRFError as exc:
+            raise RuntimeExecutionError("HTTP request blocked by SSRF policy") from exc
+        except MaxRetriesExceededError as exc:
+            raise RuntimeExecutionError("HTTP request exceeded maximum retries") from exc
+        except httpx.RequestError as exc:
+            raise RuntimeExecutionError("HTTP request failed") from exc
+
+        body = bytearray()
+        try:
+            for chunk in response.iter_bytes():
+                if len(body) + len(chunk) > _MAX_HTTP_PROXY_RESPONSE_BYTES:
+                    raise RuntimeExecutionError("HTTP response too large")
+                body.extend(chunk)
+            status_code = response.status_code
+            response_headers = tuple(response.headers.multi_items())
+        except httpx.RequestError as exc:
+            raise RuntimeExecutionError("HTTP response stream failed") from exc
+        finally:
+            response.close()
+
         return HttpProxyResponseData(
-            status_code=response.status_code,
-            headers=tuple(response.headers.items()),
-            body=response.content,
+            status_code=status_code,
+            headers=response_headers,
+            body=bytes(body),
         )
 
     return proxy
