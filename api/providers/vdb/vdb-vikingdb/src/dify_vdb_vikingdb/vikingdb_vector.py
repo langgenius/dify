@@ -184,6 +184,8 @@ class VikingDBVector(BaseVector):
     @override
     def search_by_vector(self, query_vector: list[float], **kwargs: Any) -> list[Document]:
         top_k = kwargs.get("top_k", 4)
+        if not isinstance(top_k, int) or top_k <= 0:
+            raise ValueError("top_k must be a positive integer")
         document_ids_filter = kwargs.get("document_ids_filter")
         results = self._client.get_index(self._collection_name, self._index_name).search_by_vector(
             query_vector,

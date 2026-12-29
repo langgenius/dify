@@ -265,6 +265,16 @@ def test_search_by_vector_applies_document_filter_before_top_k(vikingdb_module: 
     assert search.call_args.kwargs["limit"] == 2
 
 
+@pytest.mark.parametrize("top_k", [0, -1])
+def test_search_by_vector_rejects_non_positive_top_k(vikingdb_module: ModuleType, top_k: int) -> None:
+    vector = vikingdb_module.VikingDBVector("collection_1", "group-1", _config(vikingdb_module))
+
+    with pytest.raises(ValueError, match="top_k must be a positive integer"):
+        vector.search_by_vector([0.1], top_k=top_k, document_ids_filter=["wanted"])
+
+    vector._client.get_index.return_value.search_by_vector.assert_not_called()
+
+
 def test_delete_drops_index_and_collection_when_present(vikingdb_module: ModuleType) -> None:
     vector = vikingdb_module.VikingDBVector("collection_1", "group-1", _config(vikingdb_module))
     vector._has_index = MagicMock(return_value=True)
