@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { DeploymentOperationStatus } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import { skipToken } from '@tanstack/react-query'
@@ -7,7 +5,7 @@ import { atom } from 'jotai'
 import { atomWithQuery } from 'jotai-tanstack-query'
 import { selectAtom, useHydrateAtoms } from 'jotai/utils'
 import { shouldPollEnvironmentDeployment } from '@/app/components/app/deploy/utils/environment-deployment'
-import { consoleQuery } from '@/service/client'
+import { consoleQuery } from '@/service/console'
 
 export const BUILT_IN_ENVIRONMENT_ID = 'built-in'
 const PUBLISHER_DEPLOYMENT_POLLING_INTERVAL = 3000
@@ -253,7 +251,6 @@ const selectedEnvironmentDeploymentsDiscoveryQueryAtom = atomWithQuery((get) => 
               },
             }
           : skipToken,
-      enabled: discoveryEnabled,
       staleTime: 0,
     },
   )
@@ -310,7 +307,6 @@ const selectedEnvironmentDeploymentQueryAtom = atomWithQuery((get) => {
             },
           }
         : skipToken,
-    enabled: shouldFetch,
     refetchInterval: (query) => {
       if (query.state.status === 'error' || query.state.fetchFailureCount > 0) return false
 

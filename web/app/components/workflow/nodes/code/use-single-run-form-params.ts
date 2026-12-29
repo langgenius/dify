@@ -1,16 +1,13 @@
-import type { RefObject } from 'react'
 import type { CodeNodeType } from './types'
 import type { InputVar, Variable } from '@/app/components/workflow/types'
-import { useCallback, useMemo } from 'react'
 import useNodeCrud from '../_base/hooks/use-node-crud'
 
 type Params = {
   id: string
   payload: CodeNodeType
-  runInputData: Record<string, any>
-  runInputDataRef: RefObject<Record<string, any>>
+  runInputData: Record<string, unknown>
   getInputVars: (textList: string[]) => InputVar[]
-  setRunInputData: (data: Record<string, any>) => void
+  setRunInputData: (data: Record<string, unknown>) => void
   toVarInputs: (variables: Variable[]) => InputVar[]
 }
 const useSingleRunFormParams = ({
@@ -23,29 +20,24 @@ const useSingleRunFormParams = ({
   const { inputs } = useNodeCrud<CodeNodeType>(id, payload)
 
   const varInputs = toVarInputs(inputs.variables)
-  const setInputVarValues = useCallback(
-    (newPayload: Record<string, any>) => {
-      setRunInputData(newPayload)
-    },
-    [setRunInputData],
-  )
+  const setInputVarValues = (newPayload: Record<string, unknown>) => {
+    setRunInputData(newPayload)
+  }
   const inputVarValues = (() => {
-    const vars: Record<string, any> = {}
+    const vars: Record<string, unknown> = {}
     Object.keys(runInputData).forEach((key) => {
       vars[key] = runInputData[key]
     })
     return vars
   })()
 
-  const forms = useMemo(() => {
-    return [
-      {
-        inputs: varInputs,
-        values: inputVarValues,
-        onChange: setInputVarValues,
-      },
-    ]
-  }, [inputVarValues, setInputVarValues, varInputs])
+  const forms = [
+    {
+      inputs: varInputs,
+      values: inputVarValues,
+      onChange: setInputVarValues,
+    },
+  ]
 
   const getDependentVars = () => {
     return payload.variables.map((v) => v.value_selector)

@@ -1,112 +1,55 @@
-"""Due-window tests for trigger OAuth / subscription refresh helpers.
-
-The poller (`_build_due_filter`) and executor (`_refresh_oauth_if_expired`,
-`_refresh_subscription_if_expired`) share `TRIGGER_PROVIDER_*_THRESHOLD_SECONDS`.
-A 1h default made a freshly refreshed 1h OAuth token immediately due again.
-"""
+"""Configured trigger refresh thresholds keep freshly renewed 1-hour tokens and
+leases from being re-selected as due."""
 
 from __future__ import annotations
 
-from unittest.mock import patch
+from dataclasses import replace
 
-import pytest
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import QueuePool
 
-from core.plugin.entities.plugin_daemon import CredentialType
-from models.trigger import TriggerSubscription
-from tasks.trigger_subscription_refresh_tasks import (
-    _build_due_filter,
-    _refresh_oauth_if_expired,
-    _refresh_subscription_if_expired,
-)
+from configs import dify_config
+from repositories.trigger.subscription_repository import TriggerSubscriptionRepository
+from services.trigger.subscription_service import TriggerSubscriptionSnapshot
+from tests.unit_tests.repositories.trigger.test_subscription_repository import _persist, _snapshot
 
 NOW = 1_700_000_000
 
 
-def _subscription(
-    *,
-    name: str,
-    credential_type: CredentialType = CredentialType.OAUTH2,
-    credential_expires_at: int = -1,
-    expires_at: int = -1,
-) -> TriggerSubscription:
-    subscription = TriggerSubscription(
-        tenant_id="tenant-123",
-        user_id="user-123",
-        name=name,
-        endpoint_id=f"endpoint-{name}",
-        provider_id="langgenius/gmail/gmail",
-        parameters={},
-        properties={},
-        credentials={},
-        credential_type=credential_type,
-        credential_expires_at=credential_expires_at,
-        expires_at=expires_at,
+def _due_ids(
+    sqlite_session_factory: sessionmaker[Session],
+    subscriptions: list[TriggerSubscriptionSnapshot],
+) -> set[str]:
+    _persist(sqlite_session_factory, *subscriptions)
+    repository = TriggerSubscriptionRepository(session_factory=sqlite_session_factory)
+    rows = repository.list_due_for_refresh(
+        credential_due_at=NOW + dify_config.TRIGGER_PROVIDER_CREDENTIAL_THRESHOLD_SECONDS,
+        subscription_due_at=NOW + dify_config.TRIGGER_PROVIDER_SUBSCRIPTION_THRESHOLD_SECONDS,
+        after_id=None,
+        limit=50,
     )
-    subscription.id = f"subscription-{name}"
-    return subscription
+    return {row.subscription_id for row in rows}
 
 
-@pytest.mark.parametrize(
-    ("credential_expires_at", "should_refresh"),
-    [
-        (NOW + 3600, False),
-        (NOW + 200, True),
-        (-1, False),
-    ],
-)
-def test_refresh_oauth_if_expired_respects_threshold(credential_expires_at: int, should_refresh: bool) -> None:
-    subscription = _subscription(name="oauth", credential_expires_at=credential_expires_at)
+def test_configured_thresholds_do_not_reselect_freshly_renewed_one_hour_rows(
+    sqlite_session_factory: sessionmaker[Session],
+    sqlite_engine: Engine,
+) -> None:
+    fresh_oauth = replace(_snapshot(), credential_expires_at=NOW + 3600, expires_at=-1)
+    due_oauth = replace(_snapshot(), credential_expires_at=NOW + 200, expires_at=-1)
+    never_oauth = replace(_snapshot(), credential_expires_at=-1, expires_at=-1)
+    fresh_lease = replace(_snapshot(), credential_expires_at=-1, expires_at=NOW + 3600)
+    due_lease = replace(_snapshot(), credential_expires_at=-1, expires_at=NOW + 200)
+    never_lease = replace(_snapshot(), credential_expires_at=-1, expires_at=-1)
 
-    with patch(
-        "tasks.trigger_subscription_refresh_tasks.TriggerProviderService.refresh_oauth_token",
-        return_value={"result": "ok"},
-    ) as refresh:
-        _refresh_oauth_if_expired(tenant_id="tenant-123", subscription=subscription, now=NOW)
+    due = _due_ids(
+        sqlite_session_factory,
+        [fresh_oauth, due_oauth, never_oauth, fresh_lease, due_lease, never_lease],
+    )
 
-    if should_refresh:
-        refresh.assert_called_once_with(tenant_id="tenant-123", subscription_id=subscription.id)
-    else:
-        refresh.assert_not_called()
+    assert due == {due_oauth.id, due_lease.id}
 
-
-@pytest.mark.parametrize(
-    ("expires_at", "should_refresh"),
-    [
-        (NOW + 3600, False),
-        (NOW + 200, True),
-        (-1, False),
-    ],
-)
-def test_refresh_subscription_if_expired_respects_threshold(expires_at: int, should_refresh: bool) -> None:
-    subscription = _subscription(name="lease", expires_at=expires_at)
-
-    with patch(
-        "tasks.trigger_subscription_refresh_tasks.TriggerProviderService.refresh_subscription",
-        return_value={"result": "ok"},
-    ) as refresh:
-        _refresh_subscription_if_expired(tenant_id="tenant-123", subscription=subscription, now=NOW)
-
-    if should_refresh:
-        refresh.assert_called_once_with(tenant_id="tenant-123", subscription_id=subscription.id, now=NOW)
-    else:
-        refresh.assert_not_called()
-
-
-def test_build_due_filter_skips_fresh_token_and_never_expire(sqlite_session: Session) -> None:
-    due_filter = _build_due_filter(NOW)
-
-    fresh = _subscription(name="fresh-oauth", credential_expires_at=NOW + 3600)
-    due_oauth = _subscription(name="due-oauth", credential_expires_at=NOW + 200)
-    never_oauth = _subscription(name="never-oauth", credential_expires_at=-1)
-    fresh_lease = _subscription(name="fresh-lease", expires_at=NOW + 3600)
-    due_lease = _subscription(name="due-lease", expires_at=NOW + 200)
-    never_lease = _subscription(name="never-lease", expires_at=-1)
-
-    sqlite_session.add_all([fresh, due_oauth, never_oauth, fresh_lease, due_lease, never_lease])
-    sqlite_session.flush()
-
-    due_ids = set(sqlite_session.scalars(select(TriggerSubscription.id).where(due_filter)))
-
-    assert due_ids == {due_oauth.id, due_lease.id}
+    pool = sqlite_engine.pool
+    assert isinstance(pool, QueuePool)
+    assert pool.checkedout() == 0

@@ -1,30 +1,68 @@
-import base64
-import json
-from collections.abc import Iterator
+from __future__ import annotations
+
+import inspect
+from collections.abc import Callable, Iterator
 from inspect import unwrap
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Flask
-from sqlalchemy.orm import Session
-from werkzeug.exceptions import BadRequest, UnprocessableEntity
+from werkzeug.exceptions import Forbidden
 
-from controllers.console import wraps as console_wraps
-from controllers.console.billing.billing import Invoices, PartnerTenants, Subscription, SubscriptionQuery
+from controllers.common.rbac import RBACPermission, Workspace
+from controllers.console import flask_admission
+from controllers.console.billing.billing import Invoices, Subscription, SubscriptionQuery
 from controllers.console.billing.error import (
+    AnnualDiscountActiveError,
     BillingOperationFailedError,
     BillingUnavailableError,
 )
-from enums import CloudPlan, DeploymentEdition
+from enums import CloudPlan
+from enums.account import TenantAccountRole
+from libs.login import AccountWithTenant
 from machinery.context import RequestContext
-from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
-from models.model import DifySetup
+from services.billing_client import billing
+from services.enterprise.rbac_service import RBACService
 from services.errors.billing import (
-    BillingUpstreamInvalidResponseError,
-    BillingUpstreamUnavailableError,
+    UnknownErrorReason,
 )
-from tests.unit_tests.config_override import config_overrides_context
+from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.controllers.rbac_introspection import all_rbac_checks
+from tests.helpers.unit.model_factories import make_account
+
+
+def _admission_injector(method: Callable[..., object]) -> Callable[..., object]:
+    current: Callable[..., object] = method
+    while "inject_request_context" not in current.__code__.co_qualname:
+        wrapped = vars(current).get("__wrapped__")
+        assert callable(wrapped)
+        current = wrapped
+    return current
+
+
+def _record_check_access(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    allowed: bool,
+) -> list[tuple[str, str | None, str, str | None, str | None]]:
+    calls: list[tuple[str, str | None, str, str | None, str | None]] = []
+
+    def check(
+        tenant_id: str,
+        account_id: str | None,
+        *,
+        scene: str,
+        resource_type: str | None = None,
+        resource_id: str | None = None,
+        language: str | None = None,
+    ) -> bool:
+        del language
+        calls.append((tenant_id, account_id, scene, resource_type, resource_id))
+        return allowed
+
+    monkeypatch.setattr(RBACService.CheckAccess, "check", check)
+    return calls
 
 
 class TestBillingPortal:
@@ -64,7 +102,9 @@ class TestBillingPortal:
         resource = Subscription()
         method = unwrap(resource.get)
         query = SubscriptionQuery(plan=CloudPlan.PROFESSIONAL, interval="month")
-        billing_portal.get_subscription.return_value = {"url": "https://billing.example.com/checkout"}
+        billing_portal.get_subscription.return_value = billing.GetSubscriptionPaymentLinkReply(
+            url="https://billing.example.com/checkout"
+        )
 
         with app.test_request_context("/billing/subscription"):
             result = method(resource, query, request_context)
@@ -84,7 +124,7 @@ class TestBillingPortal:
     ) -> None:
         resource = Invoices()
         method = unwrap(resource.get)
-        billing_portal.get_invoices.return_value = {"url": "https://billing.example.com/portal"}
+        billing_portal.get_invoices.return_value = billing.GetInvoicesReply(url="https://billing.example.com/portal")
 
         with app.test_request_context("/billing/invoices"):
             result = method(resource, request_context)
@@ -100,7 +140,7 @@ class TestBillingPortal:
     ) -> None:
         resource = Invoices()
         method = unwrap(resource.get)
-        billing_portal.get_invoices.side_effect = BillingUpstreamUnavailableError
+        billing_portal.get_invoices.side_effect = billing.BillingInvoiceUpstreamUnavailableError
 
         with app.test_request_context("/billing/invoices"):
             with pytest.raises(BillingUnavailableError) as exc_info:
@@ -121,7 +161,7 @@ class TestBillingPortal:
         resource = Subscription()
         method = unwrap(resource.get)
         query = SubscriptionQuery(plan=CloudPlan.PROFESSIONAL, interval="month")
-        billing_portal.get_subscription.side_effect = BillingUpstreamInvalidResponseError
+        billing_portal.get_subscription.side_effect = billing.BillingSubscriptionUpstreamInvalidResponseError
 
         with app.test_request_context("/billing/subscription"):
             with pytest.raises(BillingOperationFailedError) as exc_info:
@@ -133,247 +173,217 @@ class TestBillingPortal:
             "status": 502,
         }
 
-
-@pytest.mark.parametrize(
-    "sqlite_session",
-    [(DifySetup, Account, Tenant, TenantAccountJoin)],
-    indirect=True,
-)
-class TestPartnerTenants:
-    """Unit tests for PartnerTenants controller."""
-
-    @pytest.fixture
-    def app(self):
-        """Create Flask app for testing."""
-        app = Flask(__name__)
-        app.config["TESTING"] = True
-        app.config["SECRET_KEY"] = "test-secret-key"
-        return app
-
-    @pytest.fixture
-    def mock_account(self, sqlite_session: Session):
-        """Persist an initialized account with an owner workspace membership."""
-        tenant = Tenant(name="Billing Tenant")
-        account = Account(name="Billing User", email="test@example.com")
-        sqlite_session.add_all([tenant, account])
-        sqlite_session.flush()
-        sqlite_session.add_all(
-            [
-                TenantAccountJoin(
-                    tenant_id=tenant.id,
-                    account_id=account.id,
-                    current=True,
-                    role=TenantAccountRole.OWNER,
-                    invited_by=None,
+    @pytest.mark.parametrize(
+        ("error", "expected"),
+        [
+            (
+                billing.BillingSubscriptionUpstreamInvalidResponseError(
+                    status_code=409, reason="ANNUAL_DISCOUNT_ACTIVE"
                 ),
-                DifySetup(version="test"),
-            ]
+                AnnualDiscountActiveError,
+            ),
+            (
+                billing.BillingSubscriptionUpstreamInvalidResponseError(status_code=400, reason="MISSING_PLAN"),
+                BillingOperationFailedError,
+            ),
+            (
+                billing.BillingSubscriptionUpstreamUnavailableError(
+                    status_code=500, reason="CREATE_SUBSCRIPTION_PAYMENT_LINK_FAILED"
+                ),
+                BillingUnavailableError,
+            ),
+            (
+                billing.BillingSubscriptionUpstreamUnavailableError(status_code=429, reason="REQUEST_IN_PROGRESS"),
+                BillingUnavailableError,
+            ),
+            (
+                billing.BillingSubscriptionUpstreamInvalidResponseError(
+                    status_code=409, reason=UnknownErrorReason("PLAN_SHIPPED_LATER")
+                ),
+                BillingOperationFailedError,
+            ),
+            (
+                billing.BillingSubscriptionUpstreamUnavailableError(
+                    status_code=503, reason=UnknownErrorReason("PLAN_SHIPPED_LATER")
+                ),
+                BillingUnavailableError,
+            ),
+            (billing.BillingSubscriptionUpstreamInvalidResponseError(status_code=400), BillingOperationFailedError),
+            (billing.BillingSubscriptionUpstreamUnavailableError(), BillingUnavailableError),
+        ],
+    )
+    def test_get_subscription_maps_upstream_errors(
+        self,
+        app: Flask,
+        request_context: RequestContext,
+        billing_portal: MagicMock,
+        error: billing.BillingSubscriptionUpstreamError,
+        expected: type[Exception],
+    ) -> None:
+        resource = Subscription()
+        billing_portal.get_subscription.side_effect = error
+
+        with app.test_request_context("/billing/subscription"), pytest.raises(expected) as exc_info:
+            unwrap(resource.get)(
+                resource, SubscriptionQuery(plan=CloudPlan.PROFESSIONAL, interval="month"), request_context
+            )
+
+        assert exc_info.value.__cause__ is error
+
+    @pytest.mark.parametrize(
+        ("error", "expected"),
+        [
+            (
+                billing.BillingInvoiceUpstreamInvalidResponseError(status_code=400, reason="INVALID_INVOICE_REQUEST"),
+                BillingOperationFailedError,
+            ),
+            (
+                billing.BillingInvoiceUpstreamUnavailableError(status_code=500, reason="CREATE_INVOICE_PORTAL_FAILED"),
+                BillingUnavailableError,
+            ),
+            (
+                billing.BillingInvoiceUpstreamInvalidResponseError(
+                    status_code=409, reason=UnknownErrorReason("INVOICE_SHIPPED_LATER")
+                ),
+                BillingOperationFailedError,
+            ),
+            (billing.BillingInvoiceUpstreamUnavailableError(status_code=502), BillingUnavailableError),
+        ],
+    )
+    def test_get_invoices_maps_every_reason_to_a_generic_billing_error(
+        self,
+        app: Flask,
+        request_context: RequestContext,
+        billing_portal: MagicMock,
+        error: billing.BillingInvoiceUpstreamError,
+        expected: type[Exception],
+    ) -> None:
+        resource = Invoices()
+        billing_portal.get_invoices.side_effect = error
+
+        with app.test_request_context("/billing/invoices"), pytest.raises(expected) as exc_info:
+            unwrap(resource.get)(resource, request_context)
+
+        assert exc_info.value.__cause__ is error
+
+    @pytest.mark.parametrize(
+        ("method", "expected_scene"),
+        [
+            (Subscription.get, RBACPermission.BILLING_MANAGE),
+            (Invoices.get, RBACPermission.BILLING_SUBSCRIPTION_MANAGE),
+        ],
+    )
+    def test_billing_endpoints_declare_roles_and_workspace_rbac_checks(
+        self,
+        method: Callable[..., object],
+        expected_scene: RBACPermission,
+    ) -> None:
+        allowed_roles = inspect.getclosurevars(_admission_injector(method)).nonlocals["allowed_roles"]
+        assert allowed_roles == frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN})
+        assert [(check.scene, type(check.locator)) for check in all_rbac_checks(method)] == [
+            (expected_scene, Workspace)
+        ]
+
+    @pytest.mark.parametrize("method", [Subscription.get, Invoices.get])
+    @pytest.mark.parametrize("role", [TenantAccountRole.EDITOR, TenantAccountRole.NORMAL])
+    def test_billing_endpoints_reject_non_manager_when_rbac_is_disabled(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        billing_portal: MagicMock,
+        method: Callable[..., object],
+        role: TenantAccountRole,
+    ) -> None:
+        account = make_account(name="Member", email="member@example.com", role=role)
+        apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
+        monkeypatch.setattr(
+            flask_admission,
+            "current_account_with_tenant",
+            lambda: AccountWithTenant(account=account, tenant_id="tenant-1"),
         )
-        sqlite_session.commit()
-        account._current_tenant = tenant
-        sqlite_session.expunge(account)
-        return account
 
-    @pytest.fixture
-    def partner_tenant_bindings(self):
-        service = MagicMock()
-        with patch(
-            "controllers.console.billing.billing.application_services",
-            return_value=SimpleNamespace(partner_tenant_bindings=service),
-        ):
-            yield service
+        with app.test_request_context(), pytest.raises(Forbidden):
+            _admission_injector(method)(None)
 
-    @pytest.fixture
-    def mock_decorators(self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session):
-        """Keep authentication mocked while the setup guard uses SQLite."""
-        console_wraps._is_setup_completed.reset_success()
-        monkeypatch.setattr(console_wraps.db, "session", sqlite_session)
-        with (
-            config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, LOGIN_DISABLED=False),
-            patch("libs.login.check_csrf_token") as mock_csrf,
-        ):
-            mock_csrf.return_value = None
-            yield mock_csrf
-        console_wraps._is_setup_completed.reset_success()
+        billing_portal.get_subscription.assert_not_called()
+        billing_portal.get_invoices.assert_not_called()
 
-    def test_put_success(self, app: Flask, mock_account, partner_tenant_bindings, mock_decorators):
-        """Test successful partner tenants bindings sync."""
-        # Arrange
-        partner_key_encoded = base64.b64encode(b"partner-key-123").decode("utf-8")
-        click_id = "click-id-789"
-        expected_response = {"result": "success", "data": {"synced": True}}
-
-        partner_tenant_bindings.sync.return_value = expected_response
-
-        with app.test_request_context(
-            method="PUT",
-            json={"click_id": click_id},
-            path=f"/billing/partners/{partner_key_encoded}/tenants",
-        ):
-            with (
-                patch(
-                    "controllers.console.wraps.current_account_with_tenant",
-                    return_value=(mock_account, mock_account.current_tenant_id),
-                ),
-                patch("libs.login._get_user", return_value=mock_account),
-            ):
-                resource = PartnerTenants()
-                result = resource.put(partner_key_encoded)
-
-        # Assert
-        assert result == expected_response
-        partner_tenant_bindings.sync.assert_called_once_with(
-            account_id=mock_account.id,
-            partner_key="partner-key-123",
-            click_id=click_id,
+    @pytest.mark.parametrize(
+        ("method", "expected_scene", "path"),
+        [
+            (Subscription.get, RBACPermission.BILLING_MANAGE, "/billing/subscription?plan=professional&interval=month"),
+            (Invoices.get, RBACPermission.BILLING_SUBSCRIPTION_MANAGE, "/billing/invoices"),
+        ],
+    )
+    def test_billing_endpoints_reject_unauthorized_member_when_rbac_is_enabled(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        billing_portal: MagicMock,
+        method: Callable[..., object],
+        expected_scene: RBACPermission,
+        path: str,
+    ) -> None:
+        account = make_account(name="Member", email="member@example.com", role=TenantAccountRole.NORMAL)
+        apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
+        monkeypatch.setattr(
+            flask_admission,
+            "current_account_with_tenant",
+            lambda: AccountWithTenant(account=account, tenant_id="tenant-1"),
         )
+        check_calls = _record_check_access(monkeypatch, allowed=False)
 
-    def test_put_invalid_partner_key_base64(self, app: Flask, mock_account, partner_tenant_bindings, mock_decorators):
-        """Test that invalid base64 partner_key raises BadRequest."""
-        # Arrange
-        invalid_partner_key = "invalid-base64-!@#$"
-        click_id = "click-id-789"
+        with app.test_request_context(path), pytest.raises(Forbidden):
+            _admission_injector(method)(None)
 
-        with app.test_request_context(
-            method="PUT",
-            json={"click_id": click_id},
-            path=f"/billing/partners/{invalid_partner_key}/tenants",
-        ):
-            with (
-                patch(
-                    "controllers.console.wraps.current_account_with_tenant",
-                    return_value=(mock_account, mock_account.current_tenant_id),
-                ),
-                patch("libs.login._get_user", return_value=mock_account),
-            ):
-                resource = PartnerTenants()
+        assert check_calls == [("tenant-1", "account-1", expected_scene, None, None)]
+        billing_portal.get_subscription.assert_not_called()
+        billing_portal.get_invoices.assert_not_called()
 
-                # Act & Assert
-                with pytest.raises(BadRequest) as exc_info:
-                    resource.put(invalid_partner_key)
-                assert "Invalid partner_key" in str(exc_info.value)
+    @pytest.mark.parametrize(
+        ("resource_cls", "expected_scene", "path", "select_service_method"),
+        [
+            (
+                Subscription,
+                RBACPermission.BILLING_MANAGE,
+                "/billing/subscription?plan=professional&interval=month",
+                lambda portal: portal.get_subscription,
+            ),
+            (
+                Invoices,
+                RBACPermission.BILLING_SUBSCRIPTION_MANAGE,
+                "/billing/invoices",
+                lambda portal: portal.get_invoices,
+            ),
+        ],
+    )
+    def test_billing_endpoints_allow_authorized_member_when_rbac_is_enabled(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        billing_portal: MagicMock,
+        resource_cls: type[Subscription] | type[Invoices],
+        expected_scene: RBACPermission,
+        path: str,
+        select_service_method: Callable[[MagicMock], MagicMock],
+    ) -> None:
+        account = make_account(name="Member", email="member@example.com", role=TenantAccountRole.NORMAL)
+        apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
+        monkeypatch.setattr(
+            flask_admission,
+            "current_account_with_tenant",
+            lambda: AccountWithTenant(account=account, tenant_id="tenant-1"),
+        )
+        check_calls = _record_check_access(monkeypatch, allowed=True)
+        billing_portal.get_subscription.return_value = billing.GetSubscriptionPaymentLinkReply(
+            url="https://billing.example.com/checkout"
+        )
+        billing_portal.get_invoices.return_value = billing.GetInvoicesReply(url="https://billing.example.com/portal")
 
-    def test_put_missing_click_id(self, app: Flask, mock_account, partner_tenant_bindings, mock_decorators):
-        """Test that missing click_id raises UnprocessableEntity (422)."""
-        # Arrange
-        partner_key_encoded = base64.b64encode(b"partner-key-123").decode("utf-8")
+        with app.test_request_context(path):
+            result = _admission_injector(resource_cls.get)(resource_cls())
 
-        with app.test_request_context(
-            method="PUT",
-            json={},
-            path=f"/billing/partners/{partner_key_encoded}/tenants",
-        ):
-            with (
-                patch(
-                    "controllers.console.wraps.current_account_with_tenant",
-                    return_value=(mock_account, mock_account.current_tenant_id),
-                ),
-                patch("libs.login._get_user", return_value=mock_account),
-            ):
-                resource = PartnerTenants()
-
-                # Act & Assert
-                # Validation should raise UnprocessableEntity (422) for missing required field
-                with pytest.raises(UnprocessableEntity):
-                    resource.put(partner_key_encoded)
-
-    def test_put_billing_service_json_decode_error(
-        self, app: Flask, mock_account, partner_tenant_bindings, mock_decorators
-    ):
-        """Test handling of billing service JSON decode error.
-
-        When billing service returns non-200 status code with invalid JSON response,
-        response.json() raises JSONDecodeError. This exception propagates to the controller
-        and should be handled by the global error handler (handle_general_exception),
-        which returns a 500 status code with error details.
-
-        Note: In unit tests, when directly calling resource.put(), the exception is raised
-        directly. In actual Flask application, the error handler would catch it and return
-        a 500 response with JSON: {"code": "unknown", "message": "...", "status": 500}
-        """
-        # Arrange
-        partner_key_encoded = base64.b64encode(b"partner-key-123").decode("utf-8")
-        click_id = "click-id-789"
-
-        # Simulate JSON decode error when billing service returns invalid JSON
-        # This happens when billing service returns non-200 with empty/invalid response body
-        json_decode_error = json.JSONDecodeError("Expecting value", "", 0)
-        partner_tenant_bindings.sync.side_effect = json_decode_error
-
-        with app.test_request_context(
-            method="PUT",
-            json={"click_id": click_id},
-            path=f"/billing/partners/{partner_key_encoded}/tenants",
-        ):
-            with (
-                patch(
-                    "controllers.console.wraps.current_account_with_tenant",
-                    return_value=(mock_account, mock_account.current_tenant_id),
-                ),
-                patch("libs.login._get_user", return_value=mock_account),
-            ):
-                resource = PartnerTenants()
-
-                # Act & Assert
-                # JSONDecodeError will be raised from the controller
-                # In actual Flask app, this would be caught by handle_general_exception
-                # which returns: {"code": "unknown", "message": str(e), "status": 500}
-                with pytest.raises(json.JSONDecodeError) as exc_info:
-                    resource.put(partner_key_encoded)
-
-                # Verify the exception is JSONDecodeError
-                assert isinstance(exc_info.value, json.JSONDecodeError)
-                assert "Expecting value" in str(exc_info.value)
-
-    def test_put_empty_click_id(self, app: Flask, mock_account, partner_tenant_bindings, mock_decorators):
-        """Test that empty click_id raises BadRequest."""
-        # Arrange
-        partner_key_encoded = base64.b64encode(b"partner-key-123").decode("utf-8")
-        click_id = ""
-
-        with app.test_request_context(
-            method="PUT",
-            json={"click_id": click_id},
-            path=f"/billing/partners/{partner_key_encoded}/tenants",
-        ):
-            with (
-                patch(
-                    "controllers.console.wraps.current_account_with_tenant",
-                    return_value=(mock_account, mock_account.current_tenant_id),
-                ),
-                patch("libs.login._get_user", return_value=mock_account),
-            ):
-                resource = PartnerTenants()
-
-                # Act & Assert
-                with pytest.raises(BadRequest) as exc_info:
-                    resource.put(partner_key_encoded)
-                assert "Invalid partner information" in str(exc_info.value)
-
-    def test_put_empty_partner_key_after_decode(
-        self, app: Flask, mock_account, partner_tenant_bindings, mock_decorators
-    ):
-        """Test that empty partner_key after decode raises BadRequest."""
-        # Arrange
-        # Base64 encode an empty string
-        empty_partner_key_encoded = base64.b64encode(b"").decode("utf-8")
-        click_id = "click-id-789"
-
-        with app.test_request_context(
-            method="PUT",
-            json={"click_id": click_id},
-            path=f"/billing/partners/{empty_partner_key_encoded}/tenants",
-        ):
-            with (
-                patch(
-                    "controllers.console.wraps.current_account_with_tenant",
-                    return_value=(mock_account, mock_account.current_tenant_id),
-                ),
-                patch("libs.login._get_user", return_value=mock_account),
-            ):
-                resource = PartnerTenants()
-
-                # Act & Assert
-                with pytest.raises(BadRequest) as exc_info:
-                    resource.put(empty_partner_key_encoded)
-                assert "Invalid partner information" in str(exc_info.value)
+        assert check_calls == [("tenant-1", "account-1", expected_scene, None, None)]
+        select_service_method(billing_portal).assert_called_once()
+        assert isinstance(result, dict)
+        assert "url" in result
