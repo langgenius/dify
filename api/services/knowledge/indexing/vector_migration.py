@@ -1,16 +1,24 @@
 """Migrate knowledge indexes one dataset at a time, without sharing a transaction."""
 
-import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import NamedTuple, Protocol
+from typing import Protocol
 
+from pydantic import BaseModel
+
+from core.rag.datasource.vdb.vector_base import VectorStoreDict
 from core.rag.models.document import ChildDocument, Document
 from services.knowledge.entities.resource_scope import DatasetRef
 
 
-class MigrationDataset(NamedTuple):
+class IndexRoute(BaseModel, frozen=True, hide_input_in_errors=True):
+    type: str
+    vector_store: VectorStoreDict | None = None  # Legacy routes may contain only the backend type.
+
+
+@dataclass(frozen=True)
+class MigrationDataset:
     ref: DatasetRef
     index_struct: str | None
 
@@ -28,7 +36,8 @@ class VectorWriter(Protocol):
     def create(self, texts: list[Document] | list[ChildDocument], /) -> None: ...
 
 
-class MigrationIndex(NamedTuple):
+@dataclass(frozen=True)
+class MigrationIndex:
     collection_name: str
     index_struct: str
     vector: VectorWriter
@@ -58,17 +67,15 @@ class VectorMigration:
             for dataset in datasets:
                 total += 1
                 dataset_id = dataset.ref.dataset_id
-                report(
-                    f"Processing the {total} dataset {dataset_id}. {created} created, {skipped} skipped.", Progress.INFO
-                )
+                counts = f"{created} created, {skipped} skipped."
+                report(f"Processing the {total} dataset {dataset_id}. {counts}", Progress.INFO)
                 report(f"Creating dataset vector database index: {dataset_id}", Progress.INFO)
                 try:
-                    route = json.loads(dataset.index_struct) if dataset.index_struct else None
-                    if route and route["type"] == self.target:
+                    route = dataset.index_struct
+                    if route and IndexRoute.model_validate_json(route).type == self.target:
                         skipped += 1
                     else:
-                        index_struct = self._rebuild(dataset.ref, report)
-                        self.store.save_vector_index(dataset.ref, index_struct)
+                        self.store.save_vector_index(dataset.ref, self._rebuild(dataset.ref, report))
                         created += 1
                         report(f"Successfully migrated dataset {dataset_id}.", Progress.INFO)
                 except Exception as exc:
@@ -77,10 +84,7 @@ class VectorMigration:
         report(f"Migration complete. Created {created} dataset indexes. Skipped {skipped} datasets.", Progress.SUCCESS)
 
     def _rebuild(self, ref: DatasetRef, report: Reporter) -> str:
-        """Return only the new route so a failed database write cannot retain the vector client.
-
-        External deletes cannot be rolled back. A failed rebuild leaves the stored route unchanged.
-        """
+        """Release the client before saving. Failures preserve the old route but cannot undo external deletes."""
         index = self.prepare(ref)
         report(f"Migrating dataset {ref.dataset_id}.", Progress.INFO)
         label = f"vector index {index.collection_name} for dataset {ref.dataset_id}."
@@ -91,17 +95,15 @@ class VectorMigration:
             raise
         report(f"Deleted {label}", Progress.SUCCESS)
 
-        documents = self.store.vector_documents(ref)
-        if documents:
+        if documents := self.store.vector_documents(ref):
             count = len(documents)
             report(
                 f"Creating vector index with {count} documents of {count} segments for dataset {ref.dataset_id}.",
                 Progress.SUCCESS,
             )
             try:
-                children = [child for doc in documents for child in doc.children or ()]
                 index.vector.create(documents)
-                if children:
+                if children := [child for doc in documents for child in doc.children or ()]:
                     index.vector.create(children)
             except Exception:
                 # Keep the existing CLI error text for operators parsing command output.

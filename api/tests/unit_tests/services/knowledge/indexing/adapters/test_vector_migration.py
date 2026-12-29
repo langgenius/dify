@@ -27,7 +27,7 @@ def test_collection_name_preserves_backend_casing(sqlite_session: Session, targe
 
 
 @pytest.mark.parametrize("bound", [False, True])
-def test_prepare_uses_detached_destination_and_explicit_session(
+def test_prepare_uses_resolved_destination_without_a_session(
     sqlite_session_factory: sessionmaker[Session], config_overrides: Callable[..., None], tmp_path: Path, bound: bool
 ) -> None:
     """Initialize a real local Qdrant index without flushing or publishing its route."""
@@ -57,10 +57,11 @@ def test_prepare_uses_detached_destination_and_explicit_session(
     assert isinstance(index.vector, Vector)
     assert index.vector._vector_processor.get_type() == VectorType.QDRANT
     assert index.vector._vector_processor.collection_name == expected
-    assert index.vector._session is not None
-    assert not index.vector._session.in_transaction()
+    assert index.vector._session is None
     with sqlite_session_factory() as session:
-        assert session.get_one(Dataset, dataset.id).index_struct is None
+        stored = session.get_one(Dataset, dataset.id)
+        assert stored.index_struct is None
+        assert stored.collection_binding_id == dataset.collection_binding_id
 
 
 def test_unsupported_destination_is_rejected(sqlite_session_factory: sessionmaker[Session]) -> None:

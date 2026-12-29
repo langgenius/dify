@@ -22,7 +22,14 @@ class _Store:
             return []
         return [
             MigrationDataset(DatasetRef("tenant", name), value)
-            for name, value in (("malformed", "{"), ("skip", '{"type":"target"}'), ("broken", None), ("last", None))
+            for name, value in (
+                ("malformed", "{"),
+                ("bad-type", '{"type":3}'),
+                ("bad-prefix", '{"type":"target","vector_store":{"class_prefix":42}}'),
+                ("skip", '{"type":"target"}'),
+                ("broken", None),
+                ("last", None),
+            )
         ]
 
     def vector_documents(self, ref: DatasetRef) -> list[Document]:
@@ -60,7 +67,8 @@ def test_only_successful_indexes_are_saved() -> None:
 
     assert operations == ["delete broken", "delete last", "create last text"]
     assert store.saved == {"last": '{"type":"target"}'}
-    assert sum(line.startswith("Error creating dataset index:") for line in reports) == 2
+    assert sum(line.startswith("Error creating dataset index: ValidationError") for line in reports) == 3
+    assert "Error creating dataset index: OSError offline" in reports
     assert reports[-1] == "Migration complete. Created 1 dataset indexes. Skipped 1 datasets."
 
 

@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import Engine, event, select
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.rag.index_processor.constant.index_type import IndexStructureType
@@ -89,13 +89,6 @@ def test_vector_index_writes_are_independent_and_tenant_scoped(
             "failed": None,
             "last": "last-index",
         }
-
-
-def test_migration_page_error_propagates(sqlite_session_factory: sessionmaker[Session]) -> None:
-    with sqlite_session_factory.begin() as session:
-        session.connection().exec_driver_sql("ALTER TABLE datasets RENAME TO unavailable_datasets")
-    with pytest.raises(OperationalError, match="no such table"):
-        _repository(sqlite_session_factory).vector_migration_page(1)
 
 
 def test_rbac_maintainer_lookup_requires_owning_workspace(sqlite_session_factory: sessionmaker[Session]) -> None:

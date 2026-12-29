@@ -1,22 +1,25 @@
 """CLI contracts for vector database migration."""
 
 import json
+import sys
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import FrameType
 
 import pytest
 from click.testing import CliRunner
 from flask import Flask
 from sqlalchemy import Engine, event, select
 from sqlalchemy.engine.interfaces import DBAPIConnection
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import ConnectionPoolEntry, PoolProxiedConnection
 
 from commands import vector
-from core.rag.datasource.vdb.vector_factory import AbstractVectorFactory, Vector
+from core.rag.datasource.vdb.vector_factory import AbstractVectorFactory
 from core.rag.datasource.vdb.vector_type import VectorType
 from core.rag.embedding.cached_embedding import CacheEmbedding
 from core.rag.entities import ParentMode
@@ -204,18 +207,16 @@ def test_retry_only_failed_dataset_across_pages(
         assert all(row.index_struct_dict == route for row in session.scalars(select(Dataset)))
 
 
-def test_empty_dataset_clears_only_its_own_local_qdrant_points(
-    local_qdrant: str, sqlite_session_factory: sessionmaker[Session]
-) -> None:
-    """Migrating an empty dataset must leave other groups in its collection intact."""
-    _seed_points(local_qdrant, range(1, 3))
+def test_migration_page_error_propagates(sqlite_session_factory: sessionmaker[Session]) -> None:
+    """Page failures must abort the command without reporting a successful migration."""
     with sqlite_session_factory.begin() as session:
-        _bind_datasets(session, [_dataset(1)])
-
-    result = CliRunner().invoke(vector.vdb_migrate, ["--scope", "knowledge"], catch_exceptions=False)
-    assert result.exit_code == 0
-    assert "Successfully migrated dataset 1." in result.output
-    assert _remaining_points(local_qdrant) == {2}
+        session.connection().exec_driver_sql("ALTER TABLE datasets RENAME TO unavailable_datasets")
+    result = CliRunner().invoke(vector.vdb_migrate, ["--scope", "knowledge"])
+    assert result.exit_code != 0
+    assert isinstance(result.exception, OperationalError)
+    assert "no such table" in str(result.exception)
+    assert "Migration complete." not in result.output
+    assert "Error creating dataset index:" not in result.output
 
 
 def _seed_documents(session: Session, *, doc_form: IndexStructureType, with_children: bool) -> None:
@@ -304,7 +305,8 @@ def test_rebuild_releases_connections(
     doc_form: IndexStructureType,
     with_children: bool,
 ) -> None:
-    """Run the command with cached embeddings and observe actual Qdrant deletes and writes."""
+    """Observe pool leases at entry to real Qdrant initialization, deletes and writes."""
+    from dify_vdb_qdrant.qdrant_vector import QdrantVector, QdrantVectorFactory
     from qdrant_client import QdrantClient
 
     _seed_points(local_qdrant, range(1, 3))
@@ -346,17 +348,30 @@ def test_rebuild_releases_connections(
             embedded.append(row.hash)
 
     def prepare(ref: DatasetRef) -> MigrationIndex:
-        index = prepare_index(
+        return prepare_index(
             ref, session_factory=sqlite_session_factory, target=VectorType.QDRANT, embeddings=CacheEmbedding(model)
         )
-        assert not leases
-        assert isinstance(index.vector, Vector)
-        assert index.vector._session is not None
-        assert not index.vector._session.in_transaction()
-        return index
+
+    # Observe the real provider without replacing its methods or retaining frames that own the storage lock.
+    boundaries = {QdrantVectorFactory.init_vector.__code__, QdrantVector.delete.__code__, QdrantVector.create.__code__}
+    calls: list[tuple[str, int]] = []
+
+    def observe(frame: FrameType, event_name: str, _arg: object) -> None:
+        if event_name == "call" and frame.f_code in boundaries:
+            calls.append((frame.f_code.co_name, len(leases)))
 
     migration = replace(build_vector_migration(), prepare=prepare)
-    vector.migrate_knowledge_vector_database(migration=migration)
+    previous = sys.getprofile()
+    try:
+        sys.setprofile(observe)
+        vector.migrate_knowledge_vector_database(migration=migration)
+    finally:
+        sys.setprofile(previous)
+    writes = 0 if failure == "delete" else 1
+    if with_children and failure not in ("delete", "parents"):
+        writes += 1
+    pair = [("init_vector", 0), ("delete", 0)]
+    assert calls == pair + [("create", 0)] * writes + pair
     output = capsys.readouterr().out
     assert not leases
     assert output.count("Error creating dataset index:") == int(failure is not None)

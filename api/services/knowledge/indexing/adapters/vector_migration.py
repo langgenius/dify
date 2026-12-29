@@ -1,17 +1,15 @@
 """Prepare the existing vector backend for an administrative index rebuild."""
 
-import json
-
-from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.rag.datasource.vdb.vector_factory import Vector
 from core.rag.datasource.vdb.vector_type import VectorType
 from core.rag.embedding.embedding_base import Embeddings
 from models.dataset import Dataset, DatasetCollectionBinding
+from repositories.knowledge.dataset_read_repository import get_dataset_for_tenant
 from services.knowledge.dataset_access import DatasetNotFoundError
 from services.knowledge.entities.resource_scope import DatasetRef
-from services.knowledge.indexing.vector_migration import MigrationIndex
+from services.knowledge.indexing.vector_migration import IndexRoute, MigrationIndex
 
 _PRESERVE_CASE = {
     VectorType.MILVUS,
@@ -59,19 +57,16 @@ def _collection_name(dataset: Dataset, target: str | None, session: Session) -> 
 def prepare_index(
     ref: DatasetRef, *, session_factory: sessionmaker[Session], target: str | None, embeddings: Embeddings | None = None
 ) -> MigrationIndex:
-    """Detach the tenant's dataset before binding queries can autoflush the new route.
-
-    With no explicit embeddings, Vector lazily resolves the dataset's model.
-    """
+    """Resolve the tenant's route before any backend I/O. Missing datasets or bindings abort the rebuild."""
     with session_factory() as session:
-        dataset = session.scalar(
-            select(Dataset).where(Dataset.id == ref.dataset_id, Dataset.tenant_id == ref.tenant_id)
-        )
+        dataset = get_dataset_for_tenant(session, tenant_id=ref.tenant_id, dataset_id=ref.dataset_id)
         if dataset is None:
             raise DatasetNotFoundError()
         name = _collection_name(dataset, target, session)
-        session.expunge(dataset)
-        route = json.dumps({"type": target, "vector_store": {"class_prefix": name}})
-        dataset.index_struct = route
-        vector = Vector(dataset, session=session, embeddings=embeddings)
-    return MigrationIndex(name, route, vector)
+    if target == VectorType.QDRANT and dataset.collection_binding_id:
+        # Use the resolved prefix on this detached copy so Qdrant never falls back to db.session.
+        dataset.collection_binding_id = None
+    route = IndexRoute(type=VectorType(target), vector_store={"class_prefix": name})
+    dataset.index_struct = route.model_dump_json()
+    vector = Vector(dataset, session=None, vector_type=route.type, embeddings=embeddings)
+    return MigrationIndex(name, dataset.index_struct, vector)

@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from dataclasses import fields
-from typing import Protocol
+from typing import Protocol, TypedDict
 
 from sqlalchemy import and_, delete, exists, literal, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -325,6 +325,13 @@ def next_pipeline_dataset_name(session: Session, tenant_id: str, prefix: str) ->
     return candidate
 
 
+class _VectorMetadata(TypedDict):
+    doc_id: str | None
+    doc_hash: str | None
+    document_id: str
+    dataset_id: str
+
+
 class SQLAlchemyDatasetRepository:
     """Own SQL access to tenant-scoped dataset state."""
 
@@ -358,11 +365,8 @@ class SQLAlchemyDatasetRepository:
 
     def vector_migration_page(self, page: int) -> list[MigrationDataset]:
         """Return one global admin page. No ORM rows or transactions escape the read."""
-        stmt = (
-            select(Dataset)
-            .where(Dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY)
-            .order_by(Dataset.created_at.desc())
-        )
+        stmt = select(Dataset).where(Dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY)
+        stmt = stmt.order_by(Dataset.created_at.desc())
         with self._session_factory() as session:
             rows = paginate_query(stmt, page=page, per_page=50, max_per_page=50, session=session)
             return [MigrationDataset(DatasetRef(row.tenant_id, row.id), row.index_struct) for row in rows]
@@ -373,13 +377,13 @@ class SQLAlchemyDatasetRepository:
             Document.doc_form
         )
 
-        def metadata(node: DocumentSegment | ChildChunk) -> dict[str, str | None]:
-            return {
-                "doc_id": node.index_node_id,
-                "doc_hash": node.index_node_hash,
-                "document_id": node.document_id,
-                "dataset_id": ref.dataset_id,
-            }
+        def metadata(node: DocumentSegment | ChildChunk) -> _VectorMetadata:
+            return _VectorMetadata(
+                doc_id=node.index_node_id,
+                doc_hash=node.index_node_hash,
+                document_id=node.document_id,
+                dataset_id=ref.dataset_id,
+            )
 
         documents: list[IndexDocument] = []
         with self._session_factory() as session:
@@ -396,8 +400,7 @@ class SQLAlchemyDatasetRepository:
     def save_vector_index(self, ref: DatasetRef, index_struct: str) -> None:
         """Commit one rebuilt route or roll it back. A deleted or foreign target must fail."""
         with self._session_factory.begin() as session:
-            dataset = _get_dataset(session, ref)
-            if dataset is None:
+            if (dataset := _get_dataset(session, ref)) is None:
                 raise DatasetNotFoundError()
             dataset.index_struct = index_struct
 
