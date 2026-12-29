@@ -741,6 +741,20 @@ export type ExternalHitTestingResponse = {
   records: Array<ExternalHitTestingRecordResponse>
 }
 
+export type FileScanPolicyResponse = {
+  enabled: boolean
+  on_unavailable: string
+  on_unscannable: string
+  provider_id?: string | null
+}
+
+export type FileScanPolicyPayload = {
+  enabled: boolean
+  on_unavailable?: FileScanFallbackAction
+  on_unscannable?: FileScanFallbackAction
+  provider_id?: string | null
+}
+
 export type DatasetGraphResponse = {
   entities: Array<GraphEntityResponse>
   relations: Array<GraphRelationResponse>
@@ -756,20 +770,6 @@ export type DatasetGraphStatsResponse = {
   last_error: string | null
   last_failed_at: number | null
   relation_count: number
-}
-
-export type FileScanPolicyResponse = {
-  enabled: boolean
-  on_unavailable: string
-  on_unscannable: string
-  provider_id?: string | null
-}
-
-export type FileScanPolicyPayload = {
-  enabled: boolean
-  on_unavailable?: FileScanFallbackAction
-  on_unscannable?: FileScanFallbackAction
-  provider_id?: string | null
 }
 
 export type HitTestingPayload = {
@@ -1240,6 +1240,8 @@ export type ExternalHitTestingRecordResponse = {
   title?: string | null
 }
 
+export type FileScanFallbackAction = 'allow' | 'block'
+
 export type GraphEntityResponse = {
   description: string
   display_name: string
@@ -1257,8 +1259,6 @@ export type GraphRelationResponse = {
   target_entity_id: string
   weight: number
 }
-
-export type FileScanFallbackAction = 'allow' | 'block'
 
 export type HitTestingExternalRetrievalModel = {
   score_threshold?: number | null

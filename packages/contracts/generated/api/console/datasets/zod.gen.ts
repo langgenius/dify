@@ -564,6 +564,16 @@ export const zExternalHitTestingPayload = z.object({
 })
 
 /**
+ * FileScanPolicyResponse
+ */
+export const zFileScanPolicyResponse = z.object({
+  enabled: z.boolean(),
+  on_unavailable: z.string(),
+  on_unscannable: z.string(),
+  provider_id: z.string().nullish(),
+})
+
+/**
  * DatasetGraphStatsResponse
  */
 export const zDatasetGraphStatsResponse = z.object({
@@ -574,16 +584,6 @@ export const zDatasetGraphStatsResponse = z.object({
   last_error: z.string().nullable(),
   last_failed_at: z.int().nullable(),
   relation_count: z.int(),
-})
-
-/**
- * FileScanPolicyResponse
- */
-export const zFileScanPolicyResponse = z.object({
-  enabled: z.boolean(),
-  on_unavailable: z.string(),
-  on_unscannable: z.string(),
-  provider_id: z.string().nullish(),
 })
 
 /**
@@ -1052,6 +1052,21 @@ export const zExternalHitTestingResponse = z.object({
 })
 
 /**
+ * FileScanFallbackAction
+ */
+export const zFileScanFallbackAction = z.enum(['allow', 'block'])
+
+/**
+ * FileScanPolicyPayload
+ */
+export const zFileScanPolicyPayload = z.object({
+  enabled: z.boolean(),
+  on_unavailable: zFileScanFallbackAction.optional().default('block'),
+  on_unscannable: zFileScanFallbackAction.optional().default('block'),
+  provider_id: z.string().nullish(),
+})
+
+/**
  * GraphEntityResponse
  */
 export const zGraphEntityResponse = z.object({
@@ -1081,21 +1096,6 @@ export const zGraphRelationResponse = z.object({
 export const zDatasetGraphResponse = z.object({
   entities: z.array(zGraphEntityResponse),
   relations: z.array(zGraphRelationResponse),
-})
-
-/**
- * FileScanFallbackAction
- */
-export const zFileScanFallbackAction = z.enum(['allow', 'block'])
-
-/**
- * FileScanPolicyPayload
- */
-export const zFileScanPolicyPayload = z.object({
-  enabled: z.boolean(),
-  on_unavailable: zFileScanFallbackAction.optional().default('block'),
-  on_unscannable: zFileScanFallbackAction.optional().default('block'),
-  provider_id: z.string().nullish(),
 })
 
 /**

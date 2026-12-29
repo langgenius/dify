@@ -66,12 +66,12 @@ from services.knowledge.datasets.application import (
     _graph_needs_backfill,
     prepare_rag_pipeline_dataset_update,
 )
-from services.knowledge.datasets.task_gateway import dispatch_dataset_graph_build_after_commit
 from services.knowledge.datasets.contracts import (
     DatasetIndexAction,
     DatasetListFilter,
     RagPipelineDatasetSettings,
 )
+from services.knowledge.datasets.task_gateway import dispatch_dataset_graph_build_after_commit
 from services.knowledge.entities.datasets import DatasetCleanupRecord
 from services.knowledge.entities.model_configuration import EmbeddingModelConfiguration
 from services.knowledge.entities.resource_scope import DatasetRef
