@@ -2,7 +2,7 @@ import json
 from unittest.mock import Mock
 
 import pytest
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.helper.provider_cache import NoOpProviderCredentialCache
 from core.helper.provider_encryption import ProviderConfigEncrypter
@@ -85,7 +85,7 @@ def test_get_api_tool_provider_remote_schema_uses_ssrf_proxy_get(
     mock_parser.assert_called_once_with(schema)
 
 
-def test_list_api_tool_provider_tools_reads_through_session_factory(
+def test_list_api_tool_provider_tools_reads_with_injected_session(
     sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -95,22 +95,42 @@ def test_list_api_tool_provider_tools_reads_through_session_factory(
         lambda _controller: ["utilities"],
     )
 
-    tools = ApiToolManageService.list_api_tool_provider_tools("user-1", "tenant-1", "tools-provider")
+    tools = ApiToolManageService.list_api_tool_provider_tools(
+        "user-1", "tenant-1", "tools-provider", session=sqlite_session
+    )
 
     assert len(tools) == 1
     assert tools[0].name == "list_items"
     assert tools[0].labels == ["utilities"]
 
 
-def test_list_api_tools_reads_providers_and_users_through_session_factory(
+def test_list_api_tools_decrypts_outside_read_transaction(
     sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user, _ = _persist_api_provider(sqlite_session, name="listed-provider")
+    tx_states: list[bool] = []
+    active_session: list[Session] = []
+
+    class _RecordingCache:
+        def __init__(self) -> None:
+            self.cached: dict[str, object] | None = None
+
+        def get(self) -> dict[str, object] | None:
+            tx_states.append(active_session[0].in_transaction())
+            return None
+
+        def set(self, config: dict[str, object]) -> None:
+            self.cached = config
+
+        def delete(self) -> None:
+            self.cached = None
+
     fake_encrypter = ProviderConfigEncrypter(
         tenant_id="tenant-1",
         config=[],
-        provider_config_cache=NoOpProviderCredentialCache(),
+        provider_config_cache=_RecordingCache(),
     )
 
     monkeypatch.setattr(
@@ -118,13 +138,17 @@ def test_list_api_tools_reads_providers_and_users_through_session_factory(
         lambda _controller: ["search"],
     )
     monkeypatch.setattr(
-        "services.tools.tools_transform_service.create_tool_provider_encrypter",
-        lambda **_kwargs: (fake_encrypter, None),
+        "services.tools.api_tools_manage_service.create_tool_provider_encrypter",
+        lambda **_kwargs: (fake_encrypter, NoOpProviderCredentialCache()),
     )
     monkeypatch.setattr(ToolTransformService, "repack_provider", lambda **_kwargs: None)
 
-    providers = ApiToolManageService.list_api_tools("tenant-1")
+    with sqlite_session_factory() as read_session:
+        active_session.append(read_session)
+        entries = ApiToolManageService.load_api_tool_entries("tenant-1", session=read_session)
+    providers = ApiToolManageService.hydrate_api_tool_entries("tenant-1", entries)
 
+    assert tx_states == [False]
     assert len(providers) == 1
     assert providers[0].name == "listed-provider"
     assert providers[0].author == user.name
@@ -132,13 +156,16 @@ def test_list_api_tools_reads_providers_and_users_through_session_factory(
     assert [t.name for t in providers[0].tools] == ["list_items"]
 
 
-def test_delete_api_tool_provider_deletes_persisted_row_through_session_factory(
+def test_delete_api_tool_provider_deletes_persisted_row_with_session_factory(
     sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     _, provider = _persist_api_provider(sqlite_session, name="delete-provider")
     provider_id = provider.id
 
-    result = ApiToolManageService.delete_api_tool_provider("user-1", "tenant-1", "delete-provider")
+    result = ApiToolManageService.delete_api_tool_provider(
+        "user-1", "tenant-1", "delete-provider", session_factory=sqlite_session_factory
+    )
     sqlite_session.expire_all()
 
     assert result == {"result": "success"}

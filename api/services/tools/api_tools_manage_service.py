@@ -5,7 +5,6 @@ from typing import Any, Literal, TypedDict, cast
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.db.session_factory import session_factory as db_session_factory
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.helper import ssrf_proxy
 from core.tools.__base.tool_runtime import ToolRuntime
@@ -137,15 +136,15 @@ class ApiToolManageService:
         custom_disclaimer: str,
         labels: list[str],
         *,
-        session_factory: sessionmaker[Session] | None = None,
+        session_factory: sessionmaker[Session],
     ) -> SimpleSuccessResult:
         """
         Create a new API tool provider.
 
         Preconditions:
             ``schema`` is a valid OpenAPI/Swagger schema, ``credentials`` includes
-            ``auth_type``, and when provided ``session_factory`` produces sessions
-            bound to the target database.
+            ``auth_type``, and ``session_factory`` produces sessions bound to the
+            target database.
 
         Postconditions:
             Persists a new :class:`ApiToolProvider` row (and its tool labels) in a
@@ -162,7 +161,7 @@ class ApiToolManageService:
         :param privacy_policy: The privacy policy URL or text.
         :param custom_disclaimer: Custom disclaimer text.
         :param labels: A list of labels for the provider.
-        :param session_factory: Optional session factory override for persistence.
+        :param session_factory: Session factory owning the persistence transaction.
         :return: A dictionary indicating the result status.
         """
 
@@ -170,8 +169,7 @@ class ApiToolManageService:
 
         # check if the provider exists
         # Create new session with automatic transaction management
-        active_session_factory = session_factory or db_session_factory.get_session_maker()
-        with active_session_factory.begin() as _session:
+        with session_factory.begin() as _session:
             provider: ApiToolProvider | None = _session.scalar(
                 select(ApiToolProvider)
                 .where(
@@ -258,31 +256,37 @@ class ApiToolManageService:
         return {"schema": schema}
 
     @staticmethod
-    def list_api_tool_provider_tools(user_id: str, tenant_id: str, provider_name: str) -> list[ToolApiEntity]:
+    def list_api_tool_provider_tools(
+        user_id: str,
+        tenant_id: str,
+        provider_name: str,
+        *,
+        session: Session,
+    ) -> list[ToolApiEntity]:
         """
         List tools provided by a specific API tool provider.
 
         :param user_id: The ID of the user requesting the list.
         :param tenant_id: The ID of the workspace/tenant.
         :param provider_name: The name of the API tool provider.
+        :param session: An open session owned by the caller; it is only read from.
         :return: A list of ToolApiEntity objects.
         """
 
-        with db_session_factory.create_session() as session:
-            provider: ApiToolProvider | None = session.scalar(
-                select(ApiToolProvider)
-                .where(
-                    ApiToolProvider.tenant_id == tenant_id,
-                    ApiToolProvider.name == provider_name,
-                )
-                .limit(1)
+        provider: ApiToolProvider | None = session.scalar(
+            select(ApiToolProvider)
+            .where(
+                ApiToolProvider.tenant_id == tenant_id,
+                ApiToolProvider.name == provider_name,
             )
+            .limit(1)
+        )
 
-            if provider is None:
-                raise ValueError(f"you have not added provider {provider_name}")
+        if provider is None:
+            raise ValueError(f"you have not added provider {provider_name}")
 
-            controller = ToolTransformService.api_provider_to_controller(db_provider=provider, session=session)
-            tool_bundles = provider.tools
+        controller = ToolTransformService.api_provider_to_controller(db_provider=provider, session=session)
+        tool_bundles = provider.tools
 
         labels = ToolLabelManager.get_tool_labels(controller)
 
@@ -309,15 +313,15 @@ class ApiToolManageService:
         custom_disclaimer: str,
         labels: list[str],
         *,
-        session_factory: sessionmaker[Session] | None = None,
+        session_factory: sessionmaker[Session],
     ) -> SimpleSuccessResult:
         """
         Update an existing API tool provider.
 
         Preconditions:
             ``original_provider`` exists in ``tenant_id``, ``schema`` is a valid
-            schema, ``credentials`` includes ``auth_type``, and when provided
-            ``session_factory`` produces sessions bound to the target database.
+            schema, ``credentials`` includes ``auth_type``, and ``session_factory``
+            produces sessions bound to the target database.
 
         Postconditions:
             Updates the persisted :class:`ApiToolProvider` row, refreshes labels,
@@ -334,7 +338,7 @@ class ApiToolManageService:
         :param privacy_policy: The privacy policy URL or text.
         :param custom_disclaimer: Custom disclaimer text.
         :param labels: A list of labels for the provider.
-        :param session_factory: Optional session factory override for persistence.
+        :param session_factory: Session factory owning the persistence transaction.
         :return: A dictionary indicating the result status.
         """
 
@@ -342,8 +346,7 @@ class ApiToolManageService:
 
         # check if the provider exists
         # create new session with automatic transaction management
-        active_session_factory = session_factory or db_session_factory.get_session_maker()
-        with active_session_factory.begin() as _session:
+        with session_factory.begin() as _session:
             provider: ApiToolProvider | None = _session.scalar(
                 select(ApiToolProvider)
                 .where(
@@ -410,19 +413,26 @@ class ApiToolManageService:
         return {"result": "success"}
 
     @staticmethod
-    def delete_api_tool_provider(user_id: str, tenant_id: str, provider_name: str) -> SimpleSuccessResult:
+    def delete_api_tool_provider(
+        user_id: str,
+        tenant_id: str,
+        provider_name: str,
+        *,
+        session_factory: sessionmaker[Session],
+    ) -> SimpleSuccessResult:
         """
         Delete an API tool provider.
 
         :param user_id: The ID of the user performing the deletion operation.
         :param tenant_id: The ID of the workspace/tenant where the provider belongs.
         :param provider_name: The unique name of the API tool provider to be deleted.
+        :param session_factory: Session factory owning the deletion transaction.
         :raises ValueError: If the specified provider does not exist in the tenant.
         :return: A dictionary indicating the result status.
         """
 
         # create new session with automatic transaction management
-        with db_session_factory.get_session_maker().begin() as _session:
+        with session_factory.begin() as _session:
             provider: ApiToolProvider | None = _session.scalar(
                 select(ApiToolProvider)
                 .where(
@@ -463,6 +473,8 @@ class ApiToolManageService:
         parameters: dict[str, Any],
         schema_type: ApiProviderSchemaType | str,
         schema: str,
+        *,
+        session_factory: sessionmaker[Session],
     ) -> ApiToolPreviewResult:
         """
         Test an API tool before adding the API tool provider.
@@ -474,6 +486,7 @@ class ApiToolManageService:
         :param parameters: The parameters to pass to the tool.
         :param schema_type: The type of schema (e.g., OpenAPI).
         :param schema: The raw schema string.
+        :param session_factory: Session factory used for the short lookup read before network I/O.
         :return: A dictionary containing the result or error message.
         """
 
@@ -496,7 +509,7 @@ class ApiToolManageService:
         # get auth type, none or api key
         auth_type = ApiProviderAuthType.value_of(credentials["auth_type"])
 
-        with db_session_factory.create_session() as session:
+        with session_factory() as session:
             provider = session.scalar(
                 select(ApiToolProvider)
                 .where(
@@ -524,9 +537,10 @@ class ApiToolManageService:
             provider_controller = ApiToolProviderController.from_db(provider, auth_type, session=session)
             # load tools into provider entity
             provider_controller.load_bundled_tools(tool_bundles)
+            has_persisted_provider = bool(provider.id)
 
         # decrypt credentials
-        if provider.id:
+        if has_persisted_provider:
             encrypter, _ = create_tool_provider_encrypter(
                 tenant_id=tenant_id,
                 controller=provider_controller,
@@ -555,29 +569,40 @@ class ApiToolManageService:
         return {"result": result or "empty response"}
 
     @staticmethod
-    def list_api_tools(tenant_id: str) -> list[ToolProviderApiEntity]:
-        """
-        List all API tools for a specific tenant.
-
-        :param tenant_id: The ID of the workspace/tenant.
-        :return: A list of ToolProviderApiEntity objects.
-        """
-        entries: list[tuple[ApiToolProviderController, ToolProviderApiEntity]] = []
-        with db_session_factory.create_session() as session:
-            providers = list(
-                session.scalars(select(ApiToolProvider).where(ApiToolProvider.tenant_id == tenant_id)).all()
+    def load_api_tool_entries(
+        tenant_id: str,
+        *,
+        session: Session,
+    ) -> list[tuple[ApiToolProviderController, ToolProviderApiEntity, dict[str, Any]]]:
+        """Read API tool providers and copy their credentials without performing decryption I/O."""
+        providers = list(session.scalars(select(ApiToolProvider).where(ApiToolProvider.tenant_id == tenant_id)).all())
+        entries: list[tuple[ApiToolProviderController, ToolProviderApiEntity, dict[str, Any]]] = []
+        for provider in providers:
+            provider_controller = ToolTransformService.api_provider_to_controller(db_provider=provider, session=session)
+            user_provider = ToolTransformService.api_provider_to_user_provider(
+                provider_controller, db_provider=provider, decrypt_credentials=False, session=session
             )
-            for provider in providers:
-                provider_controller = ToolTransformService.api_provider_to_controller(
-                    db_provider=provider, session=session
-                )
-                user_provider = ToolTransformService.api_provider_to_user_provider(
-                    provider_controller, db_provider=provider, decrypt_credentials=True, session=session
-                )
-                entries.append((provider_controller, user_provider))
+            entries.append((provider_controller, user_provider, dict(provider.credentials)))
+        return entries
 
+    @staticmethod
+    def hydrate_api_tool_entries(
+        tenant_id: str,
+        entries: list[tuple[ApiToolProviderController, ToolProviderApiEntity, dict[str, Any]]],
+        *,
+        decrypt_credentials: bool = True,
+    ) -> list[ToolProviderApiEntity]:
+        """Decrypt credentials (when requested) and attach labels, icons, and tools outside the read scope."""
         result: list[ToolProviderApiEntity] = []
-        for provider_controller, user_provider in entries:
+        for provider_controller, user_provider, credentials in entries:
+            if decrypt_credentials:
+                encrypter, _ = create_tool_provider_encrypter(
+                    tenant_id=tenant_id,
+                    controller=provider_controller,
+                )
+                decrypted_credentials = encrypter.decrypt(data=credentials)
+                user_provider.masked_credentials = encrypter.mask_plugin_credentials(data=decrypted_credentials)
+
             labels = ToolLabelManager.get_tool_labels(provider_controller)
             user_provider.labels = labels
 
@@ -596,3 +621,27 @@ class ApiToolManageService:
             result.append(user_provider)
 
         return result
+
+    @staticmethod
+    def list_api_tools(
+        tenant_id: str,
+        *,
+        session: Session,
+        decrypt_credentials: bool = True,
+    ) -> list[ToolProviderApiEntity]:
+        """
+        List all API tools for a specific tenant.
+
+        Callers that need decrypted credentials without holding a database transaction
+        open should call :meth:`load_api_tool_entries` inside their read scope and
+        :meth:`hydrate_api_tool_entries` after closing it.
+
+        :param tenant_id: The ID of the workspace/tenant.
+        :param session: An open session owned by the caller; it is only read from.
+        :param decrypt_credentials: Whether to decrypt and mask provider credentials.
+        :return: A list of ToolProviderApiEntity objects.
+        """
+        entries = ApiToolManageService.load_api_tool_entries(tenant_id, session=session)
+        return ApiToolManageService.hydrate_api_tool_entries(
+            tenant_id, entries, decrypt_credentials=decrypt_credentials
+        )

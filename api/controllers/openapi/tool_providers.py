@@ -130,7 +130,11 @@ _TOOL_SOURCES: Final[dict[ToolSource, Callable[[Context], list[ToolProviderApiEn
     ToolSource.WORKFLOW: lambda ctx: WorkflowToolManageService.list_tenant_workflow_tools(
         ctx.account.id, ctx.workspace.id
     ),
-    ToolSource.API: lambda ctx: ApiToolManageService.list_api_tools(ctx.workspace.id),
+    ToolSource.API: lambda ctx: ApiToolManageService.list_api_tools(
+        ctx.workspace.id,
+        session=ctx.session,
+        decrypt_credentials=False,
+    ),
     ToolSource.MCP: _mcp_providers,
 }
 

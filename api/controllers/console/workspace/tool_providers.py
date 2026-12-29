@@ -725,6 +725,7 @@ class ToolApiProviderAddApi(Resource):
                 req_data.privacy_policy or "",
                 req_data.custom_disclaimer or "",
                 req_data.labels or [],
+                session_factory=session_factory.get_session_maker(),
             ),
         )
 
@@ -769,14 +770,15 @@ class ToolApiProviderListToolsApi(Resource):
     def get(self, tenant_id: str, user: Account):
         query = query_params_from_request(ProviderQuery)
 
-        return dump_response(
-            ToolApiListResponse,
-            ApiToolManageService.list_api_tool_provider_tools(
+        with session_factory.create_session() as session:
+            tools = ApiToolManageService.list_api_tool_provider_tools(
                 user.id,
                 tenant_id,
                 query.provider,
-            ),
-        )
+                session=session,
+            )
+
+        return dump_response(ToolApiListResponse, tools)
 
 
 @console_ns.route("/workspaces/current/tool-provider/api/update")
@@ -806,6 +808,7 @@ class ToolApiProviderUpdateApi(Resource):
                 req_data.privacy_policy,
                 req_data.custom_disclaimer,
                 req_data.labels or [],
+                session_factory=session_factory.get_session_maker(),
             ),
         )
 
@@ -829,6 +832,7 @@ class ToolApiProviderDeleteApi(Resource):
                 user.id,
                 tenant_id,
                 req_data.provider,
+                session_factory=session_factory.get_session_maker(),
             ),
         )
 
@@ -913,6 +917,7 @@ class ToolApiProviderPreviousTestApi(Resource):
                 req_data.parameters,
                 req_data.schema_type,
                 req_data.schema_,
+                session_factory=session_factory.get_session_maker(),
             ),
         )
 
@@ -1091,14 +1096,10 @@ class ToolApiListApi(Resource):
     @account_initialization_required
     @with_current_tenant_id
     def get(self, tenant_id: str):
-        return _dump_tool_provider_payload_list(
-            [
-                provider.to_dict()
-                for provider in ApiToolManageService.list_api_tools(
-                    tenant_id,
-                )
-            ],
-        )
+        with session_factory.create_session() as session:
+            entries = ApiToolManageService.load_api_tool_entries(tenant_id, session=session)
+        providers = ApiToolManageService.hydrate_api_tool_entries(tenant_id, entries)
+        return _dump_tool_provider_payload_list([provider.to_dict() for provider in providers])
 
 
 @console_ns.route("/workspaces/current/tools/workflow")
