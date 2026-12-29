@@ -1,13 +1,15 @@
 import logging
 import time as time_module
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, TypedDict, cast
+from weakref import ReferenceType, ref
 
 from pydantic import BaseModel
 from sqlalchemy import event, update
 from sqlalchemy.engine import CursorResult
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
 from configs import dify_config
 from core.app.entities.app_invoke_entities import (
@@ -58,29 +60,96 @@ def _set_last_update_timestamp(cache_key: str, timestamp: datetime):
     redis_client.setex(cache_key, _CACHE_TTL_SECONDS, str(timestamp.timestamp()))
 
 
+@dataclass(slots=True)
+class _PendingProviderCacheWrite:
+    cache_key: str
+    timestamp: datetime
+    transaction: ReferenceType[SessionTransaction] | None
+
+
+@dataclass(slots=True)
+class _ProviderCacheWriteState:
+    pending: list[_PendingProviderCacheWrite] = field(default_factory=list)
+
+
+def _provider_cache_write_state(session: Session) -> _ProviderCacheWriteState:
+    state = session.info.get(_PENDING_CACHE_WRITES_SESSION_INFO_KEY)
+    if isinstance(state, _ProviderCacheWriteState):
+        return state
+    state = _ProviderCacheWriteState()
+    session.info[_PENDING_CACHE_WRITES_SESSION_INFO_KEY] = state
+    event.listen(session, "after_commit", _flush_pending_provider_cache_writes)
+    event.listen(session, "after_rollback", _discard_pending_provider_cache_writes)
+    event.listen(session, "after_transaction_end", _discard_uncommitted_provider_cache_writes)
+    return state
+
+
+def _has_pending_provider_cache_writes(session: Session) -> _ProviderCacheWriteState | None:
+    state = session.info.get(_PENDING_CACHE_WRITES_SESSION_INFO_KEY)
+    return state if isinstance(state, _ProviderCacheWriteState) else None
+
+
+def _transaction_in_scope(transaction: SessionTransaction | None, scope: SessionTransaction) -> bool:
+    current = transaction
+    while current is not None:
+        if current is scope:
+            return True
+        current = current.parent
+    return False
+
+
 def _flush_pending_provider_cache_writes(session: Session) -> None:
-    pending = session.info.pop(_PENDING_CACHE_WRITES_SESSION_INFO_KEY, None)
-    if not isinstance(pending, list):
+    state = _has_pending_provider_cache_writes(session)
+    if state is None or not state.pending:
         return
-    for cache_key, timestamp in pending:
-        _set_last_update_timestamp(cache_key, timestamp)
+    nested_transaction = session.get_nested_transaction()
+    if nested_transaction is not None:
+        parent = nested_transaction.parent
+        parent_reference = ref(parent) if parent is not None else None
+        for pending_write in state.pending:
+            if _transaction_in_scope(pending_write.transaction(), nested_transaction):
+                pending_write.transaction = parent_reference
+        return
+    pending_writes = state.pending
+    state.pending = []
+    for pending_write in pending_writes:
+        _set_last_update_timestamp(pending_write.cache_key, pending_write.timestamp)
 
 
 def _discard_pending_provider_cache_writes(session: Session) -> None:
-    session.info.pop(_PENDING_CACHE_WRITES_SESSION_INFO_KEY, None)
+    state = _has_pending_provider_cache_writes(session)
+    if state is None:
+        return
+    nested_transaction = session.get_nested_transaction()
+    if nested_transaction is not None:
+        state.pending = [
+            pending_write
+            for pending_write in state.pending
+            if not _transaction_in_scope(pending_write.transaction(), nested_transaction)
+        ]
+        return
+    state.pending.clear()
+
+
+def _discard_uncommitted_provider_cache_writes(session: Session, transaction: SessionTransaction) -> None:
+    if transaction.parent is not None:
+        return
+    state = _has_pending_provider_cache_writes(session)
+    if state is not None:
+        state.pending.clear()
 
 
 def _queue_provider_cache_write(session: Session, cache_key: str, timestamp: datetime) -> None:
-    """Write the cache timestamp only after the owning transaction commits."""
-    pending_value = session.info.get(_PENDING_CACHE_WRITES_SESSION_INFO_KEY)
-    if isinstance(pending_value, list):
-        pending: list[tuple[str, datetime]] = pending_value
-    else:
-        pending = []
-        session.info[_PENDING_CACHE_WRITES_SESSION_INFO_KEY] = pending
-        event.listen(session, "after_commit", _flush_pending_provider_cache_writes, once=True)
-        event.listen(session, "after_rollback", _discard_pending_provider_cache_writes, once=True)
-    pending.append((cache_key, timestamp))
+    """Write the cache timestamp only after the outermost transaction commits."""
+    transaction = session.get_nested_transaction() or session.get_transaction()
+    state = _provider_cache_write_state(session)
+    state.pending.append(
+        _PendingProviderCacheWrite(
+            cache_key=cache_key,
+            timestamp=timestamp,
+            transaction=ref(transaction) if transaction is not None else None,
+        )
+    )
 
 
 class _ProviderUpdateFilters(BaseModel):
@@ -367,6 +436,7 @@ def _apply_provider_updates(session: Session, updates_to_perform: list[_Provider
 
         # Prepare values dict for SQLAlchemy update
         update_values = {}
+        cache_write: tuple[str, datetime] | None = None
 
         # NOTE: For frequently used providers under high load, this implementation may experience
         # race conditions or update contention despite the time-window optimization:
@@ -382,7 +452,7 @@ def _apply_provider_updates(session: Session, updates_to_perform: list[_Provider
 
             if last_update is None or (now - last_update).total_seconds() > LAST_USED_UPDATE_WINDOW_SECONDS:  # type: ignore
                 update_values["last_used"] = values.last_used
-                _queue_provider_cache_write(session, cache_key, now)
+                cache_write = (cache_key, now)
 
         if values.quota_used is not None:
             update_values["quota_used"] = values.quota_used
@@ -393,6 +463,8 @@ def _apply_provider_updates(session: Session, updates_to_perform: list[_Provider
         # Build and execute the update statement
         stmt = update(Provider).where(*where_conditions).values(**update_values)
         result = cast(CursorResult, session.execute(stmt))
+        if cache_write is not None:
+            _queue_provider_cache_write(session, cache_write[0], cache_write[1])
         rows_affected = result.rowcount
 
         logger.debug(

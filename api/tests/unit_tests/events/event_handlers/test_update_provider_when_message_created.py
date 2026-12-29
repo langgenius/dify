@@ -397,3 +397,103 @@ def test_handle_session_maker_commits_provider_update(
         )
     assert updated is not None
     assert updated.last_used is not None
+
+
+def test_execute_provider_updates_writes_cache_after_each_reused_session_commit(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant_id = str(uuid4())
+    provider = Provider(
+        tenant_id=tenant_id,
+        provider_name="openai",
+        provider_type=ProviderType.CUSTOM,
+        is_valid=True,
+    )
+    sqlite_session.add(provider)
+    sqlite_session.commit()
+    cache_writes: list[tuple[str, datetime]] = []
+    monkeypatch.setattr(update_provider_when_message_created, "_get_last_update_timestamp", lambda _key: None)
+    monkeypatch.setattr(
+        update_provider_when_message_created,
+        "_set_last_update_timestamp",
+        lambda key, timestamp: cache_writes.append((key, timestamp)),
+    )
+
+    def operation(timestamp: datetime) -> update_provider_when_message_created._ProviderUpdateOperation:
+        return update_provider_when_message_created._ProviderUpdateOperation(
+            filters=update_provider_when_message_created._ProviderUpdateFilters(
+                tenant_id=tenant_id, provider_name="openai"
+            ),
+            values=update_provider_when_message_created._ProviderUpdateValues(last_used=timestamp),
+        )
+
+    first_timestamp = datetime(2026, 1, 2, 3, 4, 5)
+    update_provider_when_message_created._execute_provider_updates([operation(first_timestamp)], session=sqlite_session)
+    sqlite_session.commit()
+    assert len(cache_writes) == 1
+
+    second_timestamp = datetime(2026, 1, 2, 4, 5, 6)
+    update_provider_when_message_created._execute_provider_updates(
+        [operation(second_timestamp)], session=sqlite_session
+    )
+    sqlite_session.commit()
+    assert len(cache_writes) == 2
+    sqlite_session.expire_all()
+    updated = sqlite_session.get(Provider, provider.id)
+    assert updated is not None
+    assert updated.last_used == second_timestamp
+
+
+def test_execute_provider_updates_defers_cache_write_past_savepoints(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant_id = str(uuid4())
+    provider = Provider(
+        tenant_id=tenant_id,
+        provider_name="openai",
+        provider_type=ProviderType.CUSTOM,
+        is_valid=True,
+    )
+    sqlite_session.add(provider)
+    sqlite_session.commit()
+    cache_writes: list[tuple[str, datetime]] = []
+    monkeypatch.setattr(update_provider_when_message_created, "_get_last_update_timestamp", lambda _key: None)
+    monkeypatch.setattr(
+        update_provider_when_message_created,
+        "_set_last_update_timestamp",
+        lambda key, timestamp: cache_writes.append((key, timestamp)),
+    )
+
+    def operation(timestamp: datetime) -> update_provider_when_message_created._ProviderUpdateOperation:
+        return update_provider_when_message_created._ProviderUpdateOperation(
+            filters=update_provider_when_message_created._ProviderUpdateFilters(
+                tenant_id=tenant_id, provider_name="openai"
+            ),
+            values=update_provider_when_message_created._ProviderUpdateValues(last_used=timestamp),
+        )
+
+    rolled_back_timestamp = datetime(2026, 1, 2, 3, 4, 5)
+    root_transaction = sqlite_session.begin()
+    savepoint = sqlite_session.begin_nested()
+    update_provider_when_message_created._execute_provider_updates(
+        [operation(rolled_back_timestamp)], session=sqlite_session
+    )
+    savepoint.commit()
+    assert cache_writes == []
+    root_transaction.rollback()
+    assert cache_writes == []
+
+    committed_timestamp = datetime(2026, 1, 2, 4, 5, 6)
+    root_transaction = sqlite_session.begin()
+    savepoint = sqlite_session.begin_nested()
+    update_provider_when_message_created._execute_provider_updates(
+        [operation(committed_timestamp)], session=sqlite_session
+    )
+    savepoint.commit()
+    assert cache_writes == []
+    root_transaction.commit()
+    assert len(cache_writes) == 1
+    sqlite_session.expire_all()
+    committed = sqlite_session.get(Provider, provider.id)
+    assert committed is not None
+    assert committed.last_used == committed_timestamp
