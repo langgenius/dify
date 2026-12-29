@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime
 from enum import Enum
 from uuid import uuid4
@@ -899,3 +899,312 @@ class TestRefreshFileUrls:
 
         assert refreshed == payloads
         assert signer.signed == {}
+
+    def test_legacy_upload_backed_remote_url_variants_refresh_matching_preview_urls(
+        self,
+        sqlite_session: Session,
+        config_overrides: Callable[..., None],
+    ) -> None:
+        config_overrides(
+            FILES_URL="http://files.example",
+            INTERNAL_FILES_URL="http://internal-files.example",
+        )
+        signer = _RecordingFileUrlSigner()
+        owned_related = _store_upload_file(sqlite_session, tenant_id="tenant-1")
+        owned_raw_ref = _store_upload_file(sqlite_session, tenant_id="tenant-1")
+        owned_upload_field = _store_upload_file(sqlite_session, tenant_id="tenant-1")
+        owned_relative = _store_upload_file(sqlite_session, tenant_id="tenant-1")
+        owned_internal = _store_upload_file(sqlite_session, tenant_id="tenant-1")
+        sqlite_session.commit()
+
+        legacy_related: dict[str, FileUrlPayloadValue] = {
+            "dify_model_identity": FILE_MODEL_IDENTITY,
+            "type": "image",
+            "transfer_method": FileTransferMethod.REMOTE_URL.value,
+            "related_id": owned_related.id,
+            "remote_url": f"http://files.example/files/{owned_related.id}/file-preview?sign=stale",
+            "url": f"http://files.example/files/{owned_related.id}/file-preview?sign=stale",
+        }
+        legacy_raw_reference: dict[str, FileUrlPayloadValue] = {
+            "dify_model_identity": FILE_MODEL_IDENTITY,
+            "type": "image",
+            "transfer_method": FileTransferMethod.REMOTE_URL.value,
+            "reference": owned_raw_ref.id.upper(),
+            "remote_url": f"http://files.example/files/{owned_raw_ref.id}/image-preview?sign=stale",
+        }
+        legacy_upload_file_id: dict[str, FileUrlPayloadValue] = {
+            "dify_model_identity": FILE_MODEL_IDENTITY,
+            "type": "image",
+            "transfer_method": FileTransferMethod.REMOTE_URL.value,
+            "upload_file_id": owned_upload_field.id,
+            "url": f"http://files.example/files/{owned_upload_field.id}/file-preview?sign=stale",
+        }
+        legacy_relative: dict[str, FileUrlPayloadValue] = {
+            "dify_model_identity": FILE_MODEL_IDENTITY,
+            "type": "image",
+            "transfer_method": FileTransferMethod.REMOTE_URL.value,
+            "related_id": owned_relative.id,
+            "remote_url": f"/files/{owned_relative.id}/image-preview?sign=stale",
+            "url": f"/files/{owned_relative.id}/file-preview?sign=stale",
+        }
+        legacy_internal: dict[str, FileUrlPayloadValue] = {
+            "dify_model_identity": FILE_MODEL_IDENTITY,
+            "type": "image",
+            "transfer_method": FileTransferMethod.REMOTE_URL.value,
+            "related_id": owned_internal.id,
+            "remote_url": f"http://internal-files.example/files/{owned_internal.id}/file-preview?sign=stale",
+            "url": f"http://internal-files.example/files/{owned_internal.id}/file-preview?sign=stale",
+        }
+
+        payloads = [legacy_related, legacy_raw_reference, legacy_upload_file_id, legacy_relative, legacy_internal]
+        refreshed = refresh_file_urls(payloads, tenant_id="tenant-1", signer=signer)
+
+        assert isinstance(refreshed, list)
+        expected_ids = (
+            owned_related.id,
+            owned_raw_ref.id,
+            owned_upload_field.id,
+            owned_relative.id,
+            owned_internal.id,
+        )
+        for original, item, file_id in zip(payloads, refreshed, expected_ids, strict=True):
+            fresh = f"http://files.example/files/{file_id}/file-preview?timestamp=1&sign=fresh-{file_id}"
+            assert item == {**original, "url": fresh, "remote_url": fresh}
+        assert signer.signed == dict.fromkeys(expected_ids, "upload")
+
+    def test_legacy_upload_backed_remote_url_rejects_untrusted_mismatched_and_foreign_entries(
+        self,
+        sqlite_session: Session,
+        config_overrides: Callable[..., None],
+    ) -> None:
+        config_overrides(
+            FILES_URL="http://files.example",
+            INTERNAL_FILES_URL="",
+        )
+        signer = _RecordingFileUrlSigner()
+        owned = _store_upload_file(sqlite_session, tenant_id="tenant-1")
+        other_owned = _store_upload_file(sqlite_session, tenant_id="tenant-1")
+        foreign = _store_upload_file(sqlite_session, tenant_id="tenant-2")
+        sqlite_session.commit()
+
+        rejected_payloads: list[dict[str, FileUrlPayloadValue]] = [
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "image",
+                "transfer_method": FileTransferMethod.REMOTE_URL.value,
+                "related_id": owned.id,
+                "remote_url": f"https://evil.example/files/{owned.id}/file-preview?sign=stale",
+                "url": f"https://evil.example/files/{owned.id}/file-preview?sign=stale",
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "image",
+                "transfer_method": FileTransferMethod.REMOTE_URL.value,
+                "related_id": owned.id,
+                "remote_url": "https://cdn.example.com/pic.png",
+                "url": "https://cdn.example.com/pic.png",
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "image",
+                "transfer_method": FileTransferMethod.REMOTE_URL.value,
+                "related_id": owned.id,
+                "remote_url": f"//files.example/files/{owned.id}/file-preview?sign=stale",
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "image",
+                "transfer_method": FileTransferMethod.REMOTE_URL.value,
+                "related_id": owned.id,
+                "remote_url": f"http://files.example:8080/files/{owned.id}/file-preview?sign=stale",
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "image",
+                "transfer_method": FileTransferMethod.REMOTE_URL.value,
+                "related_id": owned.id,
+                "remote_url": f"https://files.example/files/{owned.id}/file-preview?sign=stale",
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "image",
+                "transfer_method": FileTransferMethod.REMOTE_URL.value,
+                "related_id": owned.id,
+                "remote_url": f"http://user@files.example/files/{owned.id}/file-preview?sign=stale",
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "image",
+                "transfer_method": FileTransferMethod.REMOTE_URL.value,
+                "related_id": owned.id,
+                "remote_url": f"http://files.example/files/{owned.id}/file-preview?sign=stale#frag",
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "image",
+                "transfer_method": FileTransferMethod.REMOTE_URL.value,
+                "related_id": owned.id,
+                "remote_url": f"http://files.example/files/{owned.id}/file-preview\n",
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "image",
+                "transfer_method": FileTransferMethod.REMOTE_URL.value,
+                "related_id": owned.id,
+                "remote_url": "https://cdn.example.com/pic.png",
+                "url": f"http://files.example/files/{owned.id}/file-preview?sign=stale",
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "image",
+                "transfer_method": FileTransferMethod.REMOTE_URL.value,
+                "related_id": owned.id,
+                "remote_url": f"http://files.example/files/{other_owned.id}/file-preview?sign=stale",
+                "url": f"http://files.example/files/{other_owned.id}/file-preview?sign=stale",
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "image",
+                "transfer_method": FileTransferMethod.REMOTE_URL.value,
+                "related_id": owned.id,
+                "remote_url": f"http://files.example/files/{owned.id}/file-preview?sign=stale",
+                "url": f"http://files.example/files/{other_owned.id}/file-preview?sign=stale",
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "image",
+                "transfer_method": FileTransferMethod.REMOTE_URL.value,
+                "related_id": owned.id,
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "image",
+                "transfer_method": FileTransferMethod.REMOTE_URL.value,
+                "reference": "dify-file-ref:not-valid-base64",
+                "related_id": owned.id,
+                "remote_url": f"http://files.example/files/{owned.id}/file-preview?sign=stale",
+                "url": f"http://files.example/files/{owned.id}/file-preview?sign=stale",
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "image",
+                "transfer_method": FileTransferMethod.REMOTE_URL.value,
+                "reference": "not-a-uuid",
+                "related_id": owned.id,
+                "remote_url": f"http://files.example/files/{owned.id}/file-preview?sign=stale",
+                "url": f"http://files.example/files/{owned.id}/file-preview?sign=stale",
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "image",
+                "transfer_method": FileTransferMethod.REMOTE_URL.value,
+                "related_id": foreign.id,
+                "remote_url": f"http://files.example/files/{foreign.id}/file-preview?sign=stale",
+                "url": f"http://files.example/files/{foreign.id}/file-preview?sign=stale",
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "image",
+                "transfer_method": FileTransferMethod.REMOTE_URL.value,
+                "reference": foreign.id,
+                "remote_url": f"http://files.example/files/{foreign.id}/file-preview?sign=stale",
+                "url": f"http://files.example/files/{foreign.id}/file-preview?sign=stale",
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "image",
+                "transfer_method": FileTransferMethod.REMOTE_URL.value,
+                "upload_file_id": foreign.id,
+                "remote_url": f"http://files.example/files/{foreign.id}/file-preview?sign=stale",
+                "url": f"http://files.example/files/{foreign.id}/file-preview?sign=stale",
+            },
+            {
+                "dify_model_identity": FILE_MODEL_IDENTITY,
+                "type": "image",
+                "transfer_method": FileTransferMethod.REMOTE_URL.value,
+                "reference": build_file_reference(record_id=foreign.id),
+                "related_id": owned.id,
+                "remote_url": f"http://files.example/files/{owned.id}/file-preview?sign=stale",
+                "url": f"http://files.example/files/{owned.id}/file-preview?sign=stale",
+            },
+        ]
+
+        refreshed = refresh_file_urls(rejected_payloads, tenant_id="tenant-1", signer=signer)
+        assert refreshed == rejected_payloads
+        assert signer.signed == {}
+
+        canonical_with_spoofed_related: dict[str, FileUrlPayloadValue] = {
+            "dify_model_identity": FILE_MODEL_IDENTITY,
+            "type": "image",
+            "transfer_method": FileTransferMethod.REMOTE_URL.value,
+            "reference": build_file_reference(record_id=owned.id),
+            "related_id": foreign.id,
+            "remote_url": f"http://files.example/files/{foreign.id}/file-preview?sign=stale",
+            "url": f"http://files.example/files/{foreign.id}/file-preview?sign=stale",
+        }
+        canonical_refreshed = refresh_file_urls(canonical_with_spoofed_related, tenant_id="tenant-1", signer=signer)
+        expected_fresh = f"http://files.example/files/{owned.id}/file-preview?timestamp=1&sign=fresh-{owned.id}"
+        assert canonical_refreshed == {
+            **canonical_with_spoofed_related,
+            "url": expected_fresh,
+            "remote_url": expected_fresh,
+        }
+        assert signer.signed == {owned.id: "upload"}
+
+    def test_legacy_upload_backed_remote_url_respects_empty_and_subpath_files_url(
+        self,
+        sqlite_session: Session,
+        config_overrides: Callable[..., None],
+    ) -> None:
+        owned = _store_upload_file(sqlite_session, tenant_id="tenant-1")
+        sqlite_session.commit()
+
+        config_overrides(FILES_URL="", INTERNAL_FILES_URL="")
+        signer = _RecordingFileUrlSigner()
+        absolute_payload: dict[str, FileUrlPayloadValue] = {
+            "dify_model_identity": FILE_MODEL_IDENTITY,
+            "type": "image",
+            "transfer_method": FileTransferMethod.REMOTE_URL.value,
+            "related_id": owned.id,
+            "remote_url": f"http://files.example/files/{owned.id}/file-preview?sign=stale",
+            "url": f"http://files.example/files/{owned.id}/file-preview?sign=stale",
+        }
+        relative_payload: dict[str, FileUrlPayloadValue] = {
+            "dify_model_identity": FILE_MODEL_IDENTITY,
+            "type": "image",
+            "transfer_method": FileTransferMethod.REMOTE_URL.value,
+            "related_id": owned.id,
+            "remote_url": f"/files/{owned.id}/file-preview?sign=stale",
+            "url": f"/files/{owned.id}/file-preview?sign=stale",
+        }
+        refreshed = refresh_file_urls([absolute_payload, relative_payload], tenant_id="tenant-1", signer=signer)
+        assert isinstance(refreshed, list)
+        expected_fresh = f"http://files.example/files/{owned.id}/file-preview?timestamp=1&sign=fresh-{owned.id}"
+        assert refreshed[0] == absolute_payload
+        assert refreshed[1] == {**relative_payload, "url": expected_fresh, "remote_url": expected_fresh}
+
+        config_overrides(FILES_URL="https://files.example/dify", INTERNAL_FILES_URL="")
+        signer_subpath = _RecordingFileUrlSigner()
+        subpath_valid: dict[str, FileUrlPayloadValue] = {
+            "dify_model_identity": FILE_MODEL_IDENTITY,
+            "type": "image",
+            "transfer_method": FileTransferMethod.REMOTE_URL.value,
+            "related_id": owned.id,
+            "remote_url": f"https://files.example/dify/files/{owned.id}/file-preview?sign=stale",
+            "url": f"https://files.example/dify/files/{owned.id}/file-preview?sign=stale",
+        }
+        subpath_invalid: dict[str, FileUrlPayloadValue] = {
+            "dify_model_identity": FILE_MODEL_IDENTITY,
+            "type": "image",
+            "transfer_method": FileTransferMethod.REMOTE_URL.value,
+            "related_id": owned.id,
+            "remote_url": f"https://files.example/other/files/{owned.id}/file-preview?sign=stale",
+            "url": f"https://files.example/other/files/{owned.id}/file-preview?sign=stale",
+        }
+        subpath_refreshed = refresh_file_urls(
+            [subpath_valid, subpath_invalid], tenant_id="tenant-1", signer=signer_subpath
+        )
+        assert isinstance(subpath_refreshed, list)
+        assert subpath_refreshed[0] == {**subpath_valid, "url": expected_fresh, "remote_url": expected_fresh}
+        assert subpath_refreshed[1] == subpath_invalid
+        assert signer_subpath.signed == {owned.id: "upload"}

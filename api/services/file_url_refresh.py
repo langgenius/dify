@@ -12,20 +12,25 @@ without touching the persisted data.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Collection, Mapping, Sequence
 from enum import Enum
 from typing import Final, Literal, Protocol, overload
+from urllib.parse import SplitResult, urlsplit
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 from sqlalchemy.exc import SQLAlchemyError
 
+from configs import dify_config
 from core.workflow.file_reference import is_canonical_file_reference, resolve_file_record_id
 from graphon.file import FileTransferMethod, FileType
 from graphon.file import helpers as file_helpers
 from graphon.file.constants import DEFAULT_EXTENSION, FILE_MODEL_IDENTITY
 
 logger = logging.getLogger(__name__)
+
+_UPLOAD_PREVIEW_PATH_PATTERN = re.compile(r"/files/(?P<file_id>[a-fA-F0-9-]+)/(?:file-preview|image-preview)")
 
 type FileUrlPayloadValue = (
     None | bool | int | float | str | Enum | Sequence[FileUrlPayloadValue] | Mapping[str, FileUrlPayloadValue]
@@ -63,6 +68,54 @@ def _canonical_uuid(raw_id: str | None) -> str | None:
         return str(UUID(raw_id))
     except ValueError:
         return None
+
+
+def _origin_parts(parsed_url: SplitResult) -> tuple[str, str, int] | None:
+    scheme = parsed_url.scheme.lower()
+    if scheme not in {"http", "https"} or not parsed_url.hostname:
+        return None
+    try:
+        port = parsed_url.port
+    except ValueError:
+        return None
+    default_port = 443 if scheme == "https" else 80
+    return scheme, parsed_url.hostname.lower(), default_port if port is None else port
+
+
+def _extract_upload_preview_file_id(url: str) -> str | None:
+    if any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in url):
+        return None
+    parsed = urlsplit(url)
+    if parsed.fragment or parsed.username is not None or parsed.password is not None:
+        return None
+
+    preview_path: str | None = None
+    if not parsed.scheme and not parsed.netloc and not url.startswith("//"):
+        preview_path = parsed.path
+    else:
+        url_origin = _origin_parts(parsed)
+        if url_origin is None:
+            return None
+        for configured_url in (dify_config.FILES_URL, dify_config.INTERNAL_FILES_URL):
+            if not configured_url:
+                continue
+            parsed_base = urlsplit(configured_url)
+            if _origin_parts(parsed_base) != url_origin:
+                continue
+            base_path = parsed_base.path.rstrip("/")
+            if not base_path:
+                preview_path = parsed.path
+                break
+            if parsed.path.startswith(f"{base_path}/"):
+                preview_path = parsed.path.removeprefix(base_path)
+                break
+
+    if preview_path is None:
+        return None
+    match = _UPLOAD_PREVIEW_PATH_PATTERN.fullmatch(preview_path)
+    if match is None:
+        return None
+    return _canonical_uuid(match.group("file_id"))
 
 
 def _normalize_uuids(file_ids: Collection[str]) -> tuple[str, ...]:
@@ -232,6 +285,27 @@ def _resolve_record_id(file_payload: _ParsedFilePayload) -> str | None:
     return _canonical_uuid(file_payload.upload_file_id or file_payload.tool_file_id or None)
 
 
+def _resolve_upload_backed_remote_id(file_payload: _ParsedFilePayload) -> str | None:
+    if isinstance(file_payload, _UploadBackedRemoteFilePayload):
+        return _canonical_uuid(resolve_file_record_id(file_payload.reference))
+    if file_payload.transfer_method != FileTransferMethod.REMOTE_URL:
+        return None
+
+    if file_payload.reference:
+        record_id = _canonical_uuid(resolve_file_record_id(file_payload.reference))
+    else:
+        record_id = _canonical_uuid(file_payload.related_id or file_payload.upload_file_id or None)
+    if record_id is None:
+        return None
+
+    candidate_urls = [url for url in (file_payload.remote_url, file_payload.url) if url]
+    if not candidate_urls:
+        return None
+    if any(_extract_upload_preview_file_id(url) != record_id for url in candidate_urls):
+        return None
+    return record_id
+
+
 def _collect_candidate_ids(
     value: FileUrlPayloadValue,
     upload_ids: set[str],
@@ -243,13 +317,16 @@ def _collect_candidate_ids(
                 file_payload = _parse_file_payload(value)
             except (TypeError, ValueError):
                 return
+            upload_remote_id = _resolve_upload_backed_remote_id(file_payload)
+            if upload_remote_id is not None:
+                upload_ids.add(upload_remote_id)
+                return
+            if file_payload.transfer_method == FileTransferMethod.REMOTE_URL:
+                return
             record_id = _resolve_record_id(file_payload)
             if not record_id:
                 return
-            if (
-                isinstance(file_payload, _UploadBackedRemoteFilePayload)
-                or file_payload.transfer_method == FileTransferMethod.LOCAL_FILE
-            ):
+            if file_payload.transfer_method == FileTransferMethod.LOCAL_FILE:
                 upload_ids.add(record_id)
             elif file_payload.transfer_method == FileTransferMethod.TOOL_FILE and file_payload.type != FileType.VIDEO:
                 tool_ids.add(record_id)
@@ -294,6 +371,7 @@ def _sign_file_url(
     signer: FileUrlSigner,
     authorized_upload_ids: frozenset[str],
     authorized_tool_ids: frozenset[str],
+    upload_remote_id: str | None = None,
 ) -> str | None:
     """Re-sign the preview URL of one parsed ``SerializedFilePayload``.
 
@@ -302,14 +380,14 @@ def _sign_file_url(
     preview refresh requires caller, tenant, and owner checks performed by
     ``ToolFileDownloadService.refresh_video_previews``.
     """
+    if upload_remote_id is not None:
+        if upload_remote_id not in authorized_upload_ids:
+            return None
+        return signer.sign_upload_file_url(upload_remote_id)
+
     record_id = _resolve_record_id(file_payload)
     if not record_id:
         return None
-
-    if isinstance(file_payload, _UploadBackedRemoteFilePayload):
-        if record_id not in authorized_upload_ids:
-            return None
-        return signer.sign_upload_file_url(record_id)
 
     match file_payload.transfer_method:
         case FileTransferMethod.LOCAL_FILE:
@@ -337,14 +415,16 @@ def _refresh_file_mapping(
     authorized_tool_ids: frozenset[str],
 ) -> dict[str, FileUrlPayloadValue]:
     file_payload = _parse_file_payload(file_mapping)
+    upload_remote_id = _resolve_upload_backed_remote_id(file_payload)
     refreshed_url = _sign_file_url(
         file_payload,
         signer=signer,
         authorized_upload_ids=authorized_upload_ids,
         authorized_tool_ids=authorized_tool_ids,
+        upload_remote_id=upload_remote_id,
     )
     if refreshed_url is not None:
-        if isinstance(file_payload, _UploadBackedRemoteFilePayload):
+        if upload_remote_id is not None:
             file_payload = file_payload.model_copy(update={"url": refreshed_url, "remote_url": refreshed_url})
         else:
             file_payload = file_payload.model_copy(update={"url": refreshed_url})
