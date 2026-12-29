@@ -343,6 +343,7 @@ class StartRunRequest(google.protobuf.message.Message):
     REVISION_ID_FIELD_NUMBER: builtins.int
     IDENTITY_FIELD_NUMBER: builtins.int
     RUNNER_FIELD_NUMBER: builtins.int
+    INVOKE_FROM_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     conversation_id: builtins.str
     parent_message_id: builtins.str
@@ -353,6 +354,8 @@ class StartRunRequest(google.protobuf.message.Message):
     root_node_id: builtins.str
     revision_id: builtins.str
     """If supplied, must match identity.scope.revision_id."""
+    invoke_from: builtins.str
+    """Caller surface ("service-api", "web-app", "explore", "debugger"); empty defaults to "service-api" (or "debugger" in draft mode)."""
     @property
     def file_ids(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]: ...
     @property
@@ -374,9 +377,10 @@ class StartRunRequest(google.protobuf.message.Message):
         revision_id: builtins.str = ...,
         identity: global___RunIdentity | None = ...,
         runner: global___RunnerOwner | None = ...,
+        invoke_from: builtins.str = ...,
     ) -> None: ...
     def HasField(self, field_name: typing.Literal["identity", b"identity", "runner", b"runner"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["conversation_id", b"conversation_id", "execution_mode", b"execution_mode", "file_ids", b"file_ids", "identity", b"identity", "inputs_json", b"inputs_json", "parent_message_id", b"parent_message_id", "query", b"query", "revision_id", b"revision_id", "root_node_id", b"root_node_id", "run_id", b"run_id", "runner", b"runner", "trigger_delivery_id", b"trigger_delivery_id"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["conversation_id", b"conversation_id", "execution_mode", b"execution_mode", "file_ids", b"file_ids", "identity", b"identity", "inputs_json", b"inputs_json", "invoke_from", b"invoke_from", "parent_message_id", b"parent_message_id", "query", b"query", "revision_id", b"revision_id", "root_node_id", b"root_node_id", "run_id", b"run_id", "runner", b"runner", "trigger_delivery_id", b"trigger_delivery_id"]) -> None: ...
 
 global___StartRunRequest = StartRunRequest
 

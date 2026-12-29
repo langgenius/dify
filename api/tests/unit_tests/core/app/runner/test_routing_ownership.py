@@ -549,7 +549,9 @@ def test_select_backend_honors_sandbox_and_http_feature_flags(monkeypatch: pytes
             },
         )(),
     )
-    user = cast(EndUser, type("UserStub", (), {"type": EndUserType.SERVICE_API})())
+    user = EndUser(
+        tenant_id=tenant_id, app_id=app_id, type=EndUserType.SERVICE_API, session_id="s-1", name="Service User"
+    )
 
     monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
     monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({(tenant_id, app_id, workflow_id)}))
@@ -646,6 +648,7 @@ def test_m1c_inactive_approval_error_and_out_of_range_replay_recovery(
         assert err.value.code is HumanInputFormErrorCode.WORKFLOW_NOT_ACTIVE
 
     class _OutOfRangeRpcError(grpc.RpcError):
+        @override
         def code(self) -> grpc.StatusCode:
             return grpc.StatusCode.OUT_OF_RANGE
 
@@ -667,16 +670,16 @@ def test_m1c_inactive_approval_error_and_out_of_range_replay_recovery(
                 last_seq=7,
             )
 
-        def attach_event_stream(self, req: app.AttachStreamRequest):
+        def attach_event_stream(self, req: app.AttachStreamRequest) -> Generator[app.ApplicationEvent]:
             seen_after.append(req.after_seq)
             if req.after_seq == 0:
                 raise _OutOfRangeRpcError()
             yield app.ApplicationEvent(run_id=run_live.id, seq=8, event_type="workflow_finished")
 
-        def __enter__(self):
+        def __enter__(self) -> "_ReplayApp":
             return self
 
-        def __exit__(self, *_exc: object):
+        def __exit__(self, *_exc: object) -> None:
             return None
 
     class _StubScheduler:
@@ -705,7 +708,7 @@ def test_end_user_credential_source_tool_falls_back_to_embedded(monkeypatch: pyt
     from services.app_runtime import RuntimePolicy, UnsupportedWorkflowError, published_dsl, tool_node_spec
 
     tenant_id, app_id, workflow_id = str(uuid4()), str(uuid4()), str(uuid4())
-    graph_dict = {
+    graph_dict: dict[str, object] = {
         "nodes": [
             {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
             {
@@ -764,7 +767,9 @@ def test_end_user_credential_source_tool_falls_back_to_embedded(monkeypatch: pyt
             },
         )(),
     )
-    user = cast(EndUser, type("UserStub", (), {"type": EndUserType.SERVICE_API})())
+    user = EndUser(
+        tenant_id=tenant_id, app_id=app_id, type=EndUserType.SERVICE_API, session_id="s-1", name="Service User"
+    )
     assert (
         select_backend(app=app_record, workflow=pub_wf, user=user, args={"inputs": {}}) == routing.BACKEND_KIND_EMBEDDED
     )
@@ -792,4 +797,107 @@ def test_end_user_credential_source_tool_falls_back_to_embedded(monkeypatch: pyt
             app=app_record, workflow=draft_wf, account=account, args={"inputs": {}}, run_id=str(uuid4())
         )
         is None
+    )
+
+
+def test_select_backend_admits_web_app_and_explore_with_passport_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Published WEB_APP (BROWSER) and EXPLORE (Account) route to standalone unless Account Passport is active."""
+    from core.app.entities.app_invoke_entities import InvokeFrom
+    from models.account import Account
+    from models.model import AppMode
+
+    tenant_id, app_id, workflow_id = str(uuid4()), str(uuid4()), str(uuid4())
+    graph_dict: dict[str, object] = {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            {"id": "e", "data": {"type": "end", "title": "End", "outputs": []}},
+        ],
+        "edges": [{"source": "s", "target": "e"}],
+    }
+    graph = json.dumps(graph_dict)
+    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
+    monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({(tenant_id, app_id, workflow_id)}))
+    monkeypatch.setattr(dify_config, "WEBAPP_ACCOUNT_PASSPORT_ENABLED", False)
+
+    app_record = cast(
+        App,
+        type(
+            "AppStub", (), {"tenant_id": tenant_id, "id": app_id, "workflow_id": workflow_id, "mode": AppMode.WORKFLOW}
+        )(),
+    )
+    pub_wf = cast(
+        Workflow,
+        type(
+            "WorkflowStub",
+            (),
+            {
+                "id": workflow_id,
+                "version": "2026-12-29 10:00:00",
+                "graph": graph,
+                "graph_dict": graph_dict,
+                "features_dict": {},
+                "_environment_variables": "{}",
+            },
+        )(),
+    )
+    browser_user = EndUser(
+        tenant_id=tenant_id, app_id=app_id, type=EndUserType.BROWSER, session_id="sess-1", name="Web User"
+    )
+    service_user = EndUser(
+        tenant_id=tenant_id, app_id=app_id, type=EndUserType.SERVICE_API, session_id="api-1", name="API User"
+    )
+    account = Account(name="Explore User", email="explore@example.test")
+
+    # WEB_APP admits BROWSER EndUser (not SERVICE_API or Account), and respects Account Passport guard.
+    assert (
+        select_backend(
+            app=app_record, workflow=pub_wf, user=browser_user, args={"inputs": {}}, invoke_from=InvokeFrom.WEB_APP
+        )
+        == routing.BACKEND_KIND_STANDALONE
+    )
+    assert (
+        select_backend(
+            app=app_record, workflow=pub_wf, user=service_user, args={"inputs": {}}, invoke_from=InvokeFrom.WEB_APP
+        )
+        == routing.BACKEND_KIND_EMBEDDED
+    )
+    assert (
+        select_backend(
+            app=app_record, workflow=pub_wf, user=account, args={"inputs": {}}, invoke_from=InvokeFrom.WEB_APP
+        )
+        == routing.BACKEND_KIND_EMBEDDED
+    )
+    monkeypatch.setattr(dify_config, "WEBAPP_ACCOUNT_PASSPORT_ENABLED", True)
+    assert (
+        select_backend(
+            app=app_record, workflow=pub_wf, user=browser_user, args={"inputs": {}}, invoke_from=InvokeFrom.WEB_APP
+        )
+        == routing.BACKEND_KIND_EMBEDDED
+    )
+    monkeypatch.setattr(dify_config, "WEBAPP_ACCOUNT_PASSPORT_ENABLED", False)
+
+    # EXPLORE admits Account (not EndUser).
+    assert (
+        select_backend(
+            app=app_record, workflow=pub_wf, user=account, args={"inputs": {}}, invoke_from=InvokeFrom.EXPLORE
+        )
+        == routing.BACKEND_KIND_STANDALONE
+    )
+    assert (
+        select_backend(
+            app=app_record, workflow=pub_wf, user=browser_user, args={"inputs": {}}, invoke_from=InvokeFrom.EXPLORE
+        )
+        == routing.BACKEND_KIND_EMBEDDED
+    )
+
+    # Top-level files payloads fall back to embedded.
+    assert (
+        select_backend(
+            app=app_record,
+            workflow=pub_wf,
+            user=browser_user,
+            args={"inputs": {}, "files": [{"type": "image"}]},
+            invoke_from=InvokeFrom.WEB_APP,
+        )
+        == routing.BACKEND_KIND_EMBEDDED
     )

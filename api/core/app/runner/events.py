@@ -153,6 +153,11 @@ def stream_response(event: ApplicationEvent, *, chat: bool) -> dict[str, Any] | 
         result.update(message_id=event.message_id, created_at=event.created_at)
         if chat:
             result["conversation_id"] = event.conversation_id
+    elif chat:
+        if event.conversation_id:
+            result["conversation_id"] = event.conversation_id
+        if event.message_id:
+            result["message_id"] = event.message_id
     if not event.HasField("created_at") or event.run_id:
         result["workflow_run_id"] = event.run_id or None
     if kind != "error":

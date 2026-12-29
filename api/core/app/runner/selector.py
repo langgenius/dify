@@ -11,6 +11,7 @@ from configs import dify_config
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
+from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.runner.embedded import chatflow_request, draft_workflow_request, workflow_request
 from core.app.runner.policy import runtime_policy_from_config
 from models.account import Account
@@ -77,22 +78,38 @@ def _has_invalid_moderation(workflow: Workflow) -> bool:
     return not isinstance(rule.get("type"), str) or not rule["type"]
 
 
+def _admitted_published_actor(*, user: Account | EndUser, invoke_from: InvokeFrom) -> bool:
+    """Verify the caller identity and deployment flags for a published invocation surface."""
+    if invoke_from == InvokeFrom.SERVICE_API:
+        return isinstance(user, EndUser) and user.type == EndUserType.SERVICE_API
+    if invoke_from == InvokeFrom.WEB_APP:
+        return (
+            isinstance(user, EndUser)
+            and user.type == EndUserType.BROWSER
+            and not dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED
+        )
+    if invoke_from == InvokeFrom.EXPLORE:
+        return isinstance(user, Account)
+    return False
+
+
 def select_backend(
     *,
     app: App,
     workflow: Workflow,
-    user: EndUser,
+    user: Account | EndUser,
     args: Mapping[str, Any],
+    invoke_from: InvokeFrom = InvokeFrom.SERVICE_API,
 ) -> routing.BackendKind.ValueType:
-    """Choose embedded or standalone backend for a new Service API request without selecting a runner instance."""
+    """Choose embedded or standalone backend for a new published request without selecting a runner instance."""
     policy = runtime_policy_from_config()
     if (
         dify_config.WORKFLOW_RUNTIME_BACKEND != "apprunner"
         or (app.tenant_id, app.id, workflow.id) not in dify_config.APP_RUNNER_ROUTES
         or workflow.id != app.workflow_id
         or workflow.version == Workflow.VERSION_DRAFT
-        or user.type != EndUserType.SERVICE_API
-        or (args.get("files") and not policy.allow_uploads)
+        or not _admitted_published_actor(user=user, invoke_from=invoke_from)
+        or bool(args.get("files"))
         or _has_invalid_moderation(workflow)
         or (workflow.features_dict.get("annotation_reply") or {}).get("enabled")
         or _has_unsupported_env_vars(workflow)
@@ -120,23 +137,34 @@ def selected_request(
     *,
     app: App,
     workflow: Workflow,
-    user: EndUser,
+    user: Account | EndUser,
     args: Mapping[str, Any],
     run_id: str,
     generator_factory: Callable[[], WorkflowAppGenerator],
+    invoke_from: InvokeFrom = InvokeFrom.SERVICE_API,
 ) -> pb.InvokeRequest | None:
-    """Given an authorized Service API request, build an InvokeRequest only when standalone backend is selected.
+    """Given an authorized published request, build an InvokeRequest only when standalone backend is selected.
 
     Return None for local execution without dispatching work. Invalid remote inputs raise before admission.
     """
-    if select_backend(app=app, workflow=workflow, user=user, args=args) != routing.BACKEND_KIND_STANDALONE:
+    if (
+        select_backend(app=app, workflow=workflow, user=user, args=args, invoke_from=invoke_from)
+        != routing.BACKEND_KIND_STANDALONE
+    ):
         return None
     inputs = args.get("inputs")
     if not isinstance(inputs, Mapping):
         raise ValueError("Invalid workflow inputs")
     prepared = generator_factory().prepare_runner_inputs(app, workflow, inputs)
     return workflow_request(
-        app=app, workflow=workflow, user=user, args={"inputs": prepared}, run_id=run_id, root_node_id=None, call_depth=0
+        app=app,
+        workflow=workflow,
+        user=user,
+        args={"inputs": prepared},
+        run_id=run_id,
+        root_node_id=None,
+        call_depth=0,
+        invoke_from=invoke_from,
     )
 
 
@@ -144,15 +172,19 @@ def selected_chatflow_request(
     *,
     app: App,
     workflow: Workflow,
-    user: EndUser,
+    user: Account | EndUser,
     args: Mapping[str, Any],
     run_id: str,
     generator_factory: Callable[[], AdvancedChatAppGenerator],
+    invoke_from: InvokeFrom = InvokeFrom.SERVICE_API,
 ) -> pb.InvokeRequest | None:
-    """Build an InvokeRequest for an admitted published Service API Chatflow, or None for embedded."""
+    """Build an InvokeRequest for an admitted published Chatflow, or None for embedded."""
     if app.mode != AppMode.ADVANCED_CHAT or workflow.type != WorkflowType.CHAT:
         return None
-    if select_backend(app=app, workflow=workflow, user=user, args=args) != routing.BACKEND_KIND_STANDALONE:
+    if (
+        select_backend(app=app, workflow=workflow, user=user, args=args, invoke_from=invoke_from)
+        != routing.BACKEND_KIND_STANDALONE
+    ):
         return None
     query = args.get("query")
     if not isinstance(query, str) or not query:
@@ -174,6 +206,7 @@ def selected_chatflow_request(
             "query": query,
         },
         run_id=run_id,
+        invoke_from=invoke_from,
     )
 
 

@@ -30,17 +30,21 @@ from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
+from constants import HEADER_NAME_APP_CODE, HEADER_NAME_PASSPORT
 from core.helper.code_executor.code_executor import CodeExecutionError, CodeExecutor
 from core.helper.ssrf_proxy import graphon_ssrf_proxy
+from enums.creator import CreatorUserRole
 from extensions.application_services.app_runtime import build_runtime_server
 from extensions.ext_database import db
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.http.response import HttpResponse
+from graphon.variables import IntegerVariable
 from graphon.variables.variables import VariableBase
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.dataset import AppDatasetJoin, Dataset
-from models.enums import ApiTokenType, WorkflowRunTriggeredFrom
-from models.model import ApiToken, App, AppMode, Conversation, Message
+from models.enums import ApiTokenType, ConversationFromSource, CustomizeTokenStrategy, WorkflowRunTriggeredFrom
+from models.enums import InvokeFrom as ModelInvokeFrom
+from models.model import ApiToken, App, AppMode, Conversation, InstalledApp, Message, Site
 from models.workflow import (
     Workflow,
     WorkflowAppLog,
@@ -115,6 +119,8 @@ def _controlled_sandbox(*, language: object, code: str, inputs: Mapping[str, Jso
             return {"result": f"Proposal:{inputs['topic']}"}
         if "val" in inputs:
             return {"result": f"draft:{inputs['val']}"}
+        if "who" in inputs:
+            return {"result": f"hi:{inputs['who']}"}
         return {"result": f"Result: [{inputs['greeting']}] (len={inputs['length']})"}
     if "raise_boom" in code:
         raise CodeExecutionError("controlled retryable failure")
@@ -1693,3 +1699,357 @@ def test_console_studio_draft_debug_and_node_details_across_runtimes(
                 assert route.backend == "standalone"
             else:
                 assert route is None
+
+
+def test_web_app_and_explore_workflow_and_chatflow_across_runtimes(
+    flask_app_with_containers: Flask,
+    test_client_with_containers: FlaskClient,
+    dedicated_runner: _DedicatedRunnerHandle | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """WEB_APP (enable_site only) and EXPLORE InstalledApp (neither API nor site) on both Workflow and Chatflow."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(CodeExecutor, "execute_workflow_code_template", staticmethod(_controlled_sandbox))
+
+    wf_graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"type": "text-input", "variable": "who", "label": "Who", "required": True}],
+                },
+            },
+            {
+                "id": "tpl",
+                "data": {
+                    "type": "template-transform",
+                    "title": "Greet",
+                    "template": "hi:{{ who }}",
+                    "variables": [{"variable": "who", "value_selector": ["s", "who"]}],
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "msg", "value_selector": ["tpl", "output"]}],
+                },
+            },
+        ],
+        "edges": [
+            {"id": "e1", "source": "s", "target": "tpl", "sourceHandle": "source"},
+            {"id": "e2", "source": "tpl", "target": "e", "sourceHandle": "source"},
+        ],
+    }
+
+    cf_graph: dict[str, object] = {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "assign",
+                "data": {
+                    "type": "assigner",
+                    "version": "2",
+                    "title": "Inc",
+                    "items": [
+                        {
+                            "variable_selector": ["conversation", "turns"],
+                            "input_type": "constant",
+                            "operation": "+=",
+                            "value": 1,
+                        }
+                    ],
+                },
+            },
+            {
+                "id": "ans",
+                "data": {
+                    "type": "answer",
+                    "title": "Reply",
+                    "answer": "echo:{{#sys.query#}}#{{#conversation.turns#}}",
+                },
+            },
+        ],
+        "edges": [
+            {"id": "e1", "source": "s", "target": "assign", "sourceHandle": "source"},
+            {"id": "e2", "source": "assign", "target": "ans", "sourceHandle": "source"},
+        ],
+    }
+
+    modes: list[RuntimeMode] = ["embedded"]
+    if dedicated_runner is not None:
+        modes.append("dedicated")
+
+    for mode in modes:
+        with flask_app_with_containers.app_context():
+            session = db.session()
+            account, tenant = create_console_account_and_tenant(session)
+            console_headers = authenticate_console_client(test_client_with_containers, account)
+
+            # 1. WebApp Workflow (enable_api=False, enable_site=True)
+            web_wf_app = create_console_app(session, tenant.id, account.id, AppMode.WORKFLOW)
+            web_wf_app.enable_api = False
+            web_wf_app.enable_site = True
+            web_wf = Workflow.new(
+                tenant_id=tenant.id,
+                app_id=web_wf_app.id,
+                type=WorkflowType.WORKFLOW.value,
+                version="2026-12-29 12:00:00",
+                graph=json.dumps(wf_graph),
+                features=json.dumps({}),
+                created_by=account.id,
+                environment_variables=[],
+                conversation_variables=[],
+                rag_pipeline_variables=[],
+            )
+            db.session.add(web_wf)
+            db.session.flush()
+            web_wf_app.workflow_id = web_wf.id
+            web_wf_code = f"wf{secrets.token_hex(6)}"
+            web_wf_site = Site(
+                app_id=web_wf_app.id,
+                title="Web WF",
+                code=web_wf_code,
+                default_language="en-US",
+                customize_token_strategy=CustomizeTokenStrategy.NOT_ALLOW,
+            )
+            db.session.add(web_wf_site)
+
+            # 2. WebApp Chatflow (enable_api=False, enable_site=True)
+            web_cf_app = create_console_app(session, tenant.id, account.id, AppMode.ADVANCED_CHAT)
+            web_cf_app.enable_api = False
+            web_cf_app.enable_site = True
+            web_cf = Workflow.new(
+                tenant_id=tenant.id,
+                app_id=web_cf_app.id,
+                type=WorkflowType.CHAT.value,
+                version="2026-12-29 12:00:00",
+                graph=json.dumps(cf_graph),
+                features=json.dumps({}),
+                created_by=account.id,
+                environment_variables=[],
+                conversation_variables=[IntegerVariable(id="turns-v", name="turns", value=0)],
+                rag_pipeline_variables=[],
+            )
+            db.session.add(web_cf)
+            db.session.flush()
+            web_cf_app.workflow_id = web_cf.id
+            web_cf_code = f"cf{secrets.token_hex(6)}"
+            web_cf_site = Site(
+                app_id=web_cf_app.id,
+                title="Web CF",
+                code=web_cf_code,
+                default_language="en-US",
+                customize_token_strategy=CustomizeTokenStrategy.NOT_ALLOW,
+            )
+            db.session.add(web_cf_site)
+
+            # 3. Explore InstalledApp Workflow (enable_api=False, enable_site=False)
+            exp_wf_app = create_console_app(session, tenant.id, account.id, AppMode.WORKFLOW)
+            exp_wf_app.enable_api = False
+            exp_wf_app.enable_site = False
+            exp_wf = Workflow.new(
+                tenant_id=tenant.id,
+                app_id=exp_wf_app.id,
+                type=WorkflowType.WORKFLOW.value,
+                version="2026-12-29 12:00:00",
+                graph=json.dumps(wf_graph),
+                features=json.dumps({}),
+                created_by=account.id,
+                environment_variables=[],
+                conversation_variables=[],
+                rag_pipeline_variables=[],
+            )
+            db.session.add(exp_wf)
+            db.session.flush()
+            exp_wf_app.workflow_id = exp_wf.id
+            exp_wf_installed = InstalledApp(
+                tenant_id=tenant.id, app_id=exp_wf_app.id, app_owner_tenant_id=tenant.id
+            )
+            db.session.add(exp_wf_installed)
+
+            # 4. Explore InstalledApp Chatflow (enable_api=False, enable_site=False)
+            exp_cf_app = create_console_app(session, tenant.id, account.id, AppMode.ADVANCED_CHAT)
+            exp_cf_app.enable_api = False
+            exp_cf_app.enable_site = False
+            exp_cf = Workflow.new(
+                tenant_id=tenant.id,
+                app_id=exp_cf_app.id,
+                type=WorkflowType.CHAT.value,
+                version="2026-12-29 12:00:00",
+                graph=json.dumps(cf_graph),
+                features=json.dumps({}),
+                created_by=account.id,
+                environment_variables=[],
+                conversation_variables=[IntegerVariable(id="turns-v", name="turns", value=0)],
+                rag_pipeline_variables=[],
+            )
+            db.session.add(exp_cf)
+            db.session.flush()
+            exp_cf_app.workflow_id = exp_cf.id
+            exp_cf_installed = InstalledApp(
+                tenant_id=tenant.id, app_id=exp_cf_app.id, app_owner_tenant_id=tenant.id
+            )
+            db.session.add(exp_cf_installed)
+
+            db.session.commit()
+            account_id = account.id
+            routes = frozenset(
+                {
+                    (tenant.id, web_wf_app.id, web_wf.id),
+                    (tenant.id, web_cf_app.id, web_cf.id),
+                    (tenant.id, exp_wf_app.id, exp_wf.id),
+                    (tenant.id, exp_cf_app.id, exp_cf.id),
+                }
+            )
+            exp_wf_installed_id = exp_wf_installed.id
+            exp_cf_installed_id = exp_cf_installed.id
+
+        threads = _install_inline_celery_stream_worker(flask_app_with_containers, monkeypatch)
+        overrides: dict[str, object] = {
+            "APP_RUNTIME_SANDBOX_ENABLED": True,
+            "WEBAPP_ACCOUNT_PASSPORT_ENABLED": False,
+        }
+        if mode == "dedicated":
+            assert dedicated_runner is not None
+            overrides.update(
+                {
+                    "INNER_API_KEY": dedicated_runner.key,
+                    "WORKFLOW_RUNTIME_BACKEND": "apprunner",
+                    "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint,
+                    "APP_RUNNER_ROUTES": routes,
+                }
+            )
+        else:
+            overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy", "APP_RUNNER_ROUTES": frozenset()})
+
+        with config_overrides_context(**overrides):
+            # --- 1. WebApp Workflow ---
+            p1 = test_client_with_containers.get("/api/passport", headers={HEADER_NAME_APP_CODE: web_wf_code})
+            assert p1.status_code == 200, p1.get_data(as_text=True)
+            web_wf_headers = {
+                HEADER_NAME_APP_CODE: web_wf_code,
+                HEADER_NAME_PASSPORT: str(p1.get_json()["access_token"]),
+            }
+            r1 = test_client_with_containers.post(
+                "/api/workflows/run", headers=web_wf_headers, json={"inputs": {"who": f"web-{mode}"}}
+            )
+            assert r1.status_code == 200, r1.get_data(as_text=True)
+            e1 = _parse_sse(r1.get_data())
+            for t in threads:
+                t.join(timeout=15)
+            f1 = [e for e in e1 if e.get("event") == "workflow_finished"]
+            assert len(f1) == 1
+            assert cast(dict[str, object], f1[0]["data"])["outputs"] == {"msg": f"hi:web-{mode}"}
+            web_wf_run_id = str(f1[0]["workflow_run_id"])
+
+            # --- 2. WebApp Chatflow (2 turns) ---
+            p2 = test_client_with_containers.get("/api/passport", headers={HEADER_NAME_APP_CODE: web_cf_code})
+            assert p2.status_code == 200, p2.get_data(as_text=True)
+            web_cf_headers = {
+                HEADER_NAME_APP_CODE: web_cf_code,
+                HEADER_NAME_PASSPORT: str(p2.get_json()["access_token"]),
+            }
+            r2a = test_client_with_containers.post(
+                "/api/chat-messages",
+                headers=web_cf_headers,
+                json={"inputs": {}, "query": "first", "response_mode": "streaming"},
+            )
+            assert r2a.status_code == 200, r2a.get_data(as_text=True)
+            e2a = _parse_sse(r2a.get_data())
+            for t in threads:
+                t.join(timeout=15)
+            ans2a = "".join(str(e.get("answer", "")) for e in e2a if e.get("event") == "message")
+            assert ans2a == "echo:first#1"
+            web_conv_id = str(e2a[0]["conversation_id"])
+
+            r2b = test_client_with_containers.post(
+                "/api/chat-messages",
+                headers=web_cf_headers,
+                json={"inputs": {}, "query": "second", "conversation_id": web_conv_id, "response_mode": "streaming"},
+            )
+            assert r2b.status_code == 200, r2b.get_data(as_text=True)
+            e2b = _parse_sse(r2b.get_data())
+            for t in threads:
+                t.join(timeout=15)
+            ans2b = "".join(str(e.get("answer", "")) for e in e2b if e.get("event") == "message")
+            assert ans2b == "echo:second#2"
+            web_cf_run_id = str([e for e in e2b if e.get("event") == "workflow_finished"][0]["workflow_run_id"])
+
+            # --- 3. Explore InstalledApp Workflow ---
+            r3 = test_client_with_containers.post(
+                f"/console/api/installed-apps/{exp_wf_installed_id}/workflows/run",
+                headers=console_headers,
+                json={"inputs": {"who": f"exp-{mode}"}},
+            )
+            assert r3.status_code == 200, r3.get_data(as_text=True)
+            e3 = _parse_sse(r3.get_data())
+            for t in threads:
+                t.join(timeout=15)
+            f3 = [e for e in e3 if e.get("event") == "workflow_finished"]
+            assert len(f3) == 1
+            assert cast(dict[str, object], f3[0]["data"])["outputs"] == {"msg": f"hi:exp-{mode}"}
+            exp_wf_run_id = str(f3[0]["workflow_run_id"])
+
+            # --- 4. Explore InstalledApp Chatflow (2 turns) ---
+            r4a = test_client_with_containers.post(
+                f"/console/api/installed-apps/{exp_cf_installed_id}/chat-messages",
+                headers=console_headers,
+                json={"inputs": {}, "query": "hello", "response_mode": "streaming"},
+            )
+            assert r4a.status_code == 200, r4a.get_data(as_text=True)
+            e4a = _parse_sse(r4a.get_data())
+            for t in threads:
+                t.join(timeout=15)
+            ans4a = "".join(str(e.get("answer", "")) for e in e4a if e.get("event") == "message")
+            assert ans4a == "echo:hello#1"
+            exp_conv_id = str(e4a[0]["conversation_id"])
+
+            r4b = test_client_with_containers.post(
+                f"/console/api/installed-apps/{exp_cf_installed_id}/chat-messages",
+                headers=console_headers,
+                json={"inputs": {}, "query": "again", "conversation_id": exp_conv_id, "response_mode": "streaming"},
+            )
+            assert r4b.status_code == 200, r4b.get_data(as_text=True)
+            e4b = _parse_sse(r4b.get_data())
+            for t in threads:
+                t.join(timeout=15)
+            ans4b = "".join(str(e.get("answer", "")) for e in e4b if e.get("event") == "message")
+            assert ans4b == "echo:again#2"
+            exp_cf_run_id = str([e for e in e4b if e.get("event") == "workflow_finished"][0]["workflow_run_id"])
+
+        with flask_app_with_containers.app_context():
+            # Verify WebApp Workflow & Chatflow persistence parity
+            log1 = db.session.scalar(select(WorkflowAppLog).where(WorkflowAppLog.workflow_run_id == web_wf_run_id))
+            assert log1 is not None
+            assert log1.created_from == WorkflowAppLogCreatedFrom.WEB_APP
+            assert log1.created_by_role == CreatorUserRole.END_USER
+
+            web_conv = db.session.get(Conversation, web_conv_id)
+            assert web_conv is not None
+            assert web_conv.from_source == ConversationFromSource.API
+            assert web_conv.invoke_from == ModelInvokeFrom.WEB_APP
+
+            # Verify Explore InstalledApp Workflow & Chatflow persistence parity
+            log3 = db.session.scalar(select(WorkflowAppLog).where(WorkflowAppLog.workflow_run_id == exp_wf_run_id))
+            assert log3 is not None
+            assert log3.created_from == WorkflowAppLogCreatedFrom.INSTALLED_APP
+            assert log3.created_by_role == CreatorUserRole.ACCOUNT
+            assert log3.created_by == account_id
+
+            exp_conv = db.session.get(Conversation, exp_conv_id)
+            assert exp_conv is not None
+            assert exp_conv.from_source == ConversationFromSource.CONSOLE
+            assert exp_conv.invoke_from == ModelInvokeFrom.EXPLORE
+            assert exp_conv.from_account_id == account_id
+
+            for run_id in (web_wf_run_id, web_cf_run_id, exp_wf_run_id, exp_cf_run_id):
+                route = db.session.get(WorkflowRunRoute, run_id)
+                if mode == "dedicated":
+                    assert route is not None
+                    assert route.backend == "standalone"
+                else:
+                    assert route is None

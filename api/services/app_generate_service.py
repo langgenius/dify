@@ -408,7 +408,10 @@ class AppGenerateService:
                             request_id=request_id,
                         )
 
-                if invoke_from == InvokeFrom.SERVICE_API and isinstance(user, EndUser) and connection_context is None:
+                if (
+                    invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.WEB_APP, InvokeFrom.EXPLORE}
+                    and connection_context is None
+                ):
                     remote = selected_chatflow_request(
                         app=app_model,
                         workflow=workflow,
@@ -418,6 +421,7 @@ class AppGenerateService:
                         generator_factory=lambda: AdvancedChatAppGenerator(
                             execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
                         ),
+                        invoke_from=invoke_from,
                     )
                     if remote is not None:
                         _release_session_connection(session)
@@ -549,8 +553,7 @@ class AppGenerateService:
                             request_id=request_id,
                         )
                 if (
-                    invoke_from == InvokeFrom.SERVICE_API
-                    and isinstance(user, EndUser)
+                    invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.WEB_APP, InvokeFrom.EXPLORE}
                     and connection_context is None
                     and root_node_id is None
                 ):
@@ -563,6 +566,7 @@ class AppGenerateService:
                         generator_factory=lambda: WorkflowAppGenerator(
                             execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
                         ),
+                        invoke_from=invoke_from,
                     )
                     if remote is not None:
                         _release_session_connection(session)

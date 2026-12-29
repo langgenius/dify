@@ -731,6 +731,7 @@ class RuntimeStore(Protocol):
         query: str = "",
         execution_mode: str = "",
         root_node_id: str = "",
+        invoke_from: str = "",
     ) -> StartRunData:
         """Recheck publication/draft and actor, insert once and return environment JSON, system vars, and graphs."""
         ...

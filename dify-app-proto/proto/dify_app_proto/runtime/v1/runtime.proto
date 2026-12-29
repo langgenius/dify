@@ -147,6 +147,7 @@ message StartRunRequest {
   string revision_id = 10; // If supplied, must match identity.scope.revision_id.
   RunIdentity identity = 11;
   RunnerOwner runner = 12;
+  string invoke_from = 13; // Caller surface ("service-api", "web-app", "explore", "debugger"); empty defaults to "service-api" (or "debugger" in draft mode).
 }
 
 message StartRunContext {

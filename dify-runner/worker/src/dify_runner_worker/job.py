@@ -300,6 +300,7 @@ def handle(
                                 parent_message_id=request.parent_message_id,
                                 query=request.query,
                                 runner=runner,
+                                invoke_from=request.actor.invoke_from,
                             ),
                             timeout=5,
                         )

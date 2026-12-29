@@ -5,16 +5,19 @@ from datetime import datetime, timedelta
 
 import grpc
 from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from controllers.app_runtime import RuntimeHost
 from core.app.runner.policy import runtime_policy_from_config
-from core.human_input_v2.shared.values import TenantId
+from core.human_input_v2.shared.values import AccountId, TenantId
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
+from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.runtime import VariablePool
 from libs.datetime_utils import ensure_naive_utc
+from models.workflow import WorkflowRun
 from repositories.app_runtime import SQLRuntimeStore
 from services.app_runtime import (
     CountTokensFn,
@@ -33,7 +36,12 @@ from services.app_runtime import (
     WriteToolFileFn,
 )
 from services.human_input_v2.delivery_service import HumanInputDeliveryService
-from services.human_input_v2.form_service import EndUserInitiator, FormExecutionContext, HumanInputFormService
+from services.human_input_v2.form_service import (
+    AccountInitiator,
+    EndUserInitiator,
+    FormExecutionContext,
+    HumanInputFormService,
+)
 from services.human_input_v2.runtime import DifyHumanInputRuntime
 
 
@@ -74,11 +82,18 @@ def build_runtime_server(
         variable_pool: VariablePool,
     ) -> str:
         """Create a host-managed Human Input v2 form using runtime variables; plaintext tokens stay in the API."""
+        with sessions() as session:
+            role = session.scalar(select(WorkflowRun.created_by_role).where(WorkflowRun.id == run.run_id))
+        initiator: AccountInitiator | EndUserInitiator = (
+            AccountInitiator(AccountId(run.end_user_id))
+            if role == CreatorUserRole.ACCOUNT
+            else EndUserInitiator(run.end_user_id)
+        )
         context = FormExecutionContext(
             tenant_id=TenantId(run.revision.tenant_id),
             app_id=run.revision.app_id,
             workflow_run_id=run.run_id,
-            initiator=EndUserInitiator(run.end_user_id),
+            initiator=initiator,
             debugging_account_id=None,
             global_timeout_deadline=ensure_naive_utc(created)
             + timedelta(seconds=dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS),

@@ -24,29 +24,55 @@ from repositories.entities.workflow_execution import WorkflowExecutionIdentity
 from repositories.workflow.factory import WorkflowRepositoryFactory
 
 
+def _validate_published_actor(*, app: App, user: Account | EndUser, invoke_from: InvokeFrom) -> None:
+    if invoke_from == InvokeFrom.SERVICE_API:
+        if (
+            not isinstance(user, EndUser)
+            or user.tenant_id != app.tenant_id
+            or user.app_id != app.id
+            or user.type != EndUserType.SERVICE_API
+        ):
+            raise ValueError("Invalid Service API actor scope")
+        return
+    if invoke_from == InvokeFrom.WEB_APP:
+        if (
+            not isinstance(user, EndUser)
+            or user.tenant_id != app.tenant_id
+            or user.app_id != app.id
+            or user.type != EndUserType.BROWSER
+        ):
+            raise ValueError("Invalid WebApp actor scope")
+        return
+    if invoke_from == InvokeFrom.EXPLORE:
+        if not isinstance(user, Account):
+            raise ValueError("Invalid Explore actor scope")
+        return
+    raise ValueError("Unsupported published invoke_from")
+
+
 def workflow_request(
     *,
     app: App,
     workflow: Workflow,
-    user: EndUser,
+    user: Account | EndUser,
     args: Mapping[str, Any],
     run_id: str,
     root_node_id: str | None,
     call_depth: int,
+    invoke_from: InvokeFrom = InvokeFrom.SERVICE_API,
 ) -> pb.InvokeRequest:
     """Snapshot an authorized published invocation before dispatch. Reject mismatched actor or revision."""
+    _validate_published_actor(app=app, user=user, invoke_from=invoke_from)
     if (
         workflow.tenant_id != app.tenant_id
         or workflow.app_id != app.id
-        or user.tenant_id != app.tenant_id
-        or user.app_id != app.id
-        or user.type != EndUserType.SERVICE_API
         or workflow.version == Workflow.VERSION_DRAFT
         or not run_id
         or args.get("files")
         or not isinstance(args.get("inputs"), Mapping)
     ):
         raise ValueError("Invalid published workflow scope")
+    user_from = UserFrom.ACCOUNT if isinstance(user, Account) else UserFrom.END_USER
     return pb.InvokeRequest(
         app_id=app.id,
         revision_id=workflow.id,
@@ -60,8 +86,8 @@ def workflow_request(
             tenant_id=app.tenant_id,
             environment_id="default",
             user_id=user.id,
-            user_from=UserFrom.END_USER,
-            invoke_from=InvokeFrom.SERVICE_API,
+            user_from=user_from,
+            invoke_from=invoke_from,
         ),
         inputs_json=json.dumps(args["inputs"], ensure_ascii=False, allow_nan=False).encode(),
     )
@@ -71,18 +97,17 @@ def chatflow_request(
     *,
     app: App,
     workflow: Workflow,
-    user: EndUser,
+    user: Account | EndUser,
     args: Mapping[str, Any],
     run_id: str,
+    invoke_from: InvokeFrom = InvokeFrom.SERVICE_API,
 ) -> pb.InvokeRequest:
-    """Snapshot an authorized published Service API chatflow invocation before dispatch."""
+    """Snapshot an authorized published chatflow invocation before dispatch."""
+    _validate_published_actor(app=app, user=user, invoke_from=invoke_from)
     query = args.get("query")
     if (
         workflow.tenant_id != app.tenant_id
         or workflow.app_id != app.id
-        or user.tenant_id != app.tenant_id
-        or user.app_id != app.id
-        or user.type != EndUserType.SERVICE_API
         or workflow.version == Workflow.VERSION_DRAFT
         or not run_id
         or not isinstance(query, str)
@@ -91,6 +116,7 @@ def chatflow_request(
         or not isinstance(args.get("inputs"), Mapping)
     ):
         raise ValueError("Invalid published chatflow scope")
+    user_from = UserFrom.ACCOUNT if isinstance(user, Account) else UserFrom.END_USER
     return pb.InvokeRequest(
         app_id=app.id,
         revision_id=workflow.id,
@@ -105,8 +131,8 @@ def chatflow_request(
             tenant_id=app.tenant_id,
             environment_id="default",
             user_id=user.id,
-            user_from=UserFrom.END_USER,
-            invoke_from=InvokeFrom.SERVICE_API,
+            user_from=user_from,
+            invoke_from=invoke_from,
         ),
         inputs_json=json.dumps(args["inputs"], ensure_ascii=False, allow_nan=False).encode(),
     )

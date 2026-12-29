@@ -679,6 +679,7 @@ type StartRunRequest struct {
 	RevisionId        string                 `protobuf:"bytes,10,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"` // If supplied, must match identity.scope.revision_id.
 	Identity          *RunIdentity           `protobuf:"bytes,11,opt,name=identity,proto3" json:"identity,omitempty"`
 	Runner            *RunnerOwner           `protobuf:"bytes,12,opt,name=runner,proto3" json:"runner,omitempty"`
+	InvokeFrom        string                 `protobuf:"bytes,13,opt,name=invoke_from,json=invokeFrom,proto3" json:"invoke_from,omitempty"` // Caller surface ("service-api", "web-app", "explore", "debugger"); empty defaults to "service-api" (or "debugger" in draft mode).
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -795,6 +796,13 @@ func (x *StartRunRequest) GetRunner() *RunnerOwner {
 		return x.Runner
 	}
 	return nil
+}
+
+func (x *StartRunRequest) GetInvokeFrom() string {
+	if x != nil {
+		return x.InvokeFrom
+	}
+	return ""
 }
 
 type StartRunContext struct {
@@ -5187,7 +5195,7 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	"\vworkflow_id\x18\x02 \x01(\tR\n" +
 	"workflowId\x12\x18\n" +
 	"\aversion\x18\x03 \x01(\tR\aversion\x12\x10\n" +
-	"\x03dsl\x18\x04 \x01(\fR\x03dsl\"\xd9\x03\n" +
+	"\x03dsl\x18\x04 \x01(\fR\x03dsl\"\xfa\x03\n" +
 	"\x0fStartRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12'\n" +
 	"\x0fconversation_id\x18\x02 \x01(\tR\x0econversationId\x12*\n" +
@@ -5204,7 +5212,9 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	" \x01(\tR\n" +
 	"revisionId\x128\n" +
 	"\bidentity\x18\v \x01(\v2\x1c.dify.runtime.v1.RunIdentityR\bidentity\x124\n" +
-	"\x06runner\x18\f \x01(\v2\x1c.dify.runtime.v1.RunnerOwnerR\x06runner\"\xb8\x05\n" +
+	"\x06runner\x18\f \x01(\v2\x1c.dify.runtime.v1.RunnerOwnerR\x06runner\x12\x1f\n" +
+	"\vinvoke_from\x18\r \x01(\tR\n" +
+	"invokeFrom\"\xb8\x05\n" +
 	"\x0fStartRunContext\x12'\n" +
 	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12\x1d\n" +
 	"\n" +

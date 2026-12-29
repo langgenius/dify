@@ -831,6 +831,15 @@ class RuntimeHost(
                 raise UnsupportedWorkflowError("Only published and draft workflow/chatflow runs are supported")
             if request.root_node_id and (len(request.root_node_id) > 255 or request.execution_mode != "draft"):
                 raise UnsupportedWorkflowError("root_node_id requires draft execution mode")
+            invoke_from = request.invoke_from
+            if request.execution_mode == "draft":
+                if invoke_from not in ("", "debugger"):
+                    raise UnsupportedWorkflowError("Draft execution requires debugger invoke_from")
+                invoke_from = "debugger"
+            else:
+                if invoke_from not in ("", "service-api", "web-app", "explore"):
+                    raise UnsupportedWorkflowError("Unsupported invoke_from")
+                invoke_from = invoke_from or "service-api"
             owner = _runner_owner(request.runner if request.HasField("runner") else None)
             conv_id = str(UUID(request.conversation_id)) if request.conversation_id else ""
             parent_msg_id = str(UUID(request.parent_message_id)) if request.parent_message_id else ""
@@ -843,6 +852,7 @@ class RuntimeHost(
                 query=request.query,
                 execution_mode=request.execution_mode,
                 root_node_id=request.root_node_id,
+                invoke_from=invoke_from,
             )
             return rt.StartRunContext(
                 conversation_id=started.conversation_id,

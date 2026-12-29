@@ -32,7 +32,13 @@ func (p *Pool) Run(ctx context.Context, req *app.InvokeRequest, bundle []byte, e
 		job.ExecutionMode, job.TriggerDeliveryId = req.ExecutionMode, req.TriggerDeliveryId
 		job.ConversationId, job.ParentMessageId, job.Query = req.ConversationId, req.ParentMessageId, req.Query
 		if req.RevisionId != "" {
-			job.Actor = &app.ActorContext{TenantId: req.Actor.GetTenantId(), EnvironmentId: req.Actor.GetEnvironmentId(), UserId: req.Actor.GetUserId()}
+			job.Actor = &app.ActorContext{
+				TenantId:      req.Actor.GetTenantId(),
+				EnvironmentId: req.Actor.GetEnvironmentId(),
+				UserId:        req.Actor.GetUserId(),
+				UserFrom:      req.Actor.GetUserFrom(),
+				InvokeFrom:    req.Actor.GetInvokeFrom(),
+			}
 			job.Generation = req.Generation
 			job.AllowPause, job.PauseBeforeStart = req.AllowPause, req.PauseBeforeStart
 		}

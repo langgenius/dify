@@ -11,7 +11,7 @@ from uuid import uuid4
 from dify_runner_core.file_reference import resolve_local_file_record_id
 from dify_runner_core.tool_files import MAX_TEXT_BYTES
 from pydantic import JsonValue
-from sqlalchemy import CursorResult, desc, func, or_, select, update
+from sqlalchemy import ColumnElement, CursorResult, desc, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -47,7 +47,7 @@ from models.enums import (
 )
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.human_input_v2 import HumanInputForm as HumanInputV2Form
-from models.model import App, AppMode, Conversation, EndUser, Message, UploadFile
+from models.model import App, AppMode, Conversation, EndUser, InstalledApp, Message, UploadFile
 from models.workflow import (
     ConversationVariable,
     Workflow,
@@ -113,15 +113,35 @@ def _reject_secret(*, tenant_id: str, token: str) -> str:
     raise UnsupportedWorkflowError("Secret variables are unsupported")
 
 
-def _publication(session: Session, revision: Revision, *, lock: bool) -> Workflow:
+def _publication(session: Session, revision: Revision, *, lock: bool, invoke_from: str = "") -> Workflow:
     """Return the current enabled workflow or chatflow; lock the publication pointer on admission."""
+    surface_filters: list[ColumnElement[bool]] = []
+    if invoke_from == "service-api":
+        surface_filters.append(App.enable_api.is_(True))
+    elif invoke_from == "web-app":
+        surface_filters.append(App.enable_site.is_(True))
+    elif invoke_from == "explore":
+        pass
+    else:
+        surface_filters.append(
+            or_(
+                App.enable_api.is_(True),
+                App.enable_site.is_(True),
+                exists(
+                    select(InstalledApp.id).where(
+                        InstalledApp.app_id == App.id,
+                        InstalledApp.app_owner_tenant_id == App.tenant_id,
+                    )
+                ),
+            )
+        )
     query = select(App).where(
         App.tenant_id == revision.tenant_id,
         App.id == revision.app_id,
         App.mode.in_((AppMode.WORKFLOW, AppMode.ADVANCED_CHAT)),
         App.status == AppStatus.NORMAL,
-        App.enable_api.is_(True),
         App.workflow_id == revision.revision_id,
+        *surface_filters,
     )
     app = session.scalar(query.with_for_update() if lock else query)
     workflow = load_published_workflow(app, session=session) if app else None
@@ -170,19 +190,76 @@ def _require_account(session: Session, revision: Revision, account_id: str) -> A
     return account
 
 
-def _require_actor(session: Session, revision: Revision, end_user_id: str) -> EndUser:
-    """Reject a missing or foreign service API end user in the caller's transaction."""
+def _require_explore_account(session: Session, revision: Revision, account_id: str) -> Account:
+    """Verify an Account has workspace or InstalledApp access for Explore execution."""
+    account = session.scalar(
+        select(Account).where(
+            Account.id == account_id,
+            or_(
+                exists(
+                    select(TenantAccountJoin.id).where(
+                        TenantAccountJoin.tenant_id == revision.tenant_id,
+                        TenantAccountJoin.account_id == Account.id,
+                    )
+                ),
+                exists(
+                    select(InstalledApp.id)
+                    .join(TenantAccountJoin, TenantAccountJoin.tenant_id == InstalledApp.tenant_id)
+                    .where(
+                        InstalledApp.app_id == revision.app_id,
+                        InstalledApp.app_owner_tenant_id == revision.tenant_id,
+                        TenantAccountJoin.account_id == Account.id,
+                    )
+                ),
+            ),
+        )
+    )
+    if account is None:
+        raise MissingPublicationError("Account unavailable")
+    return account
+
+
+def _require_actor(
+    session: Session,
+    revision: Revision,
+    end_user_id: str,
+    *,
+    allowed_types: tuple[EndUserType, ...] = (EndUserType.SERVICE_API,),
+) -> EndUser:
+    """Reject a missing or foreign end user in the caller's transaction."""
     actor = session.scalar(
         select(EndUser).where(
             EndUser.tenant_id == revision.tenant_id,
             EndUser.app_id == revision.app_id,
             EndUser.id == end_user_id,
-            EndUser.type == EndUserType.SERVICE_API,
+            EndUser.type.in_(allowed_types),
         )
     )
     if actor is None:
         raise MissingPublicationError("Actor unavailable")
     return actor
+
+
+def _require_run_actor(
+    session: Session,
+    revision: Revision,
+    user_id: str,
+    *,
+    created_by_role: CreatorUserRole,
+    version: str,
+    triggered_from: WorkflowRunTriggeredFrom,
+) -> Account | EndUser:
+    """Verify the persisted run's actor against its recorded role and surface."""
+    if created_by_role == CreatorUserRole.ACCOUNT:
+        if version == Workflow.VERSION_DRAFT and triggered_from == WorkflowRunTriggeredFrom.DEBUGGING:
+            return _require_account(session, revision, user_id)
+        return _require_explore_account(session, revision, user_id)
+    return _require_actor(
+        session,
+        revision,
+        user_id,
+        allowed_types=(EndUserType.SERVICE_API, EndUserType.BROWSER),
+    )
 
 
 def _node_result(row: NodeRow) -> NodeResult:
@@ -212,7 +289,9 @@ class _ScheduledState(WorkflowResumptionContext):
     form_id: str = ""
 
 
-def _encode_pause(run: Run, checkpoint: bytes, last_seq: int) -> _ScheduledState:
+def _encode_pause(
+    run: Run, checkpoint: bytes, last_seq: int, *, created_by_role: CreatorUserRole = CreatorUserRole.END_USER
+) -> _ScheduledState:
     """Validate a root pause and wrap its bytes with the authenticated run identity or reject it."""
     state = RuntimeState.from_snapshot(checkpoint.decode())
     graph = state.graph_execution
@@ -231,6 +310,7 @@ def _encode_pause(run: Run, checkpoint: bytes, last_seq: int) -> _ScheduledState
         or state.container_runs()
     ):
         raise UnsupportedWorkflowError("Invalid scheduling checkpoint")
+    is_account = created_by_role == CreatorUserRole.ACCOUNT
     entity = WorkflowAppGenerateEntity(
         app_config=WorkflowUIBasedAppConfig(
             tenant_id=run.revision.tenant_id,
@@ -238,8 +318,8 @@ def _encode_pause(run: Run, checkpoint: bytes, last_seq: int) -> _ScheduledState
             app_mode=AppMode.WORKFLOW,
             workflow_id=run.revision.revision_id,
         ),
-        invoke_from=InvokeFrom.SERVICE_API,
-        user_from=UserFrom.END_USER,
+        invoke_from=InvokeFrom.EXPLORE if is_account else InvokeFrom.SERVICE_API,
+        user_from=UserFrom.ACCOUNT if is_account else UserFrom.END_USER,
         user_id=run.end_user_id,
         task_id=run.task_id,
         workflow_execution_id=run.run_id,
@@ -308,7 +388,6 @@ class SQLRuntimeStore:
                 App.id == app_id,
                 App.tenant_id == tenant,
                 App.mode.in_((AppMode.WORKFLOW, AppMode.ADVANCED_CHAT)),
-                App.enable_api.is_(True),
                 App.status == AppStatus.NORMAL,
                 Dataset.tenant_id == tenant,
                 Dataset.provider == "vendor",
@@ -390,9 +469,16 @@ class SQLRuntimeStore:
 
     def _scheduling_graph(self, session: Session, run: Run) -> Publication:
         """Require the original enabled owner and a self-contained root graph, even after republishing."""
-        _require_actor(session, run.revision, run.end_user_id)
         row = session.execute(
-            select(Workflow, WorkflowRun.graph)
+            select(
+                Workflow,
+                WorkflowRun.graph,
+                WorkflowRun.created_by_role,
+                WorkflowRun.version,
+                WorkflowRun.triggered_from,
+                App.enable_api,
+                App.enable_site,
+            )
             .select_from(Workflow)
             .join(App, App.id == Workflow.app_id)
             .join(WorkflowRun, WorkflowRun.workflow_id == Workflow.id)
@@ -408,12 +494,24 @@ class SQLRuntimeStore:
                 App.tenant_id == WorkflowRun.tenant_id,
                 App.mode == AppMode.WORKFLOW,
                 App.status == AppStatus.NORMAL,
-                App.enable_api.is_(True),
             )
         ).one_or_none()
         if row is None:
             raise MissingPublicationError("Scheduling run unavailable")
-        workflow, graph = row
+        workflow, graph, created_by_role, version, triggered_from, enable_api, enable_site = row
+        actor = _require_run_actor(
+            session,
+            run.revision,
+            run.end_user_id,
+            created_by_role=created_by_role,
+            version=version,
+            triggered_from=triggered_from,
+        )
+        if isinstance(actor, EndUser):
+            if actor.type == EndUserType.SERVICE_API and not enable_api:
+                raise MissingPublicationError("Scheduling run unavailable")
+            if actor.type == EndUserType.BROWSER and not enable_site:
+                raise MissingPublicationError("Scheduling run unavailable")
         if not graph or graph != workflow.graph:
             raise RunConflictError("Published graph changed")
         if workflow.resolved_kind != WorkflowKind.STANDARD or json.loads(workflow._environment_variables or "{}"):
@@ -463,9 +561,9 @@ class SQLRuntimeStore:
 
         Storage and form creation precede the atomic transition; a failed transition leaves no claimable snapshot.
         """
-        state = _encode_pause(run, checkpoint, last_seq)
         with self._sessions() as session:
             row = self._active_snapshot(session, run)
+            state = _encode_pause(run, checkpoint, last_seq, created_by_role=row.created_by_role)
             self._scheduling_graph(session, run)
             has_form = any(
                 isinstance(n, dict)
@@ -605,7 +703,21 @@ class SQLRuntimeStore:
     def cancel_pause(self, run: Run, pause_id: str) -> None:
         """Stop a pending standalone pause once. Retain the consumed snapshot for normal pruning."""
         with self._sessions.begin() as session:
-            _require_actor(session, run.revision, run.end_user_id)
+            meta = session.execute(
+                select(WorkflowRun.created_by_role, WorkflowRun.version, WorkflowRun.triggered_from).where(
+                    *self._owner(run)
+                )
+            ).one_or_none()
+            if meta is None:
+                raise MissingPublicationError("Scheduling pause unavailable")
+            _require_run_actor(
+                session,
+                run.revision,
+                run.end_user_id,
+                created_by_role=meta.created_by_role,
+                version=meta.version,
+                triggered_from=meta.triggered_from,
+            )
             pause = self._pending(session, run, pause_id)
             self._transition(session, run, WorkflowExecutionStatus.PAUSED, WorkflowExecutionStatus.STOPPED)
             pause.resumed_at = naive_utc_now()
@@ -663,6 +775,7 @@ class SQLRuntimeStore:
                 WorkflowRun.tenant_id,
                 WorkflowRun.version,
                 WorkflowRun.triggered_from,
+                WorkflowRun.created_by_role,
             ).where(
                 *self._owner(run),
                 WorkflowRun.status == WorkflowExecutionStatus.RUNNING,
@@ -672,10 +785,14 @@ class SQLRuntimeStore:
         ).one_or_none()
         if not row or not row.graph or not row.inputs:
             raise MissingPublicationError("Active run unavailable")
-        if row.version == Workflow.VERSION_DRAFT and row.triggered_from == WorkflowRunTriggeredFrom.DEBUGGING:
-            _require_account(session, run.revision, run.end_user_id)
-        else:
-            _require_actor(session, run.revision, run.end_user_id)
+        _require_run_actor(
+            session,
+            run.revision,
+            run.end_user_id,
+            created_by_role=row.created_by_role,
+            version=row.version,
+            triggered_from=row.triggered_from,
+        )
         return row
 
     def active_tool(self, run: Run, path: tuple[str, ...], node_id: str = "") -> tuple[TextTool, dict[str, str] | None]:
@@ -725,7 +842,14 @@ class SQLRuntimeStore:
                     _extract_id(entry)
         return file_ids
 
-    def _run_uploads(self, session: Session, run: Run, ids: set[str]) -> list[Upload]:
+    def _run_uploads(
+        self,
+        session: Session,
+        run: Run,
+        ids: set[str],
+        *,
+        created_by_role: CreatorUserRole = CreatorUserRole.END_USER,
+    ) -> list[Upload]:
         """Return bounded, tenant- and actor-owned uploads of any allowed format."""
         if not ids:
             return []
@@ -734,7 +858,7 @@ class SQLRuntimeStore:
         rows = session.scalars(
             select(UploadFile).where(
                 UploadFile.tenant_id == run.revision.tenant_id,
-                UploadFile.created_by_role == CreatorUserRole.END_USER,
+                UploadFile.created_by_role == created_by_role,
                 UploadFile.created_by == run.end_user_id,
                 UploadFile.id.in_(ids),
                 UploadFile.size.between(0, 32 << 20),
@@ -745,7 +869,14 @@ class SQLRuntimeStore:
             raise MissingPublicationError("Upload unavailable")
         return uploads
 
-    def _text_uploads(self, session: Session, run: Run, ids: set[str]) -> list[Upload]:
+    def _text_uploads(
+        self,
+        session: Session,
+        run: Run,
+        ids: set[str],
+        *,
+        created_by_role: CreatorUserRole = CreatorUserRole.END_USER,
+    ) -> list[Upload]:
         """Return bounded, tenant- and actor-owned text uploads or reject the entire set."""
         if not ids:
             return []
@@ -754,7 +885,7 @@ class SQLRuntimeStore:
         rows = session.scalars(
             select(UploadFile).where(
                 UploadFile.tenant_id == run.revision.tenant_id,
-                UploadFile.created_by_role == CreatorUserRole.END_USER,
+                UploadFile.created_by_role == created_by_role,
                 UploadFile.created_by == run.end_user_id,
                 UploadFile.id.in_(ids),
                 UploadFile.mime_type == "text/plain",
@@ -770,7 +901,6 @@ class SQLRuntimeStore:
     def extractor_file(self, run: Run, path: tuple[str, ...], node_id: str, file_id: str) -> Upload:
         """Recheck live standalone ownership and exact variable forwarding before opening storage."""
         with self._sessions() as session:
-            _require_actor(session, run.revision, run.end_user_id)
             record = session.scalar(
                 select(WorkflowRun).where(
                     *self._owner(run),
@@ -780,12 +910,20 @@ class SQLRuntimeStore:
             )
             if not record or not record.graph or not record.inputs or not self._allow_uploads:
                 raise MissingPublicationError("Upload unavailable")
+            _require_run_actor(
+                session,
+                run.revision,
+                run.end_user_id,
+                created_by_role=record.created_by_role,
+                version=record.version,
+                triggered_from=record.triggered_from,
+            )
             if path:
                 if not self._allow_tools:
                     raise MissingPublicationError("Upload unavailable")
                 if extractor_upload(session, run.revision, record.graph, record.inputs, path, node_id) != file_id:
                     raise MissingPublicationError("Upload unavailable")
-                return self._text_uploads(session, run, {file_id})[0]
+                return self._text_uploads(session, run, {file_id}, created_by_role=record.created_by_role)[0]
             # Direct root graph access (document-extractor, http-request, llm vision):
             nodes = {
                 n.get("id"): n.get("data", {}) for n in json.loads(record.graph).get("nodes", []) if isinstance(n, dict)
@@ -800,7 +938,7 @@ class SQLRuntimeStore:
             allowed_ids = self._collect_input_file_ids(record.graph, record.inputs)
             if file_id not in allowed_ids:
                 raise MissingPublicationError("Upload unavailable")
-            return self._run_uploads(session, run, {file_id})[0]
+            return self._run_uploads(session, run, {file_id}, created_by_role=record.created_by_role)[0]
 
     def publication(self, revision: Revision) -> Publication:
         """Return a scoped cacheable graph (published or Studio draft) with validated child versions."""
@@ -997,7 +1135,7 @@ class SQLRuntimeStore:
         with self._sessions() as session:
             if end_user_id is not None:
                 _require_actor(session, revision, end_user_id)
-            return _publication(session, revision, lock=False).graph
+            return _publication(session, revision, lock=False, invoke_from="service-api").graph
 
     @staticmethod
     def _upsert_route(session: Session, run: Run, owner: RunnerOwner | None) -> None:
@@ -1048,11 +1186,14 @@ class SQLRuntimeStore:
         query: str = "",
         execution_mode: str = "",
         root_node_id: str = "",
+        invoke_from: str = "",
     ) -> StartRunData:
         """Insert RUNNING once after scoped publication/draft and actor checks; failures roll back."""
         rev = run.revision
         is_draft = execution_mode == "draft"
+        effective_invoke = "debugger" if is_draft else (invoke_from or "service-api")
         with self._sessions.begin() as session:
+            app_log_created_from: WorkflowAppLogCreatedFrom | None = None
             if is_draft:
                 workflow = _draft_publication(session, rev, lock=True)
                 account = _require_account(session, rev, run.end_user_id)
@@ -1063,9 +1204,31 @@ class SQLRuntimeStore:
                 conv_from_source = ConversationFromSource.CONSOLE
                 from_end_user_id = None
                 from_account_id = account.id
-            else:
-                workflow = _publication(session, rev, lock=True)
-                actor = _require_actor(session, rev, run.end_user_id)
+            elif effective_invoke == "web-app":
+                workflow = _publication(session, rev, lock=True, invoke_from="web-app")
+                actor = _require_actor(session, rev, run.end_user_id, allowed_types=(EndUserType.BROWSER,))
+                actor_user_id = actor.session_id
+                created_by_role = CreatorUserRole.END_USER
+                triggered_from = WorkflowRunTriggeredFrom.APP_RUN
+                invoke_from_enum = ModelInvokeFrom.WEB_APP
+                conv_from_source = ConversationFromSource.API
+                from_end_user_id = run.end_user_id
+                from_account_id = None
+                app_log_created_from = WorkflowAppLogCreatedFrom.WEB_APP
+            elif effective_invoke == "explore":
+                workflow = _publication(session, rev, lock=True, invoke_from="explore")
+                account = _require_explore_account(session, rev, run.end_user_id)
+                actor_user_id = account.id
+                created_by_role = CreatorUserRole.ACCOUNT
+                triggered_from = WorkflowRunTriggeredFrom.APP_RUN
+                invoke_from_enum = ModelInvokeFrom.EXPLORE
+                conv_from_source = ConversationFromSource.CONSOLE
+                from_end_user_id = None
+                from_account_id = account.id
+                app_log_created_from = WorkflowAppLogCreatedFrom.INSTALLED_APP
+            elif effective_invoke == "service-api":
+                workflow = _publication(session, rev, lock=True, invoke_from="service-api")
+                actor = _require_actor(session, rev, run.end_user_id, allowed_types=(EndUserType.SERVICE_API,))
                 actor_user_id = actor.session_id
                 created_by_role = CreatorUserRole.END_USER
                 triggered_from = WorkflowRunTriggeredFrom.APP_RUN
@@ -1073,6 +1236,9 @@ class SQLRuntimeStore:
                 conv_from_source = ConversationFromSource.API
                 from_end_user_id = run.end_user_id
                 from_account_id = None
+                app_log_created_from = WorkflowAppLogCreatedFrom.SERVICE_API
+            else:
+                raise UnsupportedWorkflowError("Unsupported invoke_from")
             if root_node_id:
                 node_ids = {
                     n.get("id")
@@ -1083,10 +1249,16 @@ class SQLRuntimeStore:
                     raise MissingPublicationError("Root node unavailable")
             publication = self._publication_data(session, workflow, inputs)
             if publication.tools:
-                uploads = self._text_uploads(session, run, set(named_uploads(workflow.graph, inputs).values()))
+                uploads = self._text_uploads(
+                    session, run, set(named_uploads(workflow.graph, inputs).values()), created_by_role=created_by_role
+                )
             else:
                 input_file_ids = self._collect_input_file_ids(workflow.graph, inputs)
-                uploads = self._run_uploads(session, run, input_file_ids) if input_file_ids else []
+                uploads = (
+                    self._run_uploads(session, run, input_file_ids, created_by_role=created_by_role)
+                    if input_file_ids
+                    else []
+                )
             variables = load_environment_variables(
                 tenant_id=rev.tenant_id,
                 serialized_variables=workflow._environment_variables,
@@ -1112,7 +1284,7 @@ class SQLRuntimeStore:
                 if conversation_id:
                     conv_filter = (
                         Conversation.from_account_id == run.end_user_id
-                        if is_draft
+                        if created_by_role == CreatorUserRole.ACCOUNT
                         else Conversation.from_end_user_id == run.end_user_id
                     )
                     conversation = session.scalar(
@@ -1273,14 +1445,14 @@ class SQLRuntimeStore:
                 session.flush()
             except IntegrityError:
                 raise RunConflictError("Run already exists") from None
-            if not is_draft:
+            if app_log_created_from is not None:
                 app_log = WorkflowAppLog(
                     tenant_id=rev.tenant_id,
                     app_id=rev.app_id,
                     workflow_id=rev.revision_id,
                     workflow_run_id=run.run_id,
-                    created_from=WorkflowAppLogCreatedFrom.SERVICE_API,
-                    created_by_role=CreatorUserRole.END_USER,
+                    created_from=app_log_created_from,
+                    created_by_role=created_by_role,
                     created_by=run.end_user_id,
                 )
                 app_log.created_at = started_at
@@ -1469,7 +1641,7 @@ class SQLRuntimeStore:
 
     @staticmethod
     def _owner(run: Run, *, local_task_id: str | None = None):
-        """Bind callbacks to the same persisted workflow and actor (Service API EndUser or Studio Draft Account)."""
+        """Bind callbacks to the same persisted workflow and actor across published and draft surfaces."""
         rev = run.revision
         if local_task_id is not None:
             actor_match = (
@@ -1480,6 +1652,9 @@ class SQLRuntimeStore:
         else:
             actor_match = or_(
                 (WorkflowRun.created_by_role == CreatorUserRole.END_USER)
+                & (WorkflowRun.triggered_from == WorkflowRunTriggeredFrom.APP_RUN)
+                & (WorkflowRun.version != Workflow.VERSION_DRAFT),
+                (WorkflowRun.created_by_role == CreatorUserRole.ACCOUNT)
                 & (WorkflowRun.triggered_from == WorkflowRunTriggeredFrom.APP_RUN)
                 & (WorkflowRun.version != Workflow.VERSION_DRAFT),
                 (WorkflowRun.created_by_role == CreatorUserRole.ACCOUNT)
