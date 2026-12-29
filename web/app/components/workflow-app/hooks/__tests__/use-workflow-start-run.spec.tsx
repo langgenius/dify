@@ -497,4 +497,158 @@ describe('useWorkflowStartRun', () => {
       showDebugAndPreviewPanel: false,
     })
   })
+
+  it.each([BlockEnum.Tool, BlockEnum.LLM])(
+    'shows the checklist instead of running a Workflow for an invalid %s node',
+    async (type) => {
+      workflowStoreState = createWorkflowStoreState({
+        checklistItems: [
+          {
+            id: 'invalid-node',
+            type,
+            title: 'Invalid node',
+            errorMessages: ['Node configuration is incomplete'],
+            canNavigate: true,
+          },
+        ],
+      })
+      const { result } = renderHook(useStartRun, {
+        resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+      })
+
+      await act(async () => {
+        result.current.handleStartWorkflowRun()
+      })
+
+      expect(workflowStore.getState()).toMatchObject({
+        checklistOpen: true,
+        showDebugAndPreviewPanel: false,
+        showInputsPanel: false,
+        showEnvPanel: true,
+        showGlobalVariablePanel: true,
+      })
+      expect(mockDoSyncWorkflowDraft).not.toHaveBeenCalled()
+      expect(mockHandleRun).not.toHaveBeenCalled()
+    },
+  )
+
+  it('closes an open Workflow Test Run panel even when the checklist has errors', async () => {
+    workflowStoreState = createWorkflowStoreState({
+      checklistItems: [
+        {
+          id: 'invalid-node',
+          type: BlockEnum.Tool,
+          title: 'Weekday Calculator',
+          errorMessages: ['Month is required'],
+          canNavigate: true,
+        },
+      ],
+      showDebugAndPreviewPanel: true,
+    })
+    const { result } = renderHook(useStartRun, {
+      resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+    })
+
+    await act(async () => {
+      await result.current.handleWorkflowStartRunInWorkflow()
+    })
+
+    expect(workflowStore.getState()).toMatchObject({
+      checklistOpen: false,
+      showDebugAndPreviewPanel: false,
+    })
+    expect(mockDoSyncWorkflowDraft).not.toHaveBeenCalled()
+    expect(mockHandleRun).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    {
+      title: 'schedule',
+      nodes: [{ id: 'schedule-1', data: { type: BlockEnum.TriggerSchedule } }],
+      invoke: (hook: ReturnType<typeof useWorkflowStartRun>) =>
+        hook.handleWorkflowTriggerScheduleRunInWorkflow('schedule-1'),
+    },
+    {
+      title: 'webhook',
+      nodes: [{ id: 'webhook-1', data: { type: BlockEnum.TriggerWebhook } }],
+      invoke: (hook: ReturnType<typeof useWorkflowStartRun>) =>
+        hook.handleWorkflowTriggerWebhookRunInWorkflow({ nodeId: 'webhook-1' }),
+    },
+    {
+      title: 'plugin',
+      nodes: [{ id: 'plugin-1', data: { type: BlockEnum.TriggerPlugin } }],
+      invoke: (hook: ReturnType<typeof useWorkflowStartRun>) =>
+        hook.handleWorkflowTriggerPluginRunInWorkflow('plugin-1'),
+    },
+    {
+      title: 'all triggers',
+      nodes: [{ id: 'schedule-1', data: { type: BlockEnum.TriggerSchedule } }],
+      invoke: (hook: ReturnType<typeof useWorkflowStartRun>) =>
+        hook.handleWorkflowRunAllTriggersInWorkflow(['schedule-1']),
+    },
+  ])(
+    'shows the checklist instead of running $title trigger when the checklist has errors',
+    async ({ nodes, invoke }) => {
+      canvasNodes = toNodes(nodes)
+      workflowStoreState = createWorkflowStoreState({
+        checklistItems: [
+          {
+            id: 'invalid-node',
+            type: BlockEnum.LLM,
+            title: 'LLM',
+            errorMessages: ['Model is required'],
+            canNavigate: true,
+          },
+        ],
+      })
+      const { result } = renderHook(useStartRun, {
+        resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+      })
+
+      await act(async () => {
+        await invoke(result.current)
+      })
+
+      expect(workflowStore.getState()).toMatchObject({
+        checklistOpen: true,
+        showDebugAndPreviewPanel: false,
+        listeningTriggerType: null,
+        listeningTriggerIsAll: false,
+      })
+      expect(mockDoSyncWorkflowDraft).not.toHaveBeenCalled()
+      expect(mockHandleRun).not.toHaveBeenCalled()
+    },
+  )
+
+  it('aborts a Workflow start run and opens the checklist if errors appear during draft sync', async () => {
+    const sync = createDeferred<void>()
+    mockDoSyncWorkflowDraft.mockReturnValueOnce(sync.promise)
+    const { result } = renderHook(useStartRun, {
+      resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+    })
+
+    await act(async () => {
+      const start = result.current.handleWorkflowStartRunInWorkflow()
+      expect(mockDoSyncWorkflowDraft).toHaveBeenCalledOnce()
+      workflowStore.setState({
+        checklistItems: [
+          {
+            id: 'invalid-node',
+            type: BlockEnum.LLM,
+            title: 'LLM',
+            errorMessages: ['Model is required'],
+            canNavigate: true,
+          },
+        ],
+      })
+      sync.resolve()
+      await start
+    })
+
+    expect(mockHandleRun).not.toHaveBeenCalled()
+    expect(workflowStore.getState()).toMatchObject({
+      checklistOpen: true,
+      showDebugAndPreviewPanel: false,
+    })
+  })
 })

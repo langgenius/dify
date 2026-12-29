@@ -2,13 +2,14 @@ import type { Shape as HooksStoreShape } from '../../hooks-store/store'
 import type { RunFile } from '../../types'
 import type { FileUpload } from '@/app/components/base/features/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createDeferred } from '@/test/deferred'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import { createStartNode } from '../../__tests__/fixtures'
 import { renderWorkflowFlowComponent as renderWorkflowFlowComponentWithoutRouter } from '../../__tests__/workflow-test-env'
-import { InputVarType, WorkflowRunningStatus } from '../../types'
+import { BlockEnum, InputVarType, WorkflowRunningStatus } from '../../types'
 import InputsPanel from '../inputs-panel'
 
 const navigation = createTestNavigation({ url: '/apps' })
@@ -450,6 +451,100 @@ describe('InputsPanel', () => {
 
       expect(screen.getByRole('button', { name: 'workflow.singleRun.startRun' })).toBeDisabled()
       expect(mockNotify).not.toHaveBeenCalled()
+      expect(onRun).not.toHaveBeenCalled()
+      expect(handleRun).not.toHaveBeenCalled()
+    })
+
+    it('should disable Start Run and show the first checklist issue when checklistItems is non-empty', async () => {
+      const user = userEvent.setup()
+      const onRun = vi.fn()
+      const handleRun = vi.fn()
+
+      renderInputsPanel(
+        createStartNode(),
+        {
+          initialStoreState: {
+            checklistItems: [
+              {
+                id: 'llm-1',
+                type: BlockEnum.LLM,
+                title: 'LLM',
+                errorMessages: ['Model is required'],
+                canNavigate: true,
+              },
+            ],
+          },
+          hooksStoreProps: createHooksStoreProps({ handleRun }),
+        },
+        onRun,
+      )
+
+      expect(screen.getByRole('status')).toHaveTextContent('LLM Model is required')
+      const button = screen.getByRole('button', { name: 'workflow.singleRun.startRun' })
+      expect(button).toBeDisabled()
+
+      await user.click(button)
+      expect(onRun).not.toHaveBeenCalled()
+      expect(handleRun).not.toHaveBeenCalled()
+    })
+
+    it('should show the unconnected fallback message when a checklist issue has no errorMessages', () => {
+      renderInputsPanel(createStartNode(), {
+        initialStoreState: {
+          checklistItems: [
+            {
+              id: 'tool-1',
+              type: BlockEnum.Tool,
+              title: 'Tool',
+              errorMessages: [],
+              unConnected: true,
+              canNavigate: true,
+            },
+          ],
+        },
+        hooksStoreProps: createHooksStoreProps(),
+      })
+
+      expect(screen.getByRole('status')).toHaveTextContent('Tool workflow.common.needConnectTip')
+      expect(screen.getByRole('button', { name: 'workflow.singleRun.startRun' })).toBeDisabled()
+    })
+
+    it('should abort starting a run if checklist issues appear while beforeRun is pending', async () => {
+      const user = userEvent.setup()
+      const onRun = vi.fn()
+      const handleRun = vi.fn()
+      const pendingBeforeRun = createDeferred<boolean>()
+
+      const { store } = renderWorkflowFlowComponent(
+        <InputsPanel onRun={onRun} beforeRun={() => pendingBeforeRun.promise} />,
+        {
+          nodes: [createStartNode()],
+          edges: [],
+          hooksStoreProps: createHooksStoreProps({
+            handleRun,
+            fileSettings: { enabled: false },
+          }),
+        },
+      )
+
+      await user.click(screen.getByRole('button', { name: 'workflow.singleRun.startRun' }))
+      await act(async () => {
+        store.setState({
+          checklistItems: [
+            {
+              id: 'llm-1',
+              type: BlockEnum.LLM,
+              title: 'LLM',
+              errorMessages: ['Model is required'],
+              canNavigate: true,
+            },
+          ],
+        })
+        pendingBeforeRun.resolve(true)
+        await pendingBeforeRun.promise
+      })
+
+      expect(screen.getByRole('status')).toHaveTextContent('LLM Model is required')
       expect(onRun).not.toHaveBeenCalled()
       expect(handleRun).not.toHaveBeenCalled()
     })

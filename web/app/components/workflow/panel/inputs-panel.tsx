@@ -28,6 +28,7 @@ const InputsPanel = ({ onRun, beforeRun, preparingRun = false, disabled = false 
   const canRunWorkflow = useHooksStore((s) => s.accessControl.canRun)
   const nodes = useNodes<StartNodeType>()
   const files = useStore((s) => s.files)
+  const warning = useStore((s) => s.checklistItems[0])
   const workflowRunningData = useStore((s) => s.workflowRunningData)
   const { handleRun } = useWorkflowRun()
   const startNode = nodes.find((node) => node.data.type === BlockEnum.Start)
@@ -81,18 +82,20 @@ const InputsPanel = ({ onRun, beforeRun, preparingRun = false, disabled = false 
     const canUploadReady = !files?.some(
       (item) => (item.transfer_method as any) === TransferMethod.local_file && !item.upload_file_id,
     )
-    return canRunWorkflow && canUploadReady && !disabled
-  }, [canRunWorkflow, files, disabled])
+    return canRunWorkflow && canUploadReady && !disabled && !warning
+  }, [canRunWorkflow, files, disabled, warning])
 
   const doRun = async () => {
     if (
       !canRun ||
       preparingRun ||
-      workflowRunningData?.result?.status === WorkflowRunningStatus.Running
+      workflowRunningData?.result?.status === WorkflowRunningStatus.Running ||
+      workflowStore.getState().checklistItems.length > 0
     )
       return
     if (!checkInputsForm(initialInputs, variables as any)) return
     if (beforeRun && !(await beforeRun())) return
+    if (workflowStore.getState().checklistItems.length > 0) return
     const processedInputs = getProcessedInputs(initialInputs, variables as any)
     // null selects the backend default; an empty string explicitly clears an optional file.
     for (const variable of variables) {
@@ -122,7 +125,16 @@ const InputsPanel = ({ onRun, beforeRun, preparingRun = false, disabled = false 
           </div>
         ))}
       </div>
-      <div className="flex items-center justify-between px-4 py-2">
+      <div className="flex flex-col gap-2 px-4 py-2">
+        {warning && (
+          <div
+            role="status"
+            className="rounded-lg border border-components-panel-border-subtle bg-util-colors-indigo-indigo-50 px-2.5 py-2 body-xs-medium text-text-accent"
+          >
+            {warning.title && <strong>{warning.title} </strong>}
+            {warning.errorMessages[0] ?? t(($) => $['common.needConnectTip'], { ns: 'workflow' })}
+          </div>
+        )}
         <Button
           variant="primary"
           loading={preparingRun}
