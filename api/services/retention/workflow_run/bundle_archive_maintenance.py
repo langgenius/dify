@@ -32,7 +32,6 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
-from extensions.ext_database import db
 from libs.archive_storage import (
     ArchiveStorage,
     ArchiveStorageError,
@@ -234,7 +233,7 @@ class WorkflowRunBundleArchiveMaintenance:
         strict_content_validation: Compare restored source-table content checksums against Parquet content. Delete
             always validates that every remaining live row belongs to and matches the archive before removing it.
         storage: Optional archive storage implementation. Tests may provide an in-memory implementation.
-        session_factory: Optional session factory. Each candidate is processed in its own transaction.
+        session_factory: Injected session factory. Each candidate is processed in its own transaction.
 
     Batches stop at the first error so a returned cursor cannot pass an unhandled candidate.
     """
@@ -250,12 +249,12 @@ class WorkflowRunBundleArchiveMaintenance:
         dry_run: bool = False,
         strict_content_validation: bool = True,
         storage: ArchiveStorage | None = None,
-        session_factory: sessionmaker[Session] | None = None,
+        session_factory: sessionmaker[Session],
     ) -> None:
         self.dry_run = dry_run
         self.strict_content_validation = strict_content_validation
         self.storage = storage
-        self.session_factory = session_factory or sessionmaker(bind=db.engine, expire_on_commit=False)
+        self.session_factory = session_factory
 
     def delete_batch(
         self,
