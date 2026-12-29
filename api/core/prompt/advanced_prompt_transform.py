@@ -175,7 +175,9 @@ class AdvancedPromptTransform(PromptTransform):
                         # neutralize workflow references inside it (as
                         # PromptTemplateParser.format does for values) so a chunk
                         # cannot resolve variables into the prompt.
-                        safe_context = PromptTemplateParser.remove_template_variables(context or "", True)
+                        safe_context = context or ""
+                            while (neutralized := PromptTemplateParser.remove_template_variables(safe_context, True)) != safe_context:
+                                safe_context = neutralized
                         raw_prompt = raw_prompt.replace("{{#context#}}", safe_context)
                         prompt = convert_template(vp, raw_prompt).text
                     else:
