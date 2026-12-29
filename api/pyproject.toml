@@ -436,6 +436,9 @@ non_dev_dependency_groups = ["kms", "storage", "tools", "evaluation", "vdb-all",
 # Optional VDB clients lazily imported in services/knowledge_fs/ and commands/vector.py
 # when the corresponding vdb-* workspace plugin group is installed.
 DEP003 = ["elasticsearch", "qdrant_client", "weaviate"]
+# Runtime-transitive dependency of httpx==0.28.1 (also declared in dev for tests);
+# imported in core/helper/ssrf_proxy.py for the encode/httpcore#1087 tunnel leak workaround.
+DEP004 = ["httpcore"]
 
 [tool.pyrefly]
 project-includes = ["."]
