@@ -4,7 +4,8 @@ Use these rules to decide what a test proves, which checks must run and which re
 
 See [backend testing](../../api/README.md#testing),
 [backend commands](../../api/AGENTS.md#commands),
-[import boundaries](../../docs/BACKEND_ARCHITECTURE.md#boundary-contracts) and
+[import boundaries](../../docs/BACKEND_ARCHITECTURE.md#boundary-contracts),
+[frontend testing](frontend/testing.md) and
 [scenario verification](../README.md#how-a-scenario-is-verified).
 
 ## Rules
@@ -33,16 +34,22 @@ second still fails the normal entry point. Verify the clean run covers both modu
 **Rule.** Tests MUST exercise the real implementation of the decision they claim to verify.
 Use real value objects and validators. At an external boundary, use a fake that implements
 the interface and preserves relevant ordering, errors and state transitions. Confirm that
-the fixture works with a valid input before testing a rejection.
+the fixture works with a valid input before testing a rejection or a guard, and keep
+decisive assertions on paths that always run rather than inside conditional branches or
+callbacks that may never fire.
 
-**Why.** An incomplete fixture can fail validation for every input. A test expecting any
-validation error will then pass even after the intended check disappears.
+**Why.** An incomplete fixture or a disconnected action can fail—or do nothing—for every
+input, letting a guard or refusal test pass even after the intended check disappears.
 
 **Evidence.** [0682a1b68bc] supplied a missing mandatory field so the test could isolate
-the invalid value. [8197cb65038] corrected a rejection invented by a mock.
+the invalid value. [8197cb65038] corrected a rejection invented by a mock. [708fe6c2b27]
+and [6c6392b2c76] required unconditional assertions and a working permitted path for
+guarded actions.
 
-**Check.** Run a valid request, then change only the field under test. Assert the specific
-reason for rejection and verify that the downstream operation never ran.
+**Check.** Run a valid, permitted request and observe the expected effect, then change only
+the field or guard under test. Assert the specific reason for rejection and verify that the
+downstream operation never ran. Disconnect the action in a local probe and confirm the
+permitted case fails.
 
 <a name="dify-test-03"></a>
 
@@ -163,8 +170,9 @@ record the missing assertion. Rename the scenario and confirm that the stale lin
 
 **Rule.** Each test MUST own its mutable state or use an isolated namespace. Register
 cleanup when acquiring resources, including during setup. Stop consumers and await their
-completion before resetting shared state or releasing dependencies. Restore prior values
-on every exit.
+completion before resetting shared state or releasing dependencies. Release acquired
+resources on every exit and ensure shared environment settings are restored before any
+subsequent test observes them.
 
 **Why.** Work left running can write into the next case. Clearing a fake's call history can
 leave its configured response active, changing the result of an unrelated test.
@@ -219,6 +227,8 @@ service. Neither case may publish.
 [ae6319f7576]: https://github.com/langgenius/dify/commit/ae6319f7576bba3d4bc0cf8d1f593ec9099e8529 '2026-10-23'
 [0682a1b68bc]: https://github.com/langgenius/dify/commit/0682a1b68bc2546b47bf09827a60396ccbc3e7d9 '2026-10-12'
 [8197cb65038]: https://github.com/langgenius/dify/commit/8197cb65038a5a101e93ba34f7b7f9b06cf6bd74 '2026-10-20'
+[708fe6c2b27]: https://github.com/langgenius/dify/commit/708fe6c2b27f53073cb0b4d4ddc6d2232a74cec2 '2026-12-03'
+[6c6392b2c76]: https://github.com/langgenius/dify/commit/6c6392b2c76be5743aec7fc2bf1a9bc082a8ed95 '2026-12-29'
 [d956b919a07]: https://github.com/langgenius/dify/commit/d956b919a0797fbd3d1a59300de2e712462b2e02 '2026-03-23'
 [06482af260b]: https://github.com/langgenius/dify/commit/06482af260b5a1247c042c2fbdd793fa9f96d564 '2026-08-26'
 [284707c3a82]: https://github.com/langgenius/dify/commit/284707c3a821bf466ca5127fec3e578dc2a2a715 '2025-02-15'

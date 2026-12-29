@@ -1,8 +1,9 @@
-# Architecture and coding standards for backend and cross-service changes
+# Architecture and coding standards
 
-Use these rules when designing or reviewing the Python backend, its service contracts,
-deployment and CI. Start with the resource or boundary that changes. The
-[full list](#all-rules) groups 82 rules by topic.
+Start with the resource, interaction or service boundary that changes. The
+[frontend index](frontend/README.md) groups 39 rules by topic. The
+[backend and cross-service list](#all-rules) covers 82 rules for the Python backend,
+service contracts, deployment and CI.
 
 Product behaviour belongs in the [capability specifications](../specs/). Keep package
 conventions in their own guides. For frontend and design system changes, follow
@@ -18,6 +19,7 @@ conventions in their own guides. For frontend and design system changes, follow
 | [External services and contracts](external-services-and-contracts.md) |    13 | Interface changes, failure handling, deadlines, retries and compatibility     |
 | [Deployment and runtime](deployment-and-runtime.md)                   |     9 | Configuration, readiness, storage, workers, resource budgets and telemetry    |
 | [Testing and continuous integration](testing-and-ci.md)               |    11 | Test design, isolation, selection, build checks and release provenance        |
+| [Frontend](frontend/README.md)                                        |    39 | Navigation, editing, asynchronous work, interaction, rendering and testing    |
 
 ## How to use a rule
 
@@ -45,6 +47,9 @@ original rule. Record any narrower scope or exception with its reason and compen
 - **Changing a data format.** Read [older input](external-services-and-contracts.md#dify-ext-10)
   and compare [saved values](backend-layering-and-typing.md#dify-arch-12) across versions.
   Interrupt the [migration](data-access-and-concurrency.md#dify-data-16) and run it again.
+- **Retrying a form submission.** Prevent [duplicate submissions](frontend/interaction-and-focus.md#dify-fe-ui-02),
+  identify [which steps committed](frontend/async-and-streaming.md#dify-fe-async-06) and
+  verify the service's [replay guarantee](external-services-and-contracts.md#dify-ext-09).
 
 ## Maintaining the standards
 
@@ -68,8 +73,9 @@ The KnowledgeFS service maintains its own rules in the knowledge-fs repository u
 
 ## All rules
 
-Expand a topic to go directly to a rule. Links use the permanent ID so a title can change
-without breaking references.
+Open the [frontend rule list](frontend/README.md#all-rules) or expand a backend or
+cross-service topic below. Links use the permanent ID so a title can change without
+breaking references.
 
 <details>
 <summary>Backend layering and typing (12)</summary>

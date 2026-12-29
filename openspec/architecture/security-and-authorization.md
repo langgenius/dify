@@ -5,7 +5,10 @@ Use these rules wherever a system grants authority, accepts untrusted data or ex
 See [transport admission](../../docs/BACKEND_ARCHITECTURE.md#transport-layer),
 [API identity and authorization](../../api/README.md#api-contracts) and
 [outbound HTTP and validated references](../../api/AGENTS.md#additional-backend-rules).
-[DIFY-DATA-01](data-access-and-concurrency.md#dify-data-01) covers tenant scoping.
+[DIFY-DATA-01](data-access-and-concurrency.md#dify-data-01) covers tenant scoping. For the
+browser boundary, see [session isolation](frontend/data-and-navigation.md#dify-fe-data-07),
+[policy gating](frontend/data-and-navigation.md#dify-fe-data-09) and
+[masked secrets in forms](frontend/state-and-editing.md#dify-fe-state-04).
 
 ## Rules
 
