@@ -2,23 +2,23 @@ import type { ChatWithHistoryContextValue } from '../../context'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
-import { fileUpload } from '@/app/components/base/file-uploader/utils'
+import { fileUpload } from '@/app/components/base/file-uploader/file-upload'
 import { InputVarType } from '@/app/components/workflow/types'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createChatConfigFixture, createChatFileFixture } from '@/test/fixtures/chat'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import { ChatWithHistoryContext, useChatWithHistoryContext } from '../../context'
 import InputsFormContent from '../content'
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({}),
-  usePathname: () => '/chat',
-}))
+const navigation = createTestNavigation({ url: '/chat' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
-vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),
+vi.mock('@/app/components/base/file-uploader/file-upload', () => ({
   fileUpload: vi.fn(),
 }))
 
@@ -44,7 +44,7 @@ function setup(options: Options = {}, showTip = false) {
     )
     const newInputsRef = useRef(newInputs)
     return (
-      <ChatWithHistoryContext.Provider
+      <ChatWithHistoryContext
         value={{
           ...defaults,
           ...options,
@@ -73,14 +73,14 @@ function setup(options: Options = {}, showTip = false) {
         <InputsFormContent showTip={showTip} />
         <output aria-label="Current conversation inputs">{JSON.stringify(currentInputs)}</output>
         <output aria-label="New conversation inputs">{JSON.stringify(newInputs)}</output>
-      </ChatWithHistoryContext.Provider>
+      </ChatWithHistoryContext>
     )
   }
   return renderWithConsoleQuery(<Caller />)
 }
 const currentInputs = () =>
-  JSON.parse(screen.getByLabelText('Current conversation inputs').textContent!)
-const newInputs = () => JSON.parse(screen.getByLabelText('New conversation inputs').textContent!)
+  JSON.parse(screen.getByLabelText('Current conversation inputs').textContent)
+const newInputs = () => JSON.parse(screen.getByLabelText('New conversation inputs').textContent)
 
 beforeEach(() => {
   vi.mocked(fileUpload)
@@ -206,7 +206,7 @@ it('edits JSON through the real code-editor wrapper', async () => {
   })
   expect(screen.getByText('{ "a": 1 }')).toBeVisible()
   // Monaco itself is an external editor boundary supplied by vitest.setup.ts.
-  const editor = screen.getByTestId('monaco-editor')
+  const editor = await screen.findByTestId('monaco-editor')
   await user.click(editor)
   await user.paste('{"a":2}')
   expect(editor).toHaveValue('{"a":2}')

@@ -13,7 +13,7 @@ from graphon.engine_events import (
     NodeRunStartedEvent,
     NodeRunSucceededEvent,
 )
-from graphon.entities.pause_reason import HitlRequired
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import BuiltinNodeTypes
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from graphon.variables.segments import StringSegment
@@ -104,6 +104,7 @@ class HumanInputFormEventFilter:
 
 def resolve_human_input_v1_pause_reason(
     *,
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     reason: HitlRequired,
     form_repository: HumanInputFormSubmissionRepository,
     variable_pool: ReadOnlyVariablePool | None,
@@ -132,7 +133,11 @@ def resolve_human_input_node_id(*, node_id: str, form_id: str, variable_pool: Re
 
 
 def build_human_input_pause_reason(
-    *, reason: HitlRequired, record: HumanInputFormRecord, variable_pool: ReadOnlyVariablePool | None
+    *,
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
+    reason: HitlRequired,
+    record: HumanInputFormRecord,
+    variable_pool: ReadOnlyVariablePool | None,
 ) -> HumanInputRequired:
     """Format a materialized form without reading its repository."""
     form_id = record.form_id

@@ -4,11 +4,11 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import ConfigVar from '@/app/components/app/configuration/config-var'
-import { toast } from '@/app/components/app/configuration/toast'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
+import { toast } from '@/app/notifications'
 import ConfigContext from '@/context/debug-configuration'
 import { consoleQuery } from '@/service/console'
-import { renderWithConfigurationModals } from '@/test/configuration-modals'
+import { renderWithConfigurationModals as renderWithConfigurationModalsWithoutRouter } from '@/test/configuration-modals'
 import {
   createCatalogModelFixture,
   createDefaultModelFixture,
@@ -20,7 +20,12 @@ import {
   createDebugConfigurationFixture,
   createModelConfigFixture,
 } from '@/test/fixtures/debug-configuration'
+import { createRouterTestRenderer } from '@/test/navigation'
 import Prompt from '../simple-prompt-input'
+
+const renderWithConfigurationModals = createRouterTestRenderer(
+  renderWithConfigurationModalsWithoutRouter,
+)
 
 const { generate } = vi.hoisted(() => ({ generate: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
@@ -33,10 +38,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({}),
-}))
 const toastErrorSpy = vi.spyOn(toast, 'error').mockReturnValue('toast-error')
 const existingVariable: PromptVariable = {
   key: 'existing_var',
@@ -94,7 +95,7 @@ function renderPrompt({
       }),
     )
     return (
-      <ConfigContext.Provider
+      <ConfigContext
         value={createDebugConfigurationFixture({
           appId: 'app-1',
           modelConfig,
@@ -109,7 +110,7 @@ function renderPrompt({
           onChange={onChange}
         />
         <ConfigVar promptVariables={modelConfig.configs.prompt_variables} readonly />
-      </ConfigContext.Provider>
+      </ConfigContext>
     )
   }
   return { ...renderWithConfigurationModals(<ControlledPrompt />, { queryClient }), onChange }
@@ -151,7 +152,7 @@ it('validates an external tool in the real modal and inserts the saved variable 
   )
   const dialog = await screen.findByRole('dialog')
   await user.type(
-    within(dialog).getByPlaceholderText('appDebug.feature.tools.modal.name.placeholder'),
+    await within(dialog).findByPlaceholderText('appDebug.feature.tools.modal.name.placeholder'),
     'Search',
   )
   const variableName = within(dialog).getByPlaceholderText(
@@ -171,7 +172,7 @@ it('validates an external tool in the real modal and inserts the saved variable 
   await user.type(variableName, 'search_api')
   await user.click(within(dialog).getByRole('button', { name: 'common.operation.save' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  await waitFor(() => expect(screen.getByRole('textbox')).toHaveTextContent('search_api'))
+  await waitFor(() => expect(screen.getByRole('textbox').textContent).toBe('{{search_api}}'))
 })
 
 it('applies generated prompt, variables and opening statement after confirming the real result', async () => {

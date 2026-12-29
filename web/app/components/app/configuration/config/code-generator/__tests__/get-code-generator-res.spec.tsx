@@ -14,13 +14,13 @@ import {
 import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
-import GetCodeGeneratorResModal from '../get-code-generator-res'
+import { GetCodeGeneratorResModal } from '../get-code-generator-res'
 
 const mockGenerateRule = vi.fn()
 const mockToastError = vi.fn()
 
 let mockInstructionTemplate: { data: string } | undefined
-vi.mock('@/app/components/app/configuration/toast', () => ({
+vi.mock('@/app/notifications', () => ({
   toast: {
     error: (...args: unknown[]) => mockToastError(...args),
   },

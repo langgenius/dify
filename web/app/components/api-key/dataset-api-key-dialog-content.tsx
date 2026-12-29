@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps } from 'react'
 import type { DatasetApiKeyScopeSelection } from './dataset-scope-dialog'
@@ -32,6 +30,7 @@ export function DatasetApiKeyDialogContent({
         ns: 'appApi',
         limit: API_KEY_LIMIT,
       })}
+      showScope
       closeDisabled={pending}
       finalFocus={finalFocus}
     >

@@ -2,11 +2,14 @@ import type { NodeStartedResponse } from '@/types/workflow'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useReactFlow, useStoreApi } from 'reactflow'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { startNodeTrace } from '@/app/components/workflow/run/utils/update-tracing'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
+import { useCollaborativeWorkflow } from '../use-collaborative-workflow'
 
 export const useWorkflowNodeStarted = () => {
   const store = useStoreApi()
+  const collaborativeWorkflow = useCollaborativeWorkflow()
   const workflowStore = useWorkflowStore()
   const reactflow = useReactFlow()
 
@@ -20,31 +23,13 @@ export const useWorkflowNodeStarted = () => {
     ) => {
       const { data } = params
       const { workflowRunningData, setWorkflowRunningData } = workflowStore.getState()
-      const { getNodes, setNodes, edges, setEdges, transform } = store.getState()
+      const { getNodes, edges, transform } = store.getState()
       const nodes = getNodes()
-      const currentIndex = workflowRunningData?.tracing?.findIndex(
-        (item) => item.node_id === data.node_id,
+      setWorkflowRunningData(
+        produce(workflowRunningData!, (draft) => {
+          startNodeTrace(draft.tracing!, data)
+        }),
       )
-      if (currentIndex !== undefined && currentIndex > -1) {
-        setWorkflowRunningData(
-          produce(workflowRunningData!, (draft) => {
-            draft.tracing![currentIndex] = {
-              ...data,
-              extras: { ...draft.tracing![currentIndex]!.extras, ...data.extras },
-              status: NodeRunningStatus.Running,
-            }
-          }),
-        )
-      } else {
-        setWorkflowRunningData(
-          produce(workflowRunningData!, (draft) => {
-            draft.tracing!.push({
-              ...data,
-              status: NodeRunningStatus.Running,
-            })
-          }),
-        )
-      }
 
       const { setViewport } = reactflow
       const currentNodeIndex = nodes.findIndex((node) => node.id === data.node_id)
@@ -52,7 +37,8 @@ export const useWorkflowNodeStarted = () => {
       const position = currentNode!.position
       const zoom = transform[2]
 
-      if (!currentNode!.parentId) {
+      const state = workflowStore.getState()
+      if (!currentNode!.parentId && state.autoFollowExecution) {
         setViewport({
           x:
             (containerParams.clientWidth - 400 - currentNode!.width! * zoom) / 2 -
@@ -65,7 +51,7 @@ export const useWorkflowNodeStarted = () => {
         draft[currentNodeIndex]!.data._runningStatus = NodeRunningStatus.Running
         draft[currentNodeIndex]!.data._waitingRun = false
       })
-      setNodes(newNodes)
+      collaborativeWorkflow.setNodes(newNodes, false)
       const newEdges = produce(edges, (draft) => {
         const incomeEdges = draft.filter((edge) => {
           return edge.target === data.node_id
@@ -89,9 +75,9 @@ export const useWorkflowNodeStarted = () => {
           }
         })
       })
-      setEdges(newEdges)
+      collaborativeWorkflow.setEdges(newEdges, false)
     },
-    [workflowStore, store, reactflow],
+    [collaborativeWorkflow, workflowStore, store, reactflow],
   )
 
   return {

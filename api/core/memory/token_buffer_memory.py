@@ -27,7 +27,8 @@ from models.enums import ConversationFromSource
 from models.model import App, AppMode, Conversation, Message, MessageFile
 from models.workflow import Workflow
 from repositories.api_workflow_run_repository import APIWorkflowRunRepository
-from repositories.factory import DifyAPIRepositoryFactory
+from repositories.conversation_access import require_web_message_access
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.agent.runtime_config_service import AgentRuntimeConfigService
 
 _file_access_controller = DatabaseFileAccessController()
@@ -146,15 +147,28 @@ class TokenBufferMemory:
         conversation: Conversation,
         model_instance: ModelInstance,
         message_history: MessageHistory | None = None,
+        *,
+        tenant_id: str | None = None,
+        end_user_id: str | None = None,
     ) -> None:
-        """Bind memory to one conversation and optional admitted history.
+        """Bind memory to one conversation, optional admitted history, and optional Web identity.
 
-        None preserves legacy lookup; an empty selection deliberately has no
-        history. Scope and availability are rechecked on every history read.
+        None message_history preserves legacy lookup; an empty selection
+        deliberately has no history. Scope and availability are rechecked on
+        every history read.
+
+        Supply both tenant_id and end_user_id for migration-fenced reads, or
+        omit both to retain the legacy caller-owned session. An incomplete pair
+        raises before constructing memory; conversation ownership never supplies
+        the caller ID.
         """
+        if (tenant_id is None) != (end_user_id is None):
+            raise ValueError("Fenced history requires both tenant_id and end_user_id.")
         self.conversation = conversation
         self.model_instance = model_instance
         self.message_history = message_history
+        self._tenant_id = tenant_id
+        self._end_user_id = end_user_id
 
     @staticmethod
     def _file_config(
@@ -330,7 +344,7 @@ class TokenBufferMemory:
                 and workflow_run_repo is None
             ):
                 session_maker = sessionmaker(bind=session.get_bind(), expire_on_commit=False)
-                workflow_run_repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
+                workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
             file_config = (
                 cls._file_config(
                     conversation=conversation,
@@ -360,14 +374,38 @@ class TokenBufferMemory:
     def get_history_prompt_messages(
         self, max_token_limit: int = 2000, message_limit: int | None = None
     ) -> Sequence[PromptMessage]:
-        session = db.session()
-        history = self.load_history(
-            conversation=self.conversation,
-            app_record=self.conversation.app(session=session),
-            session=session,
-            message_limit=message_limit,
-            message_history=self.message_history,
-        )
+        """Prepare bounded history, then restore files and count tokens outside its fence.
+
+        An enrolled Web actor must still own the conversation. Otherwise raise
+        before reading history. Unenrolled callers retain their existing session
+        semantics, including visibility of their own uncommitted App changes.
+        """
+        if self._end_user_id is None:
+            session = db.session()
+            history = self.load_history(
+                conversation=self.conversation,
+                app_record=self.conversation.app(session=session),
+                session=session,
+                message_limit=message_limit,
+                message_history=self.message_history,
+            )
+        else:
+            assert self._tenant_id is not None
+            with Session(db.engine, expire_on_commit=False) as session:
+                require_web_message_access(
+                    session,
+                    tenant_id=self._tenant_id,
+                    app_id=self.conversation.app_id,
+                    end_user_id=self._end_user_id,
+                    conversation_id=self.conversation.id,
+                )
+                history = self.load_history(
+                    conversation=self.conversation,
+                    app_record=self.conversation.app(session=session),
+                    session=session,
+                    message_limit=message_limit,
+                    message_history=self.message_history,
+                )
         return history.get_prompt_messages(model_instance=self.model_instance, max_token_limit=max_token_limit)
 
     def get_history_prompt_text(

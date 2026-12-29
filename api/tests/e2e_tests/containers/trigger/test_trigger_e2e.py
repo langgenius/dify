@@ -14,12 +14,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from configs import dify_config
-from core.plugin.entities.plugin_daemon import CredentialType
-from core.trigger.constants import (
+from constants.trigger import (
     TRIGGER_SCHEDULE_NODE_TYPE,
     TRIGGER_WEBHOOK_NODE_TYPE,
 )
+from core.plugin.entities.plugin_daemon import CredentialType
 from core.trigger.entities.entities import Subscription
+from core.workflow.generator.types import GraphDict
 from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
 from graphon.entities.graph_config import NodeConfigDictAdapter
@@ -83,12 +84,23 @@ def test_publish_blocks_start_and_trigger_coexistence(
     """Publishing should fail when both start and trigger nodes coexist."""
     tenant, account = tenant_and_account
 
-    graph = {
+    graph: GraphDict = {
         "nodes": [
-            {"id": "start", "data": {"type": BuiltinNodeTypes.START}},
-            {"id": "trig", "data": {"type": TRIGGER_WEBHOOK_NODE_TYPE}},
+            {
+                "id": "start",
+                "type": "custom",
+                "position": {"x": 0, "y": 0},
+                "data": {"type": BuiltinNodeTypes.START},
+            },
+            {
+                "id": "trig",
+                "type": "custom",
+                "position": {"x": 300, "y": 0},
+                "data": {"type": TRIGGER_WEBHOOK_NODE_TYPE},
+            },
         ],
         "edges": [],
+        "viewport": {"x": 0, "y": 0, "zoom": 1},
     }
     draft_workflow = Workflow.new(
         tenant_id=tenant.id,
@@ -126,7 +138,7 @@ def test_trigger_url_uses_config_base(monkeypatch: pytest.MonkeyPatch) -> None:
 
     try:
         monkeypatch.setattr(dify_config, "TRIGGER_URL", TEST_TRIGGER_URL)
-        endpoint_module = importlib.reload(importlib.import_module("core.trigger.utils.endpoint"))
+        endpoint_module = importlib.reload(importlib.import_module("models.utils.trigger_endpoint"))
 
         assert (
             endpoint_module.generate_webhook_trigger_endpoint(WEBHOOK_ID_PRODUCTION)
@@ -143,7 +155,7 @@ def test_trigger_url_uses_config_base(monkeypatch: pytest.MonkeyPatch) -> None:
         # Restore original config and reload module
         if original_url is not None:
             monkeypatch.setattr(dify_config, "TRIGGER_URL", original_url)
-        importlib.reload(importlib.import_module("core.trigger.utils.endpoint"))
+        importlib.reload(importlib.import_module("models.utils.trigger_endpoint"))
 
 
 def test_webhook_trigger_creates_trigger_log(
@@ -193,9 +205,13 @@ def test_webhook_trigger_creates_trigger_log(
     db_session_with_containers.add_all([webhook_trigger, app_trigger])
     db_session_with_containers.commit()
 
+    # Send raw JSON so the test client cannot round the identifiers before the webhook receives them.
+    body = {"foo": "bar", "id": 2**100 + 1, "items": [{"id": -(2**80 + 1), "text": "你好\nworld"}]}
     with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY):
         response = test_client_with_containers.post(
-            f"/triggers/webhook/{webhook_trigger.webhook_id}", json={"foo": "bar"}
+            f"/triggers/webhook/{webhook_trigger.webhook_id}",
+            data=json.dumps(body, ensure_ascii=False).encode(),
+            content_type="application/json",
         )
 
     assert response.status_code == 200
@@ -207,7 +223,7 @@ def test_webhook_trigger_creates_trigger_log(
     assert len(logs) == 1
     assert logs[0].status == WorkflowTriggerStatus.QUEUED
     assert logs[0].root_node_id == webhook_node_id
-    assert json.loads(logs[0].inputs)["webhook_body"] == {"foo": "bar"}
+    assert json.loads(logs[0].inputs)["webhook_body"] == body
     message = broker.get(block=False)
     assert message.payload[0] == [{"workflow_trigger_log_id": logs[0].id}]
     assert message.headers["id"] == logs[0].celery_task_id

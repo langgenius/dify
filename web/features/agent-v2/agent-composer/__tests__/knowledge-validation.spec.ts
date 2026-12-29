@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from 'vite-plus/test'
 import {
   ComparisonOperator,
@@ -36,7 +38,7 @@ describe('validateKnowledgeRetrievals', () => {
       },
     ])
     expect(result.isValid).toBe(valid)
-    if (!valid) expect(result.byId.classic).toEqual({ metadata: 'metadata_value_required' })
+    expect(result.byId.classic).toEqual(valid ? undefined : { metadata: 'metadata_value_required' })
   })
 
   it('rejects an enabled reranker without a model even before dataset details load', () => {
