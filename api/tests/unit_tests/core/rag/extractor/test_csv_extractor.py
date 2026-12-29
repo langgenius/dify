@@ -133,9 +133,16 @@ class TestCSVExtractor:
 
     def test_extract_autodetect_encoding_all_attempts_fail_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
         extractor = CSVExtractor("dummy.csv", autodetect_encoding=True)
+        original_error = UnicodeDecodeError("utf-8", b"x", 0, 1, "original decode error")
 
-        def always_raise[**P](*args: P.args, **kwargs: P.kwargs) -> None:
-            raise UnicodeDecodeError("utf-8", b"x", 0, 1, "decode error")
+        def always_raise(
+            path: object,
+            newline: str = "",
+            encoding: str | None = None,
+        ) -> None:
+            if encoding is None:
+                raise original_error
+            raise UnicodeDecodeError("utf-8", b"x", 0, 1, "candidate decode error")
 
         monkeypatch.setattr("builtins.open", always_raise)
         monkeypatch.setattr(
@@ -144,23 +151,11 @@ class TestCSVExtractor:
             lambda _: [FileEncoding(encoding="bad", confidence=0.0, language=None)],
         )
 
-        with pytest.raises(RuntimeError, match="all detected encodings failed"):
-            extractor.extract()
-
-    def test_extract_empty_detection_list_raises_with_original_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        extractor = CSVExtractor("dummy.csv", autodetect_encoding=True)
-
-        def always_raise[**P](*args: P.args, **kwargs: P.kwargs) -> None:
-            raise UnicodeDecodeError("utf-8", b"x", 0, 1, "detection found nothing")
-
-        monkeypatch.setattr("builtins.open", always_raise)
-        monkeypatch.setattr(csv_module, "detect_file_encodings", lambda _: [])
-
         with pytest.raises(RuntimeError, match="all detected encodings failed") as excinfo:
             extractor.extract()
 
-        assert isinstance(excinfo.value.__cause__, UnicodeDecodeError)
-        assert str(excinfo.value.__cause__) == str(UnicodeDecodeError("utf-8", b"x", 0, 1, "detection found nothing"))
+        assert excinfo.value.__cause__ is original_error
+        assert str(original_error) in str(excinfo.value)
 
     def test_extract_decodable_file_without_rows_returns_no_documents(self, tmp_path: Path) -> None:
         file_path = tmp_path / "header-only.csv"
