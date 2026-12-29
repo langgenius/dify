@@ -18,7 +18,7 @@ const mockHandleWorkflowTriggerPluginRunInWorkflow = vi.fn()
 const mockHandleWorkflowRunAllTriggersInWorkflow = vi.fn()
 const mockHandleStopRun = vi.fn()
 const mockUseWorkflowRunValidation = vi.fn()
-let mockWarningNodes: Array<{ id: string }> = []
+let mockWarningNodes: Array<{ id: string; title?: string; errorMessages: string[] }> = []
 let mockIsValidationPending = false
 let mockHasValidationLoadError = false
 const mockRetryValidation = vi.fn()
@@ -208,6 +208,17 @@ it('shows a retry action instead of loading when validation catalogs fail to loa
   await user.hover(run)
   expect(await screen.findByRole('tooltip')).toHaveTextContent('common.operation.retry')
   expect(screen.getByRole('tooltip')).not.toHaveTextContent('common.loading')
+
+  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+  expect(mockRetryValidation).toHaveBeenCalledOnce()
+  expect(mockHandleWorkflowStartRunInWorkflow).not.toHaveBeenCalled()
+})
+
+it('keeps the catalog retry action visible when checklist warnings coexist with a catalog load error', async () => {
+  const user = userEvent.setup()
+  mockWarningNodes = [{ id: 'agent-1', title: 'Agent', errorMessages: ['retry'] }]
+  mockHasValidationLoadError = true
+  renderWorkflowComponent(<RunMode />)
 
   await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
   expect(mockRetryValidation).toHaveBeenCalledOnce()

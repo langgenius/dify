@@ -193,7 +193,6 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
         </TestRunMenu>
       )}
       {hasValidationLoadError &&
-        !hasValidationErrors &&
         !isValidationPending &&
         !isRunning &&
         !isRunUnavailable &&
