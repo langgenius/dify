@@ -8,7 +8,7 @@ Define the observable authoring, validation, variable-definition, versioning, mo
 
 ### Requirement: Authorize workflow authoring, versioning, conversion, comments, and collaboration
 
-Authoring operations SHALL scope to active Workflow and Chatflow apps in the active workspace, hiding missing, cross-workspace, wrong-mode, or internal apps as not found. Without Enterprise RBAC, reading or modifying drafts, variables, versions, conversions, collaboration, and comment writes SHALL require an editing role (`owner`, `admin`, or `editor`), while any member MAY read comments, presence, and AI generation. With Enterprise RBAC, per-app permissions govern access.
+Authoring operations SHALL scope to active Workflow and Chatflow apps in the active workspace, hiding missing, cross-workspace, wrong-mode, or internal apps as not found. Without Enterprise RBAC, reading or modifying drafts, variables, versions, conversions, collaboration, and comment writes SHALL require an editing role (`owner`, `admin`, or `editor`), while any member MAY read comments, presence, and AI generation.
 
 #### Scenario: Read-only workspace member can view comments and presence but cannot access drafts without RBAC
 
@@ -16,12 +16,28 @@ Authoring operations SHALL scope to active Workflow and Chatflow apps in the act
 - **WHEN** the member views canvas comments, mentionable members, or online collaborator presence versus attempting to read or save the draft, publish a version, or post a comment
 - **THEN** viewing comments, mentionable members, and collaborator presence succeeds, while reading or saving the draft, publishing, and posting comments are rejected as forbidden
 
+### Requirement: Distinguish canvas and Console permissions under Enterprise RBAC
+
+With Enterprise RBAC, layout-view permission alone SHALL open a read-only canvas and authorize direct Console draft synchronization. Dedicated variable updates SHALL require app edit permission. Listing and creating comments SHALL require workspace membership and an app in that workspace, without a separate per-app permission check.
+
 #### Scenario: EE - Per-app RBAC separates layout viewing, editing, and release management
 
 - **GIVEN** an Enterprise workspace with RBAC enabled and a non-maintainer member granted only layout-view permission on a Chatflow app
 - **WHEN** the member opens the canvas and views version history versus editing variable definitions, modifying version metadata, converting app mode, joining real-time collaboration, or publishing and restoring versions
 - **THEN** the member can view the canvas and version history in read-only mode without persisting a starter draft
-- **AND** variable-definition edits, version metadata changes, mode conversion, and real-time collaboration require edit permission, while publishing and restoring versions require release-and-version permission
+- **AND** dedicated variable-definition updates, version metadata changes, mode conversion, and real-time collaboration require edit permission, while publishing and restoring versions require release-and-version permission
+
+#### Scenario: EE - Layout viewers can synchronize a draft directly
+
+- **GIVEN** a member with only layout-view permission on an app under Enterprise RBAC
+- **WHEN** the member synchronizes a valid graph and features through the Console API with the current draft revision and then attempts a dedicated variable update
+- **THEN** the draft sync succeeds and the dedicated variable update is forbidden
+
+#### Scenario: EE - Workspace membership permits listing and creating canvas comments
+
+- **GIVEN** a normal member of a workspace with Enterprise RBAC enabled and no per-app grants
+- **WHEN** the member lists comments and posts a valid comment through the Console API
+- **THEN** both operations succeed for an app in the active workspace and return not found for an app in another workspace
 
 ### Requirement: Initialize mode-specific starter drafts and guard concurrent or empty saves
 
@@ -47,7 +63,7 @@ First-time draft initialization SHALL serialize concurrent requests per app, cre
 
 ### Requirement: Validate graph topology, mode compatibility, and publication readiness
 
-Graph validation SHALL ignore sticky notes, forbid combining `Start` with triggers, reject cycles and cross-container edges, and enforce mode-compatible node types, unique `End` output names, and valid references. Draft saves SHALL allow incomplete tool credentials, whereas publication SHALL enforce complete tool and active model credentials, trigger/tool authentication rules, Cloud branch-depth limits, evaluation constraints, and advisory exclusive-branch warnings.
+Graph validation SHALL ignore sticky notes, forbid combining `Start` with triggers, reject cycles and cross-container edges, and enforce mode-compatible nodes, unique `End` output names, and valid references. Publication SHALL enforce trigger/tool authentication, Cloud branch-depth limits and evaluation rules, and warn about exclusive branches.
 
 #### Scenario: Invalid topology, cross-container connections, and mode-incompatible nodes are rejected
 
@@ -55,11 +71,11 @@ Graph validation SHALL ignore sticky notes, forbid combining `Start` with trigge
 - **WHEN** the graph combines `Start` and a trigger node, wires an inner container node directly to an outer node, creates a cycle, uses `Answer` in Workflow or `End` in Chatflow, or declares duplicate output names across `End` nodes
 - **THEN** validation rejects the graph or connection
 
-#### Scenario: Incomplete credentials save in draft while publication enforces credentials, auth compatibility, and branch depth
+#### Scenario: Incompatible authentication and excessive Cloud branch depth block publication
 
-- **GIVEN** a draft with incomplete tool credentials, end-user tool authentication on a Workflow Tool or trigger workflow, or a reachable branch exceeding a Cloud plan's maximum branch depth
-- **WHEN** an editor saves the draft versus publishing it
-- **THEN** saving the incomplete tool draft succeeds, while publication fails before creating a version
+- **GIVEN** a draft with end-user tool authentication on a Workflow Tool or trigger workflow, or a reachable branch exceeding a Cloud plan's maximum depth
+- **WHEN** an editor publishes the draft
+- **THEN** publication fails before creating a version
 
 #### Scenario: Referencing an exclusively branched node without an aggregator warns without blocking publication
 
@@ -72,6 +88,22 @@ Graph validation SHALL ignore sticky notes, forbid combining `Start` with trigge
 - **GIVEN** an Enterprise deployment (or a paid Cloud workspace) with Evaluation enabled
 - **WHEN** an editor publishes a draft as an evaluation workflow, or converts an active published Workflow between `standard` and `evaluation` kinds (requiring release-and-version permission in both directions)
 - **THEN** publishing or converting to `evaluation` succeeds only for a Workflow app that has no trigger or Human Input nodes and declares at least one `End` output (failing as not found if unpublished, succeeding idempotently when already in the target kind, and leaving the active version unchanged if denied or validation fails), while Chatflow apps, Community deployments, and Cloud Sandbox workspaces are rejected
+
+### Requirement: Check credentials before publishing
+
+Draft saves SHALL allow incomplete tool credentials. Publication SHALL require complete tool credentials on all deployments. Only Enterprise deployments SHALL additionally check model availability and credential policy as defined in [Credential Management](../credential-management/spec.md).
+
+#### Scenario: Incomplete tool credentials allow draft saves but block publication
+
+- **GIVEN** a draft with incomplete tool credentials on any deployment
+- **WHEN** an editor saves the draft versus publishing it
+- **THEN** saving the incomplete tool draft succeeds, while publication fails before creating a version
+
+#### Scenario: EE - An inactive model or invalid load-balancing credential blocks publication
+
+- **GIVEN** an Enterprise workflow whose `LLM` node selects an inactive model or has a load-balancing entry that violates credential policy
+- **WHEN** an editor publishes the draft
+- **THEN** publication fails before creating a version even if other load-balancing entries are valid
 
 ### Requirement: Validate mode-specific workflow features
 

@@ -6,15 +6,26 @@ Define the observable runtime execution behavior for standard Workflow and Chatf
 
 ## Requirements
 
-### Requirement: Select draft or published workflow versions per surface and block manual trigger runs
+### Requirement: Select draft or published workflow versions by entry point
 
-Console debugger runs SHALL stream against the mutable draft (failing if uninitialized). Web App, Explore, and Service API runs SHALL execute the active published version (failing if unpublished) and ignore caller version overrides on Web App and Explore; Service API MAY execute a specified published version on entitled workspaces while rejecting draft IDs, unknown IDs, and version pinning on Cloud Sandbox. Trigger-rooted workflows SHALL reject manual execution.
+Console debugger runs SHALL stream the mutable draft and fail if uninitialized. Web App, Explore, and Service API SHALL default to the active version and fail if unpublished. Web App and Explore SHALL ignore version overrides. Service API SHALL reject draft and unknown IDs on all plans. It MAY run a specified published version on entitled workspaces and SHALL reject version pinning on Cloud Sandbox.
 
-#### Scenario: Published surfaces isolate active versions, gate historical version pinning, and reject manual trigger runs
+#### Scenario: Published surfaces isolate active versions and gate historical version pinning
 
-- **GIVEN** a published Workflow app with versions `#1` and `#2` (active), plus a second published Workflow app rooted at a webhook trigger node
-- **WHEN** a Web App caller supplies `#1`, a Service API caller on Cloud Sandbox versus an entitled workspace requests `#1` or the draft version, and a caller manually invokes the trigger-rooted workflow
-- **THEN** the Web App runs active version `#2`, Service API rejects the draft version everywhere and rejects `#1` on Cloud Sandbox while running `#1` on entitled workspaces, and manual execution of the trigger workflow is rejected
+- **GIVEN** a published Workflow app with versions `#1` and `#2` (active)
+- **WHEN** a Web App caller supplies `#1` and a Service API caller on Cloud Sandbox or an entitled workspace requests `#1` or the draft version
+- **THEN** the Web App runs active version `#2` and Service API rejects the draft version everywhere and rejects `#1` on Cloud Sandbox while running `#1` on entitled workspaces
+
+### Requirement: Restrict manual trigger runs by entry point
+
+Trigger-rooted workflows SHALL reject manual execution from Web App, Service API, and OpenAPI while allowing trigger dispatch and debugger draft tests.
+
+#### Scenario: Trigger workflows restrict manual execution by entry point
+
+- **GIVEN** a Workflow app with a webhook, schedule, or plugin trigger
+- **WHEN** a caller requests a run
+- **THEN** Web App, Service API, and OpenAPI reject manual runs before execution starts
+- **AND** trigger dispatch and debugger draft tests can start execution
 
 ### Requirement: Validate typed Start inputs and initialize layered variable scopes
 
@@ -38,17 +49,41 @@ Every variable SHALL bind to an explicit `(scope_owner, name)` scope: `sys` (run
 
 ### Requirement: Execute stateless standard Workflows and merge or stream End-node outputs
 
-Standard Workflow runs SHALL execute statelessly without conversation history or variables. Reaching an `End` node SHALL NOT stop other active parallel branches; after reachable branches converge, reached `End` nodes SHALL merge outputs (`null` for absent values, later-finishing `End` winning key collisions, skipped `End` omitted, `{}` if none reached). Streams SHALL emit incremental text deltas in declared output order for referenced generators and redact node I/O on public streams.
+Standard Workflow runs SHALL execute statelessly without conversation history or variables. Reaching an `End` node SHALL NOT stop other active parallel branches. After reachable branches converge, reached `End` nodes SHALL merge outputs (`null` for absent values, later-finishing `End` winning key collisions, skipped `End` omitted, `{}` if none reached). Streams SHALL emit incremental text deltas in declared output order for referenced generators.
+
+#### Scenario: Run a minimal workflow draft
+
+- **GIVEN** a saved Workflow draft with a single `Start` connected to one `End`
+- **WHEN** an editor runs the draft from the canvas
+- **THEN** the editor sees a successful run
 
 #### Scenario: Stateless workflow run merges reached End-node outputs
 
 - **GIVEN** a runnable Workflow app (including parallel branches reaching multiple `End` nodes while skipping an unselected branch's `End` node)
 - **WHEN** a caller runs the workflow to completion in blocking or streaming mode
-- **THEN** the run succeeds with merged outputs from only the reached `End` nodes, later-finishing `End` nodes winning key collisions, and public Web App/Service API streams redacting internal node I/O details while Debugger and Explore include them
+- **THEN** the run succeeds with merged outputs from only the reached `End` nodes, with later-finishing `End` nodes winning key collisions
+
+### Requirement: Limit streamed node details by entry point
+
+Workflow streams SHALL hide internal node I/O on Web App, Explore, and OpenAPI and preserve the supplied details on Debugger and Service API. Credential masking SHALL apply independently of stream visibility.
+
+#### Scenario: Node retry details follow stream visibility
+
+- **GIVEN** a node retry with inputs, process data, outputs, an error, execution metadata, and files
+- **WHEN** the stream emits `node_retry`
+- **THEN** every entry point retains the task ID, workflow run ID, retry index, and retry status
+- **AND** Web App, Explore, and OpenAPI return `null` for `inputs`, `process_data`, `outputs`, `error`, and `execution_metadata` and an empty `files` list
+- **AND** Debugger and Service API retain the supplied event data
 
 ### Requirement: Execute multi-turn Chatflows with branch-aware message history and dialogue counts
 
 Every Chatflow run SHALL require a non-empty string query and either create a new caller-owned conversation or verify that a supplied conversation belongs to the same app and caller (reporting mismatches as not found). Web App, Explore, and Console debugger runs SHALL honor parent-message references to form branched conversation trees (while Service API and OpenAPI maintain linear history), and loaded memory plus the 1-based dialogue counter SHALL reflect only the active branch depth.
+
+#### Scenario: Published Chatflow restores replies after reload
+
+- **GIVEN** an anonymous visitor has received a reply in a published Chatflow
+- **WHEN** the visitor reloads the page, continues the conversation, and reloads again
+- **THEN** the first reply remains visible after the first reload and both replies appear after the second
 
 #### Scenario: Chatflow preserves multi-turn history and tracks branch dialogue count
 
