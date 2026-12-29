@@ -1,6 +1,7 @@
 """Keyword table serialization, object storage, and tenant-scoped SQL persistence."""
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -9,8 +10,8 @@ import meteorjson
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import event, select, update
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy.engine import Connection
-from sqlalchemy.orm import ORMExecuteState, Session, SessionTransaction, SessionTransactionOrigin
+from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.orm import Session, SessionTransaction, SessionTransactionOrigin
 
 from core.db.session_factory import session_has_checked_out_connection, sessionmaker_for
 from models.dataset import Dataset, DatasetKeywordTable, DocumentSegment
@@ -179,20 +180,34 @@ def _pending_column_changes(row: object) -> bool:
 
 
 _KEYWORD_SESSION_WRITES_KEY = "keyword_table_repository.uncommitted_writes"
+_KEYWORD_CONNECTION_WRITES_KEY = "keyword_table_repository.connection_writes"
+_SQL_LEADING_TRIVIA = re.compile(r"(?:\s+|--[^\n]*(?:\n|$)|/\*.*?\*/)*", re.DOTALL)
+_SQL_WRITE_HEAD = re.compile(r"(?:INSERT|UPDATE|DELETE|REPLACE|MERGE)\b", re.IGNORECASE)
+
+
+def _is_sql_write_statement(statement: str) -> bool:
+    stripped = _SQL_LEADING_TRIVIA.sub("", statement, count=1)
+    return bool(_SQL_WRITE_HEAD.match(stripped))
 
 
 def _mark_keyword_session_flush(session: Session, _flush_context: object) -> None:
     session.info[_KEYWORD_SESSION_WRITES_KEY] = True
 
 
-def _mark_keyword_session_dml(orm_execute_state: ORMExecuteState) -> None:
-    if (
-        orm_execute_state.is_insert
-        or orm_execute_state.is_update
-        or orm_execute_state.is_delete
-        or str(orm_execute_state.statement).lstrip().upper().startswith(("INSERT ", "UPDATE ", "DELETE ", "REPLACE "))
-    ):
-        orm_execute_state.session.info[_KEYWORD_SESSION_WRITES_KEY] = True
+def _mark_keyword_connection_write(
+    connection: Connection,
+    _cursor: object,
+    statement: str,
+    _parameters: object,
+    _context: object,
+    _executemany: bool,
+) -> None:
+    if _is_sql_write_statement(statement):
+        connection.info[_KEYWORD_CONNECTION_WRITES_KEY] = True
+
+
+def _clear_keyword_connection_writes(connection: Connection) -> None:
+    connection.info.pop(_KEYWORD_CONNECTION_WRITES_KEY, None)
 
 
 def _clear_keyword_session_writes(session: Session, transaction: SessionTransaction) -> None:
@@ -201,8 +216,10 @@ def _clear_keyword_session_writes(session: Session, transaction: SessionTransact
 
 
 event.listen(Session, "after_flush", _mark_keyword_session_flush)
-event.listen(Session, "do_orm_execute", _mark_keyword_session_dml)
 event.listen(Session, "after_transaction_end", _clear_keyword_session_writes)
+event.listen(Engine, "before_cursor_execute", _mark_keyword_connection_write)
+event.listen(Engine, "commit", _clear_keyword_connection_writes)
+event.listen(Engine, "rollback", _clear_keyword_connection_writes)
 
 
 def _session_has_bound_connection_transaction(session: Session) -> bool:
@@ -210,18 +227,40 @@ def _session_has_bound_connection_transaction(session: Session) -> bool:
     return isinstance(bind, Connection) and bind.in_transaction()
 
 
-def _session_has_caller_scope(session: Session) -> bool:
-    return (
-        session.get_transaction() is not None
-        or bool(session.new)
-        or bool(session.dirty)
-        or bool(session.deleted)
-        or session_has_checked_out_connection(session)
-        or _session_has_bound_connection_transaction(session)
-    )
+def _session_has_connection_write(session: Session) -> bool:
+    bind = session.get_bind()
+    if isinstance(bind, Connection) and bind.info.get(_KEYWORD_CONNECTION_WRITES_KEY):
+        return True
+    transaction = session.get_transaction()
+    if transaction is None:
+        return False
+    for connection_state in transaction._connections.values():
+        connection = connection_state[0]
+        if isinstance(connection, Connection) and connection.info.get(_KEYWORD_CONNECTION_WRITES_KEY):
+            return True
+    return False
 
 
-def _caller_transaction_can_release(session: Session) -> bool:
+def _session_has_other_loaded_objects(session: Session, dataset: Dataset) -> bool:
+    dataset_identity = sa_inspect(dataset).identity
+    dataset_id = _dataset_id(dataset)
+    for obj in session.identity_map.values():
+        if obj is dataset:
+            continue
+        if isinstance(obj, Dataset) and sa_inspect(obj).identity == dataset_identity:
+            continue
+        if isinstance(obj, DatasetKeywordTable):
+            state = sa_inspect(obj)
+            row_dataset_id = state.dict.get("dataset_id")
+            if row_dataset_id is None and state.identity is not None:
+                row_dataset_id = state.identity[0]
+            if str(row_dataset_id) == dataset_id:
+                continue
+        return True
+    return False
+
+
+def _caller_transaction_can_release(session: Session, dataset: Dataset) -> bool:
     transaction = session.get_transaction()
     if transaction is None or transaction.origin is not SessionTransactionOrigin.AUTOBEGIN:
         return False
@@ -231,7 +270,9 @@ def _caller_transaction_can_release(session: Session) -> bool:
         return False
     if any(_pending_column_changes(row) for row in session.dirty):
         return False
-    if session.info.get(_KEYWORD_SESSION_WRITES_KEY):
+    if session.info.get(_KEYWORD_SESSION_WRITES_KEY) or _session_has_connection_write(session):
+        return False
+    if _session_has_other_loaded_objects(session, dataset):
         return False
     return not _session_has_bound_connection_transaction(session)
 
@@ -276,9 +317,11 @@ def _pending_keyword_location(
     row_state = sa_inspect(pending_row)
     missing = [name for name in ("data_source_type", "keyword_table") if name not in row_state.dict]
     tenant_id = sa_inspect(dataset).dict.get("tenant_id")
-    if (missing or tenant_id is None) and _session_has_caller_scope(session):
-        # The caller already has an active transaction scope; fall back to it
-        # instead of opening a second session or snapshot.
+    if (missing or tenant_id is None) and (
+        session_has_checked_out_connection(session) or _session_has_bound_connection_transaction(session)
+    ):
+        # The caller already holds a database connection; fall back to its
+        # transaction instead of opening a second session or snapshot.
         return False, None
 
     committed_storage_type: str | None = None
@@ -318,13 +361,20 @@ def _read_location(
     pending, location = _pending_keyword_location(dataset, session=session)
     if pending:
         return location
-    location = read_dataset_keyword_table_location(dataset, session=session, current=current)
-    if _caller_transaction_can_release(session):
-        # The caller had no uncommitted work and did not open an explicit
-        # transaction. Release the read-only autobegin transaction so storage
-        # I/O runs without holding a database transaction.
-        session.rollback()
-    return location
+    if session_has_checked_out_connection(session) or _session_has_bound_connection_transaction(session):
+        location = read_dataset_keyword_table_location(dataset, session=session, current=current)
+        if _caller_transaction_can_release(session, dataset):
+            # The caller had no uncommitted work, no other loaded records, and
+            # did not open an explicit transaction. Release the read-only
+            # autobegin transaction so storage I/O runs without a transaction.
+            session.rollback()
+        return location
+    # The caller has no database connection yet (an idle session, a lazy
+    # explicit transaction, or unflushed pending objects). Read metadata from
+    # a short session so caller objects are neither flushed nor expired and
+    # close it before storage I/O.
+    with sessionmaker_for(session)() as read_session:
+        return read_dataset_keyword_table_location(dataset, session=read_session, current=current)
 
 
 def load_dataset_keyword_table(

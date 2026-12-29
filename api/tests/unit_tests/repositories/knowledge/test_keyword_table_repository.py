@@ -5,7 +5,7 @@ from typing import override
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy import event, select, update
+from sqlalchemy import event, select, text, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -240,9 +240,10 @@ def test_load_dataset_keyword_table_preserves_caller_pending_writes(sqlite_sessi
         commit.assert_not_called()
 
     assert payload == {"__data__": {"table": {"term": ["node-1"]}}}
-    assert sqlite_session.in_transaction()
     assert dataset in sqlite_session
+    assert dataset.name == "Pending rename"
     assert sqlite_session.scalar(select(Dataset.name).where(Dataset.id == "dataset-1")) == "Pending rename"
+    assert sqlite_session.in_transaction()
     sqlite_session.rollback()
     assert sqlite_session.scalar(select(Dataset.name).where(Dataset.id == "dataset-1")) == "Test"
 
@@ -306,6 +307,69 @@ def test_load_dataset_keyword_table_preserves_outer_connection_transaction(
             transaction.rollback()
 
 
+def test_load_dataset_keyword_table_preserves_commented_sql_writes(
+    sqlite_session: Session,
+) -> None:
+    dataset = Dataset(id="dataset-1", tenant_id="tenant-1", name="Original", created_by="author")
+    sqlite_session.add(dataset)
+    sqlite_session.add(
+        DatasetKeywordTable(dataset_id="dataset-1", data_source_type="file", keyword_table="legacy-pointer")
+    )
+    sqlite_session.commit()
+    sqlite_session.execute(text("/* keyword read */ UPDATE datasets SET name = 'Keep me' WHERE id = 'dataset-1'"))
+    key = keyword_file_key("tenant-1", "dataset-1")
+    storage = KeywordStorage({key: b'{"__data__":{"table":{"term":["node-1"]}}}'})
+
+    payload = load_dataset_keyword_table(dataset, storage=storage, session=sqlite_session)
+
+    assert payload == {"__data__": {"table": {"term": ["node-1"]}}}
+    sqlite_session.commit()
+    assert sqlite_session.scalar(select(Dataset.name).where(Dataset.id == "dataset-1")) == "Keep me"
+
+
+def test_load_dataset_keyword_table_preserves_connection_sql_writes(
+    sqlite_session: Session,
+) -> None:
+    dataset = Dataset(id="dataset-1", tenant_id="tenant-1", name="Original", created_by="author")
+    sqlite_session.add(dataset)
+    sqlite_session.add(
+        DatasetKeywordTable(dataset_id="dataset-1", data_source_type="file", keyword_table="legacy-pointer")
+    )
+    sqlite_session.commit()
+    sqlite_session.connection().execute(
+        text("/* keyword read */ UPDATE datasets SET name = 'Keep me' WHERE id = 'dataset-1'")
+    )
+    key = keyword_file_key("tenant-1", "dataset-1")
+    storage = KeywordStorage({key: b'{"__data__":{"table":{"term":["node-1"]}}}'})
+
+    payload = load_dataset_keyword_table(dataset, storage=storage, session=sqlite_session)
+
+    assert payload == {"__data__": {"table": {"term": ["node-1"]}}}
+    sqlite_session.commit()
+    assert sqlite_session.scalar(select(Dataset.name).where(Dataset.id == "dataset-1")) == "Keep me"
+
+
+def test_load_dataset_keyword_table_keeps_unrelated_loaded_records_readable(
+    sqlite_session: Session,
+) -> None:
+    dataset = Dataset(id="dataset-1", tenant_id="tenant-1", name="Test", created_by="author")
+    other_dataset = Dataset(id="dataset-2", tenant_id="tenant-1", name="Other", created_by="author")
+    sqlite_session.add_all([dataset, other_dataset])
+    sqlite_session.add(
+        DatasetKeywordTable(dataset_id="dataset-1", data_source_type="file", keyword_table="legacy-pointer")
+    )
+    sqlite_session.commit()
+    loaded_other = sqlite_session.get(Dataset, "dataset-2")
+    assert loaded_other is not None
+    key = keyword_file_key("tenant-1", "dataset-1")
+    storage = KeywordStorage({key: b'{"__data__":{"table":{"term":["node-1"]}}}'})
+
+    payload = load_dataset_keyword_table(dataset, storage=storage, session=sqlite_session)
+    assert payload == {"__data__": {"table": {"term": ["node-1"]}}}
+    sqlite_session.close()
+    assert loaded_other.name == "Other"
+
+
 def test_load_dataset_keyword_table_ignores_pending_deleted_keyword_row(
     sqlite_session: Session,
 ) -> None:
@@ -352,6 +416,66 @@ def _active_database_transactions() -> Generator[Callable[[], int]]:
     finally:
         event.remove(Session, "after_begin", after_begin)
         event.remove(Session, "after_transaction_end", after_transaction_end)
+
+
+def test_load_dataset_keyword_table_keeps_lazy_explicit_transaction_untouched(
+    sqlite_session: Session,
+) -> None:
+    dataset = Dataset(id="dataset-1", tenant_id="tenant-1", name="Test", created_by="author")
+    sqlite_session.add(dataset)
+    sqlite_session.add(
+        DatasetKeywordTable(dataset_id="dataset-1", data_source_type="file", keyword_table="legacy-pointer")
+    )
+    sqlite_session.commit()
+    key = keyword_file_key("tenant-1", "dataset-1")
+
+    with _active_database_transactions() as active_transactions:
+        observed_active: list[int] = []
+
+        class ObservingStorage(KeywordStorage):
+            @override
+            def load_once(self, key: str) -> bytes:
+                observed_active.append(active_transactions())
+                return super().load_once(key)
+
+        storage = ObservingStorage({key: b'{"__data__":{"table":{"term":["node-1"]}}}'})
+        with sqlite_session.begin():
+            payload = load_dataset_keyword_table(dataset, storage=storage, session=sqlite_session)
+            assert sqlite_session.in_transaction()
+            assert payload == {"__data__": {"table": {"term": ["node-1"]}}}
+    assert observed_active == [0]
+
+
+def test_load_dataset_keyword_table_keeps_unflushed_pending_write_untouched(
+    sqlite_session: Session,
+) -> None:
+    dataset = Dataset(id="dataset-1", tenant_id="tenant-1", name="Original", created_by="author")
+    sqlite_session.add(dataset)
+    sqlite_session.add(
+        DatasetKeywordTable(dataset_id="dataset-1", data_source_type="file", keyword_table="legacy-pointer")
+    )
+    sqlite_session.commit()
+    dataset.name = "Keep me"
+    key = keyword_file_key("tenant-1", "dataset-1")
+
+    with _active_database_transactions() as active_transactions:
+        observed_active: list[int] = []
+
+        class ObservingStorage(KeywordStorage):
+            @override
+            def load_once(self, key: str) -> bytes:
+                observed_active.append(active_transactions())
+                return super().load_once(key)
+
+        storage = ObservingStorage({key: b'{"__data__":{"table":{"term":["node-1"]}}}'})
+        payload = load_dataset_keyword_table(dataset, storage=storage, session=sqlite_session)
+
+    assert observed_active == [0]
+    assert payload == {"__data__": {"table": {"term": ["node-1"]}}}
+    assert dataset in sqlite_session
+    assert dataset.name == "Keep me"
+    sqlite_session.commit()
+    assert sqlite_session.scalar(select(Dataset.name).where(Dataset.id == "dataset-1")) == "Keep me"
 
 
 def test_load_dataset_keyword_table_reads_pending_keyword_row_without_database_transaction(
