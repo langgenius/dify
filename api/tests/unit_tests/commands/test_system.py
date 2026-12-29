@@ -3,6 +3,7 @@ import threading
 import types
 import uuid
 from collections.abc import Callable
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -10,7 +11,7 @@ import pytest
 from click.testing import CliRunner
 from sqlalchemy import event, select, text
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 import commands
 from commands import system as system_commands
@@ -185,9 +186,12 @@ def _seed_legacy_chat_app(
     tenant_id: str,
     name: str,
     agent_mode: str | None,
+    created_at: datetime | None = None,
 ) -> tuple[App, Conversation]:
     app_id = str(uuid.uuid4())
     app_record = make_app(app_id=app_id, tenant_id=tenant_id, name=name, mode=AppMode.CHAT)
+    if created_at is not None:
+        app_record.created_at = created_at
     config = AppModelConfig(app_id=app_record.id, agent_mode=agent_mode)
     app_record.app_model_config_id = config.id
     conversation = make_conversation(
@@ -240,21 +244,26 @@ def test_convert_to_agent_apps_converts_matching_apps_and_conversations(
 
 def test_convert_to_agent_apps_rolls_back_atomically_on_conversation_update_failure(
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
     sqlite_engine: Engine,
     sqlite_session: Session,
 ) -> None:
     tenant_id = str(uuid.uuid4())
-    failing_app, failing_conv = _seed_legacy_chat_app(
-        sqlite_session,
-        tenant_id=tenant_id,
-        name="Failing Agent",
-        agent_mode='{"enabled": true, "strategy": "function_call"}',
-    )
+    # convert_to_agent_apps orders by created_at DESC, so assign the failing app
+    # a strictly newer timestamp to guarantee it is processed before the healthy app.
     healthy_app, healthy_conv = _seed_legacy_chat_app(
         sqlite_session,
         tenant_id=tenant_id,
         name="Healthy Agent",
         agent_mode='{"enabled": true, "strategy": "react"}',
+        created_at=datetime(2025, 1, 1, 0, 0, 0),
+    )
+    failing_app, failing_conv = _seed_legacy_chat_app(
+        sqlite_session,
+        tenant_id=tenant_id,
+        name="Failing Agent",
+        agent_mode='{"enabled": true, "strategy": "function_call"}',
+        created_at=datetime(2025, 1, 2, 0, 0, 0),
     )
     _bind_command_to_sqlite(monkeypatch, sqlite_session)
 
@@ -277,6 +286,9 @@ def test_convert_to_agent_apps_rolls_back_atomically_on_conversation_update_fail
     finally:
         with sqlite_engine.begin() as conn:
             conn.execute(text("DROP TRIGGER IF EXISTS fail_conv_update"))
+
+    output = capsys.readouterr().out
+    assert output.index(f"Converting app: {failing_app.id}") < output.index(f"Converting app: {healthy_app.id}")
 
     sqlite_session.expire_all()
     # Failing app must roll back both App.mode and Conversation.mode atomically.
@@ -358,7 +370,14 @@ def _encrypted_rows(tenant_id: str, *, suffix: str = "1") -> tuple[object, ...]:
 
 
 def _bind_command_to_sqlite(monkeypatch: pytest.MonkeyPatch, session: Session) -> None:
-    monkeypatch.setattr(system_commands, "db", SimpleNamespace(engine=session.get_bind()))
+    engine = session.get_bind()
+    maker = sessionmaker(bind=engine, expire_on_commit=False)
+    monkeypatch.setattr(system_commands, "db", SimpleNamespace(engine=engine))
+    monkeypatch.setattr(
+        system_commands,
+        "session_factory",
+        SimpleNamespace(get_session_maker=lambda: maker, create_session=maker),
+    )
 
 
 def test_reset_aborts_when_not_self_hosted(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

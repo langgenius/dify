@@ -3,9 +3,10 @@ import logging
 import click
 import sqlalchemy as sa
 from sqlalchemy import delete, select, update
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 
 from configs import dify_config
+from core.db.session_factory import session_factory
 from enums import DeploymentEdition
 from events.app_event import app_was_created
 from extensions.ext_database import db
@@ -81,7 +82,7 @@ def convert_to_agent_apps():
     click.echo(click.style("Starting convert to agent apps.", fg="green"))
 
     proceeded_app_ids: set[str] = set()
-    session_maker = sessionmaker(db.engine, expire_on_commit=False)
+    session_maker = session_factory.get_session_maker()
 
     while True:
         # fetch first 1000 apps
@@ -99,9 +100,11 @@ def convert_to_agent_apps():
             ) ORDER BY a.created_at DESC LIMIT 1000
         """
 
-        with db.engine.connect() as conn:
+        with session_maker() as scan_session:
             batch_app_ids = [
-                app_id for row in conn.execute(sa.text(sql_query)) if (app_id := str(row.id)) not in proceeded_app_ids
+                app_id
+                for row in scan_session.execute(sa.text(sql_query))
+                if (app_id := str(row.id)) not in proceeded_app_ids
             ]
 
         if not batch_app_ids:
@@ -203,19 +206,20 @@ def fix_app_site_missing():
     click.echo(click.style("Starting fix for missing app-related sites.", fg="green"))
 
     failed_app_ids: set[str] = set()
+    session_maker = session_factory.get_session_maker()
     while True:
         sql = """select apps.id as id from apps left join sites on sites.app_id=apps.id
 where sites.id is null limit 1000"""
-        with db.engine.connect() as conn:
+        with session_maker() as scan_session:
             batch_app_ids = [
-                app_id for row in conn.execute(sa.text(sql)) if (app_id := str(row.id)) not in failed_app_ids
+                app_id for row in scan_session.execute(sa.text(sql)) if (app_id := str(row.id)) not in failed_app_ids
             ]
 
         if not batch_app_ids:
             break
 
         for app_id in batch_app_ids:
-            with Session(db.engine) as session:
+            with session_maker() as session:
                 try:
                     app = session.scalar(select(App).where(App.id == app_id))
                     if not app:
