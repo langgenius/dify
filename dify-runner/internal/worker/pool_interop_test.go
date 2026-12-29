@@ -4,12 +4,18 @@ package worker
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"net"
 	"testing"
 	"time"
 
 	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
+	rt "github.com/langgenius/dify/dify-app-proto/go/runtime/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/local"
+	"google.golang.org/protobuf/proto"
 )
 
 const minimalEchoDSL = `version: "0.1.5"
@@ -137,5 +143,81 @@ func TestWorkerPoolReuseMaxRunsAndDirtyRetirement(t *testing.T) {
 	}
 	if s1 == s2 {
 		t.Fatalf("expected maxRuns=1 to retire after each run, got same PID %d", s1)
+	}
+}
+
+type hostedStateStub struct {
+	rt.UnimplementedExecutionStateServiceServer
+	bundleHash []byte
+}
+
+func (h *hostedStateStub) StartRun(_ context.Context, req *rt.StartRunRequest) (*rt.StartRunContext, error) {
+	return &rt.StartRunContext{
+		AuthorizedScope: req.Identity.Scope,
+		BundleSha256:    h.bundleHash,
+	}, nil
+}
+
+func (h *hostedStateStub) FinishRun(_ context.Context, _ *rt.FinishRunRequest) (*rt.Empty, error) {
+	return &rt.Empty{}, nil
+}
+
+func TestHostedWorkerPoolReusesPIDAcrossGRPC(t *testing.T) {
+	t.Setenv("INNER_API_KEY", "test-reuse-key")
+	bundle, err := proto.Marshal(&rt.RevisionBundle{
+		RevisionId: "rev-1",
+		Dsl:        []byte(minimalEchoDSL),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(bundle)
+
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := grpc.NewServer(grpc.Creds(local.NewCredentials()))
+	rt.RegisterExecutionStateServiceServer(srv, &hostedStateStub{bundleHash: digest[:]})
+	go srv.Serve(lis)
+	defer srv.Stop()
+
+	port := lis.Addr().(*net.TCPAddr).Port
+	pool, err := StartWithMaxRuns("python", 1, port, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	var pids []int64
+	for i := 1; i <= 3; i++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		req := &app.InvokeRequest{
+			RunId:      fmt.Sprintf("hosted-reuse-%d", i),
+			AppId:      "app-hosted-reuse",
+			RevisionId: "rev-1",
+			Generation: 1,
+			InputsJson: []byte(fmt.Sprintf(`{"x":"h-%d"}`, i)),
+			Actor: &app.ActorContext{
+				TenantId:      "t1",
+				EnvironmentId: "default",
+				UserId:        "u1",
+				UserFrom:      "end-user",
+				InvokeFrom:    "service-api",
+			},
+		}
+		raw, err := pool.Run(ctx, req, bundle, func(string, []byte) {}, func() error { return nil })
+		cancel()
+		if err != nil {
+			t.Fatalf("hosted run %d failed: %v", i, err)
+		}
+		var out map[string]any
+		if err := json.Unmarshal(raw, &out); err != nil || out["out"] != fmt.Sprintf("h-%d", i) {
+			t.Fatalf("hosted run %d unexpected output: %s err=%v", i, raw, err)
+		}
+		pids = append(pids, pool.lastPID.Load())
+	}
+	if pids[0] != pids[1] || pids[1] != pids[2] {
+		t.Fatalf("expected hosted runs to reuse same worker PID across gRPC RPCs, got %v", pids)
 	}
 }

@@ -192,7 +192,9 @@ def _publication(session: Session, revision: Revision, *, lock: bool, invoke_fro
         App.workflow_id == revision.revision_id,
         *surface_filters,
     )
-    app = session.scalar(query.with_for_update() if lock else query)
+    # Use FOR SHARE (read=True) so concurrent runs of the same app do not serialize
+    # behind Postgres exclusive row locks while still blocking concurrent updates/deletes.
+    app = session.scalar(query.with_for_update(read=True) if lock else query)
     workflow = load_published_workflow(app, session=session) if app else None
     if workflow is None:
         raise MissingPublicationError("Publication unavailable")
@@ -226,7 +228,7 @@ def _trigger_publication(session: Session, revision: Revision, *, lock: bool) ->
             ),
         )
     )
-    workflow = session.scalar(query.with_for_update() if lock else query)
+    workflow = session.scalar(query.with_for_update(read=True) if lock else query)
     if workflow is None:
         raise MissingPublicationError("Trigger publication unavailable")
     return workflow
@@ -248,7 +250,7 @@ def _draft_publication(session: Session, revision: Revision, *, lock: bool) -> W
             Workflow.version == Workflow.VERSION_DRAFT,
         )
     )
-    workflow = session.scalar(query.with_for_update() if lock else query)
+    workflow = session.scalar(query.with_for_update(read=True) if lock else query)
     if workflow is None:
         raise MissingPublicationError("Draft workflow unavailable")
     return workflow

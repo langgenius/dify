@@ -51,6 +51,12 @@ def _thread_exited_cleanly(thread: threading.Thread | None) -> bool:
     return not thread.is_alive()
 
 
+def _live_python_threads() -> int:
+    """Count live Python threads, ignoring C-level foreign threads (e.g. gRPC completion queues)."""
+    dummy_type = getattr(threading, "_DummyThread", ())
+    return sum(1 for t in threading.enumerate() if not isinstance(t, dummy_type))
+
+
 def encode(kind: str, payload: dict) -> bytes:
     return (
         json.dumps(
@@ -786,7 +792,7 @@ def serve(
     with open(os.devnull, "wb") as sink:
         os.dup2(sink.fileno(), 1)
         os.dup2(sink.fileno(), 2)
-    baseline_threads = threading.active_count()
+    baseline_threads = _live_python_threads()
     effective_max_runs = max(1, max_runs)
     try:
         for _ in range(effective_max_runs):
@@ -814,7 +820,7 @@ def serve(
             # leaked execution thread, or RSS ceiling breach.
             if not reusable or effective_max_runs <= 1:
                 break
-            if threading.active_count() > baseline_threads:
+            if _live_python_threads() > baseline_threads:
                 break
             if max_rss_bytes > 0 and _current_rss_bytes() > max_rss_bytes:
                 break
