@@ -20,6 +20,7 @@ type TestRunMenuProps = {
   options: TestRunOptions
   onSelect: (option: TriggerOption) => void
   children: React.ReactNode
+  disabled?: boolean
   ref?: Ref<TestRunMenuRef>
 }
 
@@ -83,7 +84,7 @@ const buildShortcutMappings = (options: TestRunOptions): ShortcutMapping[] => {
   return mappings
 }
 
-const TestRunMenu = ({ options, onSelect, children, ref }: TestRunMenuProps) => {
+const TestRunMenu = ({ options, onSelect, children, disabled = false, ref }: TestRunMenuProps) => {
   const { t } = useTranslation(['workflow'])
   const [open, setOpen] = useState(false)
   const shortcutMappings = buildShortcutMappings(options)
@@ -109,13 +110,15 @@ const TestRunMenu = ({ options, onSelect, children, ref }: TestRunMenuProps) => 
   const soleEnabledOption = hasSingleEnabledOption ? enabledOptions[0] : undefined
 
   const runSoleOption = useCallback(() => {
+    if (disabled) return
     if (soleEnabledOption) handleSelect(soleEnabledOption)
-  }, [handleSelect, soleEnabledOption])
+  }, [disabled, handleSelect, soleEnabledOption])
 
   useImperativeHandle(
     ref,
     () => ({
       toggle: () => {
+        if (disabled) return
         if (hasSingleEnabledOption) {
           runSoleOption()
           return
@@ -124,7 +127,7 @@ const TestRunMenu = ({ options, onSelect, children, ref }: TestRunMenuProps) => 
         setOpen((prev) => !prev)
       },
     }),
-    [hasSingleEnabledOption, runSoleOption],
+    [disabled, hasSingleEnabledOption, runSoleOption],
   )
 
   const renderOption = (option: TriggerOption) => {
@@ -148,7 +151,13 @@ const TestRunMenu = ({ options, onSelect, children, ref }: TestRunMenuProps) => 
   }
 
   return (
-    <Menu open={open} onOpenChange={setOpen}>
+    <Menu
+      open={!disabled && open}
+      onOpenChange={(nextOpen) => {
+        if (disabled) return
+        setOpen(nextOpen)
+      }}
+    >
       {isValidElement(children) ? (
         <MenuTrigger render={children} style={{ userSelect: 'none' }} />
       ) : (

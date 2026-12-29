@@ -224,3 +224,39 @@ it('keeps the catalog retry action visible when checklist warnings coexist with 
   expect(mockRetryValidation).toHaveBeenCalledOnce()
   expect(mockHandleWorkflowStartRunInWorkflow).not.toHaveBeenCalled()
 })
+
+it('preserves keyboard focus on Test Run across catalog loading and moves focus from Retry after recovery', async () => {
+  const user = userEvent.setup()
+  mockIsValidationPending = true
+  const { rerender } = renderWorkflowComponent(<RunMode />)
+
+  const run = screen.getByRole('button', { name: /workflow.common.run/ })
+  await user.tab()
+  expect(run).toHaveFocus()
+
+  mockIsValidationPending = false
+  rerender(<RunMode />)
+  expect(screen.getByRole('button', { name: /workflow.common.run/ })).toHaveFocus()
+
+  // Simulate catalog load error -> focus Retry -> activate -> pending keeps Retry mounted -> recovery moves focus to Test Run.
+  mockHasValidationLoadError = true
+  rerender(<RunMode />)
+  const retry = screen.getByRole('button', { name: 'common.operation.retry' })
+  act(() => {
+    retry.focus()
+  })
+  expect(retry).toHaveFocus()
+
+  await user.keyboard('{Enter}')
+  expect(mockRetryValidation).toHaveBeenCalledOnce()
+
+  mockHasValidationLoadError = false
+  mockIsValidationPending = true
+  rerender(<RunMode />)
+  expect(screen.getByRole('button', { name: 'common.operation.retry' })).toHaveFocus()
+
+  mockIsValidationPending = false
+  rerender(<RunMode />)
+  expect(screen.queryByRole('button', { name: 'common.operation.retry' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /workflow.common.run/ })).toHaveFocus()
+})

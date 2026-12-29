@@ -72,7 +72,7 @@ import { getNodeCatalogType } from '../utils/node'
 import { extractPluginId } from '../utils/plugin'
 import { isNodePluginMissing } from '../utils/plugin-install-check'
 import { getToolCheckParams } from '../utils/tool'
-import { getWorkflowToolCollectionNeeds } from '../utils/tool-provider'
+import { getNeededToolCollections, getWorkflowToolCollectionNeeds } from '../utils/tool-provider'
 import { getTriggerCheckParams } from '../utils/trigger'
 import { normalizeWorkflowOutputName } from '../utils/variable'
 import { getValidTreeNodes, getWorkflowPathDepthIssue } from '../utils/workflow'
@@ -660,6 +660,27 @@ export const useChecklist = (
   const { displayItems, testConnections } = useMemo(() => {
     const list: ChecklistItem[] = []
     const testConnections = new Map<string, { provider?: string; draft: AppUserAuthDraft }>()
+    const nodesById = new Map(filteredNodes.map((item) => [item.id, item]))
+    const isSourceNodeCatalogPending = (sourceNode: Node | undefined) => {
+      if (!sourceNode) return false
+      if (sourceNode.data.type === BlockEnum.Tool) {
+        const needs = getNeededToolCollections((sourceNode.data as ToolNodeType).provider_type)
+        return (
+          (needs.buildIn && buildInTools === undefined) ||
+          (needs.custom && customTools === undefined) ||
+          (needs.workflow && workflowTools === undefined) ||
+          (needs.mcp && mcpTools === undefined)
+        )
+      }
+      if (sourceNode.data.type === BlockEnum.TriggerPlugin) return triggerPlugins === undefined
+      if (
+        sourceNode.data.type === BlockEnum.Agent &&
+        !isAgentV2NodeData(sourceNode.data) &&
+        !isExternalAgentWorkflowPreviewData(sourceNode.data)
+      )
+        return strategyProviders === undefined
+      return false
+    }
     const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, t)
     const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
     const installedPluginIds = new Set(modelProviders.map((p) => extractPluginId(p.provider)))
@@ -856,8 +877,10 @@ export const useChecklist = (
             if (hasInvalidVar) break
             if (isSpecialVar(variable[0]!)) continue
             const usedNode = availableVars.find((v) => v.nodeId === variable?.[0])
-            if (!usedNode || !usedNode.vars.some((v) => v.variable === variable?.[1]))
+            if (!usedNode || !usedNode.vars.some((v) => v.variable === variable?.[1])) {
+              if (isSourceNodeCatalogPending(nodesById.get(variable[0]!))) continue
               hasInvalidVar = true
+            }
           }
           if (hasInvalidVar)
             errorMessages.push(t(($) => $['errorMsg.invalidVariable'], { ns: 'workflow' }))
