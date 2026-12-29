@@ -22,29 +22,22 @@ const getDismissedTaskIds = (dismissals: BackgroundTaskDismissals, knowledgeSpac
   return Array.isArray(taskIds) ? taskIds : []
 }
 
-const dismissalsSnapshotAtom = atomWithLazy(() => backgroundTaskDismissalsStorage.get())
-dismissalsSnapshotAtom.onMount = (setSnapshot) => {
-  const syncSnapshot = () => setSnapshot(backgroundTaskDismissalsStorage.get())
-  syncSnapshot()
-  return backgroundTaskDismissalsStorage.subscribe(syncSnapshot)
+const backgroundTaskDismissalsAtom = atomWithLazy(() => backgroundTaskDismissalsStorage.get())
+backgroundTaskDismissalsAtom.onMount = (setDismissals) => {
+  const syncDismissals = () => setDismissals(backgroundTaskDismissalsStorage.get())
+  syncDismissals()
+  return backgroundTaskDismissalsStorage.subscribe(syncDismissals)
 }
-
-const backgroundTaskDismissalsAtom = atom(
-  (get) => get(dismissalsSnapshotAtom),
-  (_get, set, update: (current: BackgroundTaskDismissals) => BackgroundTaskDismissals) => {
-    backgroundTaskDismissalsStorage.set(update)
-    set(dismissalsSnapshotAtom, backgroundTaskDismissalsStorage.get())
-  },
-)
 
 export const dismissedBackgroundTaskIdsAtom = atom((get) => {
   const knowledgeSpaceId = get(documentsKnowledgeSpaceIdAtom)
   return new Set(getDismissedTaskIds(get(backgroundTaskDismissalsAtom), knowledgeSpaceId))
 })
 
-export const dismissBackgroundTaskAtom = atom(null, (get, set, taskId: string) => {
-  const knowledgeSpaceId = get(documentsKnowledgeSpaceIdAtom)
-  set(backgroundTaskDismissalsAtom, (current) => {
+type BackgroundTaskDismissal = { knowledgeSpaceId: string; taskId: string }
+
+export const dismissBackgroundTask = ({ knowledgeSpaceId, taskId }: BackgroundTaskDismissal) => {
+  backgroundTaskDismissalsStorage.set((current) => {
     const taskIds = getDismissedTaskIds(current, knowledgeSpaceId)
     if (taskIds.includes(taskId)) return current
 
@@ -53,20 +46,17 @@ export const dismissBackgroundTaskAtom = atom(null, (get, set, taskId: string) =
       [knowledgeSpaceId]: [taskId, ...taskIds].slice(0, MAX_DISMISSALS_PER_SPACE),
     }
   })
-})
+}
 
-export const restoreBackgroundTaskAtom = atom(
-  null,
-  (_get, set, { knowledgeSpaceId, taskId }: { knowledgeSpaceId: string; taskId: string }) => {
-    set(backgroundTaskDismissalsAtom, (current) => {
-      const taskIds = getDismissedTaskIds(current, knowledgeSpaceId)
-      if (!taskIds.includes(taskId)) return current
+export const restoreBackgroundTask = ({ knowledgeSpaceId, taskId }: BackgroundTaskDismissal) => {
+  backgroundTaskDismissalsStorage.set((current) => {
+    const taskIds = getDismissedTaskIds(current, knowledgeSpaceId)
+    if (!taskIds.includes(taskId)) return current
 
-      const nextTaskIds = taskIds.filter((id) => id !== taskId)
-      if (nextTaskIds.length) return { ...current, [knowledgeSpaceId]: nextTaskIds }
+    const nextTaskIds = taskIds.filter((id) => id !== taskId)
+    if (nextTaskIds.length) return { ...current, [knowledgeSpaceId]: nextTaskIds }
 
-      const { [knowledgeSpaceId]: _removed, ...rest } = current
-      return rest
-    })
-  },
-)
+    const { [knowledgeSpaceId]: _removed, ...rest } = current
+    return rest
+  })
+}
