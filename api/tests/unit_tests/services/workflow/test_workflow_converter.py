@@ -331,7 +331,6 @@ def test__convert_to_knowledge_retrieval_node_preserves_weighted_score_and_manua
     assert dataset_config.retrieve_config.metadata_filtering_conditions is not None
     assert dataset_config.retrieve_config.metadata_filtering_conditions.conditions is not None
     assert dataset_config.retrieve_config.metadata_filtering_conditions.conditions[0].value == "reports-{{topic}}"
-    assert data["multiple_retrieval_config"]["weights"] is not weights
 
     # Validating and executing the converted node must send the effective settings.
     node_data = KnowledgeRetrievalNodeData.model_validate(data)
@@ -377,6 +376,11 @@ def test__convert_to_knowledge_retrieval_node_preserves_weighted_score_and_manua
             Condition(name="unknown", comparison_operator="is", value="{{missing}}"),
         ],
     )
+
+    # The node must not share nested weights with the source dataset config.
+    data["multiple_retrieval_config"]["weights"]["vector_setting"]["vector_weight"] = 0.5
+    assert dataset_config.retrieve_config.weights is not None
+    assert dataset_config.retrieve_config.weights["vector_setting"]["vector_weight"] == 0.1
 
 
 def test__convert_to_knowledge_retrieval_node_preserves_single_retrieval_manual_metadata_filters() -> None:

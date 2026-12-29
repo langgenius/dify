@@ -33,7 +33,7 @@ from models.workflow import Workflow, WorkflowType
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.file_reference_parser import trusted_upload_file_ids
-from services.knowledge.entities.metadata import MetadataFilteringCondition
+from services.knowledge.entities.metadata import Condition, MetadataFilteringCondition
 from services.knowledge.entities.retrieval_settings import RerankingModelDict, WeightsDict
 
 
@@ -52,6 +52,15 @@ class _EdgeType(TypedDict):
 class WorkflowGraph(TypedDict):
     nodes: list[_NodeType]
     edges: list[_EdgeType]
+
+
+class _MultipleRetrievalConfig(TypedDict):
+    top_k: int | None
+    score_threshold: float | None
+    reranking_mode: str
+    reranking_enable: bool
+    reranking_model: RerankingModelDict | None
+    weights: WeightsDict | None
 
 
 class WorkflowConverter:
@@ -436,10 +445,8 @@ class WorkflowConverter:
         else:
             return None
 
-        multiple_retrieval_config: dict[str, Any] | None = None
+        multiple_retrieval_config: _MultipleRetrievalConfig | None = None
         if retrieve_config.retrieve_strategy == DatasetRetrieveConfigEntity.RetrieveStrategy.MULTIPLE:
-            reranking_model = self._copy_reranking_model(retrieve_config.reranking_model)
-            weights = self._copy_weights(retrieve_config.weights)
             multiple_retrieval_config = {
                 "top_k": retrieve_config.top_k,
                 "score_threshold": retrieve_config.score_threshold,
@@ -447,8 +454,8 @@ class WorkflowConverter:
                 "reranking_enable": (
                     True if retrieve_config.reranking_enabled is None else retrieve_config.reranking_enabled
                 ),
-                "reranking_model": reranking_model,
-                "weights": weights,
+                "reranking_model": copy.deepcopy(retrieve_config.reranking_model),
+                "weights": copy.deepcopy(retrieve_config.weights),
             }
 
         metadata_model_config = (
@@ -487,63 +494,46 @@ class WorkflowConverter:
                 "multiple_retrieval_config": multiple_retrieval_config,
                 "metadata_filtering_mode": retrieve_config.metadata_filtering_mode or "disabled",
                 "metadata_model_config": metadata_model_config,
-                "metadata_filtering_conditions": metadata_filtering_conditions,
+                "metadata_filtering_conditions": (
+                    metadata_filtering_conditions.model_dump(mode="json")
+                    if metadata_filtering_conditions is not None
+                    else None
+                ),
             },
         }
-
-    @staticmethod
-    def _copy_reranking_model(reranking_model: RerankingModelDict | None) -> RerankingModelDict | None:
-        if not reranking_model:
-            return None
-        provider_name = reranking_model.get("reranking_provider_name")
-        model_name = reranking_model.get("reranking_model_name")
-        if not isinstance(provider_name, str) or not isinstance(model_name, str):
-            return None
-        return copy.deepcopy(reranking_model)
-
-    @staticmethod
-    def _copy_weights(weights: WeightsDict | None) -> WeightsDict | None:
-        if not weights:
-            return None
-        if "vector_setting" not in weights or "keyword_setting" not in weights:
-            return None
-        return copy.deepcopy(weights)
 
     def _convert_metadata_filtering_conditions(
         self,
         metadata_filtering_conditions: MetadataFilteringCondition | None,
         variables: Sequence[VariableEntity] | None = None,
         external_data_variable_node_mapping: dict[str, str] | None = None,
-    ) -> dict[str, Any] | None:
+    ) -> MetadataFilteringCondition | None:
+        """
+        Rewrite template variables in condition values to workflow selectors.
+        The input is never mutated; `empty` and `not empty` values are left as they are.
+        """
         if metadata_filtering_conditions is None:
             return None
 
-        dumped = metadata_filtering_conditions.model_dump(mode="json")
-        conditions = dumped.get("conditions")
+        conditions = metadata_filtering_conditions.conditions
         if not conditions or (not variables and not external_data_variable_node_mapping):
-            return dumped
+            return metadata_filtering_conditions
 
         variable_dicts = [{"variable": v.variable} for v in variables] if variables else []
-        converted_conditions: list[dict[str, Any]] = []
+        converted_conditions: list[Condition] = []
         for condition in conditions:
-            converted_condition = dict(condition)
-            if converted_condition.get("comparison_operator") not in ("empty", "not empty"):
-                value = converted_condition.get("value")
+            value = condition.value
+            if condition.comparison_operator not in ("empty", "not empty"):
                 if isinstance(value, str):
-                    converted_condition["value"] = self._replace_template_variables(
-                        value, variable_dicts, external_data_variable_node_mapping
-                    )
-                elif isinstance(value, list):
-                    converted_condition["value"] = [
+                    value = self._replace_template_variables(value, variable_dicts, external_data_variable_node_mapping)
+                elif isinstance(value, Sequence):
+                    value = [
                         self._replace_template_variables(item, variable_dicts, external_data_variable_node_mapping)
-                        if isinstance(item, str)
-                        else item
                         for item in value
                     ]
-            converted_conditions.append(converted_condition)
+            converted_conditions.append(condition.model_copy(update={"value": value}))
 
-        dumped["conditions"] = converted_conditions
-        return dumped
+        return metadata_filtering_conditions.model_copy(update={"conditions": converted_conditions})
 
     def _convert_to_llm_node(
         self,
