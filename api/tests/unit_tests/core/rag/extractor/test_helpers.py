@@ -1,4 +1,6 @@
 import os
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -100,3 +102,50 @@ class TestHelpers:
 
         with pytest.raises(RuntimeError, match="Could not detect encoding"):
             detect_file_encodings(str(file_path))
+
+
+def test_gevent_detector_can_time_out_while_native_work_is_blocked(tmp_path: Path) -> None:
+    # Isolate Celery's process-wide monkey patch from the rest of the test suite.
+    sample = tmp_path / "sample.txt"
+    sample.write_bytes(b"sample")
+    script = """
+from gevent import monkey
+monkey.patch_all()
+
+import sys
+import gevent
+from unittest.mock import patch
+from core.rag.extractor import helpers
+
+path = sys.argv[1]
+gate = monkey.get_original("_thread", "allocate_lock")()
+gate.acquire()
+started = []
+original = helpers.charset_normalizer.from_bytes
+
+def blocked_detector(data):
+    started.append(data)
+    if gate.acquire(timeout=4):
+        gate.release()
+    return original(data)
+
+with patch.object(helpers.charset_normalizer, "from_bytes", blocked_detector):
+    try:
+        helpers.detect_file_encodings(path, timeout=1, sample_size=3)
+    except TimeoutError as exc:
+        assert str(exc) == f"Timeout reached while detecting encoding for {path}"
+        assert started == [b"sam"]
+    else:
+        raise AssertionError("detector blocked the gevent hub past the deadline")
+    finally:
+        gate.release()
+        gevent.get_hub().threadpool.join()
+
+assert helpers.detect_file_encodings(path)[0].encoding == "ascii"
+"""
+    subprocess.run(
+        [sys.executable, "-c", script, str(sample)],
+        cwd=Path(__file__).resolve().parents[5],
+        check=True,
+        timeout=30,
+    )
