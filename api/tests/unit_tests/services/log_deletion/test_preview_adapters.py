@@ -104,3 +104,14 @@ def test_a_stale_read_cannot_consume_a_replacement_preview(monkeypatch: pytest.M
     monkeypatch.setattr(redis, "get", read_then_replace)
     assert previews.consume(**_SCOPE, preview_id=old, app_name=_NAME) is None
     assert previews.consume(**_SCOPE, preview_id=replacement[0], app_name=_NAME) == (_FILTERS, 12)
+
+
+def test_gray_preview_does_not_replace_or_consume_the_production_preview() -> None:
+    redis = PreviewRedis()
+    key = "log_deletion_preview:workspace:app:owner"
+    redis.set(key, "production", ex=600)
+    previews = RedisLogDeletionPreviews(redis=redis)
+
+    preview_id = _ready(previews)
+    assert previews.consume(**_SCOPE, preview_id=preview_id, app_name=_NAME) == (_FILTERS, 12)
+    assert redis.get(key) == b"production"

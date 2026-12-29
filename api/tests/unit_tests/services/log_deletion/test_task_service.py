@@ -1180,8 +1180,8 @@ def test_redis_workspace_queue_uses_cluster_hash_tags_and_prefixed_register_scri
     monkeypatch.setattr(dify_config, "REDIS_KEY_PREFIX", "dify-test")
     queue = RedisLogDeletionWorkspaceQueue(redis=wrapper)
 
-    expected_queue_key = f"dify-test:log_deletion_queue:{{{_TENANT_ID}}}"
-    expected_dispatch_key = f"dify-test:log_deletion_dispatch:{{{_TENANT_ID}}}"
+    expected_queue_key = f"dify-test:gray_log_deletion_queue:{{{_TENANT_ID}}}"
+    expected_dispatch_key = f"dify-test:gray_log_deletion_dispatch:{{{_TENANT_ID}}}"
 
     assert queue.enqueue(tenant_id=_TENANT_ID, app_id=_APP_1, task_id="task-1") is True
     next_result[0] = f"{_APP_1}:task-1".encode()

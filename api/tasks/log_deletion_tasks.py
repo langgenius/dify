@@ -11,9 +11,11 @@ from services.log_deletion.ports import LogDeletionDispatcher
 
 logger = logging.getLogger(__name__)
 
+LOG_DELETION_QUEUE = "log_deletion_gray"
+
 
 class CeleryLogDeletionDispatcher(LogDeletionDispatcher):
-    """Dispatch log-deletion execution tasks onto the dedicated ``retention`` Celery queue."""
+    """Dispatch log-deletion execution tasks only to the isolated gray worker."""
 
     @override
     def dispatch(self, *, tenant_id: str, app_id: str, task_id: str, countdown: int = 0) -> None:
@@ -26,7 +28,7 @@ class CeleryLogDeletionDispatcher(LogDeletionDispatcher):
 
 @shared_task(
     name="tasks.log_deletion_tasks.execute_log_deletion_task",
-    queue="retention",
+    queue=LOG_DELETION_QUEUE,
     acks_late=True,
     reject_on_worker_lost=True,
 )
@@ -44,7 +46,7 @@ def execute_log_deletion_task(*, tenant_id: str, app_id: str, task_id: str) -> N
 
 @shared_task(
     name="tasks.log_deletion_tasks.recover_log_deletion_tasks",
-    queue="retention",
+    queue=LOG_DELETION_QUEUE,
     ignore_result=True,
 )
 def recover_log_deletion_tasks() -> int:

@@ -241,3 +241,17 @@ def test_enqueue_failure_propagates(monkeypatch: pytest.MonkeyPatch) -> None:
             {"tenant_id": "tenant-1", **payload},
         )
     ]
+
+
+def test_gray_log_deletion_overrides_the_followup_queue(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A gray retirement must not schedule work on the shared retention worker."""
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    def record(*, kwargs: dict[str, object], queue: str) -> None:
+        calls.append((queue, kwargs))
+
+    monkeypatch.setattr(collect_agent_resources, "apply_async", record)
+    enqueue_agent_resource_collection(tenant_id="tenant-1", workspace_ids=["ws", "ws"], queue="log_deletion_gray")
+    assert len(calls) == 1
+    assert calls[0][0] == "log_deletion_gray"
+    assert calls[0][1]["workspace_ids"] == ["ws"]

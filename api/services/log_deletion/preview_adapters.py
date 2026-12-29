@@ -51,7 +51,7 @@ class _CompletedPreview(BaseModel):
 
 def _preview_key(tenant_id: str, app_id: str, account_id: str) -> str:
     """Use one slot per admitted caller and target, shared by all of their browser tabs."""
-    return f"log_deletion_preview:{tenant_id}:{app_id}:{account_id}"
+    return f"gray_log_deletion_preview:{tenant_id}:{app_id}:{account_id}"
 
 
 class RedisLogDeletionPreviews(LogDeletionPreviews):

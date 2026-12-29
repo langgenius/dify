@@ -2,6 +2,22 @@
 
 set -e
 
+# This disposable image may share production infrastructure. Never migrate it,
+# start periodic jobs or let the log deletion worker consume the default queues.
+if [[ "${MIGRATION_ENABLED}" == "true" || "${MODE}" == "migration" || "${MODE}" == "beat" ]]; then
+  echo "Gray log deletion requires MIGRATION_ENABLED=false and cannot run migrations or Beat." >&2
+  exit 1
+fi
+if [[ "${MODE}" == "worker" ]]; then
+  export CELERY_WORKER_QUEUES=log_deletion_gray
+  export CELERY_WORKER_CONCURRENCY=1
+  export CELERY_AUTO_SCALE=false
+fi
+if [[ "${MODE}" == "job" && "${1:-}" != "log-deletion-test" ]]; then
+  echo "Gray job mode only supports log-deletion-test." >&2
+  exit 1
+fi
+
 CELERY_APPLICATION_MODULE="celery_entrypoint.celery"
 MAX_CHILD_TASKS="${MAX_TASKS_PER_CHILD:-50}"
 CHILD_MEMORY_OPTION=()

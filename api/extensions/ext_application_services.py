@@ -421,7 +421,7 @@ from tasks.annotation.disable_annotation_reply_task import disable_annotation_re
 from tasks.annotation.enable_annotation_reply_task import enable_annotation_reply_task
 from tasks.annotation.update_annotation_to_index_task import update_annotation_to_index_task
 from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
-from tasks.log_deletion_tasks import CeleryLogDeletionDispatcher
+from tasks.log_deletion_tasks import LOG_DELETION_QUEUE, CeleryLogDeletionDispatcher
 from tasks.log_export_tasks import dispatch_log_export_head
 from tasks.mail_inner_task import enqueue_inner_mail
 from tasks.mail_log_export_task import dispatch_log_export_email
@@ -1156,20 +1156,21 @@ def build_application_services(
         database_client=database_client, retirement=workflow_agent_retirement
     )
     log_deletion_task_repo = SQLAlchemyLogDeletionTaskRepository(session_factory=database_client)
+    collect_gray_resources = partial(enqueue_agent_resource_collection, queue=LOG_DELETION_QUEUE)
     agent_log_deleter = SQLAlchemyAgentLogDeleter(
         session_factory=database_client,
         delete_blob=delete_upload_blob,
-        enqueue_agent_resource_collection=enqueue_agent_resource_collection,
+        enqueue_agent_resource_collection=collect_gray_resources,
     )
     conversation_log_deleter = SQLAlchemyConversationLogDeleter(
         session_factory=database_client,
         delete_blob=delete_upload_blob,
-        enqueue_agent_resource_collection=enqueue_agent_resource_collection,
+        enqueue_agent_resource_collection=collect_gray_resources,
     )
     workflow_log_deleter = SQLAlchemyWorkflowLogDeleter(
         session_factory=database_client,
         delete_blob=delete_upload_blob,
-        enqueue_agent_resource_collection=enqueue_agent_resource_collection,
+        enqueue_agent_resource_collection=collect_gray_resources,
     )
 
     log_deletion_tasks = LogDeletionTaskService(

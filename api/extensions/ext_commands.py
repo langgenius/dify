@@ -51,9 +51,11 @@ def init_app(app: DifyApp):
         vdb_migrate,
     )
     from commands.deployment_credentials import provision_deployment_credential_key
+    from commands.log_deletion_test import log_deletion_test
 
     cmds_to_register = [
         provision_deployment_credential_key,
+        log_deletion_test,
         reset_password,
         reset_email,
         backfill_account_normalized_email,
