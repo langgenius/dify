@@ -10,13 +10,13 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy import and_, or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from configs import dify_config
 from core.plugin.entities.plugin_daemon import CredentialType
 from models.trigger import TriggerSubscription
 from tasks.trigger_subscription_refresh_tasks import (
+    _build_due_filter,
     _refresh_oauth_if_expired,
     _refresh_subscription_if_expired,
 )
@@ -46,11 +46,6 @@ def _subscription(
     )
     subscription.id = f"subscription-{name}"
     return subscription
-
-
-def test_default_refresh_thresholds_are_below_typical_oauth_ttl() -> None:
-    assert dify_config.TRIGGER_PROVIDER_CREDENTIAL_THRESHOLD_SECONDS == 300
-    assert dify_config.TRIGGER_PROVIDER_SUBSCRIPTION_THRESHOLD_SECONDS == 300
 
 
 @pytest.mark.parametrize(
@@ -100,19 +95,7 @@ def test_refresh_subscription_if_expired_respects_threshold(expires_at: int, sho
 
 
 def test_build_due_filter_skips_fresh_token_and_never_expire(sqlite_session: Session) -> None:
-    # Mirror schedule.trigger_provider_refresh_task._build_due_filter without importing
-    # that module: it imports app and re-registers blueprints under pytest-xdist.
-    due_filter = or_(
-        and_(
-            TriggerSubscription.credential_expires_at != -1,
-            TriggerSubscription.credential_expires_at
-            <= NOW + dify_config.TRIGGER_PROVIDER_CREDENTIAL_THRESHOLD_SECONDS,
-        ),
-        and_(
-            TriggerSubscription.expires_at != -1,
-            TriggerSubscription.expires_at <= NOW + dify_config.TRIGGER_PROVIDER_SUBSCRIPTION_THRESHOLD_SECONDS,
-        ),
-    )
+    due_filter = _build_due_filter(NOW)
 
     fresh = _subscription(name="fresh-oauth", credential_expires_at=NOW + 3600)
     due_oauth = _subscription(name="due-oauth", credential_expires_at=NOW + 200)

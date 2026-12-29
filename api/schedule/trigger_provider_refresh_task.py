@@ -3,7 +3,7 @@ import math
 from collections.abc import Iterable, Sequence
 
 from celery import group
-from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.engine.row import Row
 from sqlalchemy.orm import Session
 
@@ -14,23 +14,9 @@ from extensions.ext_database import db
 from extensions.ext_redis import redis_client
 from libs.helper import current_timestamp
 from models.trigger import TriggerSubscription
-from tasks.trigger_subscription_refresh_tasks import trigger_subscription_refresh
+from tasks.trigger_subscription_refresh_tasks import _build_due_filter, trigger_subscription_refresh
 
 logger = logging.getLogger(__name__)
-
-
-def _build_due_filter(now_ts: int):
-    """Build SQLAlchemy filter for due credential or subscription refresh."""
-    credential_due: ColumnElement[bool] = and_(
-        TriggerSubscription.credential_expires_at != -1,
-        TriggerSubscription.credential_expires_at
-        <= now_ts + int(dify_config.TRIGGER_PROVIDER_CREDENTIAL_THRESHOLD_SECONDS),
-    )
-    subscription_due: ColumnElement[bool] = and_(
-        TriggerSubscription.expires_at != -1,
-        TriggerSubscription.expires_at <= now_ts + int(dify_config.TRIGGER_PROVIDER_SUBSCRIPTION_THRESHOLD_SECONDS),
-    )
-    return or_(credential_due, subscription_due)
 
 
 def _acquire_locks(keys: Iterable[str], ttl_seconds: int) -> list[bool]:
