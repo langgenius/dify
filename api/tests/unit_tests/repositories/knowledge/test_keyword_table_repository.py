@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from models.dataset import Dataset, DatasetKeywordTable, DocumentSegment
 from repositories.knowledge.keyword_table_repository import (
     keyword_file_key,
+    load_dataset_keyword_table,
     load_keyword_table,
     persist_keyword_table,
     save_keyword_table,
@@ -181,3 +182,32 @@ def test_file_keyword_persistence_records_storage_type_without_a_pointer(sqlite_
     assert row is not None
     assert row.data_source_type == "file"
     assert row.keyword_table == ""
+
+
+def test_load_dataset_keyword_table_releases_caller_transaction_before_storage(
+    sqlite_session: Session,
+) -> None:
+    dataset = Dataset(id="dataset-1", tenant_id="tenant-1", name="Test", created_by="author")
+    sqlite_session.add(dataset)
+    sqlite_session.add(
+        DatasetKeywordTable(
+            dataset_id="dataset-1",
+            data_source_type="file",
+            keyword_table="legacy-pointer",
+        )
+    )
+    sqlite_session.commit()
+    key = keyword_file_key("tenant-1", "dataset-1")
+    observed_checked_out: list[bool] = []
+
+    class ObservingStorage(KeywordStorage):
+        def load_once(self, storage_key: str) -> bytes:
+            observed_checked_out.append(sqlite_session.in_transaction())
+            return super().load_once(storage_key)
+
+    storage = ObservingStorage({key: b'{"__data__":{"table":{"term":["node-1"]}}}'})
+
+    payload = load_dataset_keyword_table(dataset, storage=storage, session=sqlite_session)
+
+    assert observed_checked_out == [False]
+    assert payload == {"__data__": {"table": {"term": ["node-1"]}}}
