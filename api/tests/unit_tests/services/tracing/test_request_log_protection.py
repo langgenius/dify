@@ -58,6 +58,7 @@ def evidence(caplog: pytest.LogCaptureFixture) -> str:
     return caplog.text + "".join(repr(record.__dict__) + formatter.format(record) for record in caplog.records)
 
 
+# spec: tracing-delivery/sensitive-url-request-redacts-transport-logs-only-for-that-call
 @pytest.mark.parametrize("outcome", [200, 503, 302, "squid", "timeout", "invalid"])
 @pytest.mark.parametrize("scheme", ["http", "https"])
 def test_sensitive_urls_reach_the_wire_but_never_logs_or_exception_chains(
@@ -127,6 +128,7 @@ def test_sensitive_urls_reach_the_wire_but_never_logs_or_exception_chains(
     assert "AFTER-REQUEST-PUBLIC-LOG" in caplog.text
 
 
+# spec: tracing-delivery/sensitive-url-request-redacts-transport-logs-only-for-that-call
 def test_overlapping_private_requests_keep_public_request_logs_and_restore_factory(
     install_client: InstallClient, caplog: pytest.LogCaptureFixture
 ) -> None:

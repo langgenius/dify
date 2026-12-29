@@ -93,6 +93,7 @@ class TestMessageTerminal:
         with pytest.raises(TraceRunError, match="business_terminal_not_persisted"):
             due(run, replace(paused, agent_stop_requested=True), timedelta(seconds=TIMEOUT + 1))
 
+    # spec: tracing-agent-collection/timed-out-message-without-a-persisted-terminal-fails-closed
     @staticmethod
     def test_unfinished_invocation_waits_until_a_failed_message_times_out() -> None:
         run = with_invocation(collecting(POLICY), finalized_at=None)
@@ -137,6 +138,8 @@ class TestMessageTerminal:
         assert due(collecting(POLICY), PROGRESS, timedelta(minutes=5)) is False
         assert due(collecting({**POLICY, "capture_agent": False}), PROGRESS, timedelta(minutes=5)) is True
 
+    # spec: tracing-agent-collection/usage-only-message-flush-does-not-trigger-premature-terminal-recovery
+    # spec: tracing-agent-collection/timed-out-message-without-a-persisted-terminal-fails-closed
     @staticmethod
     def test_usage_flush_without_the_final_answer_never_becomes_a_terminal() -> None:
         run = with_invocation(collecting(POLICY), finalized_at=COMMITTED)
@@ -161,6 +164,7 @@ class TestWorkflowTerminal:
             ("stopped", timedelta(seconds=-5), True),
         ],
     )
+    # spec: tracing-agent-collection/settled-finished-workflow-recovers-its-dropped-terminal
     def test_workflow_run_is_the_terminal_once_it_finished_and_settled(
         status: str, finished_offset: timedelta | None, settled: bool
     ) -> None:

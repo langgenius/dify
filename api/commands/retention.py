@@ -504,7 +504,7 @@ def archive_workflow_runs_plan(
     if include_archived:
         click.echo(click.style("--include-archived is a no-op for V2 bundle archive plans.", fg="yellow"))
 
-    session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
+    session_maker = get_session_maker()
     rows: list[WorkflowRunArchivePlanRow] = []
     for prefix in _HEX_PREFIXES:
         try:
@@ -702,7 +702,7 @@ def archive_workflow_runs(
             )
         )
 
-    session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
+    session_maker = get_session_maker()
     try:
         tenant_plan = _resolve_archive_tenant_ids_from_plan(
             session_maker=session_maker,

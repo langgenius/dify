@@ -10,6 +10,8 @@ from typing import Annotated, NamedTuple, TypedDict
 from opentelemetry import trace
 from pydantic import StringConstraints, TypeAdapter, ValidationError
 
+type WireRequestID = Annotated[str, StringConstraints(strict=True, pattern=r"\A[A-Za-z0-9._-]{1,128}\z")]
+
 
 class IdentityContext(NamedTuple):
     """Immutable identity values captured for logging."""
@@ -51,7 +53,7 @@ _context = ContextVar("log_context", default=_EMPTY_CONTEXT)
 # Flask sends request_started before the app factory's generic before_request initializer.
 _incoming_request_id = ContextVar("incoming_request_id", default="")
 _suppress_trace_correlation = ContextVar("suppress_trace_correlation", default=False)
-_REQUEST_ID = TypeAdapter(Annotated[str, StringConstraints(strict=True, pattern=r"\A[A-Za-z0-9._-]{1,128}\z")])
+_REQUEST_ID = TypeAdapter(WireRequestID)
 
 
 def validate_request_id(value: object) -> str:

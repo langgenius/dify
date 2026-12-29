@@ -91,6 +91,7 @@ class TestTracingCases:
         }
         assert service.calls == [("set_trace", CONTEXT, str(AGENT_ID), AppTraceSettings(True, "langfuse", True, False))]
 
+    # spec: tracing-configuration/enabling-tracing-requires-an-active-readable-provider-configuration
     @staticmethod
     def test_enable_requires_provider_even_when_field_omitted() -> None:
         with pytest.raises(ValidationError, match="tracing_provider is required"):
@@ -171,6 +172,7 @@ class TestTracingCases:
             tracing.AgentTraceConfigApi.delete,
         ],
     )
+    # spec: tracing-configuration/ee-rbac-permissions-gate-application-and-agent-tracing-operations
     @pytest.mark.parametrize("rbac_enabled", [False, True])
     def test_config_requires_editor_role_or_agent_edit_permission(
         app: Flask, monkeypatch: pytest.MonkeyPatch, method: Callable[..., object], rbac_enabled: bool

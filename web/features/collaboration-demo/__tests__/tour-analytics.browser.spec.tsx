@@ -89,7 +89,7 @@ const eventsNamed = (name: string) =>
 
 function usePlaybackClock() {
   vi.useFakeTimers({
-    shouldAdvanceTime: true,
+    // Advance only on demand so playback cannot finish while Playwright retries the Skip click.
     toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'],
   })
   onTestFinished(() => {
