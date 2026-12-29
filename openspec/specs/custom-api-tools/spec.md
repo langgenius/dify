@@ -38,7 +38,7 @@ Mutating custom API providers SHALL require workspace owner or admin when RBAC i
 #### Scenario: Reject duplicate provider name or more than 100 operations on creation
 
 - **GIVEN** a workspace that already has a custom API provider named `weather`, or an OpenAPI schema containing 101 operations
-- **WHEN** a permitted member creates a custom API provider named ` weather ` or submits the 101-operation schema
+- **WHEN** a permitted member creates a custom API provider named `" weather "` or submits the 101-operation schema
 - **THEN** creation is rejected and no provider is persisted
 
 #### Scenario: Updating preserves unchanged masked secret credentials
