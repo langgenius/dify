@@ -9,6 +9,7 @@ from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from graphon.dsl.entities import DslCredentials
 from graphon.dsl.node_factory import (
     SlimDslNodeFactory,
+    _DefaultJinja2TemplateRenderer,
     _PassthroughPromptMessageSerializer,
     _TextOnlyFileSaver,
     _TextOnlyHttpResponseFileManager,
@@ -28,6 +29,15 @@ from graphon.nodes.http_request import build_http_request_config
 from graphon.nodes.http_request.entities import HttpRequestNodeData
 from graphon.nodes.http_request.node import HttpRequestNode, HttpRequestNodeDependencies
 from graphon.nodes.llm import LLMNodeData
+from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeData
+from graphon.nodes.parameter_extractor.parameter_extractor_node import (
+    ParameterExtractorNode,
+)
+from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
+from graphon.nodes.question_classifier.question_classifier_node import (
+    QuestionClassifierNode,
+    QuestionClassifierNodeDependencies,
+)
 from graphon.nodes.template_transform.entities import TemplateTransformNodeData
 from graphon.nodes.template_transform.template_transform_node import (
     TemplateTransformNode,
@@ -38,7 +48,7 @@ from graphon.runtime import RuntimeState, VariablePool
 from graphon.runtime.init_params import InitParams
 
 from .capabilities import HostCapabilities, ModelStream
-from .host_chat import HostChat
+from .host_chat import HostChat, HostMemory
 from .host_compute import (
     ExecuteCodeCallback,
     HostCodeExecutor,
@@ -231,6 +241,16 @@ class RunnerNodeFactory(SlimDslNodeFactory):
         if req.node_type == "tool":
             self._text_tool(req.data_payload)
             return ToolNode.execution_type
+        if req.node_type == "question-classifier":
+            if self.invoke is None:
+                raise ValueError("Missing host model stream")
+            QuestionClassifierNodeData.model_validate(req.data_payload)
+            return QuestionClassifierNode.execution_type
+        if req.node_type == "parameter-extractor":
+            if self.invoke is None:
+                raise ValueError("Missing host model stream")
+            ParameterExtractorNodeData.model_validate(req.data_payload)
+            return ParameterExtractorNode.execution_type
         if req.node_type != "llm":
             return super().validate_node(node_config)
         LLMNodeData.model_validate(req.data_payload)
@@ -343,22 +363,99 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                     "tool_file_manager": None,
                 },
             )
+        if req.node_type == "question-classifier":
+            if self.invoke is None:
+                raise ValueError("Missing host model stream")
+            qc_data = QuestionClassifierNodeData.model_validate(req.data_payload)
+            host_chat = HostChat(
+                qc_data.model,
+                req.node_id,
+                self.invoke,
+                count_tokens=self.capabilities.count_tokens,
+            )
+            memory = (
+                HostMemory(
+                    conversation_id=self.capabilities.conversation_id,
+                    initial_history=self.capabilities.initial_history,
+                    load_history=self.capabilities.load_history,
+                    token_counter=host_chat.get_llm_num_tokens,
+                )
+                if qc_data.memory is not None
+                else None
+            )
+            return QuestionClassifierNode(
+                node_id=req.node_id,
+                data=qc_data,
+                init_params=self.init_params,
+                runtime_state=self.runtime_state,
+                dependencies=QuestionClassifierNodeDependencies(
+                    model_instance=host_chat,
+                    template_renderer=_DefaultJinja2TemplateRenderer(),
+                    llm_file_saver=_TextOnlyFileSaver(),
+                    prompt_message_serializer=_PassthroughPromptMessageSerializer(),
+                    memory=memory,
+                ),
+            )
+        if req.node_type == "parameter-extractor":
+            if self.invoke is None:
+                raise ValueError("Missing host model stream")
+            pe_data = ParameterExtractorNodeData.model_validate(req.data_payload)
+            host_chat = HostChat(
+                pe_data.model,
+                req.node_id,
+                self.invoke,
+                count_tokens=self.capabilities.count_tokens,
+            )
+            memory = (
+                HostMemory(
+                    conversation_id=self.capabilities.conversation_id,
+                    initial_history=self.capabilities.initial_history,
+                    load_history=self.capabilities.load_history,
+                    token_counter=host_chat.get_llm_num_tokens,
+                )
+                if pe_data.memory is not None
+                else None
+            )
+            return ParameterExtractorNode(
+                node_id=req.node_id,
+                data=pe_data,
+                init_params=self.init_params,
+                runtime_state=self.runtime_state,
+                model_instance=host_chat,
+                memory=memory,
+                prompt_message_serializer=_PassthroughPromptMessageSerializer(),
+            )
         if req.node_type != "llm":
             return super().create_node(node_config)
         data = LLMNodeData.model_validate(req.data_payload)
         if self.invoke is None:
             raise ValueError("Missing host model stream")
-        return create_node(
-            node_class=DifyLLMNode,
+        host_chat = HostChat(
+            data.model,
+            req.node_id,
+            self.invoke,
+            count_tokens=self.capabilities.count_tokens,
+        )
+        memory = (
+            HostMemory(
+                conversation_id=self.capabilities.conversation_id,
+                initial_history=self.capabilities.initial_history,
+                load_history=self.capabilities.load_history,
+                token_counter=host_chat.get_llm_num_tokens,
+            )
+            if data.memory is not None
+            else None
+        )
+        return DifyLLMNode(
             node_id=req.node_id,
-            data=data,
+            data=data.model_dump(mode="python", by_alias=True),
             init_params=self.init_params,
             runtime_state=self.runtime_state,
-            invoke=self.invoke,
-            dependencies={
-                "llm_file_saver": _TextOnlyFileSaver(),
-                "prompt_message_serializer": _PassthroughPromptMessageSerializer(),
-            },
+            model_instance=host_chat,
+            memory=memory,
+            polling_finalizer=lambda: None,
+            llm_file_saver=_TextOnlyFileSaver(),
+            prompt_message_serializer=_PassthroughPromptMessageSerializer(),
         )
 
 

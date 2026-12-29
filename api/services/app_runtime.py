@@ -100,10 +100,40 @@ class RunnerOwner:
 
 
 @dataclass(frozen=True)
+class UsageSummary:
+    """Aggregated token usage and cost settled on FinishRun."""
+
+    total_tokens: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_price: str = "0"
+    currency: str = "USD"
+
+
+@dataclass(frozen=True)
 class Result:
     status: Terminal
     outputs: str
     error: str
+    usage: UsageSummary | None = None
+
+
+@dataclass(frozen=True)
+class ModelChunkData:
+    """Structured model stream chunk carrying text, optional tool calls, and/or usage."""
+
+    text: str = ""
+    usage: dict[str, JsonValue] | None = None
+    tool_calls: list[dict[str, JsonValue]] | None = None
+
+
+@dataclass(frozen=True)
+class ModerateResult:
+    """Host moderation decision for workflow/chatflow inputs or outputs."""
+
+    blocked: bool = False
+    reason: str = ""
+    replacement: str | None = None
 
 
 class ChatModel(BaseModel):
@@ -112,15 +142,19 @@ class ChatModel(BaseModel):
     name: str
     mode: Literal["chat"]
     completion_params: dict[str, JsonValue] = {}
+    runtime_options: dict[str, JsonValue] = Field(default_factory=dict)
 
 
 class Message(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: ChatMessageRole
-    content: str
+    content: str | list[dict[str, JsonValue]]
 
 
-StreamModel = Callable[[Run, ChatModel, list[Message]], Iterator[str]]
+StreamModel = Callable[[Run, ChatModel, list[Message]], Iterator[str | ModelChunkData]]
+CountTokensFn = Callable[[Run, ChatModel, list[Message]], int]
+ModerateInputFn = Callable[[Run, str, dict[str, JsonValue]], ModerateResult]
+ModerateOutputFn = Callable[[Run, str], ModerateResult]
 ReadStorage = Callable[[str], Iterator[bytes]]
 
 type ToolAllowlist = frozenset[tuple[str, str, str]]
@@ -602,15 +636,11 @@ class RuntimeStore(Protocol):
         ...
 
 
+_MODEL_NODE_TYPES = frozenset({"llm", "question-classifier", "parameter-extractor"})
+
+
 def chat_model(config: dict[str, JsonValue]) -> ChatModel:
-    """Allow only static, text-only chat configurations."""
-    vision = config.get("vision")
-    if (
-        config.get("structured_output_enabled")
-        or config.get("memory")
-        or (isinstance(vision, dict) and vision.get("enabled"))
-    ):
-        raise UnsupportedWorkflowError("Only text chat is supported")
+    """Validate static chat model configuration (supports text, vision, memory, and structured output)."""
     try:
         model = ChatModel.model_validate(config["model"])
     except (KeyError, ValidationError):
@@ -621,13 +651,13 @@ def chat_model(config: dict[str, JsonValue]) -> ChatModel:
 
 
 def selected_model(graph: str, node_id: str) -> ChatModel:
-    """Select the model exclusively from the admitted graph."""
+    """Select the model exclusively from the admitted graph (LLM, QuestionClassifier, or ParameterExtractor)."""
     nodes = _object.validate_json(graph).get("nodes")
     if isinstance(nodes, list):
         for node in nodes:
             if isinstance(node, dict) and node.get("id") == node_id:
                 config = node.get("data")
-                if isinstance(config, dict) and config.get("type") == "llm":
+                if isinstance(config, dict) and config.get("type") in _MODEL_NODE_TYPES:
                     return chat_model(config)
     raise MissingPublicationError("Model node unavailable")
 
@@ -755,7 +785,7 @@ def published_dsl(
         node_id = node.get("id") if isinstance(node, dict) else None
         config = node.get("data") if isinstance(node, dict) else None
         kind = config.get("type") if isinstance(config, dict) else None
-        if kind == "llm" and isinstance(config, dict):
+        if kind in _MODEL_NODE_TYPES and isinstance(config, dict):
             model = chat_model(config)
             config["model"] = {"name": model.name, "provider": model.provider, "mode": model.mode}
         elif kind == "code" and effective_sandbox and isinstance(config, dict) and isinstance(node_id, str):

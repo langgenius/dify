@@ -1200,6 +1200,7 @@ class SQLRuntimeStore:
                 return
             now = naive_utc_now()
             finished_at = max(now, row.created_at)
+            total_tokens = result.usage.total_tokens if result.usage is not None else (row.total_tokens or 0)
             changed = session.execute(
                 update(WorkflowRun)
                 .where(*owner, WorkflowRun.status == WorkflowExecutionStatus.RUNNING)
@@ -1209,7 +1210,19 @@ class SQLRuntimeStore:
                     error=result.error or None,
                     finished_at=finished_at,
                     elapsed_time=max(0.0, (finished_at - row.created_at).total_seconds()),
+                    total_tokens=total_tokens,
                 )
             )
             if not isinstance(changed, CursorResult) or changed.rowcount != 1:
                 raise RunConflictError("Run already settled")
+            if row.type == WorkflowType.CHAT and result.usage is not None:
+                session.execute(
+                    update(Message)
+                    .where(Message.workflow_run_id == run.run_id, Message.app_id == run.revision.app_id)
+                    .values(
+                        message_tokens=result.usage.prompt_tokens,
+                        answer_tokens=result.usage.completion_tokens,
+                        total_price=Decimal(result.usage.total_price),
+                        currency=result.usage.currency,
+                    )
+                )

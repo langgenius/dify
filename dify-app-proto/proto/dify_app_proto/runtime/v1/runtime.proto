@@ -388,6 +388,8 @@ message CheckPollingResponse {
 message CountTokensRequest {
   ModelRef model = 1;
   bytes input_json = 2;
+  string run_id = 3;
+  RunIdentity identity = 4;
 }
 
 message CountTokensResponse {
@@ -397,6 +399,8 @@ message CountTokensResponse {
 message ModerateRequest {
   string text = 1;
   bytes inputs_json = 2;
+  string run_id = 3;
+  RunIdentity identity = 4;
 }
 
 message ModerateResponse {

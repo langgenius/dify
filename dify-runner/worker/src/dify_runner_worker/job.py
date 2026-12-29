@@ -427,6 +427,38 @@ def handle(
                             call.run_id = request.run_id
                             return client.state.LoadConversationHistory(call, timeout=5)
 
+                        def count_tokens(call):
+                            call.identity.CopyFrom(identity)
+                            call.run_id = request.run_id
+                            try:
+                                return client.model.CountTokens(call, timeout=15)
+                            except grpc_mod.RpcError as exc:
+                                if exc.code() == grpc_mod.StatusCode.UNIMPLEMENTED:
+                                    return rt.CountTokensResponse(
+                                        tokens=max(1, len(call.input_json) // 4)
+                                    )
+                                raise
+
+                        def moderate_input(call):
+                            call.identity.CopyFrom(identity)
+                            call.run_id = request.run_id
+                            try:
+                                return client.model.ModerateInput(call, timeout=15)
+                            except grpc_mod.RpcError as exc:
+                                if exc.code() == grpc_mod.StatusCode.UNIMPLEMENTED:
+                                    return rt.ModerateResponse(blocked=False)
+                                raise
+
+                        def moderate_output(call):
+                            call.identity.CopyFrom(identity)
+                            call.run_id = request.run_id
+                            try:
+                                return client.model.ModerateOutput(call, timeout=15)
+                            except grpc_mod.RpcError as exc:
+                                if exc.code() == grpc_mod.StatusCode.UNIMPLEMENTED:
+                                    return rt.ModerateResponse(blocked=False)
+                                raise
+
                         capabilities = HostCapabilities(
                             invoke=invoke if client else None,
                             tool_stream=tool_stream if client else None,
@@ -441,6 +473,11 @@ def handle(
                             update_conv_var=update_conv_var if client else None,
                             save_chat_message=save_chat_message if client else None,
                             load_history=load_history if client else None,
+                            count_tokens=count_tokens if client else None,
+                            moderate_input=moderate_input if client else None,
+                            moderate_output=moderate_output if client else None,
+                            initial_history=tuple(context.history.messages),
+                            conversation_id=context.conversation_id,
                         )
 
                         try:
@@ -544,6 +581,11 @@ def handle(
                 }
                 settled = True
                 try:
+                    usage_bytes = (
+                        json.dumps(payload["usage"], ensure_ascii=False).encode()
+                        if payload.get("usage")
+                        else b""
+                    )
                     client.state.FinishRun(
                         rt.FinishRunRequest(
                             identity=identity,
@@ -556,12 +598,17 @@ def handle(
                             ).encode()
                             if "outputs" in payload
                             else b"",
+                            usage_json=usage_bytes,
                         ),
                         timeout=5,
                     )
                 except grpc_mod.RpcError:
                     frame = encode("workflow_failed", {"error": "FinishRun failed"})
             if decision:
+                if kind == "workflow_finished" and isinstance(payload.get("usage"), dict):
+                    total_tokens = int(payload["usage"].get("total_tokens", 0))
+                    if total_tokens > 0:
+                        conn.sendall(encode("run_usage", {"total_tokens": total_tokens}))
                 if (
                     kind == "workflow_finished"
                     and payload.get("status") == "PARTIAL_SUCCEEDED"

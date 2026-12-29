@@ -15,6 +15,8 @@ from .host_compute import (
 from .host_tool import ToolStream
 
 ModelStream = Callable[[rt.InvokeModelRequest], Iterable[rt.ModelChunk]]
+CountTokens = Callable[[rt.CountTokensRequest], rt.CountTokensResponse]
+ModerateContent = Callable[[rt.ModerateRequest], rt.ModerateResponse]
 KnowledgeRetrieve = Callable[[rt.KnowledgeQuery], rt.KnowledgeResult]
 ReadTextFile = Callable[[tuple[str, ...], str, str], str]
 UpdateConvVar = Callable[[rt.UpdateConvVarRequest], rt.Empty]
@@ -47,6 +49,9 @@ class HostCapabilities:
     """Bundled host RPC callbacks passed once from worker job -> execution -> node factory."""
 
     invoke: ModelStream | None = None
+    count_tokens: CountTokens | None = None
+    moderate_input: ModerateContent | None = None
+    moderate_output: ModerateContent | None = None
     tool_stream: ToolStream | None = None
     retrieve: KnowledgeRetrieve | None = None
     execute_code: ExecuteCodeCallback | None = None
@@ -57,6 +62,8 @@ class HostCapabilities:
     update_conv_var: UpdateConvVar | None = None
     save_chat_message: SaveChatMessage | None = None
     load_history: LoadHistory | None = None
+    initial_history: tuple[rt.ChatMessage, ...] = ()
+    conversation_id: str = ""
 
     def hosted_node_types(
         self, *, has_revision: bool, has_bundle: bool, allow_form: bool
@@ -64,7 +71,7 @@ class HostCapabilities:
         """Return node types backed by installed host callbacks for the current run."""
         hosted: set[str] = set()
         if self.invoke is not None and has_revision:
-            hosted.add("llm")
+            hosted.update({"llm", "question-classifier", "parameter-extractor"})
         if allow_form:
             hosted.add("human-input")
         if not (has_revision and has_bundle):

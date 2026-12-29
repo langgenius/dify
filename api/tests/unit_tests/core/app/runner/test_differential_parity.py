@@ -83,11 +83,16 @@ from services import app_task_service
 from services.app_generate_service import AppGenerateService
 from services.app_runtime import (
     ChatModel,
+    CountTokensFn,
     ExecuteCode,
     HttpProxy,
     HttpProxyRequestData,
     HttpProxyResponseData,
     Message,
+    ModelChunkData,
+    ModerateInputFn,
+    ModerateOutputFn,
+    ModerateResult,
     RenderTemplate,
     RetrieveKnowledge,
     Run,
@@ -390,6 +395,9 @@ def _standalone_runner(
     execute_code: ExecuteCode | None = None,
     render_template: RenderTemplate | None = None,
     http_proxy: HttpProxy | None = None,
+    count_tokens: CountTokensFn | None = None,
+    moderate_input: ModerateInputFn | None = None,
+    moderate_output: ModerateOutputFn | None = None,
     monkeypatch: pytest.MonkeyPatch | None = None,
     delegate_embedded_model: bool = False,
 ) -> Generator[tuple[GrpcApplication, str, int]]:
@@ -403,6 +411,9 @@ def _standalone_runner(
         execute_code=execute_code,
         render_template=render_template,
         http_proxy=http_proxy,
+        count_tokens=count_tokens,
+        moderate_input=moderate_input,
+        moderate_output=moderate_output,
     )
     host_port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
     server.start()
@@ -2050,3 +2061,356 @@ def test_chatflow_multiturn_answer_and_conversation_variables(
         assert rest_payload["mode"] == "advanced-chat"
         assert rest_payload["conversation_id"] == conv_id
         assert rest_payload["answer"] == "[t=2] Hello q=again;d=1;prev=hello"
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_m4_structured_output_and_token_usage_settlement(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Structured output LLM propagates json_schema and settles token usage on WorkflowRun and InvokeResponse."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    seen_schemas: list[object] = []
+
+    def structured_chat(_run: Run, model: ChatModel, _messages: list[Message]) -> Iterator[ModelChunkData]:
+        seen_schemas.append(model.runtime_options.get("json_schema"))
+        yield ModelChunkData(
+            text='{"summary": "parsed ok", "score": 9}',
+            usage={
+                "prompt_tokens": 12,
+                "completion_tokens": 8,
+                "total_tokens": 20,
+                "total_price": "0.0025",
+                "currency": "USD",
+            },
+        )
+
+    ids = _Ids.fresh()
+    graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"type": "text-input", "variable": "topic", "label": "Topic", "required": True}],
+                },
+            },
+            {
+                "id": "m",
+                "data": {
+                    "type": "llm",
+                    "title": "StructuredLLM",
+                    "model": {"provider": "test", "name": "demo", "mode": "chat", "completion_params": {}},
+                    "prompt_template": [{"role": "user", "text": "Analyze {{#s.topic#}}"}],
+                    "context": {"enabled": False},
+                    "vision": {"enabled": False},
+                    "structured_output_enabled": True,
+                    "structured_output": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {"summary": {"type": "string"}, "score": {"type": "number"}},
+                            "required": ["summary", "score"],
+                        }
+                    },
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "out", "value_selector": ["m", "structured_output"]}],
+                },
+            },
+        ],
+        "edges": [{"source": "s", "target": "m"}, {"source": "m", "target": "e"}],
+    }
+    _seed_graph(sqlite_session_factory, ids, graph)
+    with _standalone_runner(sqlite_session_factory, stream_model=structured_chat, monkeypatch=monkeypatch) as (
+        remote,
+        _,
+        _,
+    ):
+        run_id = str(uuid4())
+        resp = remote.invoke(_embedded(sqlite_session_factory, ids, run_id, {"topic": "runner"}).request())
+        assert resp.status == "SUCCEEDED", resp.error
+        assert json.loads(resp.outputs_json) == {"out": {"summary": "parsed ok", "score": 9}}
+        assert resp.total_tokens == 20
+        assert seen_schemas
+        assert isinstance(seen_schemas[0], dict)
+        assert "properties" in seen_schemas[0]
+        with sqlite_session_factory() as db:
+            wf_run = db.get_one(WorkflowRun, run_id)
+            assert wf_run.total_tokens == 20
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_m4_chatflow_memory_count_tokens_moderation_and_billing(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Chatflow LLM uses HostMemory + CountTokens, settles Message billing, and enforces input/output moderation."""
+    from decimal import Decimal
+
+    from core.app.runner.embedded import chatflow_request
+    from models.model import Message as DbMessage
+
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    seen_histories: list[list[tuple[str, object]]] = []
+    counted_calls: list[int] = []
+
+    def memory_chat(_run: Run, _model: ChatModel, messages: list[Message]) -> Iterator[ModelChunkData]:
+        seen_histories.append([(m.role.value, m.content) for m in messages])
+        last_content = str(messages[-1].content)
+        reply = "SECRET_LEAK" if "trigger_out" in last_content else f"reply({len(messages)}):{last_content}"
+        yield ModelChunkData(
+            text=reply,
+            usage={
+                "prompt_tokens": 15,
+                "completion_tokens": 5,
+                "total_tokens": 20,
+                "total_price": "0.0040",
+                "currency": "USD",
+            },
+        )
+
+    def host_count_tokens(_run: Run, _model: ChatModel, messages: list[Message]) -> int:
+        counted_calls.append(len(messages))
+        return len(messages) * 10
+
+    def host_moderate_input(_run: Run, text: str, _inputs: dict[str, JsonValue]) -> ModerateResult:
+        if "BAD_WORD" in text:
+            return ModerateResult(blocked=True, reason="direct_output", replacement="Blocked by input guard")
+        return ModerateResult(blocked=False)
+
+    def host_moderate_output(_run: Run, text: str) -> ModerateResult:
+        if "SECRET_LEAK" in text:
+            return ModerateResult(blocked=False, reason="overridden", replacement="Redacted answer")
+        return ModerateResult(blocked=False)
+
+    ids = _Ids.fresh()
+    graph: dict[str, object] = {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "m",
+                "data": {
+                    "type": "llm",
+                    "title": "MemoryLLM",
+                    "model": {"provider": "test", "name": "demo", "mode": "chat", "completion_params": {}},
+                    "prompt_template": [{"role": "user", "text": "{{#sys.query#}}"}],
+                    "memory": {"window": {"enabled": True, "size": 5}, "query_prompt_template": "{{#sys.query#}}"},
+                    "context": {"enabled": False},
+                    "vision": {"enabled": False},
+                },
+            },
+            {"id": "ans", "data": {"type": "answer", "title": "Answer", "answer": "{{#m.text#}}"}},
+        ],
+        "edges": [{"source": "s", "target": "m"}, {"source": "m", "target": "ans"}],
+    }
+    with sqlite_session_factory.begin() as db:
+        app_row = App(
+            tenant_id=ids.tenant,
+            name="MemoryChat",
+            mode=AppMode.ADVANCED_CHAT,
+            enable_site=True,
+            enable_api=True,
+            workflow_id=ids.rev,
+        )
+        app_row.id = ids.app
+        workflow = Workflow.new(
+            tenant_id=ids.tenant,
+            app_id=ids.app,
+            type=WorkflowType.CHAT,
+            version="2026-12-29 12:00:00",
+            graph=json.dumps(graph),
+            features="{}",
+            created_by=ids.user,
+            environment_variables=[],
+            conversation_variables=[],
+            rag_pipeline_variables=[],
+        )
+        workflow.id = ids.rev
+        end_user = EndUser(
+            tenant_id=ids.tenant,
+            app_id=ids.app,
+            type=EndUserType.SERVICE_API,
+            session_id="mem-user",
+        )
+        end_user.id = ids.user
+        db.add_all([app_row, workflow, end_user])
+
+    with _standalone_runner(
+        sqlite_session_factory,
+        stream_model=memory_chat,
+        count_tokens=host_count_tokens,
+        moderate_input=host_moderate_input,
+        moderate_output=host_moderate_output,
+        monkeypatch=monkeypatch,
+    ) as (remote, _, _):
+        with sqlite_session_factory() as db:
+            app_row = db.get_one(App, ids.app)
+            workflow = db.get_one(Workflow, ids.rev)
+            end_user = db.get_one(EndUser, ids.user)
+
+        # Turn 1: persists billing usage on Message & WorkflowRun
+        run1 = str(uuid4())
+        resp1 = remote.invoke(
+            chatflow_request(
+                app=app_row, workflow=workflow, user=end_user, args={"inputs": {}, "query": "first"}, run_id=run1
+            )
+        )
+        assert resp1.status == "SUCCEEDED", resp1.error
+        assert resp1.total_tokens == 20
+        conv_id = resp1.conversation_id
+        with sqlite_session_factory() as db:
+            msg1 = db.get_one(DbMessage, resp1.message_id)
+            assert msg1.message_tokens == 15
+            assert msg1.answer_tokens == 5
+            assert msg1.total_price == Decimal("0.0040")
+            assert msg1.currency == "USD"
+
+        # Turn 2: HostMemory injects Turn 1 history & calls CountTokens
+        run2 = str(uuid4())
+        resp2 = remote.invoke(
+            chatflow_request(
+                app=app_row,
+                workflow=workflow,
+                user=end_user,
+                args={"inputs": {}, "query": "second", "conversation_id": conv_id},
+                run_id=run2,
+            )
+        )
+        assert resp2.status == "SUCCEEDED", resp2.error
+        assert len(seen_histories) == 2
+        assert len(seen_histories[1]) > len(seen_histories[0])
+        assert any("first" in str(content) for _, content in seen_histories[1])
+        assert counted_calls, "Expected HostMemory / LLMNode to call CountTokens RPC"
+
+        # Turn 3: Input moderation blocks before LLM invocation
+        run3 = str(uuid4())
+        resp3 = remote.invoke(
+            chatflow_request(
+                app=app_row,
+                workflow=workflow,
+                user=end_user,
+                args={"inputs": {}, "query": "contains BAD_WORD", "conversation_id": conv_id},
+                run_id=run3,
+            )
+        )
+        assert resp3.status == "SUCCEEDED", resp3.error
+        assert resp3.answer == "Blocked by input guard"
+        assert len(seen_histories) == 2  # LLM was NOT invoked
+
+        # Turn 4: Output moderation replaces leaked answer and emits message_replace
+        run4 = str(uuid4())
+        events4 = list(
+            remote.invoke_stream(
+                chatflow_request(
+                    app=app_row,
+                    workflow=workflow,
+                    user=end_user,
+                    args={"inputs": {}, "query": "trigger_out", "conversation_id": conv_id},
+                    run_id=run4,
+                )
+            )
+        )
+        replace_events = [e for e in events4 if e.WhichOneof("event") == "message_replace"]
+        assert replace_events
+        assert replace_events[0].message_replace.answer == "Redacted answer"
+        with sqlite_session_factory() as db:
+            msg4 = db.get_one(DbMessage, events4[-1].message_id)
+            assert msg4.answer == "Redacted answer"
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_m4_question_classifier_and_parameter_extractor(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """QuestionClassifier routes by LLM classification and ParameterExtractor extracts typed fields."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+
+    def classifier_and_extractor(_run: Run, _model: ChatModel, messages: list[Message]) -> Iterator[ModelChunkData]:
+        prompt_text = " ".join(str(m.content) for m in messages)
+        if "category_id" in prompt_text or "c_billing" in prompt_text:
+            text = '{"keywords": ["invoice"], "category_id": "c_billing", "category_name": "Billing"}'
+        else:
+            text = '{"customer": "Alice", "amount": 42}'
+        yield ModelChunkData(
+            text=text,
+            usage={
+                "prompt_tokens": 10,
+                "completion_tokens": 5,
+                "total_tokens": 15,
+                "total_price": "0.001",
+                "currency": "USD",
+            },
+        )
+
+    ids = _Ids.fresh()
+    graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"type": "text-input", "variable": "q", "label": "Q", "required": True}],
+                },
+            },
+            {
+                "id": "qc",
+                "data": {
+                    "type": "question-classifier",
+                    "title": "Classify",
+                    "query_variable_selector": ["s", "q"],
+                    "model": {"provider": "test", "name": "demo", "mode": "chat", "completion_params": {}},
+                    "classes": [
+                        {"id": "c_billing", "name": "Billing"},
+                        {"id": "c_support", "name": "Support"},
+                    ],
+                },
+            },
+            {
+                "id": "pe",
+                "data": {
+                    "type": "parameter-extractor",
+                    "title": "Extract",
+                    "query": ["s", "q"],
+                    "model": {"provider": "test", "name": "demo", "mode": "chat", "completion_params": {}},
+                    "parameters": [
+                        {"name": "customer", "type": "string", "description": "Customer name", "required": True},
+                        {"name": "amount", "type": "number", "description": "Invoice amount", "required": True},
+                    ],
+                    "reasoning_mode": "prompt",
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [
+                        {"variable": "cls", "value_selector": ["qc", "class_name"]},
+                        {"variable": "customer", "value_selector": ["pe", "customer"]},
+                        {"variable": "amount", "value_selector": ["pe", "amount"]},
+                    ],
+                },
+            },
+        ],
+        "edges": [
+            {"source": "s", "target": "qc"},
+            {"source": "qc", "sourceHandle": "c_billing", "target": "pe"},
+            {"source": "pe", "target": "e"},
+        ],
+    }
+    _seed_graph(sqlite_session_factory, ids, graph)
+    with _standalone_runner(sqlite_session_factory, stream_model=classifier_and_extractor, monkeypatch=monkeypatch) as (
+        remote,
+        _,
+        _,
+    ):
+        run_id = str(uuid4())
+        resp = remote.invoke(_embedded(sqlite_session_factory, ids, run_id, {"q": "Invoice for Alice $42"}).request())
+        assert resp.status == "SUCCEEDED", resp.error
+        assert json.loads(resp.outputs_json) == {"cls": "Billing", "customer": "Alice", "amount": 42}
+        assert resp.total_tokens == 30

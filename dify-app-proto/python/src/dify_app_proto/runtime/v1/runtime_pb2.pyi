@@ -1249,17 +1249,24 @@ class CountTokensRequest(google.protobuf.message.Message):
 
     MODEL_FIELD_NUMBER: builtins.int
     INPUT_JSON_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
     input_json: builtins.bytes
+    run_id: builtins.str
     @property
     def model(self) -> global___ModelRef: ...
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
         model: global___ModelRef | None = ...,
         input_json: builtins.bytes = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
     ) -> None: ...
-    def HasField(self, field_name: typing.Literal["model", b"model"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["input_json", b"input_json", "model", b"model"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity", "model", b"model"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["identity", b"identity", "input_json", b"input_json", "model", b"model", "run_id", b"run_id"]) -> None: ...
 
 global___CountTokensRequest = CountTokensRequest
 
@@ -1284,15 +1291,23 @@ class ModerateRequest(google.protobuf.message.Message):
 
     TEXT_FIELD_NUMBER: builtins.int
     INPUTS_JSON_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
     text: builtins.str
     inputs_json: builtins.bytes
+    run_id: builtins.str
+    @property
+    def identity(self) -> global___RunIdentity: ...
     def __init__(
         self,
         *,
         text: builtins.str = ...,
         inputs_json: builtins.bytes = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["inputs_json", b"inputs_json", "text", b"text"]) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["identity", b"identity", "inputs_json", b"inputs_json", "run_id", b"run_id", "text", b"text"]) -> None: ...
 
 global___ModerateRequest = ModerateRequest
 

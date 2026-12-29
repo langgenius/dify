@@ -8,6 +8,7 @@ import grpc
 import httpx
 from flask import Flask
 from pydantic import JsonValue, TypeAdapter
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app_factory import create_app
@@ -17,6 +18,8 @@ from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCal
 from core.helper.code_executor.code_executor import CodeExecutionError, CodeExecutor
 from core.helper.ssrf_proxy import MaxRetriesExceededError, make_request
 from core.model_manager import ModelManager
+from core.moderation.base import ModerationAction
+from core.moderation.factory import ModerationFactory
 from core.tools.entities.tool_entities import ToolInvokeFrom, ToolInvokeMessage, ToolProviderType
 from core.tools.errors import ToolSSRFError
 from core.tools.tool_engine import ToolEngine
@@ -27,13 +30,21 @@ from extensions.application_services.app_runtime import build_runtime_server
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
+    AudioPromptMessageContent,
+    DocumentPromptMessageContent,
+    ImagePromptMessageContent,
+    PromptMessage,
+    PromptMessageContentUnionTypes,
+    PromptMessageTool,
     SystemPromptMessage,
     TextPromptMessageContent,
     UserPromptMessage,
+    VideoPromptMessageContent,
 )
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.nodes.code.entities import CodeLanguage
 from graphon.template_rendering import TemplateRenderError
+from models.workflow import Workflow
 from services.app_runtime import (
     ChatModel,
     ExecuteCode,
@@ -43,6 +54,10 @@ from services.app_runtime import (
     KnowledgeHit,
     KnowledgeSearch,
     Message,
+    ModelChunkData,
+    ModerateInputFn,
+    ModerateOutputFn,
+    ModerateResult,
     RenderTemplate,
     RetrieveKnowledge,
     Run,
@@ -71,30 +86,101 @@ def main() -> None:
             else None
         )
 
-    def stream_model(run: Run, model: ChatModel, messages: list[Message]) -> Iterator[str]:
-        """Resolve provider credentials in the API application context of this RPC."""
+    def _to_prompt_messages(messages: list[Message]) -> list[PromptMessage]:
         roles = {"user": UserPromptMessage, "system": SystemPromptMessage, "assistant": AssistantPromptMessage}
+        content_types = {
+            "text": TextPromptMessageContent,
+            "image": ImagePromptMessageContent,
+            "audio": AudioPromptMessageContent,
+            "video": VideoPromptMessageContent,
+            "document": DocumentPromptMessageContent,
+        }
+        result: list[PromptMessage] = []
+        for msg in messages:
+            if isinstance(msg.content, str):
+                content: str | list[PromptMessageContentUnionTypes] = msg.content
+            else:
+                parts: list[PromptMessageContentUnionTypes] = []
+                for raw in msg.content:
+                    part_type = content_types.get(str(raw.get("type", "text")), TextPromptMessageContent)
+                    parts.append(part_type.model_validate(raw))
+                content = parts
+            result.append(roles[msg.role.value](content=content))
+        return result
+
+    def stream_model(run: Run, model: ChatModel, messages: list[Message]) -> Iterator[str | ModelChunkData]:
+        """Resolve provider credentials in the API application context; stream text, tool calls, and usage."""
         tenant = run.revision.tenant_id
         with app.app_context():
             instance = ModelManager.for_tenant(tenant, run.end_user_id).get_model_instance(
                 tenant, model.provider, ModelType.LLM, model.name
             )
             params = dict(model.completion_params)
-            stop = TypeAdapter(list[str] | None).validate_python(params.pop("stop", None))
+            extra_params = model.runtime_options.get("model_parameters")
+            if isinstance(extra_params, dict):
+                params.update(extra_params)
+            stop = TypeAdapter(list[str] | None).validate_python(
+                model.runtime_options.get("stop") if "stop" in model.runtime_options else params.pop("stop", None)
+            )
+            raw_tools = model.runtime_options.get("tools")
+            tools = (
+                [PromptMessageTool.model_validate(t) for t in raw_tools]
+                if isinstance(raw_tools, list) and raw_tools
+                else None
+            )
+            json_schema = model.runtime_options.get("json_schema")
+            if isinstance(json_schema, dict):
+                params["response_format"] = "json_schema"
+                params["json_schema"] = json_schema
             for chunk in instance.invoke_llm(
-                prompt_messages=[roles[m.role](content=m.content) for m in messages],
+                prompt_messages=_to_prompt_messages(messages),
                 model_parameters=params,
+                tools=tools,
                 stop=stop,
                 stream=True,
             ):
+                text_parts: list[str] = []
                 content = chunk.delta.message.content
                 if isinstance(content, str):
                     if content:
-                        yield content
+                        text_parts.append(content)
                 elif isinstance(content, list):
                     for part in content:
                         if isinstance(part, TextPromptMessageContent) and part.data:
-                            yield part.data
+                            text_parts.append(part.data)
+                tool_calls = (
+                    [tc.model_dump(mode="json") for tc in chunk.delta.message.tool_calls]
+                    if chunk.delta.message.tool_calls
+                    else None
+                )
+                usage: dict[str, JsonValue] | None = None
+                if chunk.delta.usage is not None:
+                    u = chunk.delta.usage
+                    usage = {
+                        "prompt_tokens": u.prompt_tokens,
+                        "prompt_unit_price": str(u.prompt_unit_price),
+                        "prompt_price_unit": str(u.prompt_price_unit),
+                        "prompt_price": str(u.prompt_price),
+                        "completion_tokens": u.completion_tokens,
+                        "completion_unit_price": str(u.completion_unit_price),
+                        "completion_price_unit": str(u.completion_price_unit),
+                        "completion_price": str(u.completion_price),
+                        "total_tokens": u.total_tokens,
+                        "total_price": str(u.total_price),
+                        "currency": u.currency,
+                        "latency": u.latency,
+                    }
+                text = "".join(text_parts)
+                if text or tool_calls or usage:
+                    yield ModelChunkData(text=text, tool_calls=tool_calls, usage=usage)
+
+    def count_tokens(run: Run, model: ChatModel, messages: list[Message]) -> int:
+        tenant = run.revision.tenant_id
+        with app.app_context():
+            instance = ModelManager.for_tenant(tenant, run.end_user_id).get_model_instance(
+                tenant, model.provider, ModelType.LLM, model.name
+            )
+            return int(instance.get_llm_num_tokens(_to_prompt_messages(messages)))
 
     server = build_runtime_server(
         sessions,
@@ -105,6 +191,9 @@ def main() -> None:
         execute_code=build_code_executor() if dify_config.APP_RUNTIME_SANDBOX_ENABLED else None,
         render_template=build_template_renderer() if dify_config.APP_RUNTIME_SANDBOX_ENABLED else None,
         http_proxy=build_http_proxy() if dify_config.APP_RUNTIME_HTTP_ENABLED else None,
+        count_tokens=count_tokens,
+        moderate_input=build_input_moderator(app, sessions),
+        moderate_output=build_output_moderator(app, sessions),
     )
     server.add_secure_port(f"127.0.0.1:{args.port}", grpc.local_server_credentials())
     server.start()
@@ -154,6 +243,67 @@ def build_search(app: Flask, retriever: KnowledgeRetriever) -> RetrieveKnowledge
             ]
 
     return search
+
+
+def _load_moderation_rule(sessions: sessionmaker[Session], run: Run) -> tuple[str, dict[str, JsonValue]] | None:
+    with sessions() as session:
+        workflow = session.scalar(
+            select(Workflow).where(
+                Workflow.id == run.revision.revision_id,
+                Workflow.tenant_id == run.revision.tenant_id,
+                Workflow.app_id == run.revision.app_id,
+            )
+        )
+        if workflow is None:
+            return None
+        raw = workflow.features_dict.get("sensitive_word_avoidance")
+    if not isinstance(raw, dict) or not raw.get("enabled") or not isinstance(raw.get("type"), str):
+        return None
+    rule_type = raw["type"]
+    if not rule_type:
+        return None
+    config = raw.get("config")
+    return rule_type, config if isinstance(config, dict) else {}
+
+
+def build_input_moderator(app: Flask, sessions: sessionmaker[Session]) -> ModerateInputFn:
+    """Apply app-configured sensitive word avoidance on inputs and query."""
+
+    def moderate_input(run: Run, text: str, inputs: dict[str, JsonValue]) -> ModerateResult:
+        rule = _load_moderation_rule(sessions, run)
+        if rule is None:
+            return ModerateResult(blocked=False)
+        rule_type, config = rule
+        with app.app_context():
+            factory = ModerationFactory(rule_type, run.revision.app_id, run.revision.tenant_id, config)
+            res = factory.moderation_for_inputs(dict(inputs), text)
+        if not res.flagged:
+            return ModerateResult(blocked=False)
+        if res.action == ModerationAction.DIRECT_OUTPUT:
+            return ModerateResult(blocked=True, reason="direct_output", replacement=res.preset_response)
+        return ModerateResult(blocked=False, reason="overridden", replacement=res.query)
+
+    return moderate_input
+
+
+def build_output_moderator(app: Flask, sessions: sessionmaker[Session]) -> ModerateOutputFn:
+    """Apply app-configured sensitive word avoidance on output text."""
+
+    def moderate_output(run: Run, text: str) -> ModerateResult:
+        rule = _load_moderation_rule(sessions, run)
+        if rule is None:
+            return ModerateResult(blocked=False)
+        rule_type, config = rule
+        with app.app_context():
+            factory = ModerationFactory(rule_type, run.revision.app_id, run.revision.tenant_id, config)
+            res = factory.moderation_for_outputs(text)
+        if not res.flagged:
+            return ModerateResult(blocked=False)
+        if res.action == ModerationAction.DIRECT_OUTPUT:
+            return ModerateResult(blocked=True, reason="direct_output", replacement=res.preset_response)
+        return ModerateResult(blocked=False, reason="overridden", replacement=res.text)
+
+    return moderate_output
 
 
 def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool:

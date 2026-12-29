@@ -17,8 +17,11 @@ from graphon.runtime import VariablePool
 from libs.datetime_utils import ensure_naive_utc
 from repositories.app_runtime import SQLRuntimeStore
 from services.app_runtime import (
+    CountTokensFn,
     ExecuteCode,
     HttpProxy,
+    ModerateInputFn,
+    ModerateOutputFn,
     RenderTemplate,
     RetrieveKnowledge,
     Run,
@@ -40,6 +43,9 @@ def build_runtime_server(
     execute_code: ExecuteCode | None = None,
     render_template: RenderTemplate | None = None,
     http_proxy: HttpProxy | None = None,
+    count_tokens: CountTokensFn | None = None,
+    moderate_input: ModerateInputFn | None = None,
+    moderate_output: ModerateOutputFn | None = None,
 ) -> grpc.Server:
     """Wire scoped persistence and transport. Missing adapters or an empty allowlist disable tool dispatch."""
     policy = runtime_policy_from_config(
@@ -91,6 +97,9 @@ def build_runtime_server(
         execute_code=code_fn,
         render_template=template_fn,
         http_proxy=http_fn,
+        count_tokens=count_tokens,
+        moderate_input=moderate_input,
+        moderate_output=moderate_output,
     )
     server = grpc.server(ThreadPoolExecutor(max_workers=8), maximum_concurrent_rpcs=32)
     rpc.add_RuntimeDiscoveryServiceServicer_to_server(host, server)

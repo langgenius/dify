@@ -29,6 +29,7 @@ type session struct {
 	formNode         string
 	partialSucceeded bool
 	exceptionsCount  int64
+	totalTokens      int64
 	createdAt        int64
 	cancel           context.CancelFunc
 	mu               sync.Mutex
@@ -92,7 +93,15 @@ func (r *session) appendLocked(kind string, payload []byte) {
 				}
 				decoded.CreatedAt = proto.Int64(r.createdAt)
 			}
-		case *app.ApplicationEvent_MessageEnd, *app.ApplicationEvent_MessageReplace, *app.ApplicationEvent_MessageFile:
+		case *app.ApplicationEvent_MessageReplace:
+			r.state.AccumulatedAnswer = body.MessageReplace.GetAnswer()
+			if decoded.CreatedAt == nil {
+				if r.createdAt == 0 {
+					r.createdAt = decoded.TimestampMs / 1000
+				}
+				decoded.CreatedAt = proto.Int64(r.createdAt)
+			}
+		case *app.ApplicationEvent_MessageEnd, *app.ApplicationEvent_MessageFile:
 			if decoded.CreatedAt == nil {
 				if r.createdAt == 0 {
 					r.createdAt = decoded.TimestampMs / 1000
@@ -156,6 +165,9 @@ func (r *session) appendLocked(kind string, payload []byte) {
 		if r.exceptionsCount > 0 {
 			end.ExceptionsCount = proto.Int64(r.exceptionsCount)
 		}
+		if r.totalTokens > 0 {
+			end.TotalTokens = proto.Int64(r.totalTokens)
+		}
 		if len(r.state.OutputsJson) == 0 {
 			event.NullFields = append(event.NullFields, "outputs")
 		}
@@ -207,6 +219,15 @@ func (r *session) emit(kind string, payload []byte) {
 		if json.Unmarshal(payload, &pause) == nil {
 			r.pauseID = pause.ID
 			r.formID, r.formNode = pause.Form, pause.Node
+		}
+		return
+	}
+	if kind == "run_usage" {
+		var usage struct {
+			TotalTokens int64 `json:"total_tokens"`
+		}
+		if json.Unmarshal(payload, &usage) == nil && usage.TotalTokens > 0 {
+			r.totalTokens = usage.TotalTokens
 		}
 		return
 	}

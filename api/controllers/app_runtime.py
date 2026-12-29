@@ -15,11 +15,16 @@ from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter
 
 from services.app_runtime import (
+    ChatModel,
+    CountTokensFn,
     ExecuteCode,
     HttpProxy,
     HttpProxyRequestData,
     Message,
     MissingPublicationError,
+    ModelChunkData,
+    ModerateInputFn,
+    ModerateOutputFn,
     NodeResult,
     Publication,
     ReadStorage,
@@ -37,6 +42,7 @@ from services.app_runtime import (
     Terminal,
     UnsupportedWorkflowError,
     Upload,
+    UsageSummary,
     code_node_spec,
     http_node_spec,
     selected_model,
@@ -136,6 +142,9 @@ class RuntimeHost(
         execute_code: ExecuteCode | None = None,
         render_template: RenderTemplate | None = None,
         http_proxy: HttpProxy | None = None,
+        count_tokens: CountTokensFn | None = None,
+        moderate_input: ModerateInputFn | None = None,
+        moderate_output: ModerateOutputFn | None = None,
     ) -> None:
         """Fail closed on a missing key or characters invalid for gRPC metadata."""
         if not key or not key.isascii() or not key.isprintable() or " " in key:
@@ -149,6 +158,9 @@ class RuntimeHost(
         self._execute_code = execute_code
         self._render_template = render_template
         self._http_proxy = http_proxy
+        self._count_tokens = count_tokens
+        self._moderate_input = moderate_input
+        self._moderate_output = moderate_output
         self._read_storage = read_storage
         self._max_depth = max_depth
 
@@ -253,17 +265,77 @@ class RuntimeHost(
                 raise ValueError("Invalid Workflow Tool path")
             graph = self._store.active_graph(run, local_task_id=task_id, tool_path=path)
             model = selected_model(graph, request.node_id)
-            if request.parameters_json or request.model != rt.ModelRef(
-                provider=model.provider, model=model.name, model_type="llm"
-            ):
+            if request.model != rt.ModelRef(provider=model.provider, model=model.name, model_type="llm"):
                 raise UnsupportedWorkflowError("Model configuration mismatch")
+            if request.parameters_json:
+                if len(request.parameters_json) > 1 << 20:
+                    raise ValueError("Model parameters too large")
+                runtime_options = _object.validate_json(request.parameters_json)
+                allowed_option_keys = frozenset({"model_parameters", "stop", "tools", "json_schema"})
+                if not runtime_options.keys() <= allowed_option_keys:
+                    raise UnsupportedWorkflowError("Unsupported model runtime options")
+                model = model.model_copy(update={"runtime_options": runtime_options})
             messages = TypeAdapter(list[Message]).validate_json(request.input_json)
             if not messages:
                 raise ValueError("Empty prompt")
-            for text in self._stream_model(run, model, messages):
+            for item in self._stream_model(run, model, messages):
                 if not context.is_active():
                     return
-                yield rt.ModelChunk(delta_json=json.dumps({"text": text}).encode())
+                if isinstance(item, ModelChunkData):
+                    delta: dict[str, JsonValue] = {"text": item.text}
+                    if item.tool_calls:
+                        delta["tool_calls"] = item.tool_calls
+                    yield rt.ModelChunk(
+                        delta_json=json.dumps(delta, ensure_ascii=False).encode(),
+                        usage_json=json.dumps(item.usage, ensure_ascii=False).encode() if item.usage else b"",
+                    )
+                else:
+                    yield rt.ModelChunk(delta_json=json.dumps({"text": item}).encode())
+
+    @override
+    def CountTokens(self, request: rt.CountTokensRequest, context: grpc.ServicerContext) -> rt.CountTokensResponse:
+        """Estimate token count for prompt messages under an active run's tenant model."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            self._store.active_graph(run, local_task_id=None, tool_path=())
+            messages = TypeAdapter(list[Message]).validate_json(request.input_json)
+            model = ChatModel(provider=request.model.provider, name=request.model.model, mode="chat")
+            if self._count_tokens is not None:
+                tokens = max(0, int(self._count_tokens(run, model, messages)))
+            else:
+                tokens = max(1, len(request.input_json) // 4)
+            return rt.CountTokensResponse(tokens=tokens)
+
+    @override
+    def ModerateInput(self, request: rt.ModerateRequest, context: grpc.ServicerContext) -> rt.ModerateResponse:
+        """Apply configured host input moderation for an active run."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            self._store.active_graph(run, local_task_id=None, tool_path=())
+            if self._moderate_input is None:
+                return rt.ModerateResponse(blocked=False)
+            inputs = _object.validate_json(request.inputs_json or b"{}")
+            result = self._moderate_input(run, request.text, inputs)
+            return rt.ModerateResponse(
+                blocked=result.blocked,
+                reason=result.reason,
+                replacement=result.replacement,
+            )
+
+    @override
+    def ModerateOutput(self, request: rt.ModerateRequest, context: grpc.ServicerContext) -> rt.ModerateResponse:
+        """Apply configured host output moderation for an active run."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            self._store.active_graph(run, local_task_id=None, tool_path=())
+            if self._moderate_output is None:
+                return rt.ModerateResponse(blocked=False)
+            result = self._moderate_output(run, request.text)
+            return rt.ModerateResponse(
+                blocked=result.blocked,
+                reason=result.reason,
+                replacement=result.replacement,
+            )
 
     @override
     def InvokeTool(self, request: rt.InvokeToolRequest, context: grpc.ServicerContext) -> Iterator[rt.ToolEvent]:
@@ -706,13 +778,23 @@ class RuntimeHost(
 
     @override
     def FinishRun(self, request: rt.FinishRunRequest, context: grpc.ServicerContext) -> rt.Empty:
-        """Persist a matching terminal result; identical deliveries are safe to repeat."""
+        """Persist a matching terminal result and optional token usage; identical deliveries are safe to repeat."""
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
             terminal = Terminal(request.status)
-            if request.trigger_delivery_id or request.usage_json:
-                raise UnsupportedWorkflowError("Trigger and usage settlement are unsupported")
+            if request.trigger_delivery_id:
+                raise UnsupportedWorkflowError("Trigger settlement is unsupported")
             if terminal == Terminal.SUCCEEDED and request.error:
                 raise ValueError("Successful run cannot contain an error")
-            self._store.finish(run, Result(terminal, _json_object(request.outputs_json), request.error))
+            usage: UsageSummary | None = None
+            if request.usage_json:
+                raw_usage = _object.validate_json(request.usage_json)
+                usage = UsageSummary(
+                    total_tokens=max(0, int(raw_usage.get("total_tokens") or 0)),  # type: ignore[arg-type]
+                    prompt_tokens=max(0, int(raw_usage.get("prompt_tokens") or 0)),  # type: ignore[arg-type]
+                    completion_tokens=max(0, int(raw_usage.get("completion_tokens") or 0)),  # type: ignore[arg-type]
+                    total_price=str(raw_usage.get("total_price") or "0"),
+                    currency=str(raw_usage.get("currency") or "USD")[:16],
+                )
+            self._store.finish(run, Result(terminal, _json_object(request.outputs_json), request.error, usage=usage))
             return rt.Empty()

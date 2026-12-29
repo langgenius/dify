@@ -197,6 +197,101 @@ def execute(
         # Reentry completes the same node execution already counted before the wait.
         previous_steps -= 1
     is_chatflow = not (bundle and bundle.workflow_tools) and "answer" in kinds
+    effective_query = request.query
+    if caps.moderate_input is not None and not checkpoint and not request.pause_before_start:
+        mod = caps.moderate_input(
+            rt.ModerateRequest(
+                text=effective_query,
+                inputs_json=json.dumps(inputs, ensure_ascii=False).encode(),
+            )
+        )
+        if mod.blocked:
+            if is_chatflow and mod.replacement:
+                emit("workflow_started", previous_steps=previous_steps)
+                emit(
+                    "app_event",
+                    event_pb=ApplicationEvent(
+                        event_type="message",
+                        message=MessageEvent(
+                            id=context.message_id,
+                            answer=mod.replacement,
+                        ),
+                    ),
+                )
+                if (
+                    caps.save_chat_message is not None
+                    and context.conversation_id
+                    and context.message_id
+                ):
+                    caps.save_chat_message(
+                        rt.SaveChatMessageRequest(
+                            conversation_id=context.conversation_id,
+                            message=rt.ChatMessage(
+                                message_id=context.message_id,
+                                query=effective_query,
+                                answer=mod.replacement,
+                                metadata_json=b"{}",
+                            ),
+                        )
+                    )
+                emit("workflow_finished", outputs={"answer": mod.replacement})
+                return
+            emit(
+                "workflow_failed",
+                error=mod.replacement or mod.reason or "Input blocked by moderation",
+            )
+            return
+        if mod.reason == "overridden" and is_chatflow:
+            effective_query = mod.replacement
+            pool.add(("sys", "query"), effective_query)
+
+    def _usage_payload() -> dict[str, object] | None:
+        u = engine.runtime_state.llm_usage
+        if u.total_tokens <= 0:
+            return None
+        return {
+            "prompt_tokens": u.prompt_tokens,
+            "completion_tokens": u.completion_tokens,
+            "total_tokens": u.total_tokens,
+            "total_price": str(u.total_price),
+            "currency": u.currency,
+        }
+
+    def _finalize_chat_answer() -> str:
+        final_answer = "".join(answer_parts)
+        if is_chatflow and caps.moderate_output is not None and final_answer:
+            out_mod = caps.moderate_output(rt.ModerateRequest(text=final_answer))
+            if out_mod.blocked or out_mod.reason == "overridden":
+                final_answer = out_mod.replacement
+                emit(
+                    "app_event",
+                    event_pb=ApplicationEvent(
+                        event_type="message_replace",
+                        message_replace=MessageEvent(
+                            id=context.message_id,
+                            answer=final_answer,
+                        ),
+                    ),
+                )
+        if (
+            is_chatflow
+            and caps.save_chat_message is not None
+            and context.conversation_id
+            and context.message_id
+        ):
+            caps.save_chat_message(
+                rt.SaveChatMessageRequest(
+                    conversation_id=context.conversation_id,
+                    message=rt.ChatMessage(
+                        message_id=context.message_id,
+                        query=effective_query,
+                        answer=final_answer,
+                        metadata_json=b"{}",
+                    ),
+                )
+            )
+        return final_answer
+
     answer_parts: list[str] = []
     event_stream = (
         filter_engine_events(
@@ -251,55 +346,28 @@ def execute(
                     ),
                 )
         elif isinstance(event, GraphRunSucceededEvent):
-            if (
-                is_chatflow
-                and caps.save_chat_message is not None
-                and context.conversation_id
-                and context.message_id
-            ):
-                caps.save_chat_message(
-                    rt.SaveChatMessageRequest(
-                        conversation_id=context.conversation_id,
-                        message=rt.ChatMessage(
-                            message_id=context.message_id,
-                            query=request.query,
-                            answer="".join(answer_parts),
-                            metadata_json=b"{}",
-                        ),
-                    )
-                )
+            _finalize_chat_answer()
             encoded_outputs = WorkflowRuntimeTypeConverter().to_json_encodable(
                 event.outputs or {}
             )
-            emit("workflow_finished", outputs=encoded_outputs)
+            finish_kwargs: dict[str, object] = {"outputs": encoded_outputs}
+            if usage := _usage_payload():
+                finish_kwargs["usage"] = usage
+            emit("workflow_finished", **finish_kwargs)
             return
         elif isinstance(event, GraphRunPartialSucceededEvent):
-            if (
-                is_chatflow
-                and caps.save_chat_message is not None
-                and context.conversation_id
-                and context.message_id
-            ):
-                caps.save_chat_message(
-                    rt.SaveChatMessageRequest(
-                        conversation_id=context.conversation_id,
-                        message=rt.ChatMessage(
-                            message_id=context.message_id,
-                            query=request.query,
-                            answer="".join(answer_parts),
-                            metadata_json=b"{}",
-                        ),
-                    )
-                )
+            _finalize_chat_answer()
             encoded_outputs = WorkflowRuntimeTypeConverter().to_json_encodable(
                 event.outputs or {}
             )
-            emit(
-                "workflow_finished",
-                outputs=encoded_outputs,
-                status="PARTIAL_SUCCEEDED",
-                exceptions_count=event.exceptions_count,
-            )
+            finish_kwargs = {
+                "outputs": encoded_outputs,
+                "status": "PARTIAL_SUCCEEDED",
+                "exceptions_count": event.exceptions_count,
+            }
+            if usage := _usage_payload():
+                finish_kwargs["usage"] = usage
+            emit("workflow_finished", **finish_kwargs)
             return
         elif isinstance(event, GraphRunFailedEvent):
             emit("workflow_failed", error=event.error or "graph execution failed")

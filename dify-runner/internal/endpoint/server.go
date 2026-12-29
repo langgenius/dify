@@ -242,6 +242,9 @@ func (s *Server) Invoke(ctx context.Context, req *app.InvokeRequest) (*app.Invok
 		if r.createdAt > 0 {
 			resp.CreatedAt = proto.Int64(r.createdAt)
 		}
+		if r.totalTokens > 0 {
+			resp.TotalTokens = proto.Int64(r.totalTokens)
+		}
 		return resp, nil
 	}
 }
