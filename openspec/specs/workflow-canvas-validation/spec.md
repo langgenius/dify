@@ -161,7 +161,7 @@ For each nonempty ordinary execution reference the canvas SHALL require an avail
 
 #### Scenario: Outputs collide across branches
 
-- **WHEN** separate End nodes expose `result` and ` result ` and a third exposes `Result`
+- **WHEN** separate End nodes expose `"result"` and `" result "` and a third exposes `"Result"`
 - **THEN** each of the first two receives a duplicate message for `result` and the third does not
 
 ### Requirement: Check transformation and assignment nodes
@@ -173,14 +173,14 @@ The checklist SHALL apply the following field checks independently of graph reac
 - **WHEN** the checklist evaluates a transformation or assignment
 - **THEN** it reports missing configuration according to the applicable row
 
-| Node | Required configuration |
-| --- | --- |
-| Code, Template Transform | Every declared input has a name and a nonempty selector. Code or template text respectively must be nonempty. Zero inputs are allowed. |
-| HTTP Request | A nonempty URL; binary mode also needs a file selection in the first body entry. This check does not parse the URL. |
-| Document Extractor | A nonempty input selector. |
-| Variable Aggregator | Ungrouped mode requires at least one selector. Grouped mode requires at least one group. Every listed selector must be nonempty; an individual group may have zero entries. |
-| Variable Assigner | Each operation needs a target. Clear, remove first and remove last need no operand. Set and arithmetic accept numbers including zero and Boolean false. Other operations require a value with nonzero length. |
-| List Operator | An input selector. With filtering enabled the first condition needs an operator, a key for a file list and a value unless the operator is value-free. Boolean false counts as supplied. |
+| Node                     | Required configuration                                                                                                                                                                                        |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Code, Template Transform | Every declared input has a name and a nonempty selector. Code or template text respectively must be nonempty. Zero inputs are allowed.                                                                        |
+| HTTP Request             | A nonempty URL; binary mode also needs a file selection in the first body entry. This check does not parse the URL.                                                                                           |
+| Document Extractor       | A nonempty input selector.                                                                                                                                                                                    |
+| Variable Aggregator      | Ungrouped mode requires at least one selector. Grouped mode requires at least one group. Every listed selector must be nonempty; an individual group may have zero entries.                                   |
+| Variable Assigner        | Each operation needs a target. Clear, remove first and remove last need no operand. Set and arithmetic accept numbers including zero and Boolean false. Other operations require a value with nonzero length. |
+| List Operator            | An input selector. With filtering enabled the first condition needs an operator, a key for a file list and a value unless the operator is value-free. Boolean false counts as supplied.                       |
 
 #### Scenario: Change a binary request to a text request
 
@@ -387,7 +387,7 @@ Both generations SHALL require at least one action, distinct IDs, nonblank IDs a
 
 #### Scenario: Reject repeated addresses or request links
 
-- **WHEN** V2 contains `A@example.org` and ` a@example.org `
+- **WHEN** V2 contains `"A@example.org"` and `" a@example.org "`
 - **THEN** the duplicate prevents validation
 - **AND** after removing it a body containing two request links still fails
 
