@@ -111,6 +111,7 @@ from graphon.enums import (
     WorkflowNodeExecutionStatus,
     WorkflowType,
 )
+from graphon.file import FILE_MODEL_IDENTITY, File, FileTransferMethod, FileType
 from graphon.graph import Graph
 from graphon.node_events import NodeRunResult, StreamChunkEvent, StreamCompletedEvent
 from graphon.node_events.base import NodeEventPayload
@@ -670,6 +671,111 @@ class TestWorkflowToolContainerCases:
             frame_registry["invocation:workflow-tool"]
         with pytest.raises(KeyError):
             runtime_state.get_container_frame("invocation:workflow-tool")
+
+    @staticmethod
+    def test_workflow_tool_handler_builds_files_from_dify_file_mappings(monkeypatch: pytest.MonkeyPatch) -> None:
+        def fake_remote_file_info(url: str) -> tuple[str, str, int]:
+            remote_files = {
+                "https://example.com/photo.png": ("image/png", "photo.png", 128),
+                "https://example.com/nested.jpg": ("image/jpeg", "nested.jpg", 256),
+            }
+            return remote_files[url]
+
+        monkeypatch.setattr("factories.file_factory.builders.get_remote_file_info", fake_remote_file_info)
+        handler, frame_registry, runtime_state, request, source_repository = (
+            _workflow_tool_container_container_handler(inputs={})
+        )
+        source_repository["source-workflow"] = replace(
+            source_repository["source-workflow"],
+            graph_config={
+                "nodes": [
+                    {"id": "source-start", "data": {"type": "start", "title": "Start", "variables": []}},
+                    {
+                        "id": "source-end",
+                        "data": {
+                            "type": "end",
+                            "title": "End",
+                            "outputs": [
+                                {"variable": "references", "value_selector": ["source-code", "references"]},
+                                {"variable": "nested", "value_selector": ["source-code", "nested"]},
+                                {"variable": "existing_file", "value_selector": ["source-code", "existing_file"]},
+                            ],
+                        },
+                    },
+                ],
+                "edges": [{"id": "source-edge", "source": "source-start", "target": "source-end"}],
+            },
+        )
+        remote_mapping: dict[str, object] = {
+            "dify_model_identity": FILE_MODEL_IDENTITY,
+            "transfer_method": "remote_url",
+            "type": "image",
+            "url": "https://example.com/photo.png",
+        }
+        nested_mapping: dict[str, object] = {
+            "dify_model_identity": FILE_MODEL_IDENTITY,
+            "transfer_method": "remote_url",
+            "type": "image",
+            "remote_url": "https://example.com/nested.jpg",
+        }
+        existing_file = File(
+            file_id="existing-file",
+            filename="existing.png",
+            file_type=FileType.IMAGE,
+            transfer_method=FileTransferMethod.REMOTE_URL,
+            remote_url="https://example.com/existing.png",
+            mime_type="image/png",
+            extension=".png",
+            size=64,
+        )
+        handler.handle_request(invocation_id="invocation", request=request)
+        child_pool = frame_registry["invocation:workflow-tool"].state.variable_pool
+        child_pool.add(("source-code", "references"), [remote_mapping])
+        child_pool.add(("source-code", "nested"), {"note": "plain", "attachment": nested_mapping})
+        child_pool.add(("source-code", "existing_file"), existing_file)
+        processor = NodeEventProcessor(
+            graph_execution=runtime_state.graph_execution,
+            event_stream=EventStream(layers=[]),
+            frame_registry=frame_registry,
+            container_handlers={BuiltinNodeTypes.TOOL: handler},
+        )
+
+        _dispatch_next_node(
+            expected_node_id="source-start",
+            runtime_state=runtime_state,
+            frame_registry=frame_registry,
+            processor=processor,
+        )
+        _dispatch_next_node(
+            expected_node_id="source-end",
+            runtime_state=runtime_state,
+            frame_registry=frame_registry,
+            processor=processor,
+        )
+
+        resume_task = runtime_state.ready_queue.get(timeout=0.01)
+        assert isinstance(resume_task, ResumeTask)
+        assert isinstance(resume_task.result, ContainerExecutionResult)
+        assert resume_task.result.node_run_result.outputs["references"].to_object() == [remote_mapping]
+        files_output = resume_task.result.node_run_result.to_node_run_result().outputs["files"]
+        assert isinstance(files_output, ArrayFileSegment)
+        built_files = files_output.value
+        assert [file.filename for file in built_files] == ["photo.png", "nested.jpg", "existing.png"]
+        assert [file.remote_url for file in built_files] == [
+            "https://example.com/photo.png",
+            "https://example.com/nested.jpg",
+            "https://example.com/existing.png",
+        ]
+        assert all(file.type == FileType.IMAGE for file in built_files)
+        assert all(file.transfer_method == FileTransferMethod.REMOTE_URL for file in built_files)
+
+    @staticmethod
+    def test_workflow_tool_handler_propagates_invalid_dify_file_mapping_error() -> None:
+        with pytest.raises(ValueError, match="transfer_method is required in file mapping"):
+            WorkflowToolContainerHandler._build_tool_outputs(
+                {"references": [{"dify_model_identity": FILE_MODEL_IDENTITY}]},
+                tenant_id="tenant",
+            )
 
     @staticmethod
     def test_workflow_tool_handler_restores_child_failure() -> None:
@@ -2102,3 +2208,107 @@ class TestWorkflowToolFileAccessCases:
                 accepted_files = files_output.value
                 assert len(accepted_files) == 1
                 assert accepted_files[0].filename == stored_file.name
+
+    @staticmethod
+    def test_workflow_tool_handler_enforces_file_ownership_for_dify_file_mappings(sqlite_session: Session) -> None:
+        def make_upload_file(*, name: str, tenant_id: str = "tenant", created_by: str = "user") -> UploadFile:
+            return UploadFile(
+                tenant_id=tenant_id,
+                storage_type=StorageType.LOCAL,
+                key=name,
+                name=name,
+                size=12,
+                extension="txt",
+                mime_type="text/plain",
+                created_by=created_by,
+                created_by_role=CreatorUserRole.END_USER,
+                created_at=datetime.now(UTC),
+                used=False,
+            )
+
+        owned_file = make_upload_file(name="owned.txt")
+        other_user_file = make_upload_file(name="other-user.txt", created_by="other-user")
+        other_tenant_file = make_upload_file(name="other-tenant.txt", tenant_id="other-tenant")
+        sqlite_session.add_all([owned_file, other_user_file, other_tenant_file])
+        sqlite_session.commit()
+        scope = FileAccessScope(
+            tenant_id="tenant",
+            user_id="user",
+            user_from=UserFrom.END_USER,
+            invoke_from=InvokeFrom.SERVICE_API,
+        )
+        handler, frame_registry, runtime_state, request, source_repository = (
+            _workflow_tool_container_container_handler(inputs={})
+        )
+        source_repository["source-workflow"] = replace(
+            source_repository["source-workflow"],
+            graph_config={
+                "nodes": [
+                    {"id": "source-start", "data": {"type": "start", "title": "Start", "variables": []}},
+                    {
+                        "id": "source-end",
+                        "data": {
+                            "type": "end",
+                            "title": "End",
+                            "outputs": [
+                                {"variable": "references", "value_selector": ["source-code", "references"]},
+                            ],
+                        },
+                    },
+                ],
+                "edges": [{"id": "source-edge", "source": "source-start", "target": "source-end"}],
+            },
+        )
+        handler.handle_request(invocation_id="invocation", request=request)
+        frame_registry["invocation:workflow-tool"].state.variable_pool.add(
+            ("source-code", "references"),
+            [
+                {
+                    "dify_model_identity": FILE_MODEL_IDENTITY,
+                    "transfer_method": "local_file",
+                    "type": "document",
+                    "related_id": owned_file.id,
+                }
+            ],
+        )
+        processor = NodeEventProcessor(
+            graph_execution=runtime_state.graph_execution,
+            event_stream=EventStream(layers=[]),
+            frame_registry=frame_registry,
+            container_handlers={BuiltinNodeTypes.TOOL: handler},
+        )
+
+        with bind_file_access_scope(scope):
+            _dispatch_next_node(
+                expected_node_id="source-start",
+                runtime_state=runtime_state,
+                frame_registry=frame_registry,
+                processor=processor,
+            )
+            _dispatch_next_node(
+                expected_node_id="source-end",
+                runtime_state=runtime_state,
+                frame_registry=frame_registry,
+                processor=processor,
+            )
+
+            resume_task = runtime_state.ready_queue.get(timeout=0.01)
+            assert isinstance(resume_task, ResumeTask)
+            assert isinstance(resume_task.result, ContainerExecutionResult)
+            files_output = resume_task.result.node_run_result.to_node_run_result().outputs["files"]
+            assert isinstance(files_output, ArrayFileSegment)
+            assert len(files_output.value) == 1
+            assert files_output.value[0].filename == owned_file.name
+
+            for denied_file in (other_user_file, other_tenant_file):
+                denied_mapping = {
+                    "dify_model_identity": FILE_MODEL_IDENTITY,
+                    "transfer_method": "local_file",
+                    "type": "document",
+                    "related_id": denied_file.id,
+                }
+                with pytest.raises(ValueError, match="Invalid upload file"):
+                    WorkflowToolContainerHandler._build_tool_outputs(
+                        {"references": [denied_mapping]},
+                        tenant_id="tenant",
+                    )
