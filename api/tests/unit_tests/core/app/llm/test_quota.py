@@ -625,6 +625,7 @@ def test_deduct_llm_quota_for_model_updates_free_quota_usage(quota_engine: Engin
     assert exhausted_quota_used == 13
 
 
+# spec: model-load-balancing/free-token-usage-above-the-remaining-balance-exhausts-the-bucket
 def test_deduct_llm_quota_for_model_caps_free_quota_and_raises_when_usage_exceeds_remaining(
     quota_engine: Engine,
     sqlite_session: Session,
