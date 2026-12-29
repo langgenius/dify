@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 from sqlalchemy import event, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from models.dataset import Dataset, DatasetKeywordTable, DocumentSegment
 from repositories.knowledge.keyword_table_repository import (
@@ -340,7 +340,7 @@ def test_load_dataset_keyword_table_reads_pending_row_rename_immediately_and_rol
 
 def test_load_dataset_keyword_table_handles_expired_deleted_identity(
     sqlite_session: Session,
-    sqlite_session_factory,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     dataset = Dataset(id="dataset-1", tenant_id="tenant-1", name="Test", created_by="author")
     row = DatasetKeywordTable(
@@ -364,7 +364,7 @@ def test_load_dataset_keyword_table_handles_expired_deleted_identity(
 
 def test_load_dataset_keyword_table_ignores_unrelated_expired_deleted_identity(
     sqlite_session: Session,
-    sqlite_session_factory,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     dataset = Dataset(id="dataset-1", tenant_id="tenant-1", name="Test", created_by="author")
     other_dataset = Dataset(id="dataset-2", tenant_id="tenant-1", name="Other", created_by="author")
@@ -397,7 +397,7 @@ def test_load_dataset_keyword_table_ignores_unrelated_expired_deleted_identity(
 
 def test_current_keyword_read_refreshes_stale_dirty_identity(
     sqlite_session: Session,
-    sqlite_session_factory,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     dataset = Dataset(id="dataset-1", tenant_id="tenant-1", name="Test", created_by="author")
     row = DatasetKeywordTable(

@@ -172,7 +172,7 @@ def _dataset_id(dataset: Dataset) -> str:
 
 def _pending_column_changes(row: object) -> bool:
     state = sa_inspect(row)
-    if state.deleted:
+    if state is None or state.deleted:
         return False
     return any(attribute.history.has_changes() for attribute in state.attrs)
 
@@ -255,19 +255,6 @@ def _pending_keyword_location(
     )
 
 
-def _caller_transaction_can_release(session: Session) -> bool:
-    transaction = session.get_transaction()
-    if transaction is None:
-        return True
-    if session.get_nested_transaction() is not None:
-        return False
-    if transaction.origin is not SessionTransactionOrigin.AUTOBEGIN:
-        return False
-    if session.new or session.deleted:
-        return False
-    return not any(_pending_column_changes(row) for row in session.dirty)
-
-
 def _read_location(
     dataset: Dataset,
     *,
@@ -277,12 +264,24 @@ def _read_location(
     pending, location = _pending_keyword_location(dataset, session=session)
     if pending:
         return location
-    release_caller_transaction = _caller_transaction_can_release(session)
+    caller_has_transaction_scope = (
+        session.get_transaction() is not None
+        or session.new
+        or session.dirty
+        or session.deleted
+        or session_has_checked_out_connection(session)
+    )
+    transaction_before = session.get_transaction()
     location = read_dataset_keyword_table_location(dataset, session=session, current=current)
-    if release_caller_transaction:
-        # The caller had no pending work and did not open an explicit
-        # transaction. Release the read transaction so storage I/O runs with
-        # no active database transaction.
+    transaction_after = session.get_transaction()
+    if (
+        not caller_has_transaction_scope
+        and transaction_before is None
+        and transaction_after is not None
+        and transaction_after.origin is SessionTransactionOrigin.AUTOBEGIN
+    ):
+        # Only the read query itself opened this transaction. Release it so
+        # storage I/O runs without holding a database transaction.
         session.rollback()
     return location
 
