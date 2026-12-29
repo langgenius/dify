@@ -1,4 +1,5 @@
 import json
+from typing import override
 
 import pytest
 from sqlalchemy import select
@@ -201,9 +202,10 @@ def test_load_dataset_keyword_table_releases_caller_transaction_before_storage(
     observed_checked_out: list[bool] = []
 
     class ObservingStorage(KeywordStorage):
-        def load_once(self, storage_key: str) -> bytes:
+        @override
+        def load_once(self, key: str) -> bytes:
             observed_checked_out.append(sqlite_session.in_transaction())
-            return super().load_once(storage_key)
+            return super().load_once(key)
 
     storage = ObservingStorage({key: b'{"__data__":{"table":{"term":["node-1"]}}}'})
 
