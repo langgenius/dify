@@ -124,7 +124,7 @@ Workflows and Chatflows SHALL support uniquely named `string`, `number`, `secret
 - **GIVEN** a draft with a stored secret variable `API_KEY` and a string variable `REGION`
 - **WHEN** an editor renames `API_KEY` while echoing its masked placeholder, adds an `llm` environment variable whose chat/completion mode matches referencing `LLM` nodes, and deletes `REGION`
 - **THEN** the renamed secret keeps its original stored value, `REGION` is removed, and the `llm` variable is saved
-- **AND** duplicate variable names or masked placeholders supplied for new or non-secret variables are rejected
+- **AND** duplicate names are rejected. In the console a plain string equal to the mask is saved literally on replacement or patch. The OpenAPI variable setter rejects that placeholder for a non-secret variable or an identifier without a stored secret
 
 ### Requirement: Define Chatflow conversation variables and keep canvas references synchronized
 
