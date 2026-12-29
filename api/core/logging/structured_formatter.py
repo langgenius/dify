@@ -2,11 +2,24 @@
 
 import logging
 import traceback
+from collections.abc import Mapping
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, NotRequired, TypedDict, override
 
 from configs import dify_config
+from core.logging.context import IdentityContext, get_logging_context, get_trace_context
 from libs import json_codec
+
+_API_ROOT = Path(__file__).parents[2]
+
+
+def _caller(record: logging.LogRecord) -> str:
+    """Qualify API sources without exposing installation paths for dependencies."""
+    path = Path(record.pathname)
+    if path.is_relative_to(_API_ROOT) and "site-packages" not in path.parts:
+        return f"{path.relative_to(_API_ROOT).as_posix()}:{record.lineno}"
+    return f"{record.filename}:{record.lineno}"
 
 
 class IdentityDict(TypedDict, total=False):
@@ -63,31 +76,34 @@ class StructuredJSONFormatter(logging.Formatter):
         return json_codec.dumps(log_dict, default=str).decode()
 
     def _build_log_dict(self, record: logging.LogRecord) -> LogDict:
-        # Core fields
+        """Serialize one emission snapshot and leave the caller’s business attributes unchanged."""
         log_dict: LogDict = {
             "ts": datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
             "severity": self.SEVERITY_MAP.get(record.levelno, "INFO"),
             "service": self._service_name,
-            "caller": f"{record.filename}:{record.lineno}",
+            "caller": _caller(record),
             "message": record.getMessage(),
         }
 
-        # Trace context (from TraceContextFilter)
-        trace_id = getattr(record, "trace_id", "")
-        span_id = getattr(record, "span_id", "")
-
-        if trace_id:
+        # Use the emission-time snapshot when filtered, even when formatting later.
+        fields = vars(record)
+        if "_dify_trace_context" in fields:
+            trace_id, span_id = fields["_dify_trace_context"]
+        else:
+            trace_id, span_id = get_trace_context()
+        if trace_id and span_id:
             log_dict["trace_id"] = trace_id
-        if span_id:
             log_dict["span_id"] = span_id
 
-        # Identity context (from IdentityContextFilter)
-        identity = self._extract_identity(record)
+        context = fields.get("_dify_logging_context") or get_logging_context()
+        identity = self._extract_identity(record, context.identity)
         if identity:
             log_dict["identity"] = identity
 
-        # Dynamic attributes
-        attributes = getattr(record, "attributes", None)
+        # Preserve business extras without mutating a mapping shared by handlers.
+        extras = fields.get("attributes")
+        attributes = dict(extras) if isinstance(extras, Mapping) else {}
+        attributes.update(context.execution_attributes())
         if attributes:
             log_dict["attributes"] = attributes
 
@@ -99,10 +115,15 @@ class StructuredJSONFormatter(logging.Formatter):
 
         return log_dict
 
-    def _extract_identity(self, record: logging.LogRecord) -> IdentityDict | None:
-        tenant_id = getattr(record, "tenant_id", None)
-        user_id = getattr(record, "user_id", None)
-        user_type = getattr(record, "user_type", None)
+    def _extract_identity(self, record: logging.LogRecord, snapshot: IdentityContext) -> IdentityDict | None:
+        """Use the emission snapshot as a unit when the identity filter is absent."""
+        fields = vars(record)
+        if fields.keys().isdisjoint(("tenant_id", "user_id", "user_type")):
+            tenant_id, user_id, user_type = snapshot
+        else:
+            tenant_id = fields.get("tenant_id")
+            user_id = fields.get("user_id")
+            user_type = fields.get("user_type")
 
         if not any([tenant_id, user_id, user_type]):
             return None

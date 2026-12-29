@@ -166,4 +166,4 @@ Güvenlik açıklarını GitHub Security Advisories üzerinden gizli olarak bild
 
 ## Lisans
 
-[Dify Açık Kaynak Lisansı](../../LICENSE), Apache 2.0 lisansına dayanır ve ek koşullar içerir.
+[Apache License, Version 2.0](../../LICENSE)

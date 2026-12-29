@@ -26,7 +26,7 @@ import { getErrorMessage } from '@/utils/error-message'
 import { AgentConfigurationPanel } from './configuration'
 import { AgentBuildDraftBar } from './configuration/build-draft-bar'
 import { ClearSessionConfirmDialogContent } from './confirm-clear-session-dialog'
-import { AgentDraftConflict } from './draft-conflict'
+import { AgentDraftConflict, AgentDraftDiscardDialog } from './draft-conflict'
 import { AgentConfigurePageLoading } from './page-loading'
 import { AgentBuildPanelBackground } from './preview/build-background'
 import { AgentChatFeaturesPanel } from './preview/chat-features-panel'
@@ -591,6 +591,7 @@ function AgentRosterEditorContent({
           )}
         </div>
       </section>
+      {hasDraftConflict && <AgentDraftDiscardDialog hasDraftConflict />}
       <Dialog handle={workingDirectoryDialog}>
         {({ payload }) => <AgentWorkingDirectoryDialogContent source={payload} />}
       </Dialog>

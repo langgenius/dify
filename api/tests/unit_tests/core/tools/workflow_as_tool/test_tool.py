@@ -300,6 +300,7 @@ def test_workflow_tool_should_raise_tool_invoke_error_when_result_has_error_fiel
     assert exc_info.value.args == ("oops",)
 
 
+# spec: workflow-tools/paused-workflow-tool-execution-fails-cleanly
 def test_workflow_tool_rejects_paused_generator_result(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
@@ -313,6 +314,7 @@ def test_workflow_tool_rejects_paused_generator_result(
     assert len(generate_calls) == 1
 
 
+# spec: workflow-tools/direct-invocation-disables-pauses-and-human-input
 def test_legacy_tool_disables_human_input(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
@@ -352,6 +354,7 @@ def test_workflow_tool_passes_parent_trace_session_id(
     assert call_kwargs["args"]["trace_session_id"] == "session-1"
 
 
+# spec: workflow-tools/workflow-tool-execution-isolates-trace-metadata-and-emits-typed-outputs
 def test_workflow_tool_keeps_user_inputs_named_like_trace_runtime_keys(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
@@ -421,6 +424,7 @@ def test_workflow_tool_can_clear_trace_metadata(
     assert "trace_session_id" not in call_kwargs["args"]
 
 
+# spec: workflow-tools/workflow-tool-execution-isolates-trace-metadata-and-emits-typed-outputs
 def test_workflow_tool_should_generate_variable_messages_for_outputs(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,

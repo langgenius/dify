@@ -1321,6 +1321,7 @@ def start_workflow(case: RecoveryCase, workflow_run_id: str) -> TraceRun:
         (WorkflowExecutionStatus.STOPPED, True),
     ],
 )
+# spec: tracing-agent-collection/settled-finished-workflow-recovers-its-dropped-terminal
 def test_workflow_recovery_requires_committed_terminal_state(
     case: RecoveryCase, status: WorkflowExecutionStatus, finished: bool
 ) -> None:

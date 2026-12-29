@@ -16,6 +16,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
+from core.db.session_factory import get_session_maker
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
@@ -503,7 +504,7 @@ def archive_workflow_runs_plan(
     if include_archived:
         click.echo(click.style("--include-archived is a no-op for V2 bundle archive plans.", fg="yellow"))
 
-    session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
+    session_maker = get_session_maker()
     rows: list[WorkflowRunArchivePlanRow] = []
     for prefix in _HEX_PREFIXES:
         try:
@@ -701,7 +702,7 @@ def archive_workflow_runs(
             )
         )
 
-    session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
+    session_maker = get_session_maker()
     try:
         tenant_plan = _resolve_archive_tenant_ids_from_plan(
             session_maker=session_maker,
@@ -995,7 +996,11 @@ def restore_workflow_runs(
     assert target_month is not None
     target_year, target_month_number = _parse_archive_target_month(target_month)
     catalog_cursor = _parse_archive_catalog_cursor(after_catalog_id)
-    bundle_restorer = WorkflowRunBundleArchiveMaintenance(dry_run=dry_run, strict_content_validation=True)
+    bundle_restorer = WorkflowRunBundleArchiveMaintenance(
+        dry_run=dry_run,
+        strict_content_validation=True,
+        session_factory=get_session_maker(),
+    )
     summary = bundle_restorer.restore_batch(
         tenant_ids=parsed_tenant_ids,
         target_year=target_year,
@@ -1191,7 +1196,11 @@ def delete_archived_workflow_runs(
         if run_shard_index is not None and run_shard_total is not None
         else None
     )
-    bundle_deleter = WorkflowRunBundleArchiveMaintenance(dry_run=dry_run, strict_content_validation=True)
+    bundle_deleter = WorkflowRunBundleArchiveMaintenance(
+        dry_run=dry_run,
+        strict_content_validation=True,
+        session_factory=get_session_maker(),
+    )
     if run_shard_total is not None:
         try:
             bundle_deleter.validate_catalog_shards(

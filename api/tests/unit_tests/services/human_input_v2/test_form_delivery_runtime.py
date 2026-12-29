@@ -3091,6 +3091,7 @@ def web_app_approval(
     from configs import dify_config
     from controllers.web import web_ns
     from core.db.session_factory import session_factory
+    from extensions import ext_request_logging
     from extensions.ext_application_services import build_application_services
     from extensions.ext_redis import redis_client
     from libs.external_api import ExternalApi
@@ -3178,6 +3179,7 @@ def web_app_approval(
     monkeypatch.setattr(session_factory, "create_session", context.sessions)
     monkeypatch.setattr(dify_config, "SECRET_KEY", "web-approval-test-signing-key-at-least-32-bytes")
     app = Flask(__name__)
+    ext_request_logging.init_app(app)
     app.extensions["application_services"] = build_application_services(
         database_client=context.sessions,
         deployment_edition=dify_config.DEPLOYMENT_EDITION,

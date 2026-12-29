@@ -48,6 +48,20 @@ class DeploymentConfig(BaseSettings):
         default=False,
     )
 
+    REQUEST_ID_TRUSTED_PROXY_CIDRS: str = Field(
+        description="Comma-separated CIDRs of immediate proxies that replace X-Request-ID on every request. "
+        "When set, the immediate peer must match even if a proof is valid.",
+        default="",
+    )
+
+    REQUEST_ID_TRUSTED_PROXY_SECRET: str = Field(
+        description="Shared HMAC secret for verifying X-Dify-Request-ID-Proof. "
+        "With neither a secret nor proxy CIDRs configured, the API generates all request IDs.",
+        default="",
+        repr=False,
+        exclude=True,
+    )
+
     DEPLOYMENT_EDITION: DeploymentEdition = Field(
         description="Product edition of the application.",
         default=DeploymentEdition.COMMUNITY,
