@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 import meteorjson
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -154,7 +154,15 @@ def load_dataset_keyword_table_payload(
         data=location.data,
         decode_sets=False,
     )
-    return KeywordTablePayload.model_validate(raw_payload) if raw_payload is not None else None
+    if raw_payload is None:
+        return None
+    try:
+        return KeywordTablePayload.model_validate(raw_payload)
+    except ValidationError as error:
+        missing_issues = [issue for issue in error.errors() if issue["type"] == "missing"]
+        if missing_issues:
+            raise KeyError(str(missing_issues[0]["loc"][-1])) from error
+        raise
 
 
 def _read_location(

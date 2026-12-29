@@ -3,7 +3,6 @@ from typing import override
 from unittest.mock import patch
 
 import pytest
-from pydantic import ValidationError
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
@@ -249,5 +248,5 @@ def test_load_dataset_keyword_table_payload_rejects_missing_table() -> None:
     storage = KeywordStorage({key: b'{"__data__":{"index_id":"dataset-1","summary":null}}'})
     location = DatasetKeywordTableLocation(tenant_id="tenant-1", dataset_id="dataset-1", storage_type="file", data=None)
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(KeyError, match="table"):
         load_dataset_keyword_table_payload(storage=storage, location=location)
