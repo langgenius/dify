@@ -937,7 +937,7 @@ def test_non_pipe_publish_failure_propagates_after_fallback(
         redis_errors.AuthorizationError("unauthorized"),
         redis_errors.BusyLoadingError("loading"),
         redis_errors.ResponseError("pool exhausted"),
-        ConnectionRefusedError("connection refused"),
+        ConnectionRefusedError(errno.ECONNREFUSED, "refused"),
     ],
     ids=lambda failure: type(failure).__name__,
 )
@@ -946,14 +946,31 @@ def test_specific_reconnect_failure_propagates_after_old_socket_breaks(
 ) -> None:
     """A specific reconnect failure remains visible when Redis retries after an old pipe error."""
     old_pipe = BrokenPipeError("old socket")
-    if isinstance(failure, ConnectionRefusedError):
-        reconnect_error = redis_errors.ConnectionError("reconnect failed")
-        reconnect_error.__cause__ = failure
-    else:
-        reconnect_error = failure
-    reconnect_error.__context__ = old_pipe
 
-    _assert_publish_failure_propagates(response_publisher, reconnect_error)
+    def fail_reconnect() -> Never:
+        try:
+            raise failure
+        except ConnectionRefusedError as cause:
+            raise redis_errors.ConnectionError("reconnect failed") from cause
+
+    def reconnect() -> Never:
+        try:
+            raise old_pipe
+        except BrokenPipeError:
+            fail_reconnect()
+
+    expected_error = redis_errors.ConnectionError if isinstance(failure, ConnectionRefusedError) else type(failure)
+    with pytest.raises(expected_error) as reconnect_error:
+        reconnect()
+
+    assert failure.__context__ is old_pipe
+    if isinstance(failure, ConnectionRefusedError):
+        assert reconnect_error.value.__cause__ is failure
+    else:
+        assert reconnect_error.value is failure
+
+    _assert_publish_failure_propagates(response_publisher, reconnect_error.value)
+    assert old_pipe.__traceback__ is not None
 
 
 def test_redis_failure_with_suppressed_pipe_context_propagates(response_publisher: _ResponsePublisher) -> None:
