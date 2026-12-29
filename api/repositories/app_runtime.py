@@ -906,7 +906,7 @@ class SQLRuntimeStore:
             row = self._active_snapshot(session, run)
             graph, app_id, inputs = row.graph, row.app_id, row.inputs
             if path:
-                if not self._allow_tools:
+                if not (self._allow_tools or self._policy.allow_workflow_tools):
                     raise MissingPublicationError("Workflow Tool unavailable")
                 try:
                     graph, app_id, inputs = resolve_text_inputs(session, run.revision, graph, inputs, path)
@@ -997,7 +997,7 @@ class SQLRuntimeStore:
         """Return bounded, tenant- and actor-owned text uploads or reject the entire set."""
         if not ids:
             return []
-        if not self._allow_uploads or not self._allow_tools or len(ids) > 32:
+        if not self._allow_uploads or not (self._allow_tools or self._policy.allow_workflow_tools) or len(ids) > 32:
             raise UnsupportedWorkflowError("Standalone uploads unavailable")
         rows = session.scalars(
             select(UploadFile).where(
@@ -1036,7 +1036,7 @@ class SQLRuntimeStore:
                 triggered_from=record.triggered_from,
             )
             if path:
-                if not self._allow_tools:
+                if not (self._allow_tools or self._policy.allow_workflow_tools):
                     raise MissingPublicationError("Upload unavailable")
                 if extractor_upload(session, run.revision, record.graph, record.inputs, path, node_id) != file_id:
                     raise MissingPublicationError("Upload unavailable")
@@ -1111,7 +1111,7 @@ class SQLRuntimeStore:
             if not record or not record.graph or record.status != WorkflowExecutionStatus.RUNNING:
                 raise MissingPublicationError("Active run unavailable")
             parents = {n.parent_execution_id for n in nodes if n.parent_execution_id}
-            if parents and not self._allow_tools:
+            if parents and not (self._allow_tools or self._policy.allow_workflow_tools):
                 raise UnsupportedWorkflowError("Workflow Tool persistence disabled")
             sources = pinned_sources(session, record.tenant_id, record.workflow_id) if parents else {}
             graphs = {
@@ -1864,7 +1864,7 @@ class SQLRuntimeStore:
             if not graph:
                 raise MissingPublicationError("Active run unavailable")
             if tool_path:
-                if local_task_id or not self._allow_tools:
+                if local_task_id or not (self._allow_tools or self._policy.allow_workflow_tools):
                     raise MissingPublicationError("Workflow Tool unavailable")
                 return resolve_tool_graph(session, run.revision, graph, tool_path)
             return graph

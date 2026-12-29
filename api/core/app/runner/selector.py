@@ -176,7 +176,6 @@ def select_backend(
     policy = runtime_policy_from_config()
     if (
         dify_config.WORKFLOW_RUNTIME_BACKEND != RuntimeBackend.APP_RUNNER
-        or (app.tenant_id, app.id, workflow.id) not in dify_config.APP_RUNNER_ROUTES
         or workflow.id != app.workflow_id
         or workflow.version == Workflow.VERSION_DRAFT
         or not _admitted_published_actor(user=user, invoke_from=invoke_from)
@@ -294,7 +293,6 @@ def selected_draft_request(
     policy = runtime_policy_from_config()
     if (
         dify_config.WORKFLOW_RUNTIME_BACKEND != RuntimeBackend.APP_RUNNER
-        or (app.tenant_id, app.id, workflow.id) not in dify_config.APP_RUNNER_ROUTES
         or workflow.version != Workflow.VERSION_DRAFT
         or app.mode not in {AppMode.WORKFLOW, AppMode.ADVANCED_CHAT}
         or (args.get("files") and not policy.allow_uploads)
@@ -331,7 +329,6 @@ def selected_trigger_request(
     policy = runtime_policy_from_config()
     if (
         dify_config.WORKFLOW_RUNTIME_BACKEND != RuntimeBackend.APP_RUNNER
-        or (app.tenant_id, app.id, workflow.id) not in dify_config.APP_RUNNER_ROUTES
         or app.mode != AppMode.WORKFLOW
         or workflow.type != WorkflowType.WORKFLOW
         or workflow.version == Workflow.VERSION_DRAFT

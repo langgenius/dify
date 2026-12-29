@@ -988,9 +988,7 @@ def chat_model(config: dict[str, JsonValue], *, llm_env_vars: Mapping[str, ChatM
     return model
 
 
-def selected_model(
-    graph: str, node_id: str, *, llm_env_vars: Mapping[str, ChatModel] | None = None
-) -> ChatModel:
+def selected_model(graph: str, node_id: str, *, llm_env_vars: Mapping[str, ChatModel] | None = None) -> ChatModel:
     """Select the model exclusively from the admitted graph (LLM, QuestionClassifier, or ParameterExtractor)."""
     nodes = _object.validate_json(graph).get("nodes")
     if isinstance(nodes, list):
@@ -1113,6 +1111,7 @@ class RuntimePolicy:
     """Single admission policy shared by backend selection, publication loading, and RuntimeHost."""
 
     allow_tools: bool = False
+    allow_workflow_tools: bool = True
     allow_uploads: bool = False
     read_only_tools: frozenset[tuple[str, str, str]] = frozenset()
     allow_knowledge: bool = False
@@ -1134,6 +1133,7 @@ def published_dsl(
     effective_http = policy.allow_http if policy is not None else allow_http
     effective_knowledge = policy.allow_knowledge if policy is not None else False
     effective_tools = policy.allow_tools if policy is not None else False
+    effective_workflow_tools = policy.allow_workflow_tools if policy is not None else False
     effective_uploads = policy.allow_uploads if policy is not None else False
     effective_human_input = policy.allow_human_input if policy is not None else False
     try:
@@ -1199,12 +1199,14 @@ def published_dsl(
             }
         elif (
             kind == BuiltinNodeTypes.TOOL
-            and effective_tools
             and isinstance(config, dict)
             and isinstance(node_id, str)
             and (
-                config.get("provider_type") in _HOSTED_TOOL_PROVIDER_TYPES
-                or config.get("provider_type") == ToolProviderKind.WORKFLOW
+                (effective_tools and config.get("provider_type") in _HOSTED_TOOL_PROVIDER_TYPES)
+                or (
+                    (effective_tools or effective_workflow_tools)
+                    and config.get("provider_type") == ToolProviderKind.WORKFLOW
+                )
             )
         ):
             if (config.get("credential_source") or CredentialSource.WORKSPACE) != CredentialSource.WORKSPACE:

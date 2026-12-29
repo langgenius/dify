@@ -871,19 +871,12 @@ class InnerAPIConfig(BaseSettings):
         description="Route published Service API workflow text LLM nodes through the configured API runtime",
         default=False,
     )
-    APP_RUNTIME_WORKFLOW_TOOLS_ENABLED: bool = Field(
-        description="Pin supported Workflow Tool dependencies on publish for the standalone runner",
-        default=False,
-    )
-    APP_RUNTIME_HUMAN_INPUT_ENABLED: bool = Field(
-        default=False, description="Enable standalone Human Input v2 initiator approvals"
-    )
     APP_RUNNER_RESUME_ENDPOINT: str | None = Field(
         default=None, description="Trusted Application gRPC host:port for direct approval resumes after commit"
     )
     WORKFLOW_RUNTIME_BACKEND: RuntimeBackend = Field(
         default=RuntimeBackend.LEGACY,
-        description="Enable standalone dispatch for explicitly selected Service API publications",
+        description="Select workflow/chatflow execution backend (legacy embedded or standalone apprunner)",
     )
     APP_RUNNER_ENDPOINT: str | None = Field(
         default=None, description="Stable Application gRPC host:port for CE invocation, stop and replay"
@@ -891,26 +884,6 @@ class InnerAPIConfig(BaseSettings):
     APP_RUNNER_ALLOW_INSECURE_CHANNEL: bool = Field(
         default=False,
         description="Allow plaintext gRPC to APP_RUNNER_ENDPOINT on trusted private container networks",
-    )
-    APP_RUNNER_ROUTES: frozenset[tuple[str, str, str]] = Field(
-        default=frozenset(), description="Exact tenant, app and published workflow ID triples for standalone dispatch"
-    )
-    APP_RUNTIME_KNOWLEDGE_ENABLED: bool = Field(
-        default=False, description="Allow standalone text retrieval from published workflow dataset bindings"
-    )
-    APP_RUNTIME_SANDBOX_ENABLED: bool = Field(
-        default=False, description="Allow standalone Code and Template Transform execution via RuntimeHost sandbox"
-    )
-    APP_RUNTIME_HTTP_ENABLED: bool = Field(
-        default=False, description="Allow standalone no-auth HTTP Request execution via RuntimeHost SSRF proxy"
-    )
-    APP_RUNTIME_READ_ONLY_TOOLS: frozenset[tuple[str, str, str]] = Field(
-        default=frozenset(),
-        description="Reviewed read-only text tools: JSON triples [provider_type, provider_id, tool_name]",
-    )
-    APP_RUNTIME_UPLOADS_ENABLED: bool = Field(
-        description="Read signed local system uploads and authorize named text uploads in pinned Workflow Tools",
-        default=False,
     )
 
 

@@ -6,6 +6,7 @@ from collections.abc import Iterator
 
 import grpc
 import httpx
+from dify_runner_core.constants import MetadataFilteringMode
 from flask import Flask
 from pydantic import JsonValue, TypeAdapter
 from sqlalchemy import select
@@ -89,11 +90,7 @@ def main() -> None:
     _, app = create_app()
     with app.app_context():
         sessions = sessionmaker(ext_database.db.engine, expire_on_commit=False)
-        retrieve = (
-            build_search(app, application_services().knowledge.retrieval)
-            if dify_config.APP_RUNTIME_KNOWLEDGE_ENABLED
-            else None
-        )
+        retrieve = build_search(app, application_services().knowledge.retrieval)
 
     def _to_prompt_messages(messages: list[Message]) -> list[PromptMessage]:
         roles = {"user": UserPromptMessage, "system": SystemPromptMessage, "assistant": AssistantPromptMessage}
@@ -197,9 +194,9 @@ def main() -> None:
         stream_model,
         build_tool_stream(app, sessions),
         retrieve,
-        execute_code=build_code_executor() if dify_config.APP_RUNTIME_SANDBOX_ENABLED else None,
-        render_template=build_template_renderer() if dify_config.APP_RUNTIME_SANDBOX_ENABLED else None,
-        http_proxy=build_http_proxy() if dify_config.APP_RUNTIME_HTTP_ENABLED else None,
+        execute_code=build_code_executor(),
+        render_template=build_template_renderer(),
+        http_proxy=build_http_proxy(),
         count_tokens=count_tokens,
         moderate_input=build_input_moderator(app, sessions),
         moderate_output=build_output_moderator(app, sessions),
@@ -277,6 +274,13 @@ def build_search(app: Flask, retriever: KnowledgeRetriever) -> RetrieveKnowledge
             ModelConfig.model_validate(spec.metadata_model_config) if spec.metadata_model_config else None
         )
         with app.app_context():
+            filtering_mode = (
+                "automatic"
+                if spec.metadata_filtering_mode == MetadataFilteringMode.AUTOMATIC
+                else "manual"
+                if spec.metadata_filtering_mode == MetadataFilteringMode.MANUAL
+                else "disabled"
+            )
             result = retriever.retrieve(
                 KnowledgeRetrievalRequest(
                     tenant_id=run.revision.tenant_id,
@@ -290,7 +294,7 @@ def build_search(app: Flask, retriever: KnowledgeRetriever) -> RetrieveKnowledge
                     model_name=model_name,
                     model_mode=model_mode,
                     completion_params=completion_params,
-                    metadata_filtering_mode=spec.metadata_filtering_mode,
+                    metadata_filtering_mode=filtering_mode,
                     metadata_filtering_conditions=metadata_conditions,
                     metadata_model_config=metadata_model,
                     top_k=top_k,

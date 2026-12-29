@@ -4,9 +4,8 @@
 # Usage (from docker/):
 #   docker compose -f docker-compose.yaml -f docker-compose.app-runner.yaml up -d --build
 #
-# Route a published workflow to the standalone runner:
-#   APP_RUNNER_ROUTES='[["<tenant-id>","<app-id>","<workflow-id>"]]' \
-#     docker compose -f docker-compose.yaml -f docker-compose.app-runner.yaml up -d api app_runtime app_runner
+# All admitted Workflow and Chatflow runs automatically dispatch to app_runner
+# when WORKFLOW_RUNTIME_BACKEND=apprunner; unsupported runs fall back to Embedded.
 
 x-api-build: &api-build
   context: ..
@@ -18,13 +17,6 @@ x-app-runtime-env: &app-runtime-env
   APP_RUNNER_ENDPOINT: api:${APP_RUNNER_PORT:-50051}
   APP_RUNNER_RESUME_ENDPOINT: api:${APP_RUNNER_PORT:-50051}
   APP_RUNNER_ALLOW_INSECURE_CHANNEL: "true"
-  APP_RUNNER_ROUTES: ${APP_RUNNER_ROUTES:-[]}
-  APP_RUNTIME_SANDBOX_ENABLED: ${APP_RUNTIME_SANDBOX_ENABLED:-true}
-  APP_RUNTIME_HTTP_ENABLED: ${APP_RUNTIME_HTTP_ENABLED:-true}
-  APP_RUNTIME_KNOWLEDGE_ENABLED: ${APP_RUNTIME_KNOWLEDGE_ENABLED:-true}
-  APP_RUNTIME_HUMAN_INPUT_ENABLED: ${APP_RUNTIME_HUMAN_INPUT_ENABLED:-true}
-  APP_RUNTIME_WORKFLOW_TOOLS_ENABLED: ${APP_RUNTIME_WORKFLOW_TOOLS_ENABLED:-true}
-  APP_RUNTIME_READ_ONLY_TOOLS: ${APP_RUNTIME_READ_ONLY_TOOLS:-[]}
 
 services:
   init_permissions:

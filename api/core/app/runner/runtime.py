@@ -151,7 +151,7 @@ upload_runtime: ContextVar[LocalRuntime | None] = ContextVar("upload_runtime", d
 def bind_runtime(entity: WorkflowAppGenerateEntity, *, published: bool) -> Generator[None]:
     """Bind only published Service API end-user workflows. Close the channel on every worker exit."""
     enabled = (
-        (dify_config.APP_RUNTIME_MODEL_ENABLED or dify_config.APP_RUNTIME_UPLOADS_ENABLED)
+        dify_config.APP_RUNTIME_MODEL_ENABLED
         and published
         and entity.invoke_from == InvokeFrom.SERVICE_API
         and entity.user_from == UserFrom.END_USER
@@ -176,7 +176,7 @@ def bind_runtime(entity: WorkflowAppGenerateEntity, *, published: bool) -> Gener
             entity.task_id,
         )
     token = model_runtime.set(runtime if dify_config.APP_RUNTIME_MODEL_ENABLED else None)
-    file_token = upload_runtime.set(runtime if dify_config.APP_RUNTIME_UPLOADS_ENABLED else None)
+    file_token = upload_runtime.set(runtime if dify_config.APP_RUNTIME_MODEL_ENABLED else None)
     try:
         yield
     finally:

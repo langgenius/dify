@@ -452,11 +452,6 @@ def dedicated_runner(flask_app_with_containers: Flask) -> Generator[_DedicatedRu
 
     with config_overrides_context(
         INNER_API_KEY=key,
-        APP_RUNTIME_SANDBOX_ENABLED=True,
-        APP_RUNTIME_HTTP_ENABLED=True,
-        APP_RUNTIME_KNOWLEDGE_ENABLED=True,
-        APP_RUNTIME_HUMAN_INPUT_ENABLED=True,
-        APP_RUNTIME_WORKFLOW_TOOLS_ENABLED=True,
     ):
         server = build_runtime_server(
             sessions,
@@ -559,8 +554,6 @@ def _assert_runtime_mode_end_to_end(
     threads = _install_inline_celery_stream_worker(app, monkeypatch)
 
     overrides: dict[str, object] = {
-        "APP_RUNTIME_SANDBOX_ENABLED": True,
-        "APP_RUNTIME_HTTP_ENABLED": True,
     }
     if mode == "dedicated":
         assert runner is not None
@@ -569,14 +562,12 @@ def _assert_runtime_mode_end_to_end(
                 "INNER_API_KEY": runner.key,
                 "WORKFLOW_RUNTIME_BACKEND": "apprunner",
                 "APP_RUNNER_ENDPOINT": runner.endpoint,
-                "APP_RUNNER_ROUTES": frozenset({(seeded.tenant_id, seeded.app_id, seeded.workflow_id)}),
             }
         )
     else:
         overrides.update(
             {
                 "WORKFLOW_RUNTIME_BACKEND": "legacy",
-                "APP_RUNNER_ROUTES": frozenset(),
             }
         )
 
@@ -745,9 +736,6 @@ def test_service_api_workflow_runs_across_embedded_and_dedicated_runtimes(
     headers = {"Authorization": f"Bearer {dedicated_seed.api_token}"}
     with config_overrides_context(
         WORKFLOW_RUNTIME_BACKEND="legacy",
-        APP_RUNNER_ROUTES=frozenset(),
-        APP_RUNTIME_SANDBOX_ENABLED=True,
-        APP_RUNTIME_HTTP_ENABLED=True,
     ):
         historical = test_client_with_containers.get(f"/v1/workflows/run/{ded_block_id}", headers=headers)
         assert historical.status_code == 200
@@ -884,11 +872,10 @@ def _assert_chatflow_runtime_mode(
                 "INNER_API_KEY": runner.key,
                 "WORKFLOW_RUNTIME_BACKEND": "apprunner",
                 "APP_RUNNER_ENDPOINT": runner.endpoint,
-                "APP_RUNNER_ROUTES": frozenset({(seeded.tenant_id, seeded.app_id, seeded.workflow_id)}),
             }
         )
     else:
-        overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy", "APP_RUNNER_ROUTES": frozenset()})
+        overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy"})
 
     with config_overrides_context(**overrides):
         # Turn 1: blocking
@@ -1230,7 +1217,7 @@ def test_service_api_control_flow_and_partial_succeeded_across_runtimes(
         )
         headers = {"Authorization": f"Bearer {seeded.api_token}"}
         threads = _install_inline_celery_stream_worker(flask_app_with_containers, monkeypatch)
-        overrides: dict[str, object] = {"APP_RUNTIME_SANDBOX_ENABLED": True}
+        overrides: dict[str, object] = {}
         if mode == "dedicated":
             assert dedicated_runner is not None
             overrides.update(
@@ -1238,11 +1225,10 @@ def test_service_api_control_flow_and_partial_succeeded_across_runtimes(
                     "INNER_API_KEY": dedicated_runner.key,
                     "WORKFLOW_RUNTIME_BACKEND": "apprunner",
                     "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint,
-                    "APP_RUNNER_ROUTES": frozenset({(seeded.tenant_id, seeded.app_id, seeded.workflow_id)}),
                 }
             )
         else:
-            overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy", "APP_RUNNER_ROUTES": frozenset()})
+            overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy"})
 
         with config_overrides_context(**overrides):
             # Blocking run
@@ -1381,7 +1367,6 @@ def test_service_api_model_structured_output_moderation_and_billing_dedicated(
         INNER_API_KEY=dedicated_runner.key,
         WORKFLOW_RUNTIME_BACKEND="apprunner",
         APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
-        APP_RUNNER_ROUTES=frozenset({(wf_seed.tenant_id, wf_seed.app_id, wf_seed.workflow_id)}),
     ):
         resp = test_client_with_containers.post(
             "/v1/workflows/run",
@@ -1431,7 +1416,6 @@ def test_service_api_model_structured_output_moderation_and_billing_dedicated(
         INNER_API_KEY=dedicated_runner.key,
         WORKFLOW_RUNTIME_BACKEND="apprunner",
         APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
-        APP_RUNNER_ROUTES=frozenset({(chat_seed.tenant_id, chat_seed.app_id, chat_seed.workflow_id)}),
     ):
         # Turn 1: normal blocking + billing
         t1 = test_client_with_containers.post(
@@ -1593,9 +1577,6 @@ def test_service_api_knowledge_rerank_and_generalized_tool_dedicated(
         INNER_API_KEY=dedicated_runner.key,
         WORKFLOW_RUNTIME_BACKEND="apprunner",
         APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
-        APP_RUNNER_ROUTES=frozenset({(seeded.tenant_id, seeded.app_id, seeded.workflow_id)}),
-        APP_RUNTIME_KNOWLEDGE_ENABLED=True,
-        APP_RUNTIME_WORKFLOW_TOOLS_ENABLED=True,
     ):
         resp = test_client_with_containers.post(
             "/v1/workflows/run",
@@ -1676,11 +1657,11 @@ def test_console_studio_draft_debug_and_node_details_across_runtimes(
             )
             db.session.add(draft_wf)
             db.session.commit()
-            app_id, tenant_id, draft_wf_id, account_id = app_model.id, tenant.id, draft_wf.id, account.id
+            app_id, account_id = app_model.id, account.id
             headers = authenticate_console_client(test_client_with_containers, account)
 
         threads = _install_inline_celery_stream_worker(flask_app_with_containers, monkeypatch)
-        overrides: dict[str, object] = {"APP_RUNTIME_SANDBOX_ENABLED": True}
+        overrides: dict[str, object] = {}
         if mode == "dedicated":
             assert dedicated_runner is not None
             overrides.update(
@@ -1688,11 +1669,10 @@ def test_console_studio_draft_debug_and_node_details_across_runtimes(
                     "INNER_API_KEY": dedicated_runner.key,
                     "WORKFLOW_RUNTIME_BACKEND": "apprunner",
                     "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint,
-                    "APP_RUNNER_ROUTES": frozenset({(tenant_id, app_id, draft_wf_id)}),
                 }
             )
         else:
-            overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy", "APP_RUNNER_ROUTES": frozenset()})
+            overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy"})
 
         with config_overrides_context(**overrides):
             resp = test_client_with_containers.post(
@@ -1938,20 +1918,11 @@ def test_web_app_and_explore_workflow_and_chatflow_across_runtimes(
 
             db.session.commit()
             account_id = account.id
-            routes = frozenset(
-                {
-                    (tenant.id, web_wf_app.id, web_wf.id),
-                    (tenant.id, web_cf_app.id, web_cf.id),
-                    (tenant.id, exp_wf_app.id, exp_wf.id),
-                    (tenant.id, exp_cf_app.id, exp_cf.id),
-                }
-            )
             exp_wf_installed_id = exp_wf_installed.id
             exp_cf_installed_id = exp_cf_installed.id
 
         threads = _install_inline_celery_stream_worker(flask_app_with_containers, monkeypatch)
         overrides: dict[str, object] = {
-            "APP_RUNTIME_SANDBOX_ENABLED": True,
             "WEBAPP_ACCOUNT_PASSPORT_ENABLED": False,
         }
         if mode == "dedicated":
@@ -1961,11 +1932,10 @@ def test_web_app_and_explore_workflow_and_chatflow_across_runtimes(
                     "INNER_API_KEY": dedicated_runner.key,
                     "WORKFLOW_RUNTIME_BACKEND": "apprunner",
                     "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint,
-                    "APP_RUNNER_ROUTES": routes,
                 }
             )
         else:
-            overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy", "APP_RUNNER_ROUTES": frozenset()})
+            overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy"})
 
         with config_overrides_context(**overrides):
             # --- 1. WebApp Workflow ---
@@ -2321,10 +2291,10 @@ def test_async_trigger_webhook_schedule_and_plugin_across_runtimes(
 
             db.session.add_all([wh_log, sched_log, plug_log])
             db.session.commit()
-            tenant_id, app_id, wf_id = tenant.id, app_model.id, wf.id
+            app_id = app_model.id
             wh_log_id, sched_log_id, plug_log_id = wh_log.id, sched_log.id, plug_log.id
 
-        overrides: dict[str, object] = {"APP_RUNTIME_SANDBOX_ENABLED": True}
+        overrides: dict[str, object] = {}
         if mode == "dedicated":
             assert dedicated_runner is not None
             overrides.update(
@@ -2332,11 +2302,10 @@ def test_async_trigger_webhook_schedule_and_plugin_across_runtimes(
                     "INNER_API_KEY": dedicated_runner.key,
                     "WORKFLOW_RUNTIME_BACKEND": "apprunner",
                     "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint,
-                    "APP_RUNNER_ROUTES": frozenset({(tenant_id, app_id, wf_id)}),
                 }
             )
         else:
-            overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy", "APP_RUNNER_ROUTES": frozenset()})
+            overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy"})
 
         with flask_app_with_containers.app_context(), config_overrides_context(**overrides):
             retriever = application_services().knowledge.retrieval
@@ -2489,9 +2458,7 @@ def test_llm_env_secret_http_auth_and_mixed_workflow_tools_across_runtimes(
             tok = f"app-{secrets.token_hex(12)}"
             db.session.add(ApiToken(app_id=app_row.id, tenant_id=tenant.id, type=ApiTokenType.APP, token=tok))
             db.session.commit()
-            t_id, a_id, w_id = tenant.id, app_row.id, wf_row.id
-
-        ov: dict[str, object] = {"APP_RUNTIME_HTTP_ENABLED": True}
+        ov: dict[str, object] = {}
         if mode == "dedicated":
             assert dedicated_runner is not None
             ov.update(
@@ -2499,11 +2466,10 @@ def test_llm_env_secret_http_auth_and_mixed_workflow_tools_across_runtimes(
                     "INNER_API_KEY": dedicated_runner.key,
                     "WORKFLOW_RUNTIME_BACKEND": "apprunner",
                     "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint,
-                    "APP_RUNNER_ROUTES": frozenset({(t_id, a_id, w_id)}),
                 }
             )
         else:
-            ov.update({"WORKFLOW_RUNTIME_BACKEND": "legacy", "APP_RUNNER_ROUTES": frozenset()})
+            ov.update({"WORKFLOW_RUNTIME_BACKEND": "legacy"})
 
         with config_overrides_context(**ov):
             resp = test_client_with_containers.post(
@@ -2739,15 +2705,11 @@ def test_llm_env_secret_http_auth_and_mixed_workflow_tools_across_runtimes(
         token_val = f"app-{secrets.token_hex(12)}"
         db.session.add(ApiToken(app_id=root_app.id, tenant_id=tenant.id, type=ApiTokenType.APP, token=token_val))
         db.session.commit()
-        tenant_id, app_id, wf_id = tenant.id, root_app.id, root_wf.id
 
     with config_overrides_context(
         INNER_API_KEY=dedicated_runner.key,
         WORKFLOW_RUNTIME_BACKEND="apprunner",
         APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
-        APP_RUNNER_ROUTES=frozenset({(tenant_id, app_id, wf_id)}),
-        APP_RUNTIME_HTTP_ENABLED=True,
-        APP_RUNTIME_WORKFLOW_TOOLS_ENABLED=True,
     ):
         resp = test_client_with_containers.post(
             "/v1/workflows/run",

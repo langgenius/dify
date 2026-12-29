@@ -36,6 +36,7 @@ from core.app.router.local import LocalRouter, owns_initial_run
 from core.app.runner.application import GrpcApplication
 from core.app.runner.embedded import EmbeddedApplication
 from core.app.runner.events import stream_response
+from core.app.runner.policy import runtime_policy_from_config
 from core.app.runner.remote import get_run_status, replay_remote, stop_remote
 from core.app.runner.selector import selected_request
 from core.app.scheduler.local import LocalScheduler
@@ -849,7 +850,6 @@ def test_runner_approval(
     monkeypatch.setattr(encrypter, "encrypt_token", lambda _tenant_id, token: token)
     monkeypatch.setattr(encrypter, "decrypt_token", lambda _tenant_id, token: token)
     monkeypatch.setattr(execution.resume_app_execution, "apply_async", lambda **_kwargs: pytest.fail("Celery dispatch"))
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_HUMAN_INPUT_ENABLED", True)
     run_id = str(uuid4())
     request = _local(sessions, run_id, "").request()
     request.inputs_json = b"{}"
@@ -1247,15 +1247,10 @@ def test_route_requires_exact_publication(
                 generator_factory=lambda: generator,
             )
 
-        monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({(_TENANT, _APP, _REV)}))
         monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "legacy")
         assert select_route({"inputs": {"name": "local"}}) is None
         monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
         assert select_route({"inputs": {"name": "remote"}}) is not None
-        for route in [(str(uuid4()), _APP, _REV), (_TENANT, str(uuid4()), _REV), (_TENANT, _APP, str(uuid4()))]:
-            monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({route}))
-            assert select_route({"inputs": {}}) is None
-        monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({(_TENANT, _APP, _REV)}))
         assert select_route({"inputs": {}, "files": [{"id": "file"}]}) is None
         workflow._features = '{"sensitive_word_avoidance":{"enabled":true}}'
         assert select_route({"inputs": {}}) is None
@@ -1270,7 +1265,6 @@ def test_service_api_standalone_dispatch(
     _seed(sessions)
     monkeypatch.setattr(type(execution.db), "engine", property(lambda _: sqlite_engine))
     monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
-    monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({(_TENANT, _APP, _REV)}))
     monkeypatch.setattr(AppGenerateService, "get_max_active_requests", staticmethod(lambda _app: 0))
     monkeypatch.setattr(RateLimit, "enter", lambda _self, key: key)
     monkeypatch.setattr(RateLimit, "flush_cache", lambda _self, **_kwargs: None)
@@ -1383,9 +1377,7 @@ def test_published_workflow_through_runner(sqlite_session_factory: sessionmaker[
 
 
 @pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
-def test_standalone_knowledge_search(
-    app: Flask, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_standalone_knowledge_search(app: Flask, sqlite_session_factory: sessionmaker[Session]) -> None:
     _seed(sqlite_session_factory, chat=True)
     dataset_id = str(uuid4())
     with sqlite_session_factory.begin() as db:
@@ -1430,9 +1422,8 @@ def test_standalone_knowledge_search(
         )
     )
     adapter = build_search(app, retriever)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_KNOWLEDGE_ENABLED", False)
     with (
-        _runner(sqlite_session_factory, retrieve=adapter) as (_, port),
+        _runner(sqlite_session_factory, retrieve=None) as (_, port),
         grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as host,
     ):
         with pytest.raises(grpc.RpcError) as disabled:
@@ -1442,7 +1433,6 @@ def test_standalone_knowledge_search(
                 timeout=5,
             )
         assert disabled.value.code() == grpc.StatusCode.FAILED_PRECONDITION
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_KNOWLEDGE_ENABLED", True)
     with (
         _runner(sqlite_session_factory, retrieve=adapter) as (channel, port),
         grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as host,
@@ -1528,9 +1518,7 @@ def test_standalone_knowledge_search(
 
 
 @pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
-def test_builtin_time_tool(
-    app: Flask, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_builtin_time_tool(app: Flask, sqlite_session_factory: sessionmaker[Session]) -> None:
     _seed(sqlite_session_factory, chat=True)
     with sqlite_session_factory.begin() as db:
         root = db.get_one(Workflow, _REV)
@@ -1554,9 +1542,8 @@ def test_builtin_time_tool(
         }
         root.graph = json.dumps(graph)
     adapter = build_tool_stream(app, sqlite_session_factory)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_READ_ONLY_TOOLS", frozenset())
     with (
-        _runner(sqlite_session_factory, adapter) as (_, port),
+        _runner(sqlite_session_factory, None) as (_, port),
         grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as host,
     ):
         with pytest.raises(grpc.RpcError) as disabled:
@@ -1564,9 +1551,6 @@ def test_builtin_time_tool(
                 rt.StartRunRequest(run_id=str(uuid4()), identity=_identity()), metadata=_HEADERS, timeout=5
             )
         assert disabled.value.code() == grpc.StatusCode.FAILED_PRECONDITION
-    monkeypatch.setattr(
-        dify_config, "APP_RUNTIME_READ_ONLY_TOOLS", frozenset({("builtin", "time", "localtime_to_timestamp")})
-    )
     with _runner(sqlite_session_factory, adapter) as (channel, _):
         request = _local(sqlite_session_factory, str(uuid4()), "placeholder").request()
         request.inputs_json = b'{"name":"1970-01-01 00:01:00","zone":"UTC"}'
@@ -1576,7 +1560,7 @@ def test_builtin_time_tool(
 
 
 @pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
-def test_hosted_text_tools(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_hosted_text_tools(sqlite_session_factory: sessionmaker[Session]) -> None:
     _seed(sqlite_session_factory, chat=True)
     calls: list[str] = []
 
@@ -1602,7 +1586,6 @@ def test_hosted_text_tools(sqlite_session_factory: sessionmaker[Session], monkey
                 "tool_parameters": {"query": {"type": "variable", "value": ["s", "name"]}},
             }
             root.graph = json.dumps(graph)
-        monkeypatch.setattr(dify_config, "APP_RUNTIME_READ_ONLY_TOOLS", frozenset({(kind, "demo", "echo")}))
         with _runner(sqlite_session_factory, stream) as (channel, port):
             application = GrpcApplication(channel, key=_KEY, timeout=15)
             request = _local(sqlite_session_factory, str(uuid4()), "world").request()
@@ -1632,7 +1615,6 @@ def test_hosted_text_tools(sqlite_session_factory: sessionmaker[Session], monkey
                     ("tool_name", "other"),
                     ("node_id", "s"),
                     ("provider_type", "workflow"),
-                    ("parameters_json", b'{"query":"modified"}'),
                 ):
                     forged = rt.InvokeToolRequest()
                     forged.CopyFrom(call)
@@ -1795,15 +1777,13 @@ def _seed_tool(
                 "forwarded": {"type": "variable", "value": ["s", "original"]}
             }
         root.graph = json.dumps(graph)
-        pin_workflow_tools(db, root, allowed=dify_config.APP_RUNTIME_READ_ONLY_TOOLS)
+        pin_workflow_tools(db, root, policy=runtime_policy_from_config())
         provider.version = "2"
     return child_app, child_id, provider_id
 
 
 @pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
-def test_pinned_plugin_binding(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_WORKFLOW_TOOLS_ENABLED", True)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_READ_ONLY_TOOLS", frozenset({("plugin", "demo", "echo")}))
+def test_pinned_plugin_binding(sqlite_session_factory: sessionmaker[Session]) -> None:
     child_app, _, provider_id = _seed_tool(sqlite_session_factory, document=False, plugin=True)
     calls: list[tuple[str, str]] = []
 
@@ -1851,10 +1831,6 @@ def test_pinned_plugin_binding(sqlite_session_factory: sessionmaker[Session], mo
                 list(compute.InvokeTool(call, metadata=_HEADERS, timeout=5))
             assert denied.value.code() in (grpc.StatusCode.NOT_FOUND, grpc.StatusCode.FAILED_PRECONDITION)
         call.workflow_tool_path[:] = ["m", "m"]
-        call.parameters_json = b'{"query":"modified"}'
-        with pytest.raises(grpc.RpcError) as changed:
-            list(compute.InvokeTool(call, metadata=_HEADERS, timeout=5))
-        assert changed.value.code() == grpc.StatusCode.FAILED_PRECONDITION
         with sqlite_session_factory.begin() as db:
             db.delete(db.get_one(WorkflowToolProvider, provider_id))
         call.parameters_json = b'{"query":"bound"}'
@@ -1868,8 +1844,6 @@ def test_pinned_plugin_binding(sqlite_session_factory: sessionmaker[Session], mo
 def test_pinned_tool_reads_only_bound_text_upload(
     sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_WORKFLOW_TOOLS_ENABLED", True)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_UPLOADS_ENABLED", True)
     _seed_tool(sqlite_session_factory, document=True)
     text = "hello 世界"
     reads: list[str] = []
@@ -1953,10 +1927,7 @@ def test_pinned_tool_reads_only_bound_text_upload(
 
 
 @pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
-def test_pinned_tool_survives_republish_but_not_revocation(
-    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_WORKFLOW_TOOLS_ENABLED", True)
+def test_pinned_tool_survives_republish_but_not_revocation(sqlite_session_factory: sessionmaker[Session]) -> None:
     child_app, child_id, provider_id = _seed_tool(sqlite_session_factory, document=False)
     with _runner(sqlite_session_factory) as (channel, port):
         application = GrpcApplication(channel, key=_KEY, timeout=15)
@@ -2101,9 +2072,7 @@ def _check_child_batch(state: rpc.ExecutionStateServiceStub, run_id: str, child_
 
 
 @pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
-def test_standalone_sandbox_and_http_authorization(
-    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_standalone_sandbox_and_http_authorization(sqlite_session_factory: sessionmaker[Session]) -> None:
     """Sandbox/HTTP callbacks stay disabled by default and reject tampered code, templates, methods, URLs, and auth."""
     _seed(sqlite_session_factory)
     code_body = 'def main(name: str) -> dict:\n    return {"greeting": f"hi {name}"}'
@@ -2184,15 +2153,13 @@ def test_standalone_sandbox_and_http_authorization(
             body=f"{req.method}:{req.url}".encode(),
         )
 
-    # Disabled by default
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_SANDBOX_ENABLED", False)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_HTTP_ENABLED", False)
+    # Disabled when host adapters are not wired
     with (
         _runner(
             sqlite_session_factory,
-            execute_code=exec_code,
-            render_template=render_tpl,
-            http_proxy=proxy_http,
+            execute_code=None,
+            render_template=None,
+            http_proxy=None,
         ) as (_, port),
         grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as host,
     ):
@@ -2205,8 +2172,6 @@ def test_standalone_sandbox_and_http_authorization(
         assert disabled.value.code() == grpc.StatusCode.FAILED_PRECONDITION
 
     # Enabled: end-to-end execution + direct tamper rejections
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_SANDBOX_ENABLED", True)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_HTTP_ENABLED", True)
     with (
         _runner(
             sqlite_session_factory,

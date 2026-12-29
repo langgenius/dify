@@ -169,17 +169,13 @@ runtime host, then set these API process variables:
 ```dotenv
 WORKFLOW_RUNTIME_BACKEND=apprunner
 APP_RUNNER_ENDPOINT=127.0.0.1:50051
-APP_RUNNER_ROUTES='[["<tenant-id>","<app-id>","<published-workflow-id>"]]'
 ```
 
-Use the actual runner port. Non-loopback addresses require TLS. Each
-triple admits one current publication. An empty list routes nothing.
-Republishing requires a new entry. Only Service API workflows with a
-single Start, scalar fields, local nodes or supported static text LLMs
-are eligible. Files, moderation, environment variables, connection
-contexts, custom entry nodes and unsupported graphs remain local. Check
-the host and model configuration before adding a route. Usage settlement
-and full trace parity are pending.
+Use the actual runner port. Non-loopback addresses require TLS (unless
+`APP_RUNNER_ALLOW_INSECURE_CHANNEL=true` is explicitly set on a private network).
+All admitted Workflow and Chatflow runs automatically dispatch to the standalone
+runner, while unsupported apps, entrypoints, nodes, or configurations safely fall
+back to Embedded execution.
 
 The API applies its normal policy, quota, rate and Start input checks
 before calling `Invoke` or `InvokeStream`. Remote failures never trigger
@@ -349,14 +345,10 @@ docker compose -f docker-compose.yaml -f docker-compose.app-runner.yaml up -d --
 ```
 
 The overlay uses isolated named volumes and disables host port `5003` on
-`plugin_daemon` so it does not collide with `dify-middlewares-dev`. Once you
-publish a workflow in the browser UI (`http://localhost`), route its
-`(tenant_id, app_id, workflow_id)` triple to `app_runner`:
-
-```sh
-APP_RUNNER_ROUTES='[["<tenant-id>","<app-id>","<workflow-id>"]]' \
-  docker compose -f docker-compose.yaml -f docker-compose.app-runner.yaml up -d api app_runtime app_runner
-```
+`plugin_daemon` so it does not collide with `dify-middlewares-dev`. Because
+`WORKFLOW_RUNTIME_BACKEND=apprunner` is set by default in this overlay, all
+admitted Workflow and Chatflow runs created in the browser UI (`http://localhost`)
+automatically execute on `app_runner`.
 
 ### CE host and database smoke test
 

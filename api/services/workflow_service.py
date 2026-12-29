@@ -914,14 +914,15 @@ class WorkflowService:
             current_payloads=(workflow.graph, workflow._conversation_variables),
         )
         session.add(workflow)
-        if dify_config.APP_RUNTIME_WORKFLOW_TOOLS_ENABLED:
+        from dify_runner_core.constants import RuntimeBackend
+
+        if dify_config.WORKFLOW_RUNTIME_BACKEND == RuntimeBackend.APP_RUNNER:
             from core.app.runner.policy import runtime_policy_from_config
             from repositories.workflow.runtime_pins import pin_workflow_tools
 
             pin_workflow_tools(
                 session,
                 workflow,
-                allowed=dify_config.APP_RUNTIME_READ_ONLY_TOOLS,
                 policy=runtime_policy_from_config(),
             )
         WorkflowAgentPublishService.copy_agent_node_bindings_to_published(

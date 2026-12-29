@@ -121,7 +121,7 @@ def pin_workflow_tools(
     session: Session,
     root: Workflow,
     *,
-    allowed: ToolAllowlist,
+    allowed: ToolAllowlist = frozenset(),
     policy: RuntimePolicy | None = None,
 ) -> None:
     """Stage a complete closure in the publication transaction, or leave unsupported roots local-only.
@@ -355,7 +355,7 @@ def load_publication(
             allow_http=allow_http,
         )
     )
-    if effective.allow_tools and _has_workflow_tool(root):
+    if (effective.allow_tools or effective.allow_workflow_tools) and _has_workflow_tool(root):
         sources = pinned_sources(session, root.tenant_id, root.id)
         try:
             return Publication(

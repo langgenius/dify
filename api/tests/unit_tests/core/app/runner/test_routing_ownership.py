@@ -554,22 +554,13 @@ def test_select_backend_honors_sandbox_and_http_feature_flags(monkeypatch: pytes
         tenant_id=tenant_id, app_id=app_id, type=EndUserType.SERVICE_API, session_id="s-1", name="Service User"
     )
 
+    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "legacy")
+    assert (
+        select_backend(app=app_record, workflow=workflow, user=user, args={"inputs": {"name": "a"}})
+        == routing.BACKEND_KIND_EMBEDDED
+    )
+
     monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
-    monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({(tenant_id, app_id, workflow_id)}))
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_SANDBOX_ENABLED", False)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_HTTP_ENABLED", False)
-    assert (
-        select_backend(app=app_record, workflow=workflow, user=user, args={"inputs": {"name": "a"}})
-        == routing.BACKEND_KIND_EMBEDDED
-    )
-
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_SANDBOX_ENABLED", True)
-    assert (
-        select_backend(app=app_record, workflow=workflow, user=user, args={"inputs": {"name": "a"}})
-        == routing.BACKEND_KIND_EMBEDDED
-    )
-
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_HTTP_ENABLED", True)
     assert (
         select_backend(app=app_record, workflow=workflow, user=user, args={"inputs": {"name": "a"}})
         == routing.BACKEND_KIND_STANDALONE
@@ -744,8 +735,6 @@ def test_end_user_credential_source_tool_falls_back_to_embedded(monkeypatch: pyt
         tool_node_spec(graph, "t", app_id)
 
     monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
-    monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({(tenant_id, app_id, workflow_id)}))
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_WORKFLOW_TOOLS_ENABLED", True)
 
     app_record = cast(
         App,
@@ -817,7 +806,6 @@ def test_select_backend_admits_web_app_and_explore_with_passport_guard(monkeypat
     }
     graph = json.dumps(graph_dict)
     monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
-    monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({(tenant_id, app_id, workflow_id)}))
     monkeypatch.setattr(dify_config, "WEBAPP_ACCOUNT_PASSPORT_ENABLED", False)
 
     app_record = cast(
@@ -975,7 +963,6 @@ def test_selected_trigger_request_admits_trigger_nodes_and_sanitizes_webhook_id(
     assert wh_node["data"]["method"] == "POST"
 
     monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
-    monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({(tenant_id, app_id, workflow_id)}))
 
     app_record = cast(
         App,
@@ -1236,9 +1223,6 @@ def test_llm_env_secret_handles_http_auth_and_mixed_tools_admission(monkeypatch:
     # 4. Selector admits the full mixed graph, but falls back to embedded if secret is compared in local if-else.
     tenant_id, app_id, workflow_id = str(uuid4()), str(uuid4()), str(uuid4())
     monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
-    monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({(tenant_id, app_id, workflow_id)}))
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_HTTP_ENABLED", True)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_WORKFLOW_TOOLS_ENABLED", True)
 
     app_record = cast(
         App,

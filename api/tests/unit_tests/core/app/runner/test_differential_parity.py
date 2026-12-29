@@ -878,9 +878,6 @@ def test_differential_builtin_text_tool(
 ) -> None:
     """Reviewed builtin read-only text tool matches across EmbeddedApplication and GrpcApplication."""
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
-    monkeypatch.setattr(
-        dify_config, "APP_RUNTIME_READ_ONLY_TOOLS", frozenset({("builtin", "time", "localtime_to_timestamp")})
-    )
     ids = _Ids.fresh()
     _seed_graph(sqlite_session_factory, ids, _builtin_time_tool_graph())
     adapter = build_tool_stream(app, sqlite_session_factory)
@@ -900,7 +897,6 @@ def test_differential_knowledge_retrieval(
 ) -> None:
     """Knowledge Retrieval v1 matches on public citation fields, events, and persisted nodes."""
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_KNOWLEDGE_ENABLED", True)
     ids = _Ids.fresh()
     dataset_id = str(uuid4())
     graph = {
@@ -1000,8 +996,6 @@ def test_differential_workflow_tool_and_document_extractor(
 ) -> None:
     """Pinned Workflow Tool with Document Extractor matches outputs, outer events, and persisted child nodes."""
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_WORKFLOW_TOOLS_ENABLED", True)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_UPLOADS_ENABLED", True)
 
     ids = _Ids.fresh()
     child_app, child_rev = str(uuid4()), str(uuid4())
@@ -1250,7 +1244,6 @@ def test_differential_human_input_v2_pause_and_resume(
 ) -> None:
     """Human Input v2 pause -> submit/timeout -> resume produces identical final state and outputs on both backends."""
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_HUMAN_INPUT_ENABLED", True)
     objects: dict[str, bytes] = {}
     monkeypatch.setattr(storage, "save", objects.__setitem__)
     monkeypatch.setattr(storage, "load", objects.__getitem__)
@@ -1357,7 +1350,6 @@ def test_differential_rollback_preserves_owner_and_matches_new_embedded_run(
     ids = _Ids.fresh()
     _seed_graph(sqlite_session_factory, ids, _start_end_graph())
     monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
-    monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({(ids.tenant, ids.app, ids.rev)}))
 
     router = LocalRouter(session_factory=sqlite_session_factory)
     scheduler = LocalScheduler(router=router)
@@ -1420,7 +1412,6 @@ def test_differential_code_and_template_transform(
 ) -> None:
     """Code (python3) and Template Transform nodes match across EmbeddedApplication and GrpcApplication."""
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_SANDBOX_ENABLED", True)
 
     def controlled_sandbox(*, language: object, code: str, inputs: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
         _ = code
@@ -1516,7 +1507,6 @@ def test_differential_http_request(
 ) -> None:
     """No-auth HTTP Request (GET and POST JSON) matches across EmbeddedApplication and GrpcApplication."""
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_HTTP_ENABLED", True)
 
     def handle_http(
         req_method: str, url: str, headers: Mapping[str, str], body: bytes
@@ -1616,7 +1606,6 @@ def test_differential_iteration_with_template(
 ) -> None:
     """Iteration node with inner Template Transform matches across EmbeddedApplication and GrpcApplication."""
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_SANDBOX_ENABLED", True)
 
     def host_template(_run: Run, _template: str, inputs: dict[str, JsonValue]) -> str:
         return f"item:{inputs['x']}"
@@ -1811,7 +1800,6 @@ def test_differential_parallel_branches_and_partial_succeeded_retry(
 ) -> None:
     """Parallel branches + retry + default-value error strategy (PARTIAL_SUCCEEDED) match across runtimes."""
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_SANDBOX_ENABLED", True)
     from core.helper.code_executor.code_executor import CodeExecutionError
     from services.app_runtime import RuntimeExecutionError
 
@@ -2439,7 +2427,6 @@ def test_m5_generalized_plugin_tool_credentials_structured_outputs_and_file_writ
     from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
 
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_WORKFLOW_TOOLS_ENABLED", True)
     seen_specs: list[tuple[str, str | None, dict[str, JsonValue], dict[str, JsonValue]]] = []
 
     def plugin_tool_stream(
@@ -2585,7 +2572,6 @@ def test_m5_knowledge_chatflow_rerank_metadata_filter_and_list_fields(
     from core.app.runner.embedded import chatflow_request
 
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_KNOWLEDGE_ENABLED", True)
 
     ids = _Ids.fresh()
     dataset_id = str(uuid4())
@@ -2754,7 +2740,6 @@ def test_m5_root_document_extractor_rich_json_and_csv_uploads(
 ) -> None:
     """Root workflow DocumentExtractor extracts non-txt (.json and .csv) host-authorized uploads via ReadFileStream."""
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_UPLOADS_ENABLED", True)
 
     json_payload = b'{"product": "Dify Runner", "status": "ready"}'
     monkeypatch.setattr(storage, "load_stream", lambda _key: iter([json_payload]))
@@ -2838,7 +2823,6 @@ def test_m6_studio_draft_debugging_single_node_and_node_tracing(
     from models.workflow import WorkflowDraftVariable
 
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_SANDBOX_ENABLED", True)
 
     def render_tpl(_run: Run, _tpl: str, inputs: dict[str, JsonValue]) -> str:
         return f"prep:{inputs['name']}"
@@ -2983,8 +2967,6 @@ def test_m6_human_input_v2_multinode_template_and_editable_inputs(
 ) -> None:
     """Human Input v2 runs inside multi-node graphs with templated form_content, editable inputs, and downstream LLM."""
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_HUMAN_INPUT_ENABLED", True)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_SANDBOX_ENABLED", True)
 
     objects: dict[str, bytes] = {}
     monkeypatch.setattr(storage, "save", objects.__setitem__)
