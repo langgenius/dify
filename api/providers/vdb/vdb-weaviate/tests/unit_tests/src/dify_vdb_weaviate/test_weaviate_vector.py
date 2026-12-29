@@ -23,7 +23,7 @@ from dify_vdb_weaviate.weaviate_vector import (
 )
 from sqlalchemy.orm import Session
 from weaviate import WeaviateClient
-from weaviate.classes.config import Property
+from weaviate.classes.config import DataType, Property
 from weaviate.classes.init import Auth
 from weaviate.classes.query import Filter, FilterReturn
 from weaviate.collections.classes.batch import DeleteManyReturn
@@ -170,6 +170,10 @@ class _MetadataCollection:
 
     def get(self) -> Self:
         return self
+
+    def add_property(self, prop: Property) -> None:
+        """Append the supplied definition so schema migrations are visible to later reads."""
+        self.properties.append(prop)
 
     @property
     def batch(self) -> Self:
@@ -606,122 +610,68 @@ class TestWeaviateVector(unittest.TestCase):
         assert record.exc_info
         assert record.exc_info[1] is error.value
 
-    @patch("dify_vdb_weaviate.weaviate_vector.weaviate")
-    def test_ensure_properties_adds_missing_doc_type(self, mock_weaviate_module):
-        """Test that _ensure_properties adds doc_type when it's missing from existing schema."""
-        mock_client = MagicMock()
-        mock_client.is_ready.return_value = True
-        mock_weaviate_module.connect_to_custom.return_value = mock_client
+    def test_ensure_properties_adds_missing_doc_type(self) -> None:
+        """Extend a legacy schema without replacing its existing properties."""
+        original = Property(name="doc_id", data_type=DataType.TEXT)
+        collection = _MetadataCollection({}, [original])
 
-        # Collection exists but doc_type property is missing
-        mock_client.collections.exists.return_value = True
-        mock_col = MagicMock()
-        mock_client.collections.use.return_value = mock_col
+        WeaviateVector._add_missing_properties(collection, {original.name})
 
-        # Simulate existing properties WITHOUT doc_type
-        existing_props = [
-            SimpleNamespace(name="text"),
-            SimpleNamespace(name="document_id"),
-            SimpleNamespace(name="doc_id"),
-            SimpleNamespace(name="chunk_index"),
+        assert collection.properties[0] is original
+        assert [prop.name for prop in collection.properties] == [
+            "doc_id",
+            "document_id",
+            "doc_type",
+            "chunk_index",
+            "is_summary",
+            "original_chunk_id",
         ]
-        mock_cfg = MagicMock()
-        mock_cfg.properties = existing_props
-        mock_col.config.get.return_value = mock_cfg
+        assert collection.properties[2].dataType == DataType.TEXT
 
-        wv = WeaviateVector(
-            collection_name=self.collection_name,
-            config=self.config,
-            attributes=self.attributes,
-        )
-        wv._ensure_properties()
+    def test_ensure_properties_adds_all_missing_core_properties(self) -> None:
+        """Migrate an empty schema with the same types as a new collection."""
+        collection = _MetadataCollection({})
 
-        # Verify add_property was called and includes doc_type
-        add_calls = mock_col.config.add_property.call_args_list
-        added_names = [call.args[0].name for call in add_calls]
-        assert "doc_type" in added_names, f"doc_type should be added to existing collection, added: {added_names}"
+        WeaviateVector._add_missing_properties(collection, set())
 
-    @patch("dify_vdb_weaviate.weaviate_vector.weaviate")
-    def test_ensure_properties_adds_all_missing_core_properties(self, mock_weaviate_module):
-        mock_client = MagicMock()
-        mock_client.is_ready.return_value = True
-        mock_weaviate_module.connect_to_custom.return_value = mock_client
-        mock_client.collections.exists.return_value = True
-        mock_col = MagicMock()
-        mock_client.collections.use.return_value = mock_col
-        mock_cfg = MagicMock()
-        mock_cfg.properties = [SimpleNamespace(name="text")]
-        mock_col.config.get.return_value = mock_cfg
-
-        wv = WeaviateVector(
-            collection_name=self.collection_name,
-            config=self.config,
-            attributes=self.attributes,
-        )
-        wv._ensure_properties()
-
-        add_calls = mock_col.config.add_property.call_args_list
-        added_names = [call.args[0].name for call in add_calls]
-        assert added_names == ["document_id", "doc_id", "doc_type", "chunk_index", "is_summary", "original_chunk_id"]
-
-    @patch("dify_vdb_weaviate.weaviate_vector.weaviate")
-    def test_ensure_properties_skips_existing_doc_type(self, mock_weaviate_module):
-        """Test that _ensure_properties does not add doc_type when it already exists."""
-        mock_client = MagicMock()
-        mock_client.is_ready.return_value = True
-        mock_weaviate_module.connect_to_custom.return_value = mock_client
-
-        mock_client.collections.exists.return_value = True
-        mock_col = MagicMock()
-        mock_client.collections.use.return_value = mock_col
-
-        # Simulate existing properties WITH doc_type already present
-        existing_props = [
-            SimpleNamespace(name="text"),
-            SimpleNamespace(name="document_id"),
-            SimpleNamespace(name="doc_id"),
-            SimpleNamespace(name="doc_type"),
-            SimpleNamespace(name="chunk_index"),
-            SimpleNamespace(name="is_summary"),
-            SimpleNamespace(name="original_chunk_id"),
+        assert [(p.name, p.dataType) for p in collection.properties] == [
+            ("document_id", DataType.TEXT),
+            ("doc_id", DataType.TEXT),
+            ("doc_type", DataType.TEXT),
+            ("chunk_index", DataType.INT),
+            ("is_summary", DataType.BOOL),
+            ("original_chunk_id", DataType.TEXT),
         ]
-        mock_cfg = MagicMock()
-        mock_cfg.properties = existing_props
-        mock_col.config.get.return_value = mock_cfg
 
-        wv = WeaviateVector(
-            collection_name=self.collection_name,
-            config=self.config,
-            attributes=self.attributes,
-        )
-        wv._ensure_properties()
+    def test_ensure_properties_skips_existing_doc_type(self) -> None:
+        """A second schema migration must leave all property definitions intact."""
+        collection = _MetadataCollection({})
+        WeaviateVector._add_missing_properties(collection, set())
+        original = collection.properties.copy()
 
-        # No properties should be added
-        mock_col.config.add_property.assert_not_called()
+        WeaviateVector._add_missing_properties(collection, {prop.name for prop in original})
 
-    @patch("dify_vdb_weaviate.weaviate_vector.weaviate")
-    def test_ensure_properties_logs_warning_when_property_addition_fails(self, mock_weaviate_module):
-        mock_client = MagicMock()
-        mock_client.is_ready.return_value = True
-        mock_weaviate_module.connect_to_custom.return_value = mock_client
-        mock_client.collections.exists.return_value = True
-        mock_col = MagicMock()
-        mock_client.collections.use.return_value = mock_col
-        mock_cfg = MagicMock()
-        mock_cfg.properties = []
-        mock_col.config.get.return_value = mock_cfg
-        mock_col.config.add_property.side_effect = RuntimeError("cannot add")
+        assert collection.properties == original
 
-        wv = WeaviateVector(
-            collection_name=self.collection_name,
-            config=self.config,
-            attributes=self.attributes,
-        )
+    def test_ensure_properties_logs_warning_when_property_addition_fails(self) -> None:
+        """A rejected property emits a warning and later fields are still added."""
 
-        with patch.object(weaviate_vector_module.logger, "warning") as mock_warning:
-            wv._ensure_properties()
+        class PartialSchema:
+            def __init__(self) -> None:
+                self.names: list[str] = []
 
-        assert mock_warning.call_count == 6
+            def add_property(self, prop: Property) -> None:
+                """Persist all supported properties and reject doc_type."""
+                if prop.name == "doc_type":
+                    raise RuntimeError("cannot add")
+                self.names.append(prop.name)
+
+        schema = PartialSchema()
+        with self.assertLogs(weaviate_vector_module.logger, level="WARNING") as logs:
+            WeaviateVector._add_missing_properties(schema, set())
+
+        assert schema.names == ["document_id", "doc_id", "chunk_index", "is_summary", "original_chunk_id"]
+        assert [record.getMessage() for record in logs.records] == ["Could not add property doc_type: cannot add"]
 
     @patch("dify_vdb_weaviate.weaviate_vector.weaviate")
     def test_search_by_vector_returns_doc_type_in_metadata(self, mock_weaviate_module):

@@ -165,6 +165,12 @@ class _CollectionCache(Protocol):
     def set(self, name: str, value: int, *, ex: int) -> bool | None: ...
 
 
+class _PropertyWriter(Protocol):
+    """Extend a Weaviate collection schema one property at a time."""
+
+    def add_property(self, prop: wc.Property, /) -> None: ...
+
+
 class _DeleteData(Protocol):
     """The collection operations needed to clean up fresh and legacy objects."""
 
@@ -377,7 +383,11 @@ class WeaviateVector(BaseVector):
         col = self._client.collections.use(self._collection_name)
         cfg = col.config.get()
         existing = {p.name for p in (cfg.properties or [])}
+        self._add_missing_properties(col.config, existing)
 
+    @staticmethod
+    def _add_missing_properties(config: _PropertyWriter, existing: set[str]) -> None:
+        """Add missing fields and continue if the server rejects an individual property."""
         to_add = []
         if "document_id" not in existing:
             to_add.append(wc.Property(name="document_id", data_type=wc.DataType.TEXT))
@@ -394,7 +404,7 @@ class WeaviateVector(BaseVector):
 
         for prop in to_add:
             try:
-                col.config.add_property(prop)
+                config.add_property(prop)
             except Exception as e:
                 logger.warning("Could not add property %s: %s", prop.name, e)
 
