@@ -33,6 +33,7 @@ from controllers.service_api.dataset.document import (
     DocumentUpdateByTextApi,
 )
 from controllers.service_api.dataset.error import ArchivedDocumentImmutableError
+from controllers.service_api.flask_admission import get_dataset_admission_policy
 from enums.knowledge import KnowledgeProviderFailure
 from fields.service_api.document import DocumentListQuery, DocumentTextCreatePayload, DocumentTextUpdate
 from libs.exception import BaseHTTPException
@@ -592,13 +593,13 @@ class TestDocumentControllerDelegation:
 
 class TestDocumentAdmissionPolicies:
     def test_create_by_text_declares_rate_and_billing_checks(self) -> None:
-        policy = vars(DocumentAddByTextApi.post)["__dataset_admission_policy__"]
+        policy = get_dataset_admission_policy(DocumentAddByTextApi.post)
 
         assert policy.rate_limit is True
         assert policy.billing_resources == ("vector_space", "documents")
 
     def test_delete_declares_rate_limit(self) -> None:
-        policy = vars(DocumentApi.delete)["__dataset_admission_policy__"]
+        policy = get_dataset_admission_policy(DocumentApi.delete)
 
         assert policy.rate_limit is True
         assert policy.billing_resources == ()
@@ -665,7 +666,10 @@ def test_download_stream_retains_archive_until_response_closes(
         assert response.mimetype == "application/zip"
         assert "selection.zip" in response.headers["Content-Disposition"]
         assert archive.exists()
-        chunks = [chunk if isinstance(chunk, bytes) else chunk.encode() for chunk in response.response]
+        chunks: list[bytes] = []
+        for chunk in response.response:
+            assert isinstance(chunk, bytes)
+            chunks.append(chunk)
         assert b"".join(chunks) == b"PK\x03\x04payload"
         response.close()
         assert not archive.exists()

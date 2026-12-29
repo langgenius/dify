@@ -936,7 +936,8 @@ def test_non_pipe_publish_failure_propagates_after_fallback(
         redis_errors.AuthenticationError("authentication failed"),
         redis_errors.AuthorizationError("unauthorized"),
         redis_errors.BusyLoadingError("loading"),
-        redis_errors.ResponseError("pool exhausted"),
+        redis_errors.MaxConnectionsError("pool exhausted"),  # pyrefly: ignore[missing-attribute]
+        redis_errors.MaxClientsReachedError("server full"),  # pyrefly: ignore[missing-attribute]
         ConnectionRefusedError(errno.ECONNREFUSED, "refused"),
     ],
     ids=lambda failure: type(failure).__name__,
