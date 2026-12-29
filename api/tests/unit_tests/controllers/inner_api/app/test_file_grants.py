@@ -23,14 +23,17 @@ from controllers.inner_api.app.file_grants import (
     InvalidGrantRequestError,
     InvalidSubjectError,
 )
+from enums.creator import CreatorUserRole
 from extensions.ext_application_services import _build_file_grant_service
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
-from models.enums import CreatorUserRole, EndUserType
-from models.model import App, EndUser, UploadFile
+from models.enums import EndUserType
+from models.model import App, AppMode, EndUser, UploadFile
 from models.tools import ToolFile
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
+from repositories.file.file_grant_repository import FileGrantRepository
 from services.app_scoped_end_user_service import AppScopedEndUserService
+from services.file_adapters import build_file_service
 from services.file_grant_gateways import FILE_GRANT_AUDIENCE
 from services.file_grant_service import (
     MAX_RUN_GRANT_TTL_SECONDS,
@@ -64,7 +67,7 @@ def seeded_app(sqlite_session: Session) -> App:
         id=APP_ID,
         tenant_id=TENANT_ID,
         name="deployed app",
-        mode="workflow",
+        mode=AppMode.WORKFLOW,
         enable_site=True,
         enable_api=True,
     )
@@ -78,7 +81,7 @@ def _mint(app: Flask, payload: dict[str, object]) -> dict[str, object]:
     with app.test_request_context("/", method="POST", json=payload):
         with patch(f"{CONTROLLER_MODULE}.inner_api_ns") as mock_ns:
             mock_ns.payload = payload
-            return inspect.unwrap(handler.post)(handler)
+            return inspect.unwrap(EnterpriseFileGrantApi.post)(handler)
 
 
 def _subject_of(response: dict[str, object]) -> str:
@@ -135,7 +138,11 @@ def _persist_tool_file(session: Session, *, owner_id: str, tenant_id: str = TENA
 @pytest.fixture
 def sqlite_db(sqlite_engine: Engine, granted_config: None) -> Iterator[None]:
     del granted_config
-    service = _build_file_grant_service(database_client=sessionmaker(bind=sqlite_engine, expire_on_commit=False))
+    factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
+    service = _build_file_grant_service(
+        files=build_file_service(session_factory=factory),
+        repository=FileGrantRepository(session_factory=factory),
+    )
     services = SimpleNamespace(file_grants=service)
     with patch(f"{CONTROLLER_MODULE}.application_services", return_value=services):
         yield
@@ -261,13 +268,17 @@ def test_mint_rejects_a_run_deadline_without_produce_scope(app: Flask) -> None:
 
 
 @pytest.mark.usefixtures("granted_config", "seeded_app", "sqlite_db")
-def test_mint_rejects_a_run_deadline_beyond_the_workflow_limit(app: Flask) -> None:
+def test_mint_rejects_a_run_deadline_beyond_the_workflow_limit(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 1_700_000_000
+    # Keep the one-second boundary fixed between payload construction and validation.
+    monkeypatch.setattr("extensions.ext_application_services.time", SimpleNamespace(time=lambda: now))
+
     with pytest.raises(InvalidGrantRequestError):
         _mint(
             app,
             _payload(
                 scopes=["resolve", "produce"],
-                run_deadline=int(time.time()) + MAX_WORKFLOW_EXECUTION_SECONDS + 1,
+                run_deadline=now + MAX_WORKFLOW_EXECUTION_SECONDS + 1,
             ),
         )
 
@@ -448,7 +459,7 @@ def test_end_user_service_never_retypes_an_app_deploy_row(
         tenant_id=TENANT_ID,
         app_id=APP_ID,
         type=EndUserType.APP_DEPLOY,
-        is_anonymous=True,
+        _is_anonymous=True,
         session_id=session_id,
         external_user_id=session_id,
     )
@@ -490,6 +501,6 @@ def test_app_deploy_end_users_have_exactly_one_writer() -> None:
                 referencing_modules.add(path.relative_to(api_root).as_posix())
 
     assert referencing_modules == {
-        "repositories/file_grant_repository.py",
+        "repositories/file/file_grant_repository.py",
         "services/app_scoped_end_user_service.py",
     }

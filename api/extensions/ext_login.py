@@ -1,9 +1,10 @@
 import json
 import logging
+from collections.abc import Callable
 from typing import assert_never, cast, override
 
 import flask_login
-from flask import Request, Response, request
+from flask import Flask, Request, Response, current_app, request
 from flask_login import user_loaded_from_request, user_logged_in
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -14,6 +15,7 @@ from constants import HEADER_NAME_APP_CODE
 from core.db.session_factory import session_factory
 from core.logging.context import set_identity_context
 from dify_app import DifyApp
+from extensions.otel.instrumentation import bind_authenticated_context
 from libs.passport import PassportService
 from libs.token import (
     extract_access_token,
@@ -24,11 +26,47 @@ from libs.token import (
 from models import Account, Tenant, TenantAccountJoin
 from models.enums import EndUserType
 from models.model import AppMCPServer, EndUser
-from services.account_service import AccountService
 
 logger = logging.getLogger(__name__)
 
 type LoginUser = Account | EndUser
+type AccountLoader = Callable[[str], Account | None]
+
+ACCOUNT_ONLY_ADMISSION_ATTR = "__account_only_admission__"
+
+
+def bind_account_loader(app: Flask, loader: AccountLoader) -> None:
+    app.extensions["account_identity_loader"] = loader
+
+
+def bind_account_only_loader(app: Flask, loader: AccountLoader) -> None:
+    """Bind identity lookup for explicitly account-scoped Console resources."""
+    app.extensions["account_only_identity_loader"] = loader
+
+
+def _console_account_loader() -> AccountLoader:
+    """Select the account loader from the registered view's admission metadata.
+
+    Requires a Flask request context. Only explicitly marked resource handlers
+    use account-only lookup; missing views or metadata retain workspace admission.
+    Inherited handlers follow the resource class's method resolution order.
+    """
+    view = current_app.view_functions.get(request.endpoint or "")
+    resource = view.__dict__.get("view_class") if view is not None else None
+    if not isinstance(resource, type):
+        return load_account
+    method = request.method.lower()
+    handler = next((base.__dict__[method] for base in resource.__mro__ if method in base.__dict__), None)
+    if handler is not None and handler.__dict__.get(ACCOUNT_ONLY_ADMISSION_ATTR, False):
+        loader = current_app.extensions["account_only_identity_loader"]
+        if not callable(loader):
+            raise TypeError("account_only_identity_loader must be callable")
+        return loader
+    return load_account
+
+
+def load_account(account_id: str) -> Account | None:
+    return cast(AccountLoader, current_app.extensions["account_identity_loader"])(account_id)
 
 
 class DifyLoginManager(flask_login.LoginManager):
@@ -99,7 +137,7 @@ def _load_user_from_request(request_from_flask_login: Request, session: Session)
         if not user_id:
             raise Unauthorized("Invalid Authorization token.")
 
-        logged_in_account = AccountService.load_logged_in_account(account_id=user_id, session=session)
+        logged_in_account = _console_account_loader()(user_id)
         return logged_in_account
     elif request.blueprint == "openapi":
         # Account-branch device-flow approval routes (approve / deny /
@@ -118,7 +156,7 @@ def _load_user_from_request(request_from_flask_login: Request, session: Session)
         source = decoded.get("token_source")
         if source or not user_id:
             return None
-        return AccountService.load_logged_in_account(account_id=user_id, session=session)
+        return load_account(user_id)
     elif request.blueprint == "web":
         app_code = request.headers.get(HEADER_NAME_APP_CODE)
         webapp_token = extract_webapp_passport(app_code, request) if app_code else None
@@ -164,18 +202,20 @@ def _load_user_from_request(request_from_flask_login: Request, session: Session)
 @user_logged_in.connect
 @user_loaded_from_request.connect
 def on_user_logged_in(_sender: object, user: LoginUser) -> None:
-    """Snapshot authenticated identity into the side-effect-free logging context.
+    """Snapshot resolved identity into logging and the recording span without affecting authentication.
 
-    Note: AccountService.load_logged_in_account will populate user.current_tenant_id
+    Note: AccountIdentityGateway.load_user will populate user.current_tenant_id
     through the load_user method, which calls account.set_tenant_id_with_session().
     """
     set_identity_context()
     try:
         match user:
             case Account():
-                set_identity_context(tenant_id=user.current_tenant_id, user_id=user.id, user_type="account")
+                bind_authenticated_context(tenant_id=user.current_tenant_id, user_id=user.id, user_type="account")
             case EndUser():
-                set_identity_context(tenant_id=user.tenant_id, user_id=user.id, user_type=user.type or "end_user")
+                bind_authenticated_context(
+                    tenant_id=user.tenant_id, user_id=user.id, user_type="enduser", app_id=user.app_id
+                )
             case _ as unreachable:
                 assert_never(unreachable)
     except Exception:
@@ -190,7 +230,7 @@ def unauthorized_handler() -> Response:
     # Keep this as a concrete `Response`; `DifyLoginManager.unauthorized()` narrows
     # Flask-Login's callback contract based on this override.
     return Response(
-        json.dumps({"code": "unauthorized", "message": "Unauthorized."}),
+        json.dumps({"code": "unauthorized", "message": "Unauthorized.", "status": 401}),
         status=401,
         content_type="application/json",
     )
