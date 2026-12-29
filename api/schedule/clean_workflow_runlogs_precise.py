@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 import app
 from configs import dify_config
 from extensions.ext_database import db
+from graphon.enums import WorkflowType
 from models.model import (
     AppAnnotationHitHistory,
     Conversation,
@@ -22,7 +23,7 @@ from models.model import (
     MessageFile,
 )
 from models.web import SavedMessage
-from models.workflow import ConversationVariable, WorkflowRun, WorkflowType
+from models.workflow import ConversationVariable, WorkflowRun
 from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 

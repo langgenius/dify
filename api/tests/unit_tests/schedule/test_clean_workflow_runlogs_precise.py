@@ -15,6 +15,7 @@ from sqlalchemy.pool import ConnectionPoolEntry
 from enums.creator import CreatorUserRole
 from graphon.entities.pause_reason import PauseReasonType
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
+from graphon.enums import WorkflowType as GraphonWorkflowType
 from graphon.file import FileTransferMethod, FileType
 from models.base import Base
 from models.enums import (
@@ -420,7 +421,7 @@ def test_clean_workflow_runlogs_precise_filters_by_run_types(
             captured_calls.append(kwargs)
             return []
 
-    monkeypatch.setattr(cleanup_module.dify_config, "WORKFLOW_LOG_CLEANUP_RUN_TYPES", "workflow, rag-pipeline")
+    monkeypatch.setattr(cleanup_module.dify_config, "WORKFLOW_LOG_CLEANUP_RUN_TYPES", "workflow, , rag-pipeline")
     monkeypatch.setattr(cleanup_module.dify_config, "WORKFLOW_LOG_CLEANUP_SPECIFIC_WORKFLOW_IDS", "")
     monkeypatch.setattr(
         cleanup_module.WorkflowRepositoryFactory,
@@ -433,8 +434,11 @@ def test_clean_workflow_runlogs_precise_filters_by_run_types(
     cleanup_module.clean_workflow_runlogs_precise()
 
     assert len(captured_calls) == 1
-    assert captured_calls[0]["run_types"] == [WorkflowType.WORKFLOW, WorkflowType.RAG_PIPELINE]
+    assert captured_calls[0]["run_types"] == [GraphonWorkflowType.WORKFLOW, GraphonWorkflowType.RAG_PIPELINE]
 
     monkeypatch.setattr(cleanup_module.dify_config, "WORKFLOW_LOG_CLEANUP_RUN_TYPES", "invalid-type")
     with pytest.raises(ValueError, match="invalid-type"):
         cleanup_module._get_run_types()
+
+    monkeypatch.setattr(cleanup_module.dify_config, "WORKFLOW_LOG_CLEANUP_RUN_TYPES", " , ")
+    assert cleanup_module._get_run_types() is None
