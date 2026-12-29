@@ -5126,13 +5126,14 @@ export const features = {
  * Test human input delivery
  *
  * Test human input delivery for workflow
- * ``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
- * (including tests) can supply a service instance instead of constructing a fresh one.
+ * ``session`` is injected by ``@with_session`` and closed before delivery transport runs;
+ * ``workflow_service`` is injectable so callers (including tests) can supply a service instance
+ * instead of constructing a fresh one.
  */
 export const post58 = oc
   .route({
     description:
-      'Test human input delivery for workflow\n``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers\n(including tests) can supply a service instance instead of constructing a fresh one.',
+      'Test human input delivery for workflow\n``session`` is injected by ``@with_session`` and closed before delivery transport runs;\n``workflow_service`` is injectable so callers (including tests) can supply a service instance\ninstead of constructing a fresh one.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdDeliveryTest',
