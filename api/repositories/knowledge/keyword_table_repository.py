@@ -7,9 +7,10 @@ from typing import Any, Protocol
 
 import meteorjson
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import event, select, update
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy import select, update
-from sqlalchemy.orm import Session, SessionTransactionOrigin
+from sqlalchemy.engine import Connection
+from sqlalchemy.orm import ORMExecuteState, Session, SessionTransaction, SessionTransactionOrigin
 
 from core.db.session_factory import session_has_checked_out_connection, sessionmaker_for
 from models.dataset import Dataset, DatasetKeywordTable, DocumentSegment
@@ -177,6 +178,64 @@ def _pending_column_changes(row: object) -> bool:
     return any(attribute.history.has_changes() for attribute in state.attrs)
 
 
+_KEYWORD_SESSION_WRITES_KEY = "keyword_table_repository.uncommitted_writes"
+
+
+def _mark_keyword_session_flush(session: Session, _flush_context: object) -> None:
+    session.info[_KEYWORD_SESSION_WRITES_KEY] = True
+
+
+def _mark_keyword_session_dml(orm_execute_state: ORMExecuteState) -> None:
+    if (
+        orm_execute_state.is_insert
+        or orm_execute_state.is_update
+        or orm_execute_state.is_delete
+        or str(orm_execute_state.statement).lstrip().upper().startswith(("INSERT ", "UPDATE ", "DELETE ", "REPLACE "))
+    ):
+        orm_execute_state.session.info[_KEYWORD_SESSION_WRITES_KEY] = True
+
+
+def _clear_keyword_session_writes(session: Session, transaction: SessionTransaction) -> None:
+    if transaction.parent is None:
+        session.info.pop(_KEYWORD_SESSION_WRITES_KEY, None)
+
+
+event.listen(Session, "after_flush", _mark_keyword_session_flush)
+event.listen(Session, "do_orm_execute", _mark_keyword_session_dml)
+event.listen(Session, "after_transaction_end", _clear_keyword_session_writes)
+
+
+def _session_has_bound_connection_transaction(session: Session) -> bool:
+    bind = session.get_bind()
+    return isinstance(bind, Connection) and bind.in_transaction()
+
+
+def _session_has_caller_scope(session: Session) -> bool:
+    return (
+        session.get_transaction() is not None
+        or bool(session.new)
+        or bool(session.dirty)
+        or bool(session.deleted)
+        or session_has_checked_out_connection(session)
+        or _session_has_bound_connection_transaction(session)
+    )
+
+
+def _caller_transaction_can_release(session: Session) -> bool:
+    transaction = session.get_transaction()
+    if transaction is None or transaction.origin is not SessionTransactionOrigin.AUTOBEGIN:
+        return False
+    if session.get_nested_transaction() is not None:
+        return False
+    if session.new or session.deleted:
+        return False
+    if any(_pending_column_changes(row) for row in session.dirty):
+        return False
+    if session.info.get(_KEYWORD_SESSION_WRITES_KEY):
+        return False
+    return not _session_has_bound_connection_transaction(session)
+
+
 def _pending_keyword_location(
     dataset: Dataset,
     *,
@@ -191,16 +250,17 @@ def _pending_keyword_location(
     """
 
     dataset_id = _dataset_id(dataset)
+    deleted_row_ids = {id(row) for row in session.deleted}
     pending_row: DatasetKeywordTable | None = None
     for candidate in session.new:
-        if isinstance(candidate, DatasetKeywordTable):
+        if isinstance(candidate, DatasetKeywordTable) and id(candidate) not in deleted_row_ids:
             state = sa_inspect(candidate)
             if state.dict.get("dataset_id") is not None and str(state.dict["dataset_id"]) == dataset_id:
                 pending_row = candidate
                 break
     if pending_row is None:
         for candidate in session.identity_map.values():
-            if not isinstance(candidate, DatasetKeywordTable):
+            if not isinstance(candidate, DatasetKeywordTable) or id(candidate) in deleted_row_ids:
                 continue
             state = sa_inspect(candidate)
             if state.deleted or state.dict.get("dataset_id") is None:
@@ -216,13 +276,7 @@ def _pending_keyword_location(
     row_state = sa_inspect(pending_row)
     missing = [name for name in ("data_source_type", "keyword_table") if name not in row_state.dict]
     tenant_id = sa_inspect(dataset).dict.get("tenant_id")
-    if (missing or tenant_id is None) and (
-        session.in_transaction()
-        or session.new
-        or session.dirty
-        or session.deleted
-        or session_has_checked_out_connection(session)
-    ):
+    if (missing or tenant_id is None) and _session_has_caller_scope(session):
         # The caller already has an active transaction scope; fall back to it
         # instead of opening a second session or snapshot.
         return False, None
@@ -264,24 +318,11 @@ def _read_location(
     pending, location = _pending_keyword_location(dataset, session=session)
     if pending:
         return location
-    caller_has_transaction_scope = (
-        session.get_transaction() is not None
-        or session.new
-        or session.dirty
-        or session.deleted
-        or session_has_checked_out_connection(session)
-    )
-    transaction_before = session.get_transaction()
     location = read_dataset_keyword_table_location(dataset, session=session, current=current)
-    transaction_after = session.get_transaction()
-    if (
-        not caller_has_transaction_scope
-        and transaction_before is None
-        and transaction_after is not None
-        and transaction_after.origin is SessionTransactionOrigin.AUTOBEGIN
-    ):
-        # Only the read query itself opened this transaction. Release it so
-        # storage I/O runs without holding a database transaction.
+    if _caller_transaction_can_release(session):
+        # The caller had no uncommitted work and did not open an explicit
+        # transaction. Release the read-only autobegin transaction so storage
+        # I/O runs without holding a database transaction.
         session.rollback()
     return location
 
