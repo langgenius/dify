@@ -143,10 +143,9 @@ class TestRequestReceiverLogging:
         record = debug_records[0]
         args = _log_args(record)
         assert "Received Request" in record.msg
-        assert "Request Body" in record.msg
-        assert args[0] == "POST"
-        assert args[1] == "/"
-        assert _KEY_NEEDLE in args[2]
+        assert args == ["POST", "/"]
+        assert _KEY_NEEDLE not in record.message
+        assert _VALUE_NEEDLE not in record.message
 
     @pytest.mark.usefixtures("enable_request_logging", "mock_response_receiver")
     def test_json_request_with_empty_body(self, caplog: pytest.LogCaptureFixture) -> None:
@@ -176,10 +175,8 @@ class TestRequestReceiverLogging:
                 headers={"Content-Type": "application/json"},
                 data="{",
             )
-        assert not _captured_records(caplog, logging.DEBUG)
-        error_records = _captured_records(caplog, logging.ERROR)
-        assert len(error_records) == 1
-        assert error_records[0].message == "Failed to parse JSON request"
+        assert _captured_records(caplog, logging.DEBUG)[0].args == ("POST", "/")
+        assert not _captured_records(caplog, logging.ERROR)
 
 
 class TestResponseReceiverLogging:
@@ -198,7 +195,7 @@ class TestResponseReceiverLogging:
         args = _log_args(record)
         assert "Response" in record.msg
         assert "200" in args[0]
-        assert args[1] == "text/plain"
+        assert args[1] == "other"
         assert "Response Body" not in record.msg
 
     @pytest.mark.usefixtures("enable_request_logging", "mock_response_receiver")
@@ -215,10 +212,9 @@ class TestResponseReceiverLogging:
         record = debug_records[0]
         args = _log_args(record)
         assert "Response" in record.msg
-        assert "Response Body" in record.msg
-        assert "200" in args[0]
-        assert args[1] == "application/json"
-        assert _KEY_NEEDLE in args[2]
+        assert args == ["200", "application/json"]
+        assert _KEY_NEEDLE not in record.message
+        assert _VALUE_NEEDLE not in record.message
 
     @pytest.mark.usefixtures("enable_request_logging", "mock_response_receiver")
     def test_json_request_with_invalid_json_as_body(self, caplog: pytest.LogCaptureFixture) -> None:
@@ -230,10 +226,34 @@ class TestResponseReceiverLogging:
             headers={"Content-Type": "application/json"},
         )
         _log_request_finished(app, response)
-        assert not _captured_records(caplog, logging.DEBUG)
-        error_records = _captured_records(caplog, logging.ERROR)
-        assert len(error_records) == 1
-        assert error_records[0].message == "Failed to parse JSON response"
+        assert _captured_records(caplog, logging.DEBUG)[0].args == ("200", "application/json")
+        assert not _captured_records(caplog, logging.ERROR)
+
+
+@pytest.mark.usefixtures("enable_request_logging")
+@pytest.mark.parametrize("level", [logging.INFO, logging.DEBUG])
+def test_access_logging_never_reads_or_logs_payloads(level: int, caplog: pytest.LogCaptureFixture) -> None:
+    app = Flask(__name__)
+    init_app(app)
+
+    @app.post("/models/<model>")
+    def dispatch(model: str) -> Response:
+        assert model == "private-path"
+        assert request.get_json()["prompt"] == "private-input"
+        return Response(iter(['{"answer":"private-output"}']), content_type="application/json; token=private-header")
+
+    with caplog.at_level(level, logger=ext_request_logging.logger.name):
+        response = app.test_client().post(
+            "/models/private-path?token=private-query",
+            headers={"Authorization": "Bearer private-auth"},
+            json={"prompt": "private-input", "api_key": "private-key", "attachment": "private-data"},
+            buffered=False,
+        )
+    assert response.is_streamed
+    assert response.get_json() == {"answer": "private-output"}
+    assert "/models/<model>" in caplog.text
+    assert "private-" not in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)
 
 
 class TestResponseUnmodified:

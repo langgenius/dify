@@ -617,6 +617,35 @@ Tool results SHALL be bounded so that one response stays small. Whenever content
 - **WHEN** a result names a document, or `list_tidy_findings` returns findings
 - **THEN** the result includes a link to the document in the web app, and the findings result a link to the review page
 
+#### Scenario: Continue a partial grep without matches
+
+- **GIVEN** the search stopped before covering the entire requested scope
+- **WHEN** `grep` returns an empty page with a continuation cursor
+- **THEN** the page is marked as truncated and asks the agent to continue with `nextCursor`
+
+### Requirement: Report the scope of a Tidy scan to an agent
+
+`list_tidy_findings` SHALL report whether Tidy and conflict detection are enabled, counts of pending, scanning, completed and failed documents, and a review link even when there are no findings. The agent SHALL be able to distinguish a disabled check from an incomplete scan or a scan limited to duplicates and similar documents.
+
+#### Scenario: Tidy is off
+
+- **WHEN** an agent lists findings for a knowledge base with Tidy disabled
+- **THEN** a note explains that nothing was checked and an empty result cannot rule out duplicates or conflicts
+- **AND** managers can follow the review link to enable Tidy
+
+#### Scenario: The scan is still in progress
+
+- **GIVEN** five documents have been checked and the sixth is still being scanned
+- **WHEN** the agent reads the current findings
+- **THEN** the response reports five of six documents complete and warns that the findings may be incomplete
+
+#### Scenario: A completed scan excludes conflicts
+
+- **GIVEN** all documents have been checked with conflict detection off
+- **WHEN** the agent receives no findings
+- **THEN** a note explains that the scan covers only duplicates and similar documents
+- **AND** an empty completed scan with conflict detection on carries no such warning
+
 ### Requirement: Return errors an agent can act on
 
 A failed tool call SHALL be returned as a tool result marked `isError` with a short text the agent can act on, not as a transport failure. Error texts SHALL NOT reveal internal details of the failure. Protocol-level mistakes SHALL use JSON-RPC errors.
@@ -638,8 +667,39 @@ A failed tool call SHALL be returned as a tool result marked `isError` with a sh
 
 #### Scenario: Error texts
 
-- **WHEN** a tool call fails
-- **THEN** the `isError` text is one of: "Invalid arguments: …" naming the fields; "Knowledge base {id} is not available to this connection. Call list_knowledge_bases to see the ones you can use."; "Not found."; "Your account may not do this in that knowledge base."; "The request was rejected by the knowledge service."; "This knowledge base is not available right now."; or "The knowledge service is temporarily unavailable; retry shortly."
+- **WHEN** a knowledge base tool fails
+- **THEN** its `isError` text distinguishes a missing resource, insufficient permission, invalid input, a temporarily unavailable knowledge base and a service outage
+- **AND** an unavailable knowledge base outside the connection prompts the agent to use `list_knowledge_bases` to find available choices
+- **AND** the text excludes internal diagnostics and credentials
+
+#### Scenario: Report a refused field or a public failure
+
+- **WHEN** the service identifies an invalid field such as `nodeId`
+- **THEN** the error names the field and asks the agent to change the arguments before trying again
+- **AND** when a temporary failure has a public code and message, the agent receives both alongside retry guidance
+
+#### Scenario: A search mode is temporarily unavailable
+
+- **GIVEN** the agent explicitly requests `deep` or `research`
+- **WHEN** the service reports temporary unavailability
+- **THEN** the result suggests another search in `fast` mode
+- **AND** invalid input and a failed `fast` search do not receive that suggestion
+
+#### Scenario: Search rate limits and deadlines
+
+- **WHEN** a `deep` or `research` request is rejected because of a rate limit or a service deadline
+- **THEN** the result suggests retrying later or searching in `fast` mode and does not silently rerun the request
+
+#### Scenario: A tool request times out
+
+- **WHEN** the knowledge service fails to answer a tool request in time
+- **THEN** the agent is advised to narrow the path, lower the limit or retry shortly, without seeing the upstream connection details
+
+#### Scenario: Conflicts and oversized requests
+
+- **WHEN** the service rejects a request because the knowledge base has changed
+- **THEN** the agent is asked to read the current state before retrying
+- **AND** a request that is too large instead prompts the agent to request less at once
 
 #### Scenario: Unknown tool or method
 

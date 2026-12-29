@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Generator
 from contextlib import contextmanager
 from typing import cast
@@ -15,6 +16,7 @@ from constants import HIDDEN_VALUE
 from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
 from core.entities.provider_entities import CustomConfiguration, CustomProviderConfiguration, SystemConfiguration
 from core.helper.model_provider_cache import ProviderCredentialsCacheType
+from core.plugin.entities.plugin_daemon import PluginBasicBooleanResponse
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from core.provider_manager import ProviderManager
 from graphon.model_runtime.entities.common_entities import I18nObject
@@ -613,10 +615,12 @@ def test_update_configs_creates_from_tenant_scoped_provider_credential(
 
 def test_validate_credentials_uses_real_config_lookup(
     service: ServiceFixture,
+    caplog: pytest.LogCaptureFixture,
     sqlite_session: Session,
 ) -> None:
     svc, manager, configuration = service
-    config = _config(sqlite_session)
+    caplog.set_level(logging.INFO, logger="core.logging.security_audit")
+    config = _config(sqlite_session, credential_id="record")
     assembly = PluginModelAssembly(tenant_id="tenant-1")
     assembly._provider_manager = manager
     assembly._model_provider_factory = _credential_factory(configuration.provider)
@@ -666,6 +670,14 @@ def test_validate_credentials_uses_real_config_lookup(
             token_cipher=cipher,
             model_assembly=assembly,
         )
+
+    events = [vars(r)["attributes"] for r in caplog.records if r.message == "credential.validation"]
+    assert [e["result"] for e in events] == ["true", "true", "exception", "exception"]
+    assert all(e["validation_scope"] == "load_balancing" for e in events)
+    assert len({e["validation_id"] for e in events}) == 4
+    assert [e.get("credential_id") for e in events] == [None, "record", None, None]
+    assert [e.get("load_balancing_config_id") for e in events] == [None, config.id, None, None]
+    assert "raw" not in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -874,3 +886,45 @@ def test_schema_selection(service: ServiceFixture) -> None:
     configuration.provider.provider_credential_schema = None
     with pytest.raises(ValueError, match="No credential schema"):
         svc._get_credential_schema(configuration)
+
+
+def test_saved_load_balancing_validation_links_plugin_rejection(
+    service: ServiceFixture, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    svc, manager, configuration = service
+    caplog.set_level(logging.INFO, logger="core.logging.security_audit")
+    config = _config(sqlite_session, credential_id="saved-credential")
+    assembly = PluginModelAssembly(tenant_id="tenant-1", user_id="account")
+    assembly._provider_manager = manager
+    monkeypatch.setattr(assembly.model_provider_factory, "get_model_provider", lambda **_kwargs: configuration.provider)
+    monkeypatch.setattr(
+        assembly.model_runtime.client,
+        "_request_with_plugin_daemon_response_stream",
+        lambda *_args, **_kwargs: iter([PluginBasicBooleanResponse(result=False)]),
+    )
+    svc.validate_load_balancing_credentials(
+        "tenant-1",
+        "openai",
+        "gpt-4o-mini",
+        ModelType.LLM,
+        {"api_key": "private-key"},
+        sqlite_session,
+        config.id,
+        token_cipher=PrefixTokenCipher(),
+        model_assembly=assembly,
+    )
+    events = [
+        vars(r)["attributes"]
+        for r in caplog.records
+        if r.message in {"credential.validation", "plugin.credential_validation"}
+    ]
+    assert len(events) == 2
+    assert len({event["validation_id"] for event in events}) == 1
+    for attributes in events:
+        assert attributes["validation_scope"] == "load_balancing"
+        assert attributes["credential_id"] == "saved-credential"
+        assert attributes["load_balancing_config_id"] == config.id
+        assert attributes["user_id"] == "account"
+        assert attributes["result"] == "false"
+        assert attributes["error_class"] == "ValidationRejected"
+    assert "private-key" not in caplog.text

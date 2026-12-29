@@ -59,7 +59,7 @@ import {
 } from './drawer-state'
 import { DocumentGraphStatus } from './graph-status'
 import { queryKeyMatchesKnowledgeSpace } from './recovery'
-import { dismissBackgroundTaskAtom, restoreBackgroundTaskAtom } from './storage'
+import { dismissBackgroundTask, restoreBackgroundTask } from './storage'
 
 const TASK_DRAWER_CLOSE_SELECTOR = '[data-documents-task-drawer-close]'
 
@@ -298,8 +298,6 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
     useAtomValueRawSync(taskDrawerActionFactsAtom)
   const onTaskUpdated = useSetAtom(acceptDocumentTaskSnapshotAtom)
   const denyWrite = useSetAtom(denyDocumentWriteAtom)
-  const dismissTask = useSetAtom(dismissBackgroundTaskAtom)
-  const restoreTask = useSetAtom(restoreBackgroundTaskAtom)
   const [pending, setPending] = useState(false)
   const [actionFailure, setActionFailure] = useState<{
     lifecycle: string
@@ -483,7 +481,7 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
             size="md"
             onClick={() => {
               const toastId = `knowledge-task-dismissed:${knowledgeSpaceId}:${task.id}`
-              dismissTask(task.id)
+              dismissBackgroundTask({ knowledgeSpaceId, taskId: task.id })
               toast.success(
                 t(($) => $.taskDismissed, { ns: 'knowledgeTasks' }),
                 {
@@ -495,7 +493,7 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
                     variant: 'secondary-accent',
                     onClick: () => {
                       toast.dismiss(toastId)
-                      restoreTask({ knowledgeSpaceId, taskId: task.id })
+                      restoreBackgroundTask({ knowledgeSpaceId, taskId: task.id })
                     },
                   },
                 },
