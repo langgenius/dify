@@ -4,22 +4,19 @@ from constants import UUID_NIL
 from models import Message
 
 
-def extract_thread_messages(messages: Sequence[Message]):
+def extract_thread_messages(messages: Sequence[Message]) -> list[Message]:
+    """Return the newest message's available parent chain from newest-first input without modifying it.
+
+    Only a matched root ends the chain. Legacy UUID_NIL links accept the next older message.
+    """
     thread_messages: list[Message] = []
-    next_message = None
+    next_message_id = None
 
     for message in messages:
-        if not message.parent_message_id:
-            # If the message is regenerated and does not have a parent message, it is the start of a new thread
+        if next_message_id in (None, UUID_NIL, message.id):
             thread_messages.append(message)
-            break
-
-        if not next_message:
-            thread_messages.append(message)
-            next_message = message.parent_message_id
-        else:
-            if next_message in {message.id, UUID_NIL}:
-                thread_messages.append(message)
-                next_message = message.parent_message_id
+            next_message_id = message.parent_message_id
+            if not next_message_id:
+                return thread_messages
 
     return thread_messages

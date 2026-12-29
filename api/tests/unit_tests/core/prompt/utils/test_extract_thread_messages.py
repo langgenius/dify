@@ -71,6 +71,11 @@ def _unsaved_message(message_id: str, parent_message_id: str | None, answer: str
             id="branch-on-legacy-messages",
         ),
         pytest.param([(ID2, None), (ID1, UUID_NIL)], [ID2], id="regenerated-first-message-starts-new-thread"),
+        pytest.param(
+            [(ID4, ID2), (ID3, None), (ID2, ID1), (ID1, None)],
+            [ID4, ID2, ID1],
+            id="skip-unrelated-root-when-resuming-older-branch",
+        ),
     ],
 )
 def test_extract_thread_messages(message_and_parent_ids: list[tuple[str, str | None]], expected_ids: list[str]) -> None:
