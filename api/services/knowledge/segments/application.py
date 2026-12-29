@@ -475,9 +475,9 @@ class DatasetSegmentApplicationService:
         currently being indexed are excluded. A matching persisted status does
         not prove that a previous dispatch succeeded, so completed segments
         already at the target status are still dispatched for reconciliation
-        without rewriting their audit metadata. Newly staged transitions are
-        restored on dispatch failure and the caller receives
-        SegmentStatusUpdateError.
+        without rewriting their audit metadata. If target lookup or dispatch
+        fails, restore newly staged transitions that still match their applied
+        state and report SegmentStatusUpdateError.
         """
         scope = self._require_scope(context, dataset_id=dataset_id, document_id=document_id)
         if action == "enable":
@@ -905,7 +905,14 @@ class SegmentMutationService:
         segment_ids: Sequence[str],
         action: SegmentStatusAction,
     ) -> tuple[str, ...]:
+        """Under the document lease, reconcile requested segments and return the IDs sent for indexing.
+
+        Staging commits before the target lookup. Compensate only this request's changes
+        if either the lookup or the subsequent dispatch fails, then re-raise the error.
+        """
         unique_ids = tuple(dict.fromkeys(segment_ids))
+        if not unique_ids:
+            return ()
         try:
             transitions = self._store.stage_segment_status(
                 document_ref,
@@ -915,19 +922,17 @@ class SegmentMutationService:
             )
         except SegmentDocumentMutationBusyError as error:
             raise SegmentDocumentIndexingError(str(error)) from error
-        if not unique_ids:
-            return ()
-        desired = action == "enable"
-        eligible_ids = {transition.applied.id for transition in transitions}
-        eligible_ids.update(
-            segment.id
-            for segment in self._store.get_segments(document_ref, unique_ids)
-            if segment.enabled == desired and segment.status == _COMPLETED
-        )
-        ids = tuple(segment_id for segment_id in unique_ids if segment_id in eligible_ids)
-        if not ids:
-            return ()
         try:
+            desired = action == "enable"
+            eligible_ids = {transition.applied.id for transition in transitions}
+            eligible_ids.update(
+                segment.id
+                for segment in self._store.get_segments(document_ref, unique_ids)
+                if segment.enabled == desired and segment.status == _COMPLETED
+            )
+            ids = tuple(segment_id for segment_id in unique_ids if segment_id in eligible_ids)
+            if not ids:
+                return ()
             self._index.change_status(document_ref, ids, action)
         except Exception:
             self._store.restore_segment_status(document_ref, transitions)

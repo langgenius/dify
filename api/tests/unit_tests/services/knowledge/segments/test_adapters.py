@@ -1682,6 +1682,50 @@ def test_status_retry_after_dispatch_failure_reaches_index(
         assert (segment.disabled_at, segment.disabled_by) == (disabled_at, disabled_by)
 
 
+def test_status_target_lookup_failure_restores_staged_changes_before_retry(
+    indexing_probe: IndexingProbe,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unavailable target lookup must not leave a committed disable without an index task."""
+    app, repository, probe = indexing_probe
+    context = RequestContext("request", None, "author", "workspace-1")
+    with sqlite_session_factory.begin() as session:
+        segment = _segment("segment-1", "workspace-1", "dataset-1", "document-1")
+        segment.enabled = True
+        segment.error = "previous error"
+        session.add(segment)
+
+    def disable() -> None:
+        app.change_segment_status(
+            context,
+            dataset_id="dataset-1",
+            document_id="document-1",
+            segment_ids=["segment-1"],
+            action=SegmentStatusAction.DISABLE,
+        )
+
+    def fail_lookup(*_args: object) -> None:
+        raise RuntimeError("target lookup unavailable")
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr(repository, "get_segments", fail_lookup)
+        with pytest.raises(SegmentStatusUpdateError, match="target lookup unavailable"):
+            disable()
+
+    assert probe.tasks == []
+    with sqlite_session_factory() as session:
+        restored = session.get(DocumentSegment, "segment-1")
+        assert restored is not None
+        assert restored.enabled is True
+        assert restored.disabled_at is None
+        assert restored.disabled_by is None
+        assert restored.error == "previous error"
+
+    disable()
+    assert probe.tasks == [("disable", (["segment-1"], "dataset-1", "document-1"))]
+
+
 def test_csv_import_reports_match_persisted_segments(
     indexing_probe: IndexingProbe,
     sqlite_session_factory: sessionmaker[Session],
