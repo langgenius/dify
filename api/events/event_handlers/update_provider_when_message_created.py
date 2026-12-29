@@ -89,6 +89,12 @@ def _has_pending_provider_cache_writes(session: Session) -> _ProviderCacheWriteS
     return state if isinstance(state, _ProviderCacheWriteState) else None
 
 
+def _dereference_transaction(
+    transaction_reference: ReferenceType[SessionTransaction] | None,
+) -> SessionTransaction | None:
+    return transaction_reference() if transaction_reference is not None else None
+
+
 def _transaction_in_scope(transaction: SessionTransaction | None, scope: SessionTransaction) -> bool:
     current = transaction
     while current is not None:
@@ -107,7 +113,7 @@ def _flush_pending_provider_cache_writes(session: Session) -> None:
         parent = nested_transaction.parent
         parent_reference = ref(parent) if parent is not None else None
         for pending_write in state.pending:
-            if _transaction_in_scope(pending_write.transaction(), nested_transaction):
+            if _transaction_in_scope(_dereference_transaction(pending_write.transaction), nested_transaction):
                 pending_write.transaction = parent_reference
         return
     pending_writes = state.pending
@@ -125,7 +131,7 @@ def _discard_pending_provider_cache_writes(session: Session) -> None:
         state.pending = [
             pending_write
             for pending_write in state.pending
-            if not _transaction_in_scope(pending_write.transaction(), nested_transaction)
+            if not _transaction_in_scope(_dereference_transaction(pending_write.transaction), nested_transaction)
         ]
         return
     state.pending.clear()
