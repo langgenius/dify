@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import { createToolProvider } from '../../../__tests__/factories'
 import List from '../list'
 
-vi.mock('@/app/components/workflow/nodes/_base/components/mcp-tool-availability', () => ({
+vi.mock('@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability', () => ({
   useMCPToolAvailability: () => ({
     allowed: true,
   }),
@@ -26,17 +26,17 @@ describe('ToolListFlatView', () => {
             id: 'provider-a',
             label: { en_US: 'A Provider', zh_Hans: 'A Provider' },
             letter: 'A',
-          } as ReturnType<typeof createToolProvider>),
+          }),
           createToolProvider({
             id: 'provider-a-second',
             label: { en_US: 'Another A Provider', zh_Hans: 'Another A Provider' },
             letter: 'A',
-          } as ReturnType<typeof createToolProvider>),
+          }),
           createToolProvider({
             id: 'provider-b',
             label: { en_US: 'B Provider', zh_Hans: 'B Provider' },
             letter: 'B',
-          } as ReturnType<typeof createToolProvider>),
+          }),
         ]}
         isShowLetterIndex
         indexBar={<div data-testid="index-bar" />}

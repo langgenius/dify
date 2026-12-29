@@ -1,4 +1,3 @@
-'use client'
 import type { WorkflowGeneratorIntent, WorkflowGeneratorMode } from './types'
 import { create } from 'zustand'
 
@@ -36,7 +35,6 @@ type WorkflowGeneratorStore = {
  * the versions they were comparing.
  */
 const resetNewAppHistory = (mode: WorkflowGeneratorMode) => {
-  if (typeof window === 'undefined') return
   const storageKey = `${mode}-new`
   try {
     sessionStorage.removeItem(`workflow-gen-${storageKey}-versions`)

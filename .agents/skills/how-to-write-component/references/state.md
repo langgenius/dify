@@ -40,5 +40,5 @@ Read this document when a change involves Jotai, form drafts, route identity, sh
 - Persist high-frequency interaction state only on commit or after updates settle.
 - Do not add ad hoc global event listeners for shared state. Centralize subscriptions through the owning atom, store, or subscription hook.
 
-[form contract]: ../../../../packages/dify-ui/docs/forms.md
-[overlay contract]: ../../../../packages/dify-ui/docs/overlays.md
+[form contract]: ../../../../packages/dify-ui-docs/content/guides/forms/index.mdx
+[overlay contract]: ../../../../packages/dify-ui-docs/content/guides/overlays/index.mdx

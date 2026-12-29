@@ -59,9 +59,10 @@ describe('ZendeskScript', () => {
     await waitFor(() => expect(getScripts()).toHaveLength(1))
     const failedScript = getScripts()[0]!
     const remove = vi.spyOn(failedScript, 'remove')
-    const failedExpectation = expect(failedLoad).rejects.toThrow('Failed to load Zendesk')
-    act(() => failedScript.dispatchEvent(new Event('error')))
-    await failedExpectation
+    await Promise.all([
+      expect(failedLoad).rejects.toThrow('Failed to load Zendesk'),
+      act(() => failedScript.dispatchEvent(new Event('error'))),
+    ])
     expect(remove).toHaveBeenCalledOnce()
 
     let retryLoad!: Promise<void>
@@ -94,11 +95,10 @@ describe('ZendeskScript', () => {
     expect(getScripts()).toHaveLength(1)
     const stalledScript = getScripts()[0]!
     const remove = vi.spyOn(stalledScript, 'remove')
-    const stalledExpectation = expect(stalledLoad).rejects.toThrow('Failed to load Zendesk')
-
-    await act(() => vi.advanceTimersByTimeAsync(15_000))
-
-    await stalledExpectation
+    await Promise.all([
+      expect(stalledLoad).rejects.toThrow('Failed to load Zendesk'),
+      act(() => vi.advanceTimersByTimeAsync(15_000)),
+    ])
     expect(runtime.getSnapshot()).toEqual({ attempt: 1, status: 'error' })
     expect(remove).toHaveBeenCalledOnce()
   })
@@ -107,17 +107,17 @@ describe('ZendeskScript', () => {
     const runtime = createZendeskRuntime(() => window.zE)
     const appendChild = vi.spyOn(document.body, 'appendChild').mockImplementation((node) => node)
     const loadPromise = runtime.requestLoad()
-    const loadExpectation = expect(loadPromise).rejects.toThrow('Failed to load Zendesk')
     const { unmount } = render(<ZendeskScript runtime={runtime} widgetKey="test-key" />)
     const script = appendChild.mock.calls.at(-1)![0] as HTMLScriptElement
     const remove = vi.spyOn(script, 'remove')
 
-    await act(async () => {
-      unmount()
-      await Promise.resolve()
-    })
-
-    await loadExpectation
+    await Promise.all([
+      expect(loadPromise).rejects.toThrow('Failed to load Zendesk'),
+      act(async () => {
+        unmount()
+        await Promise.resolve()
+      }),
+    ])
     expect(runtime.getSnapshot()).toEqual({ attempt: 1, status: 'error' })
     expect(remove).toHaveBeenCalledOnce()
   })

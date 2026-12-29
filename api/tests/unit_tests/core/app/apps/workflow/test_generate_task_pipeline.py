@@ -12,8 +12,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
 from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.apps.workflow.generate_task_pipeline import WorkflowAppGenerateTaskPipeline
-from core.app.entities.app_invoke_entities import InvokeFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
+    QueueAdvancedChatMessageEndEvent,
     QueueAgentLogEvent,
     QueueErrorEvent,
     QueueHumanInputFormFilledEvent,
@@ -46,6 +47,7 @@ from core.app.entities.task_entities import (
     MessageAudioStreamResponse,
     PingStreamResponse,
     ReasoningChunkStreamResponse,
+    WorkflowAppBlockingResponse,
     WorkflowAppPausedBlockingResponse,
     WorkflowFinishStreamResponse,
     WorkflowStartStreamResponse,
@@ -77,6 +79,7 @@ def _build_workflow_app_config() -> WorkflowUIBasedAppConfig:
 
 def _build_generate_entity(run_id: str) -> WorkflowAppGenerateEntity:
     return WorkflowAppGenerateEntity(
+        user_from=UserFrom.END_USER,
         task_id="task-id",
         app_config=_build_workflow_app_config(),
         inputs={},
@@ -162,8 +165,8 @@ def _workflow() -> Workflow:
     return make_workflow(workflow_id="workflow-id", tenant_id="tenant", app_id="app", graph="{}", created_by="user")
 
 
-def _end_user(*, end_user_id: str = "user", session_id: str = "session") -> EndUser:
-    return make_end_user(end_user_id=end_user_id, tenant_id="tenant", app_id="app", session_id=session_id)
+def _end_user() -> EndUser:
+    return make_end_user(end_user_id="user", tenant_id="tenant", app_id="app", session_id="session")
 
 
 def _make_pipeline():
@@ -183,7 +186,7 @@ def _make_pipeline():
         user_id="user",
         stream=False,
         invoke_from=InvokeFrom.WEB_APP,
-        trace_manager=None,
+        trace_scope=None,
         workflow_execution_id="run-id",
         extras={},
         call_depth=0,
@@ -240,6 +243,7 @@ class TestGenerateTaskPipelineCoreCases:
             assert response.data.reasons == [
                 {
                     "TYPE": "human_input_required",
+                    "form_version": "1",
                     "form_id": "form-1",
                     "node_id": "node-1",
                     "node_title": "Human Input",
@@ -277,7 +281,22 @@ class TestGenerateTaskPipelineCoreCases:
 
             response = pipeline._to_blocking_response(_gen())
 
-            assert response.data.outputs == {"ok": True}
+            assert response == WorkflowAppBlockingResponse(
+                task_id="task",
+                workflow_run_id="run",
+                data=WorkflowAppBlockingResponse.Data(
+                    id="run",
+                    workflow_id="workflow-id",
+                    status=WorkflowExecutionStatus.SUCCEEDED,
+                    outputs={"ok": True},
+                    error=None,
+                    elapsed_time=1.0,
+                    total_tokens=5,
+                    total_steps=2,
+                    created_at=1,
+                    finished_at=2,
+                ),
+            )
 
         def test_listen_audio_msg_returns_audio_stream(self):
             pipeline = _make_pipeline()
@@ -304,7 +323,7 @@ class TestGenerateTaskPipelineCoreCases:
 
             assert isinstance(responses[0], ValueError)
 
-        def test_handle_workflow_started_event_sets_run_id(self, monkeypatch: pytest.MonkeyPatch, sqlite_engine):
+        def test_handle_workflow_started_event_sets_run_id(self, monkeypatch: pytest.MonkeyPatch):
             pipeline = _make_pipeline()
             pipeline._graph_runtime_state = RuntimeState(
                 workflow_id="test-workflow",
@@ -315,10 +334,6 @@ class TestGenerateTaskPipelineCoreCases:
             )
             pipeline._workflow_response_converter.workflow_start_to_stream_response = lambda **kwargs: "started"
 
-            monkeypatch.setattr(
-                "core.app.apps.workflow.generate_task_pipeline.db",
-                SimpleNamespace(engine=sqlite_engine),
-            )
             monkeypatch.setattr(pipeline, "_save_workflow_app_log", lambda **kwargs: None)
 
             responses = list(pipeline._handle_workflow_started_event(QueueWorkflowStartedEvent()))
@@ -610,42 +625,11 @@ class TestGenerateTaskPipelineCoreCases:
             assert any(isinstance(item, MessageAudioEndStreamResponse) for item in responses)
 
         def test_init_with_end_user_sets_role_and_system_user(self):
-            app_config = WorkflowUIBasedAppConfig(
-                tenant_id="tenant",
-                app_id="app",
-                app_mode=AppMode.WORKFLOW,
-                additional_features=AppAdditionalFeatures(),
-                variables=[],
-                workflow_id="workflow-id",
-            )
-            application_generate_entity = WorkflowAppGenerateEntity.model_construct(
-                task_id="task",
-                app_config=app_config,
-                inputs={},
-                files=[],
-                user_id="end-user-id",
-                stream=False,
-                invoke_from=InvokeFrom.WEB_APP,
-                trace_manager=None,
-                workflow_execution_id="run-id",
-                extras={},
-                call_depth=0,
-            )
-            workflow = _workflow()
-            queue_manager = SimpleNamespace(invoke_from=InvokeFrom.WEB_APP, graph_runtime_state=None)
-            end_user = _end_user(end_user_id="end-user-id", session_id="session-id")
-
-            pipeline = WorkflowAppGenerateTaskPipeline(
-                application_generate_entity=application_generate_entity,
-                workflow=workflow,
-                queue_manager=queue_manager,
-                user=end_user,
-                stream=False,
-                draft_var_saver_factory=lambda **kwargs: None,
-            )
+            # The end user's id is "user" and their session id is "session".
+            pipeline = _make_pipeline()
 
             assert pipeline._created_by_role == CreatorUserRole.END_USER
-            assert system_variables_to_mapping(pipeline._workflow_system_variables)["user_id"] == "session-id"
+            assert system_variables_to_mapping(pipeline._workflow_system_variables)["user_id"] == "session"
 
         def test_process_returns_stream_and_blocking_variants(self):
             pipeline = _make_pipeline()
@@ -795,16 +779,10 @@ class TestGenerateTaskPipelineCoreCases:
                 list(pipeline._wrapper_process_stream_response())
 
         @pytest.mark.parametrize("sqlite_session", [(WorkflowAppLog,)], indirect=True)
-        def test_database_session_rolls_back_on_error(
-            self, monkeypatch: pytest.MonkeyPatch, sqlite_engine, sqlite_session: Session
-        ):
+        def test_database_session_rolls_back_on_error(self, sqlite_session: Session):
             pipeline = _make_pipeline()
             pipeline._application_generate_entity.invoke_from = InvokeFrom.SERVICE_API
             pipeline._user_id = "user"
-            monkeypatch.setattr(
-                "core.app.apps.workflow.generate_task_pipeline.db",
-                SimpleNamespace(engine=sqlite_engine),
-            )
 
             def persist_then_fail() -> None:
                 with pipeline._database_session() as session:
@@ -906,7 +884,7 @@ class TestGenerateTaskPipelineCoreCases:
 
         def test_text_chunk_handler_returns_empty_when_text_missing(self):
             pipeline = _make_pipeline()
-            event = QueueTextChunkEvent.model_construct(text=None, from_variable_selector=None)
+            event = QueueTextChunkEvent(text=None, from_variable_selector=None)  # pyrefly: ignore[bad-argument-type]
             assert list(pipeline._handle_text_chunk_event(event)) == []
 
         def test_dispatch_event_direct_failed_and_unhandled_paths(self):
@@ -927,7 +905,7 @@ class TestGenerateTaskPipelineCoreCases:
                 "workflow-failed"
             ]
 
-            assert list(pipeline._dispatch_event(SimpleNamespace())) == []
+            assert list(pipeline._dispatch_event(QueueAdvancedChatMessageEndEvent())) == []
 
         def test_process_stream_response_main_match_paths_and_cleanup(self):
             pipeline = _make_pipeline()

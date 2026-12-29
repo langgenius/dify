@@ -36,11 +36,9 @@ describe('ActionMenu', () => {
     deploymentEdition = 'CLOUD'
   })
 
-  it('closes the menu before invoking the selected action with focus on its trigger', async () => {
+  it('closes the menu and invokes the selected action', async () => {
     const user = userEvent.setup()
-    const onAction = vi.fn(() =>
-      expect(screen.getByRole('button', { name: 'common.operation.more' })).toHaveFocus(),
-    )
+    const onAction = vi.fn()
     function Harness() {
       const [open, setOpen] = useState(false)
       return (

@@ -5,10 +5,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
 
 @dataclass(frozen=True, slots=True)
 class AccountSnapshot:
+    """Account data with independent profile and Builder lifecycle timestamps.
+
+    A missing first workspace time means no owned creation or legacy Builder
+    baseline is recorded. Invitation initialization remains a separate lifecycle.
+    """
+
     id: str
     name: str
     email: str
@@ -22,6 +29,41 @@ class AccountSnapshot:
     status: str
     initialized_at: datetime | None
     created_at: datetime
+    first_workspace_created_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AccountProfile(AccountSnapshot):
+    """Profile membership flags describe existing tenants, including archived ones.
+
+    Ownership implies membership. These flags do not grant workspace access and
+    do not replace the durable first workspace creation time.
+    """
+
+    has_owned_tenant: bool
+    has_tenant: bool
+
+    @classmethod
+    def from_account(cls, account: AccountSnapshot, *, has_owned_tenant: bool, has_tenant: bool) -> AccountProfile:
+        """Extend an Account snapshot with membership facts from the same read."""
+        return cls(
+            id=account.id,
+            name=account.name,
+            email=account.email,
+            avatar=account.avatar,
+            is_password_set=account.is_password_set,
+            interface_language=account.interface_language,
+            interface_theme=account.interface_theme,
+            timezone=account.timezone,
+            last_login_at=account.last_login_at,
+            last_login_ip=account.last_login_ip,
+            status=account.status,
+            initialized_at=account.initialized_at,
+            created_at=account.created_at,
+            first_workspace_created_at=account.first_workspace_created_at,
+            has_owned_tenant=has_owned_tenant,
+            has_tenant=has_tenant,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,8 +280,17 @@ type AccountChangeEmailTokenData = (
 
 
 @dataclass(frozen=True, slots=True)
-class AccountEducationVerification:
-    token: str | None
+class AccountEducationEligible:
+    token: str
+    status: Literal["eligible"] = "eligible"
+
+
+@dataclass(frozen=True, slots=True)
+class AccountEducationNotEligible:
+    status: Literal["not_eligible"] = "not_eligible"
+
+
+type AccountEducationVerification = AccountEducationEligible | AccountEducationNotEligible
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,14 +300,15 @@ class AccountEducationActivation:
 
 @dataclass(frozen=True, slots=True)
 class AccountEducationStatus:
-    result: bool | None
-    is_student: bool | None
-    expire_at: datetime | None
-    allow_refresh: bool | None
+    result: bool
+    is_student: bool
+    expire_at: datetime
+    allow_refresh: bool
+    can_redeem_discount: bool
 
 
 @dataclass(frozen=True, slots=True)
 class AccountEducationAutocomplete:
     data: tuple[str, ...]
-    curr_page: int | None
-    has_next: bool | None
+    curr_page: int
+    has_next: bool

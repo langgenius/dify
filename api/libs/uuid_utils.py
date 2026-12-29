@@ -2,6 +2,50 @@ import secrets
 import struct
 import time
 import uuid
+from collections.abc import Iterable
+from typing import Annotated
+
+from pydantic import AfterValidator, WithJsonSchema
+
+
+def uuid_value(value: str | uuid.UUID) -> str:
+    """Normalize a UUID object or string; preserve empty strings and reject invalid UUIDs."""
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if value == "":
+        return str(value)
+    try:
+        return str(uuid.UUID(value))
+    except ValueError as caught_error:
+        raise ValueError(f"{value} is not a valid uuid.") from caught_error
+
+
+def normalize_uuid(value: str | uuid.UUID) -> str:
+    if not value:
+        return ""
+
+    try:
+        return uuid_value(value)
+    except ValueError as exc:
+        raise ValueError("must be a valid UUID") from exc
+
+
+def _strict_uuid(value: str | uuid.UUID) -> str:
+    """Normalize a non-empty UUID; reject empty or malformed input without side effects."""
+    if not value:
+        raise ValueError("must be a non-empty valid UUID")
+    try:
+        return uuid_value(value)
+    except ValueError as exc:
+        raise ValueError("must be a valid UUID") from exc
+
+
+UUIDStrOrEmpty = Annotated[str, AfterValidator(normalize_uuid)]
+UUIDStr = Annotated[
+    str,
+    AfterValidator(_strict_uuid),
+    WithJsonSchema({"format": "uuid", "type": "string"}),
+]
 
 # Reference for UUIDv7 specification:
 # RFC 9562, Section 5.7 - https://www.rfc-editor.org/rfc/rfc9562.html#section-5.7
@@ -15,6 +59,29 @@ _PACK_TIMESTAMP = ">Q"
 # Define the format for packing the 12-bit random data A (as specified in RFC 9562 Section 5.7)
 # into an unsigned 16-bit integer (big-endian).
 _PACK_RAND_A = ">H"
+
+
+def canonical_uuid_or_none(value: str) -> str | None:
+    """Return a safe UUID bind value for a possibly unresolved resource reference."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        return None
+
+
+def canonical_uuid_strings(values: Iterable[str]) -> list[str]:
+    """Collect valid IDs for a batch lookup without modifying the original references."""
+    return list(
+        dict.fromkeys(normalized for value in values if (normalized := canonical_uuid_or_none(value)) is not None)
+    )
+
+
+def filter_uuid_strings(values: Iterable[str]) -> list[str]:
+    """Keep strings accepted by UUID parsing in their original spelling and order."""
+
+    return [value for value in values if canonical_uuid_or_none(value) is not None]
 
 
 def _create_uuidv7_bytes(timestamp_ms: int, random_bytes: bytes) -> bytes:

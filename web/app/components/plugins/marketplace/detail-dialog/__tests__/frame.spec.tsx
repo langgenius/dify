@@ -1,14 +1,32 @@
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
+import type { ComponentProps } from 'react'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vite-plus/test'
-import MarketplaceDetailDialogFrame from '../frame'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { stubIframeContentWindow } from '@/test/iframe'
+import { MarketplaceDetailDialogSurface, MarketplaceDetailFrame } from '../frame'
 
 const title = 'Plugin details'
 const src = 'about:blank?plugin=first'
 const closeName = 'common.operation.close'
 const previewMessage = { type: 'dify-marketplace:image-preview', open: true }
 
-const getFrame = () => screen.getByTitle(title) as HTMLIFrameElement
+function DetailDialog({
+  open,
+  onOpenChange,
+  ...frameProps
+}: Pick<DialogProps, 'open' | 'onOpenChange'> & ComponentProps<typeof MarketplaceDetailFrame>) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <MarketplaceDetailDialogSurface>
+        <MarketplaceDetailFrame {...frameProps} />
+      </MarketplaceDetailDialogSurface>
+    </Dialog>
+  )
+}
+
+const getFrame = () => screen.getByTitle<HTMLIFrameElement>(title)
 
 function sendMessage(data: unknown, options?: MessageEventInit) {
   fireEvent(
@@ -22,13 +40,19 @@ function sendMessage(data: unknown, options?: MessageEventInit) {
   )
 }
 
-describe('MarketplaceDetailDialogFrame image preview', () => {
+describe('Marketplace detail image preview', () => {
+  beforeEach(() => {
+    stubIframeContentWindow()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('lets the preview own closing until it closes, even without another message handler', async () => {
     const user = userEvent.setup()
     const onOpenChange = vi.fn()
-    render(
-      <MarketplaceDetailDialogFrame open src={src} title={title} onOpenChange={onOpenChange} />,
-    )
+    render(<DetailDialog open src={src} title={title} onOpenChange={onOpenChange} />)
 
     fireEvent.load(getFrame())
     sendMessage(previewMessage)
@@ -39,11 +63,11 @@ describe('MarketplaceDetailDialogFrame image preview', () => {
 
     sendMessage({ ...previewMessage, open: false })
     await user.click(screen.getByRole('button', { name: closeName }))
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
   })
 
   it('accepts preview updates only from this iframe and its expected origin', () => {
-    render(<MarketplaceDetailDialogFrame open src={src} title={title} onOpenChange={vi.fn()} />)
+    render(<DetailDialog open src={src} title={title} onOpenChange={vi.fn()} />)
 
     sendMessage(previewMessage, { origin: 'https://another-marketplace.example' })
     expect(screen.getByRole('button', { name: closeName })).toBeInTheDocument()
@@ -66,7 +90,7 @@ describe('MarketplaceDetailDialogFrame image preview', () => {
     { type: 'dify-marketplace:image-preview', open: 1 },
     { type: 'dify-marketplace:another-message', open: true },
   ])('ignores malformed or unrelated preview data: %j', (data) => {
-    render(<MarketplaceDetailDialogFrame open src={src} title={title} onOpenChange={vi.fn()} />)
+    render(<DetailDialog open src={src} title={title} onOpenChange={vi.fn()} />)
 
     sendMessage(data)
     expect(screen.getByRole('button', { name: closeName })).toBeInTheDocument()
@@ -80,13 +104,7 @@ describe('MarketplaceDetailDialogFrame image preview', () => {
     const response = { type: 'dify-marketplace:install-plugin-status', status: 'success' }
     const onMessage = vi.fn((_data, reply) => reply(response))
     render(
-      <MarketplaceDetailDialogFrame
-        open
-        src={src}
-        title={title}
-        onMessage={onMessage}
-        onOpenChange={vi.fn()}
-      />,
+      <DetailDialog open src={src} title={title} onMessage={onMessage} onOpenChange={vi.fn()} />,
     )
     const postMessage = vi.spyOn(getFrame().contentWindow!, 'postMessage')
 
@@ -99,7 +117,7 @@ describe('MarketplaceDetailDialogFrame image preview', () => {
   it('keeps an active preview above the close button when the iframe load arrives after fallback reveal', async () => {
     vi.useFakeTimers()
     try {
-      render(<MarketplaceDetailDialogFrame open src={src} title={title} onOpenChange={vi.fn()} />)
+      render(<DetailDialog open src={src} title={title} onOpenChange={vi.fn()} />)
       await act(() => vi.advanceTimersByTimeAsync(15_000))
       expect(getFrame()).not.toHaveAttribute('inert')
 
@@ -117,13 +135,13 @@ describe('MarketplaceDetailDialogFrame image preview', () => {
   it('starts another detail URL with its own close button', () => {
     const onOpenChange = vi.fn()
     const { rerender } = render(
-      <MarketplaceDetailDialogFrame open src={src} title={title} onOpenChange={onOpenChange} />,
+      <DetailDialog open src={src} title={title} onOpenChange={onOpenChange} />,
     )
     sendMessage(previewMessage)
     expect(screen.queryByRole('button', { name: closeName })).not.toBeInTheDocument()
 
     rerender(
-      <MarketplaceDetailDialogFrame
+      <DetailDialog
         open
         src="about:blank?plugin=second"
         title={title}
@@ -137,23 +155,14 @@ describe('MarketplaceDetailDialogFrame image preview', () => {
   it('restores the close button after the controlled details dialog closes and reopens', async () => {
     const onOpenChange = vi.fn()
     const { rerender } = render(
-      <MarketplaceDetailDialogFrame open src={src} title={title} onOpenChange={onOpenChange} />,
+      <DetailDialog open src={src} title={title} onOpenChange={onOpenChange} />,
     )
     sendMessage(previewMessage)
     expect(screen.queryByRole('button', { name: closeName })).not.toBeInTheDocument()
 
-    rerender(
-      <MarketplaceDetailDialogFrame
-        open={false}
-        src={src}
-        title={title}
-        onOpenChange={onOpenChange}
-      />,
-    )
+    rerender(<DetailDialog open={false} src={src} title={title} onOpenChange={onOpenChange} />)
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    rerender(
-      <MarketplaceDetailDialogFrame open src={src} title={title} onOpenChange={onOpenChange} />,
-    )
+    rerender(<DetailDialog open src={src} title={title} onOpenChange={onOpenChange} />)
 
     expect(screen.getByRole('button', { name: closeName })).toBeInTheDocument()
   })

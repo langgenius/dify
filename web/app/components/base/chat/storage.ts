@@ -1,6 +1,6 @@
 import { createLocalStorageState } from 'foxact/create-local-storage-state'
 import { createSessionStorageState } from 'foxact/create-session-storage-state'
-import { useCallback, useEffect } from 'react'
+import { useEffect } from 'react'
 import { CONVERSATION_ID_INFO, TAB_CONVERSATION_ID_INFO } from './constants'
 
 type ConversationIdInfo = Record<string, Record<string, string>>
@@ -45,7 +45,7 @@ const setConversationId = (
   userId: string,
   conversationId: string,
 ): ConversationIdInfo => ({
-  ...(conversationIdInfo ?? {}),
+  ...conversationIdInfo,
   [scopeId]: {
     ...getScopeConversationIds(conversationIdInfo, scopeId),
     [userId]: conversationId,
@@ -56,7 +56,7 @@ const removeScopeConversationIds = (
   conversationIdInfo: ConversationIdInfo | null,
   scopeId: string,
 ): ConversationIdInfo => {
-  const nextConversationIdInfo = { ...(conversationIdInfo ?? {}) }
+  const nextConversationIdInfo = { ...conversationIdInfo }
   delete nextConversationIdInfo[scopeId]
   return nextConversationIdInfo
 }
@@ -103,21 +103,18 @@ const useConversationSelection = ({
     })
   }, [scopeId, hasTabConversationId, lastConversationId, setTabConversationIdInfo, storageUserId])
 
-  const handleConversationIdInfoChange = useCallback(
-    (nextConversationId: string) => {
-      if (!scopeId) return
+  const handleConversationIdInfoChange = (nextConversationId: string) => {
+    if (!scopeId) return
 
-      setTabConversationIdInfo((currentConversationIdInfo) =>
-        setConversationId(currentConversationIdInfo, scopeId, storageUserId, nextConversationId),
-      )
-      setLastConversationIdInfo((currentConversationIdInfo) =>
-        setConversationId(currentConversationIdInfo, scopeId, storageUserId, nextConversationId),
-      )
-    },
-    [scopeId, setLastConversationIdInfo, setTabConversationIdInfo, storageUserId],
-  )
+    setTabConversationIdInfo((currentConversationIdInfo) =>
+      setConversationId(currentConversationIdInfo, scopeId, storageUserId, nextConversationId),
+    )
+    setLastConversationIdInfo((currentConversationIdInfo) =>
+      setConversationId(currentConversationIdInfo, scopeId, storageUserId, nextConversationId),
+    )
+  }
 
-  const removeConversationIdInfo = useCallback(() => {
+  const removeConversationIdInfo = () => {
     if (!scopeId) return
 
     setTabConversationIdInfo((currentConversationIdInfo) => {
@@ -130,7 +127,7 @@ const useConversationSelection = ({
     setLastConversationIdInfo((currentConversationIdInfo) =>
       removeScopeConversationIds(currentConversationIdInfo, scopeId),
     )
-  }, [scopeId, setLastConversationIdInfo, setTabConversationIdInfo, storageUserId])
+  }
 
   return {
     currentConversationId:

@@ -37,21 +37,38 @@ const setup = (props: Partial<ComponentProps<typeof MCPCard>> = {}, canManage = 
 
 describe('MCP provider card', () => {
   it.each([
-    { authorized: true, tools: [tool], configured: true },
-    { authorized: false, tools: [tool], configured: false },
-    { authorized: true, tools: [], configured: false },
+    { authorized: true, configured: true },
+    { authorized: false, configured: false },
   ])(
-    'requires both authorization and tools for configured status ($authorized, $configured)',
-    ({ authorized, tools, configured }) => {
-      setup({ data: createMcpProviderFixture({ is_team_authorization: authorized, tools }) })
+    'shows configured status from authorization when tools are present ($authorized -> $configured)',
+    ({ authorized, configured }) => {
+      setup({
+        data: createMcpProviderFixture({ is_team_authorization: authorized, tools: [tool] }),
+      })
       expect(
         screen.getByRole('button', {
           name: configured ? /tools\.mcp\.configured/ : /tools\.mcp\.noConfigured/,
         }),
       ).toBeInTheDocument()
-      if (!tools.length) expect(screen.getByText('tools.mcp.noTools')).toBeInTheDocument()
+      expect(screen.queryByText('tools.mcp.noTools')).not.toBeInTheDocument()
     },
   )
+
+  it('shows unconfigured status and empty tools message when authorized without tools', () => {
+    setup({ data: createMcpProviderFixture({ is_team_authorization: true, tools: [] }) })
+    expect(screen.getByRole('button', { name: /tools\.mcp\.noConfigured/ })).toBeInTheDocument()
+    expect(screen.getByText('tools.mcp.noTools')).toBeInTheDocument()
+  })
+
+  it('displays the saved MCP mark with the color selected in the editor', () => {
+    setup({ data: createMcpProviderFixture({ icon: { content: '🔗', background: '#5264dc' } }) })
+    const glyph = screen
+      .getByRole('button', { name: /Existing Server/ })
+      .querySelector('.i-custom-vender-other-mcp')
+    expect(glyph).toBeVisible()
+    expect(glyph?.parentElement).toHaveStyle({ background: '#5264dc' })
+    expect(glyph).toHaveStyle({ color: '#fff' })
+  })
 
   it('selects the provider when its card is clicked', async () => {
     const { user, handleSelect } = setup()

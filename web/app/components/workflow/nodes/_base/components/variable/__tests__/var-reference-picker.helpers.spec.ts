@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { CredentialFormSchema } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type {
   CommonNodeType,
@@ -226,7 +228,7 @@ describe('var-reference-picker.helpers', () => {
     const value = 'selected'
     const schema: Partial<CredentialFormSchema> = {
       type: 'dynamic-select',
-    } as Partial<CredentialFormSchema>
+    }
 
     expect(
       getDynamicSelectSchema({
