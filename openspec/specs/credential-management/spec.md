@@ -101,6 +101,12 @@ Tool and datasource credentials SHALL support creator-only or workspace-wide vis
 
 The first saved model provider credential SHALL become active and switch the provider to custom; members MAY switch it or enable load balancing. Deleting a model credential SHALL remove dependent load-balancing entries, and deleting the active provider credential SHALL revert the preferred provider to system even when others remain. Tool and datasource runs omitting a credential SHALL pick the default or oldest stored credential; triggers SHALL bind to a subscription.
 
+#### Scenario: Concurrent selections can use the same eligible entry
+
+- **GIVEN** a load-balanced model has an entry in cooldown and another eligible entry
+- **WHEN** concurrent calls select credentials while the first entry is cooling down
+- **THEN** each call can use an eligible entry even if another call selected it in the meantime
+
 #### Scenario: Deleting the active model credential reverts to system even with remaining credentials
 
 - **GIVEN** model provider `acme` has two saved credentials and one is active
