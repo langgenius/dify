@@ -150,6 +150,7 @@ class _FakeMCPClientFactory:
         self.configurations: list[
             tuple[dict[str, str], float | None, float | None, MCPProviderEntity, bool, sessionmaker[Session]]
         ] = []
+        self.auth_sessions: list[Session | None] = []
 
     def record_checked_out(self, phase: str) -> None:
         if self._checked_out is not None:
@@ -165,9 +166,11 @@ class _FakeMCPClientFactory:
         provider_entity: MCPProviderEntity,
         forward_identity_active: bool,
         session_factory: sessionmaker[Session],
+        auth_session: Session | None,
     ) -> _FakeMCPClient:
         self.record_checked_out("client_factory")
         self.server_urls.append(server_url)
+        self.auth_sessions.append(auth_session)
         self.configurations.append(
             (headers, timeout, sse_read_timeout, provider_entity, forward_identity_active, session_factory)
         )
@@ -352,6 +355,7 @@ class TestMcpToolCases:
                     headers={},
                     provider_entity=prepared_provider,
                     session_factory=sessionmaker(bind=session.get_bind()),
+                    auth_session=None,
                     tool_parameters=tool_parameters,
                     user_id=user_id,
                     app_id=app_id,
@@ -559,6 +563,11 @@ class TestMcpToolCases:
                     assert caller_session.in_transaction()
                     if active_caller:
                         caller_session.execute(text("SELECT 1"))
+                        assert caller_pool.checkedout() == 1
+                        prepared = tool._prepare_remote_mcp_tool(
+                            {"query": "hello"}, user_id="user-1", session=caller_session
+                        )
+                        assert prepared.server_url == caller_server_url
                         assert caller_pool.checkedout() == 1
                         messages_generator = tool.invoke(
                             session=caller_session,

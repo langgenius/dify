@@ -11,6 +11,7 @@ from typing import Any, override
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.db.session_factory import session_has_checked_out_connection
 from core.entities.mcp_provider import MCPProviderEntity
 from core.mcp.error import MCPAuthError
 from core.mcp.mcp_client import MCPClient
@@ -93,10 +94,13 @@ class MCPClientWithAuthRetry(MCPClient):
         self._has_retried = True
 
         try:
-            if self._auth_session is not None:
+            if self._auth_session is not None and session_has_checked_out_connection(self._auth_session):
+                # The caller owns a live connection; reusing it avoids a nested
+                # checkout on a bounded connection pool.
                 self._refresh_provider_entity(self._auth_session, error)
             else:
-                assert self._db_session_factory is not None
+                if self._db_session_factory is None:
+                    raise MCPAuthError("session_factory is required for authentication retry")
                 # Create a temporary session only for auth retry
                 # This session is short-lived and only exists during the auth operation
                 with self._db_session_factory() as session, session.begin():

@@ -12,7 +12,7 @@ from typing import Any, Protocol, Self, cast, override
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.db.session_factory import sessionmaker_for
+from core.db.session_factory import session_has_checked_out_connection, sessionmaker_for
 from core.entities.mcp_provider import IdentityMode, MCPProviderEntity
 from core.mcp.auth_client import MCPClientWithAuthRetry
 from core.mcp.error import MCPConnectionError
@@ -82,6 +82,7 @@ class _MCPClientFactory(Protocol):
         provider_entity: MCPProviderEntity,
         forward_identity_active: bool,
         session_factory: sessionmaker[Session],
+        auth_session: Session | None,
     ) -> _MCPClientHandle: ...
 
 
@@ -91,6 +92,7 @@ class _PreparedRemoteMCPToolInvocation:
     headers: dict[str, str]
     provider_entity: MCPProviderEntity
     session_factory: sessionmaker[Session]
+    auth_session: Session | None
     tool_parameters: MCPToolArguments
     user_id: str | None
     app_id: str | None
@@ -106,6 +108,7 @@ def _default_mcp_client_factory(
     provider_entity: MCPProviderEntity,
     forward_identity_active: bool,
     session_factory: sessionmaker[Session],
+    auth_session: Session | None,
 ) -> MCPClientWithAuthRetry:
     return MCPClientWithAuthRetry(
         server_url=server_url,
@@ -115,6 +118,7 @@ def _default_mcp_client_factory(
         provider_entity=provider_entity,
         forward_identity_active=forward_identity_active,
         session_factory=session_factory,
+        auth_session=auth_session,
     )
 
 
@@ -404,27 +408,32 @@ class MCPTool(Tool):
 
         from services.tools.mcp_tools_manage_service import MCPToolManageService
 
-        # Prepare provider data in a short-lived session on the caller's bind,
-        # then close it before any remote client construction or I/O.
-        with session_factory.begin() as read_session:
+        def load_provider_credentials(read_session: Session) -> tuple[MCPProviderEntity, str, dict[str, str]]:
             mcp_service = MCPToolManageService(session=read_session)
             provider_entity = mcp_service.get_provider_entity_by_server_identifier(
                 server_identifier=self.server_identifier, tenant_id=self.tenant_id
             )
-            server_url = provider_entity.decrypt_server_url()
-            headers = provider_entity.decrypt_headers()
-
-            # Try to get existing token and add to headers
-            if not headers:
+            loaded_headers = provider_entity.decrypt_headers()
+            if not loaded_headers:
                 tokens = provider_entity.retrieve_tokens()
                 if tokens and tokens.access_token:
-                    headers["Authorization"] = f"{tokens.token_type.capitalize()} {tokens.access_token}"
+                    loaded_headers["Authorization"] = f"{tokens.token_type.capitalize()} {tokens.access_token}"
+            return provider_entity, provider_entity.decrypt_server_url(), loaded_headers
+
+        if session_has_checked_out_connection(session):
+            # The caller already owns a checked-out connection; reusing it avoids
+            # opening a nested session that can exhaust a one-connection pool.
+            provider_entity, server_url, headers = load_provider_credentials(session)
+        else:
+            with session_factory.begin() as read_session:
+                provider_entity, server_url, headers = load_provider_credentials(read_session)
 
         return _PreparedRemoteMCPToolInvocation(
             server_url=server_url,
             headers=headers,
             provider_entity=provider_entity,
             session_factory=session_factory,
+            auth_session=session,
             tool_parameters=cleaned_parameters,
             user_id=user_id,
             app_id=app_id,
@@ -451,6 +460,7 @@ class MCPTool(Tool):
                 provider_entity=prepared_invocation.provider_entity,
                 forward_identity_active=forward_identity_active,
                 session_factory=prepared_invocation.session_factory,
+                auth_session=prepared_invocation.auth_session,
             ) as mcp_client:
                 return mcp_client.invoke_tool(
                     tool_name=self.entity.identity.name, tool_args=prepared_invocation.tool_parameters

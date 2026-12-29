@@ -322,6 +322,7 @@ class McpProviderRefreshApi(Resource):
         """
         with _session() as session, _mcp_errors():
             _require_provider(session, ctx.workspace.id, provider_id)
+            session.commit()
             _service(session).list_provider_tools(
                 tenant_id=ctx.workspace.id,
                 provider_id=provider_id,
