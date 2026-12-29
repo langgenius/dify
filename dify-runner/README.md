@@ -402,3 +402,36 @@ bundle availability. Warmup does not create a run or execute Graphon.
 
 Run `go test -race ./...` here and `make test` for
 cross-language tests with real Graphon execution.
+
+## Differential parity tests
+
+Run `make -C dify-runner test-diff` (also included in `make -C dify-runner test-api`)
+to execute the [differential parity suite](../api/tests/unit_tests/core/app/runner/test_differential_parity.py)
+against both `EmbeddedApplication` and `GrpcApplication` with controlled dependencies on SQLite.
+The suite covers every currently migrated node (`start`, `end`, `if-else`, `variable-aggregator`,
+`list-operator`, static text `llm`, builtin read-only `tool`, `knowledge-retrieval` v1,
+pinned workflow `tool` with `document-extractor`, and `human-input` v2) plus blocking/streaming
+calls, failures, cancellation, reconnect/replay, pause/resume, and rollback.
+
+Documented intentional differences normalized by the harness:
+
+- **Task IDs**: `EmbeddedApplication` allocates random UUID4 task IDs; standalone derives deterministic
+  UUID5 task IDs from `(run_id, generation, attempt_id)` to isolate callbacks from Celery.
+- **Node event & persistence detail**: `EmbeddedApplication` emits full `NodeEvent` payloads and saves
+  node inputs/outputs; standalone emits lightweight public `NodeEvent` (`id`, `node_id`, `node_type`,
+  `status`) and persists terminal node metadata (start index, type, title, status, parent links) only.
+- **Usage accounting**: Standalone usage settlement is pending (`total_tokens` remains `0` and omitted
+  on wire responses); non-LLM and HostChat-delegated embedded runs also report `0`.
+- **Failure messages**: Standalone sanitizes worker exception messages to avoid leaking user inputs or
+  environment variables; both backends match on `FAILED` state/status and non-empty error presence. On
+  failed blocking calls, `EmbeddedApplication` returns `outputs={}` while standalone omits `outputs_json`.
+- **Text chunks**: `EmbeddedApplication` emits `text_chunk` for `End`-projected string outputs across all
+  node types (with empty `node_id`); standalone emits `text_chunk` only for root `llm` streams (with
+  `node_id` set). On LLM fixtures both backends match on exact streamed text per `from_variable_selector`.
+- **Knowledge retrieval metadata**: Standalone projects bounded public text and citation fields,
+  omitting custom `doc_metadata` and attachments.
+- **Human Input v2 pause/resume**: `EmbeddedApplication` emits `human_input_required` before
+  `workflow_paused`, resumes via Celery in a new segment (`seq=1`), and counts the paused+resumed
+  Human Input node twice in `WorkflowRun.total_steps` (4 vs 3 persisted node rows); standalone keeps
+  delivery tokens out of runner events/checkpoints (tokens stay in the authorized API pause snapshot),
+  continues monotonic `seq` on `ResumeRun`, and counts each terminal node execution once.

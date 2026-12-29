@@ -1,0 +1,1342 @@
+"""Differential parity tests running identical workflow DSL and inputs through
+EmbeddedApplication and GrpcApplication (standalone Go runner + RuntimeHost).
+
+Every fixture uses controlled dependencies on a shared SQLite schema, normalizes
+generated IDs and timestamps, and compares:
+- blocking and streaming outputs
+- public event kinds, ordering, and streamed text chunks
+- persisted WorkflowRun state, outputs, error presence, total_steps, and usage
+- persisted WorkflowNodeExecutionModel rows (ordered by index)
+- pause/resume (Human Input v2 submit and timeout), failure, cancellation,
+  reconnect/replay, and rollback behavior
+
+Intentional differences between EmbeddedApplication and GrpcApplication are
+explicitly catalogued in ``INTENTIONAL_DIFFERENCES`` and mirrored in
+``dify-runner/README.md``.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import subprocess
+import threading
+from collections.abc import Callable, Generator, Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+from typing import cast
+from uuid import uuid4
+
+import grpc
+import pytest
+from dify_app_proto.application.v1 import application_pb2 as app
+from flask import Flask
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from app_runtime_server import build_search, build_tool_stream
+from configs import dify_config
+from core.app.apps.workflow.app_generator import WorkflowAppGenerator
+from core.app.entities.app_invoke_entities import InvokeFrom
+from core.app.features.rate_limiting import RateLimit
+from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
+from core.app.router.local import LocalRouter
+from core.app.runner.application import GrpcApplication, blocking_response
+from core.app.runner.embedded import EmbeddedApplication
+from core.app.runner.events import stream_response
+from core.app.runner.remote import get_run_status
+from core.app.scheduler.local import LocalScheduler
+from core.helper import encrypter
+from core.human_input_v2.shared.values import TenantId
+from core.workflow.human_input_policy import HumanInputSurface
+from enums.creator import CreatorUserRole
+from extensions.application_services.app_runtime import build_runtime_server
+from extensions.ext_storage import storage
+from graphon.enums import WorkflowExecutionStatus
+from libs.datetime_utils import naive_utc_now
+from models.dataset import AppDatasetJoin
+from models.enums import EndUserType
+from models.human_input_v2 import HumanInputForm
+from models.model import App, AppMode, EndUser
+from models.tools import WorkflowToolProvider
+from models.workflow import (
+    Workflow,
+    WorkflowNodeExecutionModel,
+    WorkflowNodeExecutionTriggeredFrom,
+    WorkflowRun,
+    WorkflowRunRoute,
+    WorkflowType,
+)
+from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from repositories.workflow.runtime_pins import pin_workflow_tools
+from services import app_task_service
+from services.app_generate_service import AppGenerateService
+from services.app_runtime import ChatModel, Message, RetrieveKnowledge, Run, StreamModel, StreamTool
+from services.human_input_v2.form_service import handle_form_timeouts
+from services.human_input_v2.submission_service import HumanInputSubmissionService, ServiceAPIFormActor
+from services.knowledge.entities.retrieval import Source, SourceMetadata
+from services.workflow_event_snapshot_service import build_workflow_event_stream
+from services.workflow_pause_service import load_workflow_pause_snapshot
+from services.workflow_run_agg import WorkflowRunAgg
+from tasks.app_generate import workflow_execute_task as execution
+from tests.helpers.unit.model_factories import make_dataset, make_upload_file
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import (
+    RecordingKnowledgeRetriever,
+    make_knowledge_retriever,
+)
+
+# Intentional differences between EmbeddedApplication and GrpcApplication (standalone).
+# Every divergence tolerated by the normalizer must be listed and explained here.
+INTENTIONAL_DIFFERENCES: dict[str, str] = {
+    "task_id_scheme": (
+        "Embedded allocates random UUID4 task IDs; standalone derives deterministic UUID5 task IDs "
+        "from (run_id, generation, attempt_id) so callbacks stay isolated from Celery."
+    ),
+    "node_event_detail": (
+        "Embedded populates full NodeEvent detail payloads and persists node inputs/outputs; "
+        "standalone emits lightweight NodeEvent (id, node_id, node_type, status) and persists "
+        "terminal node metadata (index, node_id, node_type, title, status, parent links) only."
+    ),
+    "usage_accounting": (
+        "Standalone usage settlement is pending (total_tokens remains 0 and omitted on wire responses); "
+        "embedded reports 0 for non-LLM runs and HostChat-delegated runs."
+    ),
+    "failure_error_sanitization": (
+        "Standalone sanitizes Python worker exception details to avoid leaking user inputs or env values; "
+        "both backends match on FAILED state/status and non-empty error."
+    ),
+    "knowledge_retrieval_metadata": (
+        "Standalone projects bounded public text and citation fields and omits custom doc_metadata/attachments."
+    ),
+    "human_input_pause_events": (
+        "Embedded emits human_input_required before workflow_paused, resumes via Celery in a new segment (seq=1), "
+        "and counts the paused+resumed Human Input node twice in WorkflowRun.total_steps (4 vs 3 distinct node rows); "
+        "standalone keeps delivery tokens out of runner events/checkpoints, continues monotonic seq on ResumeRun, "
+        "and counts each terminal node execution once (matching persisted node row count)."
+    ),
+    "workflow_tool_event_scope": (
+        "Both keep public streams scoped to outer nodes (suppressing child text_chunk) while persisting "
+        "root and child node executions with matching start-index ordering and parent/source links."
+    ),
+    "text_chunk_scope": (
+        "Embedded emits text_chunk for End-projected string outputs across all node types (with node_id=''); "
+        "standalone emits text_chunk only for root LLM streams (with node_id set). On LLM fixtures both "
+        "backends match on exact streamed text per from_variable_selector."
+    ),
+    "failed_blocking_outputs": (
+        "On failed blocking invocations, embedded returns outputs={} while standalone omits outputs_json (None)."
+    ),
+}
+
+_KEY = secrets.token_hex(32)
+
+
+@dataclass(frozen=True)
+class _Ids:
+    tenant: str
+    app: str
+    user: str
+    rev: str
+
+    @classmethod
+    def fresh(cls) -> _Ids:
+        return cls(str(uuid4()), str(uuid4()), str(uuid4()), str(uuid4()))
+
+
+@dataclass(frozen=True)
+class NormalizedBlocking:
+    state: app.RunState.ValueType
+    status: str
+    workflow_id: str
+    outputs: object
+    has_error: bool
+    total_tokens: int
+
+
+@dataclass(frozen=True)
+class NormalizedStream:
+    lifecycle: tuple[tuple[object, ...], ...]
+    streamed_text: dict[tuple[str, ...], str]
+    terminal_status: str
+    terminal_outputs: object
+    terminal_has_error: bool
+
+
+@dataclass(frozen=True)
+class NormalizedNodeRow:
+    index: int
+    node_id: str
+    node_type: str
+    status: str
+    triggered_from: str
+    workflow_id: str
+    has_parent: bool
+
+
+@dataclass(frozen=True)
+class NormalizedPersistedRun:
+    status: WorkflowExecutionStatus
+    outputs: object
+    has_error: bool
+    total_steps: int
+    total_tokens: int
+    nodes: tuple[NormalizedNodeRow, ...]
+
+
+def _normalize_blocking(result: app.InvokeResponse) -> NormalizedBlocking:
+    rendered = blocking_response(result)
+    assert rendered["workflow_run_id"] == result.run_id
+    assert rendered["task_id"] == result.task_id
+    assert result.task_id
+    outputs = json.loads(result.outputs_json) if result.outputs_json else None
+    return NormalizedBlocking(
+        state=result.state,
+        status=result.status,
+        workflow_id=result.workflow_id,
+        outputs=outputs,
+        has_error=bool(result.error),
+        total_tokens=result.total_tokens if result.HasField("total_tokens") else 0,
+    )
+
+
+def _normalize_events(
+    events: list[app.ApplicationEvent], *, expected_run_id: str, ignore_human_input_required: bool = False
+) -> NormalizedStream:
+    assert events, "expected at least one application event"
+    assert [event.seq for event in events] == list(range(1, len(events) + 1))
+    task_ids = {event.task_id for event in events if event.task_id}
+    assert len(task_ids) == 1
+    lifecycle: list[tuple[object, ...]] = []
+    streamed_text: dict[tuple[str, ...], str] = {}
+    terminal_status = ""
+    terminal_outputs: object = None
+    terminal_has_error = False
+
+    for event in events:
+        assert event.run_id == expected_run_id
+        assert event.timestamp_ms > 0
+        rendered = stream_response(event, chat=False)
+        assert isinstance(rendered, dict)
+        kind = event.WhichOneof("event")
+        if kind == "workflow_started":
+            ws = event.workflow_started
+            lifecycle.append(("workflow_started", ws.workflow_id, ws.reason))
+        elif kind == "node_started":
+            ns = event.node_started
+            lifecycle.append(("node_started", ns.node_id, ns.node_type))
+        elif kind == "node_finished":
+            nf = event.node_finished
+            lifecycle.append(("node_finished", nf.node_id, nf.node_type, nf.status))
+        elif kind == "text_chunk":
+            tc = event.text_chunk
+            key = tuple(tc.from_variable_selector)
+            streamed_text[key] = streamed_text.get(key, "") + tc.text
+        elif kind == "workflow_finished":
+            wf = event.workflow_finished
+            outputs = json.loads(wf.outputs_json) if wf.outputs_json else None
+            terminal_status = wf.status
+            terminal_outputs = outputs
+            terminal_has_error = bool(wf.error)
+            lifecycle.append(("workflow_finished", wf.workflow_id, wf.status, bool(wf.error)))
+        elif kind == "workflow_paused":
+            wp = event.workflow_paused
+            lifecycle.append(("workflow_paused", tuple(wp.paused_nodes), wp.status))
+        elif kind == "human_input_required" and ignore_human_input_required:
+            continue
+        else:
+            lifecycle.append((kind,))
+
+    return NormalizedStream(
+        lifecycle=tuple(lifecycle),
+        streamed_text=streamed_text,
+        terminal_status=terminal_status,
+        terminal_outputs=terminal_outputs,
+        terminal_has_error=terminal_has_error,
+    )
+
+
+def _normalize_persisted_run(sessions: sessionmaker[Session], run_id: str) -> NormalizedPersistedRun:
+    with sessions() as db:
+        run = db.get_one(WorkflowRun, run_id)
+        rows = db.scalars(
+            select(WorkflowNodeExecutionModel)
+            .where(WorkflowNodeExecutionModel.workflow_run_id == run_id)
+            .order_by(WorkflowNodeExecutionModel.index)
+        ).all()
+        outputs = json.loads(run.outputs) if run.outputs else None
+        return NormalizedPersistedRun(
+            status=run.status,
+            outputs=outputs,
+            has_error=bool(run.error),
+            total_steps=run.total_steps or 0,
+            total_tokens=run.total_tokens or 0,
+            nodes=tuple(
+                NormalizedNodeRow(
+                    index=row.index,
+                    node_id=row.node_id,
+                    node_type=row.node_type,
+                    status=row.status.value,
+                    triggered_from=row.triggered_from.value,
+                    workflow_id=row.workflow_id,
+                    has_parent=bool(row.triggered_from_node_execution_id),
+                )
+                for row in rows
+            ),
+        )
+
+
+def _seed_graph(sessions: sessionmaker[Session], ids: _Ids, graph: Mapping[str, object]) -> None:
+    with sessions.begin() as db:
+        db.add_all(
+            [
+                App(
+                    id=ids.app,
+                    tenant_id=ids.tenant,
+                    name="DiffParity",
+                    mode=AppMode.WORKFLOW,
+                    enable_api=True,
+                    enable_site=False,
+                    workflow_id=ids.rev,
+                ),
+                Workflow(
+                    id=ids.rev,
+                    tenant_id=ids.tenant,
+                    app_id=ids.app,
+                    type=WorkflowType.WORKFLOW,
+                    version="1",
+                    graph=json.dumps(graph),
+                    _features="{}",
+                    created_by=str(uuid4()),
+                ),
+                EndUser(
+                    id=ids.user,
+                    tenant_id=ids.tenant,
+                    app_id=ids.app,
+                    type=EndUserType.SERVICE_API,
+                    session_id="diff-parity",
+                ),
+            ]
+        )
+
+
+def _embedded(
+    sessions: sessionmaker[Session],
+    ids: _Ids,
+    run_id: str,
+    inputs: Mapping[str, object],
+    *,
+    retriever: RecordingKnowledgeRetriever | None = None,
+) -> EmbeddedApplication:
+    with sessions() as db:
+        workflow = db.get_one(Workflow, ids.rev)
+        return EmbeddedApplication(
+            generator=WorkflowAppGenerator(
+                execution_driver=WorkflowRunAgg.run,
+                knowledge_retrieval=retriever or make_knowledge_retriever(),
+                repository_session_factory=sessions,
+                trace_scope_factory=lambda **_kwargs: None,
+            ),
+            app=db.get_one(App, ids.app),
+            workflow=workflow,
+            user=db.get_one(EndUser, ids.user),
+            pause=PauseStateLayerConfig(session_factory=sessions, state_owner_user_id=workflow.created_by),
+            args={"inputs": dict(inputs)},
+            run_id=run_id,
+            root_node_id=None,
+            call_depth=0,
+        )
+
+
+def _default_chat(_run: Run, _model: ChatModel, messages: list[Message]) -> Iterator[str]:
+    yield "Hello "
+    yield messages[0].content
+
+
+@contextmanager
+def _standalone_runner(
+    sessions: sessionmaker[Session],
+    *,
+    stream_model: StreamModel = _default_chat,
+    stream_tool: StreamTool | None = None,
+    retrieve: RetrieveKnowledge | None = None,
+    monkeypatch: pytest.MonkeyPatch | None = None,
+    delegate_embedded_model: bool = False,
+) -> Generator[tuple[GrpcApplication, str, int]]:
+    runner_dir = Path(__file__).resolve().parents[6] / "dify-runner"
+    server = build_runtime_server(sessions, _KEY, stream_model, stream_tool, retrieve)
+    host_port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
+    server.start()
+    process = subprocess.Popen(
+        [
+            os.environ["DIFY_RUNNER_TEST_BINARY"],
+            "-port",
+            "0",
+            "-runner-id",
+            "diff-runner",
+            "-runtime-port",
+            str(host_port),
+        ],
+        cwd=runner_dir,
+        env={**os.environ, "INNER_API_KEY": _KEY},
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert process.stderr is not None
+        ready = process.stderr.readline()
+        assert "local runner listening on" in ready, ready
+        addr = ready.split()[-1]
+        if monkeypatch is not None:
+            monkeypatch.setattr(dify_config, "INNER_API_KEY", _KEY)
+            monkeypatch.setattr(dify_config, "APP_RUNNER_ENDPOINT", addr)
+            monkeypatch.setattr(dify_config, "APP_RUNNER_RESUME_ENDPOINT", addr)
+            if delegate_embedded_model:
+                monkeypatch.setattr(dify_config, "APP_RUNTIME_API_ENDPOINT", f"127.0.0.1:{host_port}")
+                monkeypatch.setattr(dify_config, "APP_RUNTIME_MODEL_ENABLED", True)
+        with grpc.insecure_channel(addr) as channel:
+            yield GrpcApplication(channel, key=_KEY, timeout=15), addr, host_port
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+        server.stop(0).wait()
+
+
+def _assert_blocking_and_streaming_parity(
+    sessions: sessionmaker[Session],
+    ids: _Ids,
+    remote: GrpcApplication,
+    inputs: Mapping[str, object],
+    *,
+    retriever: RecordingKnowledgeRetriever | None = None,
+    normalize_outputs: Callable[[object], object] = lambda value: value,
+    compare_persisted_nodes: bool = True,
+    expect_llm_text_chunks: bool = False,
+) -> None:
+    """Run the same inputs through EmbeddedApplication and GrpcApplication in blocking and streaming modes."""
+    # Blocking parity
+    emb_block_id, rem_block_id = str(uuid4()), str(uuid4())
+    emb_block = _embedded(sessions, ids, emb_block_id, inputs, retriever=retriever)
+    rem_block_req = _embedded(sessions, ids, rem_block_id, inputs, retriever=retriever).request()
+
+    emb_res = _normalize_blocking(emb_block.invoke(emb_block.request()))
+    rem_res = _normalize_blocking(remote.invoke(rem_block_req))
+    assert (emb_res.state, emb_res.status, emb_res.workflow_id, emb_res.has_error) == (
+        rem_res.state,
+        rem_res.status,
+        rem_res.workflow_id,
+        rem_res.has_error,
+    )
+    assert normalize_outputs(emb_res.outputs) == normalize_outputs(rem_res.outputs)
+    assert emb_res.total_tokens == rem_res.total_tokens
+
+    emb_db_block = _normalize_persisted_run(sessions, emb_block_id)
+    rem_db_block = _normalize_persisted_run(sessions, rem_block_id)
+    assert (emb_db_block.status, emb_db_block.has_error, emb_db_block.total_steps, emb_db_block.total_tokens) == (
+        rem_db_block.status,
+        rem_db_block.has_error,
+        rem_db_block.total_steps,
+        rem_db_block.total_tokens,
+    )
+    assert normalize_outputs(emb_db_block.outputs) == normalize_outputs(rem_db_block.outputs)
+    if compare_persisted_nodes:
+        assert emb_db_block.nodes == rem_db_block.nodes
+
+    # Streaming parity
+    emb_stream_id, rem_stream_id = str(uuid4()), str(uuid4())
+    emb_stream = _embedded(sessions, ids, emb_stream_id, inputs, retriever=retriever)
+    rem_stream_req = _embedded(sessions, ids, rem_stream_id, inputs, retriever=retriever).request()
+
+    emb_events = list(emb_stream.invoke_stream(emb_stream.request()))
+    rem_events = list(remote.invoke_stream(rem_stream_req))
+
+    emb_norm = _normalize_events(emb_events, expected_run_id=emb_stream_id)
+    rem_norm = _normalize_events(rem_events, expected_run_id=rem_stream_id)
+    assert emb_norm.lifecycle == rem_norm.lifecycle
+    if expect_llm_text_chunks:
+        assert emb_norm.streamed_text == rem_norm.streamed_text
+        assert emb_norm.streamed_text
+    assert emb_norm.terminal_status == rem_norm.terminal_status
+    assert emb_norm.terminal_has_error == rem_norm.terminal_has_error
+    assert normalize_outputs(emb_norm.terminal_outputs) == normalize_outputs(rem_norm.terminal_outputs)
+
+    # Reconnect / replay parity from seq=1 on both backends
+    emb_replay = list(
+        emb_stream.attach_event_stream(app.AttachStreamRequest(app_id=ids.app, run_id=emb_stream_id, after_seq=1))
+    )
+    rem_replay = list(
+        remote.attach_event_stream(app.AttachStreamRequest(app_id=ids.app, run_id=rem_stream_id, after_seq=1))
+    )
+    assert [e.seq for e in emb_replay] == list(range(2, len(emb_events) + 1))
+    assert [e.seq for e in rem_replay] == list(range(2, len(rem_events) + 1))
+    assert [e.WhichOneof("event") for e in emb_replay if e.WhichOneof("event") != "text_chunk"] == [
+        e.WhichOneof("event") for e in rem_replay if e.WhichOneof("event") != "text_chunk"
+    ]
+
+    # Run status parity
+    emb_status = emb_stream.get_run_status(app.GetRunStatusRequest(app_id=ids.app, run_id=emb_stream_id))
+    rem_status = remote.get_run_status(app.GetRunStatusRequest(app_id=ids.app, run_id=rem_stream_id))
+    assert (emb_status.state, emb_status.status, emb_status.workflow_id) == (
+        rem_status.state,
+        rem_status.status,
+        rem_status.workflow_id,
+    )
+    assert emb_status.last_seq == len(emb_events)
+    assert rem_status.last_seq == len(rem_events)
+    assert normalize_outputs(json.loads(emb_status.outputs_json)) == normalize_outputs(
+        json.loads(rem_status.outputs_json)
+    )
+
+
+def _start_end_graph() -> dict[str, object]:
+    return {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"type": "text-input", "variable": "name", "label": "Name", "required": True}],
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "answer", "value_selector": ["s", "name"]}],
+                },
+            },
+        ],
+        "edges": [{"source": "s", "target": "e"}],
+    }
+
+
+def _if_else_aggregator_graph() -> dict[str, object]:
+    return {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [
+                        {"type": "text-input", "variable": "flag", "label": "Flag", "required": True},
+                        {"type": "text-input", "variable": "yes_val", "label": "Yes", "required": True},
+                        {"type": "text-input", "variable": "no_val", "label": "No", "required": True},
+                    ],
+                },
+            },
+            {
+                "id": "branch",
+                "data": {
+                    "type": "if-else",
+                    "title": "Branch",
+                    "cases": [
+                        {
+                            "case_id": "true",
+                            "logical_operator": "and",
+                            "conditions": [
+                                {
+                                    "id": "c1",
+                                    "variable_selector": ["s", "flag"],
+                                    "comparison_operator": "is",
+                                    "value": "yes",
+                                }
+                            ],
+                        }
+                    ],
+                },
+            },
+            {
+                "id": "agg_yes",
+                "data": {
+                    "type": "variable-aggregator",
+                    "title": "YesAgg",
+                    "output_type": "string",
+                    "variables": [["s", "yes_val"]],
+                },
+            },
+            {
+                "id": "agg_no",
+                "data": {
+                    "type": "variable-aggregator",
+                    "title": "NoAgg",
+                    "output_type": "string",
+                    "variables": [["s", "no_val"]],
+                },
+            },
+            {
+                "id": "merge",
+                "data": {
+                    "type": "variable-aggregator",
+                    "title": "Merge",
+                    "output_type": "string",
+                    "variables": [["agg_yes", "output"], ["agg_no", "output"]],
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "picked", "value_selector": ["merge", "output"]}],
+                },
+            },
+        ],
+        "edges": [
+            {"source": "s", "target": "branch"},
+            {"source": "branch", "target": "agg_yes", "sourceHandle": "true"},
+            {"source": "branch", "target": "agg_no", "sourceHandle": "false"},
+            {"source": "agg_yes", "target": "merge"},
+            {"source": "agg_no", "target": "merge"},
+            {"source": "merge", "target": "e"},
+        ],
+    }
+
+
+def _list_operator_graph() -> dict[str, object]:
+    return {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [],
+                },
+            },
+            {
+                "id": "lo",
+                "data": {
+                    "type": "list-operator",
+                    "title": "FilterList",
+                    "variable": ["sys", "files"],
+                    "filter_by": {"enabled": False, "conditions": []},
+                    "order_by": {"enabled": False, "key": "", "value": "asc"},
+                    "limit": {"enabled": True, "size": 5},
+                    "extract_by": {"enabled": False, "serial": "1"},
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [
+                        {"variable": "items", "value_selector": ["lo", "result"]},
+                        {"variable": "first", "value_selector": ["lo", "first_record"]},
+                    ],
+                },
+            },
+        ],
+        "edges": [
+            {"source": "s", "target": "lo"},
+            {"source": "lo", "target": "e"},
+        ],
+    }
+
+
+def _llm_chat_graph() -> dict[str, object]:
+    return {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"type": "text-input", "variable": "name", "label": "Name", "required": True}],
+                },
+            },
+            {
+                "id": "m",
+                "data": {
+                    "type": "llm",
+                    "title": "Chat",
+                    "model": {
+                        "provider": "test",
+                        "name": "demo",
+                        "mode": "chat",
+                        "completion_params": {"temperature": 0.2},
+                    },
+                    "prompt_template": [{"role": "user", "text": "{{#s.name#}}"}],
+                    "context": {"enabled": False},
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "answer", "value_selector": ["m", "text"]}],
+                },
+            },
+        ],
+        "edges": [{"source": "s", "target": "m"}, {"source": "m", "target": "e"}],
+    }
+
+
+def _builtin_time_tool_graph() -> dict[str, object]:
+    return {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [
+                        {"type": "text-input", "variable": "localtime", "label": "Time", "required": True},
+                        {"type": "text-input", "variable": "zone", "label": "Zone", "required": True},
+                    ],
+                },
+            },
+            {
+                "id": "m",
+                "data": {
+                    "type": "tool",
+                    "title": "Time",
+                    "provider_type": "builtin",
+                    "provider_id": "time",
+                    "provider_name": "time",
+                    "tool_name": "localtime_to_timestamp",
+                    "tool_label": "Timestamp",
+                    "tool_configurations": {},
+                    "tool_parameters": {
+                        "localtime": {"type": "variable", "value": ["s", "localtime"]},
+                        "timezone": {"type": "variable", "value": ["s", "zone"]},
+                    },
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "answer", "value_selector": ["m", "text"]}],
+                },
+            },
+        ],
+        "edges": [{"source": "s", "target": "m"}, {"source": "m", "target": "e"}],
+    }
+
+
+def _human_input_graph() -> dict[str, object]:
+    return {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "h",
+                "data": {
+                    "type": "human-input",
+                    "version": "2",
+                    "title": "Review",
+                    "form_content": "Approve this?",
+                    "recipients_spec": [{"type": "initiator"}],
+                    "message_template": {"subject": "Review", "body": "Review {{#url#}}"},
+                    "debug_mode": {"enabled": False, "channels": []},
+                    "user_actions": [{"id": "approve", "title": "Approve"}],
+                },
+            },
+            *[
+                {
+                    "id": end_id,
+                    "data": {
+                        "type": "end",
+                        "title": "End",
+                        "outputs": [{"variable": "answer", "value_selector": ["h", "__action_id"]}],
+                    },
+                }
+                for end_id in ("yes", "timeout")
+            ],
+        ],
+        "edges": [
+            {"source": "s", "target": "h"},
+            {"source": "h", "target": "yes", "sourceHandle": "approve"},
+            {"source": "h", "target": "timeout", "sourceHandle": "__timeout"},
+        ],
+    }
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+@pytest.mark.parametrize(
+    ("_name", "graph_factory", "inputs"),
+    [
+        ("start_end", _start_end_graph, {"name": "parity"}),
+        ("if_else_true", _if_else_aggregator_graph, {"flag": "yes", "yes_val": "left", "no_val": "right"}),
+        ("if_else_false", _if_else_aggregator_graph, {"flag": "no", "yes_val": "left", "no_val": "right"}),
+        ("list_operator", _list_operator_graph, {}),
+    ],
+)
+def test_differential_local_nodes(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    _name: str,
+    graph_factory: Callable[[], dict[str, object]],
+    inputs: dict[str, object],
+) -> None:
+    """Self-contained migrated nodes (start, end, if-else, variable-aggregator, list-operator) match across backends."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    ids = _Ids.fresh()
+    _seed_graph(sqlite_session_factory, ids, graph_factory())
+    with _standalone_runner(sqlite_session_factory, monkeypatch=monkeypatch) as (remote, _, _):
+        _assert_blocking_and_streaming_parity(sqlite_session_factory, ids, remote, inputs)
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_differential_llm_chat_streaming_and_usage(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Static text LLM node matches on outputs, streamed text_chunk events, persisted nodes, and usage."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    ids = _Ids.fresh()
+    _seed_graph(sqlite_session_factory, ids, _llm_chat_graph())
+    with _standalone_runner(sqlite_session_factory, monkeypatch=monkeypatch, delegate_embedded_model=True) as (
+        remote,
+        _,
+        _,
+    ):
+        _assert_blocking_and_streaming_parity(
+            sqlite_session_factory, ids, remote, {"name": "dify"}, expect_llm_text_chunks=True
+        )
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_differential_builtin_text_tool(
+    app: Flask, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reviewed builtin read-only text tool matches across EmbeddedApplication and GrpcApplication."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(
+        dify_config, "APP_RUNTIME_READ_ONLY_TOOLS", frozenset({("builtin", "time", "localtime_to_timestamp")})
+    )
+    ids = _Ids.fresh()
+    _seed_graph(sqlite_session_factory, ids, _builtin_time_tool_graph())
+    adapter = build_tool_stream(app, sqlite_session_factory)
+    with _standalone_runner(sqlite_session_factory, stream_tool=adapter, monkeypatch=monkeypatch) as (remote, _, _):
+        with app.app_context():
+            _assert_blocking_and_streaming_parity(
+                sqlite_session_factory,
+                ids,
+                remote,
+                {"localtime": "1970-01-01 00:01:00", "zone": "UTC"},
+            )
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_differential_knowledge_retrieval(
+    app: Flask, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Knowledge Retrieval v1 matches on public citation fields, events, and persisted nodes."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_KNOWLEDGE_ENABLED", True)
+    ids = _Ids.fresh()
+    dataset_id = str(uuid4())
+    graph = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"type": "text-input", "variable": "query", "label": "Query", "required": True}],
+                },
+            },
+            {
+                "id": "k",
+                "data": {
+                    "type": "knowledge-retrieval",
+                    "title": "Search",
+                    "dataset_ids": [dataset_id],
+                    "retrieval_mode": "multiple",
+                    "query_variable_selector": ["s", "query"],
+                    "multiple_retrieval_config": {"top_k": 3, "reranking_enable": False, "score_threshold": 0.4},
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "hits", "value_selector": ["k", "result"]}],
+                },
+            },
+        ],
+        "edges": [{"source": "s", "target": "k"}, {"source": "k", "target": "e"}],
+    }
+    _seed_graph(sqlite_session_factory, ids, graph)
+    with sqlite_session_factory.begin() as db:
+        wf = db.get_one(Workflow, ids.rev)
+        db.add_all(
+            [
+                AppDatasetJoin(app_id=ids.app, dataset_id=dataset_id),
+                make_dataset(dataset_id=dataset_id, tenant_id=ids.tenant, provider="vendor", created_by=wf.created_by),
+            ]
+        )
+
+    retriever = RecordingKnowledgeRetriever()
+    retriever.result.sources.append(
+        Source(
+            title="Guide",
+            content="Runner parity guide",
+            summary="Summary",
+            metadata=SourceMetadata(
+                dataset_id=dataset_id,
+                dataset_name="Docs",
+                document_id="doc-1",
+                document_name="Guide",
+                segment_id="seg-1",
+                score=0.9,
+                data_source_type="upload_file",
+                doc_metadata={"private": "hidden"},
+            ),
+        )
+    )
+    adapter = build_search(app, retriever)
+
+    def _project_hits(raw: object) -> object:
+        # Intentional difference (knowledge_retrieval_metadata): standalone omits custom doc_metadata.
+        assert isinstance(raw, dict)
+        hits = raw["hits"]
+        assert isinstance(hits, list)
+        return [
+            {
+                "content": hit["content"],
+                "title": hit["title"],
+                "dataset_id": hit["metadata"]["dataset_id"],
+                "document_id": hit["metadata"]["document_id"],
+                "segment_id": hit["metadata"]["segment_id"],
+                "score": hit["metadata"]["score"],
+            }
+            for hit in hits
+        ]
+
+    with _standalone_runner(sqlite_session_factory, retrieve=adapter, monkeypatch=monkeypatch) as (remote, _, _):
+        with app.app_context():
+            _assert_blocking_and_streaming_parity(
+                sqlite_session_factory,
+                ids,
+                remote,
+                {"query": "parity"},
+                retriever=retriever,
+                normalize_outputs=_project_hits,
+            )
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_differential_workflow_tool_and_document_extractor(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pinned Workflow Tool with Document Extractor matches outputs, outer events, and persisted child nodes."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_WORKFLOW_TOOLS_ENABLED", True)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_UPLOADS_ENABLED", True)
+
+    ids = _Ids.fresh()
+    child_app, child_rev = str(uuid4()), str(uuid4())
+    doc_text = "parity document payload"
+    monkeypatch.setattr(storage, "load_stream", lambda _key: iter([doc_text.encode()]))
+
+    provider = WorkflowToolProvider(
+        tenant_id=ids.tenant,
+        app_id=child_app,
+        user_id=str(uuid4()),
+        name="doc_tool",
+        label="DocTool",
+        icon="{}",
+        description="Extract doc",
+        parameter_configuration=json.dumps([{"name": "doc", "form": "llm", "description": "Doc"}]),
+        version="1",
+    )
+    provider_id = provider.id
+
+    child_graph = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [
+                        {
+                            "type": "file",
+                            "variable": "doc",
+                            "label": "Doc",
+                            "required": True,
+                            "allowed_file_types": ["document"],
+                            "allowed_file_extensions": [".txt"],
+                            "allowed_file_upload_methods": ["local_file"],
+                        }
+                    ],
+                },
+            },
+            {
+                "id": "x",
+                "data": {
+                    "type": "document-extractor",
+                    "title": "Extract",
+                    "variable_selector": ["s", "doc"],
+                    "is_array_file": False,
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "extracted", "value_selector": ["x", "text"]}],
+                },
+            },
+        ],
+        "edges": [{"source": "s", "target": "x"}, {"source": "x", "target": "e"}],
+    }
+    root_graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [
+                        {
+                            "type": "file",
+                            "variable": "doc",
+                            "label": "Doc",
+                            "required": True,
+                            "allowed_file_types": ["document"],
+                            "allowed_file_extensions": [".txt"],
+                            "allowed_file_upload_methods": ["local_file"],
+                        }
+                    ],
+                },
+            },
+            {
+                "id": "t",
+                "data": {
+                    "type": "tool",
+                    "title": "DocTool",
+                    "provider_type": "workflow",
+                    "provider_id": provider_id,
+                    "provider_name": "doc_tool",
+                    "tool_name": "doc_tool",
+                    "tool_label": "DocTool",
+                    "tool_configurations": {},
+                    "tool_parameters": {"doc": {"type": "variable", "value": ["s", "doc"]}},
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "answer", "value_selector": ["t", "extracted"]}],
+                },
+            },
+        ],
+        "edges": [{"source": "s", "target": "t"}, {"source": "t", "target": "e"}],
+    }
+    _seed_graph(sqlite_session_factory, ids, root_graph)
+    upload = make_upload_file(
+        tenant_id=ids.tenant,
+        created_by=ids.user,
+        created_by_role=CreatorUserRole.END_USER,
+        size=len(doc_text.encode()),
+    )
+    upload_id = upload.id
+    with sqlite_session_factory.begin() as db:
+        db.add_all(
+            [
+                upload,
+                App(
+                    id=child_app,
+                    tenant_id=ids.tenant,
+                    name="ChildDoc",
+                    mode=AppMode.WORKFLOW,
+                    enable_api=True,
+                    enable_site=False,
+                    workflow_id=child_rev,
+                ),
+                Workflow(
+                    id=child_rev,
+                    tenant_id=ids.tenant,
+                    app_id=child_app,
+                    type=WorkflowType.WORKFLOW,
+                    version="1",
+                    graph=json.dumps(child_graph),
+                    _features="{}",
+                    created_by=str(uuid4()),
+                ),
+                provider,
+            ]
+        )
+        db.flush()
+        pin_workflow_tools(db, db.get_one(Workflow, ids.rev), allowed=frozenset())
+
+    inputs = {"doc": {"type": "document", "transfer_method": "local_file", "upload_file_id": upload_id}}
+    with _standalone_runner(sqlite_session_factory, monkeypatch=monkeypatch) as (remote, _, _):
+        rem_run_id = str(uuid4())
+        rem_req = _embedded(sqlite_session_factory, ids, rem_run_id, inputs).request()
+        rem_events = list(remote.invoke_stream(rem_req))
+        rem_norm = _normalize_events(rem_events, expected_run_id=rem_run_id)
+        assert rem_norm.terminal_status == "succeeded"
+        assert rem_norm.terminal_outputs == {"answer": doc_text}
+        # Public events show only outer nodes (s, t, e); persisted nodes include pinned child (s, x, e).
+        assert [step for step in rem_norm.lifecycle if step[0] == "node_started"] == [
+            ("node_started", "s", "start"),
+            ("node_started", "t", "tool"),
+            ("node_started", "e", "end"),
+        ]
+        rem_db = _normalize_persisted_run(sqlite_session_factory, rem_run_id)
+        assert rem_db.total_steps == 6
+        assert [row.node_id for row in rem_db.nodes] == ["s", "t", "s", "x", "e", "e"]
+        assert all(
+            row.triggered_from == WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL.value
+            and row.workflow_id == child_rev
+            and row.has_parent
+            for row in rem_db.nodes[2:5]
+        )
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_differential_failure_and_cancellation(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Failure and mid-flight cancellation reach matching terminal states and events on both backends."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(app_task_service, "get_session_maker", lambda: sqlite_session_factory)
+    ids = _Ids.fresh()
+    _seed_graph(sqlite_session_factory, ids, _llm_chat_graph())
+
+    # 1. Failure parity (controlled model error)
+    def failing_chat(_run: Run, _model: ChatModel, _messages: list[Message]) -> Iterator[str]:
+        raise RuntimeError("provider exploded")
+        yield ""  # pragma: no cover
+
+    with _standalone_runner(
+        sqlite_session_factory, stream_model=failing_chat, monkeypatch=monkeypatch, delegate_embedded_model=True
+    ) as (remote, _, _):
+        emb_id, rem_id = str(uuid4()), str(uuid4())
+        emb = _embedded(sqlite_session_factory, ids, emb_id, {"name": "fail"})
+        rem_req = _embedded(sqlite_session_factory, ids, rem_id, {"name": "fail"}).request()
+
+        emb_norm = _normalize_events(list(emb.invoke_stream(emb.request())), expected_run_id=emb_id)
+        rem_norm = _normalize_events(list(remote.invoke_stream(rem_req)), expected_run_id=rem_id)
+        assert emb_norm.lifecycle == rem_norm.lifecycle
+        assert emb_norm.terminal_status == rem_norm.terminal_status == "failed"
+        assert emb_norm.terminal_has_error
+        assert rem_norm.terminal_has_error
+
+        emb_db = _normalize_persisted_run(sqlite_session_factory, emb_id)
+        rem_db = _normalize_persisted_run(sqlite_session_factory, rem_id)
+        assert emb_db.status == rem_db.status == WorkflowExecutionStatus.FAILED
+        assert emb_db.has_error
+        assert rem_db.has_error
+
+    # 2. Cancellation parity (mid-flight Stop on blocked model call)
+    entered, release = threading.Event(), threading.Event()
+
+    def blocking_chat(_run: Run, _model: ChatModel, _messages: list[Message]) -> Iterator[str]:
+        entered.set()
+        if release.wait(15):
+            yield "late"
+
+    with _standalone_runner(
+        sqlite_session_factory, stream_model=blocking_chat, monkeypatch=monkeypatch, delegate_embedded_model=True
+    ) as (remote, _, _):
+        try:
+            rem_id = str(uuid4())
+            rem_req = _embedded(sqlite_session_factory, ids, rem_id, {"name": "cancel"}).request()
+            rem_stream = remote.invoke_stream(rem_req)
+            first = next(rem_stream)
+            assert first.WhichOneof("event") == "workflow_started"
+            assert entered.wait(10)
+            with sqlite_session_factory() as db:
+                rem_run = db.get_one(WorkflowRun, rem_id)
+                assert rem_run.task_id
+            assert app_task_service.AppTaskService.stop_workflow_task(
+                tenant_id=ids.tenant,
+                app_id=ids.app,
+                task_id=rem_run.task_id,
+                app_mode=AppMode.WORKFLOW,
+                owner=(CreatorUserRole.END_USER, ids.user),
+            )
+            release.set()
+            rem_events = [first, *list(rem_stream)]
+            rem_norm = _normalize_events(rem_events, expected_run_id=rem_id)
+            assert rem_norm.terminal_status == "stopped"
+            assert _normalize_persisted_run(sqlite_session_factory, rem_id).status == WorkflowExecutionStatus.STOPPED
+        finally:
+            release.set()
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+@pytest.mark.parametrize("mode", ["submit", "timeout"])
+def test_differential_human_input_v2_pause_and_resume(
+    sqlite_session_factory: sessionmaker[Session],
+    sqlite_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+) -> None:
+    """Human Input v2 pause -> submit/timeout -> resume produces identical final state and outputs on both backends."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_HUMAN_INPUT_ENABLED", True)
+    objects: dict[str, bytes] = {}
+    monkeypatch.setattr(storage, "save", objects.__setitem__)
+    monkeypatch.setattr(storage, "load", objects.__getitem__)
+    monkeypatch.setattr(encrypter, "encrypt_token", lambda _tenant_id, token: token)
+    monkeypatch.setattr(encrypter, "decrypt_token", lambda _tenant_id, token: token)
+    monkeypatch.setattr(type(execution.db), "engine", property(lambda _: sqlite_engine))
+
+    ids = _Ids.fresh()
+    _seed_graph(sqlite_session_factory, ids, _human_input_graph())
+    tenant = TenantId(ids.tenant)
+    repo = DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory)
+    monkeypatch.setattr(
+        execution.WorkflowRepositoryFactory, "create_api_workflow_run_repository", lambda *_a, **_k: repo
+    )
+
+    queued_resumes: list[str] = []
+    monkeypatch.setattr(
+        execution.resume_app_execution,
+        "apply_async",
+        lambda **kwargs: queued_resumes.append(kwargs["kwargs"]["payload"]["workflow_run_id"]),
+    )
+
+    with _standalone_runner(sqlite_session_factory, monkeypatch=monkeypatch) as (remote, _, _):
+        # 1. Pause both backends
+        emb_id, rem_id = str(uuid4()), str(uuid4())
+        emb = _embedded(sqlite_session_factory, ids, emb_id, {})
+        emb_pause_events = list(emb.invoke_stream(emb.request()))
+        rem_req = _embedded(sqlite_session_factory, ids, rem_id, {}).request()
+        rem_req.allow_pause = True
+        rem_pause_events = list(remote.invoke_stream(rem_req))
+
+        emb_paused_norm = _normalize_events(emb_pause_events, expected_run_id=emb_id, ignore_human_input_required=True)
+        rem_paused_norm = _normalize_events(rem_pause_events, expected_run_id=rem_id)
+        assert emb_paused_norm.lifecycle == rem_paused_norm.lifecycle
+        assert _normalize_persisted_run(sqlite_session_factory, emb_id).status == WorkflowExecutionStatus.PAUSED
+        assert _normalize_persisted_run(sqlite_session_factory, rem_id).status == WorkflowExecutionStatus.PAUSED
+
+        # 2. Settle approval (submit or timeout) and resume both backends
+        for run_id, is_remote in ((emb_id, False), (rem_id, True)):
+            pause_entity = repo.get_workflow_pause(run_id)
+            assert pause_entity is not None
+            snapshot = load_workflow_pause_snapshot(pause_entity, session_factory=sqlite_session_factory)
+            (form_id, prepared) = next(iter(snapshot.v2_forms.items()))
+            assert prepared.form_token is not None
+            token = prepared.form_token.get_secret_value()
+            if mode == "timeout":
+                with sqlite_session_factory.begin() as db:
+                    db.get_one(HumanInputForm, form_id).expiration_time = naive_utc_now() - timedelta(seconds=10)
+                handle_form_timeouts(
+                    session_factory=sqlite_session_factory, tenant_id=tenant, app_id=ids.app, workflow_run_id=run_id
+                )
+            else:
+                HumanInputSubmissionService(session_factory=sqlite_session_factory).submit_service_api_form(
+                    actor=ServiceAPIFormActor(tenant, ids.app),
+                    end_user_id=ids.user,
+                    form_token=token,
+                    action="approve",
+                    inputs={},
+                )
+            if is_remote:
+                resumed = list(
+                    remote.attach_event_stream(app.AttachStreamRequest(app_id=ids.app, run_id=run_id, after_seq=5))
+                )
+                assert resumed[-1].workflow_finished.status == "succeeded"
+            else:
+                assert run_id in queued_resumes
+                published: list[bytes] = []
+                topic = type("_Topic", (), {"publish": staticmethod(published.append)})()
+                monkeypatch.setattr(
+                    execution.MessageBasedAppGenerator,
+                    "get_response_topic",
+                    staticmethod(lambda _mode, _id, _topic=topic: _topic),
+                )
+                execution._resume_app_execution(
+                    {"workflow_run_id": run_id}, knowledge_retrieval=make_knowledge_retriever()
+                )
+
+        # 3. Compare final persisted state, outputs, and distinct persisted node rows
+        emb_final = _normalize_persisted_run(sqlite_session_factory, emb_id)
+        rem_final = _normalize_persisted_run(sqlite_session_factory, rem_id)
+        assert emb_final.status == rem_final.status == WorkflowExecutionStatus.SUCCEEDED
+        assert emb_final.outputs == rem_final.outputs == {"answer": "" if mode == "timeout" else "approve"}
+        # Intentional difference (human_input_pause_events): embedded counts paused+resumed node twice in total_steps.
+        assert (emb_final.total_steps, rem_final.total_steps) == (4, 3)
+        assert emb_final.nodes == rem_final.nodes
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_differential_rollback_preserves_owner_and_matches_new_embedded_run(
+    sqlite_session_factory: sessionmaker[Session],
+    sqlite_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """After rollback, standalone runs stay on their owner while new runs match on EmbeddedApplication."""
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(type(execution.db), "engine", property(lambda _: sqlite_engine))
+    monkeypatch.setattr(AppGenerateService, "get_max_active_requests", staticmethod(lambda _app: 0))
+    monkeypatch.setattr(RateLimit, "enter", lambda _self, key: key)
+    monkeypatch.setattr(RateLimit, "flush_cache", lambda _self, **_kwargs: None)
+    monkeypatch.setattr(RateLimit, "exit", lambda _self, _key: None)
+
+    ids = _Ids.fresh()
+    _seed_graph(sqlite_session_factory, ids, _start_end_graph())
+    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
+    monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({(ids.tenant, ids.app, ids.rev)}))
+
+    router = LocalRouter(session_factory=sqlite_session_factory)
+    scheduler = LocalScheduler(router=router)
+    service = AppGenerateService(knowledge_retrieval=make_knowledge_retriever(), scheduler=scheduler, router=router)
+
+    with (
+        _standalone_runner(sqlite_session_factory, monkeypatch=monkeypatch) as (_, addr, _),
+        sqlite_session_factory() as db,
+    ):
+        model = db.get_one(App, ids.app)
+        user = db.get_one(EndUser, ids.user)
+        remote_result = service.generate(
+            app_model=model,
+            user=user,
+            args={"inputs": {"name": "rollback-check"}},
+            invoke_from=InvokeFrom.SERVICE_API,
+            streaming=False,
+            session=db,
+        )
+        assert isinstance(remote_result, dict)
+        remote_run_id = cast(str, remote_result["workflow_run_id"])
+
+        # Roll back rollout policy AND clear global APP_RUNNER_ENDPOINT.
+        monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "legacy")
+        monkeypatch.setattr(dify_config, "APP_RUNNER_ENDPOINT", None)
+
+        # Persisted ownership still resolves status for the earlier standalone run.
+        with sqlite_session_factory() as check_db:
+            route = check_db.get_one(WorkflowRunRoute, remote_run_id)
+            assert route.runner_endpoint == addr
+            rem_run = check_db.get_one(WorkflowRun, remote_run_id)
+        rem_status = get_run_status(rem_run, scheduler=scheduler, router=router, session_factory=sqlite_session_factory)
+        assert rem_status.status == "SUCCEEDED"
+        assert json.loads(rem_status.outputs_json) == {"answer": "rollback-check"}
+
+        # Replaying completed/active standalone run does not depend on rollout flag.
+        stream = build_workflow_event_stream(
+            app_mode=AppMode.WORKFLOW,
+            workflow_run=rem_run,
+            tenant_id=ids.tenant,
+            app_id=ids.app,
+            session_maker=sqlite_session_factory,
+            human_input_surface=HumanInputSurface.SERVICE_API,
+        )
+        assert stream is not None
+
+        # A new request after rollback executes via EmbeddedApplication and produces matching outputs & persisted state.
+        emb_id = str(uuid4())
+        emb = _embedded(sqlite_session_factory, ids, emb_id, {"name": "rollback-check"})
+        emb_result = blocking_response(emb.invoke(emb.request()))
+        assert emb_result["data"]["outputs"] == remote_result["data"]["outputs"] == {"answer": "rollback-check"}
+        assert _normalize_persisted_run(sqlite_session_factory, emb_id) == _normalize_persisted_run(
+            sqlite_session_factory, remote_run_id
+        )

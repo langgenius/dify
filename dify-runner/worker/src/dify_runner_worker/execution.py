@@ -157,6 +157,8 @@ def execute(
         for name, value in values.items():
             pool.add((namespace, name), value)
     pool.add(("sys", "workflow_run_id"), request.run_id)
+    if pool.get(("sys", "files")) is None:
+        pool.add(("sys", "files"), [])
     if context.conversation_id:
         pool.add(("sys", "conversation_id"), context.conversation_id)
     if request.pause_before_start:
