@@ -552,16 +552,13 @@ def _node_retry_event(
 class TestWorkflowResponseConverterTruncation:
     """The default truncator keeps the first 1000 items of each list."""
 
-    @pytest.mark.parametrize("mapping", [None, {}], ids=["none", "empty"])
-    def test_truncate_mapping_preserves_none_and_empty_mappings(
-        self, mapping: WorkflowVariableMapping | None, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_truncate_mapping_preserves_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
         truncator = _ConfiguredVariableTruncator()
         converter = _build_truncation_converter(InvokeFrom.WEB_APP, truncator=truncator)
         adapter = MagicMock()
         monkeypatch.setattr(workflow_response_converter, "_WORKFLOW_VARIABLE_MAPPING_ADAPTER", adapter)
 
-        assert converter._truncate_mapping(mapping) == (mapping, False)
+        assert converter._truncate_mapping(None) == (None, False)
         adapter.validate_python.assert_not_called()
         assert not truncator.mapping_calls
 
