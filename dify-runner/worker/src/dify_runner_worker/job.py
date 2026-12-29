@@ -17,7 +17,11 @@ from dify_app_proto.application.v1.application_pb2 import (
 )
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from dify_runner_core.capabilities import HostCapabilities
-from dify_runner_core.constants import PauseType, RuntimeExecutionMode, WorkflowEventName
+from dify_runner_core.constants import (
+    PauseType,
+    RuntimeExecutionMode,
+    WorkflowEventName,
+)
 
 from .execution import execute
 
@@ -184,14 +188,20 @@ def authorized(request: InvokeRequest, context: rt.StartRunContext) -> bool:
 
 
 def handle(
-    conn: socket.socket, request: InvokeRequest, port: int, raw_bundle: bytes
+    conn: socket.socket,
+    request: InvokeRequest,
+    port: int,
+    raw_bundle: bytes,
+    *,
+    prewarmed_client=None,
+    grpc_module=None,
 ) -> None:
     # Import gRPC only in a child, after fork. No channels or gRPC threads
     # are inherited from the forkserver.
     # The endpoint reserves this private mode for a successful host claim.
     with ExitStack() as resources:
-        client = None
-        grpc_mod = None
+        client = prewarmed_client
+        grpc_mod = grpc_module
         identity = rt.RunIdentity(
             scope=rt.RuntimeScope(
                 tenant_id=request.actor.tenant_id,
@@ -205,7 +215,9 @@ def handle(
         claimed = False
         settled = False
         context = rt.StartRunContext()
-        if port:
+        if client is not None:
+            resources.callback(client.close)
+        elif port:
             import grpc
             from dify_app_proto.runtime.client import GrpcRuntimeClient
 
@@ -706,6 +718,20 @@ def handle(
 
 
 def serve(listener: socket.socket, port: int, ready: Connection) -> None:
+    # Pre-import gRPC and open this single-use child's private host channel AFTER fork
+    # and BEFORE accepting a request, scrubbing INNER_API_KEY from os.environ early.
+    prewarmed_client = None
+    grpc_mod = None
+    if port:
+        import grpc
+        from dify_app_proto.runtime.client import GrpcRuntimeClient
+
+        grpc_mod = grpc
+        prewarmed_client = GrpcRuntimeClient(
+            f"127.0.0.1:{port}",
+            grpc.local_channel_credentials(),
+            os.environ.pop("INNER_API_KEY"),
+        )
     ready.send_bytes(b"ready")
     ready.close()
     conn, _ = listener.accept()
@@ -725,6 +751,17 @@ def serve(listener: socket.socket, port: int, ready: Connection) -> None:
                 raw = conn.recv(size, socket.MSG_WAITALL)
                 bundle = conn.recv(bundle_size, socket.MSG_WAITALL)
                 if len(raw) == size and len(bundle) == bundle_size:
-                    handle(conn, InvokeRequest.FromString(raw), port, bundle)
+                    handle(
+                        conn,
+                        InvokeRequest.FromString(raw),
+                        port,
+                        bundle,
+                        prewarmed_client=prewarmed_client,
+                        grpc_module=grpc_mod,
+                    )
+                    prewarmed_client = None
     finally:
+        if prewarmed_client is not None:
+            with suppress(Exception):
+                prewarmed_client.close()
         os._exit(0)

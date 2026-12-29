@@ -271,3 +271,44 @@ func TestHealthCheckTenantScopeAndPausedNodes(t *testing.T) {
 		t.Fatalf("expected matching tenant attach to succeed, got %v", err)
 	}
 }
+
+func TestBoundedAdmissionQueue(t *testing.T) {
+	b := blocked{make(chan struct{})}
+	s := New("local", 42, b, 1, time.Second).WithQueue(1, 500*time.Millisecond)
+	ctx := context.Background()
+
+	// Slot 1 occupies the single worker.
+	if resp, err := s.Start(ctx, request("q-1")); err != nil || !resp.Accepted {
+		t.Fatalf("expected first request admitted, got %+v err=%v", resp, err)
+	}
+
+	// Slot 2 waits in the queue until Slot 1 finishes.
+	q2Done := make(chan error, 1)
+	go func() {
+		_, err := s.Start(ctx, request("q-2"))
+		q2Done <- err
+	}()
+	// Give q-2 a moment to enter the wait queue.
+	deadline := time.Now().Add(200 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		s.mu.Lock()
+		w := s.waiting
+		s.mu.Unlock()
+		if w == 1 {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+
+	// Slot 3 exceeds maxQueue=1 and is rejected immediately.
+	if _, err := s.Start(ctx, request("q-3")); status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("expected ResourceExhausted when queue is full, got %v", err)
+	}
+
+	// Releasing q-1 unblocks q-2 cleanly.
+	close(b.release)
+	if err := <-q2Done; err != nil {
+		t.Fatalf("expected queued request q-2 to be admitted after release, got %v", err)
+	}
+	s.Wait()
+}

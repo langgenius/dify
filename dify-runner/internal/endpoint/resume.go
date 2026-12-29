@@ -71,6 +71,7 @@ func (s *Server) ResumeRun(req *app.ResumeRunRequest, stream grpc.ServerStreamin
 	delete(s.claiming, req.RunId)
 	if err != nil {
 		s.active--
+		s.notifySlotFreedLocked()
 		s.inflight.Done()
 		s.mu.Unlock()
 		cancel()

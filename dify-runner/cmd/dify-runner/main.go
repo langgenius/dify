@@ -29,6 +29,8 @@ func main() {
 	runnerID := flag.String("runner-id", "local", "stable identifier for this runner instance")
 	advertise := flag.String("advertise", "", "advertised host:port for persisted run ownership (defaults to listen address)")
 	limit := flag.Int("workers", 2, "maximum simultaneous Graphon processes")
+	maxQueue := flag.Int("max-queue", -1, "maximum queued admissions when workers are busy (-1 defaults to max(workers*4, 32))")
+	queueWait := flag.Duration("queue-wait", 15*time.Second, "maximum wait time for an admission slot when queued")
 	timeout := flag.Duration("timeout", 2*time.Minute, "deadline per execution")
 	python := flag.String("python", "worker/.venv/bin/python", "worker Python interpreter")
 	runtimePort := flag.Int("runtime-port", 0, "local RuntimeInterface gRPC port (0 for standalone)")
@@ -77,6 +79,11 @@ func main() {
 	}
 	defer pool.Close()
 	runner := endpoint.New(*runnerID, time.Now().UnixNano(), pool, *limit, *timeout)
+	effectiveQueue := *maxQueue
+	if effectiveQueue < 0 {
+		effectiveQueue = max(*limit*4, 32)
+	}
+	runner.WithQueue(effectiveQueue, *queueWait)
 	runner.Endpoint = listener.Addr().String()
 	if *advertise != "" {
 		runner.Endpoint = *advertise

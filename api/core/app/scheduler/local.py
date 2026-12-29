@@ -1,7 +1,9 @@
 """Single-instance CE readiness checks. No pool provisioning or background polling."""
 
+import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from threading import Lock
 from typing import Protocol
 
 from dify_app_proto.application.v1 import application_pb2 as pb
@@ -30,6 +32,11 @@ def require_serving_epoch(runner: HealthProbe) -> int:
     return health.runner_epoch
 
 
+_DEFAULT_HEALTH_CACHE_TTL_SECONDS = 2.0
+_health_cache_lock = Lock()
+_health_cache: dict[tuple[str, str], tuple[float, routing.RunnerEndpoint]] = {}
+
+
 class LocalScheduler(Scheduler):
     """CE single-instance scheduler built on top of the configured router and health probe."""
 
@@ -39,10 +46,17 @@ class LocalScheduler(Scheduler):
         router: Router | None = None,
         key: str | Callable[[], str] | None = None,
         probe_factory: Callable[[str, str], AbstractContextManager[WarmupProbe]] = runner_application,
+        health_ttl_seconds: float | None = None,
     ) -> None:
         self._router = router if router is not None else LocalRouter()
         self._key = key if key is not None else (lambda: dify_config.INNER_API_KEY or "")
         self._probe_factory = probe_factory
+        # Cache HealthCheck briefly only for the real pooled runner_application; injected test probes stay live.
+        self._health_ttl_seconds = (
+            health_ttl_seconds
+            if health_ttl_seconds is not None
+            else (_DEFAULT_HEALTH_CACHE_TTL_SECONDS if probe_factory is runner_application else 0.0)
+        )
 
     def _shared_key(self) -> str:
         return self._key() if callable(self._key) else self._key
@@ -54,6 +68,16 @@ class LocalScheduler(Scheduler):
         )
         if not target.endpoint:
             raise ValueError("Missing APP_RUNNER_ENDPOINT")
+        if self._health_ttl_seconds > 0 and not target.runner_id and not target.runner_epoch:
+            cache_key = (target.endpoint, self._shared_key())
+            now = time.monotonic()
+            with _health_cache_lock:
+                entry = _health_cache.get(cache_key)
+            if entry is not None and now < entry[0]:
+                cached = routing.RunnerEndpoint()
+                cached.CopyFrom(entry[1])
+                cached.pool = target.pool
+                return cached
         checked = self.check_runner(
             routing.CheckRunnerRequest(
                 endpoint=target.endpoint,
@@ -61,6 +85,12 @@ class LocalScheduler(Scheduler):
                 expected_runner_epoch=target.runner_epoch,
             )
         )
+        if self._health_ttl_seconds > 0 and not target.runner_id and not target.runner_epoch:
+            cache_key = (target.endpoint, self._shared_key())
+            snapshot = routing.RunnerEndpoint()
+            snapshot.CopyFrom(checked)
+            with _health_cache_lock:
+                _health_cache[cache_key] = (time.monotonic() + self._health_ttl_seconds, snapshot)
         checked.pool = target.pool
         return checked
 

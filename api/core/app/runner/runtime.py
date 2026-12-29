@@ -5,6 +5,7 @@ from collections.abc import Generator, Iterator
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from threading import Lock
 from urllib.parse import urlsplit
 
 import grpc
@@ -27,18 +28,28 @@ def _credentials(endpoint: str) -> grpc.ChannelCredentials:
     return grpc.local_channel_credentials() if address.hostname == "127.0.0.1" else grpc.ssl_channel_credentials()
 
 
+_channel_pool_lock = Lock()
+_channel_pool: dict[tuple[str, bool], grpc.Channel] = {}
+
+
 @contextmanager
 def _runner_channel(endpoint: str) -> Generator[grpc.Channel]:
-    """Open an Application channel; plaintext outside loopback requires explicit private-network opt-in."""
+    """Reuse a thread-safe HTTP/2 gRPC channel per endpoint; plaintext outside loopback requires opt-in."""
     address = urlsplit("//" + endpoint)
     if not address.hostname or not address.port or address.netloc != endpoint or "@" in endpoint:
         raise ValueError("Invalid runtime endpoint")
-    if address.hostname != "127.0.0.1" and dify_config.APP_RUNNER_ALLOW_INSECURE_CHANNEL:
-        with grpc.insecure_channel(endpoint) as channel:
-            yield channel
-        return
-    with grpc.secure_channel(endpoint, _credentials(endpoint)) as channel:
-        yield channel
+    insecure = address.hostname != "127.0.0.1" and dify_config.APP_RUNNER_ALLOW_INSECURE_CHANNEL
+    pool_key = (endpoint, insecure)
+    with _channel_pool_lock:
+        channel = _channel_pool.get(pool_key)
+        if channel is None:
+            channel = (
+                grpc.insecure_channel(endpoint)
+                if insecure
+                else grpc.secure_channel(endpoint, _credentials(endpoint))
+            )
+            _channel_pool[pool_key] = channel
+    yield channel
 
 
 def _client(endpoint: str, key: str) -> GrpcRuntimeClient:

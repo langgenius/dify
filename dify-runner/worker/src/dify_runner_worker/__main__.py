@@ -7,23 +7,36 @@ from multiprocessing.connection import wait
 
 from .job import serve
 
+_PRELOAD_MODULES = [
+    "dify_runner_worker.execution",
+    "dify_runner_core.node_factory",
+    "dify_runner_core.bundled_tools",
+    "dify_runner_core.nodes.host_form",
+    "dify_runner_core.nodes.host_knowledge",
+    "dify_runner_core.nodes.text_extractor",
+    "dify_runner_core.nodes.workflow_tool",
+]
+
 
 def supervise(path: str, size: int, port: int) -> None:
-    mp.set_forkserver_preload(["dify_runner_worker.execution"])
+    mp.set_forkserver_preload(_PRELOAD_MODULES)
     ctx = mp.get_context("forkserver")
     workers = {}
     with socket.socket(socket.AF_UNIX) as listener:
         listener.bind(path)
-        listener.listen(size)
+        listener.listen(max(size * 4, 32))
         ready = False
         try:
             while True:
+                pending_readers = []
                 while len(workers) < size:
                     reader, writer = ctx.Pipe(duplex=False)
                     child = ctx.Process(target=serve, args=(listener, port, writer))
                     child.start()
                     workers[child.sentinel] = child
                     writer.close()
+                    pending_readers.append(reader)
+                for reader in pending_readers:
                     with reader:
                         reader.recv_bytes()
                 if not ready:

@@ -31,8 +31,12 @@ type Server struct {
 	executor  Executor
 	timeout   time.Duration
 	limit     int
+	maxQueue  int
+	queueWait time.Duration
 	mu        sync.Mutex
 	active    int
+	waiting   int
+	slotFreed chan struct{}
 	runs      map[string]*session
 	completed []string
 	inflight  sync.WaitGroup
@@ -47,7 +51,31 @@ type Server struct {
 func (s *Server) Wait() { s.inflight.Wait() }
 
 func New(id string, epoch int64, executor Executor, limit int, timeout time.Duration) *Server {
-	return &Server{RunnerID: id, Epoch: epoch, executor: executor, limit: limit, timeout: timeout, runs: make(map[string]*session)}
+	return &Server{
+		RunnerID:  id,
+		Epoch:     epoch,
+		executor:  executor,
+		limit:     limit,
+		timeout:   timeout,
+		slotFreed: make(chan struct{}),
+		runs:      make(map[string]*session),
+	}
+}
+
+// WithQueue configures bounded admission waiting when all workers are busy.
+func (s *Server) WithQueue(maxQueue int, wait time.Duration) *Server {
+	if maxQueue > 0 && wait > 0 {
+		s.maxQueue = maxQueue
+		s.queueWait = wait
+	}
+	return s
+}
+
+func (s *Server) notifySlotFreedLocked() {
+	if s.slotFreed != nil {
+		close(s.slotFreed)
+		s.slotFreed = make(chan struct{})
+	}
 }
 
 // WithRevisions is configured before registering the endpoint with gRPC.
@@ -117,6 +145,10 @@ func revisionKey(req *app.InvokeRequest) revision.Key {
 }
 
 func (s *Server) admit(req *app.InvokeRequest) (*session, error) {
+	return s.admitContext(context.Background(), req)
+}
+
+func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (*session, error) {
 	if req.PauseBeforeStart && (!req.AllowPause || s.pauses == nil || req.RevisionId == "") {
 		return nil, status.Error(codes.InvalidArgument, "scheduling handoff requires a published pausable workflow")
 	}
@@ -153,13 +185,47 @@ func (s *Server) admit(req *app.InvokeRequest) (*session, error) {
 	if len(req.InputsJson) > 0 && (json.Unmarshal(req.InputsJson, &inputs) != nil || inputs == nil) {
 		return nil, status.Error(codes.InvalidArgument, "inputs_json must be an object")
 	}
+	var deadline <-chan time.Time
+	var timer *time.Timer
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.runs[req.RunId] != nil || s.claiming[req.RunId] {
-		return nil, status.Error(codes.AlreadyExists, "run already admitted")
-	}
-	if s.active >= s.limit {
-		return nil, status.Error(codes.ResourceExhausted, "worker capacity exhausted")
+	for {
+		if s.runs[req.RunId] != nil || s.claiming[req.RunId] {
+			s.mu.Unlock()
+			return nil, status.Error(codes.AlreadyExists, "run already admitted")
+		}
+		if s.active < s.limit {
+			break
+		}
+		if s.maxQueue <= 0 || s.waiting >= s.maxQueue {
+			s.mu.Unlock()
+			return nil, status.Error(codes.ResourceExhausted, "worker capacity exhausted")
+		}
+		if timer == nil {
+			timer = time.NewTimer(s.queueWait)
+			deadline = timer.C
+		}
+		s.waiting++
+		ch := s.slotFreed
+		s.mu.Unlock()
+		var waitErr error
+		select {
+		case <-ch:
+		case <-waitCtx.Done():
+			waitErr = status.FromContextError(waitCtx.Err()).Err()
+		case <-deadline:
+			waitErr = status.Error(codes.ResourceExhausted, "worker capacity exhausted")
+		}
+		s.mu.Lock()
+		s.waiting--
+		if waitErr != nil {
+			s.mu.Unlock()
+			return nil, waitErr
+		}
 	}
 	// Admission transfers ownership to the runner, independent of the RPC.
 	ctx, cancel := context.WithTimeout(context.Background(), s.timeout)
@@ -171,6 +237,7 @@ func (s *Server) admit(req *app.InvokeRequest) (*session, error) {
 	s.runs[req.RunId] = r
 	s.active++
 	s.inflight.Add(1)
+	s.mu.Unlock()
 	go s.execute(ctx, r, req)
 	return r, nil
 }
@@ -184,6 +251,7 @@ func (s *Server) execute(ctx context.Context, r *session, req *app.InvokeRequest
 	defer s.mu.Unlock()
 	r.finish(outputs, err)
 	s.active--
+	s.notifySlotFreedLocked()
 	s.completed = append(s.completed, req.RunId)
 	if len(s.completed) > 32 {
 		delete(s.runs, s.completed[0])
@@ -216,15 +284,15 @@ func (s *Server) lookup(id, appID, tenantID string) (*session, error) {
 	return r, nil
 }
 
-func (s *Server) Start(_ context.Context, req *app.InvokeRequest) (*app.StartResponse, error) {
-	if _, err := s.admit(req); err != nil {
+func (s *Server) Start(ctx context.Context, req *app.InvokeRequest) (*app.StartResponse, error) {
+	if _, err := s.admitContext(ctx, req); err != nil {
 		return nil, err
 	}
 	return &app.StartResponse{RunId: req.RunId, Accepted: true, RunnerEpoch: s.Epoch}, nil
 }
 
 func (s *Server) Invoke(ctx context.Context, req *app.InvokeRequest) (*app.InvokeResponse, error) {
-	r, err := s.admit(req)
+	r, err := s.admitContext(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +318,7 @@ func (s *Server) Invoke(ctx context.Context, req *app.InvokeRequest) (*app.Invok
 }
 
 func (s *Server) InvokeStream(req *app.InvokeRequest, stream grpc.ServerStreamingServer[app.ApplicationEvent]) error {
-	r, err := s.admit(req)
+	r, err := s.admitContext(stream.Context(), req)
 	if err != nil {
 		return err
 	}
