@@ -325,7 +325,7 @@ func (r *session) finish(outputs []byte, err error) {
 		FormID  string          `json:"form_id,omitempty"`
 	}{r.state.Status, r.state.OutputsJson, r.state.Error, r.pauseID, r.formID})
 	r.appendLocked(kind, payload)
-	if r.state.MessageId != "" && (r.state.Status == "SUCCEEDED" || r.state.Status == "PARTIAL_SUCCEEDED") {
+	if r.state.MessageId != "" && (r.state.Status == "SUCCEEDED" || r.state.Status == "PARTIAL_SUCCEEDED" || r.state.Status == "STOPPED") {
 		if r.createdAt == 0 {
 			r.createdAt = time.Now().Unix()
 		}

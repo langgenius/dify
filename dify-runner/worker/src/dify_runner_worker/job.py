@@ -74,7 +74,7 @@ def run_graph(
     save_nodes=None,
     bundle=None,
     checkpoint: bytes = b"",
-) -> tuple[str, dict, threading.Thread]:
+) -> tuple[str, dict, threading.Thread, str]:
     # The control thread remains responsive even if Graphon is blocked in a node.
     events = queue.Queue(maxsize=32)
 
@@ -104,6 +104,14 @@ def run_graph(
     public_events = 0
     pending: list[rt.NodeExecution] = []
     children: dict[str, list[rt.NodeExecution]] = {}
+    answer_chunks: list[str] = []
+
+    def _track_answer(event_pb: ApplicationEvent) -> None:
+        variant = event_pb.WhichOneof("event")
+        if variant == "message" and event_pb.message.answer:
+            answer_chunks.append(event_pb.message.answer)
+        elif variant == "message_replace":
+            answer_chunks[:] = [event_pb.message_replace.answer]
 
     def stage(entry: rt.NodeExecution) -> None:
         """Write parent first, including across RPC boundaries; retain original start indices."""
@@ -126,11 +134,12 @@ def run_graph(
                 raise ValueError("Incomplete tool execution")
             if pending:
                 save_nodes(pending)
-            return kind, payload, worker_thread
+            return kind, payload, worker_thread, "".join(answer_chunks)
         if kind == "workflow_started":
             offset = payload.pop("previous_steps", 0)
         if kind == "app_event":
             event_pb: ApplicationEvent = payload["event_pb"]
+            _track_answer(event_pb)
             variant = event_pb.WhichOneof("event")
             if save_nodes and variant == "node_started":
                 node_exec_id = event_pb.node_started.id
@@ -203,9 +212,18 @@ def run_graph(
         if "parent_execution_id" not in payload:
             public_events += 1
             conn.sendall(encode(kind, payload))
+    # Drain any already-buffered chat chunks before reporting stop so partial
+    # answers can be persisted to the conversation history.
+    while True:
+        try:
+            buffered_kind, buffered_payload = events.get_nowait()
+        except queue.Empty:
+            break
+        if buffered_kind == "app_event":
+            _track_answer(buffered_payload["event_pb"])
     if pending:
         save_nodes(pending)
-    return "workflow_stopped", {}, worker_thread
+    return "workflow_stopped", {}, worker_thread, "".join(answer_chunks)
 
 
 def authorized(request: InvokeRequest, context: rt.StartRunContext) -> bool:
@@ -251,6 +269,7 @@ def handle(
         claimed = False
         settled = False
         run_thread: threading.Thread | None = None
+        partial_answer = ""
         context = rt.StartRunContext()
         if client is not None:
             if not keep_client_open:
@@ -593,7 +612,7 @@ def handle(
                         )
 
                         try:
-                            kind, payload, run_thread = run_graph(
+                            kind, payload, run_thread, partial_answer = run_graph(
                                 conn,
                                 request,
                                 context,
@@ -686,6 +705,29 @@ def handle(
                 )
                 frame = encode(kind, payload)
             if client and claimed:
+                # Mirror embedded chatflow stop/failure behavior: persist any already-streamed
+                # partial answer before FinishRun transitions the run out of RUNNING.
+                if (
+                    kind in ("workflow_stopped", "workflow_failed")
+                    and context.conversation_id
+                    and context.message_id
+                    and partial_answer
+                ):
+                    with suppress(Exception):
+                        client.state.SaveChatMessage(
+                            rt.SaveChatMessageRequest(
+                                identity=identity,
+                                run_id=request.run_id,
+                                conversation_id=context.conversation_id,
+                                message=rt.ChatMessage(
+                                    message_id=context.message_id,
+                                    query=request.query,
+                                    answer=partial_answer,
+                                    metadata_json=b"{}",
+                                ),
+                            ),
+                            timeout=5,
+                        )
                 statuses = {
                     "workflow_finished": "PARTIAL_SUCCEEDED"
                     if payload.get("status") == "PARTIAL_SUCCEEDED"

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -148,17 +149,34 @@ func TestWorkerPoolReuseMaxRunsAndDirtyRetirement(t *testing.T) {
 
 type hostedStateStub struct {
 	rt.UnimplementedExecutionStateServiceServer
-	bundleHash []byte
+	bundleHash     []byte
+	conversationID string
+	messageID      string
+	mu             sync.Mutex
+	savedAnswer    string
+	finishedStatus string
 }
 
 func (h *hostedStateStub) StartRun(_ context.Context, req *rt.StartRunRequest) (*rt.StartRunContext, error) {
 	return &rt.StartRunContext{
 		AuthorizedScope: req.Identity.Scope,
 		BundleSha256:    h.bundleHash,
+		ConversationId:  h.conversationID,
+		MessageId:       h.messageID,
 	}, nil
 }
 
-func (h *hostedStateStub) FinishRun(_ context.Context, _ *rt.FinishRunRequest) (*rt.Empty, error) {
+func (h *hostedStateStub) SaveChatMessage(_ context.Context, req *rt.SaveChatMessageRequest) (*rt.Empty, error) {
+	h.mu.Lock()
+	h.savedAnswer = req.GetMessage().GetAnswer()
+	h.mu.Unlock()
+	return &rt.Empty{}, nil
+}
+
+func (h *hostedStateStub) FinishRun(_ context.Context, req *rt.FinishRunRequest) (*rt.Empty, error) {
+	h.mu.Lock()
+	h.finishedStatus = req.GetStatus()
+	h.mu.Unlock()
 	return &rt.Empty{}, nil
 }
 
@@ -290,5 +308,103 @@ func TestHostedPluginProviderIDPreservedAcrossDSLInspect(t *testing.T) {
 	var out map[string]any
 	if err := json.Unmarshal(raw, &out); err != nil || out["out"] != "hello from plugin model" {
 		t.Fatalf("unexpected output: %s err=%v", raw, err)
+	}
+}
+
+type slowStreamModelStub struct {
+	rt.UnimplementedModelServiceServer
+	firstSent chan struct{}
+	release   chan struct{}
+}
+
+func (m *slowStreamModelStub) InvokeModelStream(_ *rt.InvokeModelRequest, stream grpc.ServerStreamingServer[rt.ModelChunk]) error {
+	if err := stream.Send(&rt.ModelChunk{DeltaJson: []byte(`{"text":"partial-hello "}`)}); err != nil {
+		return err
+	}
+	close(m.firstSent)
+	<-m.release
+	return nil
+}
+
+func TestChatflowStopPersistsPartialAnswer(t *testing.T) {
+	t.Setenv("INNER_API_KEY", "test-chatflow-stop-key")
+	chatflowJSON := `{"kind":"graph","graph":{"nodes":[{"id":"start","data":{"type":"start","title":"Start","variables":[]}},{"id":"llm","data":{"type":"llm","title":"LLM","model":{"provider":"langgenius/deepseek/deepseek","name":"deepseek-flash","mode":"chat","completion_params":{}},"prompt_template":[{"role":"user","text":"hi"}],"context":{"enabled":false,"variable_selector":[]},"vision":{"enabled":false}}},{"id":"answer","data":{"type":"answer","title":"Answer","answer":"{{#llm.text#}}"}}],"edges":[{"id":"e1","source":"start","target":"llm"},{"id":"e2","source":"llm","target":"answer"}]}}`
+	bundle, err := proto.Marshal(&rt.RevisionBundle{
+		RevisionId: "rev-chat-stop",
+		Dsl:        []byte(chatflowJSON),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(bundle)
+
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateStub := &hostedStateStub{
+		bundleHash:     digest[:],
+		conversationID: "conv-1",
+		messageID:      "msg-1",
+	}
+	modelStub := &slowStreamModelStub{
+		firstSent: make(chan struct{}),
+		release:   make(chan struct{}),
+	}
+	defer close(modelStub.release)
+	srv := grpc.NewServer(grpc.Creds(local.NewCredentials()))
+	rt.RegisterExecutionStateServiceServer(srv, stateStub)
+	rt.RegisterModelServiceServer(srv, modelStub)
+	go srv.Serve(lis)
+	defer srv.Stop()
+
+	port := lis.Addr().(*net.TCPAddr).Port
+	pool, err := StartWithMaxRuns("python", 1, port, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	req := &app.InvokeRequest{
+		RunId:      "chat-stop-run",
+		AppId:      "app-chat-stop",
+		RevisionId: "rev-chat-stop",
+		Generation: 1,
+		Query:      "tell a story",
+		InputsJson: []byte(`{}`),
+		Actor: &app.ActorContext{
+			TenantId:      "t1",
+			EnvironmentId: "default",
+			UserId:        "u1",
+			UserFrom:      "end-user",
+			InvokeFrom:    "web-app",
+		},
+	}
+	gotChunk := make(chan struct{}, 1)
+	var stopOnce sync.Once
+	_, err = pool.Run(ctx, req, bundle, func(kind string, payload []byte) {
+		if kind == "app_event" && len(payload) > 0 {
+			// Cancel once the worker has streamed the partial message event.
+			select {
+			case <-modelStub.firstSent:
+				stopOnce.Do(func() {
+					gotChunk <- struct{}{}
+					cancel()
+				})
+			default:
+			}
+		}
+	}, func() error { return ctx.Err() })
+	if err != context.Canceled {
+		t.Fatalf("expected context.Canceled on stop, got %v", err)
+	}
+	stateStub.mu.Lock()
+	saved := stateStub.savedAnswer
+	finished := stateStub.finishedStatus
+	stateStub.mu.Unlock()
+	if saved != "partial-hello " || finished != "STOPPED" {
+		t.Fatalf("expected partial answer saved before STOPPED, got saved=%q status=%q", saved, finished)
 	}
 }
