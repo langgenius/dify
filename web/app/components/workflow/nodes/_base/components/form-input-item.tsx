@@ -1,3 +1,4 @@
+import type { SelectProps } from '@langgenius/dify-ui/select'
 import type { ResourceVarInputs } from '../types'
 import type { FormInputSchema } from './form-input-item.helpers'
 import type { FormOption } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -17,7 +18,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useQuery } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CheckboxList } from '@/app/components/base/checkbox-list'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
@@ -48,7 +49,7 @@ import {
   normalizeVariableSelectorValue,
   serializeResourceVarInputsForDynamicOptions,
 } from './form-input-item.helpers'
-import { JsonEditorField, MultiSelectField } from './form-input-item.sections'
+import { DynamicOptionsError, JsonEditorField, MultiSelectField } from './form-input-item.sections'
 import FormInputTypeSwitch from './form-input-type-switch'
 import VarReferencePicker from './variable/var-reference-picker'
 
@@ -122,6 +123,7 @@ const FormInputItem = ({
   const language = useLanguage()
   const { t } = useTranslation(['common'])
   const [optionsOpen, setOptionsOpen] = useState(false)
+  const flatActionsRef: SelectProps<string>['actionsRef'] = useRef(null)
 
   const formState = getFormInputState(schema, value[schema.variable])
 
@@ -199,7 +201,7 @@ const FormInputItem = ({
         !!currentTool &&
         !!currentProvider,
     ),
-    // This select has no error slot, so the query cache reports a failure, as it does for flat tool options.
+    // Trigger options still report server errors through the query cache.
     meta: undefined,
   })
 
@@ -212,6 +214,7 @@ const FormInputItem = ({
       void toolQuery.refetch()
   }
   const lockDynamicSelectWhileLoading = isLoadingOptions && !lazy
+  const flatLookupFailed = isToolSelect && isDynamicSelect && isConstant && toolQuery.isError
 
   const handleTypeChange = (newType: string) => {
     if (newType === VarKindType.variable) {
@@ -300,6 +303,12 @@ const FormInputItem = ({
     () => mapSelectItems(visibleDynamicOptions, language),
     [language, visibleDynamicOptions],
   )
+  const closeEmptySelect = flatLookupFailed && !toolQuery.isFetching && !dynamicSelectItems.length
+  // An empty popup would keep keyboard users from reaching the inline retry.
+  useEffect(() => {
+    if (closeEmptySelect) flatActionsRef.current?.close()
+  }, [closeEmptySelect])
+
   const selectedLabels = useMemo(
     () =>
       getSelectedLabels(
@@ -327,7 +336,14 @@ const FormInputItem = ({
     null
 
   return (
-    <div className={cn('gap-1', !(isShowJSONEditor && isConstant) && 'flex')}>
+    <div
+      className={cn(
+        'gap-1',
+        !(isShowJSONEditor && isConstant) && 'flex',
+        flatLookupFailed && 'flex-wrap',
+      )}
+      tabIndex={isToolSelect && isDynamicSelect ? -1 : undefined}
+    >
       {showTypeSwitch && (
         <FormInputTypeSwitch
           readonly={readOnly}
@@ -439,6 +455,7 @@ const FormInputItem = ({
       )}
       {isDynamicSelect && isConstant && !isMultipleSelect && (
         <Select
+          actionsRef={flatActionsRef}
           value={selectedDynamicOption?.value ?? null}
           disabled={readOnly || lockDynamicSelectWhileLoading}
           onValueChange={(value) => value && handleValueChange(value)}
@@ -467,6 +484,7 @@ const FormInputItem = ({
       {isDynamicSelect && isConstant && isMultipleSelect && (
         <MultiSelectField
           disabled={readOnly || lockDynamicSelectWhileLoading}
+          actionsRef={flatActionsRef}
           isLoading={isLoadingOptions}
           value={(varInput?.value as string[] | undefined) || []}
           items={dynamicSelectItems}
@@ -474,6 +492,13 @@ const FormInputItem = ({
           onOpenChange={handleOptionsOpenChange}
           placeholder={placeholder?.[language] || placeholder?.en_US}
           selectedLabel={selectedLabels}
+        />
+      )}
+      {flatLookupFailed && (
+        <DynamicOptionsError
+          error={toolQuery.error}
+          isRetrying={toolQuery.isFetching}
+          onRetry={readOnly ? undefined : () => void toolQuery.refetch()}
         />
       )}
       {isDynamicTreeSelect && isConstant && (

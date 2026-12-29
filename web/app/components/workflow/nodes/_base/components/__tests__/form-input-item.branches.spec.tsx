@@ -203,20 +203,34 @@ describe('FormInputItem selections', () => {
     expect(screen.getByRole('combobox')).toHaveTextContent('remote')
   })
 
-  it('finishes loading without changing the saved value when options fail to load', async () => {
+  it('shows the server error inline and retries an eager lookup without changing the saved value', async () => {
     const user = userEvent.setup()
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    mockDynamicOptions.mockRejectedValue(new Error('network'))
-    const { onChange } = renderForm({
-      schema: createSchema({ type: FormTypeEnum.dynamicSelect }),
-      currentProvider: provider,
-      currentTool: tool,
-      providerType: PluginCategoryEnum.tool,
-    })
+    const errorToast = vi.spyOn(toast, 'error')
+    mockDynamicOptions
+      .mockRejectedValueOnce(
+        createHttpError(
+          { status: 400, statusText: '', headers: new Headers() },
+          { message: 'Credential expired' },
+        ),
+      )
+      .mockResolvedValueOnce({ options: [createOption('saved')] })
+    const { onChange } = renderForm(
+      {
+        schema: createSchema({ type: FormTypeEnum.dynamicSelect }),
+        currentProvider: provider,
+        currentTool: tool,
+        providerType: PluginCategoryEnum.tool,
+        value: { field: { type: VarKindType.constant, value: 'saved' } },
+      },
+      { reportErrors: true },
+    )
 
-    await waitFor(() => expect(screen.getByRole('combobox')).toBeEnabled())
-    await user.click(screen.getByRole('combobox'))
-    expect(screen.queryByRole('option')).not.toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Credential expired')
+    expect(errorToast).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+    await waitFor(() => expect(screen.getByRole('combobox')).toHaveTextContent('saved'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(mockDynamicOptions).toHaveBeenCalledTimes(2)
     expect(onChange).not.toHaveBeenCalled()
   })
 

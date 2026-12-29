@@ -4,7 +4,7 @@ import { selectToolProvider } from '@/app/components/tools/utils/query-select'
 import { renderWorkflowBrowserComponent } from '@/app/components/workflow/__tests__/workflow-browser-test-env'
 import { ToolFormItem } from '@/app/components/workflow/nodes/tool/components/tool-form/item'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
-import { hold, setupFakeApi } from '@/test/fake-api'
+import { hold, networkError, setupFakeApi } from '@/test/fake-api'
 import { VarKindType } from '../../types'
 
 const fake = setupFakeApi({
@@ -30,6 +30,7 @@ function renderSelector(
   type: typeof FormTypeEnum.dynamicSelect | typeof FormTypeEnum.dynamicTreeSelect,
   selected: string[] = [],
   onChange = vi.fn(),
+  multiple = true,
 ) {
   const provider = selectToolProvider(
     createToolProviderFixture({
@@ -56,13 +57,13 @@ function renderSelector(
         type,
         label: { en_US: 'Region', zh_Hans: '地区' },
         placeholder: { en_US: 'Choose regions', zh_Hans: '选择地区' },
-        multiple: true,
+        multiple,
         dynamic_select_lazy_load: true,
         required: false,
         show_on: [],
       }}
       value={{
-        region: { type: VarKindType.constant, value: selected },
+        region: { type: VarKindType.constant, value: multiple ? selected : selected[0] },
         message: { type: VarKindType.constant, value: message },
       }}
       onChange={onChange}
@@ -105,3 +106,25 @@ it('returns focus to the lazy multi-select when Escape closes it before options 
   await expect.element(trigger).toHaveTextContent('Choose regions')
   await expect.element(trigger).toHaveFocus()
 })
+
+it.each([true, false])(
+  'recovers from an offline flat lookup without changing the saved selection (multiple: %s)',
+  async (multiple) => {
+    const lookup = fake.console.workspaces.current.plugin.parameters.dynamicOptions.post
+    lookup.mockRejectedValueOnce(networkError())
+    const onChange = vi.fn()
+    const screen = await renderSelector(FormTypeEnum.dynamicSelect, ['us'], onChange, multiple)
+    const trigger = screen.getByRole('combobox')
+    await trigger.click()
+    const alert = screen.getByRole('alert')
+    await expect.element(alert.getByText('common.dynamicSelect.error')).toBeVisible()
+    await expect.element(alert.getByText('requestErrors.generic.network')).toBeVisible()
+    await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
+    await expect.element(trigger).toHaveFocus()
+    await screen.getByRole('button', { name: 'common.operation.retry' }).click()
+    await expect.element(trigger).toHaveTextContent('United States')
+    await expect.element(alert).not.toBeInTheDocument()
+    expect(lookup).toHaveBeenCalledTimes(2)
+    expect(onChange).not.toHaveBeenCalled()
+  },
+)

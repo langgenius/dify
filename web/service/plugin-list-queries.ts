@@ -115,6 +115,8 @@ export function toolDynamicOptionsQueryOptions(
     : parameters.dynamicOptions.post.queryOptions({
         ...config,
         select: selectDynamicOptions,
+        meta: { errorToast: false },
+        networkMode: 'offlineFirst',
       })
 }
 
