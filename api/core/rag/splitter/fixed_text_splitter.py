@@ -34,7 +34,21 @@ class FixedRecursiveCharacterTextSplitter(EnhanceRecursiveCharacterTextSplitter)
     def __init__(self, fixed_separator: str = "\n\n", separators: list[str] | None = None, **kwargs: Any):
         """Create a new TextSplitter."""
         super().__init__(**kwargs)
-        self._fixed_separator = fixed_separator.encode("raw_unicode_escape").decode("unicode_escape")
+
+        def decode_escape(match: re.Match[str]) -> str:
+            escape = match.group()
+            try:
+                return escape.encode("ascii").decode("unicode_escape")
+            except UnicodeDecodeError:
+                # A complete escape can still name an unknown character or an invalid code point.
+                return escape
+
+        self._fixed_separator = re.sub(
+            r"""\\(?:[\\'"abfnrtv\n]|[0-7]{1,3}|x[\da-fA-F]{2}|u[\da-fA-F]{4}|U[\da-fA-F]{8}|N\{[a-zA-Z0-9 -]+\})""",
+            decode_escape,
+            fixed_separator,
+            flags=re.ASCII,
+        )
         self._separators = separators or ["\n\n", "\n", "。", ". ", " ", ""]
 
     @override

@@ -309,6 +309,11 @@ class TestFixedRecursiveCharacterTextSplitter:
             "",
         ]
 
+    @pytest.mark.parametrize("separator", ["\\", "C:\\", r"\x", r"\u", r"\U00110000", r"\N{INVALID}"])
+    def test_literal_backslash_separator(self, separator: str) -> None:
+        splitter = FixedRecursiveCharacterTextSplitter(fixed_separator=separator, chunk_size=50, chunk_overlap=0)
+        assert splitter.split_text(f"alpha{separator}beta") == ["alpha", "beta"]
+
     def test_escaped_fixed_separator(self) -> None:
         data = "chunk 1\n\nsubchunk 1.\nsubchunk 2.\n\n---\n\nchunk 2\n\nsubchunk 1\nsubchunk 2."
         splitter = FixedRecursiveCharacterTextSplitter(fixed_separator="\\n\\n---\\n\\n")
