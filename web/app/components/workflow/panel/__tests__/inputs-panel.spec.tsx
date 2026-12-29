@@ -548,5 +548,59 @@ describe('InputsPanel', () => {
       expect(onRun).not.toHaveBeenCalled()
       expect(handleRun).not.toHaveBeenCalled()
     })
+
+    it('should keep the status live region mounted in valid state and update it when warnings appear, clear, and reappear', () => {
+      const { store } = renderInputsPanel(createStartNode(), {
+        hooksStoreProps: createHooksStoreProps(),
+      })
+
+      const liveRegion = screen.getByRole('status')
+      expect(liveRegion).toBeEmptyDOMElement()
+      expect(screen.getByRole('button', { name: 'workflow.singleRun.startRun' })).toBeEnabled()
+
+      act(() => {
+        store.setState({
+          checklistItems: [
+            {
+              id: 'llm-1',
+              type: BlockEnum.LLM,
+              title: 'LLM',
+              errorMessages: ['Model is required'],
+              canNavigate: true,
+            },
+          ],
+        })
+      })
+
+      expect(screen.getByRole('status')).toBe(liveRegion)
+      expect(liveRegion).toHaveTextContent('LLM Model is required')
+      expect(screen.getByRole('button', { name: 'workflow.singleRun.startRun' })).toBeDisabled()
+
+      act(() => {
+        store.setState({ checklistItems: [] })
+      })
+
+      expect(screen.getByRole('status')).toBe(liveRegion)
+      expect(liveRegion).toBeEmptyDOMElement()
+      expect(screen.getByRole('button', { name: 'workflow.singleRun.startRun' })).toBeEnabled()
+
+      act(() => {
+        store.setState({
+          checklistItems: [
+            {
+              id: 'tool-1',
+              type: BlockEnum.Tool,
+              title: 'Weekday',
+              errorMessages: ['Month is required'],
+              canNavigate: true,
+            },
+          ],
+        })
+      })
+
+      expect(screen.getByRole('status')).toBe(liveRegion)
+      expect(liveRegion).toHaveTextContent('Weekday Month is required')
+      expect(screen.getByRole('button', { name: 'workflow.singleRun.startRun' })).toBeDisabled()
+    })
   })
 })

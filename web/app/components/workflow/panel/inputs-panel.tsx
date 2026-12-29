@@ -126,15 +126,21 @@ const InputsPanel = ({ onRun, beforeRun, preparingRun = false, disabled = false 
         ))}
       </div>
       <div className="flex flex-col gap-2 px-4 py-2">
-        {warning && (
-          <div
-            role="status"
-            className="rounded-lg border border-components-panel-border-subtle bg-util-colors-indigo-indigo-50 px-2.5 py-2 body-xs-medium text-text-accent"
-          >
-            {warning.title && <strong>{warning.title} </strong>}
-            {warning.errorMessages[0] ?? t(($) => $['common.needConnectTip'], { ns: 'workflow' })}
-          </div>
-        )}
+        <div
+          role="status"
+          className={
+            warning
+              ? 'rounded-lg border border-components-panel-border-subtle bg-util-colors-indigo-indigo-50 px-2.5 py-2 body-xs-medium text-text-accent'
+              : 'sr-only'
+          }
+        >
+          {warning && (
+            <>
+              {warning.title && <strong>{warning.title} </strong>}
+              {warning.errorMessages[0] ?? t(($) => $['common.needConnectTip'], { ns: 'workflow' })}
+            </>
+          )}
+        </div>
         <Button
           variant="primary"
           loading={preparingRun}

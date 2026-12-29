@@ -232,6 +232,7 @@ function createEditor({ preview = false, header = false, chatflow = false } = {}
     })
   const store = createTestWorkflowStore({
     isWorkflowDataLoaded: true,
+    nodes: [node],
     showDebugAndPreviewPanel: preview || chatflow,
     environmentVariables: [environment],
   })
@@ -1600,3 +1601,79 @@ it.each([
     })
   },
 )
+
+it('aborts handleRun and opens the checklist when a node becomes invalid during draft save', async () => {
+  const pending = createDeferred<Awaited<ReturnType<typeof api.sync>>>()
+  api.sync.mockReturnValueOnce(pending.promise)
+  const onCompleted = vi.fn()
+  const { result, store } = await setup()
+  act(() => {
+    store.setState({ showDebugAndPreviewPanel: true, showInputsPanel: false })
+  })
+
+  let run: Promise<void>
+  act(() => {
+    run = result.current.run.handleRun({ inputs: { query: 'hello' } }, { onCompleted })
+  })
+  await waitFor(() => expect(api.sync).toHaveBeenCalledOnce())
+  expect(api.run).not.toHaveBeenCalled()
+
+  act(() => {
+    store.setState({
+      checklistItems: [
+        {
+          id: 'llm-1',
+          type: BlockEnum.LLM,
+          title: 'LLM',
+          errorMessages: ['Model is required'],
+          canNavigate: true,
+        },
+      ],
+    })
+  })
+
+  await act(async () => {
+    pending.resolve({ result: 'success', hash: 'saved', updated_at: 1700000000 })
+    await run
+  })
+
+  expect(api.run).not.toHaveBeenCalled()
+  expect(api.streamEvents).not.toHaveBeenCalled()
+  expect(onCompleted).toHaveBeenCalledExactlyOnceWith(true)
+  expect(store.getState()).toMatchObject({
+    checklistOpen: true,
+    showDebugAndPreviewPanel: false,
+    workflowRunningData: undefined,
+  })
+})
+
+it('does not save or start handleRun when the checklist already has errors', async () => {
+  const onCompleted = vi.fn()
+  const { result, store } = await setup()
+  act(() => {
+    store.setState({
+      showDebugAndPreviewPanel: true,
+      showInputsPanel: true,
+      checklistItems: [
+        {
+          id: 'tool-1',
+          type: BlockEnum.Tool,
+          title: 'Weekday',
+          errorMessages: ['Month is required'],
+          canNavigate: true,
+        },
+      ],
+    })
+  })
+
+  await act(async () => result.current.run.handleRun({ inputs: {} }, { onCompleted }))
+
+  expect(api.sync).not.toHaveBeenCalled()
+  expect(api.run).not.toHaveBeenCalled()
+  expect(onCompleted).toHaveBeenCalledExactlyOnceWith(true)
+  expect(store.getState()).toMatchObject({
+    checklistOpen: true,
+    showDebugAndPreviewPanel: true,
+    workflowRunningData: undefined,
+  })
+})
