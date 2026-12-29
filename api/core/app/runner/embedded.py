@@ -65,6 +65,51 @@ def workflow_request(
     )
 
 
+def chatflow_request(
+    *,
+    app: App,
+    workflow: Workflow,
+    user: EndUser,
+    args: Mapping[str, Any],
+    run_id: str,
+) -> pb.InvokeRequest:
+    """Snapshot an authorized published Service API chatflow invocation before dispatch."""
+    query = args.get("query")
+    if (
+        workflow.tenant_id != app.tenant_id
+        or workflow.app_id != app.id
+        or user.tenant_id != app.tenant_id
+        or user.app_id != app.id
+        or user.type != EndUserType.SERVICE_API
+        or workflow.version == Workflow.VERSION_DRAFT
+        or not run_id
+        or not isinstance(query, str)
+        or not query
+        or args.get("files")
+        or not isinstance(args.get("inputs"), Mapping)
+    ):
+        raise ValueError("Invalid published chatflow scope")
+    return pb.InvokeRequest(
+        app_id=app.id,
+        revision_id=workflow.id,
+        run_id=run_id,
+        execution_mode="normal",
+        conversation_id=str(args.get("conversation_id") or ""),
+        parent_message_id=str(args.get("parent_message_id") or ""),
+        query=query.replace("\x00", ""),
+        allow_pause=True,
+        detail_view=True,
+        actor=pb.ActorContext(
+            tenant_id=app.tenant_id,
+            environment_id="default",
+            user_id=user.id,
+            user_from=UserFrom.END_USER,
+            invoke_from=InvokeFrom.SERVICE_API,
+        ),
+        inputs_json=json.dumps(args["inputs"], ensure_ascii=False, allow_nan=False).encode(),
+    )
+
+
 class CeleryStarter:
     """Bind one authorized request to the existing serialized task, without retaining ORM objects."""
 

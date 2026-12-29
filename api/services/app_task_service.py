@@ -311,7 +311,7 @@ class AppTaskService:
     ) -> bool:
         if run is None:
             return False
-        if app_mode == AppMode.WORKFLOW and run.status in (
+        if app_mode in (AppMode.WORKFLOW, AppMode.ADVANCED_CHAT) and run.status in (
             WorkflowExecutionStatus.RUNNING,
             WorkflowExecutionStatus.STOPPED,
         ):

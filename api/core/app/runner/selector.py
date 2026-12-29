@@ -8,13 +8,15 @@ from dify_app_proto.application.v1 import application_pb2 as pb
 from dify_app_proto.routing.v1 import routing_pb2 as routing
 
 from configs import dify_config
+from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
+from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-from core.app.runner.embedded import workflow_request
+from core.app.runner.embedded import chatflow_request, workflow_request
 from core.app.runner.policy import runtime_policy_from_config
 from enums import WorkflowKind
 from models.enums import EndUserType
-from models.model import App, EndUser
-from models.workflow import Workflow
+from models.model import App, AppMode, EndUser
+from models.workflow import Workflow, WorkflowType
 from repositories.workflow.runtime_forms import approval_graph
 from services.app_runtime import RuntimePolicy, UnsupportedWorkflowError, knowledge_graph, published_dsl, text_tool
 
@@ -91,6 +93,7 @@ def select_backend(
         or user.type != EndUserType.SERVICE_API
         or args.get("files")
         or (workflow.features_dict.get("sensitive_word_avoidance") or {}).get("enabled")
+        or (workflow.features_dict.get("annotation_reply") or {}).get("enabled")
         or _has_unsupported_env_vars(workflow)
     ):
         return routing.BACKEND_KIND_EMBEDDED
@@ -134,4 +137,41 @@ def selected_request(
     prepared = generator_factory().prepare_runner_inputs(app, workflow, inputs)
     return workflow_request(
         app=app, workflow=workflow, user=user, args={"inputs": prepared}, run_id=run_id, root_node_id=None, call_depth=0
+    )
+
+
+def selected_chatflow_request(
+    *,
+    app: App,
+    workflow: Workflow,
+    user: EndUser,
+    args: Mapping[str, Any],
+    run_id: str,
+    generator_factory: Callable[[], AdvancedChatAppGenerator],
+) -> pb.InvokeRequest | None:
+    """Build an InvokeRequest for an admitted published Service API Chatflow, or None for embedded."""
+    if app.mode != AppMode.ADVANCED_CHAT or workflow.type != WorkflowType.CHAT:
+        return None
+    if select_backend(app=app, workflow=workflow, user=user, args=args) != routing.BACKEND_KIND_STANDALONE:
+        return None
+    query = args.get("query")
+    if not isinstance(query, str) or not query:
+        raise ValueError("query is required")
+    inputs = args.get("inputs")
+    if not isinstance(inputs, Mapping):
+        raise ValueError("Invalid workflow inputs")
+    app_config = AdvancedChatAppConfigManager.get_app_config(app_model=app, workflow=workflow)
+    prepared = generator_factory()._prepare_user_inputs(
+        user_inputs=inputs, variables=app_config.variables, tenant_id=app.tenant_id
+    )
+    return chatflow_request(
+        app=app,
+        workflow=workflow,
+        user=user,
+        args={
+            **args,
+            "inputs": prepared,
+            "query": query,
+        },
+        run_id=run_id,
     )

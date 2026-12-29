@@ -3258,23 +3258,26 @@ func (x *PauseReason) GetExpireAtUnix() int64 {
 }
 
 type InvokeResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RunId         string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	Status        string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
-	OutputsJson   []byte                 `protobuf:"bytes,3,opt,name=outputs_json,json=outputsJson,proto3" json:"outputs_json,omitempty"`
-	PauseReasons  []*PauseReason         `protobuf:"bytes,4,rep,name=pause_reasons,json=pauseReasons,proto3" json:"pause_reasons,omitempty"`
-	Error         string                 `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
-	TaskId        string                 `protobuf:"bytes,6,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
-	WorkflowId    string                 `protobuf:"bytes,7,opt,name=workflow_id,json=workflowId,proto3" json:"workflow_id,omitempty"`
-	State         RunState               `protobuf:"varint,8,opt,name=state,proto3,enum=dify.application.v1.RunState" json:"state,omitempty"`
-	ElapsedTime   *float64               `protobuf:"fixed64,9,opt,name=elapsed_time,json=elapsedTime,proto3,oneof" json:"elapsed_time,omitempty"`
-	TotalTokens   *int64                 `protobuf:"varint,10,opt,name=total_tokens,json=totalTokens,proto3,oneof" json:"total_tokens,omitempty"`
-	TotalSteps    *int64                 `protobuf:"varint,11,opt,name=total_steps,json=totalSteps,proto3,oneof" json:"total_steps,omitempty"`
-	CreatedAt     *int64                 `protobuf:"varint,12,opt,name=created_at,json=createdAt,proto3,oneof" json:"created_at,omitempty"`
-	FinishedAt    *int64                 `protobuf:"varint,13,opt,name=finished_at,json=finishedAt,proto3,oneof" json:"finished_at,omitempty"`
-	PausedNodes   []string               `protobuf:"bytes,14,rep,name=paused_nodes,json=pausedNodes,proto3" json:"paused_nodes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	RunId          string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	Status         string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	OutputsJson    []byte                 `protobuf:"bytes,3,opt,name=outputs_json,json=outputsJson,proto3" json:"outputs_json,omitempty"`
+	PauseReasons   []*PauseReason         `protobuf:"bytes,4,rep,name=pause_reasons,json=pauseReasons,proto3" json:"pause_reasons,omitempty"`
+	Error          string                 `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
+	TaskId         string                 `protobuf:"bytes,6,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	WorkflowId     string                 `protobuf:"bytes,7,opt,name=workflow_id,json=workflowId,proto3" json:"workflow_id,omitempty"`
+	State          RunState               `protobuf:"varint,8,opt,name=state,proto3,enum=dify.application.v1.RunState" json:"state,omitempty"`
+	ElapsedTime    *float64               `protobuf:"fixed64,9,opt,name=elapsed_time,json=elapsedTime,proto3,oneof" json:"elapsed_time,omitempty"`
+	TotalTokens    *int64                 `protobuf:"varint,10,opt,name=total_tokens,json=totalTokens,proto3,oneof" json:"total_tokens,omitempty"`
+	TotalSteps     *int64                 `protobuf:"varint,11,opt,name=total_steps,json=totalSteps,proto3,oneof" json:"total_steps,omitempty"`
+	CreatedAt      *int64                 `protobuf:"varint,12,opt,name=created_at,json=createdAt,proto3,oneof" json:"created_at,omitempty"`
+	FinishedAt     *int64                 `protobuf:"varint,13,opt,name=finished_at,json=finishedAt,proto3,oneof" json:"finished_at,omitempty"`
+	PausedNodes    []string               `protobuf:"bytes,14,rep,name=paused_nodes,json=pausedNodes,proto3" json:"paused_nodes,omitempty"`
+	ConversationId string                 `protobuf:"bytes,15,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"`
+	MessageId      string                 `protobuf:"bytes,16,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	Answer         string                 `protobuf:"bytes,17,opt,name=answer,proto3" json:"answer,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *InvokeResponse) Reset() {
@@ -3403,6 +3406,27 @@ func (x *InvokeResponse) GetPausedNodes() []string {
 		return x.PausedNodes
 	}
 	return nil
+}
+
+func (x *InvokeResponse) GetConversationId() string {
+	if x != nil {
+		return x.ConversationId
+	}
+	return ""
+}
+
+func (x *InvokeResponse) GetMessageId() string {
+	if x != nil {
+		return x.MessageId
+	}
+	return ""
+}
+
+func (x *InvokeResponse) GetAnswer() string {
+	if x != nil {
+		return x.Answer
+	}
+	return ""
 }
 
 type StopRequest struct {
@@ -4417,7 +4441,7 @@ const file_dify_app_proto_application_v1_application_proto_rawDesc = "" +
 	"pause_type\x18\x01 \x01(\tR\tpauseType\x12\x17\n" +
 	"\anode_id\x18\x02 \x01(\tR\x06nodeId\x12!\n" +
 	"\fpayload_json\x18\x03 \x01(\fR\vpayloadJson\x12$\n" +
-	"\x0eexpire_at_unix\x18\x04 \x01(\x03R\fexpireAtUnix\"\xe2\x04\n" +
+	"\x0eexpire_at_unix\x18\x04 \x01(\x03R\fexpireAtUnix\"\xc2\x05\n" +
 	"\x0eInvokeResponse\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12!\n" +
@@ -4437,7 +4461,11 @@ const file_dify_app_proto_application_v1_application_proto_rawDesc = "" +
 	"created_at\x18\f \x01(\x03H\x03R\tcreatedAt\x88\x01\x01\x12$\n" +
 	"\vfinished_at\x18\r \x01(\x03H\x04R\n" +
 	"finishedAt\x88\x01\x01\x12!\n" +
-	"\fpaused_nodes\x18\x0e \x03(\tR\vpausedNodesB\x0f\n" +
+	"\fpaused_nodes\x18\x0e \x03(\tR\vpausedNodes\x12'\n" +
+	"\x0fconversation_id\x18\x0f \x01(\tR\x0econversationId\x12\x1d\n" +
+	"\n" +
+	"message_id\x18\x10 \x01(\tR\tmessageId\x12\x16\n" +
+	"\x06answer\x18\x11 \x01(\tR\x06answerB\x0f\n" +
 	"\r_elapsed_timeB\x0f\n" +
 	"\r_total_tokensB\x0e\n" +
 	"\f_total_stepsB\r\n" +

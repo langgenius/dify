@@ -4,14 +4,17 @@ import hashlib
 import json
 import logging
 from dataclasses import replace
+from decimal import Decimal
 from uuid import uuid4
 
 from dify_runner_core.file_reference import resolve_local_file_record_id
 from dify_runner_core.tool_files import MAX_TEXT_BYTES
-from sqlalchemy import CursorResult, or_, select, update
+from pydantic import JsonValue
+from sqlalchemy import CursorResult, desc, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from constants import UUID_NIL
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
@@ -32,10 +35,19 @@ from graphon.runtime import RuntimeState
 from graphon.variables import StringSegment
 from libs.datetime_utils import naive_utc_now
 from models.dataset import AppDatasetJoin, Dataset
-from models.enums import AppStatus, EndUserType, WorkflowRunTriggeredFrom
+from models.enums import (
+    AppStatus,
+    ConversationFromSource,
+    ConversationStatus,
+    EndUserType,
+    MessageStatus,
+    WorkflowRunTriggeredFrom,
+)
+from models.enums import InvokeFrom as ModelInvokeFrom
 from models.human_input_v2 import HumanInputForm as HumanInputV2Form
-from models.model import App, AppMode, EndUser, UploadFile
+from models.model import App, AppMode, Conversation, EndUser, Message, UploadFile
 from models.workflow import (
+    ConversationVariable,
     Workflow,
     WorkflowAppLog,
     WorkflowAppLogCreatedFrom,
@@ -60,6 +72,7 @@ from repositories.workflow.runtime_pins import (
 )
 from services.app_runtime import (
     STANDALONE_PAUSE_KEY_PREFIX,
+    ChatTurn,
     KnowledgeSearch,
     LocalPause,
     MissingPublicationError,
@@ -90,18 +103,21 @@ def _reject_secret(*, tenant_id: str, token: str) -> str:
 
 
 def _publication(session: Session, revision: Revision, *, lock: bool) -> Workflow:
-    """Return the current enabled workflow in this transaction; lock the publication pointer on admission."""
+    """Return the current enabled workflow or chatflow; lock the publication pointer on admission."""
     query = select(App).where(
         App.tenant_id == revision.tenant_id,
         App.id == revision.app_id,
-        App.mode == AppMode.WORKFLOW,
+        App.mode.in_((AppMode.WORKFLOW, AppMode.ADVANCED_CHAT)),
         App.status == AppStatus.NORMAL,
         App.enable_api.is_(True),
         App.workflow_id == revision.revision_id,
     )
     app = session.scalar(query.with_for_update() if lock else query)
     workflow = load_published_workflow(app, session=session) if app else None
-    if workflow is None or workflow.type != WorkflowType.WORKFLOW:
+    if workflow is None:
+        raise MissingPublicationError("Publication unavailable")
+    expected_type = WorkflowType.CHAT if app and app.mode == AppMode.ADVANCED_CHAT else WorkflowType.WORKFLOW
+    if workflow.type != expected_type:
         raise MissingPublicationError("Publication unavailable")
     return workflow
 
@@ -548,7 +564,7 @@ class SQLRuntimeStore:
                 *self._owner(run),
                 WorkflowRun.status == WorkflowExecutionStatus.RUNNING,
                 WorkflowRun.stop_requested_at.is_(None),
-                WorkflowRun.type == WorkflowType.WORKFLOW,
+                WorkflowRun.type.in_((WorkflowType.WORKFLOW, WorkflowType.CHAT)),
                 WorkflowRun.version != Workflow.VERSION_DRAFT,
             )
         ).one_or_none()
@@ -810,7 +826,16 @@ class SQLRuntimeStore:
         existing.runner_epoch = owner.runner_epoch if owner else 0
         existing.updated_at = now
 
-    def start(self, run: Run, inputs: str, owner: RunnerOwner | None = None) -> StartRunData:
+    def start(
+        self,
+        run: Run,
+        inputs: str,
+        owner: RunnerOwner | None = None,
+        *,
+        conversation_id: str = "",
+        parent_message_id: str = "",
+        query: str = "",
+    ) -> StartRunData:
         """Insert RUNNING once after scoped publication and end-user checks; failures roll back."""
         rev = run.revision
         with self._sessions.begin() as session:
@@ -830,18 +855,169 @@ class SQLRuntimeStore:
             if any(isinstance(variable, LLMEnvironmentVariable) for variable in variables):
                 raise UnsupportedWorkflowError("Model variables are unsupported")
             environment = json.dumps({v.name: v.value for v in variables}, allow_nan=False).encode()
-            system_variables = json.dumps({"user_id": actor.session_id}, allow_nan=False).encode()
+            sys_vars: dict[str, JsonValue] = {"user_id": actor.session_id}
             started_at = naive_utc_now()
+            is_chat = workflow.type == WorkflowType.CHAT
+            parsed_inputs = json.loads(inputs or "{}")
+            conv_id = ""
+            msg_id = ""
+            conv_vars_json = b"{}"
+            history: list[ChatTurn] = []
+
+            if is_chat:
+                clean_query = query.replace("\x00", "")
+                if not clean_query:
+                    raise ValueError("query is required for chatflow")
+                conversation: Conversation | None = None
+                if conversation_id:
+                    conversation = session.scalar(
+                        select(Conversation).where(
+                            Conversation.id == conversation_id,
+                            Conversation.app_id == rev.app_id,
+                            Conversation.from_end_user_id == run.end_user_id,
+                            Conversation.is_deleted.is_(False),
+                        )
+                    )
+                if conversation is None:
+                    conv_name = (clean_query[:20] + "…") if len(clean_query) > 20 else clean_query
+                    conversation = Conversation(
+                        app_id=rev.app_id,
+                        app_model_config_id=None,
+                        model_provider=None,
+                        model_id=None,
+                        override_model_configs=None,
+                        mode=AppMode.ADVANCED_CHAT,
+                        name=conv_name,
+                        _inputs=dict(parsed_inputs),
+                        introduction="",
+                        system_instruction="",
+                        system_instruction_tokens=0,
+                        status=ConversationStatus.NORMAL,
+                        invoke_from=ModelInvokeFrom.SERVICE_API,
+                        from_source=ConversationFromSource.API,
+                        from_end_user_id=run.end_user_id,
+                        from_account_id=None,
+                    )
+                    session.add(conversation)
+                    session.flush()
+                else:
+                    conversation.updated_at = started_at
+                conv_id = conversation.id
+
+                # Initialize / sync conversation variables from the published chatflow definition.
+                existing_cv = list(
+                    session.scalars(
+                        select(ConversationVariable).where(
+                            ConversationVariable.app_id == rev.app_id,
+                            ConversationVariable.conversation_id == conv_id,
+                        )
+                    ).all()
+                )
+                existing_ids = {cv.id for cv in existing_cv}
+                for wf_var in workflow.conversation_variables:
+                    storage_id = ConversationVariable.storage_id(wf_var)
+                    if storage_id not in existing_ids:
+                        created_cv = ConversationVariable.from_variable(
+                            app_id=rev.app_id, conversation_id=conv_id, variable=wf_var
+                        )
+                        session.add(created_cv)
+                        existing_cv.append(created_cv)
+                        existing_ids.add(storage_id)
+                session.flush()
+                conv_vars_map = {cv.to_variable().name: cv.to_variable().value for cv in existing_cv}
+                conv_vars_json = json.dumps(conv_vars_map, ensure_ascii=False, allow_nan=False).encode()
+
+                # Compute dialogue_count and recent chronological history before inserting the new Message.
+                dialogue_count = int(
+                    session.scalar(select(func.count(Message.id)).where(Message.conversation_id == conv_id)) or 0
+                )
+                recent_rows = list(
+                    session.scalars(
+                        select(Message)
+                        .where(Message.conversation_id == conv_id, Message.status == MessageStatus.NORMAL)
+                        .order_by(desc(Message.created_at))
+                        .limit(20)
+                    ).all()
+                )
+                history = [
+                    ChatTurn(
+                        message_id=m.id,
+                        query=m.query or "",
+                        answer=m.answer or "",
+                        metadata=m.message_metadata or "{}",
+                    )
+                    for m in reversed(recent_rows)
+                ]
+
+                message = Message(
+                    app_id=rev.app_id,
+                    model_provider=None,
+                    model_id=None,
+                    override_model_configs=None,
+                    conversation_id=conv_id,
+                    workflow_run_id=run.run_id,
+                    _inputs=dict(parsed_inputs),
+                    query=clean_query,
+                    message="",
+                    message_tokens=0,
+                    message_unit_price=Decimal(0),
+                    message_price_unit=Decimal(0),
+                    answer="",
+                    answer_tokens=0,
+                    answer_unit_price=Decimal(0),
+                    answer_price_unit=Decimal(0),
+                    parent_message_id=parent_message_id or UUID_NIL,
+                    provider_response_latency=0,
+                    total_price=Decimal(0),
+                    currency="USD",
+                    invoke_from=ModelInvokeFrom.SERVICE_API,
+                    from_source=ConversationFromSource.API,
+                    from_end_user_id=run.end_user_id,
+                    from_account_id=None,
+                    app_mode=AppMode.ADVANCED_CHAT,
+                )
+                message.created_at = started_at
+                session.add(message)
+                session.flush()
+                msg_id = message.id
+
+                sys_vars.update(
+                    {
+                        "query": clean_query,
+                        "dialogue_count": dialogue_count,
+                        "conversation_id": conv_id,
+                    }
+                )
+                run_inputs_json = json.dumps(
+                    {
+                        **parsed_inputs,
+                        "sys.query": clean_query,
+                        "sys.conversation_id": conv_id,
+                        "sys.user_id": actor.session_id,
+                        "sys.dialogue_count": dialogue_count,
+                        "sys.app_id": rev.app_id,
+                        "sys.workflow_id": rev.revision_id,
+                        "sys.workflow_run_id": run.run_id,
+                    },
+                    sort_keys=True,
+                    allow_nan=False,
+                )
+            else:
+                if conversation_id or parent_message_id or query:
+                    raise UnsupportedWorkflowError("Only chatflow runs accept conversation fields")
+                run_inputs_json = inputs
+
+            system_variables = json.dumps(sys_vars, allow_nan=False).encode()
             record = WorkflowRun(
                 id=run.run_id,
                 task_id=run.task_id,
                 tenant_id=rev.tenant_id,
                 app_id=rev.app_id,
                 workflow_id=rev.revision_id,
-                type=WorkflowType.WORKFLOW,
+                type=workflow.type,
                 version=workflow.version,
                 graph=workflow.graph,
-                inputs=inputs,
+                inputs=run_inputs_json,
                 triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
                 created_by_role=CreatorUserRole.END_USER,
                 created_by=run.end_user_id,
@@ -870,7 +1046,108 @@ class SQLRuntimeStore:
                 publication=publication,
                 uploads=uploads,
                 system_variables=system_variables,
+                conversation_id=conv_id,
+                message_id=msg_id,
+                conversation_variables=conv_vars_json,
+                history=tuple(history),
             )
+
+    def update_conversation_variable(
+        self, run: Run, conversation_id: str, variable_name: str, value: JsonValue
+    ) -> None:
+        """Persist a conversation variable mutation for an active chatflow run."""
+        with self._sessions.begin() as session:
+            self._active_snapshot(session, run)
+            linked = session.scalar(
+                select(Message.id).where(
+                    Message.workflow_run_id == run.run_id,
+                    Message.app_id == run.revision.app_id,
+                    Message.conversation_id == conversation_id,
+                )
+            )
+            if linked is None:
+                raise MissingPublicationError("Conversation unavailable")
+            rows = list(
+                session.scalars(
+                    select(ConversationVariable)
+                    .where(
+                        ConversationVariable.app_id == run.revision.app_id,
+                        ConversationVariable.conversation_id == conversation_id,
+                    )
+                    .with_for_update()
+                ).all()
+            )
+            for row in rows:
+                var = row.to_variable()
+                if variable_name in {var.name, row.id}:
+                    updated = var.model_copy(update={"value": value})
+                    row.data = updated.model_dump_json()
+                    row.updated_at = naive_utc_now()
+                    return
+            raise MissingPublicationError("Conversation variable unavailable")
+
+    def save_chat_message(
+        self, run: Run, conversation_id: str, message_id: str, answer: str, metadata: str = "{}"
+    ) -> None:
+        """Persist the final assistant answer and metadata for an active chatflow run."""
+        with self._sessions.begin() as session:
+            self._active_snapshot(session, run)
+            msg = session.scalar(
+                select(Message)
+                .where(
+                    Message.id == message_id,
+                    Message.app_id == run.revision.app_id,
+                    Message.conversation_id == conversation_id,
+                    Message.workflow_run_id == run.run_id,
+                )
+                .with_for_update()
+            )
+            if msg is None:
+                raise MissingPublicationError("Chat message unavailable")
+            now = naive_utc_now()
+            msg.answer = answer
+            msg.message_metadata = metadata
+            msg.updated_at = now
+            conv = session.get(Conversation, conversation_id)
+            if conv is not None:
+                conv.updated_at = now
+
+    def load_conversation_history(
+        self, run: Run, conversation_id: str, before_message_id: str = "", limit: int = 20
+    ) -> list[ChatTurn]:
+        """Load recent chronological conversation turns for an active chatflow run."""
+        bounded = max(1, min(limit or 20, 100))
+        with self._sessions() as session:
+            self._active_snapshot(session, run)
+            linked = session.scalar(
+                select(Message.id).where(
+                    Message.workflow_run_id == run.run_id,
+                    Message.app_id == run.revision.app_id,
+                    Message.conversation_id == conversation_id,
+                )
+            )
+            if linked is None:
+                raise MissingPublicationError("Conversation unavailable")
+            stmt = select(Message).where(
+                Message.conversation_id == conversation_id,
+                Message.app_id == run.revision.app_id,
+                Message.status == MessageStatus.NORMAL,
+                Message.id != linked,
+            )
+            if before_message_id:
+                anchor = session.get(Message, before_message_id)
+                if anchor is not None and anchor.conversation_id == conversation_id:
+                    stmt = stmt.where(Message.created_at < anchor.created_at)
+            rows = list(session.scalars(stmt.order_by(desc(Message.created_at)).limit(bounded)).all())
+            return [
+                ChatTurn(
+                    message_id=m.id,
+                    query=m.query or "",
+                    answer=m.answer or "",
+                    metadata=m.message_metadata or "{}",
+                )
+                for m in reversed(rows)
+            ]
 
     def active_graph(self, run: Run, *, local_task_id: str | None, tool_path: tuple[str, ...]) -> str:
         """Check live ownership before resolving child edges. Local tasks can only access the root."""
@@ -884,7 +1161,7 @@ class SQLRuntimeStore:
                     *self._owner(run, local_task_id=local_task_id),
                     WorkflowRun.status == WorkflowExecutionStatus.RUNNING,
                     WorkflowRun.version != Workflow.VERSION_DRAFT,
-                    WorkflowRun.type == WorkflowType.WORKFLOW,
+                    WorkflowRun.type.in_((WorkflowType.WORKFLOW, WorkflowType.CHAT)),
                     WorkflowRun.stop_requested_at.is_(None),
                 )
             )

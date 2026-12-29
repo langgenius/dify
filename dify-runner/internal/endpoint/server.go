@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 type Executor interface {
@@ -144,8 +145,8 @@ func (s *Server) admit(req *app.InvokeRequest) (*session, error) {
 	if req.RuntimeEndpoint != "" && req.RuntimeEndpoint != s.executor.RuntimeEndpoint() {
 		return nil, status.Error(codes.PermissionDenied, "unconfigured runtime endpoint")
 	}
-	if len(req.Files) > 0 || req.CallDepth != 0 || (!s.executor.Hosted() && req.TriggerDeliveryId != "") || req.TargetNodeId != "" ||
-		req.ConversationId != "" || req.ParentMessageId != "" || req.Query != "" {
+	if len(req.Files) > 0 || req.CallDepth != 0 || req.TargetNodeId != "" ||
+		(!s.executor.Hosted() && (req.TriggerDeliveryId != "" || req.ConversationId != "" || req.ParentMessageId != "" || req.Query != "")) {
 		return nil, status.Error(codes.Unimplemented, "unsupported workflow execution options")
 	}
 	var inputs map[string]json.RawMessage
@@ -232,11 +233,16 @@ func (s *Server) Invoke(ctx context.Context, req *app.InvokeRequest) (*app.Invok
 		return nil, ctx.Err()
 	case <-r.done:
 		st := r.snapshot()
-		return &app.InvokeResponse{
+		resp := &app.InvokeResponse{
 			RunId: st.RunId, TaskId: st.TaskId, WorkflowId: st.WorkflowId,
 			State: st.State, Status: st.Status, OutputsJson: st.OutputsJson,
 			Error: st.Error, PauseReasons: st.PauseReasons, PausedNodes: st.PausedNodes,
-		}, nil
+			ConversationId: st.ConversationId, MessageId: st.MessageId, Answer: st.AccumulatedAnswer,
+		}
+		if r.createdAt > 0 {
+			resp.CreatedAt = proto.Int64(r.createdAt)
+		}
+		return resp, nil
 	}
 }
 

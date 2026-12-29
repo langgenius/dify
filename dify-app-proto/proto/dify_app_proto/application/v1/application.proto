@@ -368,6 +368,9 @@ message InvokeResponse {
   optional int64 created_at = 12;
   optional int64 finished_at = 13;
   repeated string paused_nodes = 14;
+  string conversation_id = 15;
+  string message_id = 16;
+  string answer = 17;
 }
 
 // The status string remains the uppercase spelling for existing clients.

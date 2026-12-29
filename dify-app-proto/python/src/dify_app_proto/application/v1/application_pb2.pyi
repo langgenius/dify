@@ -1413,6 +1413,9 @@ class InvokeResponse(google.protobuf.message.Message):
     CREATED_AT_FIELD_NUMBER: builtins.int
     FINISHED_AT_FIELD_NUMBER: builtins.int
     PAUSED_NODES_FIELD_NUMBER: builtins.int
+    CONVERSATION_ID_FIELD_NUMBER: builtins.int
+    MESSAGE_ID_FIELD_NUMBER: builtins.int
+    ANSWER_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     status: builtins.str
     outputs_json: builtins.bytes
@@ -1425,6 +1428,9 @@ class InvokeResponse(google.protobuf.message.Message):
     total_steps: builtins.int
     created_at: builtins.int
     finished_at: builtins.int
+    conversation_id: builtins.str
+    message_id: builtins.str
+    answer: builtins.str
     @property
     def pause_reasons(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___PauseReason]: ...
     @property
@@ -1446,9 +1452,12 @@ class InvokeResponse(google.protobuf.message.Message):
         created_at: builtins.int | None = ...,
         finished_at: builtins.int | None = ...,
         paused_nodes: collections.abc.Iterable[builtins.str] | None = ...,
+        conversation_id: builtins.str = ...,
+        message_id: builtins.str = ...,
+        answer: builtins.str = ...,
     ) -> None: ...
     def HasField(self, field_name: typing.Literal["_created_at", b"_created_at", "_elapsed_time", b"_elapsed_time", "_finished_at", b"_finished_at", "_total_steps", b"_total_steps", "_total_tokens", b"_total_tokens", "created_at", b"created_at", "elapsed_time", b"elapsed_time", "finished_at", b"finished_at", "total_steps", b"total_steps", "total_tokens", b"total_tokens"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["_created_at", b"_created_at", "_elapsed_time", b"_elapsed_time", "_finished_at", b"_finished_at", "_total_steps", b"_total_steps", "_total_tokens", b"_total_tokens", "created_at", b"created_at", "elapsed_time", b"elapsed_time", "error", b"error", "finished_at", b"finished_at", "outputs_json", b"outputs_json", "pause_reasons", b"pause_reasons", "paused_nodes", b"paused_nodes", "run_id", b"run_id", "state", b"state", "status", b"status", "task_id", b"task_id", "total_steps", b"total_steps", "total_tokens", b"total_tokens", "workflow_id", b"workflow_id"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["_created_at", b"_created_at", "_elapsed_time", b"_elapsed_time", "_finished_at", b"_finished_at", "_total_steps", b"_total_steps", "_total_tokens", b"_total_tokens", "answer", b"answer", "conversation_id", b"conversation_id", "created_at", b"created_at", "elapsed_time", b"elapsed_time", "error", b"error", "finished_at", b"finished_at", "message_id", b"message_id", "outputs_json", b"outputs_json", "pause_reasons", b"pause_reasons", "paused_nodes", b"paused_nodes", "run_id", b"run_id", "state", b"state", "status", b"status", "task_id", b"task_id", "total_steps", b"total_steps", "total_tokens", b"total_tokens", "workflow_id", b"workflow_id"]) -> None: ...
     @typing.overload
     def WhichOneof(self, oneof_group: typing.Literal["_created_at", b"_created_at"]) -> typing.Literal["created_at"] | None: ...
     @typing.overload

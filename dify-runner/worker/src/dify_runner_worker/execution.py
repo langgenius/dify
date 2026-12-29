@@ -4,11 +4,19 @@ import json
 import time
 from collections.abc import Callable
 
-from dify_app_proto.application.v1.application_pb2 import InvokeRequest
+from dify_app_proto.application.v1.application_pb2 import (
+    ApplicationEvent,
+    InvokeRequest,
+    MessageEvent,
+)
+from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from dify_app_proto.runtime.v1.runtime_pb2 import StartRunContext
 from dify_runner_core.capabilities import LOCAL_NODES, HostCapabilities
 from dify_runner_core.graphon_events import graphon_event_to_application_event
 from graphon import dsl
+from graphon.engine.filter import ResponseStreamFilter
+from graphon.engine.filter.chain import filter_engine_events
+from graphon.engine.filter.protocol import EngineEventFilterContext
 from graphon.engine_events import (
     GraphRunFailedEvent,
     GraphRunPartialSucceededEvent,
@@ -17,9 +25,12 @@ from graphon.engine_events import (
     GraphRunSucceededEvent,
     NodeRunFailedEvent,
     NodeRunStartedEvent,
+    NodeRunStreamChunkEvent,
     NodeRunSucceededEvent,
+    NodeRunVariableUpdatedEvent,
 )
 from graphon.runtime.execution import ROOT_FRAME_ID
+from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 
 NODE_EVENTS = {
     NodeRunStartedEvent: "node_started",
@@ -185,8 +196,19 @@ def execute(
     if caps.approval is not None:
         # Reentry completes the same node execution already counted before the wait.
         previous_steps -= 1
+    is_chatflow = not (bundle and bundle.workflow_tools) and "answer" in kinds
+    answer_parts: list[str] = []
+    event_stream = (
+        filter_engine_events(
+            engine.run(),
+            context=EngineEventFilterContext.from_engine(engine),
+            filters=[ResponseStreamFilter()],
+        )
+        if is_chatflow
+        else engine.run()
+    )
     paused_node = None
-    for event in engine.run():
+    for event in event_stream:
         if isinstance(event, GraphRunStartedEvent):
             emit("workflow_started", previous_steps=previous_steps)
         elif (
@@ -197,13 +219,84 @@ def execute(
             (paused_node,) = [
                 n["id"] for n in graph["nodes"] if n["data"]["type"] == "human-input"
             ]
+        elif (
+            isinstance(event, NodeRunVariableUpdatedEvent)
+            and is_chatflow
+            and caps.update_conv_var is not None
+            and context.conversation_id
+            and len(event.variable.selector) >= 2
+            and event.variable.selector[0] == "conversation"
+        ):
+            caps.update_conv_var(
+                rt.UpdateConvVarRequest(
+                    conversation_id=context.conversation_id,
+                    variable_id=event.variable.name,
+                    value_json=json.dumps(
+                        event.variable.value, ensure_ascii=False, allow_nan=False
+                    ).encode(),
+                )
+            )
+        elif isinstance(event, NodeRunStreamChunkEvent) and is_chatflow:
+            if event.chunk:
+                answer_parts.append(event.chunk)
+                emit(
+                    "app_event",
+                    event_pb=ApplicationEvent(
+                        event_type="message",
+                        message=MessageEvent(
+                            id=context.message_id,
+                            answer=event.chunk,
+                            from_variable_selector=list(event.selector),
+                        ),
+                    ),
+                )
         elif isinstance(event, GraphRunSucceededEvent):
-            emit("workflow_finished", outputs=event.outputs)
+            if (
+                is_chatflow
+                and caps.save_chat_message is not None
+                and context.conversation_id
+                and context.message_id
+            ):
+                caps.save_chat_message(
+                    rt.SaveChatMessageRequest(
+                        conversation_id=context.conversation_id,
+                        message=rt.ChatMessage(
+                            message_id=context.message_id,
+                            query=request.query,
+                            answer="".join(answer_parts),
+                            metadata_json=b"{}",
+                        ),
+                    )
+                )
+            encoded_outputs = WorkflowRuntimeTypeConverter().to_json_encodable(
+                event.outputs or {}
+            )
+            emit("workflow_finished", outputs=encoded_outputs)
             return
         elif isinstance(event, GraphRunPartialSucceededEvent):
+            if (
+                is_chatflow
+                and caps.save_chat_message is not None
+                and context.conversation_id
+                and context.message_id
+            ):
+                caps.save_chat_message(
+                    rt.SaveChatMessageRequest(
+                        conversation_id=context.conversation_id,
+                        message=rt.ChatMessage(
+                            message_id=context.message_id,
+                            query=request.query,
+                            answer="".join(answer_parts),
+                            metadata_json=b"{}",
+                        ),
+                    )
+                )
+            encoded_outputs = WorkflowRuntimeTypeConverter().to_json_encodable(
+                event.outputs or {}
+            )
             emit(
                 "workflow_finished",
-                outputs=event.outputs,
+                outputs=encoded_outputs,
                 status="PARTIAL_SUCCEEDED",
                 exceptions_count=event.exceptions_count,
             )

@@ -17,6 +17,9 @@ from .host_tool import ToolStream
 ModelStream = Callable[[rt.InvokeModelRequest], Iterable[rt.ModelChunk]]
 KnowledgeRetrieve = Callable[[rt.KnowledgeQuery], rt.KnowledgeResult]
 ReadTextFile = Callable[[tuple[str, ...], str, str], str]
+UpdateConvVar = Callable[[rt.UpdateConvVarRequest], rt.Empty]
+SaveChatMessage = Callable[[rt.SaveChatMessageRequest], rt.Empty]
+LoadHistory = Callable[[rt.LoadHistoryRequest], rt.ConversationHistory]
 
 # Pure Graphon node types that require no host callback or external adapter.
 # Shared between the API publisher/selector and the standalone runner worker so
@@ -25,6 +28,7 @@ LOCAL_NODES: frozenset[str] = frozenset(
     {
         "start",
         "end",
+        "answer",
         "if-else",
         "variable-aggregator",
         "list-operator",
@@ -50,6 +54,9 @@ class HostCapabilities:
     http_proxy: HttpProxyCallback | None = None
     read_text: ReadTextFile | None = None
     approval: rt.FormOutcome | None = None
+    update_conv_var: UpdateConvVar | None = None
+    save_chat_message: SaveChatMessage | None = None
+    load_history: LoadHistory | None = None
 
     def hosted_node_types(
         self, *, has_revision: bool, has_bundle: bool, allow_form: bool

@@ -497,6 +497,16 @@ class StandaloneResume:
 
 
 @dataclass(frozen=True)
+class ChatTurn:
+    """One persisted conversation turn returned to the standalone worker for chat history."""
+
+    message_id: str
+    query: str
+    answer: str
+    metadata: str = "{}"
+
+
+@dataclass(frozen=True)
 class StartRunData:
     """Host-authorized context returned when starting a standalone run."""
 
@@ -504,6 +514,10 @@ class StartRunData:
     publication: Publication
     uploads: list[Upload]
     system_variables: bytes = b"{}"
+    conversation_id: str = ""
+    message_id: str = ""
+    conversation_variables: bytes = b"{}"
+    history: tuple[ChatTurn, ...] = ()
 
 
 class RuntimeStore(Protocol):
@@ -552,8 +566,35 @@ class RuntimeStore(Protocol):
         """Read only the owner's current API-enabled publication."""
         ...
 
-    def start(self, run: Run, inputs: str, owner: RunnerOwner | None = None) -> StartRunData:
+    def start(
+        self,
+        run: Run,
+        inputs: str,
+        owner: RunnerOwner | None = None,
+        *,
+        conversation_id: str = "",
+        parent_message_id: str = "",
+        query: str = "",
+    ) -> StartRunData:
         """Recheck publication and actor, insert once and return environment JSON, system vars, and admitted graphs."""
+        ...
+
+    def update_conversation_variable(
+        self, run: Run, conversation_id: str, variable_name: str, value: JsonValue
+    ) -> None:
+        """Update one persisted conversation variable for an active chatflow run."""
+        ...
+
+    def save_chat_message(
+        self, run: Run, conversation_id: str, message_id: str, answer: str, metadata: str = "{}"
+    ) -> None:
+        """Persist the final assistant answer for an active chatflow run."""
+        ...
+
+    def load_conversation_history(
+        self, run: Run, conversation_id: str, before_message_id: str = "", limit: int = 20
+    ) -> list[ChatTurn]:
+        """Return recent chronological turns for an active chatflow run's conversation."""
         ...
 
     def finish(self, run: Run, result: Result) -> None:

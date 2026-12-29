@@ -29,6 +29,7 @@ type session struct {
 	formNode         string
 	partialSucceeded bool
 	exceptionsCount  int64
+	createdAt        int64
 	cancel           context.CancelFunc
 	mu               sync.Mutex
 	state            *app.RunStatusResponse
@@ -85,6 +86,19 @@ func (r *session) appendLocked(kind string, payload []byte) {
 			r.state.AccumulatedAnswer += body.TextChunk.GetText()
 		case *app.ApplicationEvent_Message:
 			r.state.AccumulatedAnswer += body.Message.GetAnswer()
+			if decoded.CreatedAt == nil {
+				if r.createdAt == 0 {
+					r.createdAt = decoded.TimestampMs / 1000
+				}
+				decoded.CreatedAt = proto.Int64(r.createdAt)
+			}
+		case *app.ApplicationEvent_MessageEnd, *app.ApplicationEvent_MessageReplace, *app.ApplicationEvent_MessageFile:
+			if decoded.CreatedAt == nil {
+				if r.createdAt == 0 {
+					r.createdAt = decoded.TimestampMs / 1000
+				}
+				decoded.CreatedAt = proto.Int64(r.createdAt)
+			}
 		case *app.ApplicationEvent_ReasoningChunk:
 			r.state.AccumulatedReasoning += body.ReasoningChunk.GetReasoning()
 		}
@@ -218,6 +232,9 @@ func (r *session) emit(kind string, payload []byte) {
 			}
 			r.state.ConversationId = ids.ConversationID
 			r.state.MessageId = ids.MessageID
+			if ids.MessageID != "" && r.createdAt == 0 {
+				r.createdAt = time.Now().Unix()
+			}
 		}
 		return
 	}
@@ -287,6 +304,25 @@ func (r *session) finish(outputs []byte, err error) {
 		FormID  string          `json:"form_id,omitempty"`
 	}{r.state.Status, r.state.OutputsJson, r.state.Error, r.pauseID, r.formID})
 	r.appendLocked(kind, payload)
+	if r.state.MessageId != "" && (r.state.Status == "SUCCEEDED" || r.state.Status == "PARTIAL_SUCCEEDED") {
+		if r.createdAt == 0 {
+			r.createdAt = time.Now().Unix()
+		}
+		msgEnd := &app.ApplicationEvent{
+			EventType: "message_end",
+			CreatedAt: proto.Int64(r.createdAt),
+			Event: &app.ApplicationEvent_MessageEnd{
+				MessageEnd: &app.MessageEvent{
+					Id:           proto.String(r.state.MessageId),
+					MetadataJson: []byte(`{}`),
+				},
+			},
+		}
+		if raw, merr := proto.Marshal(msgEnd); merr == nil {
+			wrapped, _ := json.Marshal(map[string][]byte{"pb": raw})
+			r.appendLocked("app_event", wrapped)
+		}
+	}
 	close(r.done)
 }
 

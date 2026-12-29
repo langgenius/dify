@@ -107,8 +107,9 @@ def build_workflow_event_stream(
     building the snapshot never changes form recipients or their tokens.
     """
     standalone_route = False
+    is_chat_mode = app_mode == AppMode.ADVANCED_CHAT
     if (
-        app_mode == AppMode.WORKFLOW
+        app_mode in (AppMode.WORKFLOW, AppMode.ADVANCED_CHAT)
         and human_input_surface == HumanInputSurface.SERVICE_API
         and workflow_run.status in (WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED)
         and workflow_run.tenant_id == tenant_id
@@ -134,6 +135,7 @@ def build_workflow_event_stream(
                 return replay_remote(
                     workflow_run,
                     after_seq=None,
+                    chat=is_chat_mode,
                     router=router,
                     scheduler=LocalScheduler(router=router),
                     session_factory=session_maker,
@@ -277,6 +279,7 @@ def build_workflow_event_stream(
                     yield from replay_remote(
                         current,
                         after_seq=None,
+                        chat=is_chat_mode,
                         router=router,
                         scheduler=LocalScheduler(router=router),
                         session_factory=session_maker,

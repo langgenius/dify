@@ -607,21 +607,46 @@ class RuntimeHost(
                 request.execution_mode not in ("", "normal")
                 or request.trigger_delivery_id
                 or request.file_ids
-                or (request.conversation_id or request.parent_message_id or request.query or request.root_node_id)
+                or request.root_node_id
             ):
-                raise UnsupportedWorkflowError("Only published workflow runs are supported")
+                raise UnsupportedWorkflowError("Only published workflow and chatflow runs are supported")
             owner = _runner_owner(request.runner if request.HasField("runner") else None)
-            started = self._store.start(run, _json_object(request.inputs_json), owner=owner)
+            conv_id = str(UUID(request.conversation_id)) if request.conversation_id else ""
+            parent_msg_id = str(UUID(request.parent_message_id)) if request.parent_message_id else ""
+            started = self._store.start(
+                run,
+                _json_object(request.inputs_json),
+                owner=owner,
+                conversation_id=conv_id,
+                parent_message_id=parent_msg_id,
+                query=request.query,
+            )
             return rt.StartRunContext(
+                conversation_id=started.conversation_id,
+                message_id=started.message_id,
                 files=rt.RunFileContext(
                     grants=[rt.FileGrant(file_id=f.file_id, size_bytes=f.size) for f in started.uploads]
                 ),
+                history=rt.ConversationHistory(
+                    messages=[
+                        rt.ChatMessage(
+                            message_id=turn.message_id,
+                            query=turn.query,
+                            answer=turn.answer,
+                            metadata_json=turn.metadata.encode(),
+                        )
+                        for turn in started.history
+                    ]
+                )
+                if started.history
+                else None,
                 bundle_sha256=hashlib.sha256(_bundle(rev, started.publication)).digest(),
                 workflow_call_max_depth=min(self._max_depth, 32),
                 persist_node_executions=True,
                 persist_workflow_tool_nodes=bool(started.publication.tools),
                 task_id=run.task_id,
                 environment_variables_json=started.environment,
+                conversation_variables_json=started.conversation_variables,
                 system_variables_json=started.system_variables,
                 authorized_scope=rt.RuntimeScope(
                     tenant_id=rev.tenant_id,
@@ -630,6 +655,53 @@ class RuntimeHost(
                     revision_id=rev.revision_id,
                     generation=rev.generation,
                 ),
+            )
+
+    @override
+    def UpdateConversationVariable(self, request: rt.UpdateConvVarRequest, context: grpc.ServicerContext) -> rt.Empty:
+        """Persist a single conversation variable update for an active chatflow run."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            conv_id = str(UUID(request.conversation_id))
+            if not request.variable_id or len(request.variable_id) > 255 or len(request.value_json) > 1 << 20:
+                raise ValueError("Invalid conversation variable update")
+            value = TypeAdapter(JsonValue).validate_json(request.value_json or b"null")
+            self._store.update_conversation_variable(run, conv_id, request.variable_id, value)
+            return rt.Empty()
+
+    @override
+    def SaveChatMessage(self, request: rt.SaveChatMessageRequest, context: grpc.ServicerContext) -> rt.Empty:
+        """Persist the final assistant message answer for an active chatflow run."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            conv_id = str(UUID(request.conversation_id))
+            msg_id = str(UUID(request.message.message_id))
+            if len(request.message.answer.encode()) > 2 << 20:
+                raise UnsupportedWorkflowError("Chat answer too large")
+            metadata = _json_object(request.message.metadata_json)
+            self._store.save_chat_message(run, conv_id, msg_id, request.message.answer, metadata)
+            return rt.Empty()
+
+    @override
+    def LoadConversationHistory(
+        self, request: rt.LoadHistoryRequest, context: grpc.ServicerContext
+    ) -> rt.ConversationHistory:
+        """Return bounded chronological history for an active chatflow run."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            conv_id = str(UUID(request.conversation_id))
+            before = str(UUID(request.before_message_id)) if request.before_message_id else ""
+            turns = self._store.load_conversation_history(run, conv_id, before, request.limit)
+            return rt.ConversationHistory(
+                messages=[
+                    rt.ChatMessage(
+                        message_id=turn.message_id,
+                        query=turn.query,
+                        answer=turn.answer,
+                        metadata_json=turn.metadata.encode(),
+                    )
+                    for turn in turns
+                ]
             )
 
     @override

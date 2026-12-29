@@ -1878,3 +1878,175 @@ def test_differential_parallel_branches_and_partial_succeeded_retry(
         assert rem_events[-1].workflow_finished.status == "partial-succeeded"
         assert rem_events[-1].workflow_finished.exceptions_count >= 1
         assert json.loads(rem_events[-1].workflow_finished.outputs_json) == expected_out
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_chatflow_multiturn_answer_and_conversation_variables(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Published Chatflow runs multi-turn streaming/blocking with Answer, LLM, and persisted conversation variables."""
+    from core.app.runner.application import chat_blocking_response, stream_response
+    from core.app.runner.embedded import chatflow_request
+    from models.model import Conversation, Message
+    from models.workflow import ConversationVariable
+
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    ids = _Ids.fresh()
+    graph: dict[str, object] = {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "m",
+                "data": {
+                    "type": "llm",
+                    "title": "ChatLLM",
+                    "model": {"provider": "test", "name": "demo", "mode": "chat", "completion_params": {}},
+                    "prompt_template": [
+                        {
+                            "role": "user",
+                            "text": "q={{#sys.query#}};d={{#sys.dialogue_count#}};prev={{#conversation.last_q#}}",
+                        }
+                    ],
+                    "context": {"enabled": False},
+                    "vision": {"enabled": False},
+                },
+            },
+            {
+                "id": "a",
+                "data": {
+                    "type": "assigner",
+                    "version": "2",
+                    "title": "SaveVars",
+                    "items": [
+                        {
+                            "variable_selector": ["conversation", "last_q"],
+                            "input_type": "variable",
+                            "operation": "over-write",
+                            "value": ["sys", "query"],
+                        },
+                        {
+                            "variable_selector": ["conversation", "turns"],
+                            "input_type": "constant",
+                            "operation": "+=",
+                            "value": 1,
+                        },
+                    ],
+                },
+            },
+            {
+                "id": "ans",
+                "data": {
+                    "type": "answer",
+                    "title": "Answer",
+                    "answer": "[t={{#conversation.turns#}}] {{#m.text#}}",
+                },
+            },
+        ],
+        "edges": [
+            {"source": "s", "target": "m"},
+            {"source": "m", "target": "a"},
+            {"source": "a", "target": "ans"},
+        ],
+    }
+    from graphon.variables.variables import IntegerVariable, StringVariable
+
+    with sqlite_session_factory.begin() as db:
+        app_row = App(
+            tenant_id=ids.tenant,
+            name="Chatflow App",
+            mode=AppMode.ADVANCED_CHAT,
+            enable_site=True,
+            enable_api=True,
+            workflow_id=ids.rev,
+        )
+        app_row.id = ids.app
+        workflow = Workflow.new(
+            tenant_id=ids.tenant,
+            app_id=ids.app,
+            type=WorkflowType.CHAT,
+            version="2026-12-29 12:00:00",
+            graph=json.dumps(graph),
+            features="{}",
+            created_by=ids.user,
+            environment_variables=[],
+            conversation_variables=[
+                StringVariable(id=str(uuid4()), name="last_q", value="none", selector=["conversation", "last_q"]),
+                IntegerVariable(id=str(uuid4()), name="turns", value=0, selector=["conversation", "turns"]),
+            ],
+            rag_pipeline_variables=[],
+        )
+        workflow.id = ids.rev
+        end_user = EndUser(
+            tenant_id=ids.tenant,
+            app_id=ids.app,
+            type=EndUserType.SERVICE_API,
+            session_id="chat-user-1",
+        )
+        end_user.id = ids.user
+        db.add_all([app_row, workflow, end_user])
+
+    with _standalone_runner(sqlite_session_factory, monkeypatch=monkeypatch) as (remote, _, _):
+        with sqlite_session_factory() as db:
+            app_row = db.get_one(App, ids.app)
+            workflow = db.get_one(Workflow, ids.rev)
+            end_user = db.get_one(EndUser, ids.user)
+
+        # Turn 1: streaming chatflow
+        run1 = str(uuid4())
+        req1 = chatflow_request(
+            app=app_row,
+            workflow=workflow,
+            user=end_user,
+            args={"inputs": {}, "query": "hello"},
+            run_id=run1,
+        )
+        events1 = list(remote.invoke_stream(req1))
+        types1 = [e.WhichOneof("event") for e in events1]
+        assert types1[0] == "workflow_started", events1
+        assert "message" in types1
+        assert types1[-2:] == ["workflow_finished", "message_end"], (types1, events1[-1])
+        conv_id = events1[-1].conversation_id
+        msg1_id = events1[-1].message_id
+        assert conv_id
+        assert msg1_id
+        streamed1 = "".join(e.message.answer for e in events1 if e.WhichOneof("event") == "message")
+        assert streamed1 == "[t=1] Hello q=hello;d=0;prev=none"
+        rendered_end = stream_response(events1[-1], chat=True)
+        assert isinstance(rendered_end, dict)
+        assert rendered_end["event"] == "message_end"
+        assert rendered_end["conversation_id"] == conv_id
+        assert rendered_end["message_id"] == msg1_id
+
+        with sqlite_session_factory() as db:
+            assert db.get_one(Conversation, conv_id).mode == AppMode.ADVANCED_CHAT
+            msg1 = db.get_one(Message, msg1_id)
+            assert msg1.answer == streamed1
+            assert msg1.workflow_run_id == run1
+            cv_rows = {
+                cv.to_variable().name: cv.to_variable().value
+                for cv in db.scalars(
+                    select(ConversationVariable).where(ConversationVariable.conversation_id == conv_id)
+                ).all()
+            }
+            assert cv_rows == {"last_q": "hello", "turns": 1}
+
+        # Turn 2: blocking chatflow reusing the same conversation_id
+        run2 = str(uuid4())
+        req2 = chatflow_request(
+            app=app_row,
+            workflow=workflow,
+            user=end_user,
+            args={"inputs": {}, "query": "again", "conversation_id": conv_id},
+            run_id=run2,
+        )
+        resp2 = remote.invoke(req2)
+        assert resp2.status == "SUCCEEDED", resp2.error
+        assert resp2.conversation_id == conv_id
+        assert resp2.message_id
+        assert resp2.message_id != msg1_id
+        assert resp2.answer == "[t=2] Hello q=again;d=1;prev=hello"
+        rest_payload = chat_blocking_response(resp2)
+        assert rest_payload["event"] == "message"
+        assert rest_payload["mode"] == "advanced-chat"
+        assert rest_payload["conversation_id"] == conv_id
+        assert rest_payload["answer"] == "[t=2] Hello q=again;d=1;prev=hello"

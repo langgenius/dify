@@ -273,6 +273,9 @@ def handle(
                                 execution_mode=request.execution_mode,
                                 root_node_id=request.root_node_id,
                                 trigger_delivery_id=request.trigger_delivery_id,
+                                conversation_id=request.conversation_id,
+                                parent_message_id=request.parent_message_id,
+                                query=request.query,
                                 runner=runner,
                             ),
                             timeout=5,
@@ -407,6 +410,23 @@ def handle(
                                 timeout=5,
                             )
 
+                        def update_conv_var(call):
+                            call.identity.CopyFrom(identity)
+                            call.run_id = request.run_id
+                            return client.state.UpdateConversationVariable(
+                                call, timeout=5
+                            )
+
+                        def save_chat_message(call):
+                            call.identity.CopyFrom(identity)
+                            call.run_id = request.run_id
+                            return client.state.SaveChatMessage(call, timeout=5)
+
+                        def load_history(call):
+                            call.identity.CopyFrom(identity)
+                            call.run_id = request.run_id
+                            return client.state.LoadConversationHistory(call, timeout=5)
+
                         capabilities = HostCapabilities(
                             invoke=invoke if client else None,
                             tool_stream=tool_stream if client else None,
@@ -418,6 +438,9 @@ def handle(
                             approval=resume.form
                             if resume and resume.HasField("form")
                             else None,
+                            update_conv_var=update_conv_var if client else None,
+                            save_chat_message=save_chat_message if client else None,
+                            load_history=load_history if client else None,
                         )
 
                         try:

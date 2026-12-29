@@ -349,12 +349,13 @@ def dispatch(
     request: pb.InvokeRequest,
     *,
     streaming: bool,
+    chat: bool = False,
     scheduler: Scheduler | None = None,
     router: Router | None = None,
 ) -> dict[str, Any] | Generator[dict[str, Any] | str]:
     """Invoke once via the unified Application interface. Never retry on another backend."""
     application = RemoteApplication(scheduler=scheduler, router=router)
-    return generate(application, request, streaming=streaming)
+    return generate(application, request, streaming=streaming, chat=chat)
 
 
 def get_run_status(
@@ -390,6 +391,7 @@ def replay_remote(
     run: WorkflowRun,
     *,
     after_seq: int | None = 0,
+    chat: bool = False,
     scheduler: Scheduler | None = None,
     router: Router | None = None,
     session_factory: sessionmaker[Session] | Callable[[], sessionmaker[Session]] | None = None,
@@ -398,4 +400,4 @@ def replay_remote(
     application = RemoteApplication(
         scheduler=scheduler, router=router, tenant_id=run.tenant_id, session_factory=session_factory
     )
-    return render_events(application.attach_for_run(run, after_seq=after_seq))
+    return render_events(application.attach_for_run(run, after_seq=after_seq), chat=chat)

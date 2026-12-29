@@ -157,19 +157,40 @@ def blocking_response(result: app.InvokeResponse) -> dict[str, Any]:
     return {"workflow_run_id": result.run_id, "task_id": result.task_id, "data": data}
 
 
+def chat_blocking_response(result: app.InvokeResponse) -> dict[str, Any]:
+    """Render a typed blocking InvokeResponse for the Chatflow (Advanced Chat) REST envelope."""
+    status = WorkflowExecutionStatus[result.status]
+    if result.state and result.state != run_state(status):
+        raise ValueError("Conflicting workflow states")
+    if status == WorkflowExecutionStatus.FAILED:
+        raise ValueError(result.error or "Chatflow execution failed")
+    return {
+        "event": "message",
+        "task_id": result.task_id,
+        "id": result.message_id,
+        "message_id": result.message_id,
+        "conversation_id": result.conversation_id,
+        "mode": "advanced-chat",
+        "answer": result.answer,
+        "metadata": {},
+        "created_at": result.created_at if result.HasField("created_at") else 0,
+    }
+
+
 def generate(
-    application: Application, request: app.InvokeRequest, *, streaming: bool
+    application: Application, request: app.InvokeRequest, *, streaming: bool, chat: bool = False
 ) -> dict[str, Any] | Generator[dict[str, Any] | str]:
     """Render either implementation once for HTTP or Celery. Never resubmit after a dispatch failure."""
     if streaming:
-        return render_events(application.invoke_stream(request))
-    return blocking_response(application.invoke(request))
+        return render_events(application.invoke_stream(request), chat=chat)
+    result = application.invoke(request)
+    return chat_blocking_response(result) if chat else blocking_response(result)
 
 
-def render_events(events: Generator[app.ApplicationEvent]) -> Generator[dict[str, Any] | str]:
+def render_events(events: Generator[app.ApplicationEvent], *, chat: bool = False) -> Generator[dict[str, Any] | str]:
     """Close the producer on early exit as well as normal stream completion."""
     try:
         for event in events:
-            yield stream_response(event, chat=False)
+            yield stream_response(event, chat=chat)
     finally:
         events.close()
