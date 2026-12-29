@@ -26,7 +26,6 @@ from fields.workflow_run_fields import (
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.file import FileTransferMethod, FileType
 from graphon.file.constants import FILE_MODEL_IDENTITY
-from libs.file_url_refresh import FileUrlPayloadValue, SerializedFilePayload, refresh_file_urls
 from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
 from models.model import UploadFile
 from models.tools import ToolFile
@@ -36,6 +35,7 @@ from models.workflow import (
     WorkflowRun,
     WorkflowType,
 )
+from services.file_url_refresh import FileUrlPayloadValue, SerializedFilePayload, refresh_file_urls
 from services.workflow_node_execution_trace_service import WorkflowNodeExecutionTrace
 
 
