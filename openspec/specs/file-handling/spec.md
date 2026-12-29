@@ -94,38 +94,48 @@ Signed file-preview, tool-download, workspace-logo, and Service API message-file
 
 ### Requirement: Enforce opt-in malware scanning before dataset ingestion
 
-When malware scanning is enabled globally and on a dataset, uploaded files SHALL be scanned before indexing. A malware detection verdict SHALL always block ingestion, immediately delete the stored file without a quarantine bucket, and cache the infected verdict permanently per workspace, scanner, and file hash. Scanner authentication or quota errors SHALL always block without retry and mark the scanner in an error state.
+When scanning is enabled globally and on the dataset, the system SHALL scan uploads before indexing. An infected verdict SHALL block ingestion even if the immediate attempt to delete the original fails. The system SHALL reuse recorded infected verdicts without expiry for the same workspace, scanner and nonempty file hash. Scanner authentication and quota errors SHALL block ingestion without an automatic retry and put the scanner in an error state.
 
-#### Scenario: Infected file is blocked and immediately deleted
+#### Scenario: Block infected uploads and remove the stored original
 
-- **GIVEN** malware scanning is enabled for a dataset with uploaded-file sources
+- **GIVEN** scanning is enabled and the original can be deleted
 - **WHEN** the scanner detects malware in an uploaded file
-- **THEN** ingestion is blocked, the stored file is deleted immediately, and subsequent uploads matching that workspace, scanner, and file hash are blocked from cache
+- **THEN** the system blocks ingestion and deletes the original without quarantining it
+- **AND** another upload with the same workspace, scanner and file hash is blocked without a new scan
+
+#### Scenario: Block ingestion when deletion of an infected file fails
+
+- **GIVEN** the scanner detects malware and storage cannot delete the original
+- **WHEN** the system attempts to remove the file
+- **THEN** the original remains in storage and the system logs the deletion failure
+- **AND** the caller still receives a malware rejection even if the dataset allows files when the scanner is unavailable
 
 #### Scenario: Clean verdict caching and policy-driven failure handling
 
 - **GIVEN** an enabled dataset scan policy configuring block-or-allow behavior for unscannable and temporarily unavailable files (both defaulting to block)
 - **WHEN** a scan returns clean, unscannable, temporarily unavailable, or an authentication/quota failure
-- **THEN** clean verdicts are cached for the configured TTL, unscannable and transient failures follow the configured policy (retrying in-task and failing the document without re-queue if blocked), and authentication or quota failures always block without retry and mark the scanner in error
+- **THEN** clean verdicts for hashed files are reused within the configured TTL, and files with no hash are scanned again
+- **AND** unscannable files follow their configured policy, and transient failures are retried in the task before applying the availability policy
+- **AND** a blocked document fails without automatic re-queue, and authentication or quota failures always block without automatic retry and mark the scanner in error
 
 ### Requirement: User-uploaded files lifecycle
 
 User-uploaded files across upload surfaces (Console, WebApp, Service API, OpenAPI, Human-Input forms, deployed apps, and remote URL ingestion) SHALL share a validation policy, enforce surface-appropriate internal and external access controls, and be reclaimed safely via reference counting.
 
-#### Scenario: Creation
+#### Scenario: Validate direct and remote uploads before storage
 
 - **GIVEN** an authenticated caller uploading a file directly or submitting a remote URL for ingestion
 - **WHEN** the upload is validated against filename rules (rejecting `/` and `\`; truncating overly long filenames using the segment before the first dot plus extension), the extension blocklist, dataset document-type restrictions, and configured per-category size limits
 - **THEN** valid direct uploads persist the file with an internal content hash and return file metadata, valid remote-URL uploads fetch through the SSRF proxy with bounded streaming and also return a signed external URL, and invalid filenames, blocked extensions, disallowed dataset types, or oversized uploads are rejected without writing to storage
 
-#### Scenario: Internal and external access
+#### Scenario: Authorize previews of user uploads for each delivery surface
 
 - **GIVEN** a persisted user-uploaded file
 - **WHEN** accessed internally or externally
 - **THEN** internal workflows and plugins receive internal signed links or read directly from storage within workspace and end-user scope
 - **AND** external previews require a valid signed link, Service API message-file preview requires an app token and verifies message ownership for that app, account avatar delivery requires Console authentication for the assigned avatar, deployed-app delivery requires a per-file token, and configured workspace logos are served publicly
 
-#### Scenario: Cleanup
+#### Scenario: Preserve user uploads while other references remain
 
 - **GIVEN** a stored user upload referenced by datasets, documents, segments, conversations, or apps
 - **WHEN** a referencing record is deleted
@@ -135,19 +145,19 @@ User-uploaded files across upload surfaces (Console, WebApp, Service API, OpenAP
 
 Images extracted from uploaded documents during indexing SHALL be stored per workspace, exposed via signed preview links, and reclaimed via reference counting when knowledge resources are deleted.
 
-#### Scenario: Creation
+#### Scenario: Extract and deduplicate document images by source format
 
 - **GIVEN** a PDF, Word, or Excel document containing embedded images is indexed
 - **WHEN** extraction runs
 - **THEN** embedded images are persisted per workspace (with cross-run deterministic deduplication for PDF, single-pass deduplication for Excel, and none for Word; markdown image downloads subject to their configured size cap)
 
-#### Scenario: Internal and external access
+#### Scenario: Read extracted images during retrieval and preview
 
 - **GIVEN** a stored extracted document image
 - **WHEN** accessed internally during multimodal indexing/retrieval or externally in document previews
 - **THEN** internal RAG indexing and retrieval read the image directly within workspace scope, and external previews require a valid signed link
 
-#### Scenario: Cleanup
+#### Scenario: Reclaim extracted images and temporary extraction files
 
 - **GIVEN** deleted datasets, documents, or segments
 - **WHEN** deletion runs
@@ -157,19 +167,19 @@ Images extracted from uploaded documents during indexing SHALL be stored per wor
 
 Files produced by tools, image-generation plugins, workflow nodes returning binary outputs, online datasources, and inbound webhooks SHALL be stored per workspace, served via internal or external signed links, and cleaned up according to their owning app or conversation lifecycle.
 
-#### Scenario: Creation
+#### Scenario: Ingest tool outputs and datasource or webhook files
 
 - **GIVEN** a tool, image-generation plugin, workflow node, or online datasource returning binary bytes or a URL, or an inbound webhook file payload
 - **WHEN** the file is ingested
 - **THEN** binary payloads are stored directly and URLs are fetched (resolving standard Dify-signed URLs locally and external URLs through the SSRF proxy)
 
-#### Scenario: Internal and external access
+#### Scenario: Deliver tool and datasource files to plugins and external clients
 
 - **GIVEN** a persisted tool, datasource, or webhook file
 - **WHEN** accessed internally or externally
 - **THEN** plugins receive a signed link rooted at the internal base URL, external clients receive a signed link rooted at the external base URL, and delivery applies active-content hardening
 
-#### Scenario: Cleanup
+#### Scenario: Delete tool files with their owning conversation or app
 
 - **GIVEN** app-exclusive or conversation-linked tool files
 - **WHEN** the owning app or conversation is deleted
@@ -179,13 +189,13 @@ Files produced by tools, image-generation plugins, workflow nodes returning bina
 
 Signed plugin runtime uploads SHALL authenticate each upload request using a signed URL before persisting bytes as a workspace tool file.
 
-#### Scenario: Creation
+#### Scenario: Validate a signed plugin upload before storing bytes
 
 - **GIVEN** a plugin runtime upload request carrying signed parameters
 - **WHEN** the request is validated
 - **THEN** the system verifies the signature, expiration, owning user existence, and any signed maximum-size constraint, rejecting invalid, expired, or oversized requests without writing to storage
 
-#### Scenario: Internal and external access and cleanup
+#### Scenario: Apply tool file delivery and cleanup rules to plugin uploads
 
 - **GIVEN** an accepted plugin runtime upload
 - **WHEN** accessed or cleaned up
@@ -195,19 +205,19 @@ Signed plugin runtime uploads SHALL authenticate each upload request using a sig
 
 Multimodal language model image outputs SHALL be persisted per workspace and attached to assistant messages, whereas Text-to-Speech (TTS) outputs and Speech-to-Text (STT) inputs SHALL remain transient in memory without writing to persistent storage.
 
-#### Scenario: Creation
+#### Scenario: Persist model images and process speech in memory
 
 - **GIVEN** a multimodal model returning an image (by URL or base64), a TTS request, or an STT upload
 - **WHEN** processed
 - **THEN** model-generated images are persisted without a conversation binding and linked to the assistant message, TTS streams audio directly without storage writes, and STT validates an audio media type and its maximum in-memory size limit (rejecting oversized or unsupported audio before invoking the model)
 
-#### Scenario: Internal and external access
+#### Scenario: Refresh signed links for model images in assistant messages
 
 - **GIVEN** a persisted multimodal model image
 - **WHEN** accessed internally or returned in an assistant message to external clients
 - **THEN** internal consumers resolve it within workspace scope and external clients receive a fresh external signed link re-signed on message serialization
 
-#### Scenario: Cleanup
+#### Scenario: Retain model images across conversation deletion and discard audio
 
 - **GIVEN** persisted multimodal model images or transient audio buffers
 - **WHEN** conversations or apps are deleted, or audio requests finish
@@ -217,19 +227,19 @@ Multimodal language model image outputs SHALL be persisted per workspace and att
 
 Agent configuration files SHALL reference existing workspace-owned files across version-scoped configurations (with authoring, validation, and write-guard behavior owned by `agent-v2-config-assets`) without duplicating or deleting underlying files when references change.
 
-#### Scenario: Creation
+#### Scenario: Attach existing workspace files to an Agent configuration version
 
 - **GIVEN** a configuration file update validated under `agent-v2-config-assets`
 - **WHEN** saved on a configuration version
 - **THEN** the configuration stores version-scoped references to existing workspace files without duplicating stored bytes
 
-#### Scenario: Internal and external access
+#### Scenario: Resolve missing and available Agent configuration files
 
 - **GIVEN** an agent configuration version with referenced files
 - **WHEN** accessed internally by an agent runtime or externally via Console preview/download
 - **THEN** available files are served within the authorized workspace and version scope, references marked missing at DSL/package import time fail preview or download as missing, and files whose backing record disappears later fail preview or download as not found
 
-#### Scenario: Cleanup
+#### Scenario: Keep shared files when editing Agent configuration references
 
 - **GIVEN** a configuration file reference removed or replaced in a draft
 - **WHEN** the configuration is updated
@@ -239,19 +249,19 @@ Agent configuration files SHALL reference existing workspace-owned files across 
 
 Workspace reusable skills and directly attached agent skills SHALL store immutable normalized skill archives per workspace, with package validation, normalization, and runtime resolution precedence owned by `agent-v2-skills`.
 
-#### Scenario: Creation
+#### Scenario: Store immutable skill archives on attachment or publication
 
 - **GIVEN** a directly attached skill archive or a workspace skill draft published under `agent-v2-skills`
 - **WHEN** persisted
 - **THEN** workspace drafts store inline text or referenced files, and every directly attached skill or published workspace skill version is stored as an immutable archive with a manifest and content hash
 
-#### Scenario: Internal and external access
+#### Scenario: Resolve published skills and export authorized archives
 
 - **GIVEN** an agent bound to workspace skills and directly attached skills, or a Console user exporting a skill
 - **WHEN** accessed internally at runtime or externally via export
 - **THEN** runtime resolution follows the published-only and precedence rules in `agent-v2-skills`, and workspace skill exports serve the authorized workspace archive
 
-#### Scenario: Cleanup
+#### Scenario: Retain archived files after workspace skill deletion
 
 - **GIVEN** a workspace skill that is deleted
 - **WHEN** deletion runs
@@ -261,19 +271,19 @@ Workspace reusable skills and directly attached agent skills SHALL store immutab
 
 Agent-created files exported from sandboxes SHALL be uploaded via signed requests as workspace tool files, managed files imported by agents SHALL resolve through the sandbox file base URL, and Console inspection of agent or workflow-node sandboxes SHALL follow `agent-v2-sandbox`.
 
-#### Scenario: Creation
+#### Scenario: Export a sandbox file as a managed tool file
 
 - **GIVEN** an agent exporting a file created during execution
 - **WHEN** the export runs
 - **THEN** the file is uploaded via a signed upload request as a managed workspace file and returns a canonical file reference plus an optional external download link, while unexported files remain only in the active execution workspace until retirement
 
-#### Scenario: Internal and external access
+#### Scenario: Download managed files and inspect Agent sandboxes
 
 - **GIVEN** an agent downloading a managed file or a Console user inspecting an agent or workflow-node sandbox
 - **WHEN** download or inspection runs
 - **THEN** agent downloads resolve managed links through the sandbox file base URL (passing validated remote URLs unchanged) with sanitized, deduplicated filenames, and Console listing, reading, and downloading follow the context-isolation, file-safety, and signed-attachment rules in `agent-v2-sandbox`
 
-#### Scenario: Cleanup
+#### Scenario: Retire execution workspaces without deleting exported files
 
 - **GIVEN** a completed workflow run or retired agent workspace
 - **WHEN** workspace retirement and scheduled collection run
@@ -283,19 +293,19 @@ Agent-created files exported from sandboxes SHALL be uploaded via signed request
 
 OpenAPI and CLI transient file transfers SHALL park single files or validated ZIP folders behind a query-parameter transfer token verified against a one-way digest, enforcing configured TTL, size, per-owner eviction, and concurrency caps.
 
-#### Scenario: Creation
+#### Scenario: Enforce owner and size limits when staging files and folders
 
 - **GIVEN** an OpenAPI or CLI caller creating a transient file transfer
 - **WHEN** validated against configured size, per-owner (evicting expired then oldest), and concurrency caps
 - **THEN** valid single files or ZIP folders are parked with the secret transfer token stored only as a one-way digest, while oversized or invalid ZIP payloads are rejected
 
-#### Scenario: Internal and external access
+#### Scenario: Authorize transient transfers with an unexpired token
 
 - **GIVEN** a parked transient transfer
 - **WHEN** uploaded to or downloaded from by an external CLI/API caller or consumed internally by an operation
 - **THEN** external access requires the matching query-parameter transfer token verified in constant time before TTL expiration
 
-#### Scenario: Cleanup
+#### Scenario: Purge expired transfers and orphaned files
 
 - **GIVEN** expired or orphaned transient transfers
 - **WHEN** scheduled retention sweeps run
