@@ -194,6 +194,10 @@ def _mark_keyword_session_flush(session: Session, _flush_context: object) -> Non
     session.info[_KEYWORD_SESSION_WRITES_KEY] = True
 
 
+def _connection_has_pending_write(connection: Connection) -> bool:
+    return not connection.invalidated and bool(connection.info.get(_KEYWORD_CONNECTION_WRITES_KEY))
+
+
 def _mark_keyword_connection_write(
     connection: Connection,
     _cursor: object,
@@ -202,12 +206,13 @@ def _mark_keyword_connection_write(
     _context: object,
     _executemany: bool,
 ) -> None:
-    if _is_sql_write_statement(statement):
+    if not connection.invalidated and _is_sql_write_statement(statement):
         connection.info[_KEYWORD_CONNECTION_WRITES_KEY] = True
 
 
 def _clear_keyword_connection_writes(connection: Connection) -> None:
-    connection.info.pop(_KEYWORD_CONNECTION_WRITES_KEY, None)
+    if not connection.invalidated:
+        connection.info.pop(_KEYWORD_CONNECTION_WRITES_KEY, None)
 
 
 def _clear_keyword_session_writes(session: Session, transaction: SessionTransaction) -> None:
@@ -229,14 +234,14 @@ def _session_has_bound_connection_transaction(session: Session) -> bool:
 
 def _session_has_connection_write(session: Session) -> bool:
     bind = session.get_bind()
-    if isinstance(bind, Connection) and bind.info.get(_KEYWORD_CONNECTION_WRITES_KEY):
+    if isinstance(bind, Connection) and _connection_has_pending_write(bind):
         return True
     transaction = session.get_transaction()
     if transaction is None:
         return False
     for connection_state in transaction._connections.values():
         connection = connection_state[0]
-        if isinstance(connection, Connection) and connection.info.get(_KEYWORD_CONNECTION_WRITES_KEY):
+        if isinstance(connection, Connection) and _connection_has_pending_write(connection):
             return True
     return False
 
