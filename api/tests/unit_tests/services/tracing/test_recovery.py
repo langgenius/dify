@@ -519,7 +519,7 @@ def save_agent_stop(
 ) -> list[TraceEvent]:
     """Run the real consumer save against the owned SQL rows; returns the trace events it emitted."""
 
-    def send(message: Message, *, application_generate_entity: ChatAppGenerateEntity, **kwargs) -> None:
+    def send(message: Message, *, application_generate_entity: ChatAppGenerateEntity, **kwargs: object) -> None:
         if notify is not None:
             notify(message, application_generate_entity, **kwargs)
 
@@ -608,7 +608,7 @@ def test_stopped_agent_notifies_the_real_provider_receiver_once_after_commit(
 
     monkeypatch.setattr(receiver, "_execute_provider_updates", record_updates)
 
-    def notify(message: Message, entity: ChatAppGenerateEntity, *, session_maker) -> None:
+    def notify(message: Message, entity: ChatAppGenerateEntity, *, session_maker: sessionmaker[Session]) -> None:
         # The production session factory does not expire on commit. Check real
         # detached fields used by the actual receiver, not a mocked send order.
         assert inspect(message).detached is True
