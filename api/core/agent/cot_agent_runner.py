@@ -2,7 +2,7 @@ import contextlib
 import json
 import logging
 from abc import ABC, abstractmethod
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from typing import Any, TypedDict
 
 from dify_trace_sdk.emitter import TraceScope
@@ -13,6 +13,7 @@ from core.agent.entities import AgentScratchpadUnit
 from core.agent.errors import AgentMaxIterationError
 from core.agent.output_parser.cot_output_parser import CotAgentOutputParser
 from core.app.apps.base_app_queue_manager import PublishFrom
+from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.queue_entities import QueueAgentThoughtEvent, QueueMessageEndEvent, QueueMessageFileEvent
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.model_context import use_credit_usage_metadata
@@ -32,6 +33,21 @@ from graphon.model_runtime.model_providers.base.large_language_model import LLMR
 from models.model import Message
 
 logger = logging.getLogger(__name__)
+
+
+def _stoppable_chunks(
+    chunks: Iterable[LLMResultChunk], is_stopped: Callable[[], bool]
+) -> Generator[LLMResultChunk]:
+    """Yield raw provider chunks, raising as soon as the task is stopped.
+
+    Checking here, before the ReAct parser sees each chunk, means Stop
+    interrupts generation even while the parser is still buffering a
+    partial JSON/action payload and has yielded nothing yet.
+    """
+    for chunk in chunks:
+        if is_stopped():
+            raise GenerateTaskStoppedError()
+        yield chunk
 
 
 class ActionDict(TypedDict):
@@ -165,7 +181,9 @@ class CotAgentRunner(BaseAgentRunner, ABC):
 
             usage_dict: dict[str, LLMUsage | None] = {}
             result = LLMResultAccumulator()
-            react_chunks = CotAgentOutputParser.handle_react_stream_output(chunks, usage_dict, result=result)
+            react_chunks = CotAgentOutputParser.handle_react_stream_output(
+                _stoppable_chunks(chunks, self.queue_manager.is_stopped), usage_dict, result=result
+            )
             scratchpad = AgentScratchpadUnit(
                 agent_response="",
                 thought="",

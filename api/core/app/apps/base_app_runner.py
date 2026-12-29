@@ -305,6 +305,8 @@ class AppRunner:
         usage = None
         try:
             for result in invoke_result:
+                if queue_manager.is_stopped():
+                    raise GenerateTaskStoppedError()
                 if not agent:
                     queue_manager.publish(QueueLLMChunkEvent(chunk=result), PublishFrom.APPLICATION_MANAGER)
                 else:
