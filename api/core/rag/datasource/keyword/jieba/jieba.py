@@ -18,11 +18,10 @@ from repositories.knowledge.dataset_read_repository import get_dataset_keyword_t
 from repositories.knowledge.keyword_table_repository import (
     KeywordTablePayload,
     keyword_file_key,
-    load_dataset_keyword_table_payload,
     load_keyword_table,
     lock_keyword_table_state,
     persist_keyword_table,
-    read_dataset_keyword_table_location,
+    read_dataset_keyword_table_payload,
     save_keyword_table,
 )
 
@@ -133,11 +132,12 @@ class Jieba(BaseKeyword):
         table missing and then reports no matches.
         """
 
-        location = read_dataset_keyword_table_location(self.dataset, session=session, current=True)
-        if location is None:
-            return None
-        session.commit()
-        return load_dataset_keyword_table_payload(self.dataset, storage=storage, location=location)
+        return read_dataset_keyword_table_payload(
+            self.dataset,
+            storage=storage,
+            session=session,
+            current=True,
+        )
 
     @override
     def text_exists(self, id: str, *, session: Session) -> bool:

@@ -2,28 +2,35 @@
 
 import json
 from collections.abc import Mapping, Sequence
-from typing import Any, NamedTuple, Protocol
+from dataclasses import dataclass
+from typing import Any, Protocol
 
 import meteorjson
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from core.db.session_factory import session_has_checked_out_connection, sessionmaker_for
 from models.dataset import Dataset, DatasetKeywordTable, DocumentSegment
 from repositories.knowledge.dataset_read_repository import (
-    get_dataset_keyword_table,
     lock_dataset_row_for_child_append,
     lock_dataset_row_for_child_write,
 )
 
 
-class DatasetKeywordTableLocation(NamedTuple):
+@dataclass(frozen=True, slots=True)
+class DatasetKeywordTableLocation:
+    tenant_id: str
+    dataset_id: str
     storage_type: str
     data: str | None
 
 
 class KeywordTableData(BaseModel):
-    table: dict[str, list[str]] = Field(default_factory=dict)
+    index_id: str | None = None
+    summary: str | None = None
+    table: dict[str, list[str]]
 
 
 class KeywordTablePayload(BaseModel):
@@ -103,39 +110,63 @@ def read_dataset_keyword_table_location(
     object-storage I/O happens while the caller's transaction is open.
     """
 
+    state = sa_inspect(dataset)
+    identity = state.identity
+    dataset_id = str(identity[0]) if identity is not None else str(dataset.id)
+    tenant_id = session.scalar(select(Dataset.tenant_id).where(Dataset.id == dataset_id))
+    if tenant_id is None:
+        tenant_id = dataset.tenant_id
     if current:
         if (
             lock_dataset_row_for_child_append(
                 session,
-                tenant_id=dataset.tenant_id,
-                dataset_id=dataset.id,
+                tenant_id=tenant_id,
+                dataset_id=dataset_id,
             )
             is None
         ):
             return None
-    row = get_dataset_keyword_table(dataset, session=session, current=current, shared=current)
+    statement = select(DatasetKeywordTable).where(DatasetKeywordTable.dataset_id == dataset_id)
+    if current:
+        statement = statement.with_for_update(read=True).execution_options(populate_existing=True)
+    row = session.scalar(statement)
     if row is None:
         return None
-    return DatasetKeywordTableLocation(storage_type=row.data_source_type, data=row.keyword_table)
+    return DatasetKeywordTableLocation(
+        tenant_id=tenant_id,
+        dataset_id=dataset_id,
+        storage_type=row.data_source_type,
+        data=row.keyword_table,
+    )
 
 
 def load_dataset_keyword_table_payload(
-    dataset: Dataset,
     *,
     storage: _KeywordStorage,
     location: DatasetKeywordTableLocation,
 ) -> KeywordTablePayload | None:
-    """Load a keyword payload after the metadata transaction has closed."""
-    storage_type, data = location
+    """Load a validated keyword payload after the metadata transaction has closed."""
     raw_payload = load_keyword_table(
         storage=storage,
-        tenant_id=dataset.tenant_id,
-        dataset_id=dataset.id,
-        storage_type=storage_type,
-        data=data,
+        tenant_id=location.tenant_id,
+        dataset_id=location.dataset_id,
+        storage_type=location.storage_type,
+        data=location.data,
         decode_sets=False,
     )
     return KeywordTablePayload.model_validate(raw_payload) if raw_payload is not None else None
+
+
+def _read_location(
+    dataset: Dataset,
+    *,
+    session: Session,
+    current: bool,
+) -> DatasetKeywordTableLocation | None:
+    if session_has_checked_out_connection(session):
+        return read_dataset_keyword_table_location(dataset, session=session, current=current)
+    with sessionmaker_for(session)() as read_session:
+        return read_dataset_keyword_table_location(dataset, session=read_session, current=current)
 
 
 def load_dataset_keyword_table(
@@ -145,20 +176,32 @@ def load_dataset_keyword_table(
     session: Session,
     current: bool = False,
 ) -> dict[str, Any] | None:
-    """Resolve a dataset's keyword payload from the caller's transaction."""
-    location = read_dataset_keyword_table_location(dataset, session=session, current=current)
+    """Resolve a dataset's keyword payload without ending the caller's transaction."""
+    location = _read_location(dataset, session=session, current=current)
     if location is None:
         return None
-    session.commit()
-    storage_type, data = location
     return load_keyword_table(
         storage=storage,
-        tenant_id=dataset.tenant_id,
-        dataset_id=dataset.id,
-        storage_type=storage_type,
-        data=data,
+        tenant_id=location.tenant_id,
+        dataset_id=location.dataset_id,
+        storage_type=location.storage_type,
+        data=location.data,
         decode_sets=False,
     )
+
+
+def read_dataset_keyword_table_payload(
+    dataset: Dataset,
+    *,
+    storage: _KeywordStorage,
+    session: Session,
+    current: bool = False,
+) -> KeywordTablePayload | None:
+    """Read and validate a keyword payload without ending the caller's transaction."""
+    location = _read_location(dataset, session=session, current=current)
+    if location is None:
+        return None
+    return load_dataset_keyword_table_payload(storage=storage, location=location)
 
 
 def lock_keyword_table_state(

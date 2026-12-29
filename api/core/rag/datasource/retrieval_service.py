@@ -311,7 +311,6 @@ class RetrievalService:
                     keyword_table_location = read_dataset_keyword_table_location(dataset, session=session, current=True)
                 keyword_table_payload = (
                     load_dataset_keyword_table_payload(
-                        dataset,
                         storage=storage,
                         location=keyword_table_location,
                     )

@@ -1,14 +1,18 @@
 import json
 from typing import override
+from unittest.mock import patch
 
 import pytest
-from sqlalchemy import select
+from pydantic import ValidationError
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from models.dataset import Dataset, DatasetKeywordTable, DocumentSegment
 from repositories.knowledge.keyword_table_repository import (
+    DatasetKeywordTableLocation,
     keyword_file_key,
     load_dataset_keyword_table,
+    load_dataset_keyword_table_payload,
     load_keyword_table,
     persist_keyword_table,
     save_keyword_table,
@@ -209,7 +213,41 @@ def test_load_dataset_keyword_table_releases_caller_transaction_before_storage(
 
     storage = ObservingStorage({key: b'{"__data__":{"table":{"term":["node-1"]}}}'})
 
-    payload = load_dataset_keyword_table(dataset, storage=storage, session=sqlite_session)
+    with patch.object(sqlite_session, "commit") as commit:
+        payload = load_dataset_keyword_table(dataset, storage=storage, session=sqlite_session)
+        commit.assert_not_called()
 
     assert observed_checked_out == [False]
     assert payload == {"__data__": {"table": {"term": ["node-1"]}}}
+
+
+def test_load_dataset_keyword_table_preserves_caller_pending_writes(sqlite_session: Session) -> None:
+    dataset = Dataset(id="dataset-1", tenant_id="tenant-1", name="Test", created_by="author")
+    sqlite_session.add(dataset)
+    sqlite_session.add(
+        DatasetKeywordTable(dataset_id="dataset-1", data_source_type="file", keyword_table="legacy-pointer")
+    )
+    sqlite_session.commit()
+    sqlite_session.execute(text("UPDATE datasets SET name = 'Pending rename' WHERE id = 'dataset-1'"))
+    key = keyword_file_key("tenant-1", "dataset-1")
+    storage = KeywordStorage({key: b'{"__data__":{"table":{"term":["node-1"]}}}'})
+
+    with patch.object(sqlite_session, "commit") as commit:
+        payload = load_dataset_keyword_table(dataset, storage=storage, session=sqlite_session)
+        commit.assert_not_called()
+
+    assert payload == {"__data__": {"table": {"term": ["node-1"]}}}
+    sqlite_session.rollback()
+    sqlite_session.expire_all()
+    persisted = sqlite_session.get(Dataset, "dataset-1")
+    assert persisted is not None
+    assert persisted.name == "Test"
+
+
+def test_load_dataset_keyword_table_payload_rejects_missing_table() -> None:
+    key = keyword_file_key("tenant-1", "dataset-1")
+    storage = KeywordStorage({key: b'{"__data__":{"index_id":"dataset-1","summary":null}}'})
+    location = DatasetKeywordTableLocation(tenant_id="tenant-1", dataset_id="dataset-1", storage_type="file", data=None)
+
+    with pytest.raises(ValidationError):
+        load_dataset_keyword_table_payload(storage=storage, location=location)
