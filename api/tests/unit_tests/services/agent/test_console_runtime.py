@@ -1,7 +1,11 @@
+from contextlib import contextmanager
+
 import pytest
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from machinery.context import RequestContext
+from models.account import TenantAccountJoin, TenantAccountRole
 from models.agent import (
     AgentConfigDraftType,
     AgentConfigVersionKind,
@@ -20,6 +24,7 @@ from tests.helpers.unit.agent_model_factories import (
     make_test_agent_app,
     make_test_agent_conversation,
 )
+from tests.helpers.unit.model_factories import make_tenant
 
 
 @pytest.mark.parametrize("draft_type", [AgentConfigDraftType.DRAFT, AgentConfigDraftType.DEBUG_BUILD])
@@ -196,3 +201,56 @@ class TestAgentPreviewRotation:
         assert session.get_one(AgentWorkspaceBinding, binding_id).status == AgentWorkingResourceStatus.ACTIVE
         assert set(session.scalars(select(Conversation.id))) == {"old-conversation"}
         assert collection_calls == []
+
+    def test_generate_chat_schedules_preview_collection_after_session_closes(
+        self, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        """The detached generation path must not open a collection session inside its own session."""
+        app = make_test_agent_app(mode=AppMode.AGENT)
+        account = make_test_agent_account()
+        tenant = make_tenant()
+        sqlite_session.add_all(
+            [
+                app,
+                account,
+                tenant,
+                TenantAccountJoin(tenant_id=tenant.id, account_id=account.id, role=TenantAccountRole.OWNER),
+            ]
+        )
+        sqlite_session.commit()
+        _, binding_id = self._seed_preview_binding(sqlite_session, app_id=app.id)
+        active_sessions = 0
+        observed: list[tuple[str, tuple[str, ...], int]] = []
+
+        @contextmanager
+        def tracking_sessions(**kwargs: object):
+            nonlocal active_sessions
+            active_sessions += 1
+            try:
+                with sqlite_session_factory(**kwargs) as session:
+                    yield session
+            finally:
+                active_sessions -= 1
+
+        def collect_resources(*, tenant_id: str, binding_ids: tuple[str, ...]) -> None:
+            observed.append((tenant_id, binding_ids, active_sessions))
+
+        def generate(**_kwargs: object) -> dict[str, object]:
+            return {"generated": True}
+
+        runtime = AgentConsoleRuntime(
+            session_factory=tracking_sessions,
+            preview_enabled=lambda: True,
+            generate=generate,
+            collect_resources=collect_resources,
+        )
+        _, response = runtime.generate_chat(
+            RequestContext("request-1", None, account.id, app.tenant_id),
+            "agent-1",
+            args={},
+            draft_type=AgentConfigDraftType.DRAFT,
+            conversation_id=None,
+        )
+
+        assert response == {"generated": True}
+        assert observed == [("tenant-1", (binding_id,), 0)]

@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 from threading import Barrier
-from typing import override
+from typing import cast, override
 from uuid import uuid4
 
 import pytest
@@ -159,7 +159,7 @@ def test_claim_cas_and_attempt_limit_keep_the_pending_row(
     repository = AgentBuildCollectionRepository(harness.sessions)
     barrier = Barrier(2)
 
-    def pause_before_select(
+    def pause_before_update(
         _connection: Connection,
         _cursor: object,
         statement: str,
@@ -167,11 +167,11 @@ def test_claim_cas_and_attempt_limit_keep_the_pending_row(
         _context: object,
         _executemany: bool,
     ) -> None:
-        """Synchronize both actual SELECT statements at the database boundary."""
-        if statement.lstrip().startswith("SELECT") and "agent_build_collection_requests" in statement:
+        """Synchronize both UPDATEs after both workers materialized the stale row."""
+        if statement.lstrip().startswith("UPDATE") and "agent_build_collection_requests" in statement:
             barrier.wait(timeout=20)
 
-    event.listen(sqlite_engine, "before_cursor_execute", pause_before_select)
+    event.listen(sqlite_engine, "before_cursor_execute", pause_before_update)
     try:
         with ThreadPoolExecutor(max_workers=2) as workers:
             claims = list(
@@ -186,8 +186,8 @@ def test_claim_cas_and_attempt_limit_keep_the_pending_row(
                 )
             )
     finally:
-        event.remove(sqlite_engine, "before_cursor_execute", pause_before_select)
-    assert len([claim for claim in claims if claim is not None]) == 1
+        event.remove(sqlite_engine, "before_cursor_execute", pause_before_update)
+    assert sorted(claim.attempt_count for claim in claims if claim is not None) == [1]
 
     second = repository.claim_next(
         tenant_id=harness.tenant_id,
@@ -350,6 +350,8 @@ def test_invalid_retry_bounds_and_empty_pending_are_explicit(harness: Harness) -
         reconcile_agent_build_collections(batch_size=0)
     with pytest.raises(ValueError, match="batch size"):
         reconcile_agent_build_collections(batch_size=101)
+    with pytest.raises(ValueError, match="valid integer"):
+        reconcile_agent_build_collections(batch_size=cast(int, 1.5))
 
 
 @pytest.mark.usefixtures("collection_services")

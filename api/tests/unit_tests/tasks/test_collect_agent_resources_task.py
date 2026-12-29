@@ -5,6 +5,7 @@ from typing import Protocol, runtime_checkable
 import pytest
 from dify_agent.client import DifyAgentHTTPError
 from flask import Flask
+from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.agent import (
@@ -72,6 +73,18 @@ def collection(sqlite_session: Session, sqlite_session_factory: sessionmaker[Ses
 def test_collection_task_uses_retention_queue() -> None:
     assert isinstance(collect_agent_resources, _TaskWithQueue)
     assert collect_agent_resources.queue == "retention"
+
+
+def test_collection_task_rejects_malformed_payload() -> None:
+    """Deserialized broker args must satisfy the task payload schema before collection."""
+    with pytest.raises(ValidationError):
+        collect_agent_resources.run(
+            tenant_id="tenant-1",
+            binding_ids="binding-1",
+            workspace_ids=[],
+            home_snapshot_ids=[],
+            purge_agent_ids=[],
+        )
 
 
 def test_enqueue_deduplicates_ids_and_skips_empty_input(monkeypatch: pytest.MonkeyPatch) -> None:
