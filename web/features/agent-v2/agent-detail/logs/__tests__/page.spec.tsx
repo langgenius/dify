@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   logsQueryFn: vi.fn(),
   logSourcesQueryFn: vi.fn(),
   messagesQueryFn: vi.fn(),
+  messageDetail: vi.fn(),
   nativeCalls: vi.fn(),
   messageCalls: vi.fn(),
   feedbackMutationFn: vi.fn(),
@@ -51,6 +52,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'agent.byAgentId.logs.byConversationId.messages.byMessageId.agentCalls.get':
         mocks.messageCalls,
       'agent.byAgentId.logs.byConversationId.messages.get': mocks.messagesQueryFn,
+      'agent.byAgentId.messages.byMessageId.get': mocks.messageDetail,
       'agent.byAgentId.traceRuns.byMessageId.get': async () => ({
         status: 'not_collected',
         source_kind: 'message',
@@ -210,7 +212,7 @@ const messagesResponse: AgentLogMessageListResponse = {
   total: 1,
 }
 
-const renderPage = (agentId = 'agent-1', searchParams = '') => {
+const renderPage = (agentId = 'agent-1', searchParams = '', timezone = 'UTC') => {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
@@ -222,7 +224,7 @@ const renderPage = (agentId = 'agent-1', searchParams = '') => {
     consoleQuery.systemFeatures.get.queryKey(),
     createSystemFeaturesFixture({ deployment_edition: 'COMMUNITY' }),
   )
-  seedAccountProfileQuery(queryClient, { timezone: 'UTC' })
+  seedAccountProfileQuery(queryClient, { timezone })
   queryClient.setQueryDefaults(consoleQuery.account.profile.get.queryKey(), { staleTime: Infinity })
 
   const { wrapper: UrlState } = createNuqsTestWrapper({ searchParams })
@@ -344,6 +346,44 @@ describe('AgentLogsPage', () => {
   )
 
   // spec: agent-v2-conversation-runtime/return-to-the-immediate-caller
+  it('finds an off-page caller during the first occurrence of a repeated hour', async () => {
+    const conversation_id = '019a0000-0000-7000-8000-000000000101'
+    const message_id = '019a0000-0000-7000-8000-000000000201'
+    const created_at = Date.parse('2026-11-01T05:20:00Z') / 1000
+    mocks.messagesQueryFn.mockResolvedValue({
+      ...messagesResponse,
+      data: [{ ...messagesResponse.data[0], conversation_id, message_id, created_at }],
+    })
+    mocks.nativeCalls.mockResolvedValue({
+      target_execution: { agent_id: 'agent-1', conversation_id, message_id },
+      page: { items: [] },
+    })
+    mocks.logsQueryFn.mockResolvedValueOnce(emptyLogsResponse).mockResolvedValue({
+      ...populatedLogsResponse,
+      data: [
+        {
+          ...populatedLogsResponse.data[0],
+          conversation_id,
+          is_sub_agent: true,
+          caller_agent_name: 'Reviewer',
+        },
+      ],
+    })
+    renderPage(
+      'agent-1',
+      `?conversation_id=${conversation_id}&message_id=${message_id}`,
+      'America/New_York',
+    )
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(await dialog.findByText(/agentV2.agentDetail.logs.table.calledBy/)).toBeVisible()
+    expect(getLatestLogsQueryInput().query).toMatchObject({
+      sources: ['webapp'],
+      start: '2026-11-01 00:59',
+      end: '2026-11-01 01:00',
+    })
+  })
+
+  // spec: agent-v2-conversation-runtime/return-to-the-immediate-caller
   it.each(['list', 'lookup'])(
     'keeps the caller generic and unlinked when the %s is forbidden',
     async (denied) => {
@@ -407,6 +447,103 @@ describe('AgentLogsPage', () => {
         query: expect.objectContaining({ sources: ['webapp'] }),
       })
       expect(dialog.queryByText('Translated chapter summary')).not.toBeInTheDocument()
+    },
+  )
+
+  async function openLongConversation(
+    hint: 'valid' | 'wrong conversation' | 'stale position' | 'unavailable',
+    targetPage = hint === 'valid' ? 9 : 2,
+  ) {
+    const agentId = '019a0000-0000-7000-8000-000000000100'
+    const conversationId = '019a0000-0000-7000-8000-000000000101'
+    const messageId = '019a0000-0000-7000-8000-000000000201'
+    if (hint === 'unavailable') mocks.messageDetail.mockRejectedValue(new ORPCError('FORBIDDEN'))
+    else
+      mocks.messageDetail.mockResolvedValue({
+        id: messageId,
+        conversation_id: hint === 'wrong conversation' ? agentId : conversationId,
+        created_at: 1797821100,
+        answer: 'Unfiltered detail',
+      })
+    const pages: number[] = []
+    mocks.messagesQueryFn.mockImplementation(({ query }) => {
+      if (query.end) return { ...messagesResponse, total: 812 }
+      const page = query.page
+      pages.push(page)
+      const id = page === targetPage ? messageId : `other-${page}`
+      return {
+        ...messagesResponse,
+        total: 1000,
+        page,
+        has_more: page < 10,
+        data: [
+          {
+            ...messagesResponse.data[0],
+            conversation_id: conversationId,
+            id,
+            message_id: id,
+            answer: id === messageId ? 'Bookmarked answer' : `Page ${page}`,
+          },
+        ],
+      }
+    })
+    renderPage(
+      agentId,
+      `?conversation_id=${conversationId}&message_id=${messageId}&surface=agent_app`,
+    )
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(await dialog.findByText('Bookmarked answer')).toBeVisible()
+    expect(dialog.queryByText('Unfiltered detail')).not.toBeInTheDocument()
+
+    expect(mocks.messageDetail).toHaveBeenCalledExactlyOnceWith({
+      params: { agent_id: agentId, message_id: messageId },
+    })
+    for (const [{ query }] of mocks.messagesQueryFn.mock.calls)
+      expect(query.sources).toEqual(['webapp'])
+    return { dialog, pages }
+  }
+
+  // spec: agent-v2-conversation-runtime/locate-an-authorized-target-message
+  it('opens the bookmarked page of a long log and can load both neighboring pages', async () => {
+    const { dialog, pages } = await openLongConversation('valid')
+    expect(mocks.messagesQueryFn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: expect.objectContaining({ end: '2026-12-21 02:45', limit: 1 }),
+      }),
+    )
+    expect(pages).toEqual([1, 9])
+    const user = userEvent.setup()
+    await user.click(dialog.getByRole('button', { name: /pagination.previous/ }))
+    expect(await dialog.findByText('Page 8')).toBeVisible()
+    await user.click(dialog.getByRole('button', { name: /loadMore/ }))
+    expect(await dialog.findByText('Page 10')).toBeVisible()
+  })
+
+  // spec: agent-v2-conversation-runtime/locate-an-authorized-target-message
+  it.each(['valid', 'stale position'] as const)(
+    'does not wait for or repeatedly restart a slow log list when the bookmark hint is %s',
+    async (hint) => {
+      const list = createDeferred<AgentLogListResponse>()
+      mocks.logsQueryFn.mockReturnValue(list.promise)
+      const { pages } = await openLongConversation(hint, hint === 'valid' ? 9 : 4)
+      expect(pages).toEqual(hint === 'valid' ? [1, 9] : [1, 9, 2, 3, 4])
+      expect(mocks.logsQueryFn).toHaveBeenCalledTimes(2)
+      list.resolve(populatedLogsResponse)
+      await screen.findByText('Previous conversation')
+    },
+  )
+
+  it('seeks an authorized message even if the conversation list fails', async () => {
+    mocks.logsQueryFn.mockRejectedValue(new ORPCError('FORBIDDEN'))
+    const { pages } = await openLongConversation('valid')
+    expect(pages).toEqual([1, 9])
+  })
+
+  it.each(['wrong conversation', 'stale position', 'unavailable'] as const)(
+    'falls back to sequential log pages for an unusable hint (%s)',
+    async (hint) => {
+      const { pages } = await openLongConversation(hint)
+      expect(pages).toEqual(hint === 'stale position' ? [1, 9, 2] : [1, 2])
     },
   )
 
@@ -568,6 +705,46 @@ describe('AgentLogsPage', () => {
       const drawer = within(screen.getByRole('dialog', { name: 'Previous conversation' }))
       return { row, drawer, user }
     }
+
+    it.each(['list', 'messages'])(
+      'reconciles the unread marker for a bookmarked conversation when %s arrive first',
+      async (first) => {
+        const agentId = '019a0000-0000-7000-8000-000000000100'
+        const conversation_id = '019a0000-0000-7000-8000-000000000101'
+        const message_id = '019a0000-0000-7000-8000-000000000102'
+        const log = { ...populatedLogsResponse.data[0]!, conversation_id }
+        const list = createDeferred<AgentLogListResponse>()
+        const messages = createDeferred<AgentLogMessageListResponse>()
+        mocks.logsQueryFn
+          .mockReturnValueOnce(list.promise)
+          .mockResolvedValue({ ...populatedLogsResponse, data: [log] })
+        mocks.messagesQueryFn.mockReturnValue(messages.promise)
+        renderPage(
+          agentId,
+          `?conversation_id=${conversation_id}&message_id=${message_id}&surface=agent_app`,
+        )
+        const drawer = within(await screen.findByRole('dialog'))
+        const receiveList = () =>
+          list.resolve({ ...populatedLogsResponse, data: [{ ...log, unread: true }] })
+        const table = within(screen.getByRole('table', { hidden: true }))
+        const unread = () => table.queryAllByText('appLog.table.unread')
+        if (first === 'list') {
+          receiveList()
+          await table.findByText('Previous conversation')
+        }
+        expect(unread()).toHaveLength(first === 'list' ? 2 : 1)
+        messages.resolve({
+          ...messagesResponse,
+          data: [{ ...messagesResponse.data[0]!, id: message_id, conversation_id, message_id }],
+        })
+        expect(await drawer.findByText('Translated chapter summary')).toBeVisible()
+        if (first === 'messages') receiveList()
+        await table.findByText('Previous conversation')
+        // The column heading remains, but the unread marker disappears.
+        await waitFor(() => expect(unread()).toHaveLength(1))
+        expect(mocks.logsQueryFn).toHaveBeenCalledTimes(2)
+      },
+    )
 
     it('clears the unread marker once messages load while the drawer is open', async () => {
       const messages = createDeferred<AgentLogMessageListResponse>()
