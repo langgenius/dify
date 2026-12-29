@@ -46,8 +46,8 @@ from controllers.console.workspace.tool_providers import (
 from core.plugin.entities.plugin_daemon import PluginOAuthCredentialsResponse
 from core.tools.entities.api_entities import ToolApiEntityPayload
 from core.tools.entities.api_entities import ToolProviderApiEntity as CoreToolProviderApiEntity
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolParameter, WorkflowToolParameterConfiguration
+from core.tools.entities.common_entities import I18nObject, I18nObjectDict
+from core.tools.entities.tool_entities import EmojiIconDict, ToolParameter, WorkflowToolParameterConfiguration
 from enums import DeploymentEdition
 from libs.helper import dump_response
 from models import Account as _tool_providers_Account
@@ -62,7 +62,6 @@ from services.plugin.dispatch_identity import PluginOAuthClientConfig
 from services.tools.workflow_tools_manage_service import (
     WorkflowToolCreateArguments,
     WorkflowToolCreateResult,
-    WorkflowToolIconPayload,
 )
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 
@@ -101,7 +100,7 @@ def empty_list() -> list[object]:
     return []
 
 
-def emoji_icon() -> dict[str, str]:
+def emoji_icon() -> EmojiIconDict:
     return {"content": "tool", "background": "#252525"}
 
 
@@ -303,7 +302,7 @@ class TestToolProviderApisCases:
                 workflow_app_id: str,
                 name: str,
                 label: str,
-                icon: WorkflowToolIconPayload,
+                icon: EmojiIconDict,
                 description: str,
                 parameters: list[WorkflowToolParameterConfiguration],
                 privacy_policy: str,
@@ -544,7 +543,7 @@ def _set_current_account(
     monkeypatch.setattr(login_module, "_get_user", lambda: user)
 
 
-def _i18n(text: str) -> dict[str, str]:
+def _i18n(text: str) -> I18nObjectDict:
     return {"en_US": text, "zh_Hans": text, "pt_BR": text, "ja_JP": text}
 
 

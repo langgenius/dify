@@ -10,6 +10,7 @@ from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
+    EmojiIconDict,
     ToolProviderEntity,
     ToolProviderIdentity,
     WorkflowToolParameterConfiguration,
@@ -26,8 +27,6 @@ from models.workflow import Workflow
 from services.tools.tools_transform_service import ToolTransformService
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError, first_end_user_tool_node
 
-type WorkflowToolIconPayload = dict[str, Any]
-
 
 class WorkflowToolCreateArguments(TypedDict):
     user_id: str
@@ -35,7 +34,7 @@ class WorkflowToolCreateArguments(TypedDict):
     workflow_app_id: str
     name: str
     label: str
-    icon: WorkflowToolIconPayload
+    icon: EmojiIconDict
     description: str
     parameters: list[WorkflowToolParameterConfiguration]
     privacy_policy: str

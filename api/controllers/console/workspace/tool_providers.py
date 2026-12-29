@@ -64,6 +64,7 @@ from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import (
     ApiProviderSchemaType,
+    EmojiIconDict,
     ToolLabel,
     ToolProviderType,
     WorkflowToolParameterConfiguration,
@@ -89,7 +90,6 @@ from services.tools.tools_manage_service import ToolCommonService
 from services.tools.tools_transform_service import ToolTransformService
 from services.tools.workflow_tools_manage_service import (
     WorkflowToolCreateResult,
-    WorkflowToolIconPayload,
     WorkflowToolManageService,
 )
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
@@ -949,12 +949,39 @@ class WorkflowToolCreator(Protocol):
         workflow_app_id: str,
         name: str,
         label: str,
-        icon: WorkflowToolIconPayload,
+        icon: EmojiIconDict,
         description: str,
         parameters: list[WorkflowToolParameterConfiguration],
         privacy_policy: str,
         labels: list[str],
     ) -> WorkflowToolCreateResult: ...
+
+
+def _default_create_workflow_tool(
+    *,
+    user_id: str,
+    tenant_id: str,
+    workflow_app_id: str,
+    name: str,
+    label: str,
+    icon: EmojiIconDict,
+    description: str,
+    parameters: list[WorkflowToolParameterConfiguration],
+    privacy_policy: str,
+    labels: list[str],
+) -> WorkflowToolCreateResult:
+    return WorkflowToolManageService.create_workflow_tool(
+        user_id=user_id,
+        tenant_id=tenant_id,
+        workflow_app_id=workflow_app_id,
+        name=name,
+        label=label,
+        icon={"background": icon["background"], "content": icon["content"]},
+        description=description,
+        parameters=parameters,
+        privacy_policy=privacy_policy,
+        labels=labels,
+    )
 
 
 def _invoke_workflow_tool_creator[**P, ResultT](
@@ -994,9 +1021,11 @@ class ToolWorkflowProviderCreateApi(Resource):
     @model_validate(WorkflowToolCreatePayload)
     def post(self, req_data: WorkflowToolCreatePayload, tenant_id: str, user: Account):
         try:
-            create_workflow_tool: WorkflowToolCreator = (
-                self._create_workflow_tool or WorkflowToolManageService.create_workflow_tool
-            )
+            create_workflow_tool: WorkflowToolCreator = self._create_workflow_tool or _default_create_workflow_tool
+            icon: EmojiIconDict = {
+                "background": req_data.icon.background,
+                "content": req_data.icon.content,
+            }
             result = _invoke_workflow_tool_creator(
                 create_workflow_tool,
                 user_id=user.id,
@@ -1004,7 +1033,7 @@ class ToolWorkflowProviderCreateApi(Resource):
                 workflow_app_id=req_data.workflow_app_id,
                 name=req_data.name,
                 label=req_data.label,
-                icon=req_data.icon.model_dump(mode="json"),
+                icon=icon,
                 description=req_data.description,
                 parameters=req_data.parameters,
                 privacy_policy=req_data.privacy_policy or "",
