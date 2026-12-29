@@ -18,9 +18,13 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it.each(['success', 'failure', 'exception'] as const)(
-  'retains action focus after the legacy copy reports %s',
-  async (outcome) => {
+it.each([
+  { outcome: 'success', expectedError: undefined },
+  { outcome: 'failure', expectedError: new Error('document.execCommand failed') },
+  { outcome: 'exception', expectedError: new Error('Copy denied') },
+] as const)(
+  'retains action focus after the legacy copy reports $outcome',
+  async ({ outcome, expectedError }) => {
     const copy = vi.spyOn(document, 'execCommand').mockImplementation(() => {
       if (outcome === 'exception') throw new Error('Copy denied')
       return outcome === 'success'
@@ -38,13 +42,9 @@ it.each(['success', 'failure', 'exception'] as const)(
     await action.click()
     const error = await completed
 
-    if (outcome === 'success') expect(error).toBeUndefined()
-    else
-      expect(error).toEqual(
-        new Error(outcome === 'exception' ? 'Copy denied' : 'document.execCommand failed'),
-      )
+    expect(error).toEqual(expectedError)
     expect(copy).toHaveBeenCalledExactlyOnceWith('copy')
     await expect.element(action).toHaveFocus()
-    expect(document.querySelector('textarea')).toBeNull()
+    await expect.element(page.getByRole('textbox')).not.toBeInTheDocument()
   },
 )
