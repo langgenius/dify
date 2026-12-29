@@ -124,7 +124,10 @@ class TestOrganizeInstructionPrompt:
         result = runner._organize_instruction_prompt()
 
         assert result.startswith("PRE Use {{tools}} and {{tool_names}} verbatim MID ")
-        assert json.loads(result.split(" MID ", 1)[1].split(" END ")[0]) == [{"name": "toolA"}, {"name": "toolB"}]
+        # The runner fills {{tools}} via the real jsonable_encoder (see test_success_all_placeholders),
+        # so compare by tool name: this test tracks interpolation behavior, not the tool payload schema.
+        filled_tools = json.loads(result.split(" MID ", 1)[1].split(" END ")[0])
+        assert [tool["name"] for tool in filled_tools] == ["toolA", "toolB"]
         assert result.endswith("toolA, toolB")
 
 
