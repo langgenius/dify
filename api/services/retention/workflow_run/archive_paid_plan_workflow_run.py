@@ -46,7 +46,6 @@ from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.db.session_factory import get_session_maker
 from enums import CloudPlan, DeploymentEdition
 from graphon.enums import WorkflowType
 from libs.archive_storage import (
@@ -248,11 +247,14 @@ class WorkflowRunArchiver:
         dry_run: bool = False,
         delete_after_archive: bool = False,
         workflow_run_repo: APIWorkflowRunRepository | None = None,
+        *,
+        session_factory: sessionmaker[Session],
     ):
         """
         Initialize the archiver.
 
         Args:
+            session_factory: Creates sessions for the default repository and each bundle attempt.
             days: Archive runs older than this many days
             batch_size: Number of runs to process per batch
             start_from: Optional start time (inclusive) for archiving
@@ -304,6 +306,7 @@ class WorkflowRunArchiver:
         self.limit = limit
         self.dry_run = dry_run
         self.delete_after_archive = delete_after_archive
+        self.session_factory = session_factory
         self.workflow_run_repo = workflow_run_repo
 
     def run(self) -> ArchiveSummary:
@@ -330,7 +333,6 @@ class WorkflowRunArchiver:
             click.echo(click.style(f"Archive storage not configured: {e}", fg="red"))
             return summary
 
-        session_maker = get_session_maker()
         attempted_count = 0
 
         for tenant_scope in self._tenant_scan_scopes():
@@ -363,7 +365,7 @@ class WorkflowRunArchiver:
 
                 bundle_groups = self._group_runs_for_bundles(runs_to_process)
                 summary.total_bundles_processed += len(bundle_groups)
-                for result in self._archive_bundle_groups(session_maker, storage, bundle_groups):
+                for result in self._archive_bundle_groups(storage, bundle_groups):
                     attempted_count += result.run_count + result.skipped_run_count
                     summary.runs_skipped += result.skipped_run_count
                     if result.skipped:
@@ -556,7 +558,6 @@ class WorkflowRunArchiver:
 
     def _archive_bundle_groups(
         self,
-        session_maker: sessionmaker[Session],
         storage: ArchiveStorage | None,
         bundle_groups: Sequence[Sequence[WorkflowRun]],
     ) -> list[ArchiveResult]:
@@ -566,14 +567,14 @@ class WorkflowRunArchiver:
         if self.workers == 1 or len(bundle_groups) == 1:
             results: list[ArchiveResult] = []
             for bundle_runs in bundle_groups:
-                results.append(self._archive_bundle_with_retry(session_maker, storage, bundle_runs))
+                results.append(self._archive_bundle_with_retry(storage, bundle_runs))
             return results
 
         results = []
         max_workers = min(self.workers, len(bundle_groups))
 
         def archive_in_worker(bundle_runs: Sequence[WorkflowRun]) -> ArchiveResult:
-            return self._archive_bundle_with_retry(session_maker, storage, bundle_runs)
+            return self._archive_bundle_with_retry(storage, bundle_runs)
 
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             futures = [executor.submit(archive_in_worker, bundle_runs) for bundle_runs in bundle_groups]
@@ -583,7 +584,6 @@ class WorkflowRunArchiver:
 
     def _archive_bundle_with_retry(
         self,
-        session_maker: sessionmaker[Session],
         storage: ArchiveStorage | None,
         runs: Sequence[WorkflowRun],
     ) -> ArchiveResult:
@@ -592,7 +592,7 @@ class WorkflowRunArchiver:
         try:
             return self._run_with_db_retry(
                 f"archive workflow run bundle {identity.bundle_id}",
-                lambda: self._archive_bundle_once(session_maker, storage, runs),
+                lambda: self._archive_bundle_once(storage, runs),
             )
         except Exception as exc:
             logger.exception("Failed to archive workflow run bundle %s after retries", identity.bundle_id)
@@ -607,11 +607,10 @@ class WorkflowRunArchiver:
 
     def _archive_bundle_once(
         self,
-        session_maker: sessionmaker[Session],
         storage: ArchiveStorage | None,
         runs: Sequence[WorkflowRun],
     ) -> ArchiveResult:
-        with session_maker() as session:
+        with self.session_factory() as session:
             return self._archive_bundle(session, storage, runs)
 
     def _archive_bundle(
@@ -1168,6 +1167,5 @@ class WorkflowRunArchiver:
 
         from repositories.workflow.factory import WorkflowRepositoryFactory
 
-        session_maker = get_session_maker()
-        self.workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
+        self.workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(self.session_factory)
         return self.workflow_run_repo

@@ -91,46 +91,53 @@ class TestWorkflowRunArchiverSqliteCases:
     class TestWorkflowRunArchiverInit:
         def test_start_from_without_end_before_raises(self) -> None:
             with pytest.raises(ValueError, match="start_from and end_before must be provided together"):
-                WorkflowRunArchiver(start_from=_workflow_run_archiver_sqlite_datetime.datetime(2025, 1, 1))
+                WorkflowRunArchiver(
+                    session_factory=sessionmaker(),
+                    start_from=_workflow_run_archiver_sqlite_datetime.datetime(2025, 1, 1),
+                )
 
         def test_end_before_without_start_from_raises(self) -> None:
             with pytest.raises(ValueError, match="start_from and end_before must be provided together"):
-                WorkflowRunArchiver(end_before=_workflow_run_archiver_sqlite_datetime.datetime(2025, 1, 1))
+                WorkflowRunArchiver(
+                    session_factory=sessionmaker(),
+                    end_before=_workflow_run_archiver_sqlite_datetime.datetime(2025, 1, 1),
+                )
 
         def test_start_equals_end_raises(self) -> None:
             ts = _workflow_run_archiver_sqlite_datetime.datetime(2025, 1, 1)
             with pytest.raises(ValueError, match="start_from must be earlier than end_before"):
-                WorkflowRunArchiver(start_from=ts, end_before=ts)
+                WorkflowRunArchiver(session_factory=sessionmaker(), start_from=ts, end_before=ts)
 
         def test_start_after_end_raises(self) -> None:
             with pytest.raises(ValueError, match="start_from must be earlier than end_before"):
                 WorkflowRunArchiver(
+                    session_factory=sessionmaker(),
                     start_from=_workflow_run_archiver_sqlite_datetime.datetime(2025, 6, 1),
                     end_before=_workflow_run_archiver_sqlite_datetime.datetime(2025, 1, 1),
                 )
 
         def test_workers_zero_raises(self) -> None:
             with pytest.raises(ValueError, match="workers must be at least 1"):
-                WorkflowRunArchiver(workers=0)
+                WorkflowRunArchiver(session_factory=sessionmaker(), workers=0)
 
         def test_run_shard_index_without_total_raises(self) -> None:
             with pytest.raises(ValueError, match="run_shard_index and run_shard_total must be provided together"):
-                WorkflowRunArchiver(run_shard_index=0)
+                WorkflowRunArchiver(session_factory=sessionmaker(), run_shard_index=0)
 
         def test_run_shard_total_without_index_raises(self) -> None:
             with pytest.raises(ValueError, match="run_shard_index and run_shard_total must be provided together"):
-                WorkflowRunArchiver(run_shard_total=4)
+                WorkflowRunArchiver(session_factory=sessionmaker(), run_shard_total=4)
 
         def test_run_shard_total_above_supported_range_raises(self) -> None:
             with pytest.raises(ValueError, match="run_shard_total must be between 1 and 16"):
-                WorkflowRunArchiver(run_shard_index=0, run_shard_total=17)
+                WorkflowRunArchiver(session_factory=sessionmaker(), run_shard_index=0, run_shard_total=17)
 
         def test_run_shard_index_must_be_less_than_total(self) -> None:
             with pytest.raises(ValueError, match="run_shard_index must be between 0 and run_shard_total - 1"):
-                WorkflowRunArchiver(run_shard_index=4, run_shard_total=4)
+                WorkflowRunArchiver(session_factory=sessionmaker(), run_shard_index=4, run_shard_total=4)
 
         def test_valid_init_defaults(self) -> None:
-            archiver = WorkflowRunArchiver(days=30, batch_size=50)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), days=30, batch_size=50)
             assert archiver.days == 30
             assert archiver.batch_size == 50
             assert archiver.dry_run is False
@@ -140,20 +147,21 @@ class TestWorkflowRunArchiverSqliteCases:
         def test_valid_init_with_time_range(self) -> None:
             start = _workflow_run_archiver_sqlite_datetime.datetime(2025, 1, 1)
             end = _workflow_run_archiver_sqlite_datetime.datetime(2025, 6, 1)
-            archiver = WorkflowRunArchiver(start_from=start, end_before=end, workers=2)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), start_from=start, end_before=end, workers=2)
             assert archiver.start_from is not None
             assert archiver.end_before is not None
             assert archiver.workers == 2
 
         def test_delete_after_archive_is_not_supported_for_bundle_archive(self) -> None:
             with pytest.raises(ValueError, match="delete_after_archive is not supported by bundle archive"):
-                WorkflowRunArchiver(delete_after_archive=True)
+                WorkflowRunArchiver(session_factory=sessionmaker(), delete_after_archive=True)
 
         def test_get_runs_batch_passes_shard_options(self) -> None:
             repo = MagicMock()
             empty_runs: list[WorkflowRun] = []
             repo.get_runs_batch_by_time_range.return_value = empty_runs
             archiver = WorkflowRunArchiver(
+                session_factory=sessionmaker(),
                 tenant_prefixes=["0", "a"],
                 run_shard_index=1,
                 run_shard_total=4,
@@ -172,6 +180,7 @@ class TestWorkflowRunArchiverSqliteCases:
             empty_runs: list[WorkflowRun] = []
             repo.get_runs_batch_by_time_range.return_value = empty_runs
             archiver = WorkflowRunArchiver(
+                session_factory=sessionmaker(),
                 tenant_ids=["0tenant"],
                 tenant_prefixes=["0"],
                 paid_tenant_ids=["0tenant"],
@@ -189,6 +198,7 @@ class TestWorkflowRunArchiverSqliteCases:
             empty_runs: list[WorkflowRun] = []
             repo.get_runs_batch_by_time_range.return_value = empty_runs
             archiver = WorkflowRunArchiver(
+                session_factory=sessionmaker(),
                 tenant_ids=["tenant-a", "tenant-b"],
                 workflow_run_repo=repo,
             )
@@ -202,7 +212,7 @@ class TestWorkflowRunArchiverSqliteCases:
             repo = MagicMock()
             empty_runs: list[WorkflowRun] = []
             repo.get_runs_batch_by_time_range.side_effect = [_db_disconnect_error(), empty_runs]
-            archiver = WorkflowRunArchiver(workflow_run_repo=repo)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), workflow_run_repo=repo)
 
             with patch("services.retention.workflow_run.db_retry.sleep") as sleep:
                 runs = archiver._get_runs_batch(None)
@@ -214,7 +224,7 @@ class TestWorkflowRunArchiverSqliteCases:
         def test_get_runs_batch_does_not_retry_non_db_broken_pipe_error(self) -> None:
             repo = MagicMock()
             repo.get_runs_batch_by_time_range.side_effect = RuntimeError("broken pipe")
-            archiver = WorkflowRunArchiver(workflow_run_repo=repo)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), workflow_run_repo=repo)
 
             with (
                 patch("services.retention.workflow_run.db_retry.sleep") as sleep,
@@ -226,7 +236,9 @@ class TestWorkflowRunArchiverSqliteCases:
             sleep.assert_not_called()
 
         def test_start_message_includes_shard(self) -> None:
-            archiver = WorkflowRunArchiver(tenant_prefixes=["0"], run_shard_index=1, run_shard_total=4)
+            archiver = WorkflowRunArchiver(
+                session_factory=sessionmaker(), tenant_prefixes=["0"], run_shard_index=1, run_shard_total=4
+            )
 
             message = archiver._build_start_message()
 
@@ -235,7 +247,7 @@ class TestWorkflowRunArchiverSqliteCases:
 
         def test_start_message_summarizes_large_planned_tenant_list(self) -> None:
             tenant_ids = [f"tenant-{index}" for index in range(11)]
-            archiver = WorkflowRunArchiver(tenant_ids=tenant_ids, tenant_prefixes=["0"])
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), tenant_ids=tenant_ids, tenant_prefixes=["0"])
 
             message = archiver._build_start_message()
 
@@ -244,7 +256,7 @@ class TestWorkflowRunArchiverSqliteCases:
 
     class TestBuildArchiveBundle:
         def test_bundle_contains_manifest_and_all_table_objects(self) -> None:
-            archiver = WorkflowRunArchiver(days=90)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), days=90)
             run = _run(str(uuid.uuid4()))
             run.tenant_id = str(uuid.uuid4())
             identity = archiver._build_bundle_identity([run])
@@ -268,7 +280,9 @@ class TestWorkflowRunArchiverSqliteCases:
             end = _workflow_run_archiver_sqlite_datetime.datetime(
                 2025, 4, 1, tzinfo=_workflow_run_archiver_sqlite_datetime.UTC
             )
-            archiver = WorkflowRunArchiver(start_from=start, end_before=end, run_shard_index=1, run_shard_total=4)
+            archiver = WorkflowRunArchiver(
+                session_factory=sessionmaker(), start_from=start, end_before=end, run_shard_index=1, run_shard_total=4
+            )
             run = _run(str(uuid.uuid4()))
             run.tenant_id = str(uuid.uuid4())
             identity = archiver._build_bundle_identity([run])
@@ -310,7 +324,7 @@ class TestWorkflowRunArchiverSqliteCases:
 
     class TestFilterPaidTenants:
         def test_all_tenants_paid_in_community_edition(self) -> None:
-            archiver = WorkflowRunArchiver(days=90)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), days=90)
             tenant_ids = {"t1", "t2", "t3"}
 
             with patch("services.retention.workflow_run.archive_paid_plan_workflow_run.dify_config") as cfg:
@@ -320,7 +334,7 @@ class TestWorkflowRunArchiverSqliteCases:
             assert result == tenant_ids
 
         def test_empty_tenants_returns_empty(self) -> None:
-            archiver = WorkflowRunArchiver(days=90)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), days=90)
 
             with patch("services.retention.workflow_run.archive_paid_plan_workflow_run.dify_config") as cfg:
                 cfg.DEPLOYMENT_EDITION = DeploymentEdition.CLOUD
@@ -329,7 +343,7 @@ class TestWorkflowRunArchiverSqliteCases:
             assert result == set()
 
         def test_only_paid_plans_returned(self) -> None:
-            archiver = WorkflowRunArchiver(days=90)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), days=90)
 
             mock_bulk = {
                 "t1": builders.plan_item("professional"),
@@ -350,7 +364,7 @@ class TestWorkflowRunArchiverSqliteCases:
             assert "t2" not in result
 
         def test_billing_api_failure_returns_empty(self) -> None:
-            archiver = WorkflowRunArchiver(days=90)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), days=90)
 
             with (
                 patch("services.retention.workflow_run.archive_paid_plan_workflow_run.dify_config") as cfg,
@@ -363,7 +377,7 @@ class TestWorkflowRunArchiverSqliteCases:
             assert result == set()
 
         def test_planned_paid_tenants_skip_billing_lookup(self) -> None:
-            archiver = WorkflowRunArchiver(days=90, paid_tenant_ids=["t1", "t3"])
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), days=90, paid_tenant_ids=["t1", "t3"])
 
             with (
                 patch("services.retention.workflow_run.archive_paid_plan_workflow_run.dify_config") as cfg,
@@ -377,13 +391,14 @@ class TestWorkflowRunArchiverSqliteCases:
 
     class TestDryRunArchive:
         @patch("services.retention.workflow_run.archive_paid_plan_workflow_run.get_archive_storage")
-        def test_dry_run_archives_with_shared_session_factory_without_storage(
-            self, mock_get_storage: MagicMock, sqlite_session: Session
+        def test_dry_run_archives_without_storage(
+            self, mock_get_storage: MagicMock, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
         ) -> None:
             run = _run()
             sqlite_session.add(run)
             sqlite_session.commit()
             archiver = WorkflowRunArchiver(
+                session_factory=sqlite_session_factory,
                 start_from=_workflow_run_archiver_sqlite_datetime.datetime(2025, 3, 1),
                 end_before=_workflow_run_archiver_sqlite_datetime.datetime(2025, 4, 1),
                 paid_tenant_ids=[run.tenant_id],
@@ -398,7 +413,7 @@ class TestWorkflowRunArchiverSqliteCases:
             assert summary.runs_failed == 0
 
         def test_dry_run_estimates_table_and_object_sizes(self, sqlite_session: Session) -> None:
-            archiver = WorkflowRunArchiver(days=90, dry_run=True)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), days=90, dry_run=True)
             run = _run()
             table_data = {
                 "workflow_runs": [{"id": "run-1", "tenant_id": "tenant-1"}],
@@ -445,9 +460,8 @@ class TestWorkflowRunArchiverSqliteCases:
         def test_archive_bundle_groups_retries_with_fresh_session(
             self, sqlite_session_factory: sessionmaker[Session]
         ) -> None:
-            archiver = WorkflowRunArchiver(days=90)
+            archiver = WorkflowRunArchiver(session_factory=sqlite_session_factory, days=90)
             run = _run()
-            session_maker = MagicMock(wraps=sqlite_session_factory)
             success = ArchiveResult(
                 bundle_id=archiver._build_bundle_identity([run]).bundle_id,
                 tenant_id=run.tenant_id,
@@ -462,35 +476,34 @@ class TestWorkflowRunArchiverSqliteCases:
                 ) as archive_bundle,
                 patch("services.retention.workflow_run.db_retry.sleep") as sleep,
             ):
-                results = archiver._archive_bundle_groups(session_maker, MagicMock(), [[run]])
+                results = archiver._archive_bundle_groups(FakeArchiveStorage(), [[run]])
 
             assert results == [success]
             assert archive_bundle.call_count == 2
-            assert session_maker.call_count == 2
+            assert archive_bundle.call_args_list[0].args[0] is not archive_bundle.call_args_list[1].args[0]
             sleep.assert_called_once_with(1.0)
 
         def test_archive_bundle_groups_returns_failed_result_after_retry_exhaustion(
             self, sqlite_session_factory: sessionmaker[Session]
         ) -> None:
-            archiver = WorkflowRunArchiver(days=90)
+            archiver = WorkflowRunArchiver(session_factory=sqlite_session_factory, days=90)
             run = _run()
-            session_maker = MagicMock(wraps=sqlite_session_factory)
 
             with (
                 patch.object(archiver, "_archive_bundle", side_effect=[_db_disconnect_error()] * 3) as archive_bundle,
                 patch("services.retention.workflow_run.db_retry.sleep") as sleep,
             ):
-                results = archiver._archive_bundle_groups(session_maker, MagicMock(), [[run]])
+                results = archiver._archive_bundle_groups(FakeArchiveStorage(), [[run]])
 
             assert len(results) == 1
             assert results[0].success is False
             assert "server closed the connection unexpectedly" in (results[0].error or "")
             assert archive_bundle.call_count == archiver.DB_RETRY_ATTEMPTS
-            assert session_maker.call_count == archiver.DB_RETRY_ATTEMPTS
+            assert len({call.args[0] for call in archive_bundle.call_args_list}) == archiver.DB_RETRY_ATTEMPTS
             assert sleep.call_count == archiver.DB_RETRY_ATTEMPTS - 1
 
         def test_archive_bundle_uses_safe_rollback_when_failure_rolls_back_badly(self, sqlite_session: Session) -> None:
-            archiver = WorkflowRunArchiver(days=90, dry_run=True)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), days=90, dry_run=True)
 
             with (
                 patch.object(sqlite_session, "rollback", side_effect=RuntimeError("rollback failed")) as rollback,
@@ -521,7 +534,7 @@ class TestWorkflowRunArchiverSqliteCases:
             return index_key, payload
 
         def test_locked_bundle_is_skipped(self, sqlite_session: Session) -> None:
-            archiver = WorkflowRunArchiver(days=90)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), days=90)
             run = _run()
 
             with (
@@ -536,7 +549,7 @@ class TestWorkflowRunArchiverSqliteCases:
             assert result.error == "one or more runs locked or deleted by another archiver"
 
         def test_already_archived_bundle_is_skipped(self, sqlite_session: Session) -> None:
-            archiver = WorkflowRunArchiver(days=90)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), days=90)
             run = _run()
             storage = MagicMock()
             storage.object_exists.return_value = True
@@ -550,7 +563,7 @@ class TestWorkflowRunArchiverSqliteCases:
             sync_existing_bundle_index.assert_called_once()
 
         def test_existing_bundle_catalog_publication_failure_is_not_success(self, sqlite_session: Session) -> None:
-            archiver = WorkflowRunArchiver(days=90)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), days=90)
             run = _run()
             storage = MagicMock()
             storage.object_exists.return_value = True
@@ -568,7 +581,7 @@ class TestWorkflowRunArchiverSqliteCases:
         def test_retry_repairs_index_after_catalog_commit_then_index_write_failure(
             self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
         ) -> None:
-            archiver = WorkflowRunArchiver(days=90)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), days=90)
             run = _run()
             identity = archiver._build_bundle_identity([run])
             index_key = archiver._get_index_object_key(identity)
@@ -612,7 +625,7 @@ class TestWorkflowRunArchiverSqliteCases:
         def test_existing_manifest_with_missing_index_fails_without_partial_rebuild(
             self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
         ) -> None:
-            archiver = WorkflowRunArchiver(days=90)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), days=90)
             run = _run()
             identity = archiver._build_bundle_identity([run])
             _, _, manifest_data = archiver._build_archive_payload(
@@ -634,7 +647,7 @@ class TestWorkflowRunArchiverSqliteCases:
             list_objects.assert_not_called()
 
         def test_successful_bundle_persists_archive_index(self, sqlite_session: Session) -> None:
-            archiver = WorkflowRunArchiver(days=90)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), days=90)
             run = _run(str(uuid.uuid4()))
             run.tenant_id = str(uuid.uuid4())
             storage = MagicMock()
@@ -662,7 +675,7 @@ class TestWorkflowRunArchiverSqliteCases:
             assert archived_bundle.row_count == 2
 
         def test_new_bundle_catalog_commit_failure_is_not_success(self, sqlite_session: Session) -> None:
-            archiver = WorkflowRunArchiver(days=90)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), days=90)
             run = _run(str(uuid.uuid4()))
             run.tenant_id = str(uuid.uuid4())
             storage = MagicMock()
@@ -684,7 +697,7 @@ class TestWorkflowRunArchiverSqliteCases:
             rollback.assert_called_once()
 
         def test_index_skips_all_already_archived_runs(self, sqlite_session: Session) -> None:
-            archiver = WorkflowRunArchiver(days=90)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), days=90)
             run = _run()
             index_key, index_payload = self._index_payload(archiver, ["run-1"], run)
             storage = FakeArchiveStorage({index_key: index_payload})
@@ -698,7 +711,7 @@ class TestWorkflowRunArchiverSqliteCases:
             assert result.error == "all runs already archived in shard index"
 
         def test_index_filters_duplicate_runs_before_archive(self, sqlite_session: Session) -> None:
-            archiver = WorkflowRunArchiver(days=90)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), days=90)
             archived_run = _run()
             new_run = _run("run-2")
             new_run.created_at = _workflow_run_archiver_sqlite_datetime.datetime(2025, 3, 15, 11, 0, 0)
@@ -740,6 +753,7 @@ class TestArchiveWorkflowRunLogsCases:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
 
             archiver = WorkflowRunArchiver(
+                session_factory=sessionmaker(),
                 days=90,
                 batch_size=100,
                 tenant_ids=["test-tenant"],
@@ -757,7 +771,7 @@ class TestArchiveWorkflowRunLogsCases:
             """Test V2 bundle manifest key generation."""
             from services.retention.workflow_run.archive_paid_plan_workflow_run import WorkflowRunArchiver
 
-            archiver = WorkflowRunArchiver(run_shard_index=1, run_shard_total=4)
+            archiver = WorkflowRunArchiver(session_factory=sessionmaker(), run_shard_index=1, run_shard_total=4)
 
             mock_run = MagicMock()
             mock_run.tenant_id = "9enant-123"
