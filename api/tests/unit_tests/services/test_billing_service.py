@@ -412,6 +412,17 @@ class TestBillingServiceAccountAndEducation:
 
         check.assert_called_with(email="user@example.com")
 
+    def test_get_email_freeze_type_treats_unknown_values_as_freeze(
+        self, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
+    ) -> None:
+        payload = {"data": True, "freezeType": "unexpected"}
+        config_overrides(BILLING_API_URL="http://billing/v1")
+
+        with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=payload))) as client:
+            monkeypatch.setattr(transport, "_http_client", client)
+            assert BillingService.get_email_freeze_type("user@example.com") == "freeze"
+            assert BillingService.is_email_in_freeze("user@example.com") is True
+
     def test_get_email_freeze_type_swallows_billing_errors(self) -> None:
         with patch.object(saas, "account_check_account_in_freeze", side_effect=BillingUpstreamUnavailableError("down")):
             assert BillingService.get_email_freeze_type("user@example.com") is None
