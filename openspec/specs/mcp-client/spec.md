@@ -70,7 +70,7 @@ On an HTTP or JSON-RPC `401` authentication failure, explicit authorization or r
 
 MCP parameters SHALL convert object JSON Schemas up to depth 10 (preserving raw schema constraints for `object`, `array`, and multi-type unions whose values bypass single-type casting) and omit `null` or whitespace-only arguments. Enterprise identity forwarding SHALL fail closed without user context and otherwise inject `X-Dify-SSO-Token`. Execution SHALL extract `_meta` usage, parse JSON-shaped `TextContent`, decode media/embedded resources, and map `structuredContent`.
 
-#### Scenario: Enterprise identity forwarding fails closed without user context
+#### Scenario: EE - Enterprise identity forwarding fails closed without user context
 
 - **GIVEN** an Enterprise deployment and an MCP provider configured with `identity_mode: "idp_token"`
 - **WHEN** an invocation runs without a user context

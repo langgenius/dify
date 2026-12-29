@@ -55,17 +55,22 @@ Mutating custom API providers SHALL require workspace owner or admin when RBAC i
 
 ### Requirement: Preview-test custom API operations without persisting state
 
-Preview testing SHALL validate the schema type, parse the schema, locate the named operation, and require `auth_type` in credentials, restoring existing workspace provider secrets when the provider name matches a stored provider. Validation or execution failures SHALL return an error result payload rather than failing the preview call, while successes SHALL return the operation output (or `"empty response"` when empty).
+Preview testing SHALL reject an invalid schema type, an unparseable schema, an unknown operation or missing `auth_type` before attempting the operation. Preview SHALL restore masked secrets for a matching workspace provider. During the trial, credential format or execution failures SHALL return an `error` payload. Success SHALL return a `result` containing the output or `"empty response"`.
+
+#### Scenario: Invalid preview parameters prevent trial execution
+
+- **WHEN** a member submits an unsupported schema type, an invalid schema, an unknown operation name or credentials without `auth_type`
+- **THEN** the preview request is rejected as invalid and no operation runs or provider changes
 
 #### Scenario: Preview test returns error result payload on upstream failure
 
 - **GIVEN** a valid OpenAPI schema and operation name whose upstream endpoint returns an error response
 - **WHEN** a workspace member runs preview testing
-- **THEN** preview testing returns an error result payload describing the failure rather than modifying any stored provider
+- **THEN** the preview response contains an `error` describing the failure and the stored provider is unchanged
 
-### Requirement: Assemble authenticated outbound requests and normalize API responses
+### Requirement: Assemble authenticated outbound requests
 
-Custom API tools SHALL inject configured header or query authentication, validate required parameters, percent-encode path segments, omit empty query strings, serialize JSON, form-urlencoded, or multipart bodies, and dispatch supported HTTP methods (`get`, `head`, `post`, `put`, `delete`, `patch`) under outbound network policy. Error statuses (`>= 400`) SHALL fail invocation; JSON objects SHALL emit both JSON and text outputs, whereas non-objects SHALL emit only text output.
+Custom API tools SHALL inject configured header or query authentication, validate required parameters, percent-encode path segments, omit empty query strings, serialize JSON, form-urlencoded, or multipart bodies, and dispatch supported HTTP methods (`get`, `head`, `post`, `put`, `delete`, `patch`) under outbound network policy.
 
 #### Scenario: Path, query, header auth, and multipart or JSON body assembly
 
@@ -73,7 +78,27 @@ Custom API tools SHALL inject configured header or query authentication, validat
 - **WHEN** the tool executes with valid parameters
 - **THEN** the outbound request sets `Authorization: Bearer <secret>`, encodes `item_id` as `a%2Fb`, omits `filter`, serializes JSON body properties, and dispatches under outbound network policy
 
-#### Scenario: Upstream error status versus JSON object and non-object responses
+### Requirement: Normalize custom API responses
 
-- **WHEN** the upstream API returns status `404` or `502`, versus `200` with `{"ok": true}`, versus `200` with JSON array `[1, 2]`, versus an empty body
-- **THEN** `404` or `502` fails tool invocation, the JSON object emits both structured JSON and text outputs, the JSON array emits only a text output, and an empty body emits the default empty-response message
+Statuses of 400 or higher SHALL fail invocation. A successful response SHALL emit both structured JSON and serialized text only when its content type contains `application/json` and the body parses as a JSON object. Other successful responses SHALL emit text only, using a default message for an empty body.
+
+#### Scenario: Upstream error status fails invocation
+
+- **WHEN** the upstream API returns status `404` or `502`
+- **THEN** the tool reports an invocation error with the status code
+
+#### Scenario: JSON objects produce structured output only for JSON responses
+
+- **WHEN** the upstream API returns `200` with `{"a": 1}` and content type `application/json`
+- **THEN** the tool emits the object as structured JSON and serialized text
+- **AND** the same body with content type `text/plain` produces only the original text
+
+#### Scenario: Non-object JSON produces text only
+
+- **WHEN** the upstream API returns `200` with content type `application/json` and an array, string, number, boolean or `null`
+- **THEN** the tool emits the serialized JSON as a single text message
+
+#### Scenario: An empty response produces a default message
+
+- **WHEN** the upstream API returns `200` with an empty body
+- **THEN** the tool emits a single text message indicating an empty response

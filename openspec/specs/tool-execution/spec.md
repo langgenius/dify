@@ -62,9 +62,9 @@ In agent mode, raw string arguments SHALL bind directly when the tool has exactl
 
 #### Scenario: Generic workflow invocation propagates exceptions and tracks call depth
 
-- **GIVEN** a workflow tool invoked through generic execution at call depth `1`
+- **GIVEN** a workflow tool invoked directly through generic execution at call depth `1`
 - **WHEN** the tool executes and raises an invocation failure
-- **THEN** call depth advances to `2` for the nested run and the exception propagates to the workflow caller rather than returning an error string
+- **THEN** the tool receives call depth `2`, the nested workflow runs at depth `3` and the exception propagates to the caller
 
 ### Requirement: Normalize tool output messages and aggregate agent text
 

@@ -56,16 +56,32 @@ Workflow tools SHALL map supported Start variables (`text-input`, `paragraph`, `
 
 ### Requirement: Execute pinned workflow tools with isolation and structured outputs
 
-Invoking a workflow tool SHALL run the pinned published workflow non-streaming as the resolved workspace account or end user with incremented call depth, pause disabled, and human input disallowed, isolating parent trace metadata outside user inputs. Paused runs or errors SHALL fail invocation; completed runs SHALL emit file outputs, variable outputs (excluding `json`, `text`, and `files`), text and suppressed JSON outputs, and usage metrics.
-
-#### Scenario: Paused workflow tool execution fails cleanly
-
-- **GIVEN** a workflow tool invocation whose underlying execution returns status `paused`
-- **WHEN** the workflow tool processes the execution result
-- **THEN** invocation fails with a tool invocation error stating that paused execution requires engine-managed execution
+A workflow tool SHALL run the pinned published workflow as the resolved workspace account or end user with incremented call depth and parent trace metadata isolated from user inputs. Completed runs SHALL emit file outputs, variable outputs (excluding `json`, `text`, and `files`), text and suppressed JSON outputs, and usage metrics.
 
 #### Scenario: Workflow tool execution isolates trace metadata and emits typed outputs
 
 - **GIVEN** a pinned workflow tool invoked with user input `_parent_trace_context` and producing an output file plus output variable `answer`
 - **WHEN** the workflow tool completes
 - **THEN** the caller's trace metadata is preserved outside workflow inputs, a file output, a variable output for `answer`, a text output, and a suppressed JSON output are emitted, and accumulated usage is recorded
+
+### Requirement: Handle pauses according to the workflow tool execution mode
+
+Direct invocation SHALL run without streaming, pause support or Human Input and SHALL fail on a paused result or an execution error. When the workflow engine manages a nested tool with legacy Human Input enabled, the parent workflow SHALL pause while awaiting input and resume from the pending form after submission.
+
+#### Scenario: Direct invocation disables pauses and Human Input
+
+- **WHEN** a caller invokes a workflow tool directly
+- **THEN** the workflow runs with pausing and Human Input disabled
+
+#### Scenario: Paused workflow tool execution fails cleanly
+
+- **GIVEN** a direct workflow tool invocation whose underlying execution returns status `paused`
+- **WHEN** the workflow tool processes the execution result
+- **THEN** invocation fails with a tool invocation error stating that paused execution requires engine-managed execution
+
+#### Scenario: Engine-managed workflow tools resume after legacy Human Input
+
+- **GIVEN** a parent workflow invoking a nested workflow tool with legacy Human Input enabled
+- **WHEN** the nested workflow requests approval
+- **THEN** the parent pauses and one approval form is created
+- **AND** after approval the workflow resumes and returns `decision` set to `approve` without creating another form

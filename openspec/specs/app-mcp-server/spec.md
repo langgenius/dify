@@ -47,7 +47,7 @@ The App MCP server SHALL support `initialize`, `ping`, `tools/list`, `tools/call
 
 On `initialize`, the server SHALL create a server-scoped `MCP` end user (`<clientInfo.name>@<clientInfo.version>`) if absent. On `tools/call`, when Enterprise MCP identity forwarding is enabled and `X-Dify-SSO-Token` is sent, the server SHALL verify the token against the app (rejecting invalid tokens with `-32600`) and run as an email-scoped `MCP` end user; otherwise it SHALL use the server-scoped end user, failing with `-32602` if uninitialized.
 
-#### Scenario: Invalid forwarded SSO token blocks execution while valid token isolates end user
+#### Scenario: EE - Invalid forwarded SSO token blocks execution while valid token isolates end user
 
 - **GIVEN** an Enterprise deployment with MCP identity forwarding enabled and an active App MCP server
 - **WHEN** a client sends `tools/call` with an invalid `X-Dify-SSO-Token`
@@ -64,7 +64,7 @@ On `initialize`, the server SHALL create a server-scoped `MCP` end user (`<clien
 
 `tools/list` SHALL expose one tool named after the app, mapping `user_input_form` variables (excluding file and external-data fields) and prepending required `query` for chat/agent modes (omitted for `completion`/`workflow`). Versions `>= 2025-06-18` SHALL add `title`, `outputSchema`, and `structuredContent`. `tools/call` SHALL stream `agent-chat` (`agent_message` concatenation), return JSON outputs for `workflow` and `answer` otherwise, and map trigger-mode unavailability to `-32600`.
 
-#### Scenario: Protocol 2025-06-18 includes title, outputSchema, and structuredContent while 2024-11-05 omits them
+#### Scenario: Tool metadata and structured results depend on the MCP protocol version
 
 - **GIVEN** an active `workflow` App MCP server
 - **WHEN** a client calls `tools/list` and `tools/call` under negotiated version `2025-06-18` versus `2024-11-05`
