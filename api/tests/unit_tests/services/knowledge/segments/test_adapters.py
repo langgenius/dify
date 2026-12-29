@@ -1695,23 +1695,27 @@ def test_status_target_lookup_failure_restores_staged_changes_before_retry(
         segment.enabled = True
         segment.error = "previous error"
         session.add(segment)
+        unchanged = _segment("already-disabled", "workspace-1", "dataset-1", "document-1")
+        unchanged.enabled = False
+        unchanged.disabled_by = "previous-editor"
+        session.add(unchanged)
 
-    def disable() -> None:
+    def disable(*segment_ids: str) -> None:
         app.change_segment_status(
             context,
             dataset_id="dataset-1",
             document_id="document-1",
-            segment_ids=["segment-1"],
+            segment_ids=list(segment_ids),
             action=SegmentStatusAction.DISABLE,
         )
 
-    def fail_lookup(*_args: object) -> None:
+    def fail_lookup(_document_ref: object, segment_ids: Sequence[str]) -> None:
+        assert tuple(segment_ids) == ("already-disabled",)
         raise RuntimeError("target lookup unavailable")
 
-    with monkeypatch.context() as patcher:
-        patcher.setattr(repository, "get_segments", fail_lookup)
-        with pytest.raises(SegmentStatusUpdateError, match="target lookup unavailable"):
-            disable()
+    monkeypatch.setattr(repository, "get_segments", fail_lookup)
+    with pytest.raises(SegmentStatusUpdateError, match="target lookup unavailable"):
+        disable("segment-1", "already-disabled", "segment-1")
 
     assert probe.tasks == []
     with sqlite_session_factory() as session:
@@ -1721,8 +1725,13 @@ def test_status_target_lookup_failure_restores_staged_changes_before_retry(
         assert restored.disabled_at is None
         assert restored.disabled_by is None
         assert restored.error == "previous error"
+        untouched = session.get(DocumentSegment, "already-disabled")
+        assert untouched is not None
+        assert not untouched.enabled
+        assert untouched.disabled_by == "previous-editor"
 
-    disable()
+    # A request that changes every segment needs no second read, even during an outage.
+    disable("segment-1", "segment-1")
     assert probe.tasks == [("disable", (["segment-1"], "dataset-1", "document-1"))]
 
 

@@ -907,7 +907,7 @@ class SegmentMutationService:
     ) -> tuple[str, ...]:
         """Under the document lease, reconcile requested segments and return the IDs sent for indexing.
 
-        Staging commits before the target lookup. Compensate only this request's changes
+        Staging commits before we check the remaining IDs. Compensate only this request's changes
         if either the lookup or the subsequent dispatch fails, then re-raise the error.
         """
         unique_ids = tuple(dict.fromkeys(segment_ids))
@@ -923,13 +923,15 @@ class SegmentMutationService:
         except SegmentDocumentMutationBusyError as error:
             raise SegmentDocumentIndexingError(str(error)) from error
         try:
-            desired = action == "enable"
             eligible_ids = {transition.applied.id for transition in transitions}
-            eligible_ids.update(
-                segment.id
-                for segment in self._store.get_segments(document_ref, unique_ids)
-                if segment.enabled == desired and segment.status == _COMPLETED
-            )
+            remaining_ids = tuple(segment_id for segment_id in unique_ids if segment_id not in eligible_ids)
+            if remaining_ids:
+                desired = action == "enable"
+                eligible_ids.update(
+                    segment.id
+                    for segment in self._store.get_segments(document_ref, remaining_ids)
+                    if segment.enabled == desired and segment.status == _COMPLETED
+                )
             ids = tuple(segment_id for segment_id in unique_ids if segment_id in eligible_ids)
             if not ids:
                 return ()
