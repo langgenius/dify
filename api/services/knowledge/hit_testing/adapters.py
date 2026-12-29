@@ -413,21 +413,25 @@ class DatasetHitTestingGateway:
             ]
             available_slots = max(0, dify_config.SINGLE_CHUNK_ATTACHMENT_LIMIT - len(direct_files))
             attachments = direct_files + sorted(summary_files, key=lambda attachment: attachment.id)[:available_slots]
+            matched_scores: list[float] = []
             if document.doc_form == IndexStructureType.PARENT_CHILD_INDEX:
                 if not (child_records or attachments or pair in valid_summary_scores):
                     continue
-                score = max([valid_summary_scores.get(pair, 0.0)] + [child["score"] for child in child_records])
+                if pair in valid_summary_scores:
+                    matched_scores.append(valid_summary_scores[pair])
+                matched_scores.extend(child["score"] for child in child_records)
             else:
                 has_node_hit = (
                     segment.index_node_id is not None and (segment.document_id, segment.index_node_id) in node_scores
                 )
                 if not (has_node_hit or attachments or pair in valid_summary_scores):
                     continue
-                node_score = (
-                    node_scores.get((segment.document_id, segment.index_node_id), 0.0) if segment.index_node_id else 0.0
-                )
-                score = valid_summary_scores.get(pair, node_score)
-            score = max([score] + [image_scores[attachment.document_id, attachment.id] for attachment in direct_files])
+                if pair in valid_summary_scores:
+                    matched_scores.append(valid_summary_scores[pair])
+                elif has_node_hit and segment.index_node_id is not None:
+                    matched_scores.append(node_scores[segment.document_id, segment.index_node_id])
+            matched_scores.extend(image_scores[attachment.document_id, attachment.id] for attachment in direct_files)
+            score = max(matched_scores, default=0.0)
             eligible_records.append(
                 (
                     score,

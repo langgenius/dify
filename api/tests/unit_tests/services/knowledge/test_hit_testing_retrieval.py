@@ -47,6 +47,7 @@ from services.knowledge.hit_testing import adapters
 from services.knowledge.hit_testing.adapters import DatasetHitTestingGateway
 from services.knowledge.hit_testing.application import HitTestingApplicationService
 from services.knowledge.hit_testing.entities import HitTestingRequest
+from services.knowledge.retrieval.finalization import KnowledgeRetrievalFinalizer
 
 REF = DatasetRef("tenant", "dataset")
 CONTEXT = RequestContext("request", None, "viewer", REF.tenant_id)
@@ -103,11 +104,11 @@ def _segment(segment_id: str, node_id: str, document_id: str = "document") -> Do
     return segment
 
 
-def _child(child_id: str, node_id: str, segment_id: str = "safe-segment") -> ChildChunk:
+def _child(child_id: str, node_id: str, segment_id: str = "safe-segment", document_id: str = "document") -> ChildChunk:
     child = ChildChunk(
         tenant_id=REF.tenant_id,
         dataset_id=REF.dataset_id,
-        document_id="document",
+        document_id=document_id,
         segment_id=segment_id,
         position=1,
         content=child_id,
@@ -137,11 +138,11 @@ def _file(file_id: str) -> UploadFile:
     return file
 
 
-def _binding(file_id: str, segment_id: str = "safe-segment") -> SegmentAttachmentBinding:
+def _binding(file_id: str, segment_id: str = "safe-segment", document_id: str = "document") -> SegmentAttachmentBinding:
     return SegmentAttachmentBinding(
         tenant_id=REF.tenant_id,
         dataset_id=REF.dataset_id,
-        document_id="document",
+        document_id=document_id,
         segment_id=segment_id,
         attachment_id=file_id,
     )
@@ -150,15 +151,16 @@ def _binding(file_id: str, segment_id: str = "safe-segment") -> SegmentAttachmen
 def _hit(
     node_id: str,
     *,
+    document_id: str = "document",
     image: bool = False,
     summary: bool = False,
     summary_segment_id: str | None = None,
-    score: float = 0.8,
+    score: float | None = 0.8,
 ) -> RetrievalDocument:
     return RetrievalDocument(
         page_content="retrieved",
         metadata={
-            "document_id": "document",
+            "document_id": document_id,
             "doc_id": node_id,
             "score": score,
             "doc_type": DocType.IMAGE if image else None,
@@ -1025,3 +1027,142 @@ def test_real_metadata_filter_preserves_retrieval_and_query_history_behavior(
         retrieval.assert_not_called()
     with sqlite_session_factory() as session:
         assert session.scalar(select(func.count()).select_from(DatasetQuery)) == int(matched)
+
+
+def test_hit_testing_and_workflow_rank_segments_by_matched_scores(
+    gateway: DatasetHitTestingGateway,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                _document("parent-doc", IndexStructureType.PARENT_CHILD_INDEX),
+                _document("paragraph-doc", IndexStructureType.PARAGRAPH_INDEX),
+                _segment("parent-low", "parent-low-node", "parent-doc"),
+                _segment("parent-mid", "parent-mid-node", "parent-doc"),
+                _segment("parent-zero", "parent-zero-node", "parent-doc"),
+                _child("child-low", "child-low-node", "parent-low", "parent-doc"),
+                _child("child-mid-low", "child-mid-low-node", "parent-mid", "parent-doc"),
+                _child("child-mid-high", "child-mid-high-node", "parent-mid", "parent-doc"),
+                _child("child-zero", "child-zero-node", "parent-zero", "parent-doc"),
+                _segment("paragraph-seg", "paragraph-node", "paragraph-doc"),
+                _segment("attachment-seg", "attachment-seg-node", "paragraph-doc"),
+                _file("attachment-file"),
+                _binding("attachment-file", "attachment-seg", "paragraph-doc"),
+            ]
+        )
+
+    hits = [
+        _hit("child-low-node", document_id="parent-doc", score=-0.9),
+        _hit("child-mid-low-node", document_id="parent-doc", score=-0.8),
+        _hit("child-mid-high-node", document_id="parent-doc", score=-0.2),
+        _hit("child-zero-node", document_id="parent-doc", score=0.0),
+        _hit("paragraph-node", document_id="paragraph-doc", score=-0.6),
+        _hit("attachment-file", document_id="paragraph-doc", image=True, score=-0.4),
+    ]
+    retrieval = create_autospec(RetrievalService.retrieve, spec_set=True, return_value=hits)
+    monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
+
+    model = {
+        "search_method": "semantic_search",
+        "reranking_enable": False,
+        "reranking_model": {"reranking_provider_name": "", "reranking_model_name": ""},
+        "top_k": 4,
+        "score_threshold_enabled": False,
+    }
+    expected = [
+        ("parent-zero", 0.0),
+        ("parent-mid", -0.2),
+        ("attachment-seg", -0.4),
+        ("paragraph-seg", -0.6),
+    ]
+
+    with bind_file_access_scope(_scope()):
+        response = HitTestingResponse.model_validate(
+            gateway.retrieve(CONTEXT, REF, HitTestingRequest("query", model, None, None)).response
+        )
+    hit_records = [record for record in response.records if isinstance(record, HitTestingRecord)]
+    assert [(record.segment.id, record.score) for record in hit_records] == expected
+
+    finalizer = KnowledgeRetrievalFinalizer(session_factory=sqlite_session_factory)
+    with bind_file_access_scope(_scope()):
+        finalized = finalizer.finalize_response(
+            candidates=hits,
+            tenant_id=REF.tenant_id,
+            dataset_ids=(REF.dataset_id,),
+            top_k=4,
+            retriever_from="workflow",
+        )
+    assert [(source.metadata.segment_id, source.metadata.score) for source in finalized.sources] == expected
+
+
+def test_negative_summary_and_parent_attachment_scores_are_not_promoted_to_zero(
+    gateway: DatasetHitTestingGateway,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                _document("parent-doc", IndexStructureType.PARENT_CHILD_INDEX),
+                _segment("parent-summary", "parent-summary-node", "parent-doc"),
+                _segment("parent-attachment", "parent-attachment-node", "parent-doc"),
+                _child("child-weaker", "child-weaker-node", "parent-summary", "parent-doc"),
+                DocumentSegmentSummary(
+                    dataset_id=REF.dataset_id,
+                    document_id="parent-doc",
+                    chunk_id="parent-summary",
+                    summary_content="negative summary",
+                    summary_index_node_id="summary-node",
+                    status=SummaryStatus.COMPLETED,
+                    enabled=True,
+                ),
+                _file("parent-image"),
+                _binding("parent-image", "parent-attachment", "parent-doc"),
+            ]
+        )
+
+    hits = [
+        _hit(
+            "summary-node",
+            document_id="parent-doc",
+            summary=True,
+            summary_segment_id="parent-summary",
+            score=-0.5,
+        ),
+        _hit("child-weaker-node", document_id="parent-doc", score=-0.8),
+        _hit("parent-image", document_id="parent-doc", image=True, score=-0.35),
+    ]
+    retrieval = create_autospec(RetrievalService.retrieve, spec_set=True, return_value=hits)
+    monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
+
+    model = {
+        "search_method": "semantic_search",
+        "reranking_enable": False,
+        "reranking_model": {"reranking_provider_name": "", "reranking_model_name": ""},
+        "top_k": 4,
+        "score_threshold_enabled": False,
+    }
+    expected = [
+        ("parent-attachment", -0.35),
+        ("parent-summary", -0.5),
+    ]
+
+    with bind_file_access_scope(_scope()):
+        response = HitTestingResponse.model_validate(
+            gateway.retrieve(CONTEXT, REF, HitTestingRequest("query", model, None, None)).response
+        )
+    hit_records = [record for record in response.records if isinstance(record, HitTestingRecord)]
+    assert [(record.segment.id, record.score) for record in hit_records] == expected
+
+    finalizer = KnowledgeRetrievalFinalizer(session_factory=sqlite_session_factory)
+    with bind_file_access_scope(_scope()):
+        finalized = finalizer.finalize_response(
+            candidates=hits,
+            tenant_id=REF.tenant_id,
+            dataset_ids=(REF.dataset_id,),
+            top_k=4,
+            retriever_from="workflow",
+        )
+    assert [(source.metadata.segment_id, source.metadata.score) for source in finalized.sources] == expected
