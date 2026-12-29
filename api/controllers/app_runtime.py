@@ -12,6 +12,15 @@ from uuid import UUID
 import grpc
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
+from dify_runner_core.constants import (
+    DEFAULT_ENVIRONMENT_ID,
+    INNER_API_KEY_HEADER,
+    PUBLISHED_INVOKE_FROM,
+    EnvVarValueType,
+    PauseType,
+    RunnerInvokeFrom,
+    RuntimeExecutionMode,
+)
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter
 
 from services.app_runtime import (
@@ -322,7 +331,7 @@ class RuntimeHost(
             graph = self._store.active_graph(run, local_task_id=task_id, tool_path=path)
             run_env = self._store.active_run_env(run, local_task_id=task_id)
             model = selected_model(graph, request.node_id, llm_env_vars=run_env.llm_vars)
-            if request.model != rt.ModelRef(provider=model.provider, model=model.name, model_type="llm"):
+            if request.model != rt.ModelRef(provider=model.provider, model=model.name, model_type=EnvVarValueType.LLM):
                 raise UnsupportedWorkflowError("Model configuration mismatch")
             if request.parameters_json:
                 if len(request.parameters_json) > 1 << 20:
@@ -767,7 +776,7 @@ class RuntimeHost(
 
     def _authenticate(self, context: grpc.ServicerContext) -> None:
         """Require one matching service key; ignore unrelated headers."""
-        headers = [value for key, value in context.invocation_metadata() if key == "x-inner-api-key"]
+        headers = [value for key, value in context.invocation_metadata() if key == INNER_API_KEY_HEADER]
         if len(headers) != 1 or not isinstance(headers[0], str) or not hmac.compare_digest(headers[0], self._key):
             raise _DeniedError
 
@@ -844,7 +853,7 @@ class RuntimeHost(
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
             if (
-                request.pause_type != ("hitl_required" if request.node_id else "scheduled_pause")
+                request.pause_type != (PauseType.HITL_REQUIRED if request.node_id else PauseType.SCHEDULED_PAUSE)
                 or request.payload_json
                 or request.expire_at_unix
                 or not 0 < request.last_seq < 2**63
@@ -873,7 +882,9 @@ class RuntimeHost(
             if not request.local_task_id:
                 pause_id = str(UUID(request.pause_id))
                 owner = _runner_owner(request.runner if request.HasField("runner") else None)
-                resume = self._store.claim_pause(run, pause_id, request.pause_type or "scheduled_pause", owner=owner)
+                resume = self._store.claim_pause(
+                    run, pause_id, request.pause_type or PauseType.SCHEDULED_PAUSE, owner=owner
+                )
                 outcome = resume.approval
                 bundle = _bundle(run.revision, resume.publication)
                 return rt.ResumeContext(
@@ -933,30 +944,33 @@ class RuntimeHost(
                 raise ValueError("StartRun cannot select a resume attempt")
             if request.revision_id and request.revision_id != rev.revision_id:
                 raise ValueError("Conflicting revision selectors")
-            if request.execution_mode not in ("", "normal", "draft") or request.file_ids:
+            if (
+                request.execution_mode not in ("", RuntimeExecutionMode.NORMAL, RuntimeExecutionMode.DRAFT)
+                or request.file_ids
+            ):
                 raise UnsupportedWorkflowError("Only published and draft workflow/chatflow runs are supported")
             trigger_delivery_id = str(UUID(request.trigger_delivery_id)) if request.trigger_delivery_id else ""
             invoke_from = request.invoke_from
-            if request.execution_mode == "draft":
+            if request.execution_mode == RuntimeExecutionMode.DRAFT:
                 if trigger_delivery_id:
                     raise UnsupportedWorkflowError("Draft execution does not support trigger_delivery_id")
-                if invoke_from not in ("", "debugger"):
+                if invoke_from not in ("", RunnerInvokeFrom.DEBUGGER):
                     raise UnsupportedWorkflowError("Draft execution requires debugger invoke_from")
                 if request.root_node_id and len(request.root_node_id) > 255:
                     raise ValueError("Invalid root_node_id")
-                invoke_from = "debugger"
+                invoke_from = RunnerInvokeFrom.DEBUGGER
             elif trigger_delivery_id:
-                if invoke_from not in ("", "trigger"):
+                if invoke_from not in ("", RunnerInvokeFrom.TRIGGER):
                     raise UnsupportedWorkflowError("Trigger delivery requires trigger invoke_from")
                 if not request.root_node_id or len(request.root_node_id) > 255:
                     raise UnsupportedWorkflowError("Trigger delivery requires root_node_id")
-                invoke_from = "trigger"
+                invoke_from = RunnerInvokeFrom.TRIGGER
             else:
                 if request.root_node_id:
                     raise UnsupportedWorkflowError("root_node_id requires draft or trigger execution")
-                if invoke_from not in ("", "service-api", "web-app", "explore"):
+                if invoke_from and invoke_from not in PUBLISHED_INVOKE_FROM:
                     raise UnsupportedWorkflowError("Unsupported invoke_from")
-                invoke_from = invoke_from or "service-api"
+                invoke_from = invoke_from or RunnerInvokeFrom.SERVICE_API
             owner = _runner_owner(request.runner if request.HasField("runner") else None)
             conv_id = str(UUID(request.conversation_id)) if request.conversation_id else ""
             parent_msg_id = str(UUID(request.parent_message_id)) if request.parent_message_id else ""
@@ -1012,7 +1026,7 @@ class RuntimeHost(
                 authorized_scope=rt.RuntimeScope(
                     tenant_id=rev.tenant_id,
                     app_id=rev.app_id,
-                    environment_id="default",
+                    environment_id=DEFAULT_ENVIRONMENT_ID,
                     revision_id=rev.revision_id,
                     generation=rev.generation,
                 ),

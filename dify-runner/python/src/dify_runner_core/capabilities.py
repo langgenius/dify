@@ -7,13 +7,16 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
+from graphon.enums import BuiltinNodeTypes
 
+from .constants import MODEL_NODE_TYPES
 from .host_compute import (
     ExecuteCodeCallback,
     HttpProxyCallback,
     RenderTemplateCallback,
 )
 from .host_tool import ToolStream
+from .triggers import TRIGGER_NODE_TYPES
 
 ModelStream = Callable[[rt.InvokeModelRequest], Iterable[rt.ModelChunk]]
 CountTokens = Callable[[rt.CountTokensRequest], rt.CountTokensResponse]
@@ -30,24 +33,24 @@ SaveDraftVars = Callable[[rt.SaveDraftVarsRequest], rt.Empty]
 # Pure Graphon node types that require no host callback or external adapter.
 # Shared between the API publisher/selector and the standalone runner worker so
 # adding a self-contained Graphon node requires updating only one allowlist.
-LOCAL_NODES: frozenset[str] = frozenset(
-    {
-        "start",
-        "end",
-        "answer",
-        "if-else",
-        "variable-aggregator",
-        "list-operator",
-        "iteration",
-        "iteration-start",
-        "loop",
-        "loop-start",
-        "loop-end",
-        "assigner",
-        "trigger-webhook",
-        "trigger-schedule",
-        "trigger-plugin",
-    }
+LOCAL_NODES: frozenset[str] = (
+    frozenset(
+        {
+            BuiltinNodeTypes.START,
+            BuiltinNodeTypes.END,
+            BuiltinNodeTypes.ANSWER,
+            BuiltinNodeTypes.IF_ELSE,
+            BuiltinNodeTypes.VARIABLE_AGGREGATOR,
+            BuiltinNodeTypes.LIST_OPERATOR,
+            BuiltinNodeTypes.ITERATION,
+            BuiltinNodeTypes.ITERATION_START,
+            BuiltinNodeTypes.LOOP,
+            BuiltinNodeTypes.LOOP_START,
+            BuiltinNodeTypes.LOOP_END,
+            BuiltinNodeTypes.VARIABLE_ASSIGNER,
+        }
+    )
+    | TRIGGER_NODE_TYPES
 )
 
 
@@ -83,21 +86,21 @@ class HostCapabilities:
         """Return node types backed by installed host callbacks for the current run."""
         hosted: set[str] = set()
         if self.invoke is not None and has_revision:
-            hosted.update({"llm", "question-classifier", "parameter-extractor"})
+            hosted.update(MODEL_NODE_TYPES)
         if allow_form:
-            hosted.add("human-input")
+            hosted.add(BuiltinNodeTypes.HUMAN_INPUT)
         if not (has_revision and has_bundle):
             return hosted
         if self.tool_stream is not None:
-            hosted.add("tool")
+            hosted.add(BuiltinNodeTypes.TOOL)
         if self.retrieve is not None:
-            hosted.add("knowledge-retrieval")
+            hosted.add(BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL)
         if self.execute_code is not None:
-            hosted.add("code")
+            hosted.add(BuiltinNodeTypes.CODE)
         if self.render_template is not None:
-            hosted.add("template-transform")
+            hosted.add(BuiltinNodeTypes.TEMPLATE_TRANSFORM)
         if self.http_proxy is not None:
-            hosted.add("http-request")
+            hosted.add(BuiltinNodeTypes.HTTP_REQUEST)
         if self.read_bytes is not None or self.read_text is not None:
-            hosted.add("document-extractor")
+            hosted.add(BuiltinNodeTypes.DOCUMENT_EXTRACTOR)
         return hosted

@@ -17,6 +17,7 @@ from dify_app_proto.application.v1.application_pb2 import (
 )
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from dify_runner_core.capabilities import HostCapabilities
+from dify_runner_core.constants import PauseType, RuntimeExecutionMode, WorkflowEventName
 
 from .execution import execute
 
@@ -219,7 +220,7 @@ def handle(
         try:
             resume = None
             early_error = ""
-            if request.execution_mode == "resume":
+            if request.execution_mode == RuntimeExecutionMode.RESUME:
                 resume = rt.ResumeContext.FromString(raw_bundle)
                 raw_bundle = resume.revision_bundle
                 if resume.identity.attempt_id:
@@ -591,16 +592,16 @@ def handle(
                 )
             elif decision != b"C":
                 kind, payload = "workflow_failed", {"error": "runner connection lost"}
-            if client and kind == "workflow_paused":
+            if client and kind == WorkflowEventName.WORKFLOW_PAUSED:
                 # Never serialize checkpoint bytes into an observer frame.
                 try:
                     pause = client.pause.PauseRun(
                         rt.PauseRunRequest(
                             identity=identity,
                             run_id=request.run_id,
-                            pause_type="hitl_required"
+                            pause_type=PauseType.HITL_REQUIRED
                             if payload.get("node_id")
-                            else "scheduled_pause",
+                            else PauseType.SCHEDULED_PAUSE,
                             node_id=payload.get("node_id", ""),
                             checkpoint=payload["checkpoint"],
                             last_seq=payload["last_seq"],

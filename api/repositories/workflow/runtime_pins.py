@@ -7,12 +7,14 @@ from typing import Any
 from uuid import UUID
 
 from dify_runner_core.bundled_tools import Source
+from dify_runner_core.constants import EnvVarValueType, ToolProviderKind
 from dify_runner_core.tool_files import TextUpload, file_names
 from dify_runner_core.workflow_tool_sources import discover_sources
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from enums import WorkflowKind
+from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.start.entities import StartNodeData
 from models.enums import AppStatus
 from models.model import App, AppMode
@@ -39,7 +41,9 @@ def _tool_dsl(workflow: Workflow, allowed: ToolAllowlist) -> bytes:
         raise ValueError("Unsupported workflow context")
     graph = json.loads(workflow.graph)
     if any(
-        n["data"]["type"] == "tool" and n["data"].get("provider_type") in ("builtin", "plugin") for n in graph["nodes"]
+        n["data"]["type"] == BuiltinNodeTypes.TOOL
+        and n["data"].get("provider_type") in (ToolProviderKind.BUILTIN, ToolProviderKind.PLUGIN)
+        for n in graph["nodes"]
     ):
         return text_tool(workflow.graph, allowed, workflow.app_id)[1]
     nodes = []
@@ -47,11 +51,11 @@ def _tool_dsl(workflow: Workflow, allowed: ToolAllowlist) -> bytes:
         data = node["data"]
         kind = data["type"]
         fields = {
-            "start": {"variables"},
-            "end": {"outputs"},
-            "document-extractor": {"variable_selector"},
-            "llm": {"prompt_template", "context", "prompt_config"},
-            "tool": {
+            BuiltinNodeTypes.START: {"variables"},
+            BuiltinNodeTypes.END: {"outputs"},
+            BuiltinNodeTypes.DOCUMENT_EXTRACTOR: {"variable_selector"},
+            BuiltinNodeTypes.LLM: {"prompt_template", "context", "prompt_config"},
+            BuiltinNodeTypes.TOOL: {
                 "provider_id",
                 "provider_type",
                 "provider_name",
@@ -71,7 +75,7 @@ def _tool_dsl(workflow: Workflow, allowed: ToolAllowlist) -> bytes:
             raise ValueError("Unsupported workflow node")
         exported_fields = fields[kind] | {"type", "title", "version"}
         projected = {k: v for k, v in data.items() if k in exported_fields}
-        if kind == "llm":
+        if kind == BuiltinNodeTypes.LLM:
             model = chat_model(data)
             projected["model"] = {"name": model.name, "provider": model.provider, "mode": model.mode}
         nodes.append({"id": node["id"], "data": projected})
@@ -94,7 +98,8 @@ def _has_tool(workflow: Workflow) -> bool:
 def _has_workflow_tool(workflow: Workflow) -> bool:
     """Identify graphs containing at least one workflow tool node."""
     return any(
-        n.get("data", {}).get("type") == "tool" and n.get("data", {}).get("provider_type") == "workflow"
+        n.get("data", {}).get("type") == BuiltinNodeTypes.TOOL
+        and n.get("data", {}).get("provider_type") == ToolProviderKind.WORKFLOW
         for n in json.loads(workflow.graph)["nodes"]
     )
 
@@ -159,7 +164,7 @@ def pin_workflow_tools(
             # Deriving tool parameters from Start is safe only when the
             # published provider explicitly exposes exactly those inputs.
             parameters = provider.parameter_configurations
-            if any(p.form != "llm" for p in parameters) or sorted(p.name for p in parameters) != sorted(
+            if any(p.form != EnvVarValueType.LLM for p in parameters) or sorted(p.name for p in parameters) != sorted(
                 v.variable for v in source.start.variables
             ):
                 raise ValueError("Unsupported provider parameters")
@@ -265,7 +270,7 @@ def extractor_upload(
     (extractor,) = (n["data"] for n in json.loads(graph)["nodes"] if n["id"] == node_id)
     selector = extractor.get("variable_selector")
     if (
-        extractor.get("type") != "document-extractor"
+        extractor.get("type") != BuiltinNodeTypes.DOCUMENT_EXTRACTOR
         or not isinstance(selector, list)
         or len(selector) != 2
         or selector[0] != root
@@ -282,7 +287,11 @@ def _tool_edges(
     sources = pinned_sources(session, revision.tenant_id, revision.revision_id)
     for node_id in path:
         matches = [n["data"] for n in json.loads(graph)["nodes"] if n["id"] == node_id]
-        if len(matches) != 1 or matches[0].get("type") != "tool" or matches[0].get("provider_type") != "workflow":
+        if (
+            len(matches) != 1
+            or matches[0].get("type") != BuiltinNodeTypes.TOOL
+            or matches[0].get("provider_type") != ToolProviderKind.WORKFLOW
+        ):
             raise MissingPublicationError("Workflow Tool unavailable")
         source = sources.get(matches[0].get("provider_id"))
         if source is None:
@@ -377,7 +386,8 @@ def load_publication(
                 },
             )
     if any(
-        n["data"].get("type") == "tool" and n["data"].get("provider_type") in ("builtin", "plugin")
+        n["data"].get("type") == BuiltinNodeTypes.TOOL
+        and n["data"].get("provider_type") in (ToolProviderKind.BUILTIN, ToolProviderKind.PLUGIN)
         for n in json.loads(root.graph)["nodes"]
     ):
         return Publication(_tool_dsl(root, effective.read_only_tools), {})

@@ -27,7 +27,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
-from typing import Literal, cast
+from typing import cast
 from uuid import uuid4
 
 import grpc
@@ -83,6 +83,7 @@ from services import app_task_service
 from services.app_generate_service import AppGenerateService
 from services.app_runtime import (
     ChatModel,
+    CodeLanguageName,
     CountTokensFn,
     ExecuteCode,
     HttpProxy,
@@ -1433,7 +1434,7 @@ def test_differential_code_and_template_transform(
     monkeypatch.setattr(CodeExecutor, "execute_workflow_code_template", staticmethod(controlled_sandbox))
 
     def host_code(
-        _run: Run, lang: Literal["python3", "javascript"], code: str, inputs: dict[str, JsonValue]
+        _run: Run, lang: CodeLanguageName, code: str, inputs: dict[str, JsonValue]
     ) -> dict[str, JsonValue]:
         return controlled_sandbox(language=lang, code=code, inputs=inputs)
 

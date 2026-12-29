@@ -12,6 +12,7 @@ from dify_app_proto.application.v1.application_pb2 import (
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from dify_app_proto.runtime.v1.runtime_pb2 import StartRunContext
 from dify_runner_core.capabilities import LOCAL_NODES, HostCapabilities
+from dify_runner_core.constants import RuntimeExecutionMode, WorkflowEventName
 from dify_runner_core.graphon_events import graphon_event_to_application_event
 from dify_runner_core.triggers import TRIGGER_NODE_TYPES
 from graphon import dsl
@@ -30,13 +31,14 @@ from graphon.engine_events import (
     NodeRunSucceededEvent,
     NodeRunVariableUpdatedEvent,
 )
+from graphon.enums import BuiltinNodeTypes
 from graphon.runtime.execution import ROOT_FRAME_ID
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 
 NODE_EVENTS = {
-    NodeRunStartedEvent: "node_started",
-    NodeRunSucceededEvent: "node_finished",
-    NodeRunFailedEvent: "node_failed",
+    NodeRunStartedEvent: WorkflowEventName.NODE_STARTED,
+    NodeRunSucceededEvent: WorkflowEventName.NODE_FINISHED,
+    NodeRunFailedEvent: WorkflowEventName.NODE_FAILED,
 }
 
 
@@ -152,7 +154,7 @@ def execute(
             raise ValueError("Scheduling requires a self-contained graph")
         # Allow Human Input v2 in any workflow or chatflow graph when pause/approval is enabled.
         form_graph = (
-            "human-input" in kinds
+            BuiltinNodeTypes.HUMAN_INPUT in kinds
             and bool(request.revision_id)
             and bool(context.bundle_sha256)
             and (caps.approval is not None if checkpoint else request.allow_pause)
@@ -163,15 +165,15 @@ def execute(
             allow_form=form_graph,
         )
         if caps.workflow_tools:
-            hosted.add("tool")
+            hosted.add(BuiltinNodeTypes.TOOL)
         has_trigger = bool(kinds & TRIGGER_NODE_TYPES)
         if not plan.loadable and not form_graph and not (kinds & hosted) and not has_trigger:
             raise ValueError("invalid workflow")
         if kinds - LOCAL_NODES - hosted:
-            emit("workflow_failed", error="unsupported node type")
+            emit(WorkflowEventName.WORKFLOW_FAILED, error="unsupported node type")
             return
-        stream_text = "llm" in kinds
-        is_draft = request.execution_mode == "draft"
+        stream_text = BuiltinNodeTypes.LLM in kinds
+        is_draft = request.execution_mode == RuntimeExecutionMode.DRAFT
         draft_vars: dict[str, dict[str, object]] = {}
         if is_draft and request.root_node_id and caps.load_draft_vars is not None:
             loaded_draft = caps.load_draft_vars(rt.LoadDraftVarsRequest())
@@ -294,7 +296,7 @@ def execute(
                 emit(
                     "app_event",
                     event_pb=ApplicationEvent(
-                        event_type="message",
+                        event_type=WorkflowEventName.MESSAGE,
                         message=MessageEvent(
                             id=context.message_id,
                             answer=mod.replacement,
@@ -349,7 +351,7 @@ def execute(
                 emit(
                     "app_event",
                     event_pb=ApplicationEvent(
-                        event_type="message_replace",
+                        event_type=WorkflowEventName.MESSAGE_REPLACE,
                         message_replace=MessageEvent(
                             id=context.message_id,
                             answer=final_answer,
@@ -414,7 +416,7 @@ def execute(
             and not checkpoint
         ):
             hi_ids = {
-                n["id"] for n in graph["nodes"] if n["data"]["type"] == "human-input"
+                n["id"] for n in graph["nodes"] if n["data"]["type"] == BuiltinNodeTypes.HUMAN_INPUT
             }
             deferred = engine.runtime_state.take_deferred_ready_tasks()
             for task in deferred:
@@ -447,7 +449,7 @@ def execute(
                 emit(
                     "app_event",
                     event_pb=ApplicationEvent(
-                        event_type="message",
+                        event_type=WorkflowEventName.MESSAGE,
                         message=MessageEvent(
                             id=context.message_id,
                             answer=event.chunk,

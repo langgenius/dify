@@ -8,6 +8,7 @@ from threading import Condition, Lock
 from typing import Any
 
 from dify_app_proto.application.v1 import application_pb2 as pb
+from dify_runner_core.constants import DEFAULT_ENVIRONMENT_ID, RuntimeExecutionMode
 from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
 
@@ -77,14 +78,14 @@ def workflow_request(
         app_id=app.id,
         revision_id=workflow.id,
         run_id=run_id,
-        execution_mode="normal",
+        execution_mode=RuntimeExecutionMode.NORMAL,
         root_node_id=root_node_id or "",
         call_depth=call_depth,
         allow_pause=True,
         detail_view=True,
         actor=pb.ActorContext(
             tenant_id=app.tenant_id,
-            environment_id="default",
+            environment_id=DEFAULT_ENVIRONMENT_ID,
             user_id=user.id,
             user_from=user_from,
             invoke_from=invoke_from,
@@ -121,7 +122,7 @@ def chatflow_request(
         app_id=app.id,
         revision_id=workflow.id,
         run_id=run_id,
-        execution_mode="normal",
+        execution_mode=RuntimeExecutionMode.NORMAL,
         conversation_id=str(args.get("conversation_id") or ""),
         parent_message_id=str(args.get("parent_message_id") or ""),
         query=query.replace("\x00", ""),
@@ -129,7 +130,7 @@ def chatflow_request(
         detail_view=True,
         actor=pb.ActorContext(
             tenant_id=app.tenant_id,
-            environment_id="default",
+            environment_id=DEFAULT_ENVIRONMENT_ID,
             user_id=user.id,
             user_from=user_from,
             invoke_from=invoke_from,
@@ -164,7 +165,7 @@ def draft_workflow_request(
         revision_id=workflow.id,
         generation=generation,
         run_id=run_id,
-        execution_mode="draft",
+        execution_mode=RuntimeExecutionMode.DRAFT,
         root_node_id=root_node_id or "",
         conversation_id=str(args.get("conversation_id") or ""),
         parent_message_id=str(args.get("parent_message_id") or ""),
@@ -173,7 +174,7 @@ def draft_workflow_request(
         detail_view=True,
         actor=pb.ActorContext(
             tenant_id=app.tenant_id,
-            environment_id="default",
+            environment_id=DEFAULT_ENVIRONMENT_ID,
             user_id=account.id,
             user_from=UserFrom.ACCOUNT,
             invoke_from=InvokeFrom.DEBUGGER,
@@ -211,7 +212,7 @@ def trigger_workflow_request(
         app_id=app.id,
         revision_id=workflow.id,
         run_id=run_id,
-        execution_mode="normal",
+        execution_mode=RuntimeExecutionMode.NORMAL,
         root_node_id=root_node_id,
         trigger_delivery_id=trigger_delivery_id,
         call_depth=0,
@@ -219,7 +220,7 @@ def trigger_workflow_request(
         detail_view=True,
         actor=pb.ActorContext(
             tenant_id=app.tenant_id,
-            environment_id="default",
+            environment_id=DEFAULT_ENVIRONMENT_ID,
             user_id=user.id,
             user_from=user_from,
             invoke_from=InvokeFrom.TRIGGER,

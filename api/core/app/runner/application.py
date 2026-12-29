@@ -9,6 +9,7 @@ from typing import Any, Protocol
 import grpc
 from dify_app_proto.application.v1 import application_pb2 as app
 from dify_app_proto.application.v1.application_pb2_grpc import ApplicationServiceStub
+from dify_runner_core.constants import EVENT_FORMAT_HEADER, EVENT_FORMAT_TYPED, INNER_API_KEY_HEADER
 
 from core.app.entities.task_entities import WorkflowAppBlockingResponse, WorkflowAppPausedBlockingResponse
 from core.app.runner.events import stream_response
@@ -45,8 +46,8 @@ class GrpcApplication:
         if not key or not key.isascii() or not key.isprintable() or " " in key or timeout <= 0:
             raise ValueError("Invalid runner configuration")
         self._stub = ApplicationServiceStub(channel)
-        self._metadata = (("x-inner-api-key", key),)
-        self._typed = (*self._metadata, ("x-dify-event-format", "typed"))
+        self._metadata = ((INNER_API_KEY_HEADER, key),)
+        self._typed = (*self._metadata, (EVENT_FORMAT_HEADER, EVENT_FORMAT_TYPED))
         self._timeout = timeout
 
     def health_check(self) -> app.HealthCheckResponse:

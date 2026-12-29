@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from dify_app_proto.application.v1 import application_pb2 as app
 from dify_app_proto.routing.v1 import routing_pb2 as routing
+from dify_runner_core.constants import HttpApiKeyAuthType
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
@@ -1093,16 +1094,16 @@ def test_llm_env_secret_handles_http_auth_and_mixed_tools_admission(monkeypatch:
 
     # 2. HTTP authorization header resolution (bearer, basic user:pass, basic raw, custom)
     assert resolve_http_auth_header(
-        HttpAuthSpec(auth_type="bearer", api_key="{{#env.TOK#}}"), {"TOK": "abc123"}
+        HttpAuthSpec(auth_type=HttpApiKeyAuthType.BEARER, api_key="{{#env.TOK#}}"), {"TOK": "abc123"}
     ) == ("Authorization", "Bearer abc123")
     assert resolve_http_auth_header(
-        HttpAuthSpec(auth_type="basic", api_key="alice:{{#env.PW#}}"), {"PW": "s3cr3t"}
+        HttpAuthSpec(auth_type=HttpApiKeyAuthType.BASIC, api_key="alice:{{#env.PW#}}"), {"PW": "s3cr3t"}
     ) == ("Authorization", "Basic YWxpY2U6czNjcjN0")
     assert resolve_http_auth_header(
-        HttpAuthSpec(auth_type="basic", api_key="cHJlLWVuY29kZWQ="), {}
+        HttpAuthSpec(auth_type=HttpApiKeyAuthType.BASIC, api_key="cHJlLWVuY29kZWQ="), {}
     ) == ("Authorization", "Basic cHJlLWVuY29kZWQ=")
     assert resolve_http_auth_header(
-        HttpAuthSpec(auth_type="custom", api_key="{{#env.TOK#}}", header="X-API-Key"), {"TOK": "k-777"}
+        HttpAuthSpec(auth_type=HttpApiKeyAuthType.CUSTOM, api_key="{{#env.TOK#}}", header="X-API-Key"), {"TOK": "k-777"}
     ) == ("X-API-Key", "k-777")
 
     # 3. published_dsl resolves llm env var and strips HTTP authorization api_key completely

@@ -11,6 +11,7 @@ import grpc
 from dify_app_proto.application.v1 import application_pb2 as app
 from dify_app_proto.runtime.client import GrpcRuntimeClient
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
+from dify_runner_core.constants import DEFAULT_ENVIRONMENT_ID, PauseType, WorkflowEventName
 from pydantic import BaseModel, Field
 
 from configs import dify_config
@@ -84,10 +85,10 @@ def resume_approval(
         revision_id=revision_id,
         generation=header.generation,
         pause_id=pause_id,
-        pause_type="hitl_required",
+        pause_type=PauseType.HITL_REQUIRED,
         actor=app.ActorContext(
             tenant_id=tenant_id,
-            environment_id="default",
+            environment_id=DEFAULT_ENVIRONMENT_ID,
             user_id=end_user_id,
             user_from=UserFrom.END_USER,
             invoke_from=InvokeFrom.SERVICE_API,
@@ -97,7 +98,7 @@ def resume_approval(
         application = GrpcApplication(channel, key=key, timeout=5)
         # The first event confirms admission. The runner owns execution after the observer detaches.
         with closing(application.resume_run(request)) as events:
-            if next(events).WhichOneof("event") != "workflow_started":
+            if next(events).WhichOneof("event") != WorkflowEventName.WORKFLOW_STARTED:
                 raise RuntimeError("Runner did not confirm approval resume")
 
 
@@ -163,7 +164,7 @@ def bind_runtime(entity: WorkflowAppGenerateEntity, *, published: bool) -> Gener
             scope=rt.RuntimeScope(
                 tenant_id=config.tenant_id,
                 app_id=config.app_id,
-                environment_id="default",
+                environment_id=DEFAULT_ENVIRONMENT_ID,
                 revision_id=config.workflow_id,
             ),
             end_user_id=entity.user_id,
@@ -201,7 +202,7 @@ def verify_local_pause(
                 tenant_id=config.tenant_id,
                 app_id=config.app_id,
                 revision_id=config.workflow_id,
-                environment_id="default",
+                environment_id=DEFAULT_ENVIRONMENT_ID,
             ),
             end_user_id=entity.user_id,
         ),
@@ -232,7 +233,7 @@ def verify_publication(
     request = rt.FetchRevisionBundleRequest(
         tenant_id=tenant_id,
         app_id=app_id,
-        environment_id="default",
+        environment_id=DEFAULT_ENVIRONMENT_ID,
         revision_id=revision_id,
         verify_for_end_user_id=end_user_id,
     )

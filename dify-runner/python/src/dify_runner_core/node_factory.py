@@ -52,6 +52,7 @@ from graphon.runtime import RuntimeState, VariablePool
 from graphon.runtime.init_params import InitParams
 
 from .capabilities import HostCapabilities, ModelStream
+from .constants import EXTERNAL_TOOL_PROVIDER_TYPES, ToolProviderKind
 from .host_chat import HostChat, HostMemory
 from .host_compute import (
     ExecuteCodeCallback,
@@ -213,18 +214,13 @@ class RunnerNodeFactory(SlimDslNodeFactory):
 
     def _text_tool(self, payload):
         data = ToolNodeData.model_validate(payload)
-        if self.tool_stream is None or data.provider_type not in {
-            "builtin",
-            "plugin",
-            "api",
-            "mcp",
-        }:
+        if self.tool_stream is None or data.provider_type not in EXTERNAL_TOOL_PROVIDER_TYPES:
             raise ValueError("Unsupported hosted tool")
         return data
 
     def validate_node(self, node_config):
         req = self._node_request(node_config)
-        if req.node_type == "document-extractor":
+        if req.node_type == BuiltinNodeTypes.DOCUMENT_EXTRACTOR:
             if (
                 self.capabilities.read_bytes is None
                 and self.capabilities.read_text is None
@@ -232,35 +228,35 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                 raise ValueError("Missing host document reader")
             DocumentExtractorNodeData.model_validate(req.data_payload)
             return DocumentExtractorNode.execution_type
-        if req.node_type == "code":
+        if req.node_type == BuiltinNodeTypes.CODE:
             if self.execute_code is None:
                 raise ValueError("Missing host code executor")
             CodeNodeData.model_validate(req.data_payload)
             return CodeNode.execution_type
-        if req.node_type == "template-transform":
+        if req.node_type == BuiltinNodeTypes.TEMPLATE_TRANSFORM:
             if self.render_template is None:
                 raise ValueError("Missing host template renderer")
             TemplateTransformNodeData.model_validate(req.data_payload)
             return TemplateTransformNode.execution_type
-        if req.node_type == "http-request":
+        if req.node_type == BuiltinNodeTypes.HTTP_REQUEST:
             if self.http_proxy is None:
                 raise ValueError("Missing host HTTP proxy")
             HttpRequestNodeData.model_validate(req.data_payload)
             return HttpRequestNode.execution_type
-        if req.node_type == "human-input":
+        if req.node_type == BuiltinNodeTypes.HUMAN_INPUT:
             from .nodes.host_form import ApprovalData, HostApproval
 
             ApprovalData.model_validate(req.data_payload)
             return HostApproval.execution_type
-        if req.node_type == "knowledge-retrieval":
+        if req.node_type == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL:
             from .nodes.host_knowledge import HostKnowledgeNode, SearchData
 
             if self.retrieve is None:
                 raise ValueError("Missing knowledge host")
             SearchData.model_validate(req.data_payload)
             return HostKnowledgeNode.execution_type
-        if req.node_type == "tool":
-            if req.data_payload.get("provider_type") == "workflow":
+        if req.node_type == BuiltinNodeTypes.TOOL:
+            if req.data_payload.get("provider_type") == ToolProviderKind.WORKFLOW:
                 from .nodes.workflow_tool import DifyWorkflowToolNode
 
                 data = ToolNodeData.model_validate(req.data_payload)
@@ -269,12 +265,12 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                 return DifyWorkflowToolNode.execution_type
             self._text_tool(req.data_payload)
             return ToolNode.execution_type
-        if req.node_type == "question-classifier":
+        if req.node_type == BuiltinNodeTypes.QUESTION_CLASSIFIER:
             if self.invoke is None:
                 raise ValueError("Missing host model stream")
             QuestionClassifierNodeData.model_validate(req.data_payload)
             return QuestionClassifierNode.execution_type
-        if req.node_type == "parameter-extractor":
+        if req.node_type == BuiltinNodeTypes.PARAMETER_EXTRACTOR:
             if self.invoke is None:
                 raise ValueError("Missing host model stream")
             ParameterExtractorNodeData.model_validate(req.data_payload)
@@ -288,14 +284,14 @@ class RunnerNodeFactory(SlimDslNodeFactory):
         if req.node_type == TRIGGER_PLUGIN_NODE_TYPE:
             TriggerEventNodeData.model_validate(req.data_payload)
             return TriggerEventNode.execution_type
-        if req.node_type != "llm":
+        if req.node_type != BuiltinNodeTypes.LLM:
             return super().validate_node(node_config)
         LLMNodeData.model_validate(req.data_payload)
         return DifyLLMNode.execution_type
 
     def create_node(self, node_config):
         req = self._node_request(node_config)
-        if req.node_type == "document-extractor":
+        if req.node_type == BuiltinNodeTypes.DOCUMENT_EXTRACTOR:
             from .nodes.text_extractor import TextExtractor
 
             read_bytes = self.capabilities.read_bytes
@@ -318,7 +314,7 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                     else None
                 ),
             )
-        if req.node_type == "code":
+        if req.node_type == BuiltinNodeTypes.CODE:
             if self.execute_code is None:
                 raise ValueError("Missing host code executor")
             return create_node(
@@ -341,7 +337,7 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                     ),
                 },
             )
-        if req.node_type == "template-transform":
+        if req.node_type == BuiltinNodeTypes.TEMPLATE_TRANSFORM:
             if self.render_template is None:
                 raise ValueError("Missing host template renderer")
             return create_node(
@@ -357,7 +353,7 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                     "max_output_length": 80000,
                 },
             )
-        if req.node_type == "http-request":
+        if req.node_type == BuiltinNodeTypes.HTTP_REQUEST:
             if self.http_proxy is None:
                 raise ValueError("Missing host HTTP proxy")
             return create_node(
@@ -384,7 +380,7 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                     ),
                 },
             )
-        if req.node_type == "human-input":
+        if req.node_type == BuiltinNodeTypes.HUMAN_INPUT:
             from .nodes.host_form import ApprovalData, HostApproval
 
             return create_node(
@@ -395,7 +391,7 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                 runtime_state=self.runtime_state,
                 dependencies={"outcome": self.approval},
             )
-        if req.node_type == "knowledge-retrieval":
+        if req.node_type == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL:
             from .nodes.host_knowledge import HostKnowledgeNode, SearchData
 
             if self.retrieve is None:
@@ -408,8 +404,8 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                 runtime_state=self.runtime_state,
                 dependencies={"retrieve": self.retrieve},
             )
-        if req.node_type == "tool":
-            if req.data_payload.get("provider_type") == "workflow":
+        if req.node_type == BuiltinNodeTypes.TOOL:
+            if req.data_payload.get("provider_type") == ToolProviderKind.WORKFLOW:
                 from .bundled_tools import ToolRuntime
                 from .nodes.workflow_tool import DifyWorkflowToolNode
 
@@ -442,7 +438,7 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                     "tool_file_manager": None,
                 },
             )
-        if req.node_type == "question-classifier":
+        if req.node_type == BuiltinNodeTypes.QUESTION_CLASSIFIER:
             if self.invoke is None:
                 raise ValueError("Missing host model stream")
             qc_data = QuestionClassifierNodeData.model_validate(req.data_payload)
@@ -475,7 +471,7 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                     memory=memory,
                 ),
             )
-        if req.node_type == "parameter-extractor":
+        if req.node_type == BuiltinNodeTypes.PARAMETER_EXTRACTOR:
             if self.invoke is None:
                 raise ValueError("Missing host model stream")
             pe_data = ParameterExtractorNodeData.model_validate(req.data_payload)
@@ -526,7 +522,7 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                 init_params=self.init_params,
                 runtime_state=self.runtime_state,
             )
-        if req.node_type != "llm":
+        if req.node_type != BuiltinNodeTypes.LLM:
             return super().create_node(node_config)
         data = LLMNodeData.model_validate(req.data_payload)
         if self.invoke is None:

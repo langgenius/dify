@@ -5,6 +5,7 @@ from functools import cache
 from typing import Final, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
+from dify_runner_core.constants import RuntimeBackend
 from pydantic import (
     AliasChoices,
     Field,
@@ -880,8 +881,9 @@ class InnerAPIConfig(BaseSettings):
     APP_RUNNER_RESUME_ENDPOINT: str | None = Field(
         default=None, description="Trusted Application gRPC host:port for direct approval resumes after commit"
     )
-    WORKFLOW_RUNTIME_BACKEND: Literal["legacy", "apprunner"] = Field(
-        default="legacy", description="Enable standalone dispatch for explicitly selected Service API publications"
+    WORKFLOW_RUNTIME_BACKEND: RuntimeBackend = Field(
+        default=RuntimeBackend.LEGACY,
+        description="Enable standalone dispatch for explicitly selected Service API publications",
     )
     APP_RUNNER_ENDPOINT: str | None = Field(
         default=None, description="Stable Application gRPC host:port for CE invocation, stop and replay"

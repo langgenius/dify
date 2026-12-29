@@ -10,6 +10,7 @@ from typing import Any
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from graphon.dsl.entities import DslCredentials
 from graphon.engine import Engine
+from graphon.enums import BuiltinNodeTypes
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.graph import Graph
 from graphon.nodes.document_extractor import DocumentExtractorNodeData
@@ -19,7 +20,13 @@ from graphon.nodes.tool.entities import ToolNodeData
 from graphon.nodes.tool_runtime_entities import ToolRuntimeHandle, ToolRuntimeParameter
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.runtime.init_params import InitParams
+from graphon.variables.input_entities import VariableEntityType
 
+from .constants import (
+    ALL_TOOL_PROVIDER_TYPES,
+    TEXT_INPUT_VARIABLE_TYPES,
+    ToolProviderKind,
+)
 from .host_tool import ToolStream
 from .node_factory import ModelStream, RunnerNodeFactory, create_node
 from .nodes.workflow_tool import DifyWorkflowToolNode
@@ -65,39 +72,38 @@ class Source:
         if strict:
             for node in nodes:
                 data = node["data"]
-                if data["type"] == "tool":
+                if data["type"] == BuiltinNodeTypes.TOOL:
                     tool = ToolNodeData.model_validate(data)
                     if (
-                        tool.provider_type not in {"workflow", "builtin", "plugin"}
+                        tool.provider_type
+                        not in {
+                            ToolProviderKind.WORKFLOW,
+                            ToolProviderKind.BUILTIN,
+                            ToolProviderKind.PLUGIN,
+                        }
                         or tool.credential_id
                         or tool.tool_configurations
                     ):
                         raise ValueError("Unsupported tool")
-                elif data["type"] == "llm":
+                elif data["type"] == BuiltinNodeTypes.LLM:
                     LLMNodeData.model_validate(data)
-                elif data["type"] == "document-extractor":
+                elif data["type"] == BuiltinNodeTypes.DOCUMENT_EXTRACTOR:
                     DocumentExtractorNodeData.model_validate(data)
-                elif data["type"] not in {"start", "end"}:
+                elif data["type"] not in {BuiltinNodeTypes.START, BuiltinNodeTypes.END}:
                     raise ValueError("Unsupported bundled node")
         else:
             for node in nodes:
                 data = node["data"]
-                if data["type"] == "tool":
+                if data["type"] == BuiltinNodeTypes.TOOL:
                     tool = ToolNodeData.model_validate(data)
-                    if tool.provider_type not in {
-                        "workflow",
-                        "builtin",
-                        "plugin",
-                        "api",
-                        "mcp",
-                    }:
+                    if tool.provider_type not in ALL_TOOL_PROVIDER_TYPES:
                         raise ValueError("Unsupported tool")
-        (root,) = [n for n in nodes if n["data"]["type"] == "start"]
+        (root,) = [n for n in nodes if n["data"]["type"] == BuiltinNodeTypes.START]
         start = StartNodeData.model_validate(root["data"])
         if strict:
             file_names(start)
             if any(
-                v.type not in {"text-input", "paragraph", "file"}
+                v.type not in (TEXT_INPUT_VARIABLE_TYPES | {VariableEntityType.FILE})
                 for v in start.variables
             ):
                 raise ValueError("Unsupported input")
@@ -117,7 +123,7 @@ class Source:
             value = inputs.get(variable.variable, variable.default)
             if value is None and not variable.required:
                 continue
-            if variable.type == "file":
+            if variable.type == VariableEntityType.FILE:
                 upload = TextUpload.model_validate(value)
                 file_id = str(upload.upload_file_id)
                 value = File(

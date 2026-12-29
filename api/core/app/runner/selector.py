@@ -6,6 +6,14 @@ from typing import Any
 
 from dify_app_proto.application.v1 import application_pb2 as pb
 from dify_app_proto.routing.v1 import routing_pb2 as routing
+from dify_runner_core.constants import (
+    CUSTOM_NOTE_NODE_TYPE,
+    ENV_VARIABLE_NAMESPACE,
+    FILE_START_VARIABLE_TYPES,
+    SCALAR_START_VARIABLE_TYPES,
+    RuntimeBackend,
+    ToolProviderKind,
+)
 from dify_runner_core.triggers import is_trigger_node_type
 
 from configs import dify_config
@@ -20,6 +28,8 @@ from core.app.runner.embedded import (
     workflow_request,
 )
 from core.app.runner.policy import runtime_policy_from_config
+from graphon.enums import BuiltinNodeTypes
+from graphon.variables.types import SegmentType
 from models.account import Account
 from models.enums import EndUserType
 from models.model import App, AppMode, EndUser
@@ -34,7 +44,15 @@ from services.app_runtime import (
 )
 
 _LOCAL_SECRET_BLOCKED_NODES = frozenset(
-    {"if-else", "loop", "list-operator", "assigner", "variable-aggregator", "end", "answer"}
+    {
+        BuiltinNodeTypes.IF_ELSE,
+        BuiltinNodeTypes.LOOP,
+        BuiltinNodeTypes.LIST_OPERATOR,
+        BuiltinNodeTypes.VARIABLE_ASSIGNER,
+        BuiltinNodeTypes.VARIABLE_AGGREGATOR,
+        BuiltinNodeTypes.END,
+        BuiltinNodeTypes.ANSWER,
+    }
 )
 
 
@@ -43,7 +61,11 @@ def _node_references_secret(node_data: object, secret_names: set[str]) -> bool:
     if not secret_names:
         return False
     serialized = json.dumps(node_data)
-    return any(f'"env", "{name}"' in serialized or f"{{{{#env.{name}#}}}}" in serialized for name in secret_names)
+    return any(
+        f'"{ENV_VARIABLE_NAMESPACE}", "{name}"' in serialized
+        or f"{{{{#{ENV_VARIABLE_NAMESPACE}.{name}#}}}}" in serialized
+        for name in secret_names
+    )
 
 
 def _has_unsupported_env_vars(workflow: Workflow) -> bool:
@@ -57,7 +79,7 @@ def _has_unsupported_env_vars(workflow: Workflow) -> bool:
         if not isinstance(item, dict):
             return True
         vtype = item.get("value_type")
-        if vtype == "secret":
+        if vtype == SegmentType.SECRET:
             name = item.get("name")
             if not isinstance(name, str) or not name:
                 return True
@@ -68,7 +90,7 @@ def _has_unsupported_env_vars(workflow: Workflow) -> bool:
         return True
     if secret_names:
         for node in workflow.graph_dict.get("nodes", []):
-            if not isinstance(node, dict) or node.get("type") == "custom-note":
+            if not isinstance(node, dict) or node.get("type") == CUSTOM_NOTE_NODE_TYPE:
                 continue
             data = node.get("data")
             if isinstance(data, dict) and data.get("type") in _LOCAL_SECRET_BLOCKED_NODES:
@@ -79,22 +101,28 @@ def _has_unsupported_env_vars(workflow: Workflow) -> bool:
 
 def _admitted_graph(app: App, workflow: Workflow, args: Mapping[str, Any], policy: RuntimePolicy) -> bool:
     """Mirror SQLRuntimeStore._publication_data admission rules across standard, HITL, knowledge, and tool graphs."""
-    nodes = [n for n in workflow.graph_dict.get("nodes", []) if isinstance(n, dict) and n.get("type") != "custom-note"]
+    nodes = [
+        n
+        for n in workflow.graph_dict.get("nodes", [])
+        if isinstance(n, dict) and n.get("type") != CUSTOM_NOTE_NODE_TYPE
+    ]
     node_types = {n.get("data", {}).get("type") for n in nodes if isinstance(n.get("data"), dict)}
-    if "human-input" in node_types:
+    if BuiltinNodeTypes.HUMAN_INPUT in node_types:
         if not policy.allow_human_input:
             return False
         for node in nodes:
-            if isinstance(node.get("data"), dict) and node["data"].get("type") == "human-input":
+            if isinstance(node.get("data"), dict) and node["data"].get("type") == BuiltinNodeTypes.HUMAN_INPUT:
                 try:
                     human_input_node_data(workflow.graph, str(node["id"]))
                 except UnsupportedWorkflowError:
                     return False
-    if "knowledge-retrieval" in node_types and not policy.allow_knowledge:
+    if BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL in node_types and not policy.allow_knowledge:
         return False
-    if "tool" in node_types:
-        tool_nodes = [n for n in nodes if isinstance(n.get("data"), dict) and n["data"].get("type") == "tool"]
-        if any(n["data"].get("provider_type") == "workflow" for n in tool_nodes):
+    if BuiltinNodeTypes.TOOL in node_types:
+        tool_nodes = [
+            n for n in nodes if isinstance(n.get("data"), dict) and n["data"].get("type") == BuiltinNodeTypes.TOOL
+        ]
+        if any(n["data"].get("provider_type") == ToolProviderKind.WORKFLOW for n in tool_nodes):
             if not policy.allow_tools:
                 return False
         elif not policy.allow_tools:
@@ -147,7 +175,7 @@ def select_backend(
     """Choose embedded or standalone backend for a new published request without selecting a runner instance."""
     policy = runtime_policy_from_config()
     if (
-        dify_config.WORKFLOW_RUNTIME_BACKEND != "apprunner"
+        dify_config.WORKFLOW_RUNTIME_BACKEND != RuntimeBackend.APP_RUNNER
         or (app.tenant_id, app.id, workflow.id) not in dify_config.APP_RUNNER_ROUTES
         or workflow.id != app.workflow_id
         or workflow.version == Workflow.VERSION_DRAFT
@@ -164,13 +192,13 @@ def select_backend(
         n["data"]
         for n in workflow.graph_dict.get("nodes", [])
         if isinstance(n, dict)
-        and n.get("type") != "custom-note"
+        and n.get("type") != CUSTOM_NOTE_NODE_TYPE
         and isinstance(n.get("data"), dict)
-        and n["data"].get("type") == "start"
+        and n["data"].get("type") == BuiltinNodeTypes.START
     ]
-    allowed_var_types = {"text-input", "paragraph", "number", "select", "checkbox"}
+    allowed_var_types = set(SCALAR_START_VARIABLE_TYPES)
     if policy.allow_uploads:
-        allowed_var_types.update({"file", "file-list"})
+        allowed_var_types.update(FILE_START_VARIABLE_TYPES)
     if len(starts) != 1 or any(v.get("type") not in allowed_var_types for v in starts[0].get("variables", [])):
         return routing.BACKEND_KIND_EMBEDDED
     return routing.BACKEND_KIND_STANDALONE
@@ -265,7 +293,7 @@ def selected_draft_request(
     """Build an InvokeRequest for an opted-in Studio Draft debugging run (Workflow or Chatflow), or None."""
     policy = runtime_policy_from_config()
     if (
-        dify_config.WORKFLOW_RUNTIME_BACKEND != "apprunner"
+        dify_config.WORKFLOW_RUNTIME_BACKEND != RuntimeBackend.APP_RUNNER
         or (app.tenant_id, app.id, workflow.id) not in dify_config.APP_RUNNER_ROUTES
         or workflow.version != Workflow.VERSION_DRAFT
         or app.mode not in {AppMode.WORKFLOW, AppMode.ADVANCED_CHAT}
@@ -302,7 +330,7 @@ def selected_trigger_request(
     """Build an InvokeRequest for an opted-in async trigger workflow (webhook/schedule/plugin), or None for embedded."""
     policy = runtime_policy_from_config()
     if (
-        dify_config.WORKFLOW_RUNTIME_BACKEND != "apprunner"
+        dify_config.WORKFLOW_RUNTIME_BACKEND != RuntimeBackend.APP_RUNNER
         or (app.tenant_id, app.id, workflow.id) not in dify_config.APP_RUNNER_ROUTES
         or app.mode != AppMode.WORKFLOW
         or workflow.type != WorkflowType.WORKFLOW
@@ -319,7 +347,7 @@ def selected_trigger_request(
     node_types = {
         n.get("id"): n.get("data", {}).get("type")
         for n in workflow.graph_dict.get("nodes", [])
-        if isinstance(n, dict) and n.get("type") != "custom-note" and isinstance(n.get("data"), dict)
+        if isinstance(n, dict) and n.get("type") != CUSTOM_NOTE_NODE_TYPE and isinstance(n.get("data"), dict)
     }
     root_type = node_types.get(root_node_id)
     if not isinstance(root_type, str) or not is_trigger_node_type(root_type):

@@ -12,7 +12,28 @@ from typing import Literal, Protocol, Self
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from dify_runner_core.capabilities import LOCAL_NODES
+from dify_runner_core.constants import (
+    CUSTOM_NOTE_NODE_TYPE,
+    ENV_VARIABLE_NAMESPACE,
+    EXTERNAL_TOOL_PROVIDER_TYPES,
+    MODEL_NODE_TYPES,
+    TEXT_INPUT_VARIABLE_TYPES,
+    CredentialSource,
+    EnvVarValueType,
+    HttpApiKeyAuthType,
+    HttpAuthMode,
+    MetadataFilteringMode,
+    RetrievalMode,
+    ToolProviderKind,
+)
+from dify_runner_core.triggers import (
+    TRIGGER_PLUGIN_NODE_TYPE,
+    TRIGGER_SCHEDULE_NODE_TYPE,
+    TRIGGER_WEBHOOK_NODE_TYPE,
+)
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError, model_validator
+
+from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionStatus
 
 _object = TypeAdapter(dict[str, JsonValue])
 _local_nodes = LOCAL_NODES
@@ -59,9 +80,9 @@ class CodeLanguageName(StrEnum):
 
 
 class NodeExecutionOutcome(StrEnum):
-    SUCCEEDED = "succeeded"
-    FAILED = "failed"
-    EXCEPTION = "exception"
+    SUCCEEDED = WorkflowNodeExecutionStatus.SUCCEEDED
+    FAILED = WorkflowNodeExecutionStatus.FAILED
+    EXCEPTION = WorkflowNodeExecutionStatus.EXCEPTION
 
 
 STANDALONE_PAUSE_KEY_PREFIX = "runner-pause/"
@@ -269,7 +290,7 @@ class TemplateNodeSpec:
 class HttpAuthSpec:
     """Host-resolved HTTP Request authentication configuration (never exported to the runner)."""
 
-    auth_type: Literal["bearer", "basic", "custom"]
+    auth_type: HttpApiKeyAuthType
     api_key: str
     header: str = ""
 
@@ -299,9 +320,9 @@ def resolve_http_auth_header(auth: HttpAuthSpec, env_values: Mapping[str, str]) 
     header_name = auth.header or "Authorization"
     if not header_name.isascii() or any(ch in header_name for ch in "\r\n:"):
         raise UnsupportedWorkflowError("Invalid HTTP authentication header name")
-    if auth.auth_type == "bearer":
+    if auth.auth_type == HttpApiKeyAuthType.BEARER:
         return header_name, f"Bearer {resolved}"
-    if auth.auth_type == "basic":
+    if auth.auth_type == HttpApiKeyAuthType.BASIC:
         encoded = resolved if ":" not in resolved else base64.b64encode(resolved.encode("utf-8")).decode("utf-8")
         return header_name, f"Basic {encoded}"
     return header_name, resolved
@@ -364,15 +385,15 @@ class KnowledgeSearch(BaseModel):
     dataset_ids: tuple[UUID, ...] = Field(min_length=1, max_length=32)
     multiple_retrieval_config: RetrievalSettings | None = None
     single_retrieval_config: SingleRetrievalSettings | None = None
-    retrieval_mode: Literal["multiple", "single"] = "multiple"
-    metadata_filtering_mode: Literal["disabled", "automatic", "manual"] = "disabled"
+    retrieval_mode: RetrievalMode = RetrievalMode.MULTIPLE
+    metadata_filtering_mode: MetadataFilteringMode = MetadataFilteringMode.DISABLED
     metadata_filtering_conditions: dict[str, JsonValue] | None = None
     metadata_model_config: dict[str, JsonValue] | None = None
     strict_start_query: bool = False
 
     @property
     def effective_top_k(self) -> int:
-        if self.retrieval_mode == "single" and self.single_retrieval_config is not None:
+        if self.retrieval_mode == RetrievalMode.SINGLE and self.single_retrieval_config is not None:
             return self.single_retrieval_config.top_k
         if self.multiple_retrieval_config is not None:
             return self.multiple_retrieval_config.top_k
@@ -447,10 +468,14 @@ def knowledge_node_spec(graph: str, node_id: str) -> KnowledgeSearch:
         (node,) = (
             n
             for n in nodes
-            if isinstance(n, dict) and n.get("id") == node_id and n.get("data", {}).get("type") == "knowledge-retrieval"
+            if isinstance(n, dict)
+            and n.get("id") == node_id
+            and n.get("data", {}).get("type") == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL
         )
         data = node["data"]
-        starts = [n["id"] for n in nodes if isinstance(n, dict) and n.get("data", {}).get("type") == "start"]
+        starts = [
+            n["id"] for n in nodes if isinstance(n, dict) and n.get("data", {}).get("type") == BuiltinNodeTypes.START
+        ]
         selector = tuple(data["query_variable_selector"])
         strict_start = len(nodes) == 3 and bool(starts) and selector[0] == starts[0]
         spec = KnowledgeSearch.model_validate({**data, "node_id": node_id, "strict_start_query": strict_start})
@@ -466,9 +491,9 @@ def knowledge_graph(graph: str) -> tuple[KnowledgeSearch, bytes]:
     try:
         doc = json.loads(graph)
         nodes = doc["nodes"]
-        (start,) = (n for n in nodes if n["data"]["type"] == "start")
-        (search,) = (n for n in nodes if n["data"]["type"] == "knowledge-retrieval")
-        (end,) = (n for n in nodes if n["data"]["type"] == "end")
+        (start,) = (n for n in nodes if n["data"]["type"] == BuiltinNodeTypes.START)
+        (search,) = (n for n in nodes if n["data"]["type"] == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL)
+        (end,) = (n for n in nodes if n["data"]["type"] == BuiltinNodeTypes.END)
         s, k, e = start["id"], search["id"], end["id"]
         data = search["data"]
         spec = KnowledgeSearch.model_validate({**data, "node_id": k, "strict_start_query": True})
@@ -479,7 +504,7 @@ def knowledge_graph(graph: str) -> tuple[KnowledgeSearch, bytes]:
             or len({s, k, e}) != 3
             or len(doc["edges"]) != 2
             or {(a["source"], a["target"]) for a in doc["edges"]} != {(s, k), (k, e)}
-            or variable["type"] not in ("text-input", "paragraph")
+            or variable["type"] not in TEXT_INPUT_VARIABLE_TYPES
             or spec.query_variable_selector != (s, variable["variable"])
             or len(set(spec.dataset_ids)) != len(spec.dataset_ids)
             or data.get("version", "1") != "1"
@@ -556,7 +581,7 @@ class TextTool(BaseModel):
 type StreamTool = Callable[[Run, TextTool, dict[str, JsonValue]], Iterator[str | ToolOutputEvent]]
 
 
-_HOSTED_TOOL_PROVIDER_TYPES = frozenset({"builtin", "plugin", "api", "mcp"})
+_HOSTED_TOOL_PROVIDER_TYPES = EXTERNAL_TOOL_PROVIDER_TYPES
 
 
 def tool_node_spec(graph: str, node_id: str, source_app_id: str) -> TextTool:
@@ -566,13 +591,13 @@ def tool_node_spec(graph: str, node_id: str, source_app_id: str) -> TextTool:
         (node,) = (
             n
             for n in doc["nodes"]
-            if isinstance(n, dict) and n.get("id") == node_id and n.get("data", {}).get("type") == "tool"
+            if isinstance(n, dict) and n.get("id") == node_id and n.get("data", {}).get("type") == BuiltinNodeTypes.TOOL
         )
         data = node["data"]
         provider_type = data["provider_type"]
         if provider_type not in _HOSTED_TOOL_PROVIDER_TYPES:
             raise ValueError
-        if (data.get("credential_source") or "workspace") != "workspace":
+        if (data.get("credential_source") or CredentialSource.WORKSPACE) != CredentialSource.WORKSPACE:
             raise UnsupportedWorkflowError("Non-workspace tool credential source is unsupported")
         configs = data.get("tool_configurations")
         return TextTool(
@@ -597,9 +622,9 @@ def text_tool(graph: str, allowed: ToolAllowlist, source_app_id: str) -> tuple[T
     try:
         doc = json.loads(graph)
         nodes = doc["nodes"]
-        (start,) = (n for n in nodes if n["data"]["type"] == "start")
-        (tool,) = (n for n in nodes if n["data"]["type"] == "tool")
-        (end,) = (n for n in nodes if n["data"]["type"] == "end")
+        (start,) = (n for n in nodes if n["data"]["type"] == BuiltinNodeTypes.START)
+        (tool,) = (n for n in nodes if n["data"]["type"] == BuiltinNodeTypes.TOOL)
+        (end,) = (n for n in nodes if n["data"]["type"] == BuiltinNodeTypes.END)
         s, t, e = start["id"], tool["id"], end["id"]
         data = tool["data"]
         if (
@@ -608,7 +633,7 @@ def text_tool(graph: str, allowed: ToolAllowlist, source_app_id: str) -> tuple[T
             or len(doc["edges"]) != 2
             or {(edge["source"], edge["target"]) for edge in doc["edges"]} != {(s, t), (t, e)}
             or (data["provider_type"], data["provider_id"], data["tool_name"]) not in allowed
-            or data.get("credential_source", "workspace") != "workspace"
+            or data.get("credential_source", CredentialSource.WORKSPACE) != CredentialSource.WORKSPACE
             or data.get("credential_id")
             or data.get("tool_configurations")
             or data.get("error_strategy")
@@ -617,7 +642,7 @@ def text_tool(graph: str, allowed: ToolAllowlist, source_app_id: str) -> tuple[T
         ):
             raise ValueError
         variables = start["data"]["variables"]
-        names = {v["variable"] for v in variables if v["type"] in ("text-input", "paragraph")}
+        names = {v["variable"] for v in variables if v["type"] in TEXT_INPUT_VARIABLE_TYPES}
         if len(names) != len(variables):
             raise ValueError
         bindings: dict[str, str] = {}
@@ -894,7 +919,7 @@ class RuntimeStore(Protocol):
         ...
 
 
-_MODEL_NODE_TYPES = frozenset({"llm", "question-classifier", "parameter-extractor"})
+_MODEL_NODE_TYPES = MODEL_NODE_TYPES
 
 
 def parse_llm_env_vars(serialized_variables: str | None) -> dict[str, ChatModel]:
@@ -912,7 +937,7 @@ def parse_llm_env_vars(serialized_variables: str | None) -> dict[str, ChatModel]
         raise UnsupportedWorkflowError("Invalid environment variables shape")
     result: dict[str, ChatModel] = {}
     for item in entries:
-        if not isinstance(item, dict) or item.get("value_type") != "llm":
+        if not isinstance(item, dict) or item.get("value_type") != EnvVarValueType.LLM:
             continue
         name = item.get("name")
         val = item.get("value")
@@ -935,7 +960,7 @@ def chat_model(config: dict[str, JsonValue], *, llm_env_vars: Mapping[str, ChatM
         if (
             isinstance(selector, list)
             and len(selector) == 2
-            and selector[0] == "env"
+            and selector[0] == ENV_VARIABLE_NAMESPACE
             and isinstance(selector[1], str)
             and selector[1]
         ):
@@ -952,7 +977,7 @@ def chat_model(config: dict[str, JsonValue], *, llm_env_vars: Mapping[str, ChatM
                 if not resolved.completion_params and isinstance(base_cp, dict):
                     return resolved.model_copy(update={"completion_params": base_cp})
             return resolved
-        if isinstance(selector, list) and selector and selector[0] == "env":
+        if isinstance(selector, list) and selector and selector[0] == ENV_VARIABLE_NAMESPACE:
             raise UnsupportedWorkflowError("Invalid LLM environment variable selector")
     try:
         model = ChatModel.model_validate(config["model"])
@@ -1025,28 +1050,34 @@ def _validate_http_config(node_id: str, config: dict[str, JsonValue]) -> HttpNod
         raise UnsupportedWorkflowError("Invalid HTTP SSL verify flag")
     auth_spec: HttpAuthSpec | None = None
     if isinstance(auth, dict):
-        auth_type = auth.get("type", "no-auth")
-        if auth_type == "api-key":
+        auth_type = auth.get("type", HttpAuthMode.NO_AUTH)
+        if auth_type == HttpAuthMode.API_KEY:
             auth_cfg = auth.get("config")
             if not isinstance(auth_cfg, dict):
                 raise UnsupportedWorkflowError("Invalid HTTP authorization config")
-            scheme = auth_cfg.get("type")
+            raw_scheme = auth_cfg.get("type")
             api_key = auth_cfg.get("api_key")
             header = auth_cfg.get("header") or ""
+            try:
+                scheme = HttpApiKeyAuthType(raw_scheme) if isinstance(raw_scheme, str) else None
+            except ValueError:
+                scheme = None
             if (
-                scheme not in ("bearer", "basic", "custom")
+                scheme is None
                 or not isinstance(api_key, str)
                 or not api_key.strip()
                 or not isinstance(header, str)
-                or (scheme == "custom" and not header.strip())
+                or (scheme == HttpApiKeyAuthType.CUSTOM and not header.strip())
             ):
                 raise UnsupportedWorkflowError("Unsupported HTTP authorization config")
             # Only host-resolvable static strings or {{#env.<name>#}} templates may appear in api_key.
             for ref in _ANY_TEMPLATE_RE.findall(api_key):
-                if not ref.startswith("env.") or not _ENV_TEMPLATE_RE.fullmatch(f"{{{{#{ref}#}}}}"):
+                if not ref.startswith(f"{ENV_VARIABLE_NAMESPACE}.") or not _ENV_TEMPLATE_RE.fullmatch(
+                    f"{{{{#{ref}#}}}}"
+                ):
                     raise UnsupportedWorkflowError("HTTP authorization only supports static or env variable templates")
             auth_spec = HttpAuthSpec(auth_type=scheme, api_key=api_key, header=header)
-        elif auth_type != "no-auth":
+        elif auth_type != HttpAuthMode.NO_AUTH:
             raise UnsupportedWorkflowError("Unsupported HTTP authorization type")
     return HttpNodeSpec(node_id=node_id, method=method.lower(), ssl_verify=ssl_verify, auth=auth_spec)
 
@@ -1064,17 +1095,17 @@ def _find_node_config(graph: str, node_id: str, expected_type: str) -> dict[str,
 
 def code_node_spec(graph: str, node_id: str) -> CodeNodeSpec:
     """Resolve one Code node from the active run's saved graph."""
-    return _validate_code_config(node_id, _find_node_config(graph, node_id, "code"))
+    return _validate_code_config(node_id, _find_node_config(graph, node_id, BuiltinNodeTypes.CODE))
 
 
 def template_node_spec(graph: str, node_id: str) -> TemplateNodeSpec:
     """Resolve one Template Transform node from the active run's saved graph."""
-    return _validate_template_config(node_id, _find_node_config(graph, node_id, "template-transform"))
+    return _validate_template_config(node_id, _find_node_config(graph, node_id, BuiltinNodeTypes.TEMPLATE_TRANSFORM))
 
 
 def http_node_spec(graph: str, node_id: str) -> HttpNodeSpec:
     """Resolve one HTTP Request node from the active run's saved graph."""
-    return _validate_http_config(node_id, _find_node_config(graph, node_id, "http-request"))
+    return _validate_http_config(node_id, _find_node_config(graph, node_id, BuiltinNodeTypes.HTTP_REQUEST))
 
 
 @dataclass(frozen=True)
@@ -1114,7 +1145,7 @@ def published_dsl(
         raise UnsupportedWorkflowError("Missing nodes")
     exported_nodes: list[object] = []
     for node in nodes:
-        if isinstance(node, dict) and node.get("type") == "custom-note":
+        if isinstance(node, dict) and node.get("type") == CUSTOM_NOTE_NODE_TYPE:
             continue
         node_id = node.get("id") if isinstance(node, dict) else None
         config = node.get("data") if isinstance(node, dict) else None
@@ -1125,14 +1156,22 @@ def published_dsl(
             config.pop("model_selector", None)
             config["model"] = {"name": model.name, "provider": model.provider, "mode": model.mode}
             node = {**node, "data": config}
-        elif kind == "code" and effective_sandbox and isinstance(config, dict) and isinstance(node_id, str):
+        elif (
+            kind == BuiltinNodeTypes.CODE
+            and effective_sandbox
+            and isinstance(config, dict)
+            and isinstance(node_id, str)
+        ):
             _validate_code_config(node_id, config)
         elif (
-            kind == "template-transform" and effective_sandbox and isinstance(config, dict) and isinstance(node_id, str)
+            kind == BuiltinNodeTypes.TEMPLATE_TRANSFORM
+            and effective_sandbox
+            and isinstance(config, dict)
+            and isinstance(node_id, str)
         ):
             _validate_template_config(node_id, config)
         elif (
-            kind == "http-request"
+            kind == BuiltinNodeTypes.HTTP_REQUEST
             and effective_http
             and isinstance(node, dict)
             and isinstance(config, dict)
@@ -1141,10 +1180,10 @@ def published_dsl(
             _validate_http_config(node_id, config)
             # Strip authentication credentials so plaintext API keys never enter runner bundles or memory.
             sanitized_http = dict(config)
-            sanitized_http["authorization"] = {"type": "no-auth", "config": None}
+            sanitized_http["authorization"] = {"type": HttpAuthMode.NO_AUTH, "config": None}
             node = {**node, "data": sanitized_http}
         elif (
-            kind == "knowledge-retrieval"
+            kind == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL
             and effective_knowledge
             and isinstance(config, dict)
             and isinstance(node_id, str)
@@ -1153,22 +1192,22 @@ def published_dsl(
             node = {
                 "id": node_id,
                 "data": {
-                    "type": "knowledge-retrieval",
+                    "type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL,
                     "title": config.get("title") or "Knowledge Retrieval",
                     "query_variable_selector": list(spec.query_variable_selector),
                 },
             }
         elif (
-            kind == "tool"
+            kind == BuiltinNodeTypes.TOOL
             and effective_tools
             and isinstance(config, dict)
             and isinstance(node_id, str)
             and (
                 config.get("provider_type") in _HOSTED_TOOL_PROVIDER_TYPES
-                or config.get("provider_type") == "workflow"
+                or config.get("provider_type") == ToolProviderKind.WORKFLOW
             )
         ):
-            if (config.get("credential_source") or "workspace") != "workspace":
+            if (config.get("credential_source") or CredentialSource.WORKSPACE) != CredentialSource.WORKSPACE:
                 raise UnsupportedWorkflowError("Non-workspace tool credential source is unsupported")
             projected_tool: dict[str, JsonValue] = {
                 k: v
@@ -1193,7 +1232,7 @@ def published_dsl(
             projected_tool["tool_configurations"] = {}
             node = {"id": node_id, "data": projected_tool}
         elif (
-            kind == "human-input"
+            kind == BuiltinNodeTypes.HUMAN_INPUT
             and effective_human_input
             and isinstance(config, dict)
             and isinstance(node_id, str)
@@ -1202,17 +1241,20 @@ def published_dsl(
             node = {
                 "id": node_id,
                 "data": {
-                    "type": "human-input",
+                    "type": BuiltinNodeTypes.HUMAN_INPUT,
                     "title": config.get("title") or "Human Input",
                     "version": "2",
                 },
             }
         elif (
-            kind == "document-extractor" and effective_uploads and isinstance(config, dict) and isinstance(node_id, str)
+            kind == BuiltinNodeTypes.DOCUMENT_EXTRACTOR
+            and effective_uploads
+            and isinstance(config, dict)
+            and isinstance(node_id, str)
         ):
             if not isinstance(config.get("variable_selector"), list) or len(config["variable_selector"]) < 2:
                 raise UnsupportedWorkflowError("Invalid document extractor selector")
-        elif kind == "trigger-webhook" and isinstance(config, dict) and isinstance(node_id, str):
+        elif kind == TRIGGER_WEBHOOK_NODE_TYPE and isinstance(config, dict) and isinstance(node_id, str):
             projected_webhook: dict[str, JsonValue] = {
                 k: v
                 for k, v in config.items()
@@ -1233,7 +1275,7 @@ def published_dsl(
                 }
             }
             node = {"id": node_id, "data": projected_webhook}
-        elif kind == "trigger-schedule" and isinstance(config, dict) and isinstance(node_id, str):
+        elif kind == TRIGGER_SCHEDULE_NODE_TYPE and isinstance(config, dict) and isinstance(node_id, str):
             projected_schedule: dict[str, JsonValue] = {
                 k: v
                 for k, v in config.items()
@@ -1250,7 +1292,7 @@ def published_dsl(
                 }
             }
             node = {"id": node_id, "data": projected_schedule}
-        elif kind == "trigger-plugin" and isinstance(config, dict) and isinstance(node_id, str):
+        elif kind == TRIGGER_PLUGIN_NODE_TYPE and isinstance(config, dict) and isinstance(node_id, str):
             projected_plugin: dict[str, JsonValue] = {
                 k: v
                 for k, v in config.items()

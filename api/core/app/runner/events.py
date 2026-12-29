@@ -16,20 +16,22 @@ from core.app.entities.task_entities import (
     ErrorStreamResponse,
     MessageEndStreamResponse,
     PingStreamResponse,
+    StreamEvent,
     WorkflowAppStreamResponse,
 )
+from graphon.enums import WorkflowExecutionStatus
 
 _FLAT = frozenset(
     {
-        "message",
-        "message_end",
-        "message_replace",
-        "message_file",
-        "agent_message",
-        "agent_thought",
-        "tts_message",
-        "tts_message_end",
-        "error",
+        StreamEvent.MESSAGE,
+        StreamEvent.MESSAGE_END,
+        StreamEvent.MESSAGE_REPLACE,
+        StreamEvent.MESSAGE_FILE,
+        StreamEvent.AGENT_MESSAGE,
+        StreamEvent.AGENT_THOUGHT,
+        StreamEvent.TTS_MESSAGE,
+        StreamEvent.TTS_MESSAGE_END,
+        StreamEvent.ERROR,
     }
 )
 
@@ -108,7 +110,7 @@ def failed_workflow_events(
         yield ApplicationEvent(
             run_id=run_id,
             task_id=task_id,
-            event_type="workflow_started",
+            event_type=StreamEvent.WORKFLOW_STARTED,
             timestamp_ms=timestamp * 1000,
             workflow_started=WorkflowStarted(
                 id=run_id,
@@ -121,13 +123,13 @@ def failed_workflow_events(
     yield ApplicationEvent(
         run_id=run_id,
         task_id=task_id,
-        event_type="workflow_finished",
+        event_type=StreamEvent.WORKFLOW_FINISHED,
         timestamp_ms=timestamp * 1000,
         null_fields=["outputs"],
         workflow_finished=WorkflowFinished(
             id=run_id,
             workflow_id=workflow_id,
-            status="failed",
+            status=WorkflowExecutionStatus.FAILED,
             error=error,
             elapsed_time=0,
             total_tokens=0,
@@ -146,8 +148,8 @@ def stream_response(event: ApplicationEvent, *, chat: bool) -> dict[str, Any] | 
     kind = event.WhichOneof("event")
     if kind is None:
         raise ValueError("Missing typed application event")
-    if kind == "ping":
-        return "ping"
+    if kind == StreamEvent.PING:
+        return StreamEvent.PING
     result: dict[str, Any] = {"event": kind}
     if event.HasField("created_at"):
         result.update(message_id=event.message_id, created_at=event.created_at)
@@ -160,7 +162,7 @@ def stream_response(event: ApplicationEvent, *, chat: bool) -> dict[str, Any] | 
             result["message_id"] = event.message_id
     if not event.HasField("created_at") or event.run_id:
         result["workflow_run_id"] = event.run_id or None
-    if kind != "error":
+    if kind != StreamEvent.ERROR:
         result["task_id"] = event.task_id
     body: Message = getattr(event, kind)
     data: dict[str, Any] = dict.fromkeys(event.null_fields)

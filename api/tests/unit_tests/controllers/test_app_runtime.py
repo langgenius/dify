@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from threading import Event
-from typing import Literal, cast
+from typing import cast
 from uuid import uuid4
 
 import grpc
@@ -73,6 +73,7 @@ from services import app_task_service
 from services.app_generate_service import AppGenerateService
 from services.app_runtime import (
     ChatModel,
+    CodeLanguageName,
     ExecuteCode,
     HttpProxy,
     HttpProxyRequestData,
@@ -2169,7 +2170,7 @@ def test_standalone_sandbox_and_http_authorization(
         db.get_one(Workflow, _REV).graph = json.dumps(code_graph)
 
     def exec_code(
-        _run: Run, _lang: Literal["python3", "javascript"], _code: str, inputs: dict[str, JsonValue]
+        _run: Run, _lang: CodeLanguageName, _code: str, inputs: dict[str, JsonValue]
     ) -> dict[str, JsonValue]:
         return {"greeting": f"hi {inputs['name']}"}
 
@@ -2477,7 +2478,7 @@ def test_m1b_http_proxy_streaming_error_mapping_and_route_hardening(
         staticmethod(lambda **_kwargs: (_ for _ in ()).throw(CodeExecutionError("internal traceback"))),
     )
     with pytest.raises(RuntimeExecutionError, match="Code execution failed"):
-        server_mod.build_code_executor()(dummy_run, "python3", "def main(): return {}", {})
+        server_mod.build_code_executor()(dummy_run, CodeLanguageName.PYTHON3, "def main(): return {}", {})
 
     monkeypatch.setattr(
         server_mod.CodeExecutorJinja2TemplateRenderer,

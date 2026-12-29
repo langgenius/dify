@@ -16,8 +16,9 @@ import threading
 from collections.abc import Generator, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from enum import StrEnum
 from pathlib import Path
-from typing import Literal, cast
+from typing import cast
 from uuid import uuid4
 
 import grpc
@@ -98,7 +99,10 @@ from tests.e2e_tests.containers.controllers.console.helpers import (
 )
 from tests.helpers.unit.config_override import config_overrides_context
 
-type RuntimeMode = Literal["embedded", "dedicated"]
+
+class RuntimeMode(StrEnum):
+    EMBEDDED = "embedded"
+    DEDICATED = "dedicated"
 
 
 @dataclass(frozen=True)
@@ -718,7 +722,7 @@ def test_service_api_workflow_runs_across_embedded_and_dedicated_runtimes(
         flask_app_with_containers,
         test_client_with_containers,
         embedded_seed,
-        "embedded",
+        RuntimeMode.EMBEDDED,
         None,
         monkeypatch,
     )
@@ -732,7 +736,7 @@ def test_service_api_workflow_runs_across_embedded_and_dedicated_runtimes(
         flask_app_with_containers,
         test_client_with_containers,
         dedicated_seed,
-        "dedicated",
+        RuntimeMode.DEDICATED,
         dedicated_runner,
         monkeypatch,
     )
@@ -953,7 +957,7 @@ def test_service_api_chatflow_runs_across_embedded_and_dedicated_runtimes(
         flask_app_with_containers,
         test_client_with_containers,
         embedded_seed,
-        "embedded",
+        RuntimeMode.EMBEDDED,
         None,
         monkeypatch,
     )
@@ -966,7 +970,7 @@ def test_service_api_chatflow_runs_across_embedded_and_dedicated_runtimes(
         flask_app_with_containers,
         test_client_with_containers,
         dedicated_seed,
-        "dedicated",
+        RuntimeMode.DEDICATED,
         dedicated_runner,
         monkeypatch,
     )
@@ -1215,9 +1219,9 @@ def test_service_api_control_flow_and_partial_succeeded_across_runtimes(
         ],
     }
 
-    modes: list[RuntimeMode] = ["embedded"]
+    modes: list[RuntimeMode] = [RuntimeMode.EMBEDDED]
     if dedicated_runner is not None:
-        modes.append("dedicated")
+        modes.append(RuntimeMode.DEDICATED)
 
     expected_outputs = {"items": ["item:v1", "item:v2"], "cnt": 3, "fallback": "fallback-ok"}
     for mode in modes:
@@ -1649,9 +1653,9 @@ def test_console_studio_draft_debug_and_node_details_across_runtimes(
         ],
     }
 
-    modes: list[RuntimeMode] = ["embedded"]
+    modes: list[RuntimeMode] = [RuntimeMode.EMBEDDED]
     if dedicated_runner is not None:
-        modes.append("dedicated")
+        modes.append(RuntimeMode.DEDICATED)
 
     for mode in modes:
         with flask_app_with_containers.app_context():
@@ -1816,9 +1820,9 @@ def test_web_app_and_explore_workflow_and_chatflow_across_runtimes(
         ],
     }
 
-    modes: list[RuntimeMode] = ["embedded"]
+    modes: list[RuntimeMode] = [RuntimeMode.EMBEDDED]
     if dedicated_runner is not None:
-        modes.append("dedicated")
+        modes.append(RuntimeMode.DEDICATED)
 
     for mode in modes:
         with flask_app_with_containers.app_context():
@@ -2198,9 +2202,9 @@ def test_async_trigger_webhook_schedule_and_plugin_across_runtimes(
         ],
     }
 
-    modes: list[RuntimeMode] = ["embedded"]
+    modes: list[RuntimeMode] = [RuntimeMode.EMBEDDED]
     if dedicated_runner is not None:
-        modes.append("dedicated")
+        modes.append(RuntimeMode.DEDICATED)
 
     for mode in modes:
         with flask_app_with_containers.app_context():
@@ -2455,9 +2459,9 @@ def test_llm_env_secret_http_auth_and_mixed_workflow_tools_across_runtimes(
         ],
     }
 
-    modes: list[RuntimeMode] = ["embedded"]
+    modes: list[RuntimeMode] = [RuntimeMode.EMBEDDED]
     if dedicated_runner is not None:
-        modes.append("dedicated")
+        modes.append(RuntimeMode.DEDICATED)
 
     for mode in modes:
         with flask_app_with_containers.app_context():

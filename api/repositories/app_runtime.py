@@ -8,9 +8,21 @@ from decimal import Decimal
 from typing import cast
 from uuid import uuid4
 
+from dify_runner_core.constants import (
+    CUSTOM_NOTE_NODE_TYPE,
+    FILE_START_VARIABLE_TYPES,
+    PauseType,
+    RuntimeExecutionMode,
+    ToolProviderKind,
+)
 from dify_runner_core.file_reference import resolve_local_file_record_id
 from dify_runner_core.tool_files import MAX_TEXT_BYTES
-from dify_runner_core.triggers import is_trigger_node_type
+from dify_runner_core.triggers import (
+    TRIGGER_PLUGIN_NODE_TYPE,
+    TRIGGER_SCHEDULE_NODE_TYPE,
+    TRIGGER_WEBHOOK_NODE_TYPE,
+    is_trigger_node_type,
+)
 from pydantic import JsonValue
 from sqlalchemy import ColumnElement, CursorResult, desc, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -32,7 +44,7 @@ from graphon.entities.pause_reason import (
     HitlRequired,  # pyrefly: ignore[deprecated]
     SchedulingPause,
 )
-from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
+from graphon.enums import BuiltinNodeTypes, WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.runtime import RuntimeState
 from graphon.variables import SecretVariable, StringSegment, build_segment
 from libs.datetime_utils import naive_utc_now
@@ -129,22 +141,22 @@ _TRIGGER_RUN_SOURCES = frozenset(
 
 _TRIGGER_TYPE_MAP: dict[str, WorkflowRunTriggeredFrom] = {
     "webhook": WorkflowRunTriggeredFrom.WEBHOOK,
-    "trigger-webhook": WorkflowRunTriggeredFrom.WEBHOOK,
+    TRIGGER_WEBHOOK_NODE_TYPE: WorkflowRunTriggeredFrom.WEBHOOK,
     "schedule": WorkflowRunTriggeredFrom.SCHEDULE,
-    "trigger-schedule": WorkflowRunTriggeredFrom.SCHEDULE,
-    "plugin": WorkflowRunTriggeredFrom.PLUGIN,
-    "trigger-plugin": WorkflowRunTriggeredFrom.PLUGIN,
+    TRIGGER_SCHEDULE_NODE_TYPE: WorkflowRunTriggeredFrom.SCHEDULE,
+    ToolProviderKind.PLUGIN: WorkflowRunTriggeredFrom.PLUGIN,
+    TRIGGER_PLUGIN_NODE_TYPE: WorkflowRunTriggeredFrom.PLUGIN,
 }
 
 
 def _publication(session: Session, revision: Revision, *, lock: bool, invoke_from: str = "") -> Workflow:
     """Return the current enabled workflow or chatflow; lock the publication pointer on admission."""
     surface_filters: list[ColumnElement[bool]] = []
-    if invoke_from == "service-api":
+    if invoke_from == InvokeFrom.SERVICE_API:
         surface_filters.append(App.enable_api.is_(True))
-    elif invoke_from == "web-app":
+    elif invoke_from == InvokeFrom.WEB_APP:
         surface_filters.append(App.enable_site.is_(True))
-    elif invoke_from == "explore":
+    elif invoke_from == InvokeFrom.EXPLORE:
         pass
     else:
         surface_filters.append(
@@ -496,9 +508,9 @@ class SQLRuntimeStore:
         nodes = [
             n
             for n in json.loads(workflow.graph).get("nodes", [])
-            if isinstance(n, dict) and n.get("type") != "custom-note"
+            if isinstance(n, dict) and n.get("type") != CUSTOM_NOTE_NODE_TYPE
         ]
-        hi_nodes = [n for n in nodes if n.get("data", {}).get("type") == "human-input"]
+        hi_nodes = [n for n in nodes if n.get("data", {}).get("type") == BuiltinNodeTypes.HUMAN_INPUT]
         if hi_nodes:
             if not self._create_approval:
                 raise UnsupportedWorkflowError("Human input disabled")
@@ -510,7 +522,7 @@ class SQLRuntimeStore:
                     pass
             for hi in hi_nodes:
                 human_input_node_data(workflow.graph, str(hi["id"]))
-        kr_nodes = [n for n in nodes if n.get("data", {}).get("type") == "knowledge-retrieval"]
+        kr_nodes = [n for n in nodes if n.get("data", {}).get("type") == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL]
         if kr_nodes:
             if not self._allow_knowledge:
                 raise UnsupportedWorkflowError("Knowledge retrieval disabled")
@@ -528,9 +540,9 @@ class SQLRuntimeStore:
                     pass
             for kr in kr_nodes:
                 self._check_knowledge_node(session, workflow.tenant_id, workflow.app_id, workflow.graph, str(kr["id"]))
-        tool_nodes = [n for n in nodes if n.get("data", {}).get("type") == "tool"]
+        tool_nodes = [n for n in nodes if n.get("data", {}).get("type") == BuiltinNodeTypes.TOOL]
         if tool_nodes:
-            if any(n.get("data", {}).get("provider_type") == "workflow" for n in tool_nodes):
+            if any(n.get("data", {}).get("provider_type") == ToolProviderKind.WORKFLOW for n in tool_nodes):
                 return load_publication(session, workflow, policy=self._policy)
             if not self._allow_tools:
                 return load_publication(session, workflow, policy=self._policy)
@@ -587,12 +599,16 @@ class SQLRuntimeStore:
         if workflow.resolved_kind != WorkflowKind.STANDARD or json.loads(workflow._environment_variables or "{}"):
             raise UnsupportedWorkflowError("Unsupported scheduling context")
         nodes = [
-            n for n in json.loads(graph).get("nodes", []) if isinstance(n, dict) and n.get("type") != "custom-note"
+            n
+            for n in json.loads(graph).get("nodes", [])
+            if isinstance(n, dict) and n.get("type") != CUSTOM_NOTE_NODE_TYPE
         ]
-        if any(n.get("data", {}).get("type") == "human-input" for n in nodes):
+        if any(n.get("data", {}).get("type") == BuiltinNodeTypes.HUMAN_INPUT for n in nodes):
             return self._publication_data(session, workflow)
         dsl = published_dsl(graph, policy=self._policy)
-        if len(dsl) > 1 << 20 or any(n["data"]["type"] == "llm" for n in json.loads(dsl)["graph"]["nodes"]):
+        if len(dsl) > 1 << 20 or any(
+            n["data"]["type"] == BuiltinNodeTypes.LLM for n in json.loads(dsl)["graph"]["nodes"]
+        ):
             raise UnsupportedWorkflowError("Unsupported scheduling graph")
         return Publication(dsl, {})
 
@@ -639,8 +655,8 @@ class SQLRuntimeStore:
             self._scheduling_graph(session, run)
             has_form = any(
                 isinstance(n, dict)
-                and n.get("type") != "custom-note"
-                and n.get("data", {}).get("type") == "human-input"
+                and n.get("type") != CUSTOM_NOTE_NODE_TYPE
+                and n.get("data", {}).get("type") == BuiltinNodeTypes.HUMAN_INPUT
                 for n in json.loads(row.graph).get("nodes", [])
             )
             if has_form != bool(node_id):
@@ -766,7 +782,7 @@ class SQLRuntimeStore:
         if key != _checkpoint_key(pause_id, data):
             raise RunConflictError("Corrupt scheduling checkpoint")
         state = _ScheduledState.model_validate_json(data)
-        if pause_type != ("hitl_required" if state.node_id else "scheduled_pause"):
+        if pause_type != (PauseType.HITL_REQUIRED if state.node_id else PauseType.SCHEDULED_PAUSE):
             raise UnsupportedWorkflowError("Mismatched pause type")
         approval = None
         successor = replace(run, attempt_id=str(uuid4()))
@@ -921,7 +937,7 @@ class SQLRuntimeStore:
         for node in json.loads(graph).get("nodes", []):
             if isinstance(node, dict) and node.get("data", {}).get("type") == "start":
                 for var in node["data"].get("variables", []):
-                    if isinstance(var, dict) and var.get("type") in ("file", "file-list"):
+                    if isinstance(var, dict) and var.get("type") in FILE_START_VARIABLE_TYPES:
                         name = var.get("variable")
                         if isinstance(name, str):
                             start_file_vars.add(name)
@@ -1031,9 +1047,9 @@ class SQLRuntimeStore:
             }
             node_data = nodes.get(node_id)
             if not isinstance(node_data, dict) or node_data.get("type") not in {
-                "document-extractor",
-                "http-request",
-                "llm",
+                BuiltinNodeTypes.DOCUMENT_EXTRACTOR,
+                BuiltinNodeTypes.HTTP_REQUEST,
+                BuiltinNodeTypes.LLM,
             }:
                 raise MissingPublicationError("Upload node unavailable")
             allowed_ids = self._collect_input_file_ids(record.graph, record.inputs)
@@ -1133,7 +1149,7 @@ class SQLRuntimeStore:
                     source = sources.get(tool.get("provider_id"))
                     if (
                         tool.get("type") != "tool"
-                        or tool.get("provider_type") != "workflow"
+                        or tool.get("provider_type") != ToolProviderKind.WORKFLOW
                         or not source
                         or source.id != item.source_workflow_id
                     ):
@@ -1239,7 +1255,7 @@ class SQLRuntimeStore:
         with self._sessions() as session:
             if end_user_id is not None:
                 _require_actor(session, revision, end_user_id)
-            return _publication(session, revision, lock=False, invoke_from="service-api").graph
+            return _publication(session, revision, lock=False, invoke_from=InvokeFrom.SERVICE_API).graph
 
     @staticmethod
     def _upsert_route(session: Session, run: Run, owner: RunnerOwner | None) -> None:
@@ -1296,9 +1312,11 @@ class SQLRuntimeStore:
     ) -> StartRunData:
         """Insert RUNNING once after scoped publication/draft/trigger and actor checks; failures roll back."""
         rev = run.revision
-        is_draft = execution_mode == "draft"
+        is_draft = execution_mode == RuntimeExecutionMode.DRAFT
         effective_invoke = (
-            "debugger" if is_draft else ("trigger" if trigger_delivery_id else (invoke_from or "service-api"))
+            InvokeFrom.DEBUGGER
+            if is_draft
+            else (InvokeFrom.TRIGGER if trigger_delivery_id else (invoke_from or InvokeFrom.SERVICE_API))
         )
         with self._sessions.begin() as session:
             app_log_created_from: WorkflowAppLogCreatedFrom | None = None
@@ -1312,7 +1330,7 @@ class SQLRuntimeStore:
                 conv_from_source = ConversationFromSource.CONSOLE
                 from_end_user_id = None
                 from_account_id = account.id
-            elif effective_invoke == "trigger":
+            elif effective_invoke == InvokeFrom.TRIGGER:
                 if not trigger_delivery_id or not root_node_id:
                     raise UnsupportedWorkflowError("Trigger runs require trigger_delivery_id and root_node_id")
                 trigger_log = session.scalar(
@@ -1339,7 +1357,9 @@ class SQLRuntimeStore:
                 trigger_nodes = {
                     n.get("id"): n.get("data", {}).get("type")
                     for n in json.loads(workflow.graph).get("nodes", [])
-                    if isinstance(n, dict) and n.get("type") != "custom-note" and isinstance(n.get("data"), dict)
+                    if isinstance(n, dict)
+                    and n.get("type") != CUSTOM_NOTE_NODE_TYPE
+                    and isinstance(n.get("data"), dict)
                 }
                 root_type = trigger_nodes.get(root_node_id)
                 if not isinstance(root_type, str) or not is_trigger_node_type(root_type):
@@ -1366,8 +1386,8 @@ class SQLRuntimeStore:
                 conv_from_source = ConversationFromSource.API
                 app_log_created_from = WorkflowAppLogCreatedFrom.SERVICE_API
                 trigger_log.workflow_run_id = run.run_id
-            elif effective_invoke == "web-app":
-                workflow = _publication(session, rev, lock=True, invoke_from="web-app")
+            elif effective_invoke == InvokeFrom.WEB_APP:
+                workflow = _publication(session, rev, lock=True, invoke_from=InvokeFrom.WEB_APP)
                 actor = _require_actor(session, rev, run.end_user_id, allowed_types=(EndUserType.BROWSER,))
                 actor_user_id = actor.session_id
                 created_by_role = CreatorUserRole.END_USER
@@ -1377,8 +1397,8 @@ class SQLRuntimeStore:
                 from_end_user_id = run.end_user_id
                 from_account_id = None
                 app_log_created_from = WorkflowAppLogCreatedFrom.WEB_APP
-            elif effective_invoke == "explore":
-                workflow = _publication(session, rev, lock=True, invoke_from="explore")
+            elif effective_invoke == InvokeFrom.EXPLORE:
+                workflow = _publication(session, rev, lock=True, invoke_from=InvokeFrom.EXPLORE)
                 account = _require_explore_account(session, rev, run.end_user_id)
                 actor_user_id = account.id
                 created_by_role = CreatorUserRole.ACCOUNT
@@ -1388,8 +1408,8 @@ class SQLRuntimeStore:
                 from_end_user_id = None
                 from_account_id = account.id
                 app_log_created_from = WorkflowAppLogCreatedFrom.INSTALLED_APP
-            elif effective_invoke == "service-api":
-                workflow = _publication(session, rev, lock=True, invoke_from="service-api")
+            elif effective_invoke == InvokeFrom.SERVICE_API:
+                workflow = _publication(session, rev, lock=True, invoke_from=InvokeFrom.SERVICE_API)
                 actor = _require_actor(session, rev, run.end_user_id, allowed_types=(EndUserType.SERVICE_API,))
                 actor_user_id = actor.session_id
                 created_by_role = CreatorUserRole.END_USER
@@ -1405,7 +1425,7 @@ class SQLRuntimeStore:
                 node_ids = {
                     n.get("id")
                     for n in json.loads(workflow.graph).get("nodes", [])
-                    if isinstance(n, dict) and n.get("type") != "custom-note"
+                    if isinstance(n, dict) and n.get("type") != CUSTOM_NOTE_NODE_TYPE
                 }
                 if root_node_id not in node_ids:
                     raise MissingPublicationError("Root node unavailable")
