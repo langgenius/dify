@@ -4,6 +4,7 @@ import json
 from collections.abc import Callable
 
 import httpx
+import pytest
 from pydantic import JsonValue
 
 from core.datasource.entities.datasource_entities import (
@@ -20,6 +21,7 @@ from core.plugin.entities.plugin_daemon import (
     as_plugin_daemon_json_array,
 )
 from core.plugin.impl.datasource import PluginDatasourceManager
+from core.plugin.plugin_service import PluginService
 from core.schemas.resolver import SchemaType
 from core.tools.entities.tool_entities import ToolInvokeMessage
 from models.provider_ids import DatasourceProviderID
@@ -286,28 +288,37 @@ class TestPluginDatasourceManager:
         assert installed_providers[0].declaration.identity.icon == expected_icon_url
 
     def test_absent_icon_resolver_resolves_the_production_resolver_per_call(
-        self, config_overrides: Callable[..., None]
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Inputs: A daemon provider carrying a plugin-owned icon filename.
-        Preconditions: No icon resolver is injected and the console API URL changes between the two calls.
-        Result/effects: Each list path resolves the icon at call time, so each result follows the console
-        API URL configured when that call runs.
-        Failure: Resolving at construction time freezes the first URL and fails the second assertion.
+        Preconditions: No icon resolver is injected; PluginService.get_plugin_icon_url is replaced after
+        constructing the manager and replaced again between the two list calls.
+        Result/effects: Each list path looks up PluginService.get_plugin_icon_url at call time and uses
+        the replacement active when that call runs.
+        Failure: Capturing the resolver at construction time or caching it across calls fails the assertions.
         """
-        config_overrides(CONSOLE_API_URL=_CONSOLE_API_URL)
         provider = _datasource_provider("remote")
         requester = _DatasourceProviderListRequesterFake(_raw_response([provider.model_dump(mode="json")]))
         manager = PluginDatasourceManager(datasource_provider_list_requester=requester)
+        icon_url_calls: list[tuple[str, str]] = []
 
+        def first_icon_url(tenant_id: str, filename: str) -> str:
+            icon_url_calls.append((tenant_id, filename))
+            return f"https://first.example/{tenant_id}/{filename}"
+
+        def second_icon_url(tenant_id: str, filename: str) -> str:
+            icon_url_calls.append((tenant_id, filename))
+            return f"https://second.example/{tenant_id}/{filename}"
+
+        monkeypatch.setattr(PluginService, "get_plugin_icon_url", first_icon_url)
         listed_providers = manager.fetch_datasource_providers("tenant-1")
 
-        config_overrides(CONSOLE_API_URL="https://console.other")
+        monkeypatch.setattr(PluginService, "get_plugin_icon_url", second_icon_url)
         installed_providers = manager.fetch_installed_datasource_providers("tenant-1")
 
-        assert listed_providers[1].declaration.identity.icon == _ICON_URL
-        assert installed_providers[0].declaration.identity.icon == (
-            "https://console.other/console/api/workspaces/current/plugin/icon?tenant_id=tenant-1&filename=icon.svg"
-        )
+        assert icon_url_calls == [("tenant-1", "icon.svg"), ("tenant-1", "icon.svg")]
+        assert listed_providers[1].declaration.identity.icon == "https://first.example/tenant-1/icon.svg"
+        assert installed_providers[0].declaration.identity.icon == "https://second.example/tenant-1/icon.svg"
 
     def test_get_website_crawl_streaming(self) -> None:
         """Inputs: A crawl dispatch whose daemon stream yields one crawl frame.

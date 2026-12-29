@@ -10,6 +10,7 @@ from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session
 
 from core.mcp.types import Tool as MCPTool
+from core.plugin.plugin_service import PluginService
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
@@ -548,7 +549,7 @@ class TestRepackProvider:
         assert entity.icon_dark == "/icons/t1/dark.svg"
 
     def test_default_icon_callback_resolves_plugin_service_per_call(
-        self, config_overrides: Callable[..., None]
+        self, config_overrides: Callable[..., None], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         config_overrides(CONSOLE_API_URL="https://console.example")
         entity = ToolProviderApiEntity(
@@ -569,7 +570,13 @@ class TestRepackProvider:
             "https://console.example/console/api/workspaces/current/plugin/icon?tenant_id=t1&filename=icon.svg"
         )
 
-        config_overrides(CONSOLE_API_URL="https://console.other")
+        calls: list[tuple[str, str]] = []
+
+        def replacement_icon_url(tenant_id: str, filename: str) -> str:
+            calls.append((tenant_id, filename))
+            return f"https://replacement.example/{tenant_id}/{filename}"
+
+        monkeypatch.setattr(PluginService, "get_plugin_icon_url", replacement_icon_url)
         later_entity = ToolProviderApiEntity(
             id="plugin",
             author="test_author",
@@ -584,9 +591,8 @@ class TestRepackProvider:
 
         ToolTransformService.repack_provider("t1", later_entity)
 
-        assert later_entity.icon == (
-            "https://console.other/console/api/workspaces/current/plugin/icon?tenant_id=t1&filename=icon.svg"
-        )
+        assert calls == [("t1", "icon.svg")]
+        assert later_entity.icon == "https://replacement.example/t1/icon.svg"
 
 
 @pytest.mark.parametrize(
