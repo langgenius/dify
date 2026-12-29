@@ -1,7 +1,9 @@
 import binascii
-from collections.abc import Generator, Sequence
+import logging
+from collections.abc import Generator, Mapping, Sequence
 from typing import IO, Any
 
+from core.logging import security_audit
 from core.plugin.entities.plugin_daemon import (
     PluginBasicBooleanResponse,
     PluginDaemonInnerError,
@@ -25,6 +27,9 @@ from graphon.model_runtime.entities.text_embedding_entities import EmbeddingResu
 from graphon.model_runtime.protocols.tts_runtime import TTSModelVoice
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from services.plugin.dispatch_identity import plugin_dispatch_headers
+
+# Transport failures may include full URLs. Filter before log and span handlers see exc_info.
+logging.getLogger(BasePluginClient.__module__).addFilter(security_audit.redact_dependency_error)
 
 _POLLING_UNSUPPORTED_INVOKE_ERROR_TYPES = frozenset((NotImplementedError.__name__,))
 _POLLING_UNSUPPORTED_ERROR_MESSAGE = "does not support polling"
@@ -106,30 +111,37 @@ class PluginModelClient(BasePluginClient):
         *,
         plugin_unique_identifier: str | None = None,
     ) -> bool:
-        """
-        validate the credentials of the provider
-        """
-        response = self._request_with_plugin_daemon_response_stream(
-            "POST",
-            f"plugin/{tenant_id}/dispatch/model/validate_provider_credentials",
-            PluginBasicBooleanResponse,
-            data=self._dispatch_payload(
-                user_id=user_id,
-                data={
-                    "provider": provider,
-                    "credentials": credentials,
-                },
-            ),
-            headers=plugin_dispatch_headers(plugin_id, plugin_unique_identifier),
-        )
+        """Validate submitted credentials, preserving the daemon's boolean, updates and exceptions."""
+        with security_audit.plugin_validation(
+            "provider",
+            tenant_id=tenant_id,
+            user_id=user_id,
+            provider=provider,
+            plugin_id=plugin_id,
+            plugin_unique_identifier=plugin_unique_identifier or self._plugin_unique_identifier,
+        ) as audit:
+            response = self._request_with_plugin_daemon_response_stream(
+                "POST",
+                f"plugin/{tenant_id}/dispatch/model/validate_provider_credentials",
+                PluginBasicBooleanResponse,
+                data=self._dispatch_payload(
+                    user_id=user_id,
+                    data={
+                        "provider": provider,
+                        "credentials": credentials,
+                    },
+                ),
+                headers=plugin_dispatch_headers(plugin_id, plugin_unique_identifier),
+            )
 
-        for resp in response:
-            if resp.credentials and isinstance(resp.credentials, dict):
-                credentials.update(resp.credentials)
+            for resp in response:
+                if resp.credentials and isinstance(resp.credentials, dict):
+                    credentials.update(resp.credentials)
 
-            return resp.result
+                audit.result = "true" if resp.result else "false"
+                return resp.result
 
-        return False
+            return False
 
     def validate_model_credentials(
         self,
@@ -143,32 +155,41 @@ class PluginModelClient(BasePluginClient):
         *,
         plugin_unique_identifier: str | None = None,
     ) -> bool:
-        """
-        validate the credentials of the provider
-        """
-        response = self._request_with_plugin_daemon_response_stream(
-            "POST",
-            f"plugin/{tenant_id}/dispatch/model/validate_model_credentials",
-            PluginBasicBooleanResponse,
-            data=self._dispatch_payload(
-                user_id=user_id,
-                data={
-                    "provider": provider,
-                    "model_type": model_type,
-                    "model": model,
-                    "credentials": credentials,
-                },
-            ),
-            headers=plugin_dispatch_headers(plugin_id, plugin_unique_identifier),
-        )
+        """Validate submitted credentials, preserving the daemon's boolean, updates and exceptions."""
+        with security_audit.plugin_validation(
+            "model",
+            tenant_id=tenant_id,
+            user_id=user_id,
+            provider=provider,
+            plugin_id=plugin_id,
+            plugin_unique_identifier=plugin_unique_identifier or self._plugin_unique_identifier,
+            model_type=model_type,
+            model=model,
+        ) as audit:
+            response = self._request_with_plugin_daemon_response_stream(
+                "POST",
+                f"plugin/{tenant_id}/dispatch/model/validate_model_credentials",
+                PluginBasicBooleanResponse,
+                data=self._dispatch_payload(
+                    user_id=user_id,
+                    data={
+                        "provider": provider,
+                        "model_type": model_type,
+                        "model": model,
+                        "credentials": credentials,
+                    },
+                ),
+                headers=plugin_dispatch_headers(plugin_id, plugin_unique_identifier),
+            )
 
-        for resp in response:
-            if resp.credentials and isinstance(resp.credentials, dict):
-                credentials.update(resp.credentials)
+            for resp in response:
+                if resp.credentials and isinstance(resp.credentials, dict):
+                    credentials.update(resp.credentials)
 
-            return resp.result
+                audit.result = "true" if resp.result else "false"
+                return resp.result
 
-        return False
+            return False
 
     def invoke_llm(
         self,
@@ -368,34 +389,47 @@ class PluginModelClient(BasePluginClient):
         input_type: str,
         *,
         plugin_unique_identifier: str | None = None,
+        request_metadata: Mapping[str, object] | None = None,
     ) -> EmbeddingResult:
-        """
-        Invoke text embedding
-        """
-        response = self._request_with_plugin_daemon_response_stream(
-            method="POST",
-            path=f"plugin/{tenant_id}/dispatch/text_embedding/invoke",
-            type_=EmbeddingResult,
-            data=jsonable_encoder(
-                self._dispatch_payload(
-                    user_id=user_id,
-                    data={
-                        "provider": provider,
-                        "model_type": "text-embedding",
-                        "model": model,
-                        "credentials": credentials,
-                        "texts": texts,
-                        "input_type": input_type,
-                    },
-                )
-            ),
-            headers=plugin_dispatch_headers(plugin_id, plugin_unique_identifier),
-        )
+        """Dispatch inputs unchanged. Keep correlation metadata local and report empty streams as errors."""
+        with security_audit.operation(
+            "plugin.embedding",
+            tenant_id=tenant_id,
+            user_id=user_id,
+            provider=provider,
+            plugin_id=plugin_id,
+            plugin_unique_identifier=plugin_unique_identifier or self._plugin_unique_identifier,
+            model=model,
+            model_type="text-embedding",
+            operation_type="text_embedding",
+            input_type=input_type,
+            input_count=len(texts),
+            **security_audit.dispatch_ids(request_metadata),
+        ):
+            response = self._request_with_plugin_daemon_response_stream(
+                method="POST",
+                path=f"plugin/{tenant_id}/dispatch/text_embedding/invoke",
+                type_=EmbeddingResult,
+                data=jsonable_encoder(
+                    self._dispatch_payload(
+                        user_id=user_id,
+                        data={
+                            "provider": provider,
+                            "model_type": "text-embedding",
+                            "model": model,
+                            "credentials": credentials,
+                            "texts": texts,
+                            "input_type": input_type,
+                        },
+                    )
+                ),
+                headers=plugin_dispatch_headers(plugin_id, plugin_unique_identifier),
+            )
 
-        for resp in response:
-            return resp
+            for resp in response:
+                return resp
 
-        raise ValueError("Failed to invoke text embedding")
+            raise ValueError("Failed to invoke text embedding")
 
     def invoke_multimodal_embedding(
         self,
@@ -409,34 +443,47 @@ class PluginModelClient(BasePluginClient):
         input_type: str,
         *,
         plugin_unique_identifier: str | None = None,
+        request_metadata: Mapping[str, object] | None = None,
     ) -> EmbeddingResult:
-        """
-        Invoke file embedding
-        """
-        response = self._request_with_plugin_daemon_response_stream(
-            method="POST",
-            path=f"plugin/{tenant_id}/dispatch/multimodal_embedding/invoke",
-            type_=EmbeddingResult,
-            data=jsonable_encoder(
-                self._dispatch_payload(
-                    user_id=user_id,
-                    data={
-                        "provider": provider,
-                        "model_type": "text-embedding",
-                        "model": model,
-                        "credentials": credentials,
-                        "documents": documents,
-                        "input_type": input_type,
-                    },
-                )
-            ),
-            headers=plugin_dispatch_headers(plugin_id, plugin_unique_identifier),
-        )
+        """Dispatch inputs unchanged. Keep correlation metadata local and report empty streams as errors."""
+        with security_audit.operation(
+            "plugin.embedding",
+            tenant_id=tenant_id,
+            user_id=user_id,
+            provider=provider,
+            plugin_id=plugin_id,
+            plugin_unique_identifier=plugin_unique_identifier or self._plugin_unique_identifier,
+            model=model,
+            model_type="text-embedding",
+            operation_type="multimodal_embedding",
+            input_type=input_type,
+            input_count=len(documents),
+            **security_audit.dispatch_ids(request_metadata),
+        ):
+            response = self._request_with_plugin_daemon_response_stream(
+                method="POST",
+                path=f"plugin/{tenant_id}/dispatch/multimodal_embedding/invoke",
+                type_=EmbeddingResult,
+                data=jsonable_encoder(
+                    self._dispatch_payload(
+                        user_id=user_id,
+                        data={
+                            "provider": provider,
+                            "model_type": "text-embedding",
+                            "model": model,
+                            "credentials": credentials,
+                            "documents": documents,
+                            "input_type": input_type,
+                        },
+                    )
+                ),
+                headers=plugin_dispatch_headers(plugin_id, plugin_unique_identifier),
+            )
 
-        for resp in response:
-            return resp
+            for resp in response:
+                return resp
 
-        raise ValueError("Failed to invoke file embedding")
+            raise ValueError("Failed to invoke file embedding")
 
     def get_text_embedding_num_tokens(
         self,

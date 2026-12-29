@@ -1,5 +1,4 @@
 import hmac
-import json
 import logging
 import time
 from collections.abc import MutableMapping
@@ -104,7 +103,7 @@ def _clear_request(_error: BaseException | None) -> None:
 
 
 def _log_request_started(_sender, **_extra):
-    """Log the start of a request."""
+    """Start timing an active request without inspecting its body, headers or query."""
     # Record start time for access logging
     g.__request_started_ts = time.perf_counter()
 
@@ -114,21 +113,9 @@ def _log_request_started(_sender, **_extra):
     request = flask.request
     if request.path == _BINDING_PATH:
         return
-    if not (_is_content_type_json(request.content_type) and request.data):
-        logger.debug("Received Request %s -> %s", request.method, request.path)
-        return
-    try:
-        json_data = json.loads(request.data)
-    except (TypeError, ValueError):
-        logger.exception("Failed to parse JSON request")
-        return
-    formatted_json = json.dumps(json_data, ensure_ascii=False, indent=2)
-    logger.debug(
-        "Received Request %s -> %s, Request Body:\n%s",
-        request.method,
-        request.path,
-        formatted_json,
-    )
+    # Route templates exclude caller-controlled path parameters. Never read a request stream for logging.
+    route = request.url_rule.rule if request.url_rule is not None else "-"
+    logger.debug("Received Request %s -> %s", request.method, route)
 
 
 def _log_request_finished(_sender, response: flask.Response | None, **_extra):
@@ -147,14 +134,12 @@ def _log_request_finished(_sender, response: flask.Response | None, **_extra):
     duration_ms = None
     req_method = "-"
     route = "-"
-    req_path = "-"
     if flask.has_request_context():
         start_ts = g.get("__request_started_ts")
         if start_ts is not None:
             duration_ms = round((time.perf_counter() - start_ts) * 1000, 3)
             attributes["duration_ms"] = duration_ms
         req_method = flask.request.method
-        req_path = flask.request.path
         attributes["http.request.method"] = req_method
         if flask.request.url_rule is not None:
             route = flask.request.url_rule.rule
@@ -173,23 +158,9 @@ def _log_request_finished(_sender, response: flask.Response | None, **_extra):
     if not logger.isEnabledFor(logging.DEBUG):
         return
 
-    if req_path == _BINDING_PATH or not _is_content_type_json(response.content_type):
-        logger.debug("Response %s %s", response.status, response.content_type)
-        return
-
-    response_data = response.get_data(as_text=True)
-    try:
-        json_data = json.loads(response_data)
-    except (TypeError, ValueError):
-        logger.exception("Failed to parse JSON response")
-        return
-    formatted_json = json.dumps(json_data, ensure_ascii=False, indent=2)
-    logger.debug(
-        "Response %s %s, Response Body:\n%s",
-        response.status,
-        response.content_type,
-        formatted_json,
-    )
+    # Do not consume a streamed response or copy untrusted status text or content-type parameters.
+    content_type = "application/json" if _is_content_type_json(response.content_type) else "other"
+    logger.debug("Response %s %s", str(response.status_code), content_type)
 
 
 def init_app(app: Flask):

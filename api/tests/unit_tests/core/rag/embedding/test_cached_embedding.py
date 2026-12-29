@@ -33,6 +33,16 @@ This test file covers the methods not fully tested in test_embedding_service.py:
 """
 
 
+LOGGER = "core.rag.embedding.cached_embedding"
+NAN_WARNING = (LOGGER, logging.WARNING, "Normalized embedding is nan")
+
+
+def _assert_error_log(caplog: pytest.LogCaptureFixture, message: str, debug: bool) -> None:
+    """Check that only debug mode records an error and that the record omits the exception."""
+    assert caplog.record_tuples == ([(LOGGER, logging.ERROR, message)] if debug else [])
+    assert all(record.exc_info is None and vars(record)["attributes"]["error_class"] for record in caplog.records)
+
+
 def _assert_no_checked_out_connection(engine: Engine) -> None:
     """Assert that CacheEmbedding left no session or transaction open on the engine."""
     pool = engine.pool
@@ -278,7 +288,7 @@ class TestCachedEmbeddingCases:
             assert result[1] is None
             assert embedding_session.scalar(select(func.count()).select_from(Embedding)) == 1
 
-            assert any(record.levelno == logging.WARNING for record in caplog.records)
+            assert caplog.record_tuples == [NAN_WARNING]
 
         def test_multimodal_nan_vector_does_not_shift_the_files_after_it(
             self,
@@ -520,11 +530,16 @@ class TestCachedEmbeddingCases:
 
                 assert "Normalized embedding is nan" in str(exc_info.value)
 
+        @pytest.mark.parametrize("debug", [True, False])
         def test_embed_multimodal_query_api_error(
-            self, mock_model_instance: Mock, config_overrides: Callable[..., None]
+            self,
+            mock_model_instance: Mock,
+            caplog: pytest.LogCaptureFixture,
+            config_overrides: Callable[..., None],
+            debug: bool,
         ) -> None:
             """Test handling of API errors during multimodal query embedding."""
-            config_overrides(DEBUG=False)
+            config_overrides(DEBUG=debug)
             cache_embedding = CacheEmbedding(mock_model_instance)
             document = {"file_id": "file123"}
 
@@ -535,13 +550,19 @@ class TestCachedEmbeddingCases:
                 with pytest.raises(Exception, match="API Error") as exc_info:
                     cache_embedding.embed_multimodal_query(document)
 
-                assert "API Error" in str(exc_info.value)
+            assert "API Error" in str(exc_info.value)
+            _assert_error_log(caplog, "Failed to embed multimodal document", debug)
 
+        @pytest.mark.parametrize("debug", [True, False])
         def test_embed_multimodal_query_redis_set_error(
-            self, mock_model_instance: Mock, config_overrides: Callable[..., None]
+            self,
+            mock_model_instance: Mock,
+            caplog: pytest.LogCaptureFixture,
+            config_overrides: Callable[..., None],
+            debug: bool,
         ) -> None:
             """Test handling of Redis set errors during multimodal query embedding."""
-            config_overrides(DEBUG=True)
+            config_overrides(DEBUG=debug)
             cache_embedding = CacheEmbedding(mock_model_instance)
             document = {"file_id": "file123"}
 
@@ -572,6 +593,8 @@ class TestCachedEmbeddingCases:
                 with pytest.raises(RuntimeError):
                     cache_embedding.embed_multimodal_query(document)
 
+            _assert_error_log(caplog, "Failed to cache embedding", debug)
+
     class TestCacheEmbeddingQueryErrors:
         """Test suite for error handling in CacheEmbedding.embed_query method."""
 
@@ -585,11 +608,16 @@ class TestCachedEmbeddingCases:
             model_instance.credentials = {"api_key": "test-key"}
             return model_instance
 
+        @pytest.mark.parametrize("debug", [True, False])
         def test_embed_query_api_error_debug_mode(
-            self, mock_model_instance: Mock, caplog: pytest.LogCaptureFixture, config_overrides: Callable[..., None]
+            self,
+            mock_model_instance: Mock,
+            caplog: pytest.LogCaptureFixture,
+            config_overrides: Callable[..., None],
+            debug: bool,
         ) -> None:
             """Test handling of API errors in debug mode."""
-            config_overrides(DEBUG=True)
+            config_overrides(DEBUG=debug)
             cache_embedding = CacheEmbedding(mock_model_instance)
             query = "test query"
 
@@ -601,14 +629,19 @@ class TestCachedEmbeddingCases:
                     with pytest.raises(RuntimeError) as exc_info:
                         cache_embedding.embed_query(query)
 
-                    assert "API Error" in str(exc_info.value)
-                    assert any(record.levelno == logging.ERROR for record in caplog.records)
+            assert "API Error" in str(exc_info.value)
+            _assert_error_log(caplog, "Failed to embed query text", debug)
 
+        @pytest.mark.parametrize("debug", [True, False])
         def test_embed_query_redis_set_error_debug_mode(
-            self, mock_model_instance: Mock, caplog: pytest.LogCaptureFixture, config_overrides: Callable[..., None]
+            self,
+            mock_model_instance: Mock,
+            caplog: pytest.LogCaptureFixture,
+            config_overrides: Callable[..., None],
+            debug: bool,
         ) -> None:
             """Test handling of Redis set errors in debug mode."""
-            config_overrides(DEBUG=True)
+            config_overrides(DEBUG=debug)
             cache_embedding = CacheEmbedding(mock_model_instance)
             query = "test query"
 
@@ -640,7 +673,7 @@ class TestCachedEmbeddingCases:
                     with pytest.raises(RuntimeError):
                         cache_embedding.embed_query(query)
 
-                    assert any(record.levelno == logging.ERROR for record in caplog.records)
+            _assert_error_log(caplog, "Failed to cache embedding", debug)
 
     class TestCacheEmbeddingInitialization:
         """Test suite for CacheEmbedding initialization."""
@@ -852,7 +885,7 @@ class TestEmbeddingServiceCases:
                 result = CacheEmbedding(model_instance).embed_documents(["invalid"])
 
             assert result == [None]
-            assert "Normalized embedding is nan" in caplog.text
+            assert caplog.record_tuples == [NAN_WARNING]
             assert sqlite_embedding_session.scalar(select(Embedding)) is None
 
         def test_nan_vector_does_not_shift_the_vectors_after_it(
