@@ -145,20 +145,29 @@ class TestGitHubOAuth(BaseOAuthTest):
                 {"id": 12345, "login": "testuser", "name": "Test User"},
                 [
                     {"email": "secondary@example.com", "primary": False},
-                    {"email": "primary@example.com", "primary": True},
+                    {"email": "primary@example.com", "primary": True, "verified": True},
                 ],
                 "primary@example.com",
             ),
             # User with private email (null email and name from API)
             (
                 {"id": 12345, "login": "testuser", "name": None, "email": None},
-                [{"email": "primary@example.com", "primary": True}],
+                [{"email": "primary@example.com", "primary": True, "verified": True}],
                 "primary@example.com",
             ),
             # User with only verified (non-primary) email
             (
                 {"id": 12345, "login": "testuser", "name": "Test User"},
                 [{"email": "verified@example.com", "primary": False, "verified": True}],
+                "verified@example.com",
+            ),
+            # Unverified primary email is skipped for a verified secondary
+            (
+                {"id": 12345, "login": "testuser", "name": "Test User"},
+                [
+                    {"email": "primary@example.com", "primary": True, "verified": False},
+                    {"email": "verified@example.com", "primary": False, "verified": True},
+                ],
                 "verified@example.com",
             ),
         ],
@@ -212,6 +221,11 @@ class TestGitHubOAuth(BaseOAuthTest):
             (
                 {"id": 12345, "login": "testuser", "name": "Test User"},
                 [{"email": "secondary@example.com", "primary": False, "verified": False}],
+            ),
+            # User with only an unverified primary email
+            (
+                {"id": 12345, "login": "testuser", "name": "Test User"},
+                [{"email": "primary@example.com", "primary": True, "verified": False}],
             ),
             # User with private email and no entries in emails endpoint
             (
@@ -372,6 +386,17 @@ class TestGoogleOAuth(BaseOAuthTest):
         assert user_info.email == user_data["email"]
 
         mock_get.assert_called_once_with(oauth._USER_INFO_URL, headers={"Authorization": "Bearer test_token"})
+
+    @patch("libs.oauth._http_client.get", autospec=True)
+    def test_should_reject_unverified_email(self, mock_get: MagicMock, oauth: GoogleOAuth) -> None:
+        mock_get.return_value = httpx.Response(
+            200,
+            json={"sub": "123", "email": "test@example.com", "email_verified": False},
+            request=httpx.Request("GET", oauth._USER_INFO_URL),
+        )
+
+        with pytest.raises(ValueError, match="not verified"):
+            oauth.get_user_info("test_token")
 
     @patch("libs.oauth._http_client.get", autospec=True)
     def test_should_handle_http_errors(self, mock_get: MagicMock, oauth: GoogleOAuth) -> None:
