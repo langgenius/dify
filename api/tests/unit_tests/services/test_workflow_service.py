@@ -2,11 +2,11 @@ import json
 import os
 import time
 import uuid
-from collections.abc import Callable, Generator, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any, NoReturn
+from typing import Any, NoReturn, NotRequired, TypedDict
 from unittest.mock import ANY, MagicMock, patch
 from uuid import uuid4
 
@@ -28,7 +28,7 @@ from core.workflow.graph_config import (
     WorkflowGraphConfigDict,
     WorkflowGraphEdgeDict,
     WorkflowGraphJSONDict,
-    WorkflowGraphNodeJSONDict,
+    WorkflowGraphViewportDict,
     normalize_workflow_graph_config,
 )
 from core.workflow.human_input_adapter import (
@@ -77,7 +77,7 @@ from graphon.nodes.start.entities import StartNodeData
 from graphon.nodes.start.start_node import StartNode
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables import ObjectSegment, SecretSegment, StringVariable
-from graphon.variables.input_entities import VariableEntityType
+from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from libs.datetime_utils import naive_utc_now
 from models import Account as _workflow_human_input_delivery_Account
 from models.account import Account as _workflow_service_Account
@@ -444,6 +444,7 @@ def test_normalize_workflow_graph_config_for_json_and_external_node_rbac() -> No
                 }
             ],
             "edges": [{"source": "external", "target": "external"}],
+            "viewport": {"x": 10.5, "y": -20.0, "zoom": 1.25},
         }
     )
     assert isinstance(graph["nodes"][0]["data"], BaseNodeData)
@@ -451,11 +452,46 @@ def test_normalize_workflow_graph_config_for_json_and_external_node_rbac() -> No
     json_graph = normalize_workflow_graph_config(graph)
 
     assert isinstance(json_graph["nodes"][0]["data"], dict)
+    assert json_graph["viewport"] == {"x": 10.5, "y": -20.0, "zoom": 1.25}
     assert json.loads(json.dumps(json_graph)) == json_graph
     assert json_graph["edges"] == [{"source": "external", "target": "external"}]
     from services.external_agents.workflow_portability import iter_external_nodes
 
     assert [node_id for node_id, _data in iter_external_nodes(json_graph)] == ["external"]
+
+
+def test_normalize_workflow_graph_config_preserves_subclass_fields_and_structured_metadata() -> None:
+    variable = VariableEntity(variable="query", label="Query", type=VariableEntityType.TEXT_INPUT)
+    start_data = StartNodeData.model_validate(
+        {
+            "type": "start",
+            "title": "Start",
+            "version": "1",
+            "error_strategy": ErrorStrategy.DEFAULT_VALUE,
+            "default_value": [{"key": "query", "type": "object", "value": {"a": 1}}],
+            "retry_config": {"max_retries": 2, "retry_interval": 500, "retry_enabled": True},
+            "variables": [variable.model_dump(mode="json")],
+        }
+    )
+    graph: WorkflowGraphConfigDict = {
+        "nodes": [{"id": "start", "data": start_data}],
+        "edges": [],
+        "viewport": {"x": 12.0, "y": 34.0, "zoom": 0.8},
+    }
+
+    json_graph = normalize_workflow_graph_config(graph)
+    node_data = json_graph["nodes"][0]["data"]
+
+    assert node_data["type"] == "start"
+    assert node_data["error_strategy"] == ErrorStrategy.DEFAULT_VALUE
+    assert node_data["default_value"] == [{"key": "query", "type": "object", "value": {"a": 1}}]
+    assert node_data["retry_config"] == {"max_retries": 2, "retry_interval": 500, "retry_enabled": True}
+    round_tripped = json.loads(json.dumps(json_graph))
+    assert round_tripped == json_graph
+    assert round_tripped["nodes"][0]["data"]["variables"] == [
+        item.model_dump(mode="json") for item in start_data.variables
+    ]
+    assert json_graph["viewport"] == {"x": 12.0, "y": 34.0, "zoom": 0.8}
 
 
 def test_draft_sync_checks_the_hash_against_the_refreshed_draft(
@@ -468,7 +504,7 @@ def test_draft_sync_checks_the_hash_against_the_refreshed_draft(
         seed_session.add_all([app, draft])
 
     service = WorkflowService(sqlite_session_factory)
-    latest_graph: WorkflowGraphJSONDict = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
+    latest_graph: _TestWorkflowGraphDict = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
     with sqlite_session_factory() as stale_session:
         cached_draft = stale_session.get(Workflow, draft.id)
         assert cached_draft is not None
@@ -534,6 +570,17 @@ def test_first_draft_save_rechecks_after_taking_the_redis_lock(
     assert [call.args[0] for call in commands.call_args_list] == ["SET", "EVALSHA"]
 
 
+class _TestWorkflowGraphNodeDict(TypedDict):
+    id: str
+    data: dict[str, object]
+
+
+class _TestWorkflowGraphDict(TypedDict):
+    nodes: list[_TestWorkflowGraphNodeDict]
+    edges: list[WorkflowGraphEdgeDict]
+    viewport: NotRequired[WorkflowGraphViewportDict]
+
+
 class TestWorkflowAssociatedDataFactory:
     """
     Factory class for creating ORM models and workflow graph data for service tests.
@@ -587,7 +634,7 @@ class TestWorkflowAssociatedDataFactory:
         app_id: str = "app-123",
         version: str = Workflow.VERSION_DRAFT,
         workflow_type: WorkflowType = WorkflowType.WORKFLOW,
-        graph: WorkflowGraphJSONDict | None = None,
+        graph: Mapping[str, object] | None = None,
         features: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> Workflow:
@@ -619,7 +666,9 @@ class TestWorkflowAssociatedDataFactory:
         return account
 
     @staticmethod
-    def create_valid_workflow_graph(include_start: bool = True, include_trigger: bool = False) -> WorkflowGraphJSONDict:
+    def create_valid_workflow_graph(
+        include_start: bool = True, include_trigger: bool = False
+    ) -> _TestWorkflowGraphDict:
         """
         Create a valid workflow graph structure for testing.
 
@@ -634,7 +683,7 @@ class TestWorkflowAssociatedDataFactory:
             Start nodes and trigger nodes cannot coexist in the same workflow.
             This is validated by the workflow service.
         """
-        nodes: list[WorkflowGraphNodeJSONDict] = []
+        nodes: list[_TestWorkflowGraphNodeDict] = []
         edges: list[WorkflowGraphEdgeDict] = []
 
         # Add START node for regular workflows (user-initiated)
@@ -681,13 +730,13 @@ class TestWorkflowAssociatedDataFactory:
         return {"nodes": nodes, "edges": edges}
 
 
-def _graph_nodes(graph: WorkflowGraphJSONDict) -> list[WorkflowGraphNodeJSONDict]:
-    """Return the graph nodes guaranteed by the production JSON graph contract."""
+def _graph_nodes(graph: _TestWorkflowGraphDict) -> list[_TestWorkflowGraphNodeDict]:
+    """Return the graph nodes from a test graph fixture."""
     return graph["nodes"]
 
 
-def _node_data(node: WorkflowGraphNodeJSONDict) -> dict[str, object]:
-    """Return the JSON-mode node data mapping without copying it."""
+def _node_data(node: _TestWorkflowGraphNodeDict) -> dict[str, object]:
+    """Return the node data mapping from a test graph fixture without copying it."""
     return node["data"]
 
 
@@ -2484,7 +2533,7 @@ class TestWorkflowServiceCases:
             sqlite_session.add(workflow)
             sqlite_session.commit()
             original = workflow.graph_dict
-            invalid: WorkflowGraphJSONDict = {
+            invalid: _TestWorkflowGraphDict = {
                 "nodes": [{"id": "personal", "data": {"type": "tool", "credential_source": "invalid"}}],
                 "edges": [],
             }
@@ -2524,7 +2573,7 @@ class TestWorkflowServiceCases:
             return WorkflowService(sessionmaker(bind=sqlite_engine, expire_on_commit=False))
 
         @staticmethod
-        def _make_workflow(nodes: list[WorkflowGraphNodeJSONDict]) -> Workflow:
+        def _make_workflow(nodes: list[_TestWorkflowGraphNodeDict]) -> Workflow:
             return TestWorkflowAssociatedDataFactory.create_workflow(
                 tenant_id="tenant-1",
                 app_id="app-1",
@@ -2608,7 +2657,7 @@ class TestWorkflowServiceCases:
         ) -> None:
             """LLM nodes without provider AND name should raise ValueError."""
             # Arrange
-            nodes: list[WorkflowGraphNodeJSONDict] = [
+            nodes: list[_TestWorkflowGraphNodeDict] = [
                 {
                     "id": "llm-node",
                     "data": {"type": "llm", "model": {"provider": "openai"}},  # name missing
@@ -2625,7 +2674,7 @@ class TestWorkflowServiceCases:
         ) -> None:
             """Non-ValueError exceptions from validation must be re-raised as ValueError."""
             # Arrange
-            nodes: list[WorkflowGraphNodeJSONDict] = [
+            nodes: list[_TestWorkflowGraphNodeDict] = [
                 {
                     "id": "llm-node",
                     "data": {
@@ -2658,7 +2707,7 @@ class TestWorkflowServiceCases:
                     ),
                 }
             )
-            nodes: list[WorkflowGraphNodeJSONDict] = [
+            nodes: list[_TestWorkflowGraphNodeDict] = [
                 {"id": "agent-node", "data": agent_node_data.model_dump(mode="json")}
             ]
             workflow = self._make_workflow(nodes)
@@ -4072,6 +4121,53 @@ class TestWorkflowServiceCases:
             reloaded = service.get_draft_workflow(app_model=app_model, session=sqlite_session)
             assert reloaded is not None
             assert reloaded.graph_dict == graph
+
+        def test_sync_draft_workflow_preserves_unfinished_and_json_string_default_values(
+            self, service: WorkflowService, sqlite_session: Session
+        ) -> None:
+            app_model = _app()
+            account = _account()
+            graph: dict[str, object] = {
+                "nodes": [
+                    {
+                        "id": "llm-1",
+                        "data": {
+                            "type": "llm",
+                            "title": "LLM",
+                            "error_strategy": "default-value",
+                            "default_value": [
+                                {"key": "incomplete", "type": "object", "value": "{"},
+                                {"key": "json_text", "type": "object", "value": '{"a": 1}'},
+                                {"key": "number_text", "type": "number", "value": "42"},
+                                {"key": "boolean_text", "type": "boolean", "value": "true"},
+                            ],
+                        },
+                    }
+                ],
+                "edges": [],
+                "viewport": {"x": 12.5, "y": -4.0, "zoom": 1.5},
+            }
+
+            with workflow_service_module.app_draft_workflow_was_synced.muted():
+                service.sync_draft_workflow(
+                    app_model=app_model,
+                    graph=graph,
+                    features={},
+                    unique_hash=None,
+                    account=account,
+                    environment_variables=[],
+                    conversation_variables=[],
+                    session=sqlite_session,
+                    sync_agent_bindings=False,
+                )
+
+            sqlite_session.expire_all()
+            reloaded = service.get_draft_workflow(app_model=app_model, session=sqlite_session)
+            assert reloaded is not None
+            assert reloaded.graph_dict == graph
+            saved_defaults = reloaded.graph_dict["nodes"][0]["data"]["default_value"]
+            assert isinstance(saved_defaults[1]["value"], str)
+            assert saved_defaults[1]["value"] == '{"a": 1}'
 
         def test_sync_draft_workflow_preserves_existing_draft_on_malformed_graph(
             self, service: WorkflowService, sqlite_session: Session

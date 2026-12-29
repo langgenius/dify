@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import ValidationError
 from sqlalchemy import and_, exists, inspect, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -22,7 +22,7 @@ from core.entities import PluginCredentialType
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly, create_plugin_provider_manager
 from core.repositories.human_input_repository import FormCreateParams, HumanInputFormRepositoryImpl
 from core.tools.plugin_tool.provider import PluginToolProviderController
-from core.workflow.graph_config import WorkflowGraphConfigDict, normalize_workflow_graph_config
+from core.workflow.graph_config import WorkflowDraftGraph
 from core.workflow.human_input_adapter import (
     DeliveryChannelConfig,
     adapt_human_input_node_data_for_graph,
@@ -224,7 +224,6 @@ class _DebugHumanInputNode:
 HumanInputNode = _DebugHumanInputNode
 
 _file_access_controller = DatabaseFileAccessController()
-_WORKFLOW_GRAPH_CONFIG_ADAPTER = TypeAdapter(WorkflowGraphConfigDict)
 
 
 __all__ = ["DraftWorkflowDeletionError", "WorkflowInUseError", "WorkflowService"]
@@ -631,19 +630,20 @@ class WorkflowService:
         External Agent permission RPCs run before either the creation lease or
         the draft row lock; binding synchronization stays in the save transaction.
 
-        The raw graph mapping is validated once against `WorkflowGraphConfigDict` before side effects. Mapping-based
-        validation and persistence consumers use its JSON-mode normalization.
+        The raw graph mapping is validated against `WorkflowDraftGraph` before side effects so editable draft values
+        (including unfinished fallback strings) are preserved verbatim. Execution-time `BaseNodeData` validation and
+        conversion remain deferred until run or publication.
 
         :raises WorkflowHashNotEqualError: The draft state differs from the request.
         :raises WorkflowDraftInitializationBusyError: Initialization could not acquire its lease.
-        :raises pydantic.ValidationError: The graph does not satisfy the typed workflow graph contract.
+        :raises pydantic.ValidationError: The graph does not satisfy the draft workflow graph schema.
         """
         try:
-            workflow_graph_config: WorkflowGraphConfigDict = _WORKFLOW_GRAPH_CONFIG_ADAPTER.validate_python(graph)
+            draft_graph = WorkflowDraftGraph.model_validate(graph)
         except ValidationError:
             self.validate_graph_structure(graph=graph)
             raise
-        workflow_graph_json = normalize_workflow_graph_config(workflow_graph_config)
+        workflow_graph_json = draft_graph.model_dump(mode="json", exclude_unset=True)
         if environment_variable_upserts is None and deleted_environment_variable_ids:
             raise ValueError("Deleted environment variable ids require an environment variable patch.")
 
