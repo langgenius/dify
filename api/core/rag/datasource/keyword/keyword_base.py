@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from core.rag.models.document import Document
 from models.dataset import Dataset
+from repositories.knowledge.keyword_table_repository import KeywordTablePayload
 
 
 class BaseKeyword(ABC):
@@ -42,7 +43,7 @@ class BaseKeyword(ABC):
         query: str,
         *,
         session: Session,
-        keyword_table_payload: dict[str, Any] | None,
+        keyword_table_payload: KeywordTablePayload | None,
         **kwargs: Any,
     ) -> list[Document]:
         raise NotImplementedError

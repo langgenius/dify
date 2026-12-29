@@ -16,11 +16,13 @@ from extensions.ext_storage import storage
 from models.dataset import Dataset, DocumentSegment
 from repositories.knowledge.dataset_read_repository import get_dataset_keyword_table
 from repositories.knowledge.keyword_table_repository import (
+    KeywordTablePayload,
     keyword_file_key,
-    load_dataset_keyword_table,
+    load_dataset_keyword_table_payload,
     load_keyword_table,
     lock_keyword_table_state,
     persist_keyword_table,
+    read_dataset_keyword_table_location,
     save_keyword_table,
 )
 
@@ -116,7 +118,7 @@ class Jieba(BaseKeyword):
         )
         return state if state is not None else (dify_config.KEYWORD_DATA_SOURCE_TYPE, None)
 
-    def _load_current_keyword_table(self, session: Session) -> dict[str, Any] | None:
+    def _load_current_keyword_table(self, session: Session) -> KeywordTablePayload | None:
         """Read the latest committed keyword table without the writer lock.
 
         Readers never take ``keyword_indexing_lock_<dataset>``: that Redis lock
@@ -131,12 +133,11 @@ class Jieba(BaseKeyword):
         table missing and then reports no matches.
         """
 
-        return load_dataset_keyword_table(
-            self.dataset,
-            session=session,
-            storage=storage,
-            current=True,
-        )
+        location = read_dataset_keyword_table_location(self.dataset, session=session, current=True)
+        if location is None:
+            return None
+        session.commit()
+        return load_dataset_keyword_table_payload(self.dataset, storage=storage, location=location)
 
     @override
     def text_exists(self, id: str, *, session: Session) -> bool:
@@ -146,14 +147,10 @@ class Jieba(BaseKeyword):
         not be used as a write guard; ``update_texts`` is idempotent per node id
         and needs no prior existence check.
         """
-        keyword_table = None
         keyword_table_dict = self._load_current_keyword_table(session)
-        if keyword_table_dict:
-            data: Any = keyword_table_dict["__data__"]
-            keyword_table = dict(data["table"])
-        if keyword_table is None:
+        if keyword_table_dict is None:
             return False
-        return any(id in node_ids for node_ids in keyword_table.values())
+        return any(id in node_ids for node_ids in keyword_table_dict.data.table.values())
 
     @override
     def delete_by_ids(self, ids: list[str], session: Session, **kwargs: Any):
@@ -196,14 +193,11 @@ class Jieba(BaseKeyword):
         query: str,
         *,
         session: Session,
-        keyword_table_payload: dict[str, Any] | None,
+        keyword_table_payload: KeywordTablePayload | None,
         **kwargs: Any,
     ) -> list[Document]:
         """Return ranked matches using a keyword payload loaded outside the session."""
-        keyword_table = None
-        if keyword_table_payload:
-            data: Any = keyword_table_payload["__data__"]
-            keyword_table = dict(data["table"])
+        keyword_table = keyword_table_payload.data.table if keyword_table_payload is not None else None
 
         k = kwargs.get("top_k", 4)
         document_ids_filter = kwargs.get("document_ids_filter")

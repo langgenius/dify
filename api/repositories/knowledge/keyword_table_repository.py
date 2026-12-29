@@ -2,9 +2,10 @@
 
 import json
 from collections.abc import Mapping, Sequence
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 
 import meteorjson
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
@@ -14,6 +15,22 @@ from repositories.knowledge.dataset_read_repository import (
     lock_dataset_row_for_child_append,
     lock_dataset_row_for_child_write,
 )
+
+
+class DatasetKeywordTableLocation(NamedTuple):
+    storage_type: str
+    data: str | None
+
+
+class KeywordTableData(BaseModel):
+    table: dict[str, list[str]] = Field(default_factory=dict)
+
+
+class KeywordTablePayload(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    payload_type: str | None = Field(default=None, alias="__type__")
+    data: KeywordTableData = Field(alias="__data__")
 
 
 class _KeywordStorage(Protocol):
@@ -77,7 +94,7 @@ def read_dataset_keyword_table_location(
     *,
     session: Session,
     current: bool = False,
-) -> tuple[str, str | None] | None:
+) -> DatasetKeywordTableLocation | None:
     """Resolve a dataset's keyword payload location from the caller's transaction.
 
     A current read takes shared database locks and refreshes an existing ORM
@@ -99,26 +116,26 @@ def read_dataset_keyword_table_location(
     row = get_dataset_keyword_table(dataset, session=session, current=current, shared=current)
     if row is None:
         return None
-    return row.data_source_type, row.keyword_table
+    return DatasetKeywordTableLocation(storage_type=row.data_source_type, data=row.keyword_table)
 
 
 def load_dataset_keyword_table_payload(
     dataset: Dataset,
     *,
     storage: _KeywordStorage,
-    location: tuple[str, str | None],
-    decode_sets: bool = False,
-) -> dict[str, Any] | None:
+    location: DatasetKeywordTableLocation,
+) -> KeywordTablePayload | None:
     """Load a keyword payload after the metadata transaction has closed."""
     storage_type, data = location
-    return load_keyword_table(
+    raw_payload = load_keyword_table(
         storage=storage,
         tenant_id=dataset.tenant_id,
         dataset_id=dataset.id,
         storage_type=storage_type,
         data=data,
-        decode_sets=decode_sets,
+        decode_sets=False,
     )
+    return KeywordTablePayload.model_validate(raw_payload) if raw_payload is not None else None
 
 
 def load_dataset_keyword_table(
@@ -132,7 +149,16 @@ def load_dataset_keyword_table(
     location = read_dataset_keyword_table_location(dataset, session=session, current=current)
     if location is None:
         return None
-    return load_dataset_keyword_table_payload(dataset, storage=storage, location=location)
+    session.commit()
+    storage_type, data = location
+    return load_keyword_table(
+        storage=storage,
+        tenant_id=dataset.tenant_id,
+        dataset_id=dataset.id,
+        storage_type=storage_type,
+        data=data,
+        decode_sets=False,
+    )
 
 
 def lock_keyword_table_state(
