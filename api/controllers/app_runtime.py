@@ -742,13 +742,15 @@ class RuntimeHost(
             if (
                 request.pause_type != ("hitl_required" if request.node_id else "scheduled_pause")
                 or request.payload_json
-                or request.trigger_delivery_id
                 or request.expire_at_unix
                 or not 0 < request.last_seq < 2**63
                 or not 0 < len(request.checkpoint) <= 1 << 20
             ):
                 raise UnsupportedWorkflowError("Unsupported pause")
-            pause_id, form_id = self._store.pause(run, request.checkpoint, request.last_seq, request.node_id)
+            trigger_delivery_id = str(UUID(request.trigger_delivery_id)) if request.trigger_delivery_id else ""
+            pause_id, form_id = self._store.pause(
+                run, request.checkpoint, request.last_seq, request.node_id, trigger_delivery_id=trigger_delivery_id
+            )
             return rt.PauseRunResponse(pause_id=pause_id, form_id=form_id)
 
     @override
@@ -827,16 +829,27 @@ class RuntimeHost(
                 raise ValueError("StartRun cannot select a resume attempt")
             if request.revision_id and request.revision_id != rev.revision_id:
                 raise ValueError("Conflicting revision selectors")
-            if request.execution_mode not in ("", "normal", "draft") or request.trigger_delivery_id or request.file_ids:
+            if request.execution_mode not in ("", "normal", "draft") or request.file_ids:
                 raise UnsupportedWorkflowError("Only published and draft workflow/chatflow runs are supported")
-            if request.root_node_id and (len(request.root_node_id) > 255 or request.execution_mode != "draft"):
-                raise UnsupportedWorkflowError("root_node_id requires draft execution mode")
+            trigger_delivery_id = str(UUID(request.trigger_delivery_id)) if request.trigger_delivery_id else ""
             invoke_from = request.invoke_from
             if request.execution_mode == "draft":
+                if trigger_delivery_id:
+                    raise UnsupportedWorkflowError("Draft execution does not support trigger_delivery_id")
                 if invoke_from not in ("", "debugger"):
                     raise UnsupportedWorkflowError("Draft execution requires debugger invoke_from")
+                if request.root_node_id and len(request.root_node_id) > 255:
+                    raise ValueError("Invalid root_node_id")
                 invoke_from = "debugger"
+            elif trigger_delivery_id:
+                if invoke_from not in ("", "trigger"):
+                    raise UnsupportedWorkflowError("Trigger delivery requires trigger invoke_from")
+                if not request.root_node_id or len(request.root_node_id) > 255:
+                    raise UnsupportedWorkflowError("Trigger delivery requires root_node_id")
+                invoke_from = "trigger"
             else:
+                if request.root_node_id:
+                    raise UnsupportedWorkflowError("root_node_id requires draft or trigger execution")
                 if invoke_from not in ("", "service-api", "web-app", "explore"):
                     raise UnsupportedWorkflowError("Unsupported invoke_from")
                 invoke_from = invoke_from or "service-api"
@@ -853,6 +866,7 @@ class RuntimeHost(
                 execution_mode=request.execution_mode,
                 root_node_id=request.root_node_id,
                 invoke_from=invoke_from,
+                trigger_delivery_id=trigger_delivery_id,
             )
             return rt.StartRunContext(
                 conversation_id=started.conversation_id,
@@ -987,8 +1001,7 @@ class RuntimeHost(
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
             terminal = Terminal(request.status)
-            if request.trigger_delivery_id:
-                raise UnsupportedWorkflowError("Trigger settlement is unsupported")
+            trigger_delivery_id = str(UUID(request.trigger_delivery_id)) if request.trigger_delivery_id else ""
             if terminal == Terminal.SUCCEEDED and request.error:
                 raise ValueError("Successful run cannot contain an error")
             usage: UsageSummary | None = None
@@ -1001,5 +1014,9 @@ class RuntimeHost(
                     total_price=str(raw_usage.get("total_price") or "0"),
                     currency=str(raw_usage.get("currency") or "USD")[:16],
                 )
-            self._store.finish(run, Result(terminal, _json_object(request.outputs_json), request.error, usage=usage))
+            self._store.finish(
+                run,
+                Result(terminal, _json_object(request.outputs_json), request.error, usage=usage),
+                trigger_delivery_id=trigger_delivery_id,
+            )
             return rt.Empty()

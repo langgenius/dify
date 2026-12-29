@@ -6,13 +6,19 @@ from typing import Any
 
 from dify_app_proto.application.v1 import application_pb2 as pb
 from dify_app_proto.routing.v1 import routing_pb2 as routing
+from dify_runner_core.triggers import is_trigger_node_type
 
 from configs import dify_config
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
-from core.app.runner.embedded import chatflow_request, draft_workflow_request, workflow_request
+from core.app.runner.embedded import (
+    chatflow_request,
+    draft_workflow_request,
+    trigger_workflow_request,
+    workflow_request,
+)
 from core.app.runner.policy import runtime_policy_from_config
 from models.account import Account
 from models.enums import EndUserType
@@ -243,4 +249,53 @@ def selected_draft_request(
         args=args,
         run_id=run_id,
         root_node_id=root_node_id,
+    )
+
+
+def selected_trigger_request(
+    *,
+    app: App,
+    workflow: Workflow,
+    user: Account | EndUser,
+    args: Mapping[str, Any],
+    run_id: str,
+    root_node_id: str | None,
+    trigger_delivery_id: str,
+) -> pb.InvokeRequest | None:
+    """Build an InvokeRequest for an opted-in async trigger workflow (webhook/schedule/plugin), or None for embedded."""
+    policy = runtime_policy_from_config()
+    if (
+        dify_config.WORKFLOW_RUNTIME_BACKEND != "apprunner"
+        or (app.tenant_id, app.id, workflow.id) not in dify_config.APP_RUNNER_ROUTES
+        or app.mode != AppMode.WORKFLOW
+        or workflow.type != WorkflowType.WORKFLOW
+        or workflow.version == Workflow.VERSION_DRAFT
+        or not root_node_id
+        or not trigger_delivery_id
+        or bool(args.get("files"))
+        or _has_invalid_moderation(workflow)
+        or (workflow.features_dict.get("annotation_reply") or {}).get("enabled")
+        or _has_unsupported_env_vars(workflow)
+        or not _admitted_graph(app, workflow, args, policy)
+    ):
+        return None
+    node_types = {
+        n.get("id"): n.get("data", {}).get("type")
+        for n in workflow.graph_dict.get("nodes", [])
+        if isinstance(n, dict) and n.get("type") != "custom-note" and isinstance(n.get("data"), dict)
+    }
+    root_type = node_types.get(root_node_id)
+    if not isinstance(root_type, str) or not is_trigger_node_type(root_type):
+        return None
+    inputs = args.get("inputs")
+    if not isinstance(inputs, Mapping):
+        raise ValueError("Invalid workflow inputs")
+    return trigger_workflow_request(
+        app=app,
+        workflow=workflow,
+        user=user,
+        args={"inputs": inputs},
+        run_id=run_id,
+        root_node_id=root_node_id,
+        trigger_delivery_id=trigger_delivery_id,
     )

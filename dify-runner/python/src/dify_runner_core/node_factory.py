@@ -63,7 +63,17 @@ from .host_compute import (
 )
 from .host_tool import HostTool, ToolStream
 from .nodes.llm import DifyLLMNode
-from .triggers import TRIGGER_NODE_TYPES
+from .nodes.trigger_plugin import TriggerEventNode, TriggerEventNodeData
+from .nodes.trigger_schedule import TriggerScheduleNode, TriggerScheduleNodeData
+from .nodes.trigger_webhook.entities import WebhookData
+from .nodes.trigger_webhook.node import TriggerWebhookNode
+from .triggers import (
+    TRIGGER_NODE_TYPES,
+    TRIGGER_PLUGIN_NODE_TYPE,
+    TRIGGER_SCHEDULE_NODE_TYPE,
+    TRIGGER_WEBHOOK_NODE_TYPE,
+    is_trigger_node_type,
+)
 
 _START_TYPES = frozenset(
     (BuiltinNodeTypes.START, BuiltinNodeTypes.DATASOURCE, *TRIGGER_NODE_TYPES)
@@ -262,6 +272,15 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                 raise ValueError("Missing host model stream")
             ParameterExtractorNodeData.model_validate(req.data_payload)
             return ParameterExtractorNode.execution_type
+        if req.node_type == TRIGGER_WEBHOOK_NODE_TYPE:
+            WebhookData.model_validate(req.data_payload)
+            return TriggerWebhookNode.execution_type
+        if req.node_type == TRIGGER_SCHEDULE_NODE_TYPE:
+            TriggerScheduleNodeData.model_validate(req.data_payload)
+            return TriggerScheduleNode.execution_type
+        if req.node_type == TRIGGER_PLUGIN_NODE_TYPE:
+            TriggerEventNodeData.model_validate(req.data_payload)
+            return TriggerEventNode.execution_type
         if req.node_type != "llm":
             return super().validate_node(node_config)
         LLMNodeData.model_validate(req.data_payload)
@@ -459,6 +478,28 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                 memory=memory,
                 prompt_message_serializer=_PassthroughPromptMessageSerializer(),
             )
+        if req.node_type == TRIGGER_WEBHOOK_NODE_TYPE:
+            return TriggerWebhookNode(
+                node_id=req.node_id,
+                data=WebhookData.model_validate(req.data_payload),
+                init_params=self.init_params,
+                runtime_state=self.runtime_state,
+                file_reference_factory=_UnsupportedHttpFileReferenceFactory(),
+            )
+        if req.node_type == TRIGGER_SCHEDULE_NODE_TYPE:
+            return TriggerScheduleNode(
+                node_id=req.node_id,
+                data=TriggerScheduleNodeData.model_validate(req.data_payload),
+                init_params=self.init_params,
+                runtime_state=self.runtime_state,
+            )
+        if req.node_type == TRIGGER_PLUGIN_NODE_TYPE:
+            return TriggerEventNode(
+                node_id=req.node_id,
+                data=TriggerEventNodeData.model_validate(req.data_payload),
+                init_params=self.init_params,
+                runtime_state=self.runtime_state,
+            )
         if req.node_type != "llm":
             return super().create_node(node_config)
         data = LLMNodeData.model_validate(req.data_payload)
@@ -513,7 +554,7 @@ def restore_engine(
         or owner.value != run_id
     ):
         raise ValueError("Invalid resume snapshot")
-    (root,) = [node["id"] for node in graph["nodes"] if node["data"]["type"] == "start"]
+    root = get_default_root_node_id(graph)
     caps = capabilities if capabilities is not None else HostCapabilities()
     factory = RunnerNodeFactory(
         capabilities=caps,
@@ -558,10 +599,22 @@ def chat_engine(
             render_template=render_template,
             http_proxy=http_proxy,
         )
-    (start_id,) = [
-        node["id"] for node in graph["nodes"] if node["data"]["type"] == "start"
-    ]
-    entry_id = root_node_id or start_id
+    node_types_by_id = {
+        node["id"]: node["data"]["type"]
+        for node in graph["nodes"]
+        if isinstance(node, Mapping) and isinstance(node.get("data"), Mapping)
+    }
+    start_ids = [nid for nid, ntype in node_types_by_id.items() if ntype == "start"]
+    entry_id = (
+        root_node_id
+        or (start_ids[0] if start_ids else get_default_root_node_id(graph))
+    )
+    entry_type = node_types_by_id.get(entry_id, "")
+    input_owner_id = (
+        entry_id
+        if is_trigger_node_type(entry_type)
+        else (start_ids[0] if start_ids else entry_id)
+    )
     pool = VariablePool()
 
     if draft_vars:
@@ -597,7 +650,7 @@ def chat_engine(
 
     for key, value in inputs.items():
         if isinstance(value, dict) and value.get("transfer_method") == "local_file":
-            pool.add((start_id, key), _hydrate_file(value))
+            pool.add((input_owner_id, key), _hydrate_file(value))
         elif (
             isinstance(value, list)
             and value
@@ -606,9 +659,9 @@ def chat_engine(
                 for item in value
             )
         ):
-            pool.add((start_id, key), [_hydrate_file(item) for item in value])
+            pool.add((input_owner_id, key), [_hydrate_file(item) for item in value])
         else:
-            pool.add((start_id, key), value)
+            pool.add((input_owner_id, key), value)
     state = RuntimeState(
         variable_pool=pool, start_at=time.time(), workflow_id=workflow_id
     )
@@ -627,7 +680,7 @@ def chat_engine(
             graph_config=graph,
             node_factory=factory,
             root_node_id=entry_id,
-            skip_validation=bool(root_node_id),
+            skip_validation=bool(root_node_id) and not is_trigger_node_type(entry_type),
         ),
         runtime_state=state,
     )

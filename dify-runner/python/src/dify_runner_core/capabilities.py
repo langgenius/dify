@@ -43,6 +43,9 @@ LOCAL_NODES: frozenset[str] = frozenset(
         "loop-start",
         "loop-end",
         "assigner",
+        "trigger-webhook",
+        "trigger-schedule",
+        "trigger-plugin",
     }
 )
 

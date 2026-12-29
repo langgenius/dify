@@ -17,6 +17,8 @@ from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.app.layers.trigger_post_layer import TriggerPostLayer
+from core.app.runner.dispatch import dispatch_remote
+from core.app.runner.selector import selected_trigger_request
 from core.db.session_factory import session_factory
 from extensions.ext_redis import redis_client
 from models.enums import WorkflowTriggerStatus
@@ -293,7 +295,8 @@ def _execute_workflow_common(task_data: WorkflowTaskData, *, knowledge_retrieval
             trigger_data = execution.data
             # Persist the execution identity before invoking the generator so a
             # redelivery can reconstruct a terminal receipt lost in memory.
-            trigger_log.workflow_run_id = str(uuid4())
+            workflow_run_id = str(uuid4())
+            trigger_log.workflow_run_id = workflow_run_id
             session.commit()
 
             start_time = datetime.now(UTC)
@@ -301,41 +304,57 @@ def _execute_workflow_common(task_data: WorkflowTaskData, *, knowledge_retrieval
 
             try:
                 app_model, workflow, user = models.get_execution_models(execution)
-                generator = WorkflowAppGenerator(
-                    execution_driver=WorkflowRunAgg.run,
-                    knowledge_retrieval=knowledge_retrieval,
-                )
-                pause_config = PauseStateLayerConfig(
-                    session_factory=sessions,
-                    state_owner_user_id=workflow.created_by,
-                )
-                trigger_post_layer = TriggerPostLayer(start_time, trigger_log.id, execution_guard=execution_lease.renew)
-                generator.generate(
-                    app_model=app_model,
+                generator_args = _build_generator_args(trigger_data)
+                remote = selected_trigger_request(
+                    app=app_model,
                     workflow=workflow,
                     user=user,
-                    execution_identity=build_workflow_execution_identity(user),
-                    args=_build_generator_args(trigger_data),
-                    invoke_from=InvokeFrom.SERVICE_API,
-                    streaming=False,
-                    call_depth=0,
-                    workflow_run_id=trigger_log.workflow_run_id,
-                    triggered_from=trigger_data.trigger_from,
+                    args=generator_args,
+                    run_id=workflow_run_id,
                     root_node_id=trigger_data.root_node_id,
-                    graph_engine_layers=[trigger_post_layer],
-                    pause_state_config=pause_config,
+                    trigger_delivery_id=trigger_log.id,
                 )
-                execution_finished = True
-                # Graphon logs layer failures instead of propagating them. A
-                # successful engine return alone cannot acknowledge publication.
-                for attempt in range(3):
-                    try:
-                        trigger_post_layer.publish_pending_terminal()
-                        break
-                    except (RedisError, SQLAlchemyError):
-                        if attempt == 2:
-                            raise
-                        logger.warning("Retrying workflow terminal publication: %s", trigger_log.id, exc_info=True)
+                if remote is not None:
+                    dispatch_remote(remote, streaming=False)
+                    execution_finished = True
+                else:
+                    generator = WorkflowAppGenerator(
+                        execution_driver=WorkflowRunAgg.run,
+                        knowledge_retrieval=knowledge_retrieval,
+                    )
+                    pause_config = PauseStateLayerConfig(
+                        session_factory=sessions,
+                        state_owner_user_id=workflow.created_by,
+                    )
+                    trigger_post_layer = TriggerPostLayer(
+                        start_time, trigger_log.id, execution_guard=execution_lease.renew
+                    )
+                    generator.generate(
+                        app_model=app_model,
+                        workflow=workflow,
+                        user=user,
+                        execution_identity=build_workflow_execution_identity(user),
+                        args=generator_args,
+                        invoke_from=InvokeFrom.SERVICE_API,
+                        streaming=False,
+                        call_depth=0,
+                        workflow_run_id=trigger_log.workflow_run_id,
+                        triggered_from=trigger_data.trigger_from,
+                        root_node_id=trigger_data.root_node_id,
+                        graph_engine_layers=[trigger_post_layer],
+                        pause_state_config=pause_config,
+                    )
+                    execution_finished = True
+                    # Graphon logs layer failures instead of propagating them. A
+                    # successful engine return alone cannot acknowledge publication.
+                    for attempt in range(3):
+                        try:
+                            trigger_post_layer.publish_pending_terminal()
+                            break
+                        except (RedisError, SQLAlchemyError):
+                            if attempt == 2:
+                                raise
+                            logger.warning("Retrying workflow terminal publication: %s", trigger_log.id, exc_info=True)
                 session.expire_all()
                 current = trigger_log_repo.lock_for_execution_update(trigger_log_id=trigger_log.id)
                 if current is not None and current.status == WorkflowTriggerStatus.RUNNING:

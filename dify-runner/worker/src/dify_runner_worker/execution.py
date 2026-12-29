@@ -13,6 +13,7 @@ from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from dify_app_proto.runtime.v1.runtime_pb2 import StartRunContext
 from dify_runner_core.capabilities import LOCAL_NODES, HostCapabilities
 from dify_runner_core.graphon_events import graphon_event_to_application_event
+from dify_runner_core.triggers import TRIGGER_NODE_TYPES
 from graphon import dsl
 from graphon.engine.filter import ResponseStreamFilter
 from graphon.engine.filter.chain import filter_engine_events
@@ -115,7 +116,8 @@ def execute(
             has_bundle=bool(context.bundle_sha256),
             allow_form=form_graph,
         )
-        if not plan.loadable and not form_graph and not (kinds & hosted):
+        has_trigger = bool(kinds & TRIGGER_NODE_TYPES)
+        if not plan.loadable and not form_graph and not (kinds & hosted) and not has_trigger:
             raise ValueError("invalid workflow")
         if kinds - LOCAL_NODES - hosted:
             emit("workflow_failed", error="unsupported node type")
@@ -142,7 +144,12 @@ def execute(
                 caps.approval,
                 capabilities=caps,
             )
-        elif (kinds & hosted) or (is_draft and (draft_vars or request.root_node_id)):
+        elif (
+            (kinds & hosted)
+            or has_trigger
+            or bool(request.root_node_id)
+            or (is_draft and bool(draft_vars))
+        ):
             from dify_runner_core.node_factory import chat_engine
 
             engine = chat_engine(

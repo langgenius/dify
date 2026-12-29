@@ -182,6 +182,52 @@ def draft_workflow_request(
     )
 
 
+def trigger_workflow_request(
+    *,
+    app: App,
+    workflow: Workflow,
+    user: Account | EndUser,
+    args: Mapping[str, Any],
+    run_id: str,
+    root_node_id: str,
+    trigger_delivery_id: str,
+) -> pb.InvokeRequest:
+    """Snapshot an authorized async trigger workflow invocation before dispatch."""
+    if (
+        workflow.tenant_id != app.tenant_id
+        or workflow.app_id != app.id
+        or workflow.version == Workflow.VERSION_DRAFT
+        or not run_id
+        or not root_node_id
+        or not trigger_delivery_id
+        or args.get("files")
+        or not isinstance(args.get("inputs"), Mapping)
+    ):
+        raise ValueError("Invalid trigger workflow scope")
+    if isinstance(user, EndUser) and (user.tenant_id != app.tenant_id or user.app_id != app.id):
+        raise ValueError("Invalid trigger EndUser scope")
+    user_from = UserFrom.ACCOUNT if isinstance(user, Account) else UserFrom.END_USER
+    return pb.InvokeRequest(
+        app_id=app.id,
+        revision_id=workflow.id,
+        run_id=run_id,
+        execution_mode="normal",
+        root_node_id=root_node_id,
+        trigger_delivery_id=trigger_delivery_id,
+        call_depth=0,
+        allow_pause=True,
+        detail_view=True,
+        actor=pb.ActorContext(
+            tenant_id=app.tenant_id,
+            environment_id="default",
+            user_id=user.id,
+            user_from=user_from,
+            invoke_from=InvokeFrom.TRIGGER,
+        ),
+        inputs_json=json.dumps(args["inputs"], ensure_ascii=False, allow_nan=False).encode(),
+    )
+
+
 class CeleryStarter:
     """Bind one authorized request to the existing serialized task, without retaining ORM objects."""
 

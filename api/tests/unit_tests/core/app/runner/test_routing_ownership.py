@@ -901,3 +901,161 @@ def test_select_backend_admits_web_app_and_explore_with_passport_guard(monkeypat
         )
         == routing.BACKEND_KIND_EMBEDDED
     )
+
+
+def test_selected_trigger_request_admits_trigger_nodes_and_sanitizes_webhook_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Trigger selector admits webhook/schedule/plugin roots and published_dsl strips webhook_id."""
+    from core.app.entities.app_invoke_entities import InvokeFrom
+    from core.app.runner.selector import selected_trigger_request
+    from models.account import Account
+    from models.model import AppMode
+    from services.app_runtime import RuntimePolicy, published_dsl
+
+    tenant_id, app_id, workflow_id = str(uuid4()), str(uuid4()), str(uuid4())
+    graph_dict: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "trig_wh",
+                "data": {
+                    "type": "trigger-webhook",
+                    "title": "Webhook",
+                    "webhook_id": "secret-wh-id",
+                    "method": "POST",
+                    "content_type": "application/json",
+                    "headers": [],
+                    "params": [],
+                    "body": [{"name": "who", "type": "string", "required": True}],
+                },
+            },
+            {
+                "id": "trig_sched",
+                "data": {
+                    "type": "trigger-schedule",
+                    "title": "Schedule",
+                    "mode": "cron",
+                    "cron_expression": "0 * * * *",
+                    "timezone": "UTC",
+                },
+            },
+            {
+                "id": "trig_plug",
+                "data": {
+                    "type": "trigger-plugin",
+                    "title": "PluginTrigger",
+                    "plugin_id": "acme/events",
+                    "provider_id": "acme/events/hook",
+                    "event_name": "push",
+                    "subscription_id": "sub-1",
+                    "plugin_unique_identifier": "acme/events:1.0.0",
+                    "event_parameters": {},
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "out", "value_selector": ["trig_wh", "who"]}],
+                },
+            },
+        ],
+        "edges": [
+            {"source": "trig_wh", "target": "e"},
+            {"source": "trig_sched", "target": "e"},
+            {"source": "trig_plug", "target": "e"},
+        ],
+    }
+    graph = json.dumps(graph_dict)
+    projected = json.loads(published_dsl(graph, policy=RuntimePolicy()))
+    wh_node = next(n for n in projected["graph"]["nodes"] if n["id"] == "trig_wh")
+    assert "webhook_id" not in wh_node["data"]
+    assert wh_node["data"]["method"] == "POST"
+
+    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
+    monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({(tenant_id, app_id, workflow_id)}))
+
+    app_record = cast(
+        App,
+        type(
+            "AppStub", (), {"tenant_id": tenant_id, "id": app_id, "workflow_id": workflow_id, "mode": AppMode.WORKFLOW}
+        )(),
+    )
+    pub_wf = cast(
+        Workflow,
+        type(
+            "WorkflowStub",
+            (),
+            {
+                "id": workflow_id,
+                "tenant_id": tenant_id,
+                "app_id": app_id,
+                "type": WorkflowType.WORKFLOW,
+                "version": "2026-12-29 10:00:00",
+                "graph": graph,
+                "graph_dict": graph_dict,
+                "features_dict": {},
+                "_environment_variables": "{}",
+            },
+        )(),
+    )
+    trig_user = EndUser(
+        tenant_id=tenant_id, app_id=app_id, type=EndUserType.TRIGGER, session_id="trig-1", name="Trigger User"
+    )
+    trig_user.id = str(uuid4())
+    account = Account(name="Sched User", email="sched@example.test")
+    account.id = str(uuid4())
+    delivery_id = str(uuid4())
+
+    req_wh = selected_trigger_request(
+        app=app_record,
+        workflow=pub_wf,
+        user=trig_user,
+        args={"inputs": {"webhook_data": {"body": {"who": "alice"}}}},
+        run_id=str(uuid4()),
+        root_node_id="trig_wh",
+        trigger_delivery_id=delivery_id,
+    )
+    assert req_wh is not None
+    assert req_wh.root_node_id == "trig_wh"
+    assert req_wh.trigger_delivery_id == delivery_id
+    assert req_wh.actor.invoke_from == InvokeFrom.TRIGGER
+
+    req_sched = selected_trigger_request(
+        app=app_record,
+        workflow=pub_wf,
+        user=account,
+        args={"inputs": {}},
+        run_id=str(uuid4()),
+        root_node_id="trig_sched",
+        trigger_delivery_id=delivery_id,
+    )
+    assert req_sched is not None
+    assert req_sched.root_node_id == "trig_sched"
+
+    # Non-trigger root_node_id or top-level files fall back to embedded.
+    assert (
+        selected_trigger_request(
+            app=app_record,
+            workflow=pub_wf,
+            user=trig_user,
+            args={"inputs": {}},
+            run_id=str(uuid4()),
+            root_node_id="e",
+            trigger_delivery_id=delivery_id,
+        )
+        is None
+    )
+    assert (
+        selected_trigger_request(
+            app=app_record,
+            workflow=pub_wf,
+            user=trig_user,
+            args={"inputs": {}, "files": [{"type": "image"}]},
+            run_id=str(uuid4()),
+            root_node_id="trig_wh",
+            trigger_delivery_id=delivery_id,
+        )
+        is None
+    )

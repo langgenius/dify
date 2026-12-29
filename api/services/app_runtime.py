@@ -671,7 +671,9 @@ class StartRunData:
 
 
 class RuntimeStore(Protocol):
-    def pause(self, run: Run, checkpoint: bytes, last_seq: int, node_id: str) -> tuple[str, str]:
+    def pause(
+        self, run: Run, checkpoint: bytes, last_seq: int, node_id: str, *, trigger_delivery_id: str = ""
+    ) -> tuple[str, str]:
         """Persist the pause and return its ID plus the host-created form ID, empty for scheduling."""
         ...
 
@@ -732,6 +734,7 @@ class RuntimeStore(Protocol):
         execution_mode: str = "",
         root_node_id: str = "",
         invoke_from: str = "",
+        trigger_delivery_id: str = "",
     ) -> StartRunData:
         """Recheck publication/draft and actor, insert once and return environment JSON, system vars, and graphs."""
         ...
@@ -762,7 +765,7 @@ class RuntimeStore(Protocol):
         """Return recent chronological turns for an active chatflow run's conversation."""
         ...
 
-    def finish(self, run: Run, result: Result) -> None:
+    def finish(self, run: Run, result: Result, *, trigger_delivery_id: str = "") -> None:
         """Conditionally settle the owner's RUNNING record once; reject conflicting terminal writes."""
         ...
 
@@ -988,6 +991,62 @@ def published_dsl(
         ):
             if not isinstance(config.get("variable_selector"), list) or len(config["variable_selector"]) < 2:
                 raise UnsupportedWorkflowError("Invalid document extractor selector")
+        elif kind == "trigger-webhook" and isinstance(config, dict) and isinstance(node_id, str):
+            projected_webhook: dict[str, JsonValue] = {
+                k: v
+                for k, v in config.items()
+                if k
+                in {
+                    "type",
+                    "title",
+                    "version",
+                    "method",
+                    "content_type",
+                    "headers",
+                    "params",
+                    "body",
+                    "async_mode",
+                    "status_code",
+                    "response_body",
+                    "timeout",
+                }
+            }
+            node = {"id": node_id, "data": projected_webhook}
+        elif kind == "trigger-schedule" and isinstance(config, dict) and isinstance(node_id, str):
+            projected_schedule: dict[str, JsonValue] = {
+                k: v
+                for k, v in config.items()
+                if k
+                in {
+                    "type",
+                    "title",
+                    "version",
+                    "mode",
+                    "frequency",
+                    "cron_expression",
+                    "visual_config",
+                    "timezone",
+                }
+            }
+            node = {"id": node_id, "data": projected_schedule}
+        elif kind == "trigger-plugin" and isinstance(config, dict) and isinstance(node_id, str):
+            projected_plugin: dict[str, JsonValue] = {
+                k: v
+                for k, v in config.items()
+                if k
+                in {
+                    "type",
+                    "title",
+                    "version",
+                    "plugin_id",
+                    "provider_id",
+                    "event_name",
+                    "subscription_id",
+                    "plugin_unique_identifier",
+                    "event_parameters",
+                }
+            }
+            node = {"id": node_id, "data": projected_plugin}
         elif not isinstance(kind, str) or kind not in _local_nodes:
             raise UnsupportedWorkflowError("Unsupported node")
         exported_nodes.append(node)

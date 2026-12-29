@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from dify_runner_core.file_reference import resolve_local_file_record_id
 from dify_runner_core.tool_files import MAX_TEXT_BYTES
+from dify_runner_core.triggers import is_trigger_node_type
 from pydantic import JsonValue
 from sqlalchemy import ColumnElement, CursorResult, desc, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -44,10 +45,12 @@ from models.enums import (
     EndUserType,
     MessageStatus,
     WorkflowRunTriggeredFrom,
+    WorkflowTriggerStatus,
 )
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.human_input_v2 import HumanInputForm as HumanInputV2Form
 from models.model import App, AppMode, Conversation, EndUser, InstalledApp, Message, UploadFile
+from models.trigger import AppTrigger, WorkflowTriggerLog
 from models.workflow import (
     ConversationVariable,
     Workflow,
@@ -113,6 +116,24 @@ def _reject_secret(*, tenant_id: str, token: str) -> str:
     raise UnsupportedWorkflowError("Secret variables are unsupported")
 
 
+_TRIGGER_RUN_SOURCES = frozenset(
+    {
+        WorkflowRunTriggeredFrom.WEBHOOK,
+        WorkflowRunTriggeredFrom.SCHEDULE,
+        WorkflowRunTriggeredFrom.PLUGIN,
+    }
+)
+
+_TRIGGER_TYPE_MAP: dict[str, WorkflowRunTriggeredFrom] = {
+    "webhook": WorkflowRunTriggeredFrom.WEBHOOK,
+    "trigger-webhook": WorkflowRunTriggeredFrom.WEBHOOK,
+    "schedule": WorkflowRunTriggeredFrom.SCHEDULE,
+    "trigger-schedule": WorkflowRunTriggeredFrom.SCHEDULE,
+    "plugin": WorkflowRunTriggeredFrom.PLUGIN,
+    "trigger-plugin": WorkflowRunTriggeredFrom.PLUGIN,
+}
+
+
 def _publication(session: Session, revision: Revision, *, lock: bool, invoke_from: str = "") -> Workflow:
     """Return the current enabled workflow or chatflow; lock the publication pointer on admission."""
     surface_filters: list[ColumnElement[bool]] = []
@@ -133,6 +154,19 @@ def _publication(session: Session, revision: Revision, *, lock: bool, invoke_fro
                         InstalledApp.app_owner_tenant_id == App.tenant_id,
                     )
                 ),
+                exists(
+                    select(AppTrigger.id).where(
+                        AppTrigger.app_id == App.id,
+                        AppTrigger.tenant_id == App.tenant_id,
+                    )
+                ),
+                exists(
+                    select(WorkflowTriggerLog.id).where(
+                        WorkflowTriggerLog.app_id == App.id,
+                        WorkflowTriggerLog.tenant_id == App.tenant_id,
+                        WorkflowTriggerLog.workflow_id == revision.revision_id,
+                    )
+                ),
             )
         )
     query = select(App).where(
@@ -150,6 +184,36 @@ def _publication(session: Session, revision: Revision, *, lock: bool, invoke_fro
     expected_type = WorkflowType.CHAT if app and app.mode == AppMode.ADVANCED_CHAT else WorkflowType.WORKFLOW
     if workflow.type != expected_type:
         raise MissingPublicationError("Publication unavailable")
+    return workflow
+
+
+def _trigger_publication(session: Session, revision: Revision, *, lock: bool) -> Workflow:
+    """Return a published workflow referenced by an active trigger delivery, even after republishing."""
+    query = (
+        select(Workflow)
+        .join(App, App.id == Workflow.app_id)
+        .where(
+            App.tenant_id == revision.tenant_id,
+            App.id == revision.app_id,
+            App.mode == AppMode.WORKFLOW,
+            App.status == AppStatus.NORMAL,
+            Workflow.id == revision.revision_id,
+            Workflow.tenant_id == revision.tenant_id,
+            Workflow.app_id == revision.app_id,
+            Workflow.type == WorkflowType.WORKFLOW,
+            Workflow.version != Workflow.VERSION_DRAFT,
+            exists(
+                select(WorkflowTriggerLog.id).where(
+                    WorkflowTriggerLog.tenant_id == revision.tenant_id,
+                    WorkflowTriggerLog.app_id == revision.app_id,
+                    WorkflowTriggerLog.workflow_id == revision.revision_id,
+                )
+            ),
+        )
+    )
+    workflow = session.scalar(query.with_for_update() if lock else query)
+    if workflow is None:
+        raise MissingPublicationError("Trigger publication unavailable")
     return workflow
 
 
@@ -253,13 +317,15 @@ def _require_run_actor(
     if created_by_role == CreatorUserRole.ACCOUNT:
         if version == Workflow.VERSION_DRAFT and triggered_from == WorkflowRunTriggeredFrom.DEBUGGING:
             return _require_account(session, revision, user_id)
+        if triggered_from in _TRIGGER_RUN_SOURCES:
+            return _require_account(session, revision, user_id)
         return _require_explore_account(session, revision, user_id)
-    return _require_actor(
-        session,
-        revision,
-        user_id,
-        allowed_types=(EndUserType.SERVICE_API, EndUserType.BROWSER),
+    allowed = (
+        (EndUserType.TRIGGER, EndUserType.SERVICE_API, EndUserType.BROWSER)
+        if triggered_from in _TRIGGER_RUN_SOURCES
+        else (EndUserType.SERVICE_API, EndUserType.BROWSER)
     )
+    return _require_actor(session, revision, user_id, allowed_types=allowed)
 
 
 def _node_result(row: NodeRow) -> NodeResult:
@@ -556,7 +622,9 @@ class SQLRuntimeStore:
         except Exception:
             logging.getLogger(__name__).exception("Could not expire orphaned approval form")
 
-    def pause(self, run: Run, checkpoint: bytes, last_seq: int, node_id: str) -> tuple[str, str]:
+    def pause(
+        self, run: Run, checkpoint: bytes, last_seq: int, node_id: str, *, trigger_delivery_id: str = ""
+    ) -> tuple[str, str]:
         """Validate the running owner before delivery. Only a committed pause enables submission or claim.
 
         Storage and form creation precede the atomic transition; a failed transition leaves no claimable snapshot.
@@ -574,6 +642,7 @@ class SQLRuntimeStore:
             if has_form != bool(node_id):
                 raise UnsupportedWorkflowError("Mismatched pause type")
             created = session.scalar(select(WorkflowRun.created_at).where(*self._owner(run)))
+            is_trigger_run = bool(trigger_delivery_id) or row.triggered_from in _TRIGGER_RUN_SOURCES
         if node_id:
             if not self._create_approval or not created:
                 raise UnsupportedWorkflowError("Invalid approval pause")
@@ -618,6 +687,22 @@ class SQLRuntimeStore:
                 )
                 pause.id = pause_id
                 session.add(pause)
+                if is_trigger_run:
+                    log_filter = (
+                        WorkflowTriggerLog.id == trigger_delivery_id
+                        if trigger_delivery_id
+                        else WorkflowTriggerLog.workflow_run_id == run.run_id
+                    )
+                    session.execute(
+                        update(WorkflowTriggerLog)
+                        .where(
+                            log_filter,
+                            WorkflowTriggerLog.tenant_id == run.revision.tenant_id,
+                            WorkflowTriggerLog.app_id == run.revision.app_id,
+                            WorkflowTriggerLog.status == WorkflowTriggerStatus.RUNNING,
+                        )
+                        .values(status=WorkflowTriggerStatus.PAUSED, workflow_run_id=run.run_id)
+                    )
         except Exception:
             self._remove_unreferenced(key)
             self._expire_orphaned_form(run, state.form_id)
@@ -941,12 +1026,15 @@ class SQLRuntimeStore:
             return self._run_uploads(session, run, {file_id}, created_by_role=record.created_by_role)[0]
 
     def publication(self, revision: Revision) -> Publication:
-        """Return a scoped cacheable graph (published or Studio draft) with validated child versions."""
+        """Return a scoped cacheable graph (published, trigger-pinned, or Studio draft) with validated children."""
         with self._sessions() as session:
             try:
                 workflow = _publication(session, revision, lock=False)
             except MissingPublicationError:
-                workflow = _draft_publication(session, revision, lock=False)
+                try:
+                    workflow = _trigger_publication(session, revision, lock=False)
+                except MissingPublicationError:
+                    workflow = _draft_publication(session, revision, lock=False)
             return self._publication_data(session, workflow)
 
     def uploads(self, run: Run, task_id: str, file_ids: list[str]) -> list[Upload]:
@@ -1187,11 +1275,14 @@ class SQLRuntimeStore:
         execution_mode: str = "",
         root_node_id: str = "",
         invoke_from: str = "",
+        trigger_delivery_id: str = "",
     ) -> StartRunData:
-        """Insert RUNNING once after scoped publication/draft and actor checks; failures roll back."""
+        """Insert RUNNING once after scoped publication/draft/trigger and actor checks; failures roll back."""
         rev = run.revision
         is_draft = execution_mode == "draft"
-        effective_invoke = "debugger" if is_draft else (invoke_from or "service-api")
+        effective_invoke = (
+            "debugger" if is_draft else ("trigger" if trigger_delivery_id else (invoke_from or "service-api"))
+        )
         with self._sessions.begin() as session:
             app_log_created_from: WorkflowAppLogCreatedFrom | None = None
             if is_draft:
@@ -1204,6 +1295,60 @@ class SQLRuntimeStore:
                 conv_from_source = ConversationFromSource.CONSOLE
                 from_end_user_id = None
                 from_account_id = account.id
+            elif effective_invoke == "trigger":
+                if not trigger_delivery_id or not root_node_id:
+                    raise UnsupportedWorkflowError("Trigger runs require trigger_delivery_id and root_node_id")
+                trigger_log = session.scalar(
+                    select(WorkflowTriggerLog)
+                    .where(
+                        WorkflowTriggerLog.id == trigger_delivery_id,
+                        WorkflowTriggerLog.tenant_id == rev.tenant_id,
+                        WorkflowTriggerLog.app_id == rev.app_id,
+                        WorkflowTriggerLog.workflow_id == rev.revision_id,
+                    )
+                    .with_for_update()
+                )
+                if trigger_log is None:
+                    raise MissingPublicationError("Trigger delivery unavailable")
+                if trigger_log.status != WorkflowTriggerStatus.RUNNING or (
+                    trigger_log.workflow_run_id is not None and trigger_log.workflow_run_id != run.run_id
+                ):
+                    raise RunConflictError("Trigger delivery already consumed")
+                if trigger_log.root_node_id and trigger_log.root_node_id != root_node_id:
+                    raise MissingPublicationError("Trigger root node mismatch")
+                if trigger_log.created_by != run.end_user_id:
+                    raise MissingPublicationError("Trigger actor mismatch")
+                workflow = _trigger_publication(session, rev, lock=True)
+                trigger_nodes = {
+                    n.get("id"): n.get("data", {}).get("type")
+                    for n in json.loads(workflow.graph).get("nodes", [])
+                    if isinstance(n, dict) and n.get("type") != "custom-note" and isinstance(n.get("data"), dict)
+                }
+                root_type = trigger_nodes.get(root_node_id)
+                if not isinstance(root_type, str) or not is_trigger_node_type(root_type):
+                    raise MissingPublicationError("Trigger root node unavailable")
+                if trigger_log.created_by_role == CreatorUserRole.ACCOUNT:
+                    account = _require_account(session, rev, run.end_user_id)
+                    actor_user_id = account.id
+                    created_by_role = CreatorUserRole.ACCOUNT
+                    from_end_user_id = None
+                    from_account_id = account.id
+                else:
+                    actor = _require_actor(
+                        session,
+                        rev,
+                        run.end_user_id,
+                        allowed_types=(EndUserType.TRIGGER, EndUserType.SERVICE_API, EndUserType.BROWSER),
+                    )
+                    actor_user_id = actor.session_id
+                    created_by_role = CreatorUserRole.END_USER
+                    from_end_user_id = run.end_user_id
+                    from_account_id = None
+                triggered_from = _TRIGGER_TYPE_MAP.get(str(trigger_log.trigger_type), WorkflowRunTriggeredFrom.WEBHOOK)
+                invoke_from_enum = ModelInvokeFrom.TRIGGER
+                conv_from_source = ConversationFromSource.API
+                app_log_created_from = WorkflowAppLogCreatedFrom.SERVICE_API
+                trigger_log.workflow_run_id = run.run_id
             elif effective_invoke == "web-app":
                 workflow = _publication(session, rev, lock=True, invoke_from="web-app")
                 actor = _require_actor(session, rev, run.end_user_id, allowed_types=(EndUserType.BROWSER,))
@@ -1650,12 +1795,18 @@ class SQLRuntimeStore:
                 & (WorkflowRun.version != Workflow.VERSION_DRAFT)
             )
         else:
+            published_sources = (
+                WorkflowRunTriggeredFrom.APP_RUN,
+                WorkflowRunTriggeredFrom.WEBHOOK,
+                WorkflowRunTriggeredFrom.SCHEDULE,
+                WorkflowRunTriggeredFrom.PLUGIN,
+            )
             actor_match = or_(
                 (WorkflowRun.created_by_role == CreatorUserRole.END_USER)
-                & (WorkflowRun.triggered_from == WorkflowRunTriggeredFrom.APP_RUN)
+                & WorkflowRun.triggered_from.in_(published_sources)
                 & (WorkflowRun.version != Workflow.VERSION_DRAFT),
                 (WorkflowRun.created_by_role == CreatorUserRole.ACCOUNT)
-                & (WorkflowRun.triggered_from == WorkflowRunTriggeredFrom.APP_RUN)
+                & WorkflowRun.triggered_from.in_(published_sources)
                 & (WorkflowRun.version != Workflow.VERSION_DRAFT),
                 (WorkflowRun.created_by_role == CreatorUserRole.ACCOUNT)
                 & (WorkflowRun.triggered_from == WorkflowRunTriggeredFrom.DEBUGGING)
@@ -1671,7 +1822,7 @@ class SQLRuntimeStore:
             actor_match,
         )
 
-    def finish(self, run: Run, result: Result) -> None:
+    def finish(self, run: Run, result: Result, *, trigger_delivery_id: str = "") -> None:
         """Settle only a matching running record, even if the publication has since changed."""
         owner = self._owner(run)
         terminal = WorkflowExecutionStatus[result.status.value]
@@ -1683,6 +1834,7 @@ class SQLRuntimeStore:
                 return
             now = naive_utc_now()
             finished_at = max(now, row.created_at)
+            elapsed_time = max(0.0, (finished_at - row.created_at).total_seconds())
             total_tokens = result.usage.total_tokens if result.usage is not None else (row.total_tokens or 0)
             changed = session.execute(
                 update(WorkflowRun)
@@ -1692,12 +1844,41 @@ class SQLRuntimeStore:
                     outputs=result.outputs,
                     error=result.error or None,
                     finished_at=finished_at,
-                    elapsed_time=max(0.0, (finished_at - row.created_at).total_seconds()),
+                    elapsed_time=elapsed_time,
                     total_tokens=total_tokens,
                 )
             )
             if not isinstance(changed, CursorResult) or changed.rowcount != 1:
                 raise RunConflictError("Run already settled")
+            if trigger_delivery_id or row.triggered_from in _TRIGGER_RUN_SOURCES:
+                trigger_status = (
+                    WorkflowTriggerStatus.SUCCEEDED
+                    if terminal in {WorkflowExecutionStatus.SUCCEEDED, WorkflowExecutionStatus.PARTIAL_SUCCEEDED}
+                    else WorkflowTriggerStatus.FAILED
+                )
+                log_filter = (
+                    WorkflowTriggerLog.id == trigger_delivery_id
+                    if trigger_delivery_id
+                    else WorkflowTriggerLog.workflow_run_id == run.run_id
+                )
+                session.execute(
+                    update(WorkflowTriggerLog)
+                    .where(
+                        log_filter,
+                        WorkflowTriggerLog.tenant_id == run.revision.tenant_id,
+                        WorkflowTriggerLog.app_id == run.revision.app_id,
+                        WorkflowTriggerLog.status.in_((WorkflowTriggerStatus.RUNNING, WorkflowTriggerStatus.PAUSED)),
+                    )
+                    .values(
+                        status=trigger_status,
+                        workflow_run_id=run.run_id,
+                        outputs=result.outputs,
+                        error=result.error or None,
+                        total_tokens=total_tokens,
+                        finished_at=finished_at,
+                        elapsed_time=func.coalesce(WorkflowTriggerLog.elapsed_time, 0) + elapsed_time,
+                    )
+                )
             if row.type == WorkflowType.CHAT and result.usage is not None:
                 session.execute(
                     update(Message)

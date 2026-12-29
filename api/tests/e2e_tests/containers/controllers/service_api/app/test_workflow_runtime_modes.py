@@ -42,9 +42,18 @@ from graphon.variables import IntegerVariable
 from graphon.variables.variables import VariableBase
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.dataset import AppDatasetJoin, Dataset
-from models.enums import ApiTokenType, ConversationFromSource, CustomizeTokenStrategy, WorkflowRunTriggeredFrom
+from models.enums import (
+    ApiTokenType,
+    AppTriggerType,
+    ConversationFromSource,
+    CustomizeTokenStrategy,
+    EndUserType,
+    WorkflowRunTriggeredFrom,
+    WorkflowTriggerStatus,
+)
 from models.enums import InvokeFrom as ModelInvokeFrom
-from models.model import ApiToken, App, AppMode, Conversation, InstalledApp, Message, Site
+from models.model import ApiToken, App, AppMode, Conversation, EndUser, InstalledApp, Message, Site
+from models.trigger import WorkflowTriggerLog
 from models.workflow import (
     Workflow,
     WorkflowAppLog,
@@ -74,7 +83,14 @@ from services.app_runtime import (
 from services.app_runtime import (
     Message as RuntimeMessage,
 )
+from services.workflow.entities import (
+    PluginTriggerData,
+    ScheduleTriggerData,
+    WebhookTriggerData,
+    WorkflowTaskData,
+)
 from tasks.app_generate import workflow_execute_task as workflow_task_module
+from tasks.async_workflow_tasks import _execute_workflow_common
 from tests.e2e_tests.containers.controllers.console.helpers import (
     authenticate_console_client,
     create_console_account_and_tenant,
@@ -2047,6 +2063,307 @@ def test_web_app_and_explore_workflow_and_chatflow_across_runtimes(
             assert exp_conv.from_account_id == account_id
 
             for run_id in (web_wf_run_id, web_cf_run_id, exp_wf_run_id, exp_cf_run_id):
+                route = db.session.get(WorkflowRunRoute, run_id)
+                if mode == "dedicated":
+                    assert route is not None
+                    assert route.backend == "standalone"
+                else:
+                    assert route is None
+
+
+def test_async_trigger_webhook_schedule_and_plugin_across_runtimes(
+    flask_app_with_containers: Flask,
+    dedicated_runner: _DedicatedRunnerHandle | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Async Trigger execution (webhook, schedule, plugin) + delivery idempotency on both Embedded and Dedicated."""
+    from extensions.ext_application_services import application_services
+
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(CodeExecutor, "execute_workflow_code_template", staticmethod(_controlled_sandbox))
+
+    # Multi-trigger workflow graph with NO start node (3 trigger entrypoints sharing downstream nodes).
+    graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "trig_wh",
+                "data": {
+                    "type": "trigger-webhook",
+                    "title": "WebhookTrigger",
+                    "webhook_id": "wh-secret-id",
+                    "method": "POST",
+                    "content_type": "application/json",
+                    "headers": [],
+                    "params": [],
+                    "body": [{"name": "who", "type": "string", "required": True}],
+                    "async_mode": True,
+                    "status_code": 200,
+                    "response_body": "",
+                    "timeout": 30,
+                },
+            },
+            {
+                "id": "tpl_wh",
+                "data": {
+                    "type": "template-transform",
+                    "title": "FormatWebhook",
+                    "template": "hi:{{ who }}",
+                    "variables": [{"variable": "who", "value_selector": ["trig_wh", "who"]}],
+                },
+            },
+            {
+                "id": "end_wh",
+                "data": {
+                    "type": "end",
+                    "title": "EndWebhook",
+                    "outputs": [{"variable": "msg", "value_selector": ["tpl_wh", "output"]}],
+                },
+            },
+            {
+                "id": "trig_sched",
+                "data": {
+                    "type": "trigger-schedule",
+                    "title": "ScheduleTrigger",
+                    "mode": "cron",
+                    "cron_expression": "0 * * * *",
+                    "timezone": "UTC",
+                },
+            },
+            {
+                "id": "end_sched",
+                "data": {
+                    "type": "end",
+                    "title": "EndSchedule",
+                    "outputs": [{"variable": "run_id", "value_selector": ["sys", "workflow_run_id"]}],
+                },
+            },
+            {
+                "id": "trig_plug",
+                "data": {
+                    "type": "trigger-plugin",
+                    "title": "PluginTrigger",
+                    "plugin_id": "acme/events",
+                    "provider_id": "acme/events/hook",
+                    "event_name": "issue_opened",
+                    "subscription_id": "sub-1",
+                    "plugin_unique_identifier": "acme/events:1.0.0",
+                    "event_parameters": {},
+                },
+            },
+            {
+                "id": "tpl_plug",
+                "data": {
+                    "type": "template-transform",
+                    "title": "FormatPlugin",
+                    "template": "hi:{{ who }}",
+                    "variables": [{"variable": "who", "value_selector": ["trig_plug", "who"]}],
+                },
+            },
+            {
+                "id": "end_plug",
+                "data": {
+                    "type": "end",
+                    "title": "EndPlugin",
+                    "outputs": [{"variable": "msg", "value_selector": ["tpl_plug", "output"]}],
+                },
+            },
+        ],
+        "edges": [
+            {"id": "e1", "source": "trig_wh", "target": "tpl_wh", "sourceHandle": "source"},
+            {"id": "e2", "source": "tpl_wh", "target": "end_wh", "sourceHandle": "source"},
+            {"id": "e3", "source": "trig_sched", "target": "end_sched", "sourceHandle": "source"},
+            {"id": "e4", "source": "trig_plug", "target": "tpl_plug", "sourceHandle": "source"},
+            {"id": "e5", "source": "tpl_plug", "target": "end_plug", "sourceHandle": "source"},
+        ],
+    }
+
+    modes: list[RuntimeMode] = ["embedded"]
+    if dedicated_runner is not None:
+        modes.append("dedicated")
+
+    for mode in modes:
+        with flask_app_with_containers.app_context():
+            session = db.session()
+            account, tenant = create_console_account_and_tenant(session)
+            app_model = create_console_app(session, tenant.id, account.id, AppMode.WORKFLOW)
+            app_model.enable_api = False
+            app_model.enable_site = False
+            wf = Workflow.new(
+                tenant_id=tenant.id,
+                app_id=app_model.id,
+                type=WorkflowType.WORKFLOW.value,
+                version="2026-12-29 14:00:00",
+                graph=json.dumps(graph),
+                features=json.dumps({}),
+                created_by=account.id,
+                environment_variables=[],
+                conversation_variables=[],
+                rag_pipeline_variables=[],
+            )
+            db.session.add(wf)
+            db.session.flush()
+            app_model.workflow_id = wf.id
+
+            trig_user = EndUser(
+                tenant_id=tenant.id,
+                app_id=app_model.id,
+                type=EndUserType.TRIGGER,
+                session_id=f"trigger-{uuid4().hex[:8]}",
+                name="Trigger User",
+            )
+            db.session.add(trig_user)
+            db.session.flush()
+
+            wh_data = WebhookTriggerData(
+                app_id=app_model.id,
+                tenant_id=tenant.id,
+                workflow_id=wf.id,
+                root_node_id="trig_wh",
+                inputs={"webhook_data": {"body": {"who": f"wh-{mode}"}, "headers": {}, "query_params": {}}},
+            )
+            wh_log = WorkflowTriggerLog(
+                tenant_id=tenant.id,
+                app_id=app_model.id,
+                workflow_id=wf.id,
+                workflow_run_id=None,
+                root_node_id="trig_wh",
+                trigger_metadata="{}",
+                trigger_type=AppTriggerType.TRIGGER_WEBHOOK,
+                trigger_data=wh_data.model_dump_json(),
+                inputs=json.dumps(dict(wh_data.inputs)),
+                outputs=None,
+                status=WorkflowTriggerStatus.QUEUED,
+                error=None,
+                queue_name="workflow",
+                celery_task_id=None,
+                created_by_role=CreatorUserRole.END_USER,
+                created_by=trig_user.id,
+            )
+
+            sched_data = ScheduleTriggerData(
+                app_id=app_model.id,
+                tenant_id=tenant.id,
+                workflow_id=wf.id,
+                root_node_id="trig_sched",
+                inputs={},
+            )
+            sched_log = WorkflowTriggerLog(
+                tenant_id=tenant.id,
+                app_id=app_model.id,
+                workflow_id=wf.id,
+                workflow_run_id=None,
+                root_node_id="trig_sched",
+                trigger_metadata="{}",
+                trigger_type=AppTriggerType.TRIGGER_SCHEDULE,
+                trigger_data=sched_data.model_dump_json(),
+                inputs="{}",
+                outputs=None,
+                status=WorkflowTriggerStatus.QUEUED,
+                error=None,
+                queue_name="workflow",
+                celery_task_id=None,
+                created_by_role=CreatorUserRole.ACCOUNT,
+                created_by=account.id,
+            )
+
+            plug_data = PluginTriggerData(
+                app_id=app_model.id,
+                tenant_id=tenant.id,
+                workflow_id=wf.id,
+                root_node_id="trig_plug",
+                plugin_id="acme/events",
+                endpoint_id="ep-1",
+                inputs={"who": f"plug-{mode}"},
+            )
+            plug_log = WorkflowTriggerLog(
+                tenant_id=tenant.id,
+                app_id=app_model.id,
+                workflow_id=wf.id,
+                workflow_run_id=None,
+                root_node_id="trig_plug",
+                trigger_metadata="{}",
+                trigger_type=AppTriggerType.TRIGGER_PLUGIN,
+                trigger_data=plug_data.model_dump_json(),
+                inputs=json.dumps(dict(plug_data.inputs)),
+                outputs=None,
+                status=WorkflowTriggerStatus.QUEUED,
+                error=None,
+                queue_name="workflow",
+                celery_task_id=None,
+                created_by_role=CreatorUserRole.END_USER,
+                created_by=trig_user.id,
+            )
+
+            db.session.add_all([wh_log, sched_log, plug_log])
+            db.session.commit()
+            tenant_id, app_id, wf_id = tenant.id, app_model.id, wf.id
+            wh_log_id, sched_log_id, plug_log_id = wh_log.id, sched_log.id, plug_log.id
+
+        overrides: dict[str, object] = {"APP_RUNTIME_SANDBOX_ENABLED": True}
+        if mode == "dedicated":
+            assert dedicated_runner is not None
+            overrides.update(
+                {
+                    "INNER_API_KEY": dedicated_runner.key,
+                    "WORKFLOW_RUNTIME_BACKEND": "apprunner",
+                    "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint,
+                    "APP_RUNNER_ROUTES": frozenset({(tenant_id, app_id, wf_id)}),
+                }
+            )
+        else:
+            overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy", "APP_RUNNER_ROUTES": frozenset()})
+
+        with flask_app_with_containers.app_context(), config_overrides_context(**overrides):
+            retriever = application_services().knowledge.retrieval
+            for log_id in (wh_log_id, sched_log_id, plug_log_id):
+                _execute_workflow_common(
+                    WorkflowTaskData(workflow_trigger_log_id=log_id),
+                    knowledge_retrieval=retriever,
+                )
+            # Redelivering an already-settled trigger delivery is a safe no-op.
+            _execute_workflow_common(
+                WorkflowTaskData(workflow_trigger_log_id=wh_log_id),
+                knowledge_retrieval=retriever,
+            )
+
+        with flask_app_with_containers.app_context():
+            wh_done = db.session.get(WorkflowTriggerLog, wh_log_id)
+            sched_done = db.session.get(WorkflowTriggerLog, sched_log_id)
+            plug_done = db.session.get(WorkflowTriggerLog, plug_log_id)
+            assert wh_done is not None
+            assert sched_done is not None
+            assert plug_done is not None
+
+            assert wh_done.status == WorkflowTriggerStatus.SUCCEEDED
+            assert json.loads(wh_done.outputs or "{}") == {"msg": f"hi:wh-{mode}"}
+            assert wh_done.workflow_run_id is not None
+
+            assert sched_done.status == WorkflowTriggerStatus.SUCCEEDED
+            assert sched_done.workflow_run_id is not None
+            assert json.loads(sched_done.outputs or "{}") == {"run_id": sched_done.workflow_run_id}
+
+            assert plug_done.status == WorkflowTriggerStatus.SUCCEEDED
+            assert json.loads(plug_done.outputs or "{}") == {"msg": f"hi:plug-{mode}"}
+            assert plug_done.workflow_run_id is not None
+
+            wh_run = db.session.get(WorkflowRun, wh_done.workflow_run_id)
+            sched_run = db.session.get(WorkflowRun, sched_done.workflow_run_id)
+            plug_run = db.session.get(WorkflowRun, plug_done.workflow_run_id)
+            assert wh_run is not None
+            assert sched_run is not None
+            assert plug_run is not None
+            assert wh_run.triggered_from == WorkflowRunTriggeredFrom.WEBHOOK
+            assert sched_run.triggered_from == WorkflowRunTriggeredFrom.SCHEDULE
+            assert sched_run.created_by_role == CreatorUserRole.ACCOUNT
+            assert plug_run.triggered_from == WorkflowRunTriggeredFrom.PLUGIN
+
+            # Redelivery created no extra runs, and WorkflowAppLog parity matches embedded.
+            total_runs = db.session.scalars(select(WorkflowRun).where(WorkflowRun.app_id == app_id)).all()
+            assert len(total_runs) == 3
+            app_logs = db.session.scalars(select(WorkflowAppLog).where(WorkflowAppLog.app_id == app_id)).all()
+            assert len(app_logs) == 3
+
+            for run_id in (wh_run.id, sched_run.id, plug_run.id):
                 route = db.session.get(WorkflowRunRoute, run_id)
                 if mode == "dedicated":
                     assert route is not None
