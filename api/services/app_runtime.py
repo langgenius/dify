@@ -453,6 +453,8 @@ def tool_node_spec(graph: str, node_id: str, source_app_id: str) -> TextTool:
         provider_type = data["provider_type"]
         if provider_type not in _HOSTED_TOOL_PROVIDER_TYPES:
             raise ValueError
+        if (data.get("credential_source") or "workspace") != "workspace":
+            raise UnsupportedWorkflowError("Non-workspace tool credential source is unsupported")
         configs = data.get("tool_configurations")
         return TextTool(
             source_app_id=source_app_id,
@@ -941,6 +943,8 @@ def published_dsl(
             and isinstance(node_id, str)
             and config.get("provider_type") in _HOSTED_TOOL_PROVIDER_TYPES
         ):
+            if (config.get("credential_source") or "workspace") != "workspace":
+                raise UnsupportedWorkflowError("Non-workspace tool credential source is unsupported")
             projected_tool: dict[str, JsonValue] = {
                 k: v
                 for k, v in config.items()

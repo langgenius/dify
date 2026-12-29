@@ -624,7 +624,6 @@ def test_m1c_inactive_approval_error_and_out_of_range_replay_recovery(
 ) -> None:
     """Inactive standalone approval raises WORKFLOW_NOT_ACTIVE; live replay recovers from OUT_OF_RANGE."""
     import grpc
-
     from sqlalchemy import select
     from sqlalchemy.orm import selectinload
 
@@ -696,3 +695,101 @@ def test_m1c_inactive_approval_error_and_out_of_range_replay_recovery(
     events = list(remote.attach_for_run(run_live, after_seq=None))
     assert seen_after == [0, 7]
     assert [e.seq for e in events] == [8]
+
+
+def test_end_user_credential_source_tool_falls_back_to_embedded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tools configured with non-workspace credential_source (e.g. end_user) must never route to standalone."""
+    from core.app.runner.selector import selected_draft_request
+    from models.account import Account
+    from models.model import AppMode
+    from services.app_runtime import RuntimePolicy, UnsupportedWorkflowError, published_dsl, tool_node_spec
+
+    tenant_id, app_id, workflow_id = str(uuid4()), str(uuid4()), str(uuid4())
+    graph_dict = {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "t",
+                "data": {
+                    "type": "tool",
+                    "title": "UserOAuthTool",
+                    "provider_type": "plugin",
+                    "provider_id": "acme/github",
+                    "tool_name": "list_repos",
+                    "credential_source": "end_user",
+                    "tool_parameters": {},
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "out", "value_selector": ["t", "text"]}],
+                },
+            },
+        ],
+        "edges": [{"source": "s", "target": "t"}, {"source": "t", "target": "e"}],
+    }
+    graph = json.dumps(graph_dict)
+    policy = RuntimePolicy(allow_tools=True)
+
+    with pytest.raises(UnsupportedWorkflowError):
+        published_dsl(graph, policy=policy)
+    with pytest.raises(UnsupportedWorkflowError):
+        tool_node_spec(graph, "t", app_id)
+
+    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
+    monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({(tenant_id, app_id, workflow_id)}))
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_WORKFLOW_TOOLS_ENABLED", True)
+
+    app_record = cast(
+        App,
+        type(
+            "AppStub", (), {"tenant_id": tenant_id, "id": app_id, "workflow_id": workflow_id, "mode": AppMode.WORKFLOW}
+        )(),
+    )
+    pub_wf = cast(
+        Workflow,
+        type(
+            "WorkflowStub",
+            (),
+            {
+                "id": workflow_id,
+                "version": "2026-12-29 10:00:00",
+                "graph": graph,
+                "graph_dict": graph_dict,
+                "features_dict": {},
+                "_environment_variables": "{}",
+            },
+        )(),
+    )
+    user = cast(EndUser, type("UserStub", (), {"type": EndUserType.SERVICE_API})())
+    assert (
+        select_backend(app=app_record, workflow=pub_wf, user=user, args={"inputs": {}}) == routing.BACKEND_KIND_EMBEDDED
+    )
+
+    draft_wf = cast(
+        Workflow,
+        type(
+            "DraftStub",
+            (),
+            {
+                "id": workflow_id,
+                "tenant_id": tenant_id,
+                "app_id": app_id,
+                "version": Workflow.VERSION_DRAFT,
+                "graph": graph,
+                "graph_dict": graph_dict,
+                "features_dict": {},
+                "_environment_variables": "{}",
+            },
+        )(),
+    )
+    account = cast(Account, type("AccountStub", (), {"id": str(uuid4())})())
+    assert (
+        selected_draft_request(
+            app=app_record, workflow=draft_wf, account=account, args={"inputs": {}}, run_id=str(uuid4())
+        )
+        is None
+    )
