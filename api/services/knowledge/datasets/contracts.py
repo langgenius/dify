@@ -40,6 +40,7 @@ class DatasetUpdateSnapshot:
     retrieval_model: Mapping[str, Any] | None
     summary_index_setting: Mapping[str, Any] | None
     is_multimodal: bool
+    graph_index_setting: Mapping[str, Any] | None = None
 
 
 class DatasetIndexAction(StrEnum):
@@ -82,6 +83,7 @@ class DatasetUpdateMutation:
     permission_expected: DatasetPermissionChangeSnapshot
     values: Mapping[str, Any]
     index_action: DatasetIndexAction | None = None
+    build_graph: bool = False
     partial_member_ids: tuple[str, ...] | None = None
     clear_partial_members: bool = False
 

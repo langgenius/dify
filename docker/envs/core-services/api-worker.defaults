@@ -589,6 +589,20 @@ WEAVIATE_API_KEY=${WEAVIATE_API_KEY-WVF5YThaHlkYwhGUSmCRgsX3tD5ngdN8pkih}
 WEAVIATE_GRPC_ENDPOINT=${WEAVIATE_GRPC_ENDPOINT-grpc://weaviate:50051}
 
 # ------------------------------
+# Knowledge Graph (GraphRAG for the built-in knowledge base)
+# ------------------------------
+# `postgres` reuses the metadata database and needs no extra service.
+# `neo4j` requires a reachable Neo4j instance and `uv sync --group graph-neo4j`.
+# GRAPH_STORE=postgres
+# KNOWLEDGE_GRAPH_EXTRACTION_WORKERS=5
+# KNOWLEDGE_GRAPH_INDEX_LOCK_TIMEOUT=600
+# KNOWLEDGE_GRAPH_INDEX_LOCK_WAIT=60
+# KNOWLEDGE_GRAPH_NEO4J_URI=bolt://neo4j:7687
+# KNOWLEDGE_GRAPH_NEO4J_USER=neo4j
+# KNOWLEDGE_GRAPH_NEO4J_PASSWORD=
+# KNOWLEDGE_GRAPH_NEO4J_DATABASE=neo4j
+
+# ------------------------------
 # TiDB and TiDB on Qdrant
 # ------------------------------
 # TIDB_VECTOR_HOST=tidb

@@ -17,6 +17,7 @@ from controllers.console.datasets.datasets import (
     DatasetUpdatePayload,
     RelatedAppListResponse,
 )
+from core.rag.datasource.graph.graph_base import StoredEntity, StoredRelation
 from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
 from fields.service_api.dataset import DatasetCreatePayload as ServiceDatasetCreatePayload
@@ -58,13 +59,19 @@ from services.knowledge.dataset_access import (
     DatasetAccessSnapshot,
     DatasetNotFoundError,
 )
+from services.knowledge.datasets import adapters as dataset_adapters
 from services.knowledge.datasets.adapters import SQLAlchemyDatasetOperations
-from services.knowledge.datasets.application import DatasetApplicationService, prepare_rag_pipeline_dataset_update
+from services.knowledge.datasets.application import (
+    DatasetApplicationService,
+    _graph_needs_backfill,
+    prepare_rag_pipeline_dataset_update,
+)
 from services.knowledge.datasets.contracts import (
     DatasetIndexAction,
     DatasetListFilter,
     RagPipelineDatasetSettings,
 )
+from services.knowledge.datasets.task_gateway import dispatch_dataset_graph_build_after_commit
 from services.knowledge.entities.datasets import DatasetCleanupRecord
 from services.knowledge.entities.model_configuration import EmbeddingModelConfiguration
 from services.knowledge.entities.resource_scope import DatasetRef
@@ -109,6 +116,10 @@ class RecordingModelConfiguration:
     def validate_reranking_model(self, *, tenant_id: str, provider: str, model: str) -> None:
         del tenant_id, provider, model
         self.calls.append("reranking")
+
+    def validate_graph_extraction_model(self, *, tenant_id: str, provider: str, model: str) -> None:
+        del tenant_id, provider, model
+        self.calls.append("graph_extraction")
 
 
 class RecordingDatasetCleanup:
@@ -441,6 +452,23 @@ def test_listing_filters_tags_within_workspace(
     assert response.total == (0 if foreign_tag else 1)
 
 
+def test_detail_carries_graph_index_setting(
+    operations: SQLAlchemyDatasetOperations, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    # The console gates the graph page and settings toggle on this field, so a
+    # detail payload that drops it silently hides the whole feature.
+    with sqlite_session_factory.begin() as session:
+        row = session.get(Dataset, "dataset")
+        assert row is not None
+        row.graph_index_setting = {"enabled": True, "model_name": "model", "model_provider_name": "provider"}
+
+    response = DatasetDetailResponse.model_validate(operations.get_dataset(CONTEXT, REF)).model_dump(mode="json")
+
+    assert response["graph_index_setting"]["enabled"] is True
+    assert response["graph_index_setting"]["model_name"] == "model"
+    assert response["graph_index_setting"]["model_provider_name"] == "provider"
+
+
 def test_listing_requires_all_selected_tags(
     operations: SQLAlchemyDatasetOperations,
     application_tags: TagApplicationService,
@@ -611,12 +639,17 @@ def test_binding_scope_restricts_paginated_and_explicit_lists_without_rbac(
         "indexing_status",
         "error_documents",
         "partial_members",
+        "graph_stats",
+        "graph",
+        "retry_graph",
     ],
 )
 def test_wrong_tenant_ref_cannot_read_or_write(operations: SQLAlchemyDatasetOperations, method: str) -> None:
     args: list[object] = [CONTEXT] if method == "get_dataset" else []
     args.append(DatasetRef("other", "dataset"))
-    extra: dict[str, int] = {"page": 1, "limit": 20} if method == "queries" else {}
+    extra: dict[str, object] = {"page": 1, "limit": 20} if method == "queries" else {}
+    if method == "graph":
+        extra = {"query": None, "limit": 50}
     methods: dict[str, Callable[..., object]] = {
         "get_dataset": operations.get_dataset,
         "is_in_use": operations.is_in_use,
@@ -625,6 +658,9 @@ def test_wrong_tenant_ref_cannot_read_or_write(operations: SQLAlchemyDatasetOper
         "indexing_status": operations.indexing_status,
         "error_documents": operations.error_documents,
         "partial_members": operations.partial_members,
+        "graph_stats": operations.graph_stats,
+        "graph": operations.graph,
+        "retry_graph": operations.retry_graph,
     }
     with pytest.raises(DatasetNotFoundError):
         methods[method](*args, **extra)
@@ -651,6 +687,45 @@ def test_create_update_and_api_status_commit_owned_changes(
         assert row.name == "Renamed"
         assert row.enable_api is True
         assert session.get(Dataset, created["id"]) is not None
+
+
+def test_console_save_enabling_the_graph_queues_the_backfill(
+    operations: SQLAlchemyDatasetOperations,
+    sqlite_session_factory: sessionmaker[Session],
+    model_configuration: RecordingModelConfiguration,
+    cleanup_dataset: RecordingDatasetCleanup,
+) -> None:
+    # The settings page saves through DatasetApplicationService; the backfill must
+    # survive its commit so documents indexed before the graph was on get extracted.
+    repo = SQLAlchemyDatasetRepository(
+        revoke_keys_after_commit=lambda _session, _tokens: None,
+        graph_build_after_commit=dispatch_dataset_graph_build_after_commit,
+        session_factory=sqlite_session_factory,
+    )
+    app_service = DatasetApplicationService(
+        dataset_access=AllowAllDatasetAccess(),
+        operations=operations,
+        mutations=repo,
+        models=model_configuration,
+        cleanup_dataset=cleanup_dataset,
+        rbac_enabled=False,
+        service_api_url="",
+        vector_store="milvus",
+        tidb_fulltext=False,
+    )
+    with (
+        patch("services.knowledge.graph_build_state.mark_graph_build_active") as mark_active,
+        patch("tasks.build_dataset_graph_task.build_dataset_graph_task") as task,
+    ):
+        app_service.update_dataset(
+            CONTEXT,
+            dataset_id=REF.dataset_id,
+            values={"graph_index_setting": {"enabled": True, "model_provider_name": "provider", "model_name": "model"}},
+        )
+
+    assert model_configuration.calls == ["graph_extraction"]
+    mark_active.assert_called_once_with("dataset")
+    task.delay.assert_called_once_with("dataset", "tenant", only_failed=False)
 
 
 def test_economy_update_accepts_console_empty_embedding_configuration(
@@ -1702,6 +1777,212 @@ def test_queries_and_related_apps_materialize_after_session_close(
     assert related["data"][0]["mode"] == "chat"
 
 
+_GRAPH_ON = {"enabled": True, "model_provider_name": "provider", "model_name": "model"}
+
+
+def _enable_graph(session_factory: sessionmaker[Session]) -> None:
+    with session_factory.begin() as session:
+        row = session.get(Dataset, "dataset")
+        assert row is not None
+        row.graph_index_setting = _GRAPH_ON
+
+
+def test_graph_setting_console_save_preserves_server_tuning_and_ignores_nulls(
+    service: DatasetApplicationService,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        row = session.get_one(Dataset, REF.dataset_id)
+        row.graph_index_setting = {
+            "enabled": True,
+            "model_provider_name": "openai",
+            "model_name": "gpt-4",
+            "hop_decay": 0.9,
+            "extract_prompt": "custom",
+        }
+
+    service.update_dataset(
+        CONTEXT,
+        dataset_id=REF.dataset_id,
+        values={
+            "graph_index_setting": {
+                "enabled": True,
+                "model_provider_name": "openai",
+                "model_name": "gpt-4",
+                "entity_types": ["PERSON"],
+                "max_depth": 3,
+                "hop_decay": None,
+            }
+        },
+    )
+
+    with sqlite_session_factory() as session:
+        stored = session.get_one(Dataset, REF.dataset_id).graph_index_setting
+        assert stored is not None
+        assert stored["max_depth"] == 3
+        assert stored["hop_decay"] == 0.9
+        assert stored["extract_prompt"] == "custom"
+
+
+def test_graph_setting_validation_rejects_missing_model_and_out_of_range_values(
+    service: DatasetApplicationService,
+    model_configuration: RecordingModelConfiguration,
+) -> None:
+    with pytest.raises(ValueError, match="extraction model"):
+        service.update_dataset(CONTEXT, dataset_id=REF.dataset_id, values={"graph_index_setting": {"enabled": True}})
+
+    with pytest.raises(ValueError, match="graph_index_setting"):
+        service.update_dataset(
+            CONTEXT,
+            dataset_id=REF.dataset_id,
+            values={"graph_index_setting": {"enabled": False, "max_depth": 99}},
+        )
+
+    service.update_dataset(CONTEXT, dataset_id=REF.dataset_id, values={"graph_index_setting": {"enabled": False}})
+    assert model_configuration.calls == []
+
+
+def test_external_dataset_rejects_enabling_graph_indexing(
+    service: DatasetApplicationService,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Dataset, REF.dataset_id).provider = "external"
+
+    with pytest.raises(ValueError, match="external knowledge bases"):
+        service.update_dataset(
+            CONTEXT,
+            dataset_id=REF.dataset_id,
+            values={"graph_index_setting": {"enabled": True}},
+        )
+
+
+@pytest.mark.parametrize(
+    ("previous", "current", "expected"),
+    [
+        ({}, {"enabled": True, "model_provider_name": "p", "model_name": "m"}, True),
+        ({"enabled": False}, {"enabled": True, "model_provider_name": "p", "model_name": "m"}, True),
+        (
+            {"enabled": True, "model_provider_name": "p", "model_name": "m"},
+            {"enabled": True, "model_provider_name": "p", "model_name": "other"},
+            True,
+        ),
+        (
+            {"enabled": True, "model_provider_name": "p", "model_name": "m", "max_depth": 2},
+            {"enabled": True, "model_provider_name": "p", "model_name": "m", "max_depth": 3},
+            False,
+        ),
+        ({"enabled": True, "model_provider_name": "p", "model_name": "m"}, {"enabled": False}, False),
+    ],
+)
+def test_graph_backfill_runs_only_when_extraction_inputs_change(
+    previous: dict[str, object], current: dict[str, object], expected: bool
+) -> None:
+    assert _graph_needs_backfill(previous, current) is expected
+
+
+def test_rolled_back_graph_setting_change_queues_nothing(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with (
+        sqlite_session_factory() as session,
+        patch("services.knowledge.graph_build_state.mark_graph_build_active") as mark_active,
+        patch("tasks.build_dataset_graph_task.build_dataset_graph_task") as task,
+    ):
+        session.execute(select(Dataset))
+        dispatch_dataset_graph_build_after_commit(session, dataset_id="dataset", tenant_id="tenant")
+        session.rollback()
+        session.execute(select(Dataset))
+        session.commit()
+
+    mark_active.assert_not_called()
+    task.delay.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("status", "rebuild_active", "expected"),
+    [
+        # Extraction runs inside document indexing.
+        (IndexingStatus.INDEXING, False, True),
+        (IndexingStatus.WAITING, False, True),
+        # A queued or running rebuild after indexing finished.
+        (IndexingStatus.COMPLETED, True, True),
+        (IndexingStatus.COMPLETED, False, False),
+        (IndexingStatus.ERROR, False, False),
+    ],
+)
+def test_graph_stats_report_building_while_extraction_can_still_run(
+    operations: SQLAlchemyDatasetOperations,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    status: IndexingStatus,
+    rebuild_active: bool,
+    expected: bool,
+) -> None:
+    _enable_graph(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.add(document(indexing_status=status))
+    monkeypatch.setattr(dataset_adapters, "is_graph_build_active", lambda _dataset_id: rebuild_active)
+
+    assert operations.graph_stats(REF)["building"] is expected
+
+
+def test_retry_queues_only_failed_chunks_and_marks_the_build(
+    operations: SQLAlchemyDatasetOperations,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _enable_graph(sqlite_session_factory)
+    marked: list[str] = []
+    monkeypatch.setattr(dataset_adapters, "mark_graph_build_active", marked.append)
+
+    with patch.object(dataset_adapters, "build_dataset_graph_task") as task:
+        operations.retry_graph(REF)
+
+    # Marked before queueing, so the page polls instead of flashing "no graph".
+    assert marked == ["dataset"]
+    task.delay.assert_called_once_with("dataset", "tenant", only_failed=True)
+
+
+def test_retry_is_a_no_op_while_the_graph_is_off(operations: SQLAlchemyDatasetOperations) -> None:
+    with patch.object(dataset_adapters, "build_dataset_graph_task") as task:
+        operations.retry_graph(REF)
+
+    task.delay.assert_not_called()
+
+
+def test_graph_returns_the_explored_subgraph_as_plain_payloads(
+    operations: SQLAlchemyDatasetOperations, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    explored: list[tuple[str, str | None, int]] = []
+
+    def explore(
+        dataset: Dataset, query: str | None, limit: int, **_kwargs: object
+    ) -> tuple[list[StoredEntity], list[StoredRelation]]:
+        explored.append((dataset.id, query, limit))
+        return (
+            [StoredEntity(id="e1", name="acme", display_name="Acme", entity_type="organization")],
+            [StoredRelation(id="r1", source_entity_id="e1", target_entity_id="e1", predicate="owns")],
+        )
+
+    monkeypatch.setattr(dataset_adapters.GraphIndexService, "explore", explore)
+
+    result = operations.graph(REF, query="acme", limit=25)
+
+    assert explored == [("dataset", "acme", 25)]
+    assert result["entities"] == [
+        {
+            "id": "e1",
+            "name": "acme",
+            "display_name": "Acme",
+            "entity_type": "organization",
+            "description": "",
+            "frequency": 1,
+        }
+    ]
+    assert result["relations"][0]["predicate"] == "owns"
+
+
 @pytest.mark.parametrize(
     "legacy_content",
     [
@@ -1761,8 +2042,6 @@ def test_initialize_creator_access_respects_auto_include_config(
     rbac_enabled: bool,
     auto_include: bool,
 ) -> None:
-    from services.knowledge.datasets import adapters as dataset_adapters
-
     config_overrides(RBAC_ENABLED=rbac_enabled, RBAC_DATASET_AUTO_INCLUDE_WORKSPACE_MEMBERS=auto_include)
     rbac_domain.transport.responses["/rbac/access-policies/creator-member-bindings"] = {
         "data": [

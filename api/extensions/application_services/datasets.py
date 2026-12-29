@@ -11,7 +11,10 @@ from repositories.knowledge.document_repository import SQLAlchemyDocumentReposit
 from repositories.knowledge.rag_pipeline_repository import SQLAlchemyRagPipelineDatasetProjectionWriter
 from services.api_token_service import ApiTokenCache
 from services.knowledge.dataset_access import DatasetAccessService, WorkspaceRoleReader
-from services.knowledge.datasets.task_gateway import dispatch_dataset_index_update_after_commit
+from services.knowledge.datasets.task_gateway import (
+    dispatch_dataset_graph_build_after_commit,
+    dispatch_dataset_index_update_after_commit,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +32,7 @@ def build_dataset_dependencies(
         revoke_keys_after_commit=partial(ApiTokenCache.delete_after_commit, scope="dataset"),
         rag_pipeline_projection_writer=SQLAlchemyRagPipelineDatasetProjectionWriter(),
         index_update_after_commit=dispatch_dataset_index_update_after_commit,
+        graph_build_after_commit=dispatch_dataset_graph_build_after_commit,
     )
     return DatasetDependencies(
         datasets=datasets,

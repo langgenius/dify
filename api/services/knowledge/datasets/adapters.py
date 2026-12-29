@@ -4,17 +4,19 @@ import datetime
 from collections.abc import Mapping
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
+from core.rag.graph.graph_index_service import GraphIndexService
 from enums import CloudPlan
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.pagination import clamp_pagination
 from machinery.context import RequestContext
 from models import Dataset, Document
 from models.dataset import DatasetPermissionEnum
+from models.enums import IndexingStatus
 from models.provider import TenantDefaultModel
 from models.provider_ids import ModelProviderID
 from repositories.knowledge.dataset_read_repository import (
@@ -48,12 +50,22 @@ from services.knowledge.datasets.contracts import (
 )
 from services.knowledge.entities.datasets import DatasetDetailRecord, DatasetPage
 from services.knowledge.entities.resource_scope import DatasetRef
+from services.knowledge.graph_build_state import is_graph_build_active, mark_graph_build_active
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.product_dto import KnowledgeFSUpgradeModelChoice
 from services.rbac import contracts as rbac_contracts
 from services.rbac.members import MemberService
 from services.tag_application_service import TagTargetQuery
+from tasks.build_dataset_graph_task import build_dataset_graph_task
 from tasks.initialize_created_app_rbac_access_task import initialize_created_app_rbac_access_task
+
+_INDEXING_IN_PROGRESS = (
+    IndexingStatus.WAITING,
+    IndexingStatus.PARSING,
+    IndexingStatus.CLEANING,
+    IndexingStatus.SPLITTING,
+    IndexingStatus.INDEXING,
+)
 
 
 def require_dataset(session: Session, ref: DatasetRef) -> Dataset:
@@ -398,3 +410,43 @@ class SQLAlchemyDatasetOperations:
                 created_after=datetime.datetime.now() - datetime.timedelta(days=30),
             )
             return {"document_ids": document_ids, "count": len(document_ids)}
+
+    def graph_stats(self, ref: DatasetRef) -> dict[str, Any]:
+        with self._sessions() as session:
+            dataset = require_dataset(session, ref)
+            stats = GraphIndexService.get_stats(dataset, session=session).model_dump()
+            # Extraction runs inside document indexing and in rebuild tasks;
+            # until both settle, an empty graph is "not built yet", not "none".
+            stats["building"] = GraphIndexService.is_enabled(dataset) and (
+                is_graph_build_active(ref.dataset_id)
+                or bool(
+                    session.scalar(
+                        select(
+                            exists().where(
+                                Document.tenant_id == ref.tenant_id,
+                                Document.dataset_id == ref.dataset_id,
+                                Document.indexing_status.in_(_INDEXING_IN_PROGRESS),
+                            )
+                        )
+                    )
+                )
+            )
+            return stats
+
+    def retry_graph(self, ref: DatasetRef) -> None:
+        with self._sessions() as session:
+            dataset = require_dataset(session, ref)
+            if GraphIndexService.get_setting(dataset) is None:
+                return
+        mark_graph_build_active(ref.dataset_id)
+        build_dataset_graph_task.delay(ref.dataset_id, ref.tenant_id, only_failed=True)
+
+    def graph(self, ref: DatasetRef, *, query: str | None, limit: int) -> dict[str, Any]:
+        with self._sessions() as session:
+            entities, relations = GraphIndexService.explore(
+                require_dataset(session, ref), query, limit, session=session
+            )
+            return {
+                "entities": [entity.model_dump() for entity in entities],
+                "relations": [relation.model_dump() for relation in relations],
+            }

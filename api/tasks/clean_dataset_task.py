@@ -10,6 +10,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from core.db.session_factory import session_factory
+from core.rag.graph.graph_index_service import GraphIndexService
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from core.workflow.file_reference import resolve_local_file_record_id
 from extensions.application_services.data_sources import build_website_crawl_retention_for_worker
@@ -72,6 +73,16 @@ def _delete_unreferenced_files_in_session(
         file_ids=[file_id for file_id in file_ids if file_id not in leased_file_ids],
         delete_blob=storage.delete,
     )
+
+
+def _purge_graph(session: Session, dataset: Dataset) -> None:
+    """Drop the dataset's knowledge graph and commit it ahead of the index cleanup.
+
+    The purge ignores the deleted dataset's graph settings, so it also clears a
+    graph whose feature was switched off; repeating it on a retry is harmless.
+    """
+    GraphIndexService.purge_dataset(dataset, session=session)
+    session.commit()
 
 
 def _clean_index(session: Session, dataset: Dataset, doc_form: str) -> None:
@@ -381,6 +392,9 @@ def clean_dataset_task(
         if not index_cleanup_done:
             if indexing_technique:
                 with session_factory.create_session() as session:
+                    # Purge the knowledge graph before the index: that step can keep failing
+                    # and retrying, and the graph must not outlive its dataset meanwhile.
+                    _run_step(dataset_id, "knowledge graph", lambda: _purge_graph(session, dataset))
                     _run_step(dataset_id, "dataset index", lambda: _clean_index(session, dataset, doc_form))
                 schedule_billing_vector_space_refresh(tenant_id)
             else:

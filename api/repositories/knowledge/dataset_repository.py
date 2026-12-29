@@ -77,6 +77,16 @@ class DatasetIndexUpdateAfterCommit(Protocol):
     ) -> None: ...
 
 
+class DatasetGraphBuildAfterCommit(Protocol):
+    def __call__(
+        self,
+        session: Session,
+        *,
+        dataset_id: str,
+        tenant_id: str,
+    ) -> None: ...
+
+
 def _dataset_access_record(dataset: Dataset) -> DatasetAccessRecord:
     return DatasetAccessRecord(
         id=dataset.id,
@@ -149,6 +159,7 @@ def _dataset_update_snapshot(dataset: Dataset) -> DatasetUpdateSnapshot:
         retrieval_model=dict(dataset.retrieval_model) if dataset.retrieval_model else None,
         summary_index_setting=dict(dataset.summary_index_setting) if dataset.summary_index_setting else None,
         is_multimodal=dataset.is_multimodal,
+        graph_index_setting=dict(dataset.graph_index_setting) if dataset.graph_index_setting else None,
     )
 
 
@@ -222,6 +233,17 @@ def _dispatch_dataset_index_update_after_commit(
     """Compatibility no-op for repository-only callers without a task adapter."""
 
     del session, dataset_id, action, from_rag_pipeline
+
+
+def _dispatch_dataset_graph_build_after_commit(
+    session: Session,
+    *,
+    dataset_id: str,
+    tenant_id: str,
+) -> None:
+    """Compatibility no-op for repository-only callers without a task adapter."""
+
+    del session, dataset_id, tenant_id
 
 
 def _stage_rag_pipeline_dataset_settings(
@@ -327,11 +349,13 @@ class SQLAlchemyDatasetRepository:
         revoke_keys_after_commit: Callable[[Session, Sequence[str]], None],
         rag_pipeline_projection_writer: RagPipelineDatasetProjectionWriter | None = None,
         index_update_after_commit: DatasetIndexUpdateAfterCommit | None = None,
+        graph_build_after_commit: DatasetGraphBuildAfterCommit | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._revoke_keys_after_commit = revoke_keys_after_commit
         self._rag_pipeline_projection_writer = rag_pipeline_projection_writer
         self._index_update_after_commit = index_update_after_commit or _dispatch_dataset_index_update_after_commit
+        self._graph_build_after_commit = graph_build_after_commit or _dispatch_dataset_graph_build_after_commit
 
     def stage_rag_pipeline_dataset_settings(
         self,
@@ -673,13 +697,17 @@ class SQLAlchemyDatasetRepository:
                     "keyword_number",
                     "retrieval_model",
                     "summary_index_setting",
+                    "graph_index_setting",
                     "icon_info",
                     "is_multimodal",
                 ):
                     if key not in values:
                         continue
                     value = values[key]
-                    if key in {"retrieval_model", "summary_index_setting", "icon_info"} and value is not None:
+                    if (
+                        key in {"retrieval_model", "summary_index_setting", "graph_index_setting", "icon_info"}
+                        and value is not None
+                    ):
                         value = dict(value)
                     setattr(dataset, key, value)
                 if "collection_binding_id" in values:
@@ -728,6 +756,12 @@ class SQLAlchemyDatasetRepository:
                 action=mutation.index_action,
                 from_rag_pipeline=False,
             )
+            if mutation.build_graph:
+                self._graph_build_after_commit(
+                    session,
+                    dataset_id=dataset.id,
+                    tenant_id=dataset.tenant_id,
+                )
             if (
                 dataset.runtime_mode == DatasetRuntimeMode.RAG_PIPELINE
                 and dataset.pipeline_id

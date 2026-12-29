@@ -103,6 +103,17 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
           disabled: isButtonDisabledWithPipeline || !datasetACLCapabilities.canPipelineTest,
         })
       }
+      // The graph only exists for built-in knowledge bases, and only once the
+      // dataset has opted into graph indexing.
+      if (datasetRes?.graph_index_setting?.enabled) {
+        baseNavigation.unshift({
+          name: t(($) => $['datasetMenus.knowledgeGraph'], { ns: 'common' }),
+          href: `/datasets/${datasetId}/graph`,
+          icon: 'i-ri-share-circle-line',
+          selectedIcon: 'i-ri-share-circle-fill',
+          disabled: isButtonDisabledWithPipeline,
+        })
+      }
       baseNavigation.unshift({
         name: t(($) => $['datasetMenus.pipeline'], { ns: 'common' }),
         href: `/datasets/${datasetId}/pipeline`,
@@ -125,6 +136,7 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
     datasetId,
     isButtonDisabledWithPipeline,
     datasetRes?.provider,
+    datasetRes?.graph_index_setting?.enabled,
     datasetACLCapabilities,
     isEvaluationVisible,
   ])

@@ -1,10 +1,12 @@
 import json
+import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 import tasks.clean_dataset_task as task_module
@@ -12,7 +14,15 @@ from core.rag.index_processor.constant.index_type import IndexStructureType
 from core.workflow.file_reference import build_file_reference
 from extensions.storage.opendal_storage import OpenDALStorage
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
-from models.dataset import Document, DocumentSegment, DocumentSegmentSummary, Pipeline
+from models.dataset import (
+    DatasetGraphChunkLink,
+    DatasetGraphEntity,
+    DatasetGraphRelation,
+    Document,
+    DocumentSegment,
+    DocumentSegmentSummary,
+    Pipeline,
+)
 from models.enums import CreatorUserRole, DataSourceType, ExecutionOffLoadType, WorkflowRunTriggeredFrom
 from models.model import UploadFile
 from models.workflow import (
@@ -105,6 +115,7 @@ def test_dataset_cleanup_retry_remembers_completed_index_cleanup(
 
     monkeypatch.setattr(task_module.session_factory, "create_session", create_session)
     monkeypatch.setattr(task_module, "build_website_crawl_retention_for_worker", worker_crawl_retention())
+    monkeypatch.setattr(task_module, "_purge_graph", lambda _session, _dataset: None)
     monkeypatch.setattr(
         task_module,
         "_clean_index",
@@ -414,3 +425,143 @@ def test_cleanup_reclaims_answer_only_files_unless_another_dataset_references_th
                 assert session.get(Document, document_id) is None
             assert (session.get(UploadFile, upload.id) is not None) is shared
         assert deleted == ([] if shared else [upload.key])
+
+
+class TestGraphCleanup:
+    """The graph must not outlive the dataset it describes."""
+
+    @staticmethod
+    def _persist_graph(
+        session_maker: sessionmaker[Session],
+        *,
+        dataset_id: str,
+        tenant_id: str,
+    ) -> None:
+        source = DatasetGraphEntity(
+            tenant_id=tenant_id,
+            dataset_id=dataset_id,
+            name="acme",
+            display_name="Acme",
+            entity_type="ORGANIZATION",
+        )
+        target = DatasetGraphEntity(
+            tenant_id=tenant_id,
+            dataset_id=dataset_id,
+            name="globex",
+            display_name="Globex",
+            entity_type="ORGANIZATION",
+        )
+        with session_maker.begin() as session:
+            session.add_all([source, target])
+            session.flush()
+            relation = DatasetGraphRelation(
+                tenant_id=tenant_id,
+                dataset_id=dataset_id,
+                source_entity_id=source.id,
+                target_entity_id=target.id,
+                predicate="acquired",
+            )
+            session.add(relation)
+            session.flush()
+            session.add(
+                DatasetGraphChunkLink(
+                    tenant_id=tenant_id,
+                    dataset_id=dataset_id,
+                    document_id=str(uuid.uuid4()),
+                    index_node_id="node-1",
+                    entity_id=source.id,
+                )
+            )
+
+    @staticmethod
+    def _graph_row_count(session_maker: sessionmaker[Session], dataset_id: str) -> int:
+        with session_maker() as session:
+            return sum(
+                len(
+                    session.scalars(select(model).where(model.dataset_id == dataset_id)).all()  # type: ignore[attr-defined]
+                )
+                for model in (DatasetGraphChunkLink, DatasetGraphRelation, DatasetGraphEntity)
+            )
+
+    def test_graph_rows_are_purged_with_the_dataset(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # The dataset row and its graph settings are already gone when this task
+        # runs, so the purge cannot rely on the settings guards used elsewhere.
+        dataset_id = str(uuid.uuid4())
+        tenant_id = str(uuid.uuid4())
+        self._persist_graph(sqlite_session_factory, dataset_id=dataset_id, tenant_id=tenant_id)
+        monkeypatch.setattr(task_module, "build_website_crawl_retention_for_worker", worker_crawl_retention())
+        monkeypatch.setattr(task_module, "_clean_index", lambda *_args: None)
+        monkeypatch.setattr(task_module, "schedule_billing_vector_space_refresh", lambda _tenant_id: None)
+        _record_relational_steps(monkeypatch, [])
+
+        clean_dataset_task.run(
+            dataset_id=dataset_id,
+            tenant_id=tenant_id,
+            indexing_technique="high_quality",
+            index_struct=None,
+            collection_binding_id="binding-1",
+            doc_form="text_model",
+        )
+
+        assert self._graph_row_count(sqlite_session_factory, dataset_id) == 0
+
+    def test_graph_rows_are_purged_even_when_vector_cleanup_fails(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # A failing index cleanup stops the task until a retry gets past it; the
+        # graph is purged first so it cannot outlive its dataset in the meantime.
+        dataset_id = str(uuid.uuid4())
+        tenant_id = str(uuid.uuid4())
+        self._persist_graph(sqlite_session_factory, dataset_id=dataset_id, tenant_id=tenant_id)
+        monkeypatch.setattr(task_module, "build_website_crawl_retention_for_worker", worker_crawl_retention())
+        monkeypatch.setattr(
+            task_module,
+            "_clean_index",
+            lambda *_args: (_ for _ in ()).throw(RuntimeError("vector cleanup failed")),
+        )
+        monkeypatch.setattr(task_module, "schedule_billing_vector_space_refresh", lambda _tenant_id: None)
+        monkeypatch.setattr(clean_dataset_task, "retry", lambda *, exc, **_kwargs: (_ for _ in ()).throw(exc))
+
+        with pytest.raises(RuntimeError, match="vector cleanup failed"):
+            clean_dataset_task.run(
+                dataset_id=dataset_id,
+                tenant_id=tenant_id,
+                indexing_technique="high_quality",
+                index_struct=None,
+                collection_binding_id="binding-1",
+                doc_form="text_model",
+            )
+
+        assert self._graph_row_count(sqlite_session_factory, dataset_id) == 0
+
+    def test_another_datasets_graph_is_left_alone(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        dataset_id = str(uuid.uuid4())
+        other_dataset_id = str(uuid.uuid4())
+        tenant_id = str(uuid.uuid4())
+        self._persist_graph(sqlite_session_factory, dataset_id=dataset_id, tenant_id=tenant_id)
+        self._persist_graph(sqlite_session_factory, dataset_id=other_dataset_id, tenant_id=tenant_id)
+        monkeypatch.setattr(task_module, "build_website_crawl_retention_for_worker", worker_crawl_retention())
+        monkeypatch.setattr(task_module, "_clean_index", lambda *_args: None)
+        monkeypatch.setattr(task_module, "schedule_billing_vector_space_refresh", lambda _tenant_id: None)
+        _record_relational_steps(monkeypatch, [])
+
+        clean_dataset_task.run(
+            dataset_id=dataset_id,
+            tenant_id=tenant_id,
+            indexing_technique="high_quality",
+            index_struct=None,
+            collection_binding_id="binding-1",
+            doc_form="text_model",
+        )
+
+        assert self._graph_row_count(sqlite_session_factory, other_dataset_id) == 4

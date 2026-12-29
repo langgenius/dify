@@ -574,6 +574,19 @@ export const zFileScanPolicyResponse = z.object({
 })
 
 /**
+ * DatasetGraphStatsResponse
+ */
+export const zDatasetGraphStatsResponse = z.object({
+  building: z.boolean(),
+  entity_count: z.int(),
+  entity_types: z.record(z.string(), z.int()),
+  failed_chunk_count: z.int(),
+  last_error: z.string().nullable(),
+  last_failed_at: z.int().nullable(),
+  relation_count: z.int(),
+})
+
+/**
  * CompletionRequestError
  *
  * Completion request failed.
@@ -668,6 +681,7 @@ export const zDatasetUpdatePayload = z.object({
   external_knowledge_api_id: z.string().nullish(),
   external_knowledge_id: z.string().nullish(),
   external_retrieval_model: z.record(z.string(), z.unknown()).nullish(),
+  graph_index_setting: z.record(z.string(), z.unknown()).nullish(),
   icon_info: z.record(z.string(), z.unknown()).nullish(),
   indexing_technique: z.string().nullish(),
   is_multimodal: z.boolean().nullish().default(false),
@@ -704,6 +718,25 @@ export const zDatasetExternalRetrievalModelResponse = z.object({
   score_threshold: z.number().nullish(),
   score_threshold_enabled: z.boolean().nullish(),
   top_k: z.int(),
+})
+
+/**
+ * DatasetGraphIndexSettingResponse
+ *
+ * Knowledge-graph configuration of a dataset.
+ */
+export const zDatasetGraphIndexSettingResponse = z.object({
+  enabled: z.boolean().nullish(),
+  entity_types: z.array(z.string()).nullish(),
+  extract_prompt: z.string().nullish(),
+  hop_decay: z.number().nullish(),
+  llm_query_fallback: z.boolean().nullish(),
+  max_depth: z.int().nullish(),
+  max_entities_per_chunk: z.int().nullish(),
+  max_neighbors_per_hop: z.int().nullish(),
+  max_seed_entities: z.int().nullish(),
+  model_name: z.string().nullish(),
+  model_provider_name: z.string().nullish(),
 })
 
 /**
@@ -1031,6 +1064,38 @@ export const zFileScanPolicyPayload = z.object({
   on_unavailable: zFileScanFallbackAction.optional().default('block'),
   on_unscannable: zFileScanFallbackAction.optional().default('block'),
   provider_id: z.string().nullish(),
+})
+
+/**
+ * GraphEntityResponse
+ */
+export const zGraphEntityResponse = z.object({
+  description: z.string(),
+  display_name: z.string(),
+  entity_type: z.string(),
+  frequency: z.int(),
+  id: z.string(),
+  name: z.string(),
+})
+
+/**
+ * GraphRelationResponse
+ */
+export const zGraphRelationResponse = z.object({
+  description: z.string(),
+  id: z.string(),
+  predicate: z.string(),
+  source_entity_id: z.string(),
+  target_entity_id: z.string(),
+  weight: z.number(),
+})
+
+/**
+ * DatasetGraphResponse
+ */
+export const zDatasetGraphResponse = z.object({
+  entities: z.array(zGraphEntityResponse),
+  relations: z.array(zGraphRelationResponse),
 })
 
 /**
@@ -1640,6 +1705,7 @@ export const zDatasetDetailWithPartialMembersResponse = z.object({
   enable_api: z.boolean(),
   external_knowledge_info: zDatasetExternalKnowledgeInfoResponse.optional(),
   external_retrieval_model: zDatasetExternalRetrievalModelResponse.nullable(),
+  graph_index_setting: zDatasetGraphIndexSettingResponse.optional(),
   icon_info: zDatasetIconInfoResponse.optional(),
   id: z.string(),
   indexing_technique: zIndexTechniqueType.nullable(),
@@ -1694,6 +1760,7 @@ export const zDatasetDetailResponse = z.object({
   enable_api: z.boolean(),
   external_knowledge_info: zDatasetExternalKnowledgeInfoResponse.optional(),
   external_retrieval_model: zDatasetExternalRetrievalModelResponse.nullable(),
+  graph_index_setting: zDatasetGraphIndexSettingResponse.optional(),
   icon_info: zDatasetIconInfoResponse.optional(),
   id: z.string(),
   indexing_technique: zIndexTechniqueType.nullable(),
@@ -1747,6 +1814,7 @@ export const zDatasetListItemResponse = z.object({
   enable_api: z.boolean(),
   external_knowledge_info: zDatasetExternalKnowledgeInfoResponse.optional(),
   external_retrieval_model: zDatasetExternalRetrievalModelResponse.nullable(),
+  graph_index_setting: zDatasetGraphIndexSettingResponse.optional(),
   icon_info: zDatasetIconInfoResponse.optional(),
   id: z.string(),
   indexing_technique: zIndexTechniqueType.nullable(),
@@ -3230,6 +3298,38 @@ export const zPutDatasetsByDatasetIdFileScanPolicyPath = z.object({
  * Policy saved
  */
 export const zPutDatasetsByDatasetIdFileScanPolicyResponse = zFileScanPolicyResponse
+
+export const zGetDatasetsByDatasetIdGraphPath = z.object({
+  dataset_id: z.uuid(),
+})
+
+export const zGetDatasetsByDatasetIdGraphQuery = z.object({
+  limit: z.int().gte(1).lte(200).optional().default(50),
+  query: z.string().optional(),
+})
+
+/**
+ * Graph retrieved successfully
+ */
+export const zGetDatasetsByDatasetIdGraphResponse = zDatasetGraphResponse
+
+export const zPostDatasetsByDatasetIdGraphRetryPath = z.object({
+  dataset_id: z.uuid(),
+})
+
+/**
+ * Retry queued
+ */
+export const zPostDatasetsByDatasetIdGraphRetryResponse = zSimpleResultResponse
+
+export const zGetDatasetsByDatasetIdGraphStatsPath = z.object({
+  dataset_id: z.uuid(),
+})
+
+/**
+ * Graph statistics retrieved successfully
+ */
+export const zGetDatasetsByDatasetIdGraphStatsResponse = zDatasetGraphStatsResponse
 
 export const zPostDatasetsByDatasetIdHitTestingBody = zHitTestingPayload
 

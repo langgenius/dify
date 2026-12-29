@@ -163,6 +163,10 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
             if multimodal_documents and dataset.is_multimodal:
                 vector.create_multimodal(multimodal_documents)
 
+        # Facts are extracted from the parent chunk so graph hits cite the same
+        # segment the user sees, while child chunks stay the vector unit.
+        self._sync_graph_index(dataset, documents, session=session)
+
     @override
     def clean(
         self,
@@ -175,6 +179,12 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
         delete_child_chunks: bool = False,
         precomputed_child_node_ids: list[str] | None = None,
     ) -> None:
+        # Graph cleanup runs first: the vector/keyword legs below can raise, and
+        # callers such as clean_dataset_task swallow that failure and carry on
+        # deleting the dataset, which would strand graph rows forever. The
+        # service contains its own failures, so this cannot mask them either.
+        self._clean_graph_index(dataset, node_ids, session=session)
+
         # node_ids is segment's node_ids
         # Note: Summary indexes are now disabled (not deleted) when segments are disabled.
         # This method is called for actual deletion scenarios (e.g., when segment is deleted).

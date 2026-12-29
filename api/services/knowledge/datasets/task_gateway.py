@@ -64,3 +64,33 @@ def dispatch_dataset_index_update_after_commit(
             raise
 
     event.listen(session, "after_commit", dispatch, once=True)
+
+
+def dispatch_dataset_graph_build_after_commit(
+    session: Session,
+    *,
+    dataset_id: str,
+    tenant_id: str,
+) -> None:
+    """Queue the graph backfill once the new setting is committed.
+
+    The task reads the setting back from the database, so dispatching before
+    the commit could let it see the old, disabled value and do nothing.
+    """
+    cancelled = False
+
+    def cancel_on_rollback(_session: Session) -> None:
+        nonlocal cancelled
+        cancelled = True
+
+    def dispatch(_committed_session: Session) -> None:
+        if not cancelled:
+            from services.knowledge.graph_build_state import mark_graph_build_active
+            from tasks.build_dataset_graph_task import build_dataset_graph_task
+
+            # Mark before queueing so the console never sees an idle gap.
+            mark_graph_build_active(dataset_id)
+            build_dataset_graph_task.delay(dataset_id, tenant_id, only_failed=False)
+
+    event.listen(session, "after_rollback", cancel_on_rollback, once=True)
+    event.listen(session, "after_commit", dispatch, once=True)

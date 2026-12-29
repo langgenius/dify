@@ -84,6 +84,7 @@
   "datasetMenus.documents": "Documenten",
   "datasetMenus.emptyTip": "Deze kennisbank is nog niet in een app geïntegreerd. Raadpleeg de documentatie voor uitleg.",
   "datasetMenus.hitTesting": "Ophaaltest",
+  "datasetMenus.knowledgeGraph": "Kennisgrafiek",
   "datasetMenus.pipeline": "Pipeline",
   "datasetMenus.relatedApp": "gekoppelde apps",
   "datasetMenus.settings": "Instellingen",

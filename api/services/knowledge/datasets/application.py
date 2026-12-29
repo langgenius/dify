@@ -3,6 +3,9 @@
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol
 
+from pydantic import ValidationError
+
+from core.rag.graph.entities import GraphIndexSetting
 from libs.url_utils import normalize_api_base_url
 from machinery.context import RequestContext
 from services.errors.dataset import DatasetNameDuplicateError
@@ -63,6 +66,9 @@ class DatasetOperations(Protocol):
     def error_documents(self, ref: DatasetRef) -> dict[str, Any]: ...
     def partial_members(self, ref: DatasetRef) -> list[str]: ...
     def auto_disable_logs(self, ref: DatasetRef) -> dict[str, Any]: ...
+    def graph_stats(self, ref: DatasetRef) -> dict[str, Any]: ...
+    def graph(self, ref: DatasetRef, *, query: str | None, limit: int) -> dict[str, Any]: ...
+    def retry_graph(self, ref: DatasetRef) -> None: ...
 
 
 class DatasetMutationStore(Protocol):
@@ -81,6 +87,7 @@ class DatasetModelConfigurationGateway(Protocol):
     def resolve_default_embedding_model(self, *, tenant_id: str) -> EmbeddingModelConfiguration: ...
     def resolve_embedding_model(self, *, tenant_id: str, provider: str, model: str) -> EmbeddingModelConfiguration: ...
     def validate_reranking_model(self, *, tenant_id: str, provider: str, model: str) -> None: ...
+    def validate_graph_extraction_model(self, *, tenant_id: str, provider: str, model: str) -> None: ...
 
 
 def prepare_rag_pipeline_dataset_update(
@@ -161,6 +168,58 @@ def _reranking_configuration(retrieval_model: Mapping[str, Any] | None) -> tuple
     provider = _non_empty_string(reranking.get("reranking_provider_name"))
     model = _non_empty_string(reranking.get("reranking_model_name"))
     return (provider, model) if provider and model else None
+
+
+def _validate_graph_index_setting(
+    *,
+    stored: Mapping[str, Any] | None,
+    incoming: Mapping[str, Any],
+    tenant_id: str,
+    models: DatasetModelConfigurationGateway,
+) -> dict[str, Any]:
+    """Validate a graph-setting update and merge it over what is already stored.
+
+    The console form only knows a handful of the fields, so replacing the
+    stored object wholesale would silently drop server-side tuning
+    (``extract_prompt``, ``hop_decay``, ``max_neighbors_per_hop``, ...) every
+    time somebody pressed save. Merging keeps unknown fields, and validating
+    through :class:`GraphIndexSetting` rejects out-of-range values instead of
+    storing them for retrieval to trip over later.
+    """
+    # `None` means "not sent": the dataset-detail response serializes every
+    # key, so an untouched field comes back as null rather than absent.
+    merged = {**(stored or {}), **{key: value for key, value in incoming.items() if value is not None}}
+    try:
+        setting = GraphIndexSetting.model_validate(merged)
+    except ValidationError as error:
+        raise ValueError(f"Invalid graph_index_setting: {error}") from error
+    if setting.enabled:
+        # Extraction cannot run without a model, and a graph that silently
+        # indexes nothing looks broken rather than unconfigured.
+        if not setting.model_provider_name or not setting.model_name:
+            raise ValueError("An extraction model is required to enable the knowledge graph.")
+        models.validate_graph_extraction_model(
+            tenant_id=tenant_id,
+            provider=setting.model_provider_name,
+            model=setting.model_name,
+        )
+    return setting.model_dump()
+
+
+def _graph_needs_backfill(previous: Mapping[str, Any], current: Mapping[str, Any]) -> bool:
+    """Whether saving this graph setting should extract already indexed chunks.
+
+    Enabling the graph or switching its extraction model changes what
+    existing chunks contribute; the other fields only shape retrieval and
+    apply on the next query.
+    """
+    if not current.get("enabled"):
+        return False
+    return (
+        not previous.get("enabled")
+        or previous.get("model_provider_name") != current.get("model_provider_name")
+        or previous.get("model_name") != current.get("model_name")
+    )
 
 
 def _partial_member_ids(value: object) -> tuple[str, ...] | None:
@@ -444,7 +503,14 @@ class DatasetApplicationService:
                 )
 
             index_action: DatasetIndexAction | None = None
+            build_graph = False
             if snapshot.provider == "external":
+                # An external knowledge base has no documents of its own to extract a
+                # graph from, so accepting the setting here would only produce a control
+                # that never does anything.
+                graph_setting = _mapping(data.pop("graph_index_setting", None))
+                if graph_setting and graph_setting.get("enabled"):
+                    raise ValueError("Knowledge graph indexing is not available for external knowledge bases.")
                 if "external_knowledge_api_id" in data:
                     api_id = _non_empty_string(data["external_knowledge_api_id"])
                     if not api_id:
@@ -509,6 +575,17 @@ class DatasetApplicationService:
                             provider=reranking[0],
                             model=reranking[1],
                         )
+                if "graph_index_setting" in data:
+                    incoming_graph = _mapping(data["graph_index_setting"])
+                    assert incoming_graph is not None
+                    validated_graph = _validate_graph_index_setting(
+                        stored=snapshot.graph_index_setting,
+                        incoming=incoming_graph,
+                        tenant_id=ref.tenant_id,
+                        models=self._models,
+                    )
+                    data["graph_index_setting"] = validated_graph
+                    build_graph = _graph_needs_backfill(snapshot.graph_index_setting or {}, validated_graph)
             for key in ("retrieval_model", "summary_index_setting", "icon_info"):
                 if key in data and data[key] is not None:
                     data[key] = _mapping(data[key])
@@ -525,6 +602,7 @@ class DatasetApplicationService:
                         permission_expected=permission_snapshot,
                         values=data,
                         index_action=index_action,
+                        build_graph=build_graph,
                         partial_member_ids=(
                             partial_member_ids
                             if requested_permission == "partial_members" or snapshot.permission == "partial_members"
@@ -566,6 +644,15 @@ class DatasetApplicationService:
 
     def auto_disable_logs(self, context: RequestContext, *, dataset_id: str) -> dict[str, Any]:
         return self._operations.auto_disable_logs(self._dataset(context, dataset_id))
+
+    def graph_stats(self, context: RequestContext, *, dataset_id: str) -> dict[str, Any]:
+        return self._operations.graph_stats(self._dataset(context, dataset_id))
+
+    def graph(self, context: RequestContext, *, dataset_id: str, query: str | None, limit: int) -> dict[str, Any]:
+        return self._operations.graph(self._dataset(context, dataset_id), query=query, limit=limit)
+
+    def retry_graph(self, context: RequestContext, *, dataset_id: str) -> None:
+        self._operations.retry_graph(self._dataset(context, dataset_id))
 
     def set_api_enabled(self, context: RequestContext, *, dataset_id: str, status: str) -> None:
         if not self._mutations.set_api_enabled(

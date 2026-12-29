@@ -1120,6 +1120,11 @@ export const consoleRoutes: ConsoleRoutes = {
         get: 'GET /datasets/{dataset_id}/file-scan-policy',
         put: 'PUT /datasets/{dataset_id}/file-scan-policy',
       },
+      graph: {
+        get: 'GET /datasets/{dataset_id}/graph',
+        retry: { post: 'POST /datasets/{dataset_id}/graph/retry' },
+        stats: { get: 'GET /datasets/{dataset_id}/graph/stats' },
+      },
       hitTesting: { post: 'POST /datasets/{dataset_id}/hit-testing' },
       indexingStatus: { get: 'GET /datasets/{dataset_id}/indexing-status' },
       knowledgeFsUpgrades: {

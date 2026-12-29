@@ -102,6 +102,11 @@ import {
   zGetDatasetsByDatasetIdEvaluationRunsByRunIdResponse,
   zGetDatasetsByDatasetIdFileScanPolicyPath,
   zGetDatasetsByDatasetIdFileScanPolicyResponse,
+  zGetDatasetsByDatasetIdGraphPath,
+  zGetDatasetsByDatasetIdGraphQuery,
+  zGetDatasetsByDatasetIdGraphResponse,
+  zGetDatasetsByDatasetIdGraphStatsPath,
+  zGetDatasetsByDatasetIdGraphStatsResponse,
   zGetDatasetsByDatasetIdIndexingStatusPath,
   zGetDatasetsByDatasetIdIndexingStatusResponse,
   zGetDatasetsByDatasetIdKnowledgeFsUpgradesByJobIdPath,
@@ -210,6 +215,8 @@ import {
   zPostDatasetsByDatasetIdExternalHitTestingBody,
   zPostDatasetsByDatasetIdExternalHitTestingPath,
   zPostDatasetsByDatasetIdExternalHitTestingResponse,
+  zPostDatasetsByDatasetIdGraphRetryPath,
+  zPostDatasetsByDatasetIdGraphRetryResponse,
   zPostDatasetsByDatasetIdHitTestingBody,
   zPostDatasetsByDatasetIdHitTestingPath,
   zPostDatasetsByDatasetIdHitTestingResponse,
@@ -1765,9 +1772,73 @@ export const fileScanPolicy = {
 }
 
 /**
- * Test dataset knowledge retrieval
+ * Retry knowledge graph extraction for the chunks that failed
  */
 export const post21 = oc
+  .route({
+    description: 'Retry knowledge graph extraction for the chunks that failed',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postDatasetsByDatasetIdGraphRetry',
+    path: '/datasets/{dataset_id}/graph/retry',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zPostDatasetsByDatasetIdGraphRetryPath }))
+  .output(zPostDatasetsByDatasetIdGraphRetryResponse)
+
+export const retry2 = {
+  post: post21,
+}
+
+/**
+ * Get knowledge graph statistics for a dataset
+ */
+export const get33 = oc
+  .route({
+    description: 'Get knowledge graph statistics for a dataset',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getDatasetsByDatasetIdGraphStats',
+    path: '/datasets/{dataset_id}/graph/stats',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zGetDatasetsByDatasetIdGraphStatsPath }))
+  .output(zGetDatasetsByDatasetIdGraphStatsResponse)
+
+export const stats = {
+  get: get33,
+}
+
+/**
+ * Inspect the knowledge graph extracted from a dataset's documents
+ */
+export const get34 = oc
+  .route({
+    description: "Inspect the knowledge graph extracted from a dataset's documents",
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getDatasetsByDatasetIdGraph',
+    path: '/datasets/{dataset_id}/graph',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zGetDatasetsByDatasetIdGraphPath,
+      query: zGetDatasetsByDatasetIdGraphQuery.optional(),
+    }),
+  )
+  .output(zGetDatasetsByDatasetIdGraphResponse)
+
+export const graph = {
+  get: get34,
+  retry: retry2,
+  stats,
+}
+
+/**
+ * Test dataset knowledge retrieval
+ */
+export const post22 = oc
   .route({
     description: 'Test dataset knowledge retrieval',
     inputStructure: 'detailed',
@@ -1791,13 +1862,13 @@ export const post21 = oc
   })
 
 export const hitTesting = {
-  post: post21,
+  post: post22,
 }
 
 /**
  * Get dataset indexing status
  */
-export const get33 = oc
+export const get35 = oc
   .route({
     description: 'Get dataset indexing status',
     inputStructure: 'detailed',
@@ -1810,10 +1881,10 @@ export const get33 = oc
   .output(zGetDatasetsByDatasetIdIndexingStatusResponse)
 
 export const indexingStatus3 = {
-  get: get33,
+  get: get35,
 }
 
-export const get34 = oc
+export const get36 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1824,7 +1895,7 @@ export const get34 = oc
   .input(z.object({ params: zGetDatasetsByDatasetIdKnowledgeFsUpgradesByJobIdPath }))
   .output(zGetDatasetsByDatasetIdKnowledgeFsUpgradesByJobIdResponse)
 
-export const post22 = oc
+export const post23 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1837,11 +1908,11 @@ export const post22 = oc
   .output(zPostDatasetsByDatasetIdKnowledgeFsUpgradesByJobIdResponse)
 
 export const byJobId2 = {
-  get: get34,
-  post: post22,
+  get: get36,
+  post: post23,
 }
 
-export const get35 = oc
+export const get37 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1852,7 +1923,7 @@ export const get35 = oc
   .input(z.object({ params: zGetDatasetsByDatasetIdKnowledgeFsUpgradesPath }))
   .output(zGetDatasetsByDatasetIdKnowledgeFsUpgradesResponse)
 
-export const post23 = oc
+export const post24 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1877,12 +1948,12 @@ export const post23 = oc
   })
 
 export const knowledgeFsUpgrades = {
-  get: get35,
-  post: post23,
+  get: get37,
+  post: post24,
   byJobId: byJobId2,
 }
 
-export const post24 = oc
+export const post25 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1895,7 +1966,7 @@ export const post24 = oc
   .output(zPostDatasetsByDatasetIdMetadataBuiltInByActionResponse)
 
 export const byAction3 = {
-  post: post24,
+  post: post25,
 }
 
 export const builtIn2 = {
@@ -1935,7 +2006,7 @@ export const byMetadataId = {
   patch: patch9,
 }
 
-export const get36 = oc
+export const get38 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1946,7 +2017,7 @@ export const get36 = oc
   .input(z.object({ params: zGetDatasetsByDatasetIdMetadataPath }))
   .output(zGetDatasetsByDatasetIdMetadataResponse)
 
-export const post25 = oc
+export const post26 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1964,13 +2035,13 @@ export const post25 = oc
   .output(zPostDatasetsByDatasetIdMetadataResponse)
 
 export const metadata4 = {
-  get: get36,
-  post: post25,
+  get: get38,
+  post: post26,
   builtIn: builtIn2,
   byMetadataId,
 }
 
-export const get37 = oc
+export const get39 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1986,7 +2057,7 @@ export const get37 = oc
   })
 
 export const sync2 = {
-  get: get37,
+  get: get39,
 }
 
 export const notion2 = {
@@ -1996,7 +2067,7 @@ export const notion2 = {
 /**
  * Get dataset permission user list
  */
-export const get38 = oc
+export const get40 = oc
   .route({
     description: 'Get dataset permission user list',
     inputStructure: 'detailed',
@@ -2009,13 +2080,13 @@ export const get38 = oc
   .output(zGetDatasetsByDatasetIdPermissionPartUsersResponse)
 
 export const permissionPartUsers = {
-  get: get38,
+  get: get40,
 }
 
 /**
  * Get dataset query history
  */
-export const get39 = oc
+export const get41 = oc
   .route({
     description: 'Get dataset query history',
     inputStructure: 'detailed',
@@ -2033,13 +2104,13 @@ export const get39 = oc
   .output(zGetDatasetsByDatasetIdQueriesResponse)
 
 export const queries = {
-  get: get39,
+  get: get41,
 }
 
 /**
  * Get applications related to dataset
  */
-export const get40 = oc
+export const get42 = oc
   .route({
     description: 'Get applications related to dataset',
     inputStructure: 'detailed',
@@ -2052,13 +2123,13 @@ export const get40 = oc
   .output(zGetDatasetsByDatasetIdRelatedAppsResponse)
 
 export const relatedApps = {
-  get: get40,
+  get: get42,
 }
 
 /**
  * retry document
  */
-export const post26 = oc
+export const post27 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2077,14 +2148,14 @@ export const post26 = oc
   .output(zPostDatasetsByDatasetIdRetryResponse)
   .errors({ invalid_action: { status: 400, data: zInvalidActionError } })
 
-export const retry2 = {
-  post: post26,
+export const retry3 = {
+  post: post27,
 }
 
 /**
  * Check if dataset is in use
  */
-export const get41 = oc
+export const get43 = oc
   .route({
     description: 'Check if dataset is in use',
     inputStructure: 'detailed',
@@ -2097,7 +2168,7 @@ export const get41 = oc
   .output(zGetDatasetsByDatasetIdUseCheckResponse)
 
 export const useCheck2 = {
-  get: get41,
+  get: get43,
 }
 
 export const delete9 = oc
@@ -2115,7 +2186,7 @@ export const delete9 = oc
 /**
  * Get dataset details
  */
-export const get42 = oc
+export const get44 = oc
   .route({
     description: 'Get dataset details',
     inputStructure: 'detailed',
@@ -2145,7 +2216,7 @@ export const patch10 = oc
 
 export const byDatasetId = {
   delete: delete9,
-  get: get42,
+  get: get44,
   patch: patch10,
   apiKeys: apiKeys2,
   autoDisableLogs,
@@ -2155,6 +2226,7 @@ export const byDatasetId = {
   evaluation,
   externalHitTesting,
   fileScanPolicy,
+  graph,
   hitTesting,
   indexingStatus: indexingStatus3,
   knowledgeFsUpgrades,
@@ -2163,7 +2235,7 @@ export const byDatasetId = {
   permissionPartUsers,
   queries,
   relatedApps,
-  retry: retry2,
+  retry: retry3,
   useCheck: useCheck2,
 }
 
@@ -2190,7 +2262,7 @@ export const byApiKeyId2 = {
 /**
  * Get all API keys for a dataset
  */
-export const get43 = oc
+export const get45 = oc
   .route({
     description: 'Get all API keys for a dataset',
     inputStructure: 'detailed',
@@ -2205,7 +2277,7 @@ export const get43 = oc
 /**
  * Create a new API key for a dataset
  */
-export const post27 = oc
+export const post28 = oc
   .route({
     description: 'Create a new API key for a dataset',
     inputStructure: 'detailed',
@@ -2220,8 +2292,8 @@ export const post27 = oc
   .errors({ max_keys_exceeded: { status: 400, data: zMaxKeysExceededError } })
 
 export const apiKeys3 = {
-  get: get43,
-  post: post27,
+  get: get45,
+  post: post28,
   byApiKeyId: byApiKeyId2,
 }
 
@@ -2232,7 +2304,7 @@ export const byResourceId = {
 /**
  * Get list of datasets
  */
-export const get44 = oc
+export const get46 = oc
   .route({
     description: 'Get list of datasets',
     inputStructure: 'detailed',
@@ -2247,7 +2319,7 @@ export const get44 = oc
 /**
  * Create a new dataset
  */
-export const post28 = oc
+export const post29 = oc
   .route({
     description: 'Create a new dataset',
     inputStructure: 'detailed',
@@ -2262,8 +2334,8 @@ export const post28 = oc
   .errors({ dataset_name_duplicate: { status: 409, data: zDatasetNameDuplicateError } })
 
 export const datasets = {
-  get: get44,
-  post: post28,
+  get: get46,
+  post: post29,
   apiBaseInfo,
   apiKeys,
   batchImportStatus,

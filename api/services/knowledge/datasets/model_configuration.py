@@ -83,6 +83,22 @@ class KnowledgeModelConfigurationGateway:
         except ProviderTokenNotInitError as error:
             raise ValueError(error.description) from error
 
+    def validate_graph_extraction_model(self, *, tenant_id: str, provider: str, model: str) -> None:
+        try:
+            self._manager(tenant_id).get_model_instance(
+                tenant_id=tenant_id,
+                provider=provider,
+                model_type=ModelType.LLM,
+                model=model,
+            )
+        except LLMBadRequestError as error:
+            raise ValueError(
+                "No LLM available for knowledge graph extraction."
+                " Please configure a valid provider in the Settings -> Model Provider."
+            ) from error
+        except ProviderTokenNotInitError as error:
+            raise ValueError(error.description) from error
+
     def validate_dataset_model(
         self,
         *,

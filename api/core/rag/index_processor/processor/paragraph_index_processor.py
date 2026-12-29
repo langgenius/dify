@@ -159,6 +159,8 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
             keyword = Keyword(dataset)
             keyword.add_texts(documents, session)
 
+        self._sync_graph_index(dataset, documents, session=session)
+
     @override
     def clean(
         self,
@@ -171,6 +173,12 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
         delete_child_chunks: bool = False,
         precomputed_child_node_ids: list[str] | None = None,
     ) -> None:
+        # Graph cleanup runs first: the vector/keyword legs below can raise, and
+        # callers such as clean_dataset_task swallow that failure and carry on
+        # deleting the dataset, which would strand graph rows forever. The
+        # service contains its own failures, so this cannot mask them either.
+        self._clean_graph_index(dataset, node_ids, session=session)
+
         # Note: Summary indexes are now disabled (not deleted) when segments are disabled.
         # This method is called for actual deletion scenarios (e.g., when segment is deleted).
         # For disable operations, disable_summaries_for_segments is called directly in the task.
@@ -282,6 +290,7 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
             elif dataset.indexing_technique == IndexTechniqueType.ECONOMY:
                 keyword = Keyword(dataset)
                 keyword.add_texts(documents, session)
+            self._sync_graph_index(dataset, documents, session=session)
 
     @override
     def format_preview(self, chunks: Any) -> ParagraphFormatPreviewDict:
