@@ -1,41 +1,33 @@
-'use client'
-
-import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import {
-  agentDefaultPermissionKeysAtom,
-  workspacePermissionKeysAtom,
-} from '@/context/permission-state'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { canCreateAgentsAtom, canImportAgentsAtom } from '@/context/permission-state'
+import { resourceAccessConfigAvailableAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
-import { hasPermission } from '@/utils/permission'
-import { AgentPermission, getAgentACLCapabilities } from './acl'
+import { getAgentACLCapabilities } from './acl'
 
 export function useCanCreateAgents() {
-  return hasPermission(useAtomValue(workspacePermissionKeysAtom), AgentPermission.Create)
+  return useAtomValue(canCreateAgentsAtom)
 }
 
 export function useCanImportAgents() {
-  const canCreate = useCanCreateAgents()
-  const canImport = hasPermission(
-    useAtomValue(agentDefaultPermissionKeysAtom),
-    AgentPermission.ImportExportDSL,
-  )
-  return canCreate && canImport
+  return useAtomValue(canImportAgentsAtom)
+}
+
+export function useAgentACLCapabilities(permissionKeys: readonly string[] | undefined) {
+  const resourceAccessConfigAvailable = useAtomValue(resourceAccessConfigAvailableAtom)
+  return getAgentACLCapabilities(permissionKeys, { resourceAccessConfigAvailable })
 }
 
 export function useAgentPermissions(agentId: string | undefined) {
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const agentQuery = useQuery(
     consoleQuery.agent.byAgentId.get.queryOptions({
       input: agentId ? { params: { agent_id: agentId } } : skipToken,
     }),
   )
 
-  const capabilities = getAgentACLCapabilities(agentQuery.data?.permission_keys)
+  const capabilities = useAgentACLCapabilities(agentQuery.data?.permission_keys)
   return {
     agentQuery,
     ...capabilities,
-    canAccessConfig: capabilities.canAccessConfig && systemFeatures.rbac_enabled,
   }
 }

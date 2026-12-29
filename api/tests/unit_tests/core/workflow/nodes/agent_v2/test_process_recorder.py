@@ -4,8 +4,8 @@ from collections.abc import AsyncIterable, AsyncIterator
 from datetime import UTC, datetime
 from typing import cast
 
-from agenton.compositor import CompositorSessionSnapshot
 from dify_agent.protocol import PydanticAIStreamRunEvent, RunSucceededEvent, RunSucceededEventData
+from dify_agent.protocol.snapshot import SessionSnapshot
 from pydantic_ai import Agent
 from pydantic_ai.messages import (
     AgentStreamEvent,
@@ -123,7 +123,7 @@ def test_actual_pydantic_ai_stream_is_preserved_without_duplicate_final_output()
         recorder.record(
             RunSucceededEvent(
                 run_id="run-1",
-                data=RunSucceededEventData(output=result.output, session_snapshot=CompositorSessionSnapshot(layers=[])),
+                data=RunSucceededEventData(output=result.output, session_snapshot=SessionSnapshot(layers={})),
             )
         )
         return result.output

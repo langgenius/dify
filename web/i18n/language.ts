@@ -36,22 +36,16 @@ export const localeMap: Record<Locale | 'en_US' | 'zh_Hans' | 'ja_JP', string> =
   'ja-JP': 'ja',
   ja_JP: 'ja',
   'ko-KR': 'ko',
-  'lo-LA': 'lo',
   'ru-RU': 'ru',
   'it-IT': 'it',
   'th-TH': 'th',
   'id-ID': 'id',
   'nl-NL': 'nl',
-  'uk-UA': 'uk',
   'vi-VN': 'vi',
   'ro-RO': 'ro',
   'pl-PL': 'pl',
-  'hi-IN': 'hi',
   'tr-TR': 'tr',
-  'fa-IR': 'fa',
-  'sl-SI': 'sl',
   'ar-TN': 'ar',
-  'az-AZ': 'az',
 }
 
 export const getDocLanguage = (locale: string): DocLanguage => {

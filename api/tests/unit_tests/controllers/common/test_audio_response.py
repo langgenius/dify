@@ -10,7 +10,7 @@ from flask import Flask, Response, g, has_request_context, request
 import controllers.common.audio_response as response_module
 from controllers.common.audio_response import audio_binary_response
 from graphon.model_runtime.errors.invoke import InvokeBadRequestError
-from services.audio_types import AudioOutput
+from services.app.audio.contracts import AudioOutput
 
 _WAV = b"RIFF\x24\x00\x00\x00WAVE" + b"\x00" * 32
 
@@ -29,6 +29,11 @@ class _Stream(Iterator[bytes]):
         self.close_calls += 1
         if self.close_error is not None:
             raise self.close_error
+
+
+def test_empty_provider_bytes_fail_before_sending_headers() -> None:
+    with pytest.raises(InvokeBadRequestError, match="empty audio"):
+        audio_binary_response(AudioOutput(data=b"", mime_type="audio/mpeg"))
 
 
 def test_missing_output_preserves_null_response() -> None:
@@ -78,7 +83,7 @@ def test_response_owns_stream_before_consumption_and_after_partial_or_complete_r
 def test_http_partial_consumption_preserves_and_releases_request_context() -> None:
     closed: list[tuple[str, str]] = []
 
-    def audio() -> Generator[bytes, None, None]:
+    def audio() -> Generator[bytes]:
         try:
             assert request.path == "/audio"
             assert g.audio_marker == "request marker"
@@ -118,7 +123,7 @@ def test_inspection_failure_closes_input_exactly_once_and_preserves_error(
 ) -> None:
     error = InvokeBadRequestError("provider disconnected while reading first chunk")
 
-    def broken_chunks() -> Generator[bytes, None, None]:
+    def broken_chunks() -> Generator[bytes]:
         raise error
         yield b"unreachable"
 
@@ -164,7 +169,7 @@ def test_response_construction_failure_closes_owned_stream(monkeypatch: pytest.M
 def test_late_provider_error_closes_stream_and_releases_context() -> None:
     error = RuntimeError("provider disconnected after first chunk")
 
-    def broken_chunks() -> Generator[bytes, None, None]:
+    def broken_chunks() -> Generator[bytes]:
         yield _WAV
         raise error
 
