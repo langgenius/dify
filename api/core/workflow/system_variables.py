@@ -158,6 +158,22 @@ def get_all_system_variables(variable_pool: _VariablePoolReader) -> Mapping[str,
     return variable_pool.get_by_prefix(SYSTEM_VARIABLE_NODE_ID)
 
 
+def add_system_variables_to_mapping(
+    variable_pool: _VariablePoolReader,
+    values: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Return a copy of ``values`` with system variables under qualified selectors.
+
+    Preconditions: ``values`` contains the node-owned values to expose alongside system variables.
+    Postconditions: ``values`` is unchanged; each system variable is added as ``sys.<name>``,
+    replacing an existing entry under the same qualified key.
+    """
+    combined = dict(values)
+    for name, value in get_all_system_variables(variable_pool).items():
+        combined[f"{SYSTEM_VARIABLE_NODE_ID}.{name}"] = value
+    return combined
+
+
 _MEMORY_BOOTSTRAP_NODE_TYPES = frozenset(
     (
         BuiltinNodeTypes.LLM,

@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 from core.workflow.system_variables import (
+    add_system_variables_to_mapping,
     build_system_variables,
     default_system_variables,
     get_node_creation_preload_selectors,
@@ -8,6 +9,7 @@ from core.workflow.system_variables import (
 )
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.nodes import BuiltinNodeTypes
+from tests.workflow_test_utils import build_test_variable_pool
 
 
 def test_build_system_variables_normalizes_workflow_execution_id() -> None:
@@ -54,6 +56,25 @@ def test_build_system_variables_preserves_file_values() -> None:
     system_values = system_variables_to_mapping(system_variables)
 
     assert system_values["files"] == [file]
+
+
+def test_add_system_variables_to_mapping_preserves_values() -> None:
+    variable_pool = build_test_variable_pool(
+        variables=build_system_variables(user_id="user-id", query="hello"),
+        node_id="node-1",
+        inputs={"payload": "value"},
+    )
+    values = {"payload": "value"}
+
+    result = add_system_variables_to_mapping(variable_pool, values)
+
+    assert result == {
+        "payload": "value",
+        "sys.user_id": "user-id",
+        "sys.query": "hello",
+        "sys.files": [],
+    }
+    assert values == {"payload": "value"}
 
 
 def test_default_system_variables_generates_workflow_run_id() -> None:
