@@ -69,10 +69,6 @@ const config: KnipConfig = {
       // Paired with `vite-plus` (`vp test`) via catalog override.
       ignoreDependencies: ['vite'],
     },
-    'packages/jotai-tanstack-form': {
-      // Paired with `vite-plus` (`vp test`) via catalog override.
-      ignoreDependencies: ['vite'],
-    },
     'packages/nuqs-jotai': {
       // Paired with `vite-plus` (`vp test`) via catalog override.
       ignoreDependencies: ['vite'],

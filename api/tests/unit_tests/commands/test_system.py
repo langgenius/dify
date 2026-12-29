@@ -229,6 +229,7 @@ def _bind_command_to_sqlite(monkeypatch: pytest.MonkeyPatch, session: Session) -
     monkeypatch.setattr(system_commands, "db", SimpleNamespace(engine=session.get_bind()))
 
 
+# spec: tenant-key-management/cloud-deployment-refuses-key-reset
 def test_reset_aborts_when_not_self_hosted(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
 

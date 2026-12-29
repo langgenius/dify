@@ -2,6 +2,7 @@ import type {
   ChildChunkResponse,
   SegmentResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
+import type { MouseEvent } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -112,8 +113,9 @@ const SegmentCard = ({
     return enabled || focused.segmentContent ? '' : 'opacity-50 group-hover/card:opacity-100'
   }, [enabled, focused.segmentContent])
 
-  const handleClickCard = () => {
-    if (docForm !== ChunkingMode.parentChild || parentMode !== 'full-doc') onClick?.()
+  const handleClickCard = ({ currentTarget, target }: MouseEvent<HTMLDivElement>) => {
+    // Clicks in the portalled delete dialog also bubble through the card.
+    if (target instanceof Node && currentTarget.contains(target)) onClick?.()
   }
 
   const wordCountText = useMemo(() => {
@@ -171,7 +173,7 @@ const SegmentCard = ({
                 className="rounded-sm border-0 bg-transparent p-0 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={(event) => {
                   event.stopPropagation()
-                  handleClickCard()
+                  onClick?.()
                 }}
               >
                 {segmentIndex}

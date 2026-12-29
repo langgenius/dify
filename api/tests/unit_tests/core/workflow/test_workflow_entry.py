@@ -1,13 +1,16 @@
 import json
+import logging
 import re
 from contextlib import closing
 from datetime import datetime
+from threading import Barrier
 from time import perf_counter
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, patch, sentinel
 from uuid import uuid4
 
 import pytest
+from opentelemetry import trace
 from pytest_mock import MockerFixture
 from sqlalchemy import select
 from sqlalchemy.engine import Engine as SQLAlchemyEngine
@@ -18,6 +21,8 @@ from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.credit_usage import CreditUsageAppType
 from core.helper.code_executor.code_executor import CodeLanguage
+from core.logging.context import get_logging_context, task_logging_context, workflow_logging_context
+from core.logging.structured_formatter import StructuredJSONFormatter
 from core.repositories.human_input_repository import (
     HumanInputFormRepository,
     HumanInputFormRepositoryImpl,
@@ -1754,6 +1759,7 @@ class TestWorkflowEntryHelpersCases:
 
     class TestWorkflowEntryNodeLayers:
         @pytest.mark.parametrize("completion", ["close", "throw"])
+        @config_overrides_context(ENABLE_OTEL=True)
         def test_standalone_scope_restores_caller_during_streaming_and_cleanup(self, completion: str) -> None:
             observability_layer = MagicMock()
             observed_runtime = []
@@ -1786,6 +1792,7 @@ class TestWorkflowEntryHelpersCases:
             )
             observability_layer.on_graph_end.assert_called_once_with(error if completion == "throw" else None)
 
+        @config_overrides_context(ENABLE_OTEL=True)
         def test_run_node_with_layers_reports_success(self, mocker: MockerFixture):
             observability_layer = workflow_entry.ObservabilityLayer()
             for method in ("initialize", "on_graph_start", "on_node_run_start", "on_node_run_end", "on_graph_end"):
@@ -1798,60 +1805,45 @@ class TestWorkflowEntryHelpersCases:
                 node_run_result=NodeRunResult(status=WorkflowNodeExecutionStatus.SUCCEEDED),
             )
 
-            class FakeNode:
-                runtime_state = sentinel.graph_runtime_state
-
-                def bind_execution_id(self, _execution_id):
-                    return None
-
-                def run(self):
-                    yield result_event
-
-            node = FakeNode()
+            node = StartNode(
+                "node-id",
+                StartNodeData(title="Start", variables=[]),
+                init_params=build_test_graph_init_params(),
+                runtime_state=_build_runtime_state(),
+            )
+            mocker.patch.object(node, "run", return_value=iter([result_event]))
             with (
                 patch.object(workflow_entry, "ObservabilityLayer", return_value=observability_layer),
                 patch.object(workflow_entry, "InMemoryChannel", return_value=sentinel.command_channel),
                 patch.object(
-                    workflow_entry,
-                    "ReadOnlyRuntimeStateWrapper",
-                    return_value=sentinel.read_only_runtime_state,
+                    workflow_entry, "ReadOnlyRuntimeStateWrapper", wraps=workflow_entry.ReadOnlyRuntimeStateWrapper
                 ) as runtime_state_wrapper,
             ):
                 events = list(workflow_entry.WorkflowEntry._run_node_with_layers(node))
 
             assert events == [result_event]
-            runtime_state_wrapper.assert_called_once_with(sentinel.graph_runtime_state)
+            runtime_state_wrapper.assert_called_once_with(node.runtime_state)
             for layer in (observability_layer,):
-                layer.initialize.assert_called_once_with(sentinel.read_only_runtime_state, sentinel.command_channel)
+                layer.initialize.assert_called_once_with(ANY, sentinel.command_channel)
                 layer.on_graph_start.assert_called_once_with()
                 layer.on_node_run_start.assert_called_once_with(node)
                 layer.on_node_run_end.assert_called_once_with(node, None, result_event)
                 layer.on_graph_end.assert_called_once_with(None)
 
+        @config_overrides_context(ENABLE_OTEL=True)
         def test_run_node_with_layers_reports_errors(self, mocker: MockerFixture):
             observability_layer = workflow_entry.ObservabilityLayer()
             for method in ("initialize", "on_graph_start", "on_node_run_start", "on_node_run_end", "on_graph_end"):
                 mocker.spy(observability_layer, method)
 
-            class FakeNode:
-                runtime_state = sentinel.graph_runtime_state
-
-                def bind_execution_id(self, _execution_id):
-                    return None
-
-                def run(self):
-                    raise RuntimeError("boom")
-                    yield
-
-            node = FakeNode()
-            with (
-                patch.object(workflow_entry, "ObservabilityLayer", return_value=observability_layer),
-                patch.object(
-                    workflow_entry,
-                    "ReadOnlyRuntimeStateWrapper",
-                    return_value=sentinel.read_only_runtime_state,
-                ),
-            ):
+            node = StartNode(
+                "node-id",
+                StartNodeData(title="Start", variables=[]),
+                init_params=build_test_graph_init_params(),
+                runtime_state=_build_runtime_state(),
+            )
+            mocker.patch.object(node, "run", side_effect=RuntimeError("boom"))
+            with patch.object(workflow_entry, "ObservabilityLayer", return_value=observability_layer):
                 with pytest.raises(RuntimeError, match="boom"):
                     list(workflow_entry.WorkflowEntry._run_node_with_layers(node))
 
@@ -2011,3 +2003,53 @@ def test_single_step_run_formats_node_schema_validation_errors(
     assert str(exc_info.value) == expected_message
     assert isinstance(exc_info.value.__cause__, ValidationError)
     assert "errors.pydantic.dev" not in str(exc_info.value)
+
+
+@pytest.mark.parametrize("unsampled", [False, True])
+def test_parallel_nodes_bind_execution_ids_without_recording_spans(
+    monkeypatch: pytest.MonkeyPatch, unsampled: bool
+) -> None:
+    apply_config_overrides(monkeypatch, ENABLE_OTEL=unsampled, GRAPH_ENGINE_MAX_WORKERS=2, LOG_OUTPUT_FORMAT="json")
+    monkeypatch.delenv("ENABLE_OTEL_FOR_INSTRUMENT", raising=False)
+    barrier = Barrier(2, timeout=10)
+    emitted: dict[str, dict] = {}
+    run = _build_runtime_state()
+    params = build_test_graph_init_params(workflow_id="wf")
+    root = StartNode("start", StartNodeData(title="Start", variables=[]), init_params=params, runtime_state=run)
+    builder = Graph.new().add_root(root)
+    original = AnswerNode._run
+
+    def report(node: AnswerNode) -> NodeRunResult:
+        barrier.wait()
+        record = logging.LogRecord(__name__, logging.INFO, __file__, 1, "model.invoke", (), None)
+        record.attributes = {"attempt_id": node.id + "-model"}
+        emitted[node.id] = json.loads(StructuredJSONFormatter().format(record))
+        return original(node)
+
+    monkeypatch.setattr(AnswerNode, "_run", report)
+    for name in ("left", "right"):
+        builder.add_node(
+            AnswerNode(name, AnswerNodeData(title=name, answer="ok"), init_params=params, runtime_state=run),
+            from_node_id="start",
+        )
+    parent = trace.NonRecordingSpan(trace.SpanContext(1234, 5678, False)) if unsampled else trace.INVALID_SPAN
+    with task_logging_context("request"), trace.use_span(parent):
+        with workflow_logging_context(
+            tenant_id="tenant", app_id="app", workflow_id="wf", workflow_run_id=WORKFLOW_EXECUTION_ID
+        ):
+            entry = WorkflowEntry(graph_config={}, graph=builder.build(), call_depth=0, graph_runtime_state=run)
+            events = list(entry.run())
+            assert not get_logging_context().node_execution_id
+        assert get_logging_context().execution_attributes() == {"request_id": "request"}
+    assert isinstance(events[-1], GraphRunSucceededEvent)
+    assert set(emitted) == {"left", "right"}
+    for name, event in emitted.items():
+        execution = next(item for item in events if isinstance(item, NodeRunSucceededEvent) and item.node_id == name)
+        assert event["identity"]["tenant_id"] == "tenant"
+        assert event["attributes"]["node_id"] == name
+        assert event["attributes"]["node_execution_id"] == execution.id
+        assert event["attributes"]["attempt_id"] == name + "-model"
+        assert event["attributes"]["workflow_run_id"] == WORKFLOW_EXECUTION_ID
+        assert event["attributes"]["request_id"] == "request"
+        assert event["attributes"]["workflow_id"] == "wf"
+        assert event.get("span_id") == ("000000000000162e" if unsampled else None)

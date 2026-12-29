@@ -2471,6 +2471,7 @@ describe('DocumentDetailPage', () => {
     expect(snapshotReads()).toBe(reads)
   })
 
+  // spec: knowledge-document-detail/a-separate-graph-repair-finishes
   it('shows graph repair separately from a published document and clears the notice when ready', async () => {
     const latestTask = task({
       state: 'succeeded',

@@ -66,22 +66,21 @@ class TestTraceContextFilter:
         assert log_record.span_id == ""
         assert log_record.req_id == ""
 
-    def test_sets_trace_id_from_context(self, log_record: _LogRecord) -> None:
-        """Test that trace_id and req_id are set from ContextVar when initialized."""
+    def test_keeps_request_id_without_span(self, log_record: _LogRecord) -> None:
+        """A request identifier must never supply either OTel identifier."""
         init_request_context()
 
         # An empty OTel context, so that a span left by another test cannot supply the trace ID.
         token = attach(Context())
         try:
             result = TraceContextFilter().filter(log_record)
+            assert get_trace_id() == ""
         finally:
             detach(token)
 
         assert result is True
-        assert len(log_record.trace_id) == 32
-        assert log_record.trace_id == get_trace_id()
-        assert len(log_record.req_id) == 10
-        assert log_record.req_id == get_request_id()
+        assert log_record.trace_id == log_record.span_id == ""
+        assert log_record.req_id == get_request_id() != ""
 
     def test_sets_trace_id_from_otel_when_available(self, log_record: _LogRecord) -> None:
         span = NonRecordingSpan(
@@ -95,7 +94,7 @@ class TestTraceContextFilter:
             filter = TraceContextFilter()
             filter.filter(log_record)
 
-            assert log_record.trace_id == "5b8aa5a2d2c872e8321cf37308d69df2"
+            assert log_record.trace_id == get_trace_id() == "5b8aa5a2d2c872e8321cf37308d69df2"
             assert log_record.span_id == "051581bf3bb55c45"
 
     @pytest.mark.parametrize(("trace_id", "span_id"), [(0, 1), (1, 0)])

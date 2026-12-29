@@ -361,7 +361,12 @@ class ConsumerService:
             ),
         )
         return ConsumerConnectionProvider(
-            provider=row.provider, connections_count=row.connections_count, **metadata.model_dump()
+            provider=row.provider,
+            connections_count=row.connections_count,
+            label=dict(metadata.label),
+            description=dict(metadata.description),
+            icon=metadata.icon,
+            icon_dark=metadata.icon_dark,
         )
 
     def list_connections(
