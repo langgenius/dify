@@ -1528,6 +1528,132 @@ def test_child_index_failure_leaves_database_unchanged(indexing_probe: IndexingP
         assert repository.get_children(ref) == before
 
 
+def test_batch_child_chunk_update_rejects_stale_foreign_and_duplicate_ids(indexing_probe: IndexingProbe) -> None:
+    from services.knowledge.segments.application import ChildChunkNotFoundError
+
+    app, repository, probe = indexing_probe
+    context = RequestContext("request", None, "author", "workspace-1")
+    parent = app.create_segment(context, dataset_id="dataset-1", document_id="document-1", values={"content": "parent"})
+    other_parent = app.create_segment(
+        context, dataset_id="dataset-1", document_id="document-1", values={"content": "other parent"}
+    )
+    title = app.create_child_chunk(
+        context,
+        dataset_id="dataset-1",
+        document_id="document-1",
+        segment_id=parent.data.id,
+        content="Title",
+    )
+    old_rates = app.create_child_chunk(
+        context,
+        dataset_id="dataset-1",
+        document_id="document-1",
+        segment_id=parent.data.id,
+        content="Old rates",
+    )
+    foreign_child = app.create_child_chunk(
+        context,
+        dataset_id="dataset-1",
+        document_id="document-1",
+        segment_id=other_parent.data.id,
+        content="Foreign",
+    )
+    # Keep "Title" and replace "Old rates" with "Current rates".
+    replaced = app.update_child_chunks(
+        context,
+        dataset_id="dataset-1",
+        document_id="document-1",
+        segment_id=parent.data.id,
+        chunks=[
+            ChildChunkUpdateArgs(id=title.id, content="Title"),
+            ChildChunkUpdateArgs(content="Current rates"),
+        ],
+    )
+    assert [child.content for child in replaced] == ["Current rates"]
+
+    ref = DatasetRef("workspace-1", "dataset-1").document("document-1").segment(parent.data.id)
+    before = repository.get_children(ref)
+    assert before is not None
+    assert [child.data.content for child in before] == ["Title", "Current rates"]
+    writes_before = probe.writes
+    deleted_before = list(probe.deleted_ids)
+
+    # 1. Stale ID from a previously deleted child chunk must fail without mutating rows or vectors.
+    with pytest.raises(ChildChunkNotFoundError, match="Child chunk not found"):
+        app.update_child_chunks(
+            context,
+            dataset_id="dataset-1",
+            document_id="document-1",
+            segment_id=parent.data.id,
+            chunks=[
+                ChildChunkUpdateArgs(id=title.id, content="Changed"),
+                ChildChunkUpdateArgs(content="Extra"),
+                ChildChunkUpdateArgs(id=old_rates.id, content="Late edit"),
+            ],
+        )
+    assert repository.get_children(ref) == before
+    assert probe.writes == writes_before
+    assert probe.deleted_ids == deleted_before
+
+    # 2. Repeated existing ID in the same batch must fail without mutating rows or vectors.
+    with pytest.raises(ValueError, match="Duplicate child chunk id"):
+        app.update_child_chunks(
+            context,
+            dataset_id="dataset-1",
+            document_id="document-1",
+            segment_id=parent.data.id,
+            chunks=[
+                ChildChunkUpdateArgs(id=title.id, content="First edit"),
+                ChildChunkUpdateArgs(id=title.id, content="Second edit"),
+            ],
+        )
+    assert repository.get_children(ref) == before
+    assert probe.writes == writes_before
+    assert probe.deleted_ids == deleted_before
+
+    # 3. Child ID belonging to another segment must fail without mutating rows or vectors.
+    with pytest.raises(ChildChunkNotFoundError, match="Child chunk not found"):
+        app.update_child_chunks(
+            context,
+            dataset_id="dataset-1",
+            document_id="document-1",
+            segment_id=parent.data.id,
+            chunks=[
+                ChildChunkUpdateArgs(id=title.id, content="Changed"),
+                ChildChunkUpdateArgs(id=foreign_child.id, content="Cross-segment edit"),
+            ],
+        )
+    assert repository.get_children(ref) == before
+    assert probe.writes == writes_before
+    assert probe.deleted_ids == deleted_before
+
+    # Valid edits, additions, intentional omissions, and clearing the list still work.
+    updated = app.update_child_chunks(
+        context,
+        dataset_id="dataset-1",
+        document_id="document-1",
+        segment_id=parent.data.id,
+        chunks=[
+            ChildChunkUpdateArgs(id=title.id, content="Updated title"),
+            ChildChunkUpdateArgs(content="Added child"),
+        ],
+    )
+    assert [child.content for child in updated] == ["Updated title", "Added child"]
+    after_valid = repository.get_children(ref)
+    assert after_valid is not None
+    assert [child.data.content for child in after_valid] == ["Updated title", "Added child"]
+
+    cleared = app.update_child_chunks(
+        context,
+        dataset_id="dataset-1",
+        document_id="document-1",
+        segment_id=parent.data.id,
+        chunks=[],
+    )
+    assert cleared == ()
+    assert repository.get_children(ref) == ()
+
+
 def test_upload_batch_uses_one_scoped_query(sqlite_session_factory: sessionmaker[Session]) -> None:
     with sqlite_session_factory.begin() as session:
         session.add_all(
