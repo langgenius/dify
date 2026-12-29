@@ -6,18 +6,40 @@ Pydantic models in this module.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
 from enum import Enum
-from typing import Any
+from typing import Any, Self
 
-from pydantic import AliasChoices, Field, field_validator
+from pydantic import AliasChoices, Field, ModelWrapValidatorHandler, field_validator, model_validator
 from sqlalchemy.orm import Session
 
 from fields.base import ResponseModel, SessionResponseSource
 from fields.end_user_fields import SimpleEndUser
 from fields.member_fields import SimpleAccount
-from libs.file_url_refresh import FileUrlPayloadValue, refresh_file_urls
+from libs.file_url_refresh import refresh_file_urls
 from libs.helper import to_timestamp
+from models.workflow import WorkflowNodeExecutionModel, WorkflowRun
+from services.workflow_node_execution_trace_service import WorkflowNodeExecutionTrace
+
+
+def _resolve_trusted_tenant_id(source: object) -> str | None:
+    if not isinstance(
+        source,
+        (
+            WorkflowRunResponseSource,
+            WorkflowNodeExecutionResponseSource,
+            WorkflowNodeExecutionTrace,
+            WorkflowRun,
+            WorkflowNodeExecutionModel,
+        ),
+    ):
+        return None
+    tenant_id = source.tenant_id
+    if not isinstance(tenant_id, str):
+        return None
+    stripped = tenant_id.strip()
+    return stripped or None
 
 
 class WorkflowRunForLogResponse(ResponseModel):
@@ -134,12 +156,20 @@ class WorkflowRunDetailResponse(ResponseModel):
     finished_at: int | None = None
     exceptions_count: int | None = None
 
-    @field_validator("inputs", "outputs", mode="before")
+    @model_validator(mode="wrap")
     @classmethod
-    def _refresh_file_urls(cls, value: FileUrlPayloadValue) -> FileUrlPayloadValue:
+    def _refresh_file_urls(cls, value: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
+        model = handler(value)
+        tenant_id = _resolve_trusted_tenant_id(value)
         # Persisted payloads embed signed preview URLs that expire; re-sign them
-        # so log/trace views render files from older runs.
-        return refresh_file_urls(value)
+        # using trusted workspace ownership checks so log/trace views render
+        # authorized files from older runs without exposing foreign records.
+        updates: dict[str, Any] = {}
+        if isinstance(model.inputs, (Mapping, list)):
+            updates["inputs"] = refresh_file_urls(model.inputs, tenant_id=tenant_id)
+        if isinstance(model.outputs, (Mapping, list)):
+            updates["outputs"] = refresh_file_urls(model.outputs, tenant_id=tenant_id)
+        return model.model_copy(update=updates) if updates else model
 
     @field_validator("status", mode="before")
     @classmethod
@@ -179,12 +209,22 @@ class WorkflowRunNodeExecutionResponse(ResponseModel):
     process_data_truncated: bool | None = None
     retry_index: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
-    @field_validator("inputs", "process_data", "outputs", mode="before")
+    @model_validator(mode="wrap")
     @classmethod
-    def _refresh_file_urls(cls, value: FileUrlPayloadValue) -> FileUrlPayloadValue:
+    def _refresh_file_urls(cls, value: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
+        model = handler(value)
+        tenant_id = _resolve_trusted_tenant_id(value)
         # Persisted payloads embed signed preview URLs that expire; re-sign them
-        # so log/trace views render files from older runs.
-        return refresh_file_urls(value)
+        # using trusted workspace ownership checks so log/trace views render
+        # authorized files from older runs without exposing foreign records.
+        updates: dict[str, Any] = {}
+        if isinstance(model.inputs, (Mapping, list)):
+            updates["inputs"] = refresh_file_urls(model.inputs, tenant_id=tenant_id)
+        if isinstance(model.process_data, (Mapping, list)):
+            updates["process_data"] = refresh_file_urls(model.process_data, tenant_id=tenant_id)
+        if isinstance(model.outputs, (Mapping, list)):
+            updates["outputs"] = refresh_file_urls(model.outputs, tenant_id=tenant_id)
+        return model.model_copy(update=updates) if updates else model
 
     @field_validator("status", mode="before")
     @classmethod
@@ -201,6 +241,10 @@ class WorkflowRunNodeExecutionResponse(ResponseModel):
 
 class WorkflowRunResponseSource(SessionResponseSource[Any]):
     """Expose session-backed workflow-run accessors during response validation."""
+
+    @property
+    def tenant_id(self) -> str | None:
+        return self._source.tenant_id
 
     @property
     def created_by_account(self) -> Any:
@@ -226,6 +270,10 @@ def workflow_run_pagination_response_source(pagination: Any, *, session: Session
 
 class WorkflowNodeExecutionResponseSource(SessionResponseSource[Any]):
     """Expose session-backed node-execution accessors during response validation."""
+
+    @property
+    def tenant_id(self) -> str | None:
+        return self._source.tenant_id
 
     @property
     def created_by_account(self) -> Any:
