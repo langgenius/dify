@@ -81,6 +81,7 @@ class TestAppTracingAtomicOperationsCases:
             ConsoleAppRepository(session_factory=sqlite_session_factory),
         )
 
+    # spec: tracing-configuration/atomic-activation-preserves-existing-capture-settings
     @staticmethod
     @pytest.mark.parametrize("activate", [False, True])
     def test_create_and_update_preserve_capture_and_explicit_activation(case: Case, activate: bool) -> None:
@@ -104,6 +105,7 @@ class TestAppTracingAtomicOperationsCases:
         case.service.create(CONTEXT, "app", "langfuse", {"secret": "input"}, activate=True)
         assert case.policy() == AppTraceSettings(True, "langfuse", False, True)
 
+    # spec: tracing-configuration/atomic-activation-preserves-existing-capture-settings
     @staticmethod
     @pytest.mark.parametrize("operation", ["create", "update", "delete"])
     def test_transaction_failure_rolls_back_credentials_and_policy(case: Case, operation: str) -> None:
@@ -133,6 +135,7 @@ class TestAppTracingAtomicOperationsCases:
         assert case.policy() == before_policy
         assert case.config() == before_record
 
+    # spec: tracing-configuration/deleting-the-active-provider-disables-app-tracing
     @staticmethod
     @pytest.mark.parametrize("enabled", [False, True])
     def test_delete_current_clears_selection_but_other_provider_preserves_policy(case: Case, enabled: bool) -> None:
@@ -146,6 +149,7 @@ class TestAppTracingAtomicOperationsCases:
         assert case.policy() == AppTraceSettings(False, None, True, False)
         assert case.config() is None
 
+    # spec: tracing-configuration/verification-failure-persists-nothing-and-leaks-no-secrets
     @staticmethod
     def test_validation_failure_writes_neither_config_nor_policy(case: Case, monkeypatch: pytest.MonkeyPatch) -> None:
         def reject(**_: object) -> dict[str, object]:
@@ -157,6 +161,7 @@ class TestAppTracingAtomicOperationsCases:
         assert case.config() is None
         assert case.policy() == AppTraceSettings(False, None, True, False)
 
+    # spec: tracing-configuration/enabling-tracing-requires-an-active-readable-provider-configuration
     @staticmethod
     @pytest.mark.parametrize("state", ["missing", "empty", "inactive"])
     def test_enable_requires_usable_owned_config(case: Case, state: str) -> None:
@@ -171,6 +176,7 @@ class TestAppTracingAtomicOperationsCases:
             case.service.set_trace(CONTEXT, "app", AppTraceSettings(True, "langfuse"))
         assert case.policy() == AppTraceSettings(False, None, True, False)
 
+    # spec: tracing-configuration/concurrent-configuration-update-fails-with-conflict
     @staticmethod
     def test_update_rejects_credentials_replaced_while_validation_was_in_flight(
         case: Case, monkeypatch: pytest.MonkeyPatch
@@ -197,6 +203,7 @@ class TestAppTracingAtomicOperationsCases:
         assert saved.tracing_config == {"secret": "concurrent"}
         assert case.policy() == AppTraceSettings(False, None, True, False)
 
+    # spec: tracing-configuration/concurrent-configuration-update-fails-with-conflict
     @staticmethod
     def test_enable_rejects_configuration_deleted_during_validation(
         case: Case, monkeypatch: pytest.MonkeyPatch
@@ -334,6 +341,7 @@ class TestAppTracingConfigServiceCases:
             activate=False,
         )
 
+    # spec: tracing-configuration/duplicate-or-missing-provider-configuration-is-rejected
     @staticmethod
     def test_create_reports_duplicate_before_provider_preparation() -> None:
         configs = MagicMock()
@@ -392,6 +400,7 @@ class TestAppTracingConfigServiceCases:
             activate=False,
         )
 
+    # spec: tracing-configuration/duplicate-or-missing-provider-configuration-is-rejected
     @staticmethod
     def test_update_reports_config_missing_before_provider_preparation() -> None:
         configs = MagicMock()
@@ -418,6 +427,7 @@ class TestAppTracingConfigServiceCases:
         with pytest.raises(AppTracingConfigNotFoundError):
             service.update(_context(), "app-1", "arize", {"api_key": "******"})
 
+    # spec: tracing-configuration/duplicate-or-missing-provider-configuration-is-rejected
     @staticmethod
     def test_delete_scopes_to_workspace_and_reports_missing_config() -> None:
         configs = MagicMock()

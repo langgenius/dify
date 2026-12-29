@@ -25,6 +25,7 @@ from sqlalchemy.engine import URL, Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 import core.db.session_factory as session_factory_module
+from core.logging.context import clear_request_context
 from extensions import ext_redis
 from extensions.ext_storage import storage
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
@@ -160,6 +161,13 @@ def app() -> Flask:
 def _provide_app_context(app: Flask) -> Iterator[None]:
     with app.app_context():
         yield
+
+
+@pytest.fixture(autouse=True)
+def _clear_logging_context() -> Iterator[None]:
+    """Test apps built without the request logging extension keep the last request's identity."""
+    yield
+    clear_request_context()
 
 
 @pytest.fixture(autouse=True)

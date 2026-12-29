@@ -166,4 +166,4 @@ Docker Compose की मदद से अपने इन्फ़्रास�
 
 ## लाइसेंस
 
-[Dify ओपन सोर्स लाइसेंस](../../LICENSE) Apache 2.0 पर आधारित है और इसमें कुछ अतिरिक्त शर्तें हैं।
+[Apache License, Version 2.0](../../LICENSE)

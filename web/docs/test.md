@@ -66,6 +66,8 @@ Browser Mode remains a focused component or feature test and currently proves Ch
 - Do not inspect React state, refs, hook call order, effect dependencies, or private DOM structure.
 - Test referential identity only when identity is itself a documented public contract.
 - One test should describe one behavior. It may contain multiple assertions when they jointly prove that behavior.
+- A test that something does not happen under a guard, such as a disabled, read-only, or missing-permission state, must use an interaction that would cause it without the guard. Prefer a sibling case that changes only the guard and shows the effect happening; an existing case that already shows this is enough.
+- Keep assertions where they always run: not inside a conditional, a callback that might never be called, or a path that swallows rejections, such as `Promise.allSettled` with unchecked results. To check callback arguments, record the call with a spy and assert in the test body. Retried assertions in `waitFor` or `expect.poll` are fine because they fail the test when they never pass.
 - Test only input states supported by the type and product contract. Do not manufacture `null`, `undefined`, or extreme values without a reachable scenario.
 - Do not assert CSS class names or mechanically translate them into computed-style assertions. Assert the required outcome; use visual review for incidental styling.
 - Use DOM or data snapshots only when serialized output is itself an intentionally public, stable contract. Visual baselines follow Browser Mode Admission.
@@ -160,7 +162,7 @@ Browser specs serve API data from the fake API in `web/test/fake-api.ts`, never 
 
 ## Workflow
 
-Use the behavior owner and nearby tests to identify a realistic regression and the assertion that would catch it. For a behavior change or bug fix, establish the failing case first when practical. Remove redundant tests and assertions as readily as adding missing coverage. When an old test reached a race, rollback, or sync scenario by mutating internals, rewrite it through a real entry point (socket event, refetch, user action) before deleting it. Internal mutation alone does not prove the scenario is unreachable.
+Use the behavior owner and nearby tests to identify a realistic regression and the assertion that would catch it. For a behavior change or bug fix, establish the failing case first when practical. When adding a test for behavior that already works, temporarily break that behavior in the production source, confirm the test fails for the expected reason, then revert the break. Remove redundant tests and assertions as readily as adding missing coverage. When an old test reached a race, rollback, or sync scenario by mutating internals, rewrite it through a real entry point (socket event, refetch, user action) before deleting it. Internal mutation alone does not prove the scenario is unreachable.
 
 Run the focused spec and the affected suite when it adds coverage beyond that spec, plus the required [static checks]. Once these pass, broaden or repeat verification only for new changes, failures, or unresolved concerns. Diagnose CI-only failures from the failing job and reproduce them locally when possible; reruns do not replace diagnosis or reporting.
 

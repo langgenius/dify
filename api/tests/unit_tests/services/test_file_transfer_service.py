@@ -75,6 +75,7 @@ def world(sqlite_session_factory: sessionmaker[Session]) -> _World:
     return _World(sqlite_session_factory)
 
 
+# spec: file-handling/purge-expired-transfers-and-orphaned-files
 def test_purge_removes_rows_and_bytes_of_expired_transfers_and_says_how_overdue(world: _World) -> None:
     world.parked(expired_for=timedelta(0))
     world.parked(expired_for=timedelta(minutes=7))
@@ -111,6 +112,7 @@ def test_a_failed_delete_of_bytes_leaves_the_row_to_the_next_purge(world: _World
     assert (world.rows(), world.stored()) == (set(), set())
 
 
+# spec: file-handling/purge-expired-transfers-and-orphaned-files
 def test_the_sweep_deletes_stored_bytes_without_a_row_and_keeps_the_rest(world: _World) -> None:
     kept = world.parked(expired_for=timedelta(seconds=-1))
     for orphan in (str(uuid.uuid4()), kept.upper(), "not-a-uuid"):

@@ -41,6 +41,7 @@ def calls(store: MemoryOneShotCallStore) -> OneShotCallService:
     return OneShotCallService(store=store, secret_key="server-key", max_active=1)
 
 
+# spec: file-handling/refuse-a-one-shot-call-that-no-longer-opens
 def test_the_store_holds_no_readable_login_or_input_and_only_for_five_minutes(
     calls: OneShotCallService, store: MemoryOneShotCallStore
 ) -> None:

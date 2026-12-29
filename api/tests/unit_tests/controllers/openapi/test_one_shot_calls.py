@@ -155,6 +155,7 @@ def world(
 ZIP = zip_bytes(FOLDER)
 
 
+# spec: file-handling/run-a-prepared-call-once-with-exactly-its-files
 def test_a_check_is_answered_with_a_command_that_runs_it_once(world: World) -> None:
     command = world.command(CallTool.READ, CHECK, files={"folder": "./my-app"})
     assert world.folders.checked == []
@@ -204,6 +205,7 @@ def test_an_export_takes_save_as_and_streams_the_file(world: World) -> None:
     assert "give a path" in world.error(CallTool.READ, EXPORT)
 
 
+# spec: file-handling/run-a-prepared-call-once-with-exactly-its-files
 def test_the_wrong_files_use_nothing_up(world: World) -> None:
     command = world.import_command(ZIP)
 
@@ -242,6 +244,7 @@ def test_a_zip_no_folder_can_come_from_is_refused_before_the_call_is_used(
     assert world.folders.imported == []
 
 
+# spec: file-handling/refuse-a-one-shot-call-that-no-longer-opens
 def test_unknown_wrong_secret_and_expired_answer_the_same(world: World) -> None:
     command = world.import_command(ZIP)
     unknown = world.use(Command(url=command.url + "x", secret=command.secret), ZIP)
@@ -286,6 +289,7 @@ def test_lost_access_is_refused_at_use(world: World, sqlite_session: Session) ->
     assert world.folders.imported == []
 
 
+# spec: file-handling/refuse-a-one-shot-call-that-no-longer-opens
 def test_a_command_from_before_the_server_changed_runs_nothing(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     command = world.import_command(ZIP)
     monkeypatch.setattr(one_shot_calls, "current_catalog", lambda: (_catalog.current_catalog()[0], "newer"))
@@ -334,6 +338,7 @@ def _cannot_close() -> None:
     raise OSError("the stream is gone")
 
 
+# spec: file-handling/cap-the-calls-that-move-files-at-once
 def test_a_busy_process_says_when_to_try_again_and_the_slot_comes_back(world: World) -> None:
     command = world.import_command(ZIP)
     assert world.calls.take_slot()

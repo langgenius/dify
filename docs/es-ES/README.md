@@ -166,4 +166,4 @@ Informa de las vulnerabilidades en privado a través de GitHub Security Advisori
 
 ## Licencia
 
-La [licencia de código abierto de Dify](../../LICENSE) se basa en Apache 2.0 e incluye condiciones adicionales.
+[Apache License, Version 2.0](../../LICENSE)
