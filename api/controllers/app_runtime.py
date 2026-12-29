@@ -36,6 +36,7 @@ from services.app_runtime import (
     Revision,
     Run,
     RunConflictError,
+    RunEnvData,
     RunnerOwner,
     RuntimeExecutionError,
     RuntimeStore,
@@ -48,7 +49,14 @@ from services.app_runtime import (
     UsageSummary,
     WriteToolFileFn,
     code_node_spec,
+    expand_secret_handles,
+    expand_secret_handles_in_json,
     http_node_spec,
+    redact_secrets_in_json_to_handles,
+    redact_secrets_to_handles,
+    resolve_http_auth_header,
+    scrub_secrets,
+    secret_handle,
     selected_model,
     template_node_spec,
 )
@@ -286,6 +294,16 @@ class RuntimeHost(
                 next_page_token=str(rows[size - 1].index) if len(rows) > size else "",
             )
 
+    def _secret_maps(self, run: Run, run_env: RunEnvData) -> tuple[dict[str, str], dict[str, str], list[str]]:
+        """Derive per-run handle->plaintext, plaintext->handle, and plaintext list strictly inside the host."""
+        if not run_env.secret_env:
+            return {}, {}, []
+        handle_to_plain = {
+            secret_handle(self._key, run.run_id, name): val for name, val in run_env.secret_env.items() if val
+        }
+        plain_to_handle = {val: h for h, val in handle_to_plain.items()}
+        return handle_to_plain, plain_to_handle, list(plain_to_handle.keys())
+
     @override
     def InvokeModelStream(
         self, request: rt.InvokeModelRequest, context: grpc.ServicerContext
@@ -302,7 +320,8 @@ class RuntimeHost(
             if len(path) > min(32, self._max_depth) or any(not node or len(node) > 256 for node in path):
                 raise ValueError("Invalid Workflow Tool path")
             graph = self._store.active_graph(run, local_task_id=task_id, tool_path=path)
-            model = selected_model(graph, request.node_id)
+            run_env = self._store.active_run_env(run, local_task_id=task_id)
+            model = selected_model(graph, request.node_id, llm_env_vars=run_env.llm_vars)
             if request.model != rt.ModelRef(provider=model.provider, model=model.name, model_type="llm"):
                 raise UnsupportedWorkflowError("Model configuration mismatch")
             if request.parameters_json:
@@ -313,14 +332,19 @@ class RuntimeHost(
                 if not runtime_options.keys() <= allowed_option_keys:
                     raise UnsupportedWorkflowError("Unsupported model runtime options")
                 model = model.model_copy(update={"runtime_options": runtime_options})
-            messages = TypeAdapter(list[Message]).validate_json(request.input_json)
+            handle_to_plain, _, plaintexts = self._secret_maps(run, run_env)
+            raw_messages = TypeAdapter(list[JsonValue]).validate_json(request.input_json)
+            if handle_to_plain:
+                raw_messages = [expand_secret_handles_in_json(m, handle_to_plain) for m in raw_messages]
+            messages = TypeAdapter(list[Message]).validate_python(raw_messages)
             if not messages:
                 raise ValueError("Empty prompt")
             for item in self._stream_model(run, model, messages):
                 if not context.is_active():
                     return
                 if isinstance(item, ModelChunkData):
-                    delta: dict[str, object] = {"text": item.text}
+                    safe_text = scrub_secrets(item.text, plaintexts)
+                    delta: dict[str, object] = {"text": safe_text}
                     if item.tool_calls:
                         delta["tool_calls"] = item.tool_calls
                     yield rt.ModelChunk(
@@ -328,7 +352,7 @@ class RuntimeHost(
                         usage_json=json.dumps(item.usage, ensure_ascii=False).encode() if item.usage else b"",
                     )
                 else:
-                    yield rt.ModelChunk(delta_json=json.dumps({"text": item}).encode())
+                    yield rt.ModelChunk(delta_json=json.dumps({"text": scrub_secrets(item, plaintexts)}).encode())
 
     @override
     def CountTokens(self, request: rt.CountTokensRequest, context: grpc.ServicerContext) -> rt.CountTokensResponse:
@@ -386,6 +410,8 @@ class RuntimeHost(
             if len(path) > min(32, self._max_depth) or any(not node or len(node) > 256 for node in path):
                 raise ValueError("Invalid Workflow Tool path")
             spec, bound_parameters = self._store.active_tool(run, path, request.node_id)
+            run_env = self._store.active_run_env(run)
+            handle_to_plain, plain_to_handle, _ = self._secret_maps(run, run_env)
             if (request.node_id, request.provider_type, request.provider, request.tool_name) != (
                 spec.node_id,
                 spec.provider_type,
@@ -393,10 +419,16 @@ class RuntimeHost(
                 spec.tool_name,
             ):
                 raise UnsupportedWorkflowError("Tool binding mismatch")
+            parameters: dict[str, JsonValue]
             if spec.allow_dynamic_params:
                 if len(request.parameters_json) > 262144:
                     raise ValueError("Tool parameters too large")
-                parameters: dict[str, JsonValue] = _object.validate_json(request.parameters_json or b"{}")
+                raw_params: dict[str, JsonValue] = _object.validate_json(request.parameters_json or b"{}")
+                parameters = (
+                    {k: expand_secret_handles_in_json(v, handle_to_plain) for k, v in raw_params.items()}
+                    if handle_to_plain
+                    else raw_params
+                )
             else:
                 if (
                     len(request.parameters_json) > 65536
@@ -409,20 +441,27 @@ class RuntimeHost(
                 if not context.is_active():
                     return
                 if isinstance(item, ToolOutputEvent):
-                    payload_bytes = (
-                        json.dumps(item.payload, ensure_ascii=False, allow_nan=False).encode()
+                    safe_text = redact_secrets_to_handles(item.text, plain_to_handle)
+                    safe_payload = (
+                        redact_secrets_in_json_to_handles(item.payload, plain_to_handle)
                         if item.payload is not None
+                        else None
+                    )
+                    payload_bytes = (
+                        json.dumps(safe_payload, ensure_ascii=False, allow_nan=False).encode()
+                        if safe_payload is not None
                         else b""
                     )
-                    remaining -= len(item.text.encode()) + len(payload_bytes)
+                    remaining -= len(safe_text.encode()) + len(payload_bytes)
                     if remaining < 0:
                         raise UnsupportedWorkflowError("Tool output too large")
-                    yield rt.ToolEvent(event_type=item.event_type, text=item.text, payload_json=payload_bytes)
+                    yield rt.ToolEvent(event_type=item.event_type, text=safe_text, payload_json=payload_bytes)
                 else:
-                    remaining -= len(item.encode())
+                    safe_item = redact_secrets_to_handles(item, plain_to_handle)
+                    remaining -= len(safe_item.encode())
                     if remaining < 0:
                         raise UnsupportedWorkflowError("Tool output too large")
-                    yield rt.ToolEvent(event_type="text", text=item)
+                    yield rt.ToolEvent(event_type="text", text=safe_item)
 
     @override
     def WriteToolFileStream(
@@ -468,13 +507,28 @@ class RuntimeHost(
             if not request.node_id or len(request.node_id) > 255 or len(request.inputs_json) > 1 << 20:
                 raise ValueError("Invalid code execution request")
             graph = self._store.active_graph(run, local_task_id=None, tool_path=())
+            run_env = self._store.active_run_env(run)
+            handle_to_plain, plain_to_handle, plaintexts = self._secret_maps(run, run_env)
             spec = code_node_spec(graph, request.node_id)
             if request.language != spec.language or request.code != spec.code:
                 raise UnsupportedWorkflowError("Code node mismatch")
-            inputs = _object.validate_json(request.inputs_json or b"{}")
-            if not inputs.keys() <= spec.variable_names:
+            raw_inputs = _object.validate_json(request.inputs_json or b"{}")
+            if not raw_inputs.keys() <= spec.variable_names:
                 raise UnsupportedWorkflowError("Undeclared code input")
-            outputs = _object.validate_python(self._execute_code(run, spec.language, spec.code, inputs))
+            inputs = (
+                {k: expand_secret_handles_in_json(v, handle_to_plain) for k, v in raw_inputs.items()}
+                if handle_to_plain
+                else raw_inputs
+            )
+            try:
+                raw_outputs = _object.validate_python(self._execute_code(run, spec.language, spec.code, inputs))
+            except RuntimeExecutionError as err:
+                raise RuntimeExecutionError(scrub_secrets(str(err), plaintexts)) from None
+            outputs = (
+                {k: redact_secrets_in_json_to_handles(v, plain_to_handle) for k, v in raw_outputs.items()}
+                if plain_to_handle
+                else raw_outputs
+            )
             encoded = json.dumps(outputs, ensure_ascii=False, allow_nan=False).encode()
             if len(encoded) > 2 << 20:
                 raise UnsupportedWorkflowError("Code output too large")
@@ -492,15 +546,26 @@ class RuntimeHost(
             if not request.node_id or len(request.node_id) > 255 or len(request.inputs_json) > 1 << 20:
                 raise ValueError("Invalid template request")
             graph = self._store.active_graph(run, local_task_id=None, tool_path=())
+            run_env = self._store.active_run_env(run)
+            handle_to_plain, plain_to_handle, plaintexts = self._secret_maps(run, run_env)
             spec = template_node_spec(graph, request.node_id)
             if request.template != spec.template:
                 raise UnsupportedWorkflowError("Template node mismatch")
-            inputs = _object.validate_json(request.inputs_json or b"{}")
-            if not inputs.keys() <= spec.variable_names:
+            raw_inputs = _object.validate_json(request.inputs_json or b"{}")
+            if not raw_inputs.keys() <= spec.variable_names:
                 raise UnsupportedWorkflowError("Undeclared template input")
-            output = self._render_template(run, spec.template, inputs)
-            if not isinstance(output, str) or len(output.encode()) > 1 << 20:
+            inputs = (
+                {k: expand_secret_handles_in_json(v, handle_to_plain) for k, v in raw_inputs.items()}
+                if handle_to_plain
+                else raw_inputs
+            )
+            try:
+                raw_output = self._render_template(run, spec.template, inputs)
+            except RuntimeExecutionError as err:
+                raise RuntimeExecutionError(scrub_secrets(str(err), plaintexts)) from None
+            if not isinstance(raw_output, str) or len(raw_output.encode()) > 1 << 20:
                 raise UnsupportedWorkflowError("Template output too large")
+            output = redact_secrets_to_handles(raw_output, plain_to_handle)
             return rt.RenderTemplateResponse(output=output)
 
     @override
@@ -525,6 +590,8 @@ class RuntimeHost(
             if parsed.scheme not in ("http", "https") or not parsed.hostname:
                 raise ValueError("Invalid HTTP URL")
             graph = self._store.active_graph(run, local_task_id=None, tool_path=())
+            run_env = self._store.active_run_env(run)
+            handle_to_plain, _, plaintexts = self._secret_maps(run, run_env)
             spec = http_node_spec(graph, request.node_id)
             method = request.method.lower()
             if method != spec.method:
@@ -539,34 +606,71 @@ class RuntimeHost(
                     or any(ch in header.value for ch in "\r\n")
                 ):
                     raise ValueError("Invalid HTTP header")
-                header_bytes += len(header.name) + len(header.value)
+                expanded_val = expand_secret_handles(header.value, handle_to_plain)
+                if "\r" in expanded_val or "\n" in expanded_val:
+                    raise ValueError("Invalid HTTP header")
+                header_bytes += len(header.name) + len(expanded_val)
                 if header_bytes > 32768:
                     raise ValueError("HTTP headers too large")
-                headers.append((header.name, header.value))
+                headers.append((header.name, expanded_val))
+            resolved_url = expand_secret_handles(request.url, handle_to_plain)
+            if "\r" in resolved_url or "\n" in resolved_url or len(resolved_url) > 8192:
+                raise ValueError("Invalid HTTP URL")
+            resolved_body = request.body
+            if handle_to_plain and resolved_body:
+                try:
+                    decoded_body = resolved_body.decode("utf-8")
+                except UnicodeDecodeError:
+                    pass
+                else:
+                    expanded_body = expand_secret_handles(decoded_body, handle_to_plain)
+                    resolved_body = expanded_body.encode("utf-8")
+            auth_plaintexts: list[str] = list(plaintexts)
+            if spec.auth is not None:
+                all_env = {**run_env.plain_env, **run_env.secret_env}
+                auth_name, auth_value = resolve_http_auth_header(spec.auth, all_env)
+                headers = [(n, v) for n, v in headers if n.lower() != auth_name.lower()]
+                headers.append((auth_name, auth_value))
+                auth_plaintexts.append(auth_value)
+                raw_token = auth_value.split(" ", 1)[-1] if " " in auth_value else auth_value
+                if raw_token:
+                    auth_plaintexts.append(raw_token)
             timeout = (
                 float(min(max(request.connect_timeout_seconds or 10, 1), 60)),
                 float(min(max(request.read_timeout_seconds or 60, 1), 120)),
                 float(min(max(request.write_timeout_seconds or 20, 1), 60)),
             )
             ssl_verify = True if spec.ssl_verify else request.ssl_verify
-            response = self._http_proxy(
-                run,
-                HttpProxyRequestData(
-                    method=method,
-                    url=request.url,
-                    headers=tuple(headers),
-                    body=request.body,
-                    timeout=timeout,
-                    ssl_verify=ssl_verify,
-                    max_retries=max(0, min(request.max_retries, 3)),
-                ),
-            )
+            try:
+                response = self._http_proxy(
+                    run,
+                    HttpProxyRequestData(
+                        method=method,
+                        url=resolved_url,
+                        headers=tuple(headers),
+                        body=resolved_body,
+                        timeout=timeout,
+                        ssl_verify=ssl_verify,
+                        max_retries=max(0, min(request.max_retries, 3)),
+                    ),
+                )
+            except RuntimeExecutionError as err:
+                raise RuntimeExecutionError(scrub_secrets(str(err), auth_plaintexts)) from None
             if not 100 <= response.status_code <= 599 or len(response.body) > 2 << 20:
                 raise UnsupportedWorkflowError("Invalid HTTP proxy response")
+            safe_headers = [(name, scrub_secrets(value, auth_plaintexts)) for name, value in response.headers]
+            safe_body = response.body
+            if auth_plaintexts and safe_body:
+                try:
+                    decoded_resp = safe_body.decode("utf-8")
+                except UnicodeDecodeError:
+                    pass
+                else:
+                    safe_body = scrub_secrets(decoded_resp, auth_plaintexts).encode("utf-8")
             return rt.HttpProxyResp(
                 status_code=response.status_code,
-                headers=[rt.HttpHeader(name=name, value=value) for name, value in response.headers],
-                body=response.body,
+                headers=[rt.HttpHeader(name=name, value=value) for name, value in safe_headers],
+                body=safe_body,
             )
 
     @override
@@ -867,6 +971,7 @@ class RuntimeHost(
                 root_node_id=request.root_node_id,
                 invoke_from=invoke_from,
                 trigger_delivery_id=trigger_delivery_id,
+                secret_handle_fn=lambda name: secret_handle(self._key, run.run_id, name),
             )
             return rt.StartRunContext(
                 conversation_id=started.conversation_id,

@@ -56,13 +56,17 @@ def execute(
         not request.allow_pause or not bundle or bundle.workflow_tools or checkpoint
     ):
         raise ValueError("Unsupported scheduling handoff")
+    engine = None
+    stream_text = False
+    child_listener = None
     if bundle and bundle.workflow_tools:
-        from dify_runner_core.bundled_tools import bundle_engine
+        from dify_runner_core.bundled_tools import Source, bundle_engine
         from dify_runner_core.workflow_tool_container_types import (
             WORKFLOW_TOOL_INVOCATION_ID_KEY,
         )
+        from dify_runner_core.workflow_tool_sources import discover_sources
 
-        def child_listener(source, _caller_workflow_id, parent_execution_id):
+        def _make_child_listener(source, _caller_workflow_id, parent_execution_id):
             """Forward private terminal metadata without exposing child outputs or chunks."""
 
             def on_event(event):
@@ -80,22 +84,64 @@ def execute(
 
             return on_event
 
-        stream_text = True
-        engine = bundle_engine(
-            bundle,
-            request.app_id,
-            request.run_id,
-            inputs,
-            context.workflow_call_max_depth,
-            caps.invoke,
-            child_listener
+        child_listener = (
+            _make_child_listener
             if context.persist_node_executions and context.persist_workflow_tool_nodes
-            else None,
-            {grant.file_id: grant.size_bytes for grant in context.files.grants},
-            caps.read_text,
-            caps.tool_stream,
+            else None
         )
-    else:
+        try:
+            stream_text = True
+            engine = bundle_engine(
+                bundle,
+                request.app_id,
+                request.run_id,
+                inputs,
+                context.workflow_call_max_depth,
+                caps.invoke,
+                child_listener,
+                {grant.file_id: grant.size_bytes for grant in context.files.grants},
+                caps.read_text,
+                caps.tool_stream,
+            )
+        except ValueError:
+            # Mixed workflow + host tools or richer graphs use the unified chat_engine path
+            # while preserving the same closure, depth, and conflict invariants.
+            from dataclasses import replace as dc_replace
+
+            limit = context.workflow_call_max_depth
+            if not 1 <= limit <= 32 or len(bundle.workflow_tools) > 128:
+                raise
+            root_source = Source.parse(
+                request.app_id,
+                bundle.revision_id,
+                bundle.revision_id,
+                bundle.dsl,
+                strict=False,
+            )
+            providers = {
+                key: Source.parse(
+                    t.app_id, t.workflow_id, t.version, t.dsl, strict=False
+                )
+                for key, t in bundle.workflow_tools.items()
+            }
+            by_id: dict[str, Source] = {}
+            for src in providers.values():
+                if by_id.setdefault(src.workflow_id, src) != src:
+                    raise ValueError("Conflicting workflow templates")
+            reachable = list(
+                discover_sources(
+                    root_source.graph_config,
+                    pinned=(),
+                    resolve=lambda ids: [providers[i] for i in ids],
+                    allow_human_input=False,
+                )
+            )
+            if len(reachable) != len(providers):
+                raise ValueError("Unused workflow templates")
+            caps = dc_replace(caps, workflow_tools=providers)
+            engine = None
+
+    if engine is None:
         source = request.inline_dsl.decode()
         plan = dsl.inspect(source)
         graph = plan.document.graph_config
@@ -116,6 +162,8 @@ def execute(
             has_bundle=bool(context.bundle_sha256),
             allow_form=form_graph,
         )
+        if caps.workflow_tools:
+            hosted.add("tool")
         has_trigger = bool(kinds & TRIGGER_NODE_TYPES)
         if not plan.loadable and not form_graph and not (kinds & hosted) and not has_trigger:
             raise ValueError("invalid workflow")
@@ -159,6 +207,9 @@ def execute(
                 caps,
                 root_node_id=request.root_node_id or None,
                 draft_vars=draft_vars or None,
+                run_id=request.run_id,
+                workflow_tool_limit=context.workflow_call_max_depth or 5,
+                child_listener=child_listener,
             )
         else:
             engine = dsl.loads(
@@ -168,6 +219,8 @@ def execute(
                 start_inputs=inputs,
             )
     pool = engine.runtime_state.variable_pool
+    from graphon.variables import SecretVariable
+
     for namespace, raw in (
         ("env", context.environment_variables_json),
         ("conversation", context.conversation_variables_json),
@@ -176,7 +229,17 @@ def execute(
         if not isinstance(values, dict):
             raise TypeError("expected variable object")
         for name, value in values.items():
-            pool.add((namespace, name), value)
+            if (
+                namespace == "env"
+                and isinstance(value, str)
+                and value.startswith("__DIFY_SECRET_HANDLE__:")
+            ):
+                pool.add(
+                    (namespace, name),
+                    SecretVariable(id=name, name=name, value=value),
+                )
+            else:
+                pool.add((namespace, name), value)
     pool.add(("sys", "workflow_run_id"), request.run_id)
     if request.app_id:
         pool.add(("sys", "app_id"), request.app_id)

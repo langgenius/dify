@@ -2320,14 +2320,39 @@ def test_standalone_sandbox_and_http_authorization(
             )
         assert finished.value.code() == grpc.StatusCode.NOT_FOUND
 
-        # Authenticated HTTP nodes must be rejected from standalone publication.
+        # Authenticated HTTP nodes are admitted with host-side auth injection and stripped from runner bundles.
         auth_graph = json.loads(json.dumps(code_graph))
         auth_graph["nodes"][3]["data"]["authorization"] = {
             "type": "api-key",
-            "config": {"type": "bearer", "api_key": "secret"},
+            "config": {"type": "bearer", "api_key": "super-secret-value"},
         }
         with sqlite_session_factory.begin() as db:
             db.get_one(Workflow, _REV).graph = json.dumps(auth_graph)
+        bundle_bytes = b"".join(
+            chunk.data
+            for chunk in rpc.RevisionServiceStub(host).FetchRevisionBundle(
+                rt.FetchRevisionBundleRequest(
+                    tenant_id=_TENANT, app_id=_APP, revision_id=_REV, environment_id="default", generation=1
+                ),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+        )
+        assert b"super-secret-value" not in bundle_bytes
+        auth_run_id = str(uuid4())
+        state.StartRun(
+            rt.StartRunRequest(run_id=auth_run_id, identity=_identity(), inputs_json=b'{"name":"x"}'),
+            metadata=_HEADERS,
+            timeout=5,
+        )
+        # Non-env upstream variable inside HTTP authorization.config.api_key must still be rejected.
+        bad_auth_graph = json.loads(json.dumps(code_graph))
+        bad_auth_graph["nodes"][3]["data"]["authorization"] = {
+            "type": "api-key",
+            "config": {"type": "bearer", "api_key": "{{#s.name#}}"},
+        }
+        with sqlite_session_factory.begin() as db:
+            db.get_one(Workflow, _REV).graph = json.dumps(bad_auth_graph)
         with pytest.raises(grpc.RpcError) as auth_denied:
             state.StartRun(
                 rt.StartRunRequest(run_id=str(uuid4()), identity=_identity(), inputs_json=b'{"name":"x"}'),

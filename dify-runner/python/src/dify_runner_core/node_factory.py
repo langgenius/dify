@@ -260,6 +260,13 @@ class RunnerNodeFactory(SlimDslNodeFactory):
             SearchData.model_validate(req.data_payload)
             return HostKnowledgeNode.execution_type
         if req.node_type == "tool":
+            if req.data_payload.get("provider_type") == "workflow":
+                from .nodes.workflow_tool import DifyWorkflowToolNode
+
+                data = ToolNodeData.model_validate(req.data_payload)
+                if data.provider_id not in self.capabilities.workflow_tools:
+                    raise ValueError("Missing workflow tool template")
+                return DifyWorkflowToolNode.execution_type
             self._text_tool(req.data_payload)
             return ToolNode.execution_type
         if req.node_type == "question-classifier":
@@ -402,6 +409,25 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                 dependencies={"retrieve": self.retrieve},
             )
         if req.node_type == "tool":
+            if req.data_payload.get("provider_type") == "workflow":
+                from .bundled_tools import ToolRuntime
+                from .nodes.workflow_tool import DifyWorkflowToolNode
+
+                data = ToolNodeData.model_validate(req.data_payload)
+                source = self.capabilities.workflow_tools.get(data.provider_id)
+                if source is None:
+                    raise ValueError("Missing workflow tool template")
+                return create_node(
+                    node_class=DifyWorkflowToolNode,
+                    node_id=req.node_id,
+                    data=data,
+                    init_params=self.init_params,
+                    runtime_state=self.runtime_state,
+                    dependencies={
+                        "runtime": ToolRuntime(source),
+                        "tool_file_manager": None,
+                    },
+                )
             if self.tool_stream is None:
                 raise ValueError("Missing host tool stream")
             data = self._text_tool(req.data_payload)
@@ -587,6 +613,9 @@ def chat_engine(
     *,
     root_node_id: str | None = None,
     draft_vars: Mapping[str, Mapping[str, Any]] | None = None,
+    run_id: str = "",
+    workflow_tool_limit: int = 5,
+    child_listener: Any = None,
 ):
     if isinstance(capabilities_or_invoke, HostCapabilities):
         capabilities = capabilities_or_invoke
@@ -675,6 +704,22 @@ def chat_engine(
         dependencies=[],
         capabilities=capabilities,
     )
+    container_factories: tuple[Any, ...] = ()
+    if capabilities.workflow_tools:
+        from functools import partial
+
+        from .bundled_tools import UnifiedWorkflowToolHandler
+
+        container_factories = (
+            partial(
+                UnifiedWorkflowToolHandler,
+                providers=dict(capabilities.workflow_tools),
+                limit=workflow_tool_limit,
+                run_id=run_id,
+                listener=child_listener,
+                grants={fid: g[0] for fid, g in capabilities.file_grants.items()},
+            ),
+        )
     return Engine(
         graph=Graph.init(
             graph_config=graph,
@@ -683,4 +728,5 @@ def chat_engine(
             skip_validation=bool(root_node_id) and not is_trigger_node_type(entry_type),
         ),
         runtime_state=state,
+        container_handler_factories=container_factories,
     )

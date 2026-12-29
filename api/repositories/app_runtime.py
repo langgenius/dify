@@ -34,7 +34,7 @@ from graphon.entities.pause_reason import (
 )
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.runtime import RuntimeState
-from graphon.variables import StringSegment, build_segment
+from graphon.variables import SecretVariable, StringSegment, build_segment
 from libs.datetime_utils import naive_utc_now
 from models.account import Account, TenantAccountJoin
 from models.dataset import AppDatasetJoin, Dataset
@@ -94,8 +94,10 @@ from services.app_runtime import (
     Revision,
     Run,
     RunConflictError,
+    RunEnvData,
     RunnerOwner,
     RuntimePolicy,
+    SecretHandleFn,
     StandaloneResume,
     StartRunData,
     TextTool,
@@ -105,6 +107,7 @@ from services.app_runtime import (
     is_standalone_pause_key,
     knowledge_graph,
     knowledge_node_spec,
+    parse_llm_env_vars,
     published_dsl,
     text_tool,
     tool_node_spec,
@@ -489,6 +492,7 @@ class SQLRuntimeStore:
 
     def _publication_data(self, session: Session, workflow: Workflow, inputs: str | None = None) -> Publication:
         """Project an owned publication under the same policy at fetch and admission."""
+        llm_env_vars = parse_llm_env_vars(workflow._environment_variables)
         nodes = [
             n
             for n in json.loads(workflow.graph).get("nodes", [])
@@ -530,8 +534,8 @@ class SQLRuntimeStore:
                 return load_publication(session, workflow, policy=self._policy)
             if not self._allow_tools:
                 return load_publication(session, workflow, policy=self._policy)
-            return Publication(published_dsl(workflow.graph, policy=self._policy), {})
-        return Publication(published_dsl(workflow.graph, policy=self._policy), {})
+            return Publication(published_dsl(workflow.graph, policy=self._policy, llm_env_vars=llm_env_vars), {})
+        return Publication(published_dsl(workflow.graph, policy=self._policy, llm_env_vars=llm_env_vars), {})
 
     def _scheduling_graph(self, session: Session, run: Run) -> Publication:
         """Require the original enabled owner and a self-contained root graph, even after republishing."""
@@ -888,7 +892,19 @@ class SQLRuntimeStore:
             if path:
                 if not self._allow_tools:
                     raise MissingPublicationError("Workflow Tool unavailable")
-                graph, app_id, inputs = resolve_text_inputs(session, run.revision, graph, inputs, path)
+                try:
+                    graph, app_id, inputs = resolve_text_inputs(session, run.revision, graph, inputs, path)
+                except MissingPublicationError:
+                    if not node_id:
+                        raise
+                    child_graph = resolve_tool_graph(session, run.revision, graph, path)
+                    return tool_node_spec(child_graph, node_id, app_id), None
+                if node_id:
+                    try:
+                        spec, _ = text_tool(graph, self._read_only_tools, app_id)
+                        return spec, spec.arguments(inputs)
+                    except (UnsupportedWorkflowError, ValueError):
+                        return tool_node_spec(graph, node_id, app_id), None
             elif self._allow_tools and node_id:
                 return tool_node_spec(graph, node_id, app_id), None
             spec, _ = text_tool(graph, self._read_only_tools, app_id)
@@ -1276,6 +1292,7 @@ class SQLRuntimeStore:
         root_node_id: str = "",
         invoke_from: str = "",
         trigger_delivery_id: str = "",
+        secret_handle_fn: SecretHandleFn | None = None,
     ) -> StartRunData:
         """Insert RUNNING once after scoped publication/draft/trigger and actor checks; failures roll back."""
         rev = run.revision
@@ -1407,11 +1424,19 @@ class SQLRuntimeStore:
             variables = load_environment_variables(
                 tenant_id=rev.tenant_id,
                 serialized_variables=workflow._environment_variables,
-                decrypt_token=_reject_secret,
+                decrypt_token=None if secret_handle_fn is not None else _reject_secret,
             )
-            if any(isinstance(variable, LLMEnvironmentVariable) for variable in variables):
-                raise UnsupportedWorkflowError("Model variables are unsupported")
-            environment = json.dumps({v.name: v.value for v in variables}, allow_nan=False).encode()
+            env_payload: dict[str, JsonValue] = {}
+            for variable in variables:
+                if isinstance(variable, LLMEnvironmentVariable):
+                    continue
+                if isinstance(variable, SecretVariable):
+                    if secret_handle_fn is None:
+                        raise UnsupportedWorkflowError("Secret variables require opaque handle issuance")
+                    env_payload[variable.name] = secret_handle_fn(variable.name)
+                else:
+                    env_payload[variable.name] = variable.value
+            environment = json.dumps(env_payload, allow_nan=False).encode()
             sys_vars: dict[str, JsonValue] = {"user_id": actor_user_id}
             started_at = naive_utc_now()
             is_chat = workflow.type == WorkflowType.CHAT
@@ -1760,6 +1785,46 @@ class SQLRuntimeStore:
                 )
                 for m in reversed(rows)
             ]
+
+    def active_run_env(self, run: Run, *, local_task_id: str | None = None) -> RunEnvData:
+        """Load host-only LLM, plain, and decrypted secret env vars for an active run."""
+        with self._sessions() as session:
+            if local_task_id is not None:
+                _require_actor(session, run.revision, run.end_user_id)
+            exists_run = session.scalar(
+                select(WorkflowRun.id).where(
+                    *self._owner(run, local_task_id=local_task_id),
+                    WorkflowRun.status == WorkflowExecutionStatus.RUNNING,
+                    WorkflowRun.type.in_((WorkflowType.WORKFLOW, WorkflowType.CHAT)),
+                    WorkflowRun.stop_requested_at.is_(None),
+                )
+            )
+            if not exists_run:
+                raise MissingPublicationError("Active run unavailable")
+            workflow = session.scalar(
+                select(Workflow).where(
+                    Workflow.id == run.revision.revision_id,
+                    Workflow.tenant_id == run.revision.tenant_id,
+                    Workflow.app_id == run.revision.app_id,
+                )
+            )
+            if workflow is None or not workflow._environment_variables:
+                return RunEnvData()
+            llm_vars = parse_llm_env_vars(workflow._environment_variables)
+            variables = load_environment_variables(
+                tenant_id=run.revision.tenant_id,
+                serialized_variables=workflow._environment_variables,
+            )
+            plain_env: dict[str, str] = {}
+            secret_env: dict[str, str] = {}
+            for variable in variables:
+                if isinstance(variable, LLMEnvironmentVariable):
+                    continue
+                if isinstance(variable, SecretVariable):
+                    secret_env[variable.name] = str(variable.value)
+                else:
+                    plain_env[variable.name] = str(variable.value)
+            return RunEnvData(llm_vars=llm_vars, plain_env=plain_env, secret_env=secret_env)
 
     def active_graph(self, run: Run, *, local_task_id: str | None, tool_path: tuple[str, ...]) -> str:
         """Check live ownership before resolving child edges. Local tasks can only access the root."""

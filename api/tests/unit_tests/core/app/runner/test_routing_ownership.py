@@ -617,7 +617,7 @@ def test_select_backend_honors_sandbox_and_http_feature_flags(monkeypatch: pytes
     )
     assert (
         select_backend(app=app_record, workflow=workflow_secret, user=user, args={"inputs": {"name": "a"}})
-        == routing.BACKEND_KIND_EMBEDDED
+        == routing.BACKEND_KIND_STANDALONE
     )
 
 
@@ -1058,4 +1058,252 @@ def test_selected_trigger_request_admits_trigger_nodes_and_sanitizes_webhook_id(
             trigger_delivery_id=delivery_id,
         )
         is None
+    )
+
+
+def test_llm_env_secret_handles_http_auth_and_mixed_tools_admission(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify zero-plaintext secret handles, Host HTTP auth stripping/resolution, llm env vars, and mixed tools."""
+    from models.model import AppMode
+    from services.app_runtime import (
+        HttpAuthSpec,
+        RuntimePolicy,
+        UnsupportedWorkflowError,
+        expand_secret_handles,
+        parse_llm_env_vars,
+        published_dsl,
+        redact_secrets_to_handles,
+        resolve_http_auth_header,
+        scrub_secrets,
+        secret_handle,
+    )
+
+    # 1. Opaque secret handle roundtrip & cross-run isolation
+    h_run1 = secret_handle("host-key", "run-1", "API_SECRET")
+    h_run2 = secret_handle("host-key", "run-2", "API_SECRET")
+    assert h_run1.startswith("__DIFY_SECRET_HANDLE__:")
+    assert h_run1 != h_run2
+    assert "real-secret-999" not in h_run1
+
+    expanded = expand_secret_handles(f"Bearer {h_run1}", {h_run1: "real-secret-999"})
+    assert expanded == "Bearer real-secret-999"
+    # Handle from run-1 must never expand in run-2.
+    assert expand_secret_handles(f"Bearer {h_run1}", {h_run2: "real-secret-999"}) == f"Bearer {h_run1}"
+    assert redact_secrets_to_handles("echo real-secret-999", {"real-secret-999": h_run1}) == f"echo {h_run1}"
+    assert scrub_secrets("leaked real-secret-999 here", ["real-secret-999"]) == "leaked *** here"
+
+    # 2. HTTP authorization header resolution (bearer, basic user:pass, basic raw, custom)
+    assert resolve_http_auth_header(
+        HttpAuthSpec(auth_type="bearer", api_key="{{#env.TOK#}}"), {"TOK": "abc123"}
+    ) == ("Authorization", "Bearer abc123")
+    assert resolve_http_auth_header(
+        HttpAuthSpec(auth_type="basic", api_key="alice:{{#env.PW#}}"), {"PW": "s3cr3t"}
+    ) == ("Authorization", "Basic YWxpY2U6czNjcjN0")
+    assert resolve_http_auth_header(
+        HttpAuthSpec(auth_type="basic", api_key="cHJlLWVuY29kZWQ="), {}
+    ) == ("Authorization", "Basic cHJlLWVuY29kZWQ=")
+    assert resolve_http_auth_header(
+        HttpAuthSpec(auth_type="custom", api_key="{{#env.TOK#}}", header="X-API-Key"), {"TOK": "k-777"}
+    ) == ("X-API-Key", "k-777")
+
+    # 3. published_dsl resolves llm env var and strips HTTP authorization api_key completely
+    env_vars_json = json.dumps(
+        {
+            "v1": {
+                "id": "v1",
+                "name": "SHARED_LLM",
+                "value_type": "llm",
+                "value": {
+                    "provider": "acme",
+                    "name": "gpt-env",
+                    "mode": "chat",
+                    "completion_params": {"temperature": 0.2},
+                },
+            },
+            "v2": {
+                "id": "v2",
+                "name": "API_SECRET",
+                "value_type": "secret",
+                "value": "encrypted-ciphertext",
+            },
+        }
+    )
+    llm_env_vars = parse_llm_env_vars(env_vars_json)
+    graph_dict: dict[str, object] = {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "m",
+                "data": {
+                    "type": "llm",
+                    "title": "LLM",
+                    "model": {"provider": "old", "name": "old-model", "mode": "chat", "completion_params": {}},
+                    "model_selector": ["env", "SHARED_LLM"],
+                    "prompt_template": [{"role": "user", "text": "hi"}],
+                },
+            },
+            {
+                "id": "h",
+                "data": {
+                    "type": "http-request",
+                    "title": "AuthHttp",
+                    "method": "get",
+                    "url": "https://api.example.test/data",
+                    "authorization": {
+                        "type": "api-key",
+                        "config": {"type": "bearer", "api_key": "static-plaintext-key-123"},
+                    },
+                    "headers": "",
+                    "params": "",
+                    "body": {"type": "none"},
+                },
+            },
+            {
+                "id": "t_wf",
+                "data": {
+                    "type": "tool",
+                    "title": "SubWf",
+                    "provider_type": "workflow",
+                    "provider_id": str(uuid4()),
+                    "provider_name": "sub",
+                    "tool_name": "sub",
+                    "tool_label": "Sub",
+                    "tool_configurations": {},
+                    "tool_parameters": {},
+                },
+            },
+            {
+                "id": "t_plug",
+                "data": {
+                    "type": "tool",
+                    "title": "PlugTool",
+                    "provider_type": "plugin",
+                    "provider_id": "acme/search",
+                    "provider_name": "search",
+                    "tool_name": "web_search",
+                    "tool_label": "Search",
+                    "tool_configurations": {"secret_cfg": "hide-me"},
+                    "tool_parameters": {},
+                },
+            },
+            {"id": "e", "data": {"type": "end", "title": "End", "outputs": []}},
+        ],
+        "edges": [
+            {"source": "s", "target": "m"},
+            {"source": "m", "target": "h"},
+            {"source": "h", "target": "t_wf"},
+            {"source": "t_wf", "target": "t_plug"},
+            {"source": "t_plug", "target": "e"},
+        ],
+    }
+    policy = RuntimePolicy(allow_http=True, allow_tools=True)
+    dsl_bytes = published_dsl(json.dumps(graph_dict), policy=policy, llm_env_vars=llm_env_vars)
+    assert b"static-plaintext-key-123" not in dsl_bytes
+    assert b"hide-me" not in dsl_bytes
+    projected = json.loads(dsl_bytes)["graph"]["nodes"]
+    m_node = next(n for n in projected if n["id"] == "m")
+    assert m_node["data"]["model"] == {"name": "gpt-env", "provider": "acme", "mode": "chat"}
+    assert "model_selector" not in m_node["data"]
+    h_node = next(n for n in projected if n["id"] == "h")
+    assert h_node["data"]["authorization"] == {"type": "no-auth", "config": None}
+
+    # Non-env upstream variable inside HTTP authorization.config.api_key is rejected.
+    bad_http_graph = json.dumps(
+        {
+            "nodes": [
+                {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+                {
+                    "id": "h",
+                    "data": {
+                        "type": "http-request",
+                        "title": "BadAuth",
+                        "method": "get",
+                        "url": "https://api.example.test",
+                        "authorization": {
+                            "type": "api-key",
+                            "config": {"type": "bearer", "api_key": "{{#s.user_token#}}"},
+                        },
+                    },
+                },
+                {"id": "e", "data": {"type": "end", "title": "End", "outputs": []}},
+            ],
+            "edges": [{"source": "s", "target": "h"}, {"source": "h", "target": "e"}],
+        }
+    )
+    with pytest.raises(UnsupportedWorkflowError):
+        published_dsl(bad_http_graph, policy=policy)
+
+    # 4. Selector admits the full mixed graph, but falls back to embedded if secret is compared in local if-else.
+    tenant_id, app_id, workflow_id = str(uuid4()), str(uuid4()), str(uuid4())
+    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
+    monkeypatch.setattr(dify_config, "APP_RUNNER_ROUTES", frozenset({(tenant_id, app_id, workflow_id)}))
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_HTTP_ENABLED", True)
+    monkeypatch.setattr(dify_config, "APP_RUNTIME_WORKFLOW_TOOLS_ENABLED", True)
+
+    app_record = cast(
+        App,
+        type(
+            "AppStub", (), {"tenant_id": tenant_id, "id": app_id, "workflow_id": workflow_id, "mode": AppMode.WORKFLOW}
+        )(),
+    )
+    pub_wf = cast(
+        Workflow,
+        type(
+            "WorkflowStub",
+            (),
+            {
+                "id": workflow_id,
+                "version": "2026-12-29 10:00:00",
+                "graph": json.dumps(graph_dict),
+                "graph_dict": graph_dict,
+                "features_dict": {},
+                "_environment_variables": env_vars_json,
+            },
+        )(),
+    )
+    svc_user = EndUser(
+        tenant_id=tenant_id, app_id=app_id, type=EndUserType.SERVICE_API, session_id="s-1", name="Svc"
+    )
+    assert select_backend(app=app_record, workflow=pub_wf, user=svc_user, args={"inputs": {}}) == (
+        routing.BACKEND_KIND_STANDALONE
+    )
+
+    local_secret_graph: dict[str, object] = {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "cond",
+                "data": {
+                    "type": "if-else",
+                    "title": "CompareSecret",
+                    "cases": [
+                        {
+                            "case_id": "true",
+                            "conditions": [
+                                {"variable_selector": ["env", "API_SECRET"], "comparison_operator": "is", "value": "x"}
+                            ],
+                        }
+                    ],
+                },
+            },
+            {"id": "e", "data": {"type": "end", "title": "End", "outputs": []}},
+        ],
+        "edges": [{"source": "s", "target": "cond"}, {"source": "cond", "target": "e"}],
+    }
+    local_secret_wf = cast(
+        Workflow,
+        type(
+            "LocalSecretWf",
+            (),
+            {
+                "id": workflow_id,
+                "version": "2026-12-29 10:00:00",
+                "graph": json.dumps(local_secret_graph),
+                "graph_dict": local_secret_graph,
+                "features_dict": {},
+                "_environment_variables": env_vars_json,
+            },
+        )(),
+    )
+    assert select_backend(app=app_record, workflow=local_secret_wf, user=svc_user, args={"inputs": {}}) == (
+        routing.BACKEND_KIND_EMBEDDED
     )

@@ -27,6 +27,7 @@ from services.app_runtime import (
     ToolTemplate,
     UnsupportedWorkflowError,
     chat_model,
+    parse_llm_env_vars,
     published_dsl,
     text_tool,
 )
@@ -90,7 +91,34 @@ def _has_tool(workflow: Workflow) -> bool:
     return any(n.get("data", {}).get("type") == "tool" for n in json.loads(workflow.graph)["nodes"])
 
 
-def pin_workflow_tools(session: Session, root: Workflow, *, allowed: ToolAllowlist) -> None:
+def _has_workflow_tool(workflow: Workflow) -> bool:
+    """Identify graphs containing at least one workflow tool node."""
+    return any(
+        n.get("data", {}).get("type") == "tool" and n.get("data", {}).get("provider_type") == "workflow"
+        for n in json.loads(workflow.graph)["nodes"]
+    )
+
+
+def _export_workflow_dsl(
+    workflow: Workflow, *, allowed: ToolAllowlist, policy: RuntimePolicy | None
+) -> tuple[bytes, bool]:
+    """Export workflow DSL strictly first, falling back to full published_dsl for mixed/rich tool graphs."""
+    try:
+        return _tool_dsl(workflow, allowed), True
+    except (ValueError, UnsupportedWorkflowError):
+        if policy is None or not policy.allow_tools:
+            raise
+        llm_env_vars = parse_llm_env_vars(workflow._environment_variables)
+        return published_dsl(workflow.graph, policy=policy, llm_env_vars=llm_env_vars), False
+
+
+def pin_workflow_tools(
+    session: Session,
+    root: Workflow,
+    *,
+    allowed: ToolAllowlist,
+    policy: RuntimePolicy | None = None,
+) -> None:
     """Stage a complete closure in the publication transaction, or leave unsupported roots local-only.
 
     Caller supplies a new published workflow. Database errors abort publication;
@@ -126,8 +154,8 @@ def pin_workflow_tools(session: Session, root: Workflow, *, allowed: ToolAllowli
             raise ValueError("Missing or ambiguous workflow provider")
         sources = []
         for provider, child in rows:
-            dsl = _tool_dsl(child, allowed)
-            source = Source.parse(child.app_id, child.id, child.version, dsl)
+            dsl, is_strict = _export_workflow_dsl(child, allowed=allowed, policy=policy)
+            source = Source.parse(child.app_id, child.id, child.version, dsl, strict=is_strict)
             # Deriving tool parameters from Start is safe only when the
             # published provider explicitly exposes exactly those inputs.
             parameters = provider.parameter_configurations
@@ -150,9 +178,10 @@ def pin_workflow_tools(session: Session, root: Workflow, *, allowed: ToolAllowli
         return sources
 
     try:
-        if root.type != WorkflowType.WORKFLOW or root.version == Workflow.VERSION_DRAFT or not _has_tool(root):
+        if root.type != WorkflowType.WORKFLOW or root.version == Workflow.VERSION_DRAFT or not _has_workflow_tool(root):
             return
-        graph = json.loads(_tool_dsl(root, allowed))["graph"]
+        root_dsl, _ = _export_workflow_dsl(root, allowed=allowed, policy=policy)
+        graph = json.loads(root_dsl)["graph"]
         list(discover_sources(graph, pinned=(), resolve=resolve, allow_human_input=False))
     except (ValueError, KeyError, TypeError, AttributeError, UnsupportedWorkflowError):
         return
@@ -317,18 +346,40 @@ def load_publication(
             allow_http=allow_http,
         )
     )
+    if effective.allow_tools and _has_workflow_tool(root):
+        sources = pinned_sources(session, root.tenant_id, root.id)
+        try:
+            return Publication(
+                _tool_dsl(root, effective.read_only_tools),
+                {
+                    provider: ToolTemplate(
+                        child.app_id, child.id, child.version, _tool_dsl(child, effective.read_only_tools)
+                    )
+                    for provider, child in sources.items()
+                },
+            )
+        except (ValueError, UnsupportedWorkflowError):
+            root_llm_vars = parse_llm_env_vars(root._environment_variables)
+            return Publication(
+                published_dsl(root.graph, policy=effective, llm_env_vars=root_llm_vars),
+                {
+                    provider: ToolTemplate(
+                        child.app_id,
+                        child.id,
+                        child.version,
+                        published_dsl(
+                            child.graph,
+                            policy=effective,
+                            llm_env_vars=parse_llm_env_vars(child._environment_variables),
+                        ),
+                    )
+                    for provider, child in sources.items()
+                },
+            )
     if any(
         n["data"].get("type") == "tool" and n["data"].get("provider_type") in ("builtin", "plugin")
         for n in json.loads(root.graph)["nodes"]
     ):
         return Publication(_tool_dsl(root, effective.read_only_tools), {})
-    if not effective.allow_tools or not _has_tool(root):
-        return Publication(published_dsl(root.graph, policy=effective), {})
-    sources = pinned_sources(session, root.tenant_id, root.id)
-    return Publication(
-        _tool_dsl(root, effective.read_only_tools),
-        {
-            provider: ToolTemplate(child.app_id, child.id, child.version, _tool_dsl(child, effective.read_only_tools))
-            for provider, child in sources.items()
-        },
-    )
+    llm_env_vars = parse_llm_env_vars(root._environment_variables)
+    return Publication(published_dsl(root.graph, policy=effective, llm_env_vars=llm_env_vars), {})

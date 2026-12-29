@@ -1,8 +1,12 @@
 """Published CE workflows only. Every request is scoped to a persisted owner chain."""
 
+import base64
+import hashlib
+import hmac
 import json
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+import re
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Literal, Protocol, Self
 from uuid import NAMESPACE_URL, UUID, uuid5
@@ -61,11 +65,93 @@ class NodeExecutionOutcome(StrEnum):
 
 
 STANDALONE_PAUSE_KEY_PREFIX = "runner-pause/"
+SECRET_HANDLE_PREFIX = "__DIFY_SECRET_HANDLE__:"
+SECRET_HANDLE_SUFFIX = "__"
+_ENV_TEMPLATE_RE = re.compile(r"\{\{#env\.([a-zA-Z0-9_]+)#\}\}")
+_ANY_TEMPLATE_RE = re.compile(r"\{\{#([^#]+)#\}\}")
+_MIN_REDACT_SECRET_LEN = 4
 
 
 def is_standalone_pause_key(state_object_key: str) -> bool:
     """Only RuntimeHost can claim objects stored under the standalone checkpoint namespace."""
     return state_object_key.startswith(STANDALONE_PAUSE_KEY_PREFIX)
+
+
+def secret_handle(hmac_key: str, run_id: str, var_name: str) -> str:
+    """Derive a per-run unforgeable opaque handle so secret plaintext never leaves the host."""
+    digest = hmac.new(hmac_key.encode(), f"{run_id}:{var_name}".encode(), hashlib.sha256).hexdigest()[:32]
+    return f"{SECRET_HANDLE_PREFIX}{digest}{SECRET_HANDLE_SUFFIX}"
+
+
+def expand_secret_handles(text: str, handle_to_plain: Mapping[str, str]) -> str:
+    """Replace only valid handles belonging to the active run with host-decrypted plaintext."""
+    if not handle_to_plain or SECRET_HANDLE_PREFIX not in text:
+        return text
+    result = text
+    for handle, plain in handle_to_plain.items():
+        if handle in result:
+            result = result.replace(handle, plain)
+    return result
+
+
+def expand_secret_handles_in_json(obj: JsonValue, handle_to_plain: Mapping[str, str]) -> JsonValue:
+    """Recursively expand per-run secret handles inside structured host RPC inputs."""
+    if not handle_to_plain:
+        return obj
+    if isinstance(obj, str):
+        return expand_secret_handles(obj, handle_to_plain)
+    if isinstance(obj, list):
+        return [expand_secret_handles_in_json(item, handle_to_plain) for item in obj]
+    if isinstance(obj, dict):
+        return {k: expand_secret_handles_in_json(v, handle_to_plain) for k, v in obj.items()}
+    return obj
+
+
+def redact_secrets_to_handles(text: str, plain_to_handle: Mapping[str, str]) -> str:
+    """Replace any known plaintext secret with its opaque handle before crossing back to the runner."""
+    if not plain_to_handle or not text:
+        return text
+    result = text
+    for plain in sorted(plain_to_handle, key=len, reverse=True):
+        if len(plain) >= _MIN_REDACT_SECRET_LEN and plain in result:
+            result = result.replace(plain, plain_to_handle[plain])
+    return result
+
+
+def redact_secrets_in_json_to_handles(obj: JsonValue, plain_to_handle: Mapping[str, str]) -> JsonValue:
+    """Recursively replace plaintext secrets in structured outputs with their opaque handles."""
+    if not plain_to_handle:
+        return obj
+    if isinstance(obj, str):
+        return redact_secrets_to_handles(obj, plain_to_handle)
+    if isinstance(obj, list):
+        return [redact_secrets_in_json_to_handles(item, plain_to_handle) for item in obj]
+    if isinstance(obj, dict):
+        return {k: redact_secrets_in_json_to_handles(v, plain_to_handle) for k, v in obj.items()}
+    return obj
+
+
+def scrub_secrets(text: str, plaintexts: Sequence[str], replacement: str = "***") -> str:
+    """Scrub plaintext secrets from untrusted external responses or errors before returning to the runner."""
+    if not plaintexts or not text:
+        return text
+    result = text
+    for plain in sorted(plaintexts, key=len, reverse=True):
+        if len(plain) >= _MIN_REDACT_SECRET_LEN and plain in result:
+            result = result.replace(plain, replacement)
+    return result
+
+
+@dataclass(frozen=True)
+class RunEnvData:
+    """Host-only resolved environment variables for one active run (never serialized to the runner)."""
+
+    llm_vars: dict[str, "ChatModel"] = field(default_factory=dict)
+    plain_env: dict[str, str] = field(default_factory=dict)
+    secret_env: dict[str, str] = field(default_factory=dict)
+
+
+type SecretHandleFn = Callable[[str], str]
 
 
 @dataclass(frozen=True)
@@ -180,12 +266,45 @@ class TemplateNodeSpec:
 
 
 @dataclass(frozen=True)
+class HttpAuthSpec:
+    """Host-resolved HTTP Request authentication configuration (never exported to the runner)."""
+
+    auth_type: Literal["bearer", "basic", "custom"]
+    api_key: str
+    header: str = ""
+
+
+@dataclass(frozen=True)
 class HttpNodeSpec:
     """Host-validated HTTP Request node definition from an admitted workflow snapshot."""
 
     node_id: str
     method: str
     ssl_verify: bool
+    auth: HttpAuthSpec | None = None
+
+
+def resolve_http_auth_header(auth: HttpAuthSpec, env_values: Mapping[str, str]) -> tuple[str, str]:
+    """Resolve an HTTP node's host-side authentication header using decrypted host env vars."""
+
+    def _replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name not in env_values:
+            raise UnsupportedWorkflowError(f"Missing environment variable for HTTP auth: {name}")
+        return env_values[name]
+
+    resolved = _ENV_TEMPLATE_RE.sub(_replace, auth.api_key)
+    if not resolved or not resolved.strip() or "\r" in resolved or "\n" in resolved:
+        raise UnsupportedWorkflowError("Invalid resolved HTTP authentication credential")
+    header_name = auth.header or "Authorization"
+    if not header_name.isascii() or any(ch in header_name for ch in "\r\n:"):
+        raise UnsupportedWorkflowError("Invalid HTTP authentication header name")
+    if auth.auth_type == "bearer":
+        return header_name, f"Bearer {resolved}"
+    if auth.auth_type == "basic":
+        encoded = resolved if ":" not in resolved else base64.b64encode(resolved.encode("utf-8")).decode("utf-8")
+        return header_name, f"Basic {encoded}"
+    return header_name, resolved
 
 
 @dataclass(frozen=True)
@@ -718,6 +837,10 @@ class RuntimeStore(Protocol):
         """Return an owned active root or an authorized child reached through its pinned Tool nodes."""
         ...
 
+    def active_run_env(self, run: Run, *, local_task_id: str | None = None) -> RunEnvData:
+        """Load host-only resolved LLM, plain, and decrypted secret env vars for an active run."""
+        ...
+
     def graph(self, revision: Revision, end_user_id: str | None) -> str:
         """Read only the owner's current API-enabled publication."""
         ...
@@ -735,6 +858,7 @@ class RuntimeStore(Protocol):
         root_node_id: str = "",
         invoke_from: str = "",
         trigger_delivery_id: str = "",
+        secret_handle_fn: SecretHandleFn | None = None,
     ) -> StartRunData:
         """Recheck publication/draft and actor, insert once and return environment JSON, system vars, and graphs."""
         ...
@@ -773,8 +897,63 @@ class RuntimeStore(Protocol):
 _MODEL_NODE_TYPES = frozenset({"llm", "question-classifier", "parameter-extractor"})
 
 
-def chat_model(config: dict[str, JsonValue]) -> ChatModel:
-    """Validate static chat model configuration (supports text, vision, memory, and structured output)."""
+def parse_llm_env_vars(serialized_variables: str | None) -> dict[str, ChatModel]:
+    """Parse validated LLM environment variables from workflow JSON without decrypting secrets."""
+    if not serialized_variables:
+        return {}
+    try:
+        raw = json.loads(serialized_variables)
+    except ValueError:
+        raise UnsupportedWorkflowError("Invalid environment variables JSON") from None
+    if not raw:
+        return {}
+    entries = raw.values() if isinstance(raw, dict) else raw if isinstance(raw, list) else None
+    if entries is None:
+        raise UnsupportedWorkflowError("Invalid environment variables shape")
+    result: dict[str, ChatModel] = {}
+    for item in entries:
+        if not isinstance(item, dict) or item.get("value_type") != "llm":
+            continue
+        name = item.get("name")
+        val = item.get("value")
+        if not isinstance(name, str) or not name or not isinstance(val, dict):
+            raise UnsupportedWorkflowError("Invalid LLM environment variable")
+        try:
+            model = ChatModel.model_validate(val)
+        except ValidationError:
+            raise UnsupportedWorkflowError("Unsupported LLM environment variable") from None
+        if not model.provider or not model.name or "{{" in json.dumps(model.completion_params):
+            raise UnsupportedWorkflowError("Unsupported LLM environment variable")
+        result[name] = model
+    return result
+
+
+def chat_model(config: dict[str, JsonValue], *, llm_env_vars: Mapping[str, ChatModel] | None = None) -> ChatModel:
+    """Validate chat model config, resolving optional ['env', '<name>'] LLM environment variable selectors."""
+    selector = config.get("model_selector")
+    if selector is not None:
+        if (
+            isinstance(selector, list)
+            and len(selector) == 2
+            and selector[0] == "env"
+            and isinstance(selector[1], str)
+            and selector[1]
+        ):
+            var_name = selector[1]
+            if not llm_env_vars or var_name not in llm_env_vars:
+                raise UnsupportedWorkflowError("Missing LLM environment variable")
+            resolved = llm_env_vars[var_name]
+            raw_base = config.get("model")
+            if isinstance(raw_base, dict):
+                base_mode = raw_base.get("mode")
+                if isinstance(base_mode, str) and base_mode != resolved.mode:
+                    raise UnsupportedWorkflowError("Mismatched LLM environment variable mode")
+                base_cp = raw_base.get("completion_params")
+                if not resolved.completion_params and isinstance(base_cp, dict):
+                    return resolved.model_copy(update={"completion_params": base_cp})
+            return resolved
+        if isinstance(selector, list) and selector and selector[0] == "env":
+            raise UnsupportedWorkflowError("Invalid LLM environment variable selector")
     try:
         model = ChatModel.model_validate(config["model"])
     except (KeyError, ValidationError):
@@ -784,7 +963,9 @@ def chat_model(config: dict[str, JsonValue]) -> ChatModel:
     return model
 
 
-def selected_model(graph: str, node_id: str) -> ChatModel:
+def selected_model(
+    graph: str, node_id: str, *, llm_env_vars: Mapping[str, ChatModel] | None = None
+) -> ChatModel:
     """Select the model exclusively from the admitted graph (LLM, QuestionClassifier, or ParameterExtractor)."""
     nodes = _object.validate_json(graph).get("nodes")
     if isinstance(nodes, list):
@@ -792,7 +973,7 @@ def selected_model(graph: str, node_id: str) -> ChatModel:
             if isinstance(node, dict) and node.get("id") == node_id:
                 config = node.get("data")
                 if isinstance(config, dict) and config.get("type") in _MODEL_NODE_TYPES:
-                    return chat_model(config)
+                    return chat_model(config, llm_env_vars=llm_env_vars)
     raise MissingPublicationError("Model node unavailable")
 
 
@@ -840,11 +1021,34 @@ def _validate_http_config(node_id: str, config: dict[str, JsonValue]) -> HttpNod
     ssl_verify = True if raw_ssl_verify is None else raw_ssl_verify
     if not isinstance(method, str) or method.lower() not in _http_methods:
         raise UnsupportedWorkflowError("Unsupported HTTP method")
-    if isinstance(auth, dict) and auth.get("type", "no-auth") != "no-auth":
-        raise UnsupportedWorkflowError("Authenticated HTTP nodes require host secret resolution")
     if not isinstance(ssl_verify, bool):
         raise UnsupportedWorkflowError("Invalid HTTP SSL verify flag")
-    return HttpNodeSpec(node_id=node_id, method=method.lower(), ssl_verify=ssl_verify)
+    auth_spec: HttpAuthSpec | None = None
+    if isinstance(auth, dict):
+        auth_type = auth.get("type", "no-auth")
+        if auth_type == "api-key":
+            auth_cfg = auth.get("config")
+            if not isinstance(auth_cfg, dict):
+                raise UnsupportedWorkflowError("Invalid HTTP authorization config")
+            scheme = auth_cfg.get("type")
+            api_key = auth_cfg.get("api_key")
+            header = auth_cfg.get("header") or ""
+            if (
+                scheme not in ("bearer", "basic", "custom")
+                or not isinstance(api_key, str)
+                or not api_key.strip()
+                or not isinstance(header, str)
+                or (scheme == "custom" and not header.strip())
+            ):
+                raise UnsupportedWorkflowError("Unsupported HTTP authorization config")
+            # Only host-resolvable static strings or {{#env.<name>#}} templates may appear in api_key.
+            for ref in _ANY_TEMPLATE_RE.findall(api_key):
+                if not ref.startswith("env.") or not _ENV_TEMPLATE_RE.fullmatch(f"{{{{#{ref}#}}}}"):
+                    raise UnsupportedWorkflowError("HTTP authorization only supports static or env variable templates")
+            auth_spec = HttpAuthSpec(auth_type=scheme, api_key=api_key, header=header)
+        elif auth_type != "no-auth":
+            raise UnsupportedWorkflowError("Unsupported HTTP authorization type")
+    return HttpNodeSpec(node_id=node_id, method=method.lower(), ssl_verify=ssl_verify, auth=auth_spec)
 
 
 def _find_node_config(graph: str, node_id: str, expected_type: str) -> dict[str, JsonValue]:
@@ -890,10 +1094,11 @@ def published_dsl(
     graph: str,
     *,
     policy: RuntimePolicy | None = None,
+    llm_env_vars: Mapping[str, ChatModel] | None = None,
     allow_sandbox: bool = False,
     allow_http: bool = False,
 ) -> bytes:
-    """Export admitted workflow nodes and edges, excluding host variables and provider secrets."""
+    """Export admitted workflow nodes and edges, excluding host variables, HTTP auth keys, and provider secrets."""
     effective_sandbox = policy.allow_sandbox if policy is not None else allow_sandbox
     effective_http = policy.allow_http if policy is not None else allow_http
     effective_knowledge = policy.allow_knowledge if policy is not None else False
@@ -914,17 +1119,30 @@ def published_dsl(
         node_id = node.get("id") if isinstance(node, dict) else None
         config = node.get("data") if isinstance(node, dict) else None
         kind = config.get("type") if isinstance(config, dict) else None
-        if kind in _MODEL_NODE_TYPES and isinstance(config, dict):
-            model = chat_model(config)
+        if kind in _MODEL_NODE_TYPES and isinstance(node, dict) and isinstance(config, dict):
+            model = chat_model(config, llm_env_vars=llm_env_vars)
+            config = dict(config)
+            config.pop("model_selector", None)
             config["model"] = {"name": model.name, "provider": model.provider, "mode": model.mode}
+            node = {**node, "data": config}
         elif kind == "code" and effective_sandbox and isinstance(config, dict) and isinstance(node_id, str):
             _validate_code_config(node_id, config)
         elif (
             kind == "template-transform" and effective_sandbox and isinstance(config, dict) and isinstance(node_id, str)
         ):
             _validate_template_config(node_id, config)
-        elif kind == "http-request" and effective_http and isinstance(config, dict) and isinstance(node_id, str):
+        elif (
+            kind == "http-request"
+            and effective_http
+            and isinstance(node, dict)
+            and isinstance(config, dict)
+            and isinstance(node_id, str)
+        ):
             _validate_http_config(node_id, config)
+            # Strip authentication credentials so plaintext API keys never enter runner bundles or memory.
+            sanitized_http = dict(config)
+            sanitized_http["authorization"] = {"type": "no-auth", "config": None}
+            node = {**node, "data": sanitized_http}
         elif (
             kind == "knowledge-retrieval"
             and effective_knowledge
@@ -945,7 +1163,10 @@ def published_dsl(
             and effective_tools
             and isinstance(config, dict)
             and isinstance(node_id, str)
-            and config.get("provider_type") in _HOSTED_TOOL_PROVIDER_TYPES
+            and (
+                config.get("provider_type") in _HOSTED_TOOL_PROVIDER_TYPES
+                or config.get("provider_type") == "workflow"
+            )
         ):
             if (config.get("credential_source") or "workspace") != "workspace":
                 raise UnsupportedWorkflowError("Non-workspace tool credential source is unsupported")

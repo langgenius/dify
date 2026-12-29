@@ -42,9 +42,18 @@ class Source:
     graph_config: dict[str, Any]
     root: str
     start: StartNodeData
+    strict: bool = True
 
     @classmethod
-    def parse(cls, app_id: str, workflow_id: str, version: str, dsl: bytes):
+    def parse(
+        cls,
+        app_id: str,
+        workflow_id: str,
+        version: str,
+        dsl: bytes,
+        *,
+        strict: bool = True,
+    ):
         """Check every graph before dispatch, even nodes on inactive branches."""
         document = json.loads(dsl)
         if not (app_id and workflow_id and version and document["kind"] == "graph"):
@@ -53,30 +62,48 @@ class Source:
         nodes = graph["nodes"]
         if len({n["id"] for n in nodes}) != len(nodes):
             raise ValueError("Duplicate node")
-        for node in nodes:
-            data = node["data"]
-            if data["type"] == "tool":
-                tool = ToolNodeData.model_validate(data)
-                if (
-                    tool.provider_type not in {"workflow", "builtin", "plugin"}
-                    or tool.credential_id
-                    or tool.tool_configurations
-                ):
-                    raise ValueError("Unsupported tool")
-            elif data["type"] == "llm":
-                LLMNodeData.model_validate(data)
-            elif data["type"] == "document-extractor":
-                DocumentExtractorNodeData.model_validate(data)
-            elif data["type"] not in {"start", "end"}:
-                raise ValueError("Unsupported bundled node")
+        if strict:
+            for node in nodes:
+                data = node["data"]
+                if data["type"] == "tool":
+                    tool = ToolNodeData.model_validate(data)
+                    if (
+                        tool.provider_type not in {"workflow", "builtin", "plugin"}
+                        or tool.credential_id
+                        or tool.tool_configurations
+                    ):
+                        raise ValueError("Unsupported tool")
+                elif data["type"] == "llm":
+                    LLMNodeData.model_validate(data)
+                elif data["type"] == "document-extractor":
+                    DocumentExtractorNodeData.model_validate(data)
+                elif data["type"] not in {"start", "end"}:
+                    raise ValueError("Unsupported bundled node")
+        else:
+            for node in nodes:
+                data = node["data"]
+                if data["type"] == "tool":
+                    tool = ToolNodeData.model_validate(data)
+                    if tool.provider_type not in {
+                        "workflow",
+                        "builtin",
+                        "plugin",
+                        "api",
+                        "mcp",
+                    }:
+                        raise ValueError("Unsupported tool")
         (root,) = [n for n in nodes if n["data"]["type"] == "start"]
         start = StartNodeData.model_validate(root["data"])
-        file_names(start)
-        if any(
-            v.type not in {"text-input", "paragraph", "file"} for v in start.variables
-        ):
-            raise ValueError("Unsupported input")
-        return cls(app_id, workflow_id, version, graph, root["id"], start)
+        if strict:
+            file_names(start)
+            if any(
+                v.type not in {"text-input", "paragraph", "file"}
+                for v in start.variables
+            ):
+                raise ValueError("Unsupported input")
+        return cls(
+            app_id, workflow_id, version, graph, root["id"], start, strict=strict
+        )
 
     def pool(self, inputs, run_id, grants):
         """Only declared inputs and explicit system identities cross frames."""
@@ -101,7 +128,7 @@ class Source:
                     mime_type="text/plain",
                     size=grants[file_id],
                 )
-            elif (
+            elif self.strict and (
                 not isinstance(value, str)
                 or (variable.required and not value)
                 or (
@@ -278,6 +305,67 @@ class BundleHandler(WorkflowToolContainerHandler[Source]):
             parent.host,
             parent.read_text,
             parent.tool_stream,
+        )
+
+
+class UnifiedWorkflowToolHandler(WorkflowToolContainerHandler[Source]):
+    """Run pinned workflow tool subgraphs inside RunnerNodeFactory alongside arbitrary host tools and nodes."""
+
+    def __init__(self, frames, *, providers, limit, run_id, listener, grants):
+        super().__init__(
+            frames,
+            sources={s.workflow_id: s for s in providers.values()},
+            event_listener_factory=listener,
+        )
+        self.providers = providers
+        self.limit = limit
+        self.run_id = run_id
+        self.grants = grants
+
+    @property
+    def max_depth(self) -> int:
+        return self.limit
+
+    def _build_variable_pool(self, *, source, payload, **kwargs):
+        if payload.system_files or source.version != payload.source_workflow_version:
+            raise ValueError("Invalid child scope")
+        return source.pool(payload.inputs, self.run_id, self.grants)
+
+    def _build_factory(self, *, source, state, payload, parent_frame, run_state):
+        from dataclasses import replace as dc_replace
+
+        parent = parent_frame.graph.node_factory
+        if (
+            not isinstance(parent, RunnerNodeFactory)
+            or payload.call_depth != len(parent.path) + 1
+        ):
+            raise ValueError("Invalid Workflow Tool parent")
+        child_path = (*parent.path, run_state.node_id)
+        base_caps = parent.capabilities
+        base_invoke = base_caps.invoke
+
+        def scoped_invoke(request: rt.InvokeModelRequest):
+            assert base_invoke is not None
+            request.workflow_tool_path.extend(child_path)
+            return base_invoke(request)
+
+        child_caps = dc_replace(
+            base_caps,
+            invoke=scoped_invoke if base_invoke is not None else None,
+        )
+        return RunnerNodeFactory(
+            graph_config=source.graph_config,
+            runtime_state=state,
+            init_params=InitParams(
+                workflow_id=source.workflow_id,
+                graph_config=source.graph_config,
+                run_context={},
+                call_depth=len(child_path),
+            ),
+            credentials=DslCredentials(),
+            dependencies=[],
+            capabilities=child_caps,
+            path=child_path,
         )
 
 

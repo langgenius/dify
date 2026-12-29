@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 
@@ -74,6 +75,7 @@ class HostCapabilities:
     save_draft_vars: SaveDraftVars | None = None
     initial_history: tuple[rt.ChatMessage, ...] = ()
     conversation_id: str = ""
+    workflow_tools: Mapping[str, Any] = field(default_factory=dict)
 
     def hosted_node_types(
         self, *, has_revision: bool, has_bundle: bool, allow_form: bool

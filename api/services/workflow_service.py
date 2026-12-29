@@ -915,9 +915,15 @@ class WorkflowService:
         )
         session.add(workflow)
         if dify_config.APP_RUNTIME_WORKFLOW_TOOLS_ENABLED:
+            from core.app.runner.policy import runtime_policy_from_config
             from repositories.workflow.runtime_pins import pin_workflow_tools
 
-            pin_workflow_tools(session, workflow, allowed=dify_config.APP_RUNTIME_READ_ONLY_TOOLS)
+            pin_workflow_tools(
+                session,
+                workflow,
+                allowed=dify_config.APP_RUNTIME_READ_ONLY_TOOLS,
+                policy=runtime_policy_from_config(),
+            )
         WorkflowAgentPublishService.copy_agent_node_bindings_to_published(
             session=session,
             draft_workflow=draft_workflow,

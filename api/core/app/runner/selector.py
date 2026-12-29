@@ -25,20 +25,55 @@ from models.enums import EndUserType
 from models.model import App, AppMode, EndUser
 from models.workflow import Workflow, WorkflowType
 from repositories.workflow.runtime_forms import human_input_node_data
-from services.app_runtime import RuntimePolicy, UnsupportedWorkflowError, published_dsl, text_tool
+from services.app_runtime import (
+    RuntimePolicy,
+    UnsupportedWorkflowError,
+    parse_llm_env_vars,
+    published_dsl,
+    text_tool,
+)
+
+_LOCAL_SECRET_BLOCKED_NODES = frozenset(
+    {"if-else", "loop", "list-operator", "assigner", "variable-aggregator", "end", "answer"}
+)
+
+
+def _node_references_secret(node_data: object, secret_names: set[str]) -> bool:
+    """Return True if a runner-local node directly references any secret env var."""
+    if not secret_names:
+        return False
+    serialized = json.dumps(node_data)
+    return any(f'"env", "{name}"' in serialized or f"{{{{#env.{name}#}}}}" in serialized for name in secret_names)
 
 
 def _has_unsupported_env_vars(workflow: Workflow) -> bool:
-    """Reject secret and LLM environment variables; allow plain non-secret env vars matching SQLRuntimeStore."""
+    """Allow plain, secret (via host opaque handles), and llm env vars; reject malformed or local-compared secrets."""
     raw = json.loads(workflow._environment_variables or "{}")
     if not raw:
         return False
     entries = raw.values() if isinstance(raw, dict) else raw if isinstance(raw, list) else ()
+    secret_names: set[str] = set()
     for item in entries:
         if not isinstance(item, dict):
             return True
-        if item.get("value_type") in ("secret", "llm"):
-            return True
+        vtype = item.get("value_type")
+        if vtype == "secret":
+            name = item.get("name")
+            if not isinstance(name, str) or not name:
+                return True
+            secret_names.add(name)
+    try:
+        parse_llm_env_vars(workflow._environment_variables)
+    except UnsupportedWorkflowError:
+        return True
+    if secret_names:
+        for node in workflow.graph_dict.get("nodes", []):
+            if not isinstance(node, dict) or node.get("type") == "custom-note":
+                continue
+            data = node.get("data")
+            if isinstance(data, dict) and data.get("type") in _LOCAL_SECRET_BLOCKED_NODES:
+                if _node_references_secret(data, secret_names):
+                    return True
     return False
 
 
@@ -60,8 +95,9 @@ def _admitted_graph(app: App, workflow: Workflow, args: Mapping[str, Any], polic
     if "tool" in node_types:
         tool_nodes = [n for n in nodes if isinstance(n.get("data"), dict) and n["data"].get("type") == "tool"]
         if any(n["data"].get("provider_type") == "workflow" for n in tool_nodes):
-            return policy.allow_tools and all(n["data"].get("provider_type") == "workflow" for n in tool_nodes)
-        if not policy.allow_tools:
+            if not policy.allow_tools:
+                return False
+        elif not policy.allow_tools:
             if policy.read_only_tools:
                 try:
                     text_tool(workflow.graph, policy.read_only_tools, app.id)
@@ -70,7 +106,8 @@ def _admitted_graph(app: App, workflow: Workflow, args: Mapping[str, Any], polic
                     return False
             return False
     try:
-        published_dsl(workflow.graph, policy=policy)
+        llm_env_vars = parse_llm_env_vars(workflow._environment_variables)
+        published_dsl(workflow.graph, policy=policy, llm_env_vars=llm_env_vars)
         return True
     except UnsupportedWorkflowError:
         return False

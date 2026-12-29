@@ -149,8 +149,27 @@ def _controlled_sandbox(*, language: object, code: str, inputs: Mapping[str, Jso
     return {"greeting": f"Hello {name} from sandbox", "length": len(name)}
 
 
-def _controlled_http_get(url: str, max_retries: int = 0, **kwargs: object) -> HttpResponse:
+def _controlled_http_get(
+    url: str, max_retries: int = 0, headers: Mapping[str, str] | None = None, **kwargs: object
+) -> HttpResponse:
     _ = max_retries, kwargs
+    hdrs = {k.lower(): v for k, v in (headers or {}).items()}
+    if url.startswith("https://auth.example.test/"):
+        auth_val = hdrs.get("authorization", "")
+        if auth_val == "Bearer super-secret-token-9876":
+            return HttpResponse(
+                status_code=200,
+                headers={"content-type": "text/plain"},
+                # Intentionally echo the secret back to verify Dedicated Host scrubs it before returning to Runner.
+                content=b"auth-ok:super-secret-token-9876",
+                url=url,
+            )
+        return HttpResponse(
+            status_code=401,
+            headers={"content-type": "text/plain"},
+            content=f"unauthorized:{auth_val}".encode(),
+            url=url,
+        )
     return HttpResponse(
         status_code=200,
         headers={"content-type": "text/plain"},
@@ -344,7 +363,7 @@ def dedicated_runner(flask_app_with_containers: Flask) -> Generator[_DedicatedRu
         return str(_controlled_sandbox(language="jinja2", code=template, inputs=inputs)["result"])
 
     def proxy_http(_run: Run, req: HttpProxyRequestData) -> HttpProxyResponseData:
-        resp = _controlled_http_get(req.url)
+        resp = _controlled_http_get(req.url, headers=dict(req.headers))
         return HttpProxyResponseData(
             status_code=resp.status_code,
             headers=tuple(resp.headers.items()),
@@ -362,6 +381,8 @@ def dedicated_runner(flask_app_with_containers: Flask) -> Generator[_DedicatedRu
             text = '{"customer": "Alice", "amount": 42}'
         elif "trigger_output_mod" in last_text:
             text = "SECRET_LEAK_CONTENT"
+        elif model.name == "env-model":
+            text = f"ENV_LLM({model.provider}/{model.name}):{last_text}"
         else:
             text = f"LLM({len(messages)}):{last_text}"
         yield ModelChunkData(
@@ -2370,3 +2391,379 @@ def test_async_trigger_webhook_schedule_and_plugin_across_runtimes(
                     assert route.backend == "standalone"
                 else:
                     assert route is None
+
+
+def test_llm_env_secret_http_auth_and_mixed_workflow_tools_across_runtimes(
+    flask_app_with_containers: Flask,
+    test_client_with_containers: FlaskClient,
+    dedicated_runner: _DedicatedRunnerHandle | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify zero-plaintext secret env + authenticated HTTP (dual-runtime), llm env var, and mixed tools."""
+    from core.workflow.llm_environment_variable import LLMEnvironmentVariable
+    from graphon.variables import SecretVariable
+    from libs.rsa import generate_key_pair
+    from models.tools import WorkflowToolProvider
+    from repositories.workflow.runtime_pins import pin_workflow_tools
+    from services.app_runtime import RuntimePolicy
+
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    monkeypatch.setattr(graphon_ssrf_proxy, "get", _controlled_http_get)
+
+    # --- Part A: Dual-runtime (Embedded + Dedicated) authenticated HTTP with encrypted secret env var ---
+    auth_only_graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"type": "text-input", "variable": "tag", "label": "Tag", "required": True}],
+                },
+            },
+            {
+                "id": "h_auth",
+                "data": {
+                    "type": "http-request",
+                    "title": "AuthHTTP",
+                    "method": "get",
+                    "url": "https://auth.example.test/check?tag={{#s.tag#}}",
+                    "authorization": {
+                        "type": "api-key",
+                        "config": {"type": "bearer", "api_key": "{{#env.API_SECRET#}}"},
+                    },
+                    "headers": "",
+                    "params": "",
+                    "body": {"type": "none"},
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [
+                        {"variable": "http_status", "value_selector": ["h_auth", "status_code"]},
+                        {"variable": "http_body", "value_selector": ["h_auth", "body"]},
+                    ],
+                },
+            },
+        ],
+        "edges": [
+            {"id": "e1", "source": "s", "target": "h_auth", "sourceHandle": "source"},
+            {"id": "e2", "source": "h_auth", "target": "e", "sourceHandle": "source"},
+        ],
+    }
+
+    modes: list[RuntimeMode] = ["embedded"]
+    if dedicated_runner is not None:
+        modes.append("dedicated")
+
+    for mode in modes:
+        with flask_app_with_containers.app_context():
+            session = db.session()
+            account, tenant = create_console_account_and_tenant(session)
+            tenant.encrypt_public_key = generate_key_pair(tenant.id)
+            db.session.flush()
+            app_row = create_console_app(session, tenant.id, account.id, AppMode.WORKFLOW)
+            app_row.enable_api = True
+            wf_row = Workflow.new(
+                tenant_id=tenant.id,
+                app_id=app_row.id,
+                type=WorkflowType.WORKFLOW.value,
+                version="2026-12-29 15:00:00",
+                graph=json.dumps(auth_only_graph),
+                features=json.dumps({}),
+                created_by=account.id,
+                environment_variables=[SecretVariable(id="v-sec", name="API_SECRET", value="super-secret-token-9876")],
+                conversation_variables=[],
+                rag_pipeline_variables=[],
+            )
+            db.session.add(wf_row)
+            db.session.flush()
+            app_row.workflow_id = wf_row.id
+            tok = f"app-{secrets.token_hex(12)}"
+            db.session.add(ApiToken(app_id=app_row.id, tenant_id=tenant.id, type=ApiTokenType.APP, token=tok))
+            db.session.commit()
+            t_id, a_id, w_id = tenant.id, app_row.id, wf_row.id
+
+        ov: dict[str, object] = {"APP_RUNTIME_HTTP_ENABLED": True}
+        if mode == "dedicated":
+            assert dedicated_runner is not None
+            ov.update(
+                {
+                    "INNER_API_KEY": dedicated_runner.key,
+                    "WORKFLOW_RUNTIME_BACKEND": "apprunner",
+                    "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint,
+                    "APP_RUNNER_ROUTES": frozenset({(t_id, a_id, w_id)}),
+                }
+            )
+        else:
+            ov.update({"WORKFLOW_RUNTIME_BACKEND": "legacy", "APP_RUNNER_ROUTES": frozenset()})
+
+        with config_overrides_context(**ov):
+            resp = test_client_with_containers.post(
+                "/v1/workflows/run",
+                headers={"Authorization": f"Bearer {tok}"},
+                json={"inputs": {"tag": mode}, "response_mode": "blocking", "user": f"auth-{mode}"},
+            )
+            assert resp.status_code == 200, resp.get_data(as_text=True)
+            body = resp.get_json()
+            assert body["data"]["status"] == "succeeded", body
+            assert body["data"]["outputs"]["http_status"] == 200
+            if mode == "dedicated":
+                # Zero-plaintext guarantee: even if external HTTP echoed the secret, Runner never receives it.
+                assert body["data"]["outputs"]["http_body"] == "auth-ok:***"
+                assert "super-secret-token-9876" not in resp.get_data(as_text=True)
+            else:
+                assert body["data"]["outputs"]["http_body"] == "auth-ok:super-secret-token-9876"
+            run_id_a = body["workflow_run_id"]
+
+        with flask_app_with_containers.app_context():
+            route_a = db.session.get(WorkflowRunRoute, run_id_a)
+            if mode == "dedicated":
+                assert route_a is not None
+                assert route_a.backend == "standalone"
+            else:
+                assert route_a is None
+
+    # --- Part B: Dedicated full integration (llm env var + auth HTTP + mixed workflow & plugin tools) ---
+    if dedicated_runner is None:
+        return
+
+    child_graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "cs",
+                "data": {
+                    "type": "start",
+                    "title": "ChildStart",
+                    "variables": [{"type": "text-input", "variable": "topic", "label": "Topic", "required": True}],
+                },
+            },
+            {
+                "id": "cm",
+                "data": {
+                    "type": "llm",
+                    "title": "ChildLLM",
+                    "model": {"provider": "test", "name": "demo", "mode": "chat", "completion_params": {}},
+                    "prompt_template": [{"role": "user", "text": "child:{{#cs.topic#}}"}],
+                    "context": {"enabled": False, "variable_selector": []},
+                    "vision": {"enabled": False},
+                },
+            },
+            {
+                "id": "ce",
+                "data": {
+                    "type": "end",
+                    "title": "ChildEnd",
+                    "outputs": [{"variable": "sub_out", "value_selector": ["cm", "text"]}],
+                },
+            },
+        ],
+        "edges": [
+            {"id": "ce1", "source": "cs", "target": "cm", "sourceHandle": "source"},
+            {"id": "ce2", "source": "cm", "target": "ce", "sourceHandle": "source"},
+        ],
+    }
+
+    with flask_app_with_containers.app_context():
+        session = db.session()
+        account, tenant = create_console_account_and_tenant(session)
+        tenant.encrypt_public_key = generate_key_pair(tenant.id)
+        db.session.flush()
+
+        child_app = create_console_app(session, tenant.id, account.id, AppMode.WORKFLOW)
+        child_wf = Workflow.new(
+            tenant_id=tenant.id,
+            app_id=child_app.id,
+            type=WorkflowType.WORKFLOW.value,
+            version="2026-12-29 15:00:00",
+            graph=json.dumps(child_graph),
+            features=json.dumps({}),
+            created_by=account.id,
+            environment_variables=[],
+            conversation_variables=[],
+            rag_pipeline_variables=[],
+        )
+        db.session.add(child_wf)
+        db.session.flush()
+        child_app.workflow_id = child_wf.id
+
+        wf_tool_provider = WorkflowToolProvider(
+            tenant_id=tenant.id,
+            app_id=child_app.id,
+            user_id=account.id,
+            version=child_wf.version,
+            name="child_helper",
+            label="Child Helper",
+            icon="{}",
+            description="Sub workflow tool",
+            parameter_configuration=json.dumps([{"name": "topic", "form": "llm", "description": "Topic"}]),
+        )
+        db.session.add(wf_tool_provider)
+        db.session.flush()
+
+        root_graph: dict[str, object] = {
+            "nodes": [
+                {
+                    "id": "s",
+                    "data": {
+                        "type": "start",
+                        "title": "Start",
+                        "variables": [{"type": "text-input", "variable": "q", "label": "Q", "required": True}],
+                    },
+                },
+                {
+                    "id": "m_env",
+                    "data": {
+                        "type": "llm",
+                        "title": "EnvLLM",
+                        "model": {
+                            "provider": "fallback",
+                            "name": "unused",
+                            "mode": "chat",
+                            "completion_params": {},
+                        },
+                        "model_selector": ["env", "SHARED_LLM"],
+                        "prompt_template": [{"role": "user", "text": "{{#s.q#}}"}],
+                        "context": {"enabled": False, "variable_selector": []},
+                        "vision": {"enabled": False},
+                    },
+                },
+                {
+                    "id": "h_auth",
+                    "data": {
+                        "type": "http-request",
+                        "title": "AuthHTTP",
+                        "method": "get",
+                        "url": "https://auth.example.test/check",
+                        "authorization": {
+                            "type": "api-key",
+                            "config": {"type": "bearer", "api_key": "{{#env.API_SECRET#}}"},
+                        },
+                        "headers": "",
+                        "params": "",
+                        "body": {"type": "none"},
+                    },
+                },
+                {
+                    "id": "t_wf",
+                    "data": {
+                        "type": "tool",
+                        "title": "CallSubWf",
+                        "provider_type": "workflow",
+                        "provider_id": wf_tool_provider.id,
+                        "provider_name": "child_helper",
+                        "tool_name": "child_helper",
+                        "tool_label": "Child Helper",
+                        "tool_configurations": {},
+                        "tool_parameters": {"topic": {"type": "variable", "value": ["s", "q"]}},
+                    },
+                },
+                {
+                    "id": "t_plug",
+                    "data": {
+                        "type": "tool",
+                        "title": "CallPlugin",
+                        "provider_type": "plugin",
+                        "provider_id": "acme/search",
+                        "provider_name": "search",
+                        "tool_name": "lookup",
+                        "tool_label": "Lookup",
+                        "tool_configurations": {},
+                        "tool_parameters": {
+                            "query": {"type": "variable", "value": ["s", "q"]},
+                            "mode": {"type": "constant", "value": "fast"},
+                        },
+                    },
+                },
+                {
+                    "id": "e",
+                    "data": {
+                        "type": "end",
+                        "title": "End",
+                        "outputs": [
+                            {"variable": "llm_out", "value_selector": ["m_env", "text"]},
+                            {"variable": "http_status", "value_selector": ["h_auth", "status_code"]},
+                            {"variable": "http_body", "value_selector": ["h_auth", "body"]},
+                            {"variable": "sub_out", "value_selector": ["t_wf", "text"]},
+                            {"variable": "plug_out", "value_selector": ["t_plug", "text"]},
+                        ],
+                    },
+                },
+            ],
+            "edges": [
+                {"id": "e1", "source": "s", "target": "m_env", "sourceHandle": "source"},
+                {"id": "e2", "source": "m_env", "target": "h_auth", "sourceHandle": "source"},
+                {"id": "e3", "source": "h_auth", "target": "t_wf", "sourceHandle": "source"},
+                {"id": "e4", "source": "t_wf", "target": "t_plug", "sourceHandle": "source"},
+                {"id": "e5", "source": "t_plug", "target": "e", "sourceHandle": "source"},
+            ],
+        }
+
+        root_app = create_console_app(session, tenant.id, account.id, AppMode.WORKFLOW)
+        root_app.enable_api = True
+        root_wf = Workflow.new(
+            tenant_id=tenant.id,
+            app_id=root_app.id,
+            type=WorkflowType.WORKFLOW.value,
+            version="2026-12-29 15:00:00",
+            graph=json.dumps(root_graph),
+            features=json.dumps({}),
+            created_by=account.id,
+            environment_variables=[
+                SecretVariable(id="v-sec", name="API_SECRET", value="super-secret-token-9876"),
+                LLMEnvironmentVariable(
+                    id="v-llm",
+                    name="SHARED_LLM",
+                    value={"provider": "env-provider", "name": "env-model", "mode": "chat"},
+                ),
+            ],
+            conversation_variables=[],
+            rag_pipeline_variables=[],
+        )
+        db.session.add(root_wf)
+        db.session.flush()
+        root_app.workflow_id = root_wf.id
+        pin_workflow_tools(
+            session,
+            root_wf,
+            allowed=frozenset(),
+            policy=RuntimePolicy(allow_http=True, allow_tools=True),
+        )
+        token_val = f"app-{secrets.token_hex(12)}"
+        db.session.add(ApiToken(app_id=root_app.id, tenant_id=tenant.id, type=ApiTokenType.APP, token=token_val))
+        db.session.commit()
+        tenant_id, app_id, wf_id = tenant.id, root_app.id, root_wf.id
+
+    with config_overrides_context(
+        INNER_API_KEY=dedicated_runner.key,
+        WORKFLOW_RUNTIME_BACKEND="apprunner",
+        APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
+        APP_RUNNER_ROUTES=frozenset({(tenant_id, app_id, wf_id)}),
+        APP_RUNTIME_HTTP_ENABLED=True,
+        APP_RUNTIME_WORKFLOW_TOOLS_ENABLED=True,
+    ):
+        resp = test_client_with_containers.post(
+            "/v1/workflows/run",
+            headers={"Authorization": f"Bearer {token_val}"},
+            json={"inputs": {"q": "mix-dedicated"}, "response_mode": "blocking", "user": "u-mix"},
+        )
+        assert resp.status_code == 200, resp.get_data(as_text=True)
+        body = resp.get_json()
+        data = body["data"]
+        assert data["status"] == "succeeded", data
+        outputs = data["outputs"]
+        assert outputs["llm_out"] == "ENV_LLM(env-provider/env-model):mix-dedicated"
+        assert outputs["http_status"] == 200
+        assert outputs["http_body"] == "auth-ok:***"
+        assert "super-secret-token-9876" not in resp.get_data(as_text=True)
+        assert "child:mix-dedicated" in str(outputs["sub_out"])
+        assert outputs["plug_out"] == "tool:plugin:lookup:mix-dedicated:fast"
+        run_id = body["workflow_run_id"]
+
+    with flask_app_with_containers.app_context():
+        route = db.session.get(WorkflowRunRoute, run_id)
+        assert route is not None
+        assert route.backend == "standalone"
