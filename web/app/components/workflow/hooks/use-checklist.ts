@@ -88,7 +88,6 @@ const EMPTY_MODEL_PROVIDERS: ModelProviderSummaryResponse[] = []
 const EMPTY_MODELS: never[] = []
 
 function getChecklistQueryNeeds(nodes: readonly Node<CommonNodeType>[]) {
-  let hasInlineAgent = false
   let hasLegacyAgent = false
   let hasTriggerPlugin = false
   let hasLLM = false
@@ -103,12 +102,6 @@ function getChecklistQueryNeeds(nodes: readonly Node<CommonNodeType>[]) {
       if (kbData.indexing_technique === IndexMethodEnum.QUALIFIED) hasKnowledgeBaseEmbedding = true
       if (kbData.retrieval_model?.reranking_enable) hasKnowledgeBaseRerank = true
     } else if (
-      node.type === CUSTOM_NODE &&
-      isAgentV2NodeData(node.data) &&
-      hasValidInlineAgentBinding(node.data)
-    )
-      hasInlineAgent = true
-    else if (
       type === BlockEnum.Agent &&
       !isAgentV2NodeData(node.data) &&
       !isExternalAgentWorkflowPreviewData(node.data)
@@ -116,7 +109,7 @@ function getChecklistQueryNeeds(nodes: readonly Node<CommonNodeType>[]) {
       hasLegacyAgent = true
   }
   return {
-    tools: getWorkflowToolCollectionNeeds(nodes, hasInlineAgent),
+    tools: getWorkflowToolCollectionNeeds(nodes),
     hasLegacyAgent,
     hasTriggerPlugin,
     hasLLM,
@@ -321,7 +314,64 @@ export const useChecklist = (
     [contactQuery.data, contactQuery.isError, contactQuery.isSuccess],
   )
   const { nodesMap: nodesExtraData } = useNodesMetaData()
+  const resource = useAtomValue(editorResourceAtom)
   const nodeQueryNeeds = getChecklistQueryNeeds(nodes)
+  const inlineAgentNodes = useMemo(
+    () =>
+      nodes.filter(
+        (node) =>
+          node.type === CUSTOM_NODE &&
+          isAgentV2NodeData(node.data) &&
+          hasValidInlineAgentBinding(node.data),
+      ),
+    [nodes],
+  )
+  const inlineAgentComposerEntries = useQueries({
+    queries:
+      resource.kind !== 'app' && resource.kind !== 'snippet'
+        ? []
+        : inlineAgentNodes.map((node) =>
+            resource.kind === 'snippet'
+              ? consoleQuery.snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.get.queryOptions(
+                  {
+                    input: {
+                      params: {
+                        snippet_id: resource.snippetId,
+                        node_id: node.id,
+                      },
+                    },
+                  },
+                )
+              : consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.get.queryOptions(
+                  {
+                    input: {
+                      params: {
+                        app_id: resource.appId,
+                        node_id: node.id,
+                      },
+                    },
+                  },
+                ),
+          ),
+    combine: (results) =>
+      results.flatMap((result, index) => {
+        const nodeId = inlineAgentNodes[index]?.id
+        const agentSoul = result.data?.agent_soul
+        if (!nodeId || !agentSoul) return []
+        return [{ nodeId, agentSoul, formState: agentSoulConfigToFormState(agentSoul) }]
+      }),
+  })
+  const requiredToolNeeds = { ...nodeQueryNeeds.tools }
+  for (const { formState } of inlineAgentComposerEntries) {
+    for (const tool of formState.tools) {
+      if (tool.kind !== 'provider') continue
+      const toolNeeds = getNeededToolCollections(tool.providerType)
+      requiredToolNeeds.buildIn ||= toolNeeds.buildIn
+      requiredToolNeeds.custom ||= toolNeeds.custom
+      requiredToolNeeds.workflow ||= toolNeeds.workflow
+      requiredToolNeeds.mcp ||= toolNeeds.mcp
+    }
+  }
   const {
     buildInTools,
     customTools,
@@ -334,7 +384,7 @@ export const useChecklist = (
     isToolsPending,
     isToolsError,
     refetchTools,
-  } = useToolCollections(nodeQueryNeeds.tools)
+  } = useToolCollections(requiredToolNeeds)
   const inlineAgentToolProviderCatalog = createAgentToolProviderCatalog({
     buildInTools,
     customTools,
@@ -380,10 +430,10 @@ export const useChecklist = (
   )
   const datasetsDetail = useDatasetsDetailStore((s) => s.datasetsDetail)
   const getToolIconSources = useGetToolIconSources({
-    buildIn: nodeQueryNeeds.tools.buildIn,
-    custom: nodeQueryNeeds.tools.custom,
-    workflow: nodeQueryNeeds.tools.workflow,
-    mcp: nodeQueryNeeds.tools.mcp,
+    buildIn: requiredToolNeeds.buildIn,
+    custom: requiredToolNeeds.custom,
+    workflow: requiredToolNeeds.workflow,
+    mcp: requiredToolNeeds.mcp,
     triggers: nodeQueryNeeds.hasTriggerPlugin,
   })
   const resourceKind = useAtomValue(editorResourceKindAtom)
@@ -410,7 +460,6 @@ export const useChecklist = (
     modelProvidersQuery.isError,
   )
   const workflowStore = useWorkflowStore()
-  const resource = useAtomValue(editorResourceAtom)
 
   const map = useNodesAvailableVarList(nodes, connections)
   const externalAgentIds = useMemo(
@@ -449,82 +498,37 @@ export const useChecklist = (
       enabled: nodes.some((node) => isExternalAgentWorkflowPreviewData(node.data)),
     }),
   )
-  const inlineAgentNodes = useMemo(
-    () =>
-      nodes.filter(
-        (node) =>
-          node.type === CUSTOM_NODE &&
-          isAgentV2NodeData(node.data) &&
-          hasValidInlineAgentBinding(node.data),
-      ),
-    [nodes],
-  )
-  const inlineAgentConfigurationIssues = useQueries({
-    queries:
-      resource.kind !== 'app' && resource.kind !== 'snippet'
-        ? []
-        : inlineAgentNodes.map((node) =>
-            resource.kind === 'snippet'
-              ? consoleQuery.snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.get.queryOptions(
-                  {
-                    input: {
-                      params: {
-                        snippet_id: resource.snippetId,
-                        node_id: node.id,
-                      },
-                    },
-                  },
-                )
-              : consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.get.queryOptions(
-                  {
-                    input: {
-                      params: {
-                        app_id: resource.appId,
-                        node_id: node.id,
-                      },
-                    },
-                  },
-                ),
-          ),
-    combine: (results) => {
-      const issuesByNodeId: Record<
-        string,
-        {
-          hasMissingModel: boolean
-          hasMissingFiles: boolean
-          hasMissingSkills: boolean
-          toolIssues: AgentToolPublishIssue[]
-        }
-      > = {}
+  const inlineAgentConfigurationIssues = useMemo(() => {
+    const issuesByNodeId: Record<
+      string,
+      {
+        hasMissingModel: boolean
+        hasMissingFiles: boolean
+        hasMissingSkills: boolean
+        toolIssues: AgentToolPublishIssue[]
+      }
+    > = {}
+    for (const { nodeId, agentSoul, formState } of inlineAgentComposerEntries) {
+      const hasMissingModel = !formState.model
+      const hasMissingFiles = agentSoul.config_files?.some((file) => file.is_missing === true)
+      const hasMissingSkills = agentSoul.config_skills?.some((skill) => skill.is_missing === true)
+      const toolIssues = getAgentToolPublishIssues(
+        formState.tools,
+        inlineAgentToolProviderCatalog,
+        formState,
+      ).filter((issue) => !issue.warning)
+      if (!hasMissingModel && !hasMissingFiles && !hasMissingSkills && toolIssues.length === 0)
+        continue
 
-      results.forEach((result, index) => {
-        const nodeId = inlineAgentNodes[index]?.id
-        const agentSoul = result.data?.agent_soul
-        if (!nodeId || !agentSoul) return
-
-        const agentSoulFormState = agentSoulConfigToFormState(agentSoul)
-        const hasMissingModel = !agentSoulFormState.model
-        const hasMissingFiles = agentSoul.config_files?.some((file) => file.is_missing === true)
-        const hasMissingSkills = agentSoul.config_skills?.some((skill) => skill.is_missing === true)
-        const toolIssues = getAgentToolPublishIssues(
-          agentSoulFormState.tools,
-          inlineAgentToolProviderCatalog,
-          agentSoulFormState,
-        ).filter((issue) => !issue.warning)
-        if (!hasMissingModel && !hasMissingFiles && !hasMissingSkills && toolIssues.length === 0)
-          return
-
-        issuesByNodeId[nodeId] = {
-          hasMissingModel,
-          hasMissingFiles: !!hasMissingFiles,
-          hasMissingSkills: !!hasMissingSkills,
-          toolIssues,
-        }
-      })
-
-      return issuesByNodeId
-    },
-  })
+      issuesByNodeId[nodeId] = {
+        hasMissingModel,
+        hasMissingFiles: !!hasMissingFiles,
+        hasMissingSkills: !!hasMissingSkills,
+        toolIssues,
+      }
+    }
+    return issuesByNodeId
+  }, [inlineAgentComposerEntries, inlineAgentToolProviderCatalog])
   const inlineAgentIssueTools = Object.values(inlineAgentConfigurationIssues).flatMap((issues) =>
     issues.toolIssues.map((issue) => issue.tool),
   )

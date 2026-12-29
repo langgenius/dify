@@ -87,6 +87,7 @@ const buildShortcutMappings = (options: TestRunOptions): ShortcutMapping[] => {
 const TestRunMenu = ({ options, onSelect, children, disabled = false, ref }: TestRunMenuProps) => {
   const { t } = useTranslation(['workflow'])
   const [open, setOpen] = useState(false)
+  if (disabled && open) setOpen(false)
   const shortcutMappings = buildShortcutMappings(options)
   const shortcutKeyById = useMemo(() => {
     const map = new Map<string, string>()

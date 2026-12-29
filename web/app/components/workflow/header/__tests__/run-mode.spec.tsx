@@ -260,3 +260,51 @@ it('preserves keyboard focus on Test Run across catalog loading and moves focus 
   expect(screen.queryByRole('button', { name: 'common.operation.retry' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: /workflow.common.run/ })).toHaveFocus()
 })
+
+it('does not reopen the trigger menu after a catalog refresh closes it', async () => {
+  const user = userEvent.setup()
+  mockDynamicOptions.triggers = [
+    {
+      id: 'schedule',
+      type: TriggerType.Schedule,
+      name: 'Daily schedule',
+      nodeId: 'schedule-node',
+      icon: null,
+      enabled: true,
+    },
+  ]
+  const { rerender } = renderWorkflowComponent(
+    <>
+      <RunMode />
+      <button type="button">Other control</button>
+    </>,
+  )
+
+  await user.click(screen.getByRole('button', { name: /workflow.common.run/ }))
+  expect(screen.getByRole('menu')).toBeInTheDocument()
+
+  mockIsValidationPending = true
+  rerender(
+    <>
+      <RunMode />
+      <button type="button">Other control</button>
+    </>,
+  )
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+
+  const otherControl = screen.getByRole('button', { name: 'Other control' })
+  act(() => {
+    otherControl.focus()
+  })
+  expect(otherControl).toHaveFocus()
+
+  mockIsValidationPending = false
+  rerender(
+    <>
+      <RunMode />
+      <button type="button">Other control</button>
+    </>,
+  )
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  expect(otherControl).toHaveFocus()
+})
