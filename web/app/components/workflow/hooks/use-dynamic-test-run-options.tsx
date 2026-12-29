@@ -10,14 +10,13 @@ import BlockIcon from '../block-icon'
 import { TriggerType } from '../header/test-run-menu.types'
 import { BlockEnum } from '../types'
 import { getWorkflowEntryNode } from '../utils/workflow-entry'
+import { useDeferredCatalogEnabled } from './use-deferred-catalog-enabled'
 
 export const useDynamicTestRunOptions = (): TestRunOptions => {
   const { t } = useTranslation(['workflow'])
   const nodes = useNodes()
-  const hasTriggerPluginNode = nodes.some(
-    (node) => (node.data as CommonNodeType)?.type === BlockEnum.TriggerPlugin,
-  )
-  const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions(hasTriggerPluginNode))
+  const catalogsReady = useDeferredCatalogEnabled()
+  const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions(catalogsReady))
 
   return useMemo(() => {
     const allTriggers: TriggerOption[] = []

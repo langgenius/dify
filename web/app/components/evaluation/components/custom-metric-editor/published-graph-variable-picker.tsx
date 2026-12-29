@@ -60,14 +60,13 @@ const PublishedGraphVariablePicker = ({
     const store = createWorkflowStore({})
     store.setState({
       isWorkflowDataLoaded: true,
-      nodes,
       environmentVariables,
       conversationVariables,
       ragPipelineVariables: [],
       dataSourceList: [],
     })
     return store
-  }, [conversationVariables, environmentVariables, nodes])
+  }, [conversationVariables, environmentVariables])
 
   const [hooksStore] = useState(() => createHooksStore({}))
 

@@ -7,7 +7,6 @@ import { useCallback, useMemo } from 'react'
 import { useStoreApi } from 'reactflow'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
-import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { reportRequestError } from '@/app/query-error-toast'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { fetchAllInspectVars } from '@/service/workflow'
@@ -17,7 +16,7 @@ import {
 } from '@/service/workflow-queries'
 import useMatchSchemaType from '../nodes/_base/components/variable/use-match-schema-type'
 import { toNodeOutputVars } from '../nodes/_base/components/variable/utils'
-import { getWorkflowToolCollectionNeeds } from '../utils/tool-provider'
+import { useDeferredCatalogEnabled } from './use-deferred-catalog-enabled'
 import { useNodesInteractionsWithoutSync } from './use-nodes-interactions-without-sync'
 import { useToolCollections } from './use-tool-collections'
 
@@ -36,10 +35,8 @@ export const useSetWorkflowVarsWithValue = () => {
   )
   const { handleCancelAllNodeSuccessStatus } = useNodesInteractionsWithoutSync()
   const { schemaTypeDefinitions } = useMatchSchemaType()
-  const nodes = useNodes()
-  const { buildInTools, customTools, workflowTools, mcpTools } = useToolCollections(
-    getWorkflowToolCollectionNeeds(nodes),
-  )
+  const catalogsReady = useDeferredCatalogEnabled()
+  const { buildInTools, customTools, workflowTools, mcpTools } = useToolCollections(catalogsReady)
   const dataSourceList = useStore((s) => s.dataSourceList)
 
   const allPluginInfoList = useMemo(() => {

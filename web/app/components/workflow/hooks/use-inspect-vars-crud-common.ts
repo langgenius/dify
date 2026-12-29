@@ -9,7 +9,6 @@ import { useStoreApi } from 'reactflow'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { toNodeOutputVars } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
-import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { fetchNodeInspectVars } from '@/service/workflow'
 import {
@@ -22,7 +21,7 @@ import {
   sysVarValuesQueryOptions,
 } from '@/service/workflow-queries'
 import { VarInInspectType } from '@/types/workflow'
-import { getWorkflowToolCollectionNeeds } from '../utils/tool-provider'
+import { useDeferredCatalogEnabled } from './use-deferred-catalog-enabled'
 import { useEdgesInteractionsWithoutSync } from './use-edges-interactions-without-sync'
 import { useNodesInteractionsWithoutSync } from './use-nodes-interactions-without-sync'
 import { useToolCollections } from './use-tool-collections'
@@ -53,10 +52,8 @@ export const useInspectVarsCrudCommon = () => {
   const { mutateAsync: doEditInspectorVar } = useMutation(editInspectorVarMutationOptions(resource))
   const { handleCancelNodeSuccessStatus } = useNodesInteractionsWithoutSync()
   const { handleEdgeCancelRunningStatus } = useEdgesInteractionsWithoutSync()
-  const nodes = useNodes()
-  const { buildInTools, customTools, workflowTools, mcpTools } = useToolCollections(
-    getWorkflowToolCollectionNeeds(nodes),
-  )
+  const catalogsReady = useDeferredCatalogEnabled()
+  const { buildInTools, customTools, workflowTools, mcpTools } = useToolCollections(catalogsReady)
 
   const getNodeInspectVars = useCallback(
     (nodeId: string) => {

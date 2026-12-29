@@ -23,7 +23,6 @@ import { useStore as useReactFlowStore, useStoreApi } from 'reactflow'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { normalizeModelProviderModelsResponse } from '@/app/components/header/account-setting/model-provider-page/utils'
 import { useToolIssueMessage } from '@/app/components/tools/utils/agent-settings'
-import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import {
   editorResourceAtom,
   editorResourceKindAtom,
@@ -72,11 +71,11 @@ import { getNodeCatalogType } from '../utils/node'
 import { extractPluginId } from '../utils/plugin'
 import { isNodePluginMissing } from '../utils/plugin-install-check'
 import { getToolCheckParams } from '../utils/tool'
-import { getNeededToolCollections, getWorkflowToolCollectionNeeds } from '../utils/tool-provider'
 import { getTriggerCheckParams } from '../utils/trigger'
 import { normalizeWorkflowOutputName } from '../utils/variable'
 import { getValidTreeNodes, getWorkflowPathDepthIssue } from '../utils/workflow'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
+import { useDeferredCatalogEnabled } from './use-deferred-catalog-enabled'
 import useNodesAvailableVarList, {
   useGetNodesAvailableVarList,
 } from './use-nodes-available-var-list'
@@ -85,38 +84,6 @@ import { useToolCollections } from './use-tool-collections'
 import { useGetToolIconSources } from './use-tool-icon'
 
 const EMPTY_MODEL_PROVIDERS: ModelProviderSummaryResponse[] = []
-const EMPTY_MODELS: never[] = []
-
-function getChecklistQueryNeeds(nodes: readonly Node<CommonNodeType>[]) {
-  let hasLegacyAgent = false
-  let hasTriggerPlugin = false
-  let hasLLM = false
-  let hasKnowledgeBaseEmbedding = false
-  let hasKnowledgeBaseRerank = false
-  for (const node of nodes) {
-    const type = node.data?.type
-    if (type === BlockEnum.TriggerPlugin) hasTriggerPlugin = true
-    else if (type === BlockEnum.LLM) hasLLM = true
-    else if (type === BlockEnum.KnowledgeBase) {
-      const kbData = node.data as CommonNodeType<KnowledgeBaseNodeType>
-      if (kbData.indexing_technique === IndexMethodEnum.QUALIFIED) hasKnowledgeBaseEmbedding = true
-      if (kbData.retrieval_model?.reranking_enable) hasKnowledgeBaseRerank = true
-    } else if (
-      type === BlockEnum.Agent &&
-      !isAgentV2NodeData(node.data) &&
-      !isExternalAgentWorkflowPreviewData(node.data)
-    )
-      hasLegacyAgent = true
-  }
-  return {
-    tools: getWorkflowToolCollectionNeeds(nodes),
-    hasLegacyAgent,
-    hasTriggerPlugin,
-    hasLLM,
-    hasKnowledgeBaseEmbedding,
-    hasKnowledgeBaseRerank,
-  }
-}
 
 export type ChecklistItem = ToolIconSources & {
   id: string
@@ -132,20 +99,6 @@ export type ChecklistItem = ToolIconSources & {
   editAgentId?: string
   missingTestConnection?: boolean
 }
-
-const isRequiredQueryLoading = (
-  required: boolean,
-  hasData: boolean,
-  isPending: boolean,
-  isFetching: boolean,
-) => required && !hasData && (isPending || isFetching)
-
-const isRequiredQueryError = (
-  required: boolean,
-  hasData: boolean,
-  isFetching: boolean,
-  isError: boolean,
-) => required && !hasData && !isFetching && isError
 
 export const hasWorkflowError = (item: ChecklistItem) =>
   item.errorMessages.length > 0 || !!item.unConnected
@@ -322,66 +275,7 @@ export const useChecklist = (
     [contactQuery.data, contactQuery.isError, contactQuery.isSuccess],
   )
   const { nodesMap: nodesExtraData } = useNodesMetaData()
-  const resource = useAtomValue(editorResourceAtom)
-  const nodeQueryNeeds = getChecklistQueryNeeds(nodes)
-  const inlineAgentNodes = useMemo(
-    () =>
-      nodes.filter(
-        (node) =>
-          node.type === CUSTOM_NODE &&
-          isAgentV2NodeData(node.data) &&
-          hasValidInlineAgentBinding(node.data),
-      ),
-    [nodes],
-  )
-  const inlineAgentComposerEntries = useQueries({
-    queries:
-      resource.kind !== 'app' && resource.kind !== 'snippet'
-        ? []
-        : inlineAgentNodes.map((node) =>
-            resource.kind === 'snippet'
-              ? consoleQuery.snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.get.queryOptions(
-                  {
-                    input: {
-                      params: {
-                        snippet_id: resource.snippetId,
-                        node_id: node.id,
-                      },
-                    },
-                  },
-                )
-              : consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.get.queryOptions(
-                  {
-                    input: {
-                      params: {
-                        app_id: resource.appId,
-                        node_id: node.id,
-                      },
-                    },
-                  },
-                ),
-          ),
-    combine: (results) =>
-      results.flatMap((result, index) => {
-        const nodeId = inlineAgentNodes[index]?.id
-        const agentSoul = result.data?.agent_soul
-        if (!nodeId || !agentSoul) return []
-        return [{ nodeId, agentSoul, formState: agentSoulConfigToFormState(agentSoul) }]
-      }),
-  })
-  const requiredToolNeeds = { ...nodeQueryNeeds.tools }
-  for (const { formState } of inlineAgentComposerEntries) {
-    for (const tool of formState.tools) {
-      if (tool.kind !== 'provider') continue
-      if (tool.actions.length > 0 && !tool.actions.some((action) => action.enabled !== false))
-        continue
-      const toolNeeds = getNeededToolCollections(tool.providerType)
-      requiredToolNeeds.buildIn ||= toolNeeds.buildIn
-      requiredToolNeeds.custom ||= toolNeeds.custom
-      requiredToolNeeds.workflow ||= toolNeeds.workflow
-      requiredToolNeeds.mcp ||= toolNeeds.mcp
-    }
-  }
+  const catalogsReady = useDeferredCatalogEnabled()
   const {
     buildInTools,
     customTools,
@@ -391,10 +285,7 @@ export const useChecklist = (
     customToolsError,
     workflowToolsError,
     mcpToolsError,
-    isToolsPending,
-    isToolsError,
-    refetchTools,
-  } = useToolCollections(requiredToolNeeds)
+  } = useToolCollections(catalogsReady)
   const inlineAgentToolProviderCatalog = createAgentToolProviderCatalog({
     buildInTools,
     customTools,
@@ -408,74 +299,24 @@ export const useChecklist = (
   const dataSourceList = useStore((s) => s.dataSourceList)
   const environmentVariables =
     useStore((s) => s.environmentVariables) ?? EMPTY_ENVIRONMENT_VARIABLES
-  const strategyProvidersQuery = useQuery(
+  const { data: strategyProviders } = useQuery(
     consoleQuery.workspaces.current.agentProviders.get.queryOptions({
-      enabled: nodeQueryNeeds.hasLegacyAgent,
+      enabled: catalogsReady,
     }),
   )
-  const strategyProviders = strategyProvidersQuery.data
-  const isStrategyProvidersLoading = isRequiredQueryLoading(
-    nodeQueryNeeds.hasLegacyAgent,
-    strategyProvidersQuery.data !== undefined,
-    strategyProvidersQuery.isPending,
-    strategyProvidersQuery.isFetching,
-  )
-  const isStrategyProvidersError = isRequiredQueryError(
-    nodeQueryNeeds.hasLegacyAgent,
-    strategyProvidersQuery.data !== undefined,
-    strategyProvidersQuery.isFetching,
-    strategyProvidersQuery.isError,
-  )
-  const triggerPluginsQuery = useQuery(
-    allTriggerPluginsQueryOptions(nodeQueryNeeds.hasTriggerPlugin),
-  )
-  const triggerPlugins = triggerPluginsQuery.data
-  const isTriggerPluginsLoading = isRequiredQueryLoading(
-    nodeQueryNeeds.hasTriggerPlugin,
-    triggerPluginsQuery.data !== undefined,
-    triggerPluginsQuery.isPending,
-    triggerPluginsQuery.isFetching,
-  )
-  const isTriggerPluginsError = isRequiredQueryError(
-    nodeQueryNeeds.hasTriggerPlugin,
-    triggerPluginsQuery.data !== undefined,
-    triggerPluginsQuery.isFetching,
-    triggerPluginsQuery.isError,
-  )
+  const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions(catalogsReady))
   const datasetsDetail = useDatasetsDetailStore((s) => s.datasetsDetail)
-  const getToolIconSources = useGetToolIconSources({
-    buildIn: requiredToolNeeds.buildIn,
-    custom: requiredToolNeeds.custom,
-    workflow: requiredToolNeeds.workflow,
-    mcp: requiredToolNeeds.mcp,
-    triggers: nodeQueryNeeds.hasTriggerPlugin,
-  })
+  const getToolIconSources = useGetToolIconSources()
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const shouldCheckStartNode = resourceKind === 'app'
-  const modelProvidersQuery = useQuery(
+  const { data: modelProviders = EMPTY_MODEL_PROVIDERS } = useQuery(
     consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions({
-      enabled: nodeQueryNeeds.hasLLM,
+      enabled: catalogsReady,
       select: (response) => response.data,
     }),
   )
-  const modelProviders = modelProvidersQuery.data ?? EMPTY_MODEL_PROVIDERS
-  const isModelProvidersPending =
-    nodeQueryNeeds.hasLLM &&
-    modelProvidersQuery.data === undefined &&
-    (modelProvidersQuery.isPending || modelProvidersQuery.isError)
-  const isModelProvidersLoading = isRequiredQueryLoading(
-    nodeQueryNeeds.hasLLM,
-    modelProvidersQuery.data !== undefined,
-    modelProvidersQuery.isPending,
-    modelProvidersQuery.isFetching,
-  )
-  const isModelProvidersError = isRequiredQueryError(
-    nodeQueryNeeds.hasLLM,
-    modelProvidersQuery.data !== undefined,
-    modelProvidersQuery.isFetching,
-    modelProvidersQuery.isError,
-  )
   const workflowStore = useWorkflowStore()
+  const resource = useAtomValue(editorResourceAtom)
 
   const map = useNodesAvailableVarList(nodes, connections)
   const externalAgentIds = useMemo(
@@ -514,37 +355,82 @@ export const useChecklist = (
       enabled: nodes.some((node) => isExternalAgentWorkflowPreviewData(node.data)),
     }),
   )
-  const inlineAgentConfigurationIssues = useMemo(() => {
-    const issuesByNodeId: Record<
-      string,
-      {
-        hasMissingModel: boolean
-        hasMissingFiles: boolean
-        hasMissingSkills: boolean
-        toolIssues: AgentToolPublishIssue[]
-      }
-    > = {}
-    for (const { nodeId, agentSoul, formState } of inlineAgentComposerEntries) {
-      const hasMissingModel = !formState.model
-      const hasMissingFiles = agentSoul.config_files?.some((file) => file.is_missing === true)
-      const hasMissingSkills = agentSoul.config_skills?.some((skill) => skill.is_missing === true)
-      const toolIssues = getAgentToolPublishIssues(
-        formState.tools,
-        inlineAgentToolProviderCatalog,
-        formState,
-      ).filter((issue) => !issue.warning)
-      if (!hasMissingModel && !hasMissingFiles && !hasMissingSkills && toolIssues.length === 0)
-        continue
+  const inlineAgentNodes = useMemo(
+    () =>
+      nodes.filter(
+        (node) =>
+          node.type === CUSTOM_NODE &&
+          isAgentV2NodeData(node.data) &&
+          hasValidInlineAgentBinding(node.data),
+      ),
+    [nodes],
+  )
+  const inlineAgentConfigurationIssues = useQueries({
+    queries:
+      resource.kind !== 'app' && resource.kind !== 'snippet'
+        ? []
+        : inlineAgentNodes.map((node) =>
+            resource.kind === 'snippet'
+              ? consoleQuery.snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.get.queryOptions(
+                  {
+                    input: {
+                      params: {
+                        snippet_id: resource.snippetId,
+                        node_id: node.id,
+                      },
+                    },
+                  },
+                )
+              : consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.get.queryOptions(
+                  {
+                    input: {
+                      params: {
+                        app_id: resource.appId,
+                        node_id: node.id,
+                      },
+                    },
+                  },
+                ),
+          ),
+    combine: (results) => {
+      const issuesByNodeId: Record<
+        string,
+        {
+          hasMissingModel: boolean
+          hasMissingFiles: boolean
+          hasMissingSkills: boolean
+          toolIssues: AgentToolPublishIssue[]
+        }
+      > = {}
 
-      issuesByNodeId[nodeId] = {
-        hasMissingModel,
-        hasMissingFiles: !!hasMissingFiles,
-        hasMissingSkills: !!hasMissingSkills,
-        toolIssues,
-      }
-    }
-    return issuesByNodeId
-  }, [inlineAgentComposerEntries, inlineAgentToolProviderCatalog])
+      results.forEach((result, index) => {
+        const nodeId = inlineAgentNodes[index]?.id
+        const agentSoul = result.data?.agent_soul
+        if (!nodeId || !agentSoul) return
+
+        const agentSoulFormState = agentSoulConfigToFormState(agentSoul)
+        const hasMissingModel = !agentSoulFormState.model
+        const hasMissingFiles = agentSoul.config_files?.some((file) => file.is_missing === true)
+        const hasMissingSkills = agentSoul.config_skills?.some((skill) => skill.is_missing === true)
+        const toolIssues = getAgentToolPublishIssues(
+          agentSoulFormState.tools,
+          inlineAgentToolProviderCatalog,
+          agentSoulFormState,
+        ).filter((issue) => !issue.warning)
+        if (!hasMissingModel && !hasMissingFiles && !hasMissingSkills && toolIssues.length === 0)
+          return
+
+        issuesByNodeId[nodeId] = {
+          hasMissingModel,
+          hasMissingFiles: !!hasMissingFiles,
+          hasMissingSkills: !!hasMissingSkills,
+          toolIssues,
+        }
+      })
+
+      return issuesByNodeId
+    },
+  })
   const inlineAgentIssueTools = Object.values(inlineAgentConfigurationIssues).flatMap((issues) =>
     issues.toolIssues.map((issue) => issue.tool),
   )
@@ -552,59 +438,20 @@ export const useChecklist = (
     inlineAgentIssueTools,
     inlineAgentToolProviderCatalog,
   )
-  const embeddingModelQuery = useQuery(
+  const { data: embeddingModelList = [] } = useQuery(
     consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
-      enabled: nodeQueryNeeds.hasKnowledgeBaseEmbedding,
+      enabled: catalogsReady,
       input: { params: { model_type: ModelTypeEnum.textEmbedding } },
       select: (response) => response.data,
     }),
   )
-  const rerankModelQuery = useQuery(
+  const { data: rerankModelList = [] } = useQuery(
     consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
-      enabled: nodeQueryNeeds.hasKnowledgeBaseRerank,
+      enabled: catalogsReady,
       input: { params: { model_type: ModelTypeEnum.rerank } },
       select: (response) => response.data,
     }),
   )
-  const embeddingModelList = embeddingModelQuery.data ?? EMPTY_MODELS
-  const rerankModelList = rerankModelQuery.data ?? EMPTY_MODELS
-  const isKnowledgeBaseEmbeddingPending =
-    nodeQueryNeeds.hasKnowledgeBaseEmbedding &&
-    embeddingModelQuery.data === undefined &&
-    (embeddingModelQuery.isPending || embeddingModelQuery.isError)
-  const isKnowledgeBaseEmbeddingLoading = isRequiredQueryLoading(
-    nodeQueryNeeds.hasKnowledgeBaseEmbedding,
-    embeddingModelQuery.data !== undefined,
-    embeddingModelQuery.isPending,
-    embeddingModelQuery.isFetching,
-  )
-  const isKnowledgeBaseEmbeddingError = isRequiredQueryError(
-    nodeQueryNeeds.hasKnowledgeBaseEmbedding,
-    embeddingModelQuery.data !== undefined,
-    embeddingModelQuery.isFetching,
-    embeddingModelQuery.isError,
-  )
-  const isKnowledgeBaseRerankPending =
-    nodeQueryNeeds.hasKnowledgeBaseRerank &&
-    rerankModelQuery.data === undefined &&
-    (rerankModelQuery.isPending || rerankModelQuery.isError)
-  const isKnowledgeBaseRerankLoading = isRequiredQueryLoading(
-    nodeQueryNeeds.hasKnowledgeBaseRerank,
-    rerankModelQuery.data !== undefined,
-    rerankModelQuery.isPending,
-    rerankModelQuery.isFetching,
-  )
-  const isKnowledgeBaseRerankError = isRequiredQueryError(
-    nodeQueryNeeds.hasKnowledgeBaseRerank,
-    rerankModelQuery.data !== undefined,
-    rerankModelQuery.isFetching,
-    rerankModelQuery.isError,
-  )
-  const refetchModelProviders = modelProvidersQuery.refetch
-  const refetchEmbeddingModels = embeddingModelQuery.refetch
-  const refetchRerankModels = rerankModelQuery.refetch
-  const refetchStrategyProviders = strategyProvidersQuery.refetch
-  const refetchTriggerPlugins = triggerPluginsQuery.refetch
   const knowledgeBaseEmbeddingProviders = useMemo(() => {
     const providers = new Set<string>()
 
@@ -665,46 +512,16 @@ export const useChecklist = (
             ? knowledgeBaseProviderModelMap[modelProviderName]
             : undefined,
           _rerankModelList: rerankModelList,
-          _isEmbeddingModelListPending: isKnowledgeBaseEmbeddingPending,
-          _isRerankModelListPending: isKnowledgeBaseRerankPending,
         } as CommonNodeType<KnowledgeBaseNodeType>
       }
       return checkData
     },
-    [
-      datasetsDetail,
-      embeddingModelList,
-      isKnowledgeBaseEmbeddingPending,
-      isKnowledgeBaseRerankPending,
-      knowledgeBaseProviderModelMap,
-      rerankModelList,
-    ],
+    [datasetsDetail, embeddingModelList, knowledgeBaseProviderModelMap, rerankModelList],
   )
 
   const { displayItems, testConnections } = useMemo(() => {
     const list: ChecklistItem[] = []
     const testConnections = new Map<string, { provider?: string; draft: AppUserAuthDraft }>()
-    const nodesById = new Map(filteredNodes.map((item) => [item.id, item]))
-    const isSourceNodeCatalogPending = (sourceNode: Node | undefined) => {
-      if (!sourceNode) return false
-      if (sourceNode.data.type === BlockEnum.Tool) {
-        const needs = getNeededToolCollections((sourceNode.data as ToolNodeType).provider_type)
-        return (
-          (needs.buildIn && buildInTools === undefined) ||
-          (needs.custom && customTools === undefined) ||
-          (needs.workflow && workflowTools === undefined) ||
-          (needs.mcp && mcpTools === undefined)
-        )
-      }
-      if (sourceNode.data.type === BlockEnum.TriggerPlugin) return triggerPlugins === undefined
-      if (
-        sourceNode.data.type === BlockEnum.Agent &&
-        !isAgentV2NodeData(sourceNode.data) &&
-        !isExternalAgentWorkflowPreviewData(sourceNode.data)
-      )
-        return strategyProviders === undefined
-      return false
-    }
     const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, t)
     const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
     const installedPluginIds = new Set(modelProviders.map((p) => extractPluginId(p.provider)))
@@ -833,7 +650,7 @@ export const useChecklist = (
         if (isPluginMissing) {
           errorMessages.push(t(($) => $['nodes.common.pluginNotInstalled'], { ns: 'workflow' }))
         } else {
-          if (node!.data.type === BlockEnum.LLM && !isModelProvidersPending) {
+          if (node!.data.type === BlockEnum.LLM) {
             const llmNodeData = node!.data as LLMNodeType
             const modelProvider = resolveLLMNodeModel(
               llmNodeData.model,
@@ -901,10 +718,8 @@ export const useChecklist = (
             if (hasInvalidVar) break
             if (isSpecialVar(variable[0]!)) continue
             const usedNode = availableVars.find((v) => v.nodeId === variable?.[0])
-            if (!usedNode || !usedNode.vars.some((v) => v.variable === variable?.[1])) {
-              if (isSourceNodeCatalogPending(nodesById.get(variable[0]!))) continue
+            if (!usedNode || !usedNode.vars.some((v) => v.variable === variable?.[1]))
               hasInvalidVar = true
-            }
           }
           if (hasInvalidVar)
             errorMessages.push(t(($) => $['errorMsg.invalidVariable'], { ns: 'workflow' }))
@@ -1018,7 +833,6 @@ export const useChecklist = (
     getToolMessage,
     resourceKind,
     contactLookup,
-    isModelProvidersPending,
   ])
 
   // Test connections belong to Studio. Only workflow errors should block publishing or preview.
@@ -1031,40 +845,7 @@ export const useChecklist = (
     workflowStore.setState({ checklistItems: needWarningNodes })
   }, [needWarningNodes, workflowStore])
 
-  const isValidationPending =
-    isModelProvidersLoading ||
-    isKnowledgeBaseEmbeddingLoading ||
-    isKnowledgeBaseRerankLoading ||
-    isToolsPending ||
-    isStrategyProvidersLoading ||
-    isTriggerPluginsLoading
-
-  const hasValidationLoadError =
-    isModelProvidersError ||
-    isKnowledgeBaseEmbeddingError ||
-    isKnowledgeBaseRerankError ||
-    isToolsError ||
-    isStrategyProvidersError ||
-    isTriggerPluginsError
-
-  const retryValidation = () => {
-    if (isModelProvidersError) void refetchModelProviders()
-    if (isKnowledgeBaseEmbeddingError) void refetchEmbeddingModels()
-    if (isKnowledgeBaseRerankError) void refetchRerankModels()
-    if (isStrategyProvidersError) void refetchStrategyProviders()
-    if (isTriggerPluginsError) void refetchTriggerPlugins()
-    if (isToolsError) refetchTools()
-  }
-
-  return {
-    needWarningNodes,
-    displayItems,
-    testConnections,
-    maxDepth,
-    isValidationPending,
-    hasValidationLoadError,
-    retryValidation,
-  }
+  return { needWarningNodes, displayItems, testConnections, maxDepth }
 }
 
 type PublishChecklistOptions = {
@@ -1088,21 +869,17 @@ export const useChecklistBeforePublish = ({
   const workspaceId = useAtomValue(currentWorkspaceIdAtom)
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const store = useStoreApi()
-  const nodes = useNodes()
-  const publishQueryNeeds = getChecklistQueryNeeds(nodes)
   const { setNodes } = useCollaborativeWorkflow()
   const { nodesMap: nodesExtraData } = useNodesMetaData()
+  const catalogsReady = useDeferredCatalogEnabled()
   const { data: strategyProviders } = useQuery(
     consoleQuery.workspaces.current.agentProviders.get.queryOptions({
-      enabled: publishQueryNeeds.hasLegacyAgent,
+      enabled: catalogsReady,
     }),
-  )
-  const { data: triggerPlugins } = useQuery(
-    allTriggerPluginsQueryOptions(publishQueryNeeds.hasTriggerPlugin),
   )
   const { data: modelProviders = EMPTY_MODEL_PROVIDERS } = useQuery(
     consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions({
-      enabled: publishQueryNeeds.hasLLM,
+      enabled: catalogsReady,
       select: (response) => response.data,
     }),
   )
@@ -1110,23 +887,21 @@ export const useChecklistBeforePublish = ({
   const updateTimeRef = useRef(0)
   const workflowStore = useWorkflowStore()
   const { getNodesAvailableVarList } = useGetNodesAvailableVarList()
-  const { data: embeddingModelList = EMPTY_MODELS } = useQuery(
+  const { data: embeddingModelList = [] } = useQuery(
     consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
-      enabled: publishQueryNeeds.hasKnowledgeBaseEmbedding,
+      enabled: catalogsReady,
       input: { params: { model_type: ModelTypeEnum.textEmbedding } },
       select: (response) => response.data,
     }),
   )
-  const { data: rerankModelList = EMPTY_MODELS } = useQuery(
+  const { data: rerankModelList = [] } = useQuery(
     consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
-      enabled: publishQueryNeeds.hasKnowledgeBaseRerank,
+      enabled: catalogsReady,
       input: { params: { model_type: ModelTypeEnum.rerank } },
       select: (response) => response.data,
     }),
   )
-  const { buildInTools, customTools, workflowTools, mcpTools } = useToolCollections(
-    publishQueryNeeds.tools,
-  )
+  const { buildInTools, customTools, workflowTools } = useToolCollections(catalogsReady)
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const shouldCheckStartNode = resourceKind === 'app'
 
@@ -1135,8 +910,6 @@ export const useChecklistBeforePublish = ({
       data: CommonNodeType<object>,
       datasets: DatasetDetailWithPartialMembersResponse[],
       embeddingProviderModelMap?: Partial<Record<string, ModelItem[]>>,
-      resolvedEmbeddingModelList = embeddingModelList,
-      resolvedRerankModelList = rerankModelList,
     ) => {
       let checkData = data
       if (data.type === BlockEnum.KnowledgeRetrieval) {
@@ -1163,11 +936,11 @@ export const useChecklistBeforePublish = ({
           .embedding_model_provider
         checkData = {
           ...data,
-          _embeddingModelList: resolvedEmbeddingModelList,
+          _embeddingModelList: embeddingModelList,
           _embeddingProviderModelList: modelProviderName
             ? embeddingProviderModelMap?.[modelProviderName]
             : undefined,
-          _rerankModelList: resolvedRerankModelList,
+          _rerankModelList: rerankModelList,
         } as CommonNodeType<KnowledgeBaseNodeType>
       }
       return checkData
@@ -1286,179 +1059,16 @@ export const useChecklistBeforePublish = ({
       }
     }
 
-    const filteredNeeds = getChecklistQueryNeeds(filteredNodes)
-
-    const fetchLatestModelProviders = async (): Promise<ModelProviderSummaryResponse[] | null> => {
-      if (!filteredNeeds.hasLLM) return modelProviders
-      try {
-        const response = await queryClient.query(
-          consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions(),
-        )
-        return response.data
-      } catch (error) {
-        reportRequestError(error)
-        return null
-      }
-    }
-
-    const fetchLatestEmbeddingModels = async () => {
-      if (!filteredNeeds.hasKnowledgeBaseEmbedding) return embeddingModelList
-      try {
-        const response = await queryClient.query(
-          consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
-            input: { params: { model_type: ModelTypeEnum.textEmbedding } },
-          }),
-        )
-        return response.data
-      } catch (error) {
-        reportRequestError(error)
-        return null
-      }
-    }
-
-    const fetchLatestRerankModels = async () => {
-      if (!filteredNeeds.hasKnowledgeBaseRerank) return rerankModelList
-      try {
-        const response = await queryClient.query(
-          consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
-            input: { params: { model_type: ModelTypeEnum.rerank } },
-          }),
-        )
-        return response.data
-      } catch (error) {
-        reportRequestError(error)
-        return null
-      }
-    }
-
-    const fetchLatestBuiltInTools = async () => {
-      if (!filteredNeeds.tools.buildIn) return buildInTools ?? []
-      try {
-        const response = await queryClient.query(
-          consoleQuery.workspaces.current.tools.builtin.get.queryOptions(),
-        )
-        return selectToolsWithProvider(response)
-      } catch (error) {
-        reportRequestError(error)
-        return null
-      }
-    }
-
-    const fetchLatestCustomTools = async () => {
-      if (!filteredNeeds.tools.custom) return customTools ?? []
-      try {
-        const response = await queryClient.query(
-          consoleQuery.workspaces.current.tools.api.get.queryOptions(),
-        )
-        return selectToolsWithProvider(response)
-      } catch (error) {
-        reportRequestError(error)
-        return null
-      }
-    }
-
-    const fetchLatestWorkflowTools = async () => {
-      if (!filteredNeeds.tools.workflow) return workflowTools ?? []
-      try {
-        const response = await queryClient.query(
-          consoleQuery.workspaces.current.tools.workflow.get.queryOptions(),
-        )
-        return selectToolsWithProvider(response)
-      } catch (error) {
-        reportRequestError(error)
-        return null
-      }
-    }
-
-    const fetchLatestMcpTools = async () => {
-      if (!filteredNeeds.tools.mcp) return mcpTools ?? []
-      try {
-        const response = await queryClient.query(
-          consoleQuery.workspaces.current.tools.mcp.get.queryOptions(),
-        )
-        return selectToolsWithProvider(response)
-      } catch (error) {
-        reportRequestError(error)
-        return null
-      }
-    }
-
-    const fetchLatestStrategyProviders = async () => {
-      if (!filteredNeeds.hasLegacyAgent) return strategyProviders
-      try {
-        return await queryClient.query(
-          consoleQuery.workspaces.current.agentProviders.get.queryOptions(),
-        )
-      } catch (error) {
-        reportRequestError(error)
-        return null
-      }
-    }
-
-    const fetchLatestTriggerPlugins = async () => {
-      if (!filteredNeeds.hasTriggerPlugin) return triggerPlugins
-      try {
-        return await queryClient.query(allTriggerPluginsQueryOptions(true))
-      } catch (error) {
-        reportRequestError(error)
-        return null
-      }
-    }
-
-    const [
-      embeddingProviderModelMap,
-      datasets,
-      contactLookup,
-      resolvedModelProviders,
-      resolvedEmbeddingModelList,
-      resolvedRerankModelList,
-      resolvedBuiltInTools,
-      resolvedCustomTools,
-      resolvedWorkflowTools,
-      resolvedMcpTools,
-      resolvedStrategyProviders,
-      resolvedTriggerPlugins,
-    ] = await Promise.all([
+    const [embeddingProviderModelMap, datasets, contactLookup] = await Promise.all([
       fetchKnowledgeBaseProviderModelMap(),
       fetchLatestDatasets(),
       fetchLatestContactLookup(),
-      fetchLatestModelProviders(),
-      fetchLatestEmbeddingModels(),
-      fetchLatestRerankModels(),
-      fetchLatestBuiltInTools(),
-      fetchLatestCustomTools(),
-      fetchLatestWorkflowTools(),
-      fetchLatestMcpTools(),
-      fetchLatestStrategyProviders(),
-      fetchLatestTriggerPlugins(),
     ])
 
-    if (
-      datasets === null ||
-      resolvedModelProviders === null ||
-      resolvedEmbeddingModelList === null ||
-      resolvedRerankModelList === null ||
-      resolvedBuiltInTools === null ||
-      resolvedCustomTools === null ||
-      resolvedWorkflowTools === null ||
-      resolvedMcpTools === null ||
-      resolvedStrategyProviders === null ||
-      resolvedTriggerPlugins === null
-    )
-      return false
+    if (datasets === null) return false
 
-    const installedPluginIds = new Set(
-      resolvedModelProviders.map((p) => extractPluginId(p.provider)),
-    )
-    const map = getNodesAvailableVarList(nodes, {
-      filterVar: () => true,
-      allPluginInfoList: {
-        buildInTools: resolvedBuiltInTools,
-        customTools: resolvedCustomTools,
-        workflowTools: resolvedWorkflowTools,
-        mcpTools: resolvedMcpTools,
-      },
-    })
+    const installedPluginIds = new Set(modelProviders.map((p) => extractPluginId(p.provider)))
+    const map = getNodesAvailableVarList(nodes)
     for (let i = 0; i < filteredNodes.length; i++) {
       const node = filteredNodes[i]
       if (node && isExternalAgentWorkflowPreviewData(node.data)) {
@@ -1525,9 +1135,9 @@ export const useChecklistBeforePublish = ({
         }
         moreDataForCheckValid = getToolCheckParams(
           node!.data as ToolNodeType,
-          resolvedBuiltInTools,
-          resolvedCustomTools,
-          resolvedWorkflowTools,
+          buildInTools || [],
+          customTools || [],
+          workflowTools || [],
           language,
         )
         const authorization = resolveToolAuthorization({ node: node!, nodes })
@@ -1541,33 +1151,10 @@ export const useChecklistBeforePublish = ({
           moreDataForCheckValid = { ...moreDataForCheckValid, notAuthed: false }
       }
 
-      if (
-        isNodePluginMissing(node!.data, {
-          builtInTools: resolvedBuiltInTools,
-          customTools: resolvedCustomTools,
-          workflowTools: resolvedWorkflowTools,
-          mcpTools: resolvedMcpTools,
-          triggerPlugins: resolvedTriggerPlugins,
-          dataSourceList,
-        })
-      ) {
-        toast.error(
-          `[${node!.data.title}] ${t(($) => $['nodes.common.pluginNotInstalled'], { ns: 'workflow' })}`,
-        )
-        return false
-      }
-
       if (node!.data.type === BlockEnum.DataSource)
         moreDataForCheckValid = getDataSourceCheckParams(
           node!.data as DataSourceNodeType,
           dataSourceList || [],
-          language,
-        )
-
-      if (node!.data.type === BlockEnum.TriggerPlugin)
-        moreDataForCheckValid = getTriggerCheckParams(
-          node!.data as PluginTriggerNodeType,
-          resolvedTriggerPlugins,
           language,
         )
 
@@ -1577,8 +1164,8 @@ export const useChecklistBeforePublish = ({
         !isExternalAgentWorkflowPreviewData(node!.data)
       ) {
         const data = node!.data as AgentNodeType
-        const isReadyForCheckValid = !!resolvedStrategyProviders
-        const provider = resolvedStrategyProviders?.find(
+        const isReadyForCheckValid = !!strategyProviders
+        const provider = strategyProviders?.find(
           (provider) => provider.declaration.identity.name === data.agent_strategy_provider_name,
         )
         const strategy = provider?.declaration.strategies?.find(
@@ -1622,13 +1209,7 @@ export const useChecklistBeforePublish = ({
 
       if (isHumanInputV2NodeData(node!.data)) moreDataForCheckValid = contactLookup
 
-      const checkData = getCheckData(
-        node!.data,
-        datasets,
-        embeddingProviderModelMap,
-        resolvedEmbeddingModelList,
-        resolvedRerankModelList,
-      )
+      const checkData = getCheckData(node!.data, datasets, embeddingProviderModelMap)
       const validator = resolveNodeValidator(node!.data, nodesExtraData)
       if (validator) {
         const { errorMessage } = validator(
@@ -1726,20 +1307,16 @@ export const useChecklistBeforePublish = ({
     buildInTools,
     customTools,
     workflowTools,
-    mcpTools,
     language,
     getCheckData,
     queryClient,
     strategyProviders,
-    triggerPlugins,
     modelProviders,
     resourceKind,
     workspaceId,
     deploymentEdition,
     hasUnresolvedItems,
     onCloudDepthLimitExceeded,
-    embeddingModelList,
-    rerankModelList,
   ])
 
   return {
@@ -1751,11 +1328,9 @@ export const useWorkflowRunValidation = () => {
   const { t } = useTranslation(['workflow'] as const)
   const nodes = useNodes()
   const connections = useWorkflowConnections()
-  const { needWarningNodes, isValidationPending, hasValidationLoadError, retryValidation } =
-    useChecklist(nodes, connections)
+  const { needWarningNodes } = useChecklist(nodes, connections)
 
   const validateBeforeRun = () => {
-    if (isValidationPending || hasValidationLoadError) return false
     if (needWarningNodes.length > 0) {
       toast.error(t(($) => $['panel.checklistTip'], { ns: 'workflow' }))
       return false
@@ -1766,9 +1341,6 @@ export const useWorkflowRunValidation = () => {
   return {
     validateBeforeRun,
     hasValidationErrors: needWarningNodes.length > 0,
-    isValidationPending,
-    hasValidationLoadError,
-    retryValidation,
     warningNodes: needWarningNodes,
   }
 }

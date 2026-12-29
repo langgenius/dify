@@ -4,7 +4,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useHotkey } from '@tanstack/react-hotkeys'
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
@@ -30,7 +30,7 @@ const isWorkflowStopEvent = (value: EventEmitterValue) =>
   typeof value !== 'string' && value.type === EVENT_WORKFLOW_STOP
 
 const RunMode = ({ text, disabled = false }: RunModeProps) => {
-  const { t } = useTranslation(['common', 'workflow', 'workflowDebug'])
+  const { t } = useTranslation(['workflow', 'workflowDebug'])
   const {
     handleWorkflowStartRunInWorkflow,
     handleWorkflowTriggerScheduleRunInWorkflow,
@@ -40,13 +40,7 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
   } = useWorkflowStartRun()
   const { handleStopRun } = useWorkflowRun()
   const workflowStore = useWorkflowStore()
-  const {
-    hasValidationErrors,
-    isValidationPending = false,
-    hasValidationLoadError = false,
-    retryValidation,
-    warningNodes,
-  } = useWorkflowRunValidation()
+  const { hasValidationErrors, warningNodes } = useWorkflowRunValidation()
   const status = useStore((s) => s.workflowRunningData?.result.status)
   const isWaitingForExternalAgent = useStore((s) => {
     const run = s.workflowRunningData
@@ -58,27 +52,14 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
   const isListening = useStore((s) => s.isListening)
   const canRun = useHooksStore((s) => s.accessControl.canRun)
   const isRunUnavailable = disabled || !canRun
-  const isRunBlocked = hasValidationErrors || isValidationPending || hasValidationLoadError
-  const isRunDisabled = isRunUnavailable || isRunBlocked
+  const isRunDisabled = isRunUnavailable || hasValidationErrors
 
   const isRunning =
     status === WorkflowRunningStatus.Running || isListening || isWaitingForExternalAgent
 
   const dynamicOptions = useDynamicTestRunOptions()
   const testRunMenuRef = useRef<TestRunMenuRef>(null)
-  const runButtonRef = useRef<HTMLButtonElement>(null)
-  const retryFocusedRef = useRef(false)
-  const [retryPhase, setRetryPhase] = useState<'idle' | 'requested' | 'pending'>('idle')
   const validationHintId = useId()
-
-  if (retryPhase === 'requested' && isValidationPending) setRetryPhase('pending')
-  else if (retryPhase === 'pending' && !isValidationPending) setRetryPhase('idle')
-
-  const handleRetryValidation = () => {
-    if (isValidationPending || !retryValidation) return
-    setRetryPhase('requested')
-    retryValidation()
-  }
 
   const handleToggleTestRunMenu = () => {
     if (isRunDisabled) return
@@ -141,29 +122,14 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
       <ShortcutKbd hotkey={TEST_RUN_MENU_HOTKEY} />
     </>
   )
-  const showValidationTooltip = isRunBlocked && !isRunUnavailable
-  const showRetryButton =
-    !isRunning &&
-    !isRunUnavailable &&
-    Boolean(retryValidation) &&
-    (hasValidationLoadError || retryPhase !== 'idle')
-
-  useLayoutEffect(() => {
-    if (showRetryButton) return
-    if (retryFocusedRef.current) {
-      retryFocusedRef.current = false
-      runButtonRef.current?.focus({ preventScroll: true })
-    }
-  }, [showRetryButton])
-  const runButton = (
+  const disabledRunButton = (
     <Button
-      ref={runButtonRef}
       size="sm"
       variant="ghost-accent"
       className="h-7 px-1.5 system-xs-medium select-none"
-      disabled={isRunDisabled}
+      disabled
       focusableWhenDisabled={!isRunUnavailable}
-      aria-describedby={showValidationTooltip ? validationHintId : undefined}
+      aria-describedby={isRunUnavailable ? undefined : validationHintId}
     >
       {runLabel}
     </Button>
@@ -172,7 +138,18 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
 
   return (
     <div className="flex items-center gap-x-px">
-      {isRunning && !isRunUnavailable ? (
+      {isRunUnavailable ? (
+        disabledRunButton
+      ) : hasValidationErrors && !isRunning ? (
+        <Tooltip>
+          <TooltipTrigger render={disabledRunButton} />
+          <TooltipContent id={validationHintId} role="tooltip">
+            {firstWarning?.title && <div className="system-xs-semibold">{firstWarning.title}</div>}
+            {firstWarning?.errorMessages[0] ??
+              t(($) => $['common.needConnectTip'], { ns: 'workflow' })}
+          </TooltipContent>
+        </Tooltip>
+      ) : isRunning ? (
         <button
           type="button"
           className={cn(
@@ -186,58 +163,17 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
             : t(($) => $['common.running'], { ns: 'workflow' })}
         </button>
       ) : (
-        <Tooltip disabled={!showValidationTooltip}>
-          <TestRunMenu
-            ref={testRunMenuRef}
-            options={dynamicOptions}
-            onSelect={handleTriggerSelect}
-            disabled={isRunDisabled}
-          >
-            <TooltipTrigger render={runButton} />
-          </TestRunMenu>
-          {showValidationTooltip && (
-            <TooltipContent id={validationHintId} role="tooltip">
-              {hasValidationErrors ? (
-                <>
-                  {firstWarning?.title && (
-                    <div className="system-xs-semibold">{firstWarning.title}</div>
-                  )}
-                  {firstWarning?.errorMessages[0] ??
-                    t(($) => $['common.needConnectTip'], { ns: 'workflow' })}
-                </>
-              ) : isValidationPending ? (
-                t(($) => $.loading, { ns: 'common' })
-              ) : (
-                t(($) => $['operation.retry'], { ns: 'common' })
-              )}
-            </TooltipContent>
-          )}
-        </Tooltip>
-      )}
-      {showRetryButton && (
-        <Button
-          size="sm"
-          variant="ghost-accent"
-          aria-label={t(($) => $['operation.retry'], { ns: 'common' })}
-          className="size-7 px-0"
-          disabled={isValidationPending}
-          focusableWhenDisabled
-          onFocus={() => {
-            retryFocusedRef.current = true
-          }}
-          onBlur={() => {
-            retryFocusedRef.current = false
-          }}
-          onClick={handleRetryValidation}
-        >
-          <span
-            aria-hidden
+        <TestRunMenu ref={testRunMenuRef} options={dynamicOptions} onSelect={handleTriggerSelect}>
+          <button
+            type="button"
             className={cn(
-              'size-4 text-text-accent',
-              isValidationPending ? 'i-ri-loader-2-line animate-spin' : 'i-ri-refresh-line',
+              'flex h-7 items-center gap-x-1 rounded-md px-1.5 system-xs-medium text-text-accent hover:bg-state-accent-hover',
             )}
-          />
-        </Button>
+            style={{ userSelect: 'none' }}
+          >
+            {runLabel}
+          </button>
+        </TestRunMenu>
       )}
       {isRunning && !isRunUnavailable && (
         <button

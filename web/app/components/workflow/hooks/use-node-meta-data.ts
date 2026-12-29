@@ -8,23 +8,17 @@ import { useGetLanguage } from '@/context/language'
 import { renderI18nObject } from '@/i18n/metadata'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { matchDataSource } from '../utils/plugin-install-check'
-import { getNeededToolCollections } from '../utils/tool-provider'
+import { useDeferredCatalogEnabled } from './use-deferred-catalog-enabled'
 import { useNodesMetaData } from './use-nodes-meta-data'
 import { useToolCollections } from './use-tool-collections'
 
 export const useNodeMetaData = (node: Node) => {
   const language = useGetLanguage()
-  const { data } = node
-  const toolNeeds =
-    data.type === BlockEnum.Tool
-      ? getNeededToolCollections(data.provider_type)
-      : { buildIn: false, custom: false, workflow: false, mcp: false }
-  const { buildInTools, customTools, workflowTools } = useToolCollections({
-    ...toolNeeds,
-    mcp: false,
-  })
+  const catalogsReady = useDeferredCatalogEnabled()
+  const { buildInTools, customTools, workflowTools } = useToolCollections(catalogsReady)
   const dataSourceList = useStore((s) => s.dataSourceList)
   const availableNodesMetaData = useNodesMetaData()
+  const { data } = node
   const nodeMetaData = availableNodesMetaData.nodesMap?.[getNodeCatalogType(data)]
   const author = useMemo(() => {
     if (data.type === BlockEnum.DataSource)

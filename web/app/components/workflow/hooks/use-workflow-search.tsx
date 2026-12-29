@@ -9,7 +9,7 @@ import { registerWorkflowNodeSearch } from '@/app/components/workflow/goto-anyth
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { BlockEnum } from '../types'
 import { setupNodeSelectionListener } from '../utils/node-navigation'
-import { getWorkflowToolCollectionNeeds } from '../utils/tool-provider'
+import { useDeferredCatalogEnabled } from './use-deferred-catalog-enabled'
 import { useNodesInteractions } from './use-nodes-interactions'
 import { useToolCollections } from './use-tool-collections'
 
@@ -21,9 +21,8 @@ export const useWorkflowSearch = () => {
   const { handleNodeSelect } = useNodesInteractions()
 
   // Filter and process nodes for search
-  const { buildInTools, customTools, workflowTools, mcpTools } = useToolCollections(
-    getWorkflowToolCollectionNeeds(nodes),
-  )
+  const catalogsReady = useDeferredCatalogEnabled()
+  const { buildInTools, customTools, workflowTools, mcpTools } = useToolCollections(catalogsReady)
 
   // Extract tool icon logic - clean separation of concerns
   const getToolIcon = useCallback(

@@ -1,11 +1,5 @@
 import type { Type } from '../nodes/llm/types'
-import type {
-  Node,
-  NodeOutPutVar,
-  ValueSelector,
-  Var,
-  WorkflowPluginCatalogs,
-} from '@/app/components/workflow/types'
+import type { Node, NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
@@ -15,8 +9,7 @@ import {
 } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import useMatchSchemaType from '../nodes/_base/components/variable/use-match-schema-type'
 import { useStore } from '../store/workflow'
-import useNodes from '../store/workflow/use-nodes'
-import { getWorkflowToolCollectionNeeds } from '../utils/tool-provider'
+import { useDeferredCatalogEnabled } from './use-deferred-catalog-enabled'
 import { useToolCollections } from './use-tool-collections'
 import { useWorkflowGraphSnapshot } from './use-workflow'
 
@@ -27,10 +20,9 @@ export const useWorkflowVariables = () => {
   const ragPipelineVariables = useStore((s) => s.ragPipelineVariables)
   const dataSourceList = useStore((s) => s.dataSourceList)
   const { schemaTypeDefinitions } = useMatchSchemaType()
-  const nodes = useNodes()
-  const { buildInTools, customTools, workflowTools, mcpTools } = useToolCollections(
-    getWorkflowToolCollectionNeeds(nodes),
-  )
+
+  const catalogsReady = useDeferredCatalogEnabled()
+  const { buildInTools, customTools, workflowTools, mcpTools } = useToolCollections(catalogsReady)
 
   const getNodeAvailableVars = ({
     parentNode,
@@ -39,7 +31,6 @@ export const useWorkflowVariables = () => {
     filterVar,
     hideEnv,
     hideChatVar,
-    allPluginInfoList,
   }: {
     parentNode?: Node | null
     beforeNodes: Node[]
@@ -47,7 +38,6 @@ export const useWorkflowVariables = () => {
     filterVar: (payload: Var, selector: ValueSelector) => boolean
     hideEnv?: boolean
     hideChatVar?: boolean
-    allPluginInfoList?: Partial<WorkflowPluginCatalogs>
   }): NodeOutPutVar[] => {
     return toNodeAvailableVars({
       parentNode,
@@ -59,11 +49,11 @@ export const useWorkflowVariables = () => {
       ragVariables: ragPipelineVariables,
       filterVar,
       allPluginInfoList: {
-        buildInTools: allPluginInfoList?.buildInTools ?? buildInTools ?? [],
-        customTools: allPluginInfoList?.customTools ?? customTools ?? [],
-        workflowTools: allPluginInfoList?.workflowTools ?? workflowTools ?? [],
-        mcpTools: allPluginInfoList?.mcpTools ?? mcpTools ?? [],
-        dataSourceList: allPluginInfoList?.dataSourceList ?? dataSourceList ?? [],
+        buildInTools: buildInTools || [],
+        customTools: customTools || [],
+        workflowTools: workflowTools || [],
+        mcpTools: mcpTools || [],
+        dataSourceList: dataSourceList || [],
       },
       schemaTypeDefinitions,
     })

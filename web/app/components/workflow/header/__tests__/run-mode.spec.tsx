@@ -18,10 +18,7 @@ const mockHandleWorkflowTriggerPluginRunInWorkflow = vi.fn()
 const mockHandleWorkflowRunAllTriggersInWorkflow = vi.fn()
 const mockHandleStopRun = vi.fn()
 const mockUseWorkflowRunValidation = vi.fn()
-let mockWarningNodes: Array<{ id: string; title?: string; errorMessages: string[] }> = []
-let mockIsValidationPending = false
-let mockHasValidationLoadError = false
-const mockRetryValidation = vi.fn()
+let mockWarningNodes: Array<{ id: string }> = []
 let mockDynamicOptions: TestRunOptions
 
 vi.mock('../../hooks/use-checklist', async (importOriginal) => {
@@ -34,9 +31,6 @@ vi.mock('../../hooks/use-checklist', async (importOriginal) => {
       return {
         warningNodes: mockWarningNodes,
         hasValidationErrors: mockWarningNodes.length > 0,
-        isValidationPending: mockIsValidationPending,
-        hasValidationLoadError: mockHasValidationLoadError,
-        retryValidation: mockRetryValidation,
       }
     },
   }
@@ -69,8 +63,6 @@ vi.mock('@/app/components/base/amplitude/utils', async (importOriginal) => ({
 beforeEach(() => {
   vi.clearAllMocks()
   mockWarningNodes = []
-  mockIsValidationPending = false
-  mockHasValidationLoadError = false
   mockDynamicOptions = {
     userInput: {
       id: 'start',
@@ -181,130 +173,4 @@ it('does not re-render or re-run validation when streaming text chunks arrive, a
       )
   })
   expect(screen.getByRole('button', { name: /workflow.common.run/ })).toBeEnabled()
-})
-
-it('disables Test Run with a loading hint instead of an unconnected error while validation catalogs are pending', async () => {
-  const user = userEvent.setup()
-  mockIsValidationPending = true
-  renderWorkflowComponent(<RunMode />)
-
-  const run = screen.getByRole('button', { name: /workflow.common.run/ })
-  expect(run).toHaveAttribute('aria-disabled', 'true')
-  await user.hover(run)
-  expect(await screen.findByRole('tooltip')).toHaveTextContent('common.loading')
-  expect(screen.getByRole('tooltip')).not.toHaveTextContent('workflow.common.needConnectTip')
-  await user.click(run)
-  await user.keyboard('{Alt>}r{/Alt}')
-  expect(mockHandleWorkflowStartRunInWorkflow).not.toHaveBeenCalled()
-})
-
-it('shows a retry action instead of loading when validation catalogs fail to load', async () => {
-  const user = userEvent.setup()
-  mockHasValidationLoadError = true
-  renderWorkflowComponent(<RunMode />)
-
-  const run = screen.getByRole('button', { name: /workflow.common.run/ })
-  expect(run).toHaveAttribute('aria-disabled', 'true')
-  await user.hover(run)
-  expect(await screen.findByRole('tooltip')).toHaveTextContent('common.operation.retry')
-  expect(screen.getByRole('tooltip')).not.toHaveTextContent('common.loading')
-
-  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
-  expect(mockRetryValidation).toHaveBeenCalledOnce()
-  expect(mockHandleWorkflowStartRunInWorkflow).not.toHaveBeenCalled()
-})
-
-it('keeps the catalog retry action visible when checklist warnings coexist with a catalog load error', async () => {
-  const user = userEvent.setup()
-  mockWarningNodes = [{ id: 'agent-1', title: 'Agent', errorMessages: ['retry'] }]
-  mockHasValidationLoadError = true
-  renderWorkflowComponent(<RunMode />)
-
-  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
-  expect(mockRetryValidation).toHaveBeenCalledOnce()
-  expect(mockHandleWorkflowStartRunInWorkflow).not.toHaveBeenCalled()
-})
-
-it('preserves keyboard focus on Test Run across catalog loading and moves focus from Retry after recovery', async () => {
-  const user = userEvent.setup()
-  mockIsValidationPending = true
-  const { rerender } = renderWorkflowComponent(<RunMode />)
-
-  const run = screen.getByRole('button', { name: /workflow.common.run/ })
-  await user.tab()
-  expect(run).toHaveFocus()
-
-  mockIsValidationPending = false
-  rerender(<RunMode />)
-  expect(screen.getByRole('button', { name: /workflow.common.run/ })).toHaveFocus()
-
-  // Simulate catalog load error -> focus Retry -> activate -> pending keeps Retry mounted -> recovery moves focus to Test Run.
-  mockHasValidationLoadError = true
-  rerender(<RunMode />)
-  const retry = screen.getByRole('button', { name: 'common.operation.retry' })
-  act(() => {
-    retry.focus()
-  })
-  expect(retry).toHaveFocus()
-
-  await user.keyboard('{Enter}')
-  expect(mockRetryValidation).toHaveBeenCalledOnce()
-
-  mockHasValidationLoadError = false
-  mockIsValidationPending = true
-  rerender(<RunMode />)
-  expect(screen.getByRole('button', { name: 'common.operation.retry' })).toHaveFocus()
-
-  mockIsValidationPending = false
-  rerender(<RunMode />)
-  expect(screen.queryByRole('button', { name: 'common.operation.retry' })).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: /workflow.common.run/ })).toHaveFocus()
-})
-
-it('does not reopen the trigger menu after a catalog refresh closes it', async () => {
-  const user = userEvent.setup()
-  mockDynamicOptions.triggers = [
-    {
-      id: 'schedule',
-      type: TriggerType.Schedule,
-      name: 'Daily schedule',
-      nodeId: 'schedule-node',
-      icon: null,
-      enabled: true,
-    },
-  ]
-  const { rerender } = renderWorkflowComponent(
-    <>
-      <RunMode />
-      <button type="button">Other control</button>
-    </>,
-  )
-
-  await user.click(screen.getByRole('button', { name: /workflow.common.run/ }))
-  expect(screen.getByRole('menu')).toBeInTheDocument()
-
-  mockIsValidationPending = true
-  rerender(
-    <>
-      <RunMode />
-      <button type="button">Other control</button>
-    </>,
-  )
-  expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-
-  const otherControl = screen.getByRole('button', { name: 'Other control' })
-  act(() => {
-    otherControl.focus()
-  })
-  expect(otherControl).toHaveFocus()
-
-  mockIsValidationPending = false
-  rerender(
-    <>
-      <RunMode />
-      <button type="button">Other control</button>
-    </>,
-  )
-  expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-  expect(otherControl).toHaveFocus()
 })

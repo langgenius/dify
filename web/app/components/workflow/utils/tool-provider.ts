@@ -1,66 +1,12 @@
-import type { ToolNodeType } from '../nodes/tool/types'
 import type { ToolWithProvider } from '../types'
 import type { CollectionProviderType } from '@/app/components/tools/types'
 import { matchesProviderReference } from '@/utils/provider-reference'
-import { BlockEnum } from '../types'
 
 export type ToolProviderCollections = {
   buildInTools?: ToolWithProvider[]
   customTools?: ToolWithProvider[]
   workflowTools?: ToolWithProvider[]
   mcpTools?: ToolWithProvider[]
-}
-
-export type ToolCollectionNeeds = {
-  buildIn: boolean
-  custom: boolean
-  workflow: boolean
-  mcp: boolean
-}
-
-export function getNeededToolCollections(
-  type: CollectionProviderType | undefined,
-): ToolCollectionNeeds {
-  switch (type) {
-    case 'api':
-      return { buildIn: false, custom: true, workflow: false, mcp: false }
-    case 'mcp':
-      return { buildIn: false, custom: false, workflow: false, mcp: true }
-    case 'workflow':
-      return { buildIn: false, custom: false, workflow: true, mcp: false }
-    case 'plugin':
-    case 'builtin':
-      return { buildIn: true, custom: false, workflow: false, mcp: false }
-    case undefined:
-      // Old DSLs omit the type. All four lists are needed to disambiguate by name.
-      return { buildIn: true, custom: true, workflow: true, mcp: true }
-    default:
-      return { buildIn: false, custom: false, workflow: false, mcp: false }
-  }
-}
-
-export function getWorkflowToolCollectionNeeds(
-  nodes: readonly { data?: unknown }[],
-  includeAll = false,
-): ToolCollectionNeeds {
-  if (includeAll) return { buildIn: true, custom: true, workflow: true, mcp: true }
-  const needs: ToolCollectionNeeds = {
-    buildIn: false,
-    custom: false,
-    workflow: false,
-    mcp: false,
-  }
-  for (const node of nodes) {
-    const data = node.data as Partial<ToolNodeType> | undefined
-    if (data?.type !== BlockEnum.Tool) continue
-    const nodeNeeds = getNeededToolCollections(data.provider_type)
-    needs.buildIn ||= nodeNeeds.buildIn
-    needs.custom ||= nodeNeeds.custom
-    needs.workflow ||= nodeNeeds.workflow
-    needs.mcp ||= nodeNeeds.mcp
-    if (needs.buildIn && needs.custom && needs.workflow && needs.mcp) break
-  }
-  return needs
 }
 
 export function getToolProviders(

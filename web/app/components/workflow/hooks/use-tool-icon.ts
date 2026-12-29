@@ -15,11 +15,8 @@ import { canFindTool } from '@/utils'
 import { useStore } from '../store/workflow'
 import { BlockEnum } from '../types'
 import { matchDataSource } from '../utils/plugin-install-check'
-import {
-  findToolProvider,
-  getNeededToolCollections,
-  getToolProviders,
-} from '../utils/tool-provider'
+import { findToolProvider, getToolProviders } from '../utils/tool-provider'
+import { useDeferredCatalogEnabled } from './use-deferred-catalog-enabled'
 import { useToolCollections } from './use-tool-collections'
 
 const isTriggerPluginNode = (data: Node['data']): data is PluginTriggerNodeType =>
@@ -88,14 +85,10 @@ export const findNodeIcon = (options: NodeIconOptions & { theme?: string }) =>
   resolveIconByTheme(options.theme, findNodeIconSources(options))
 
 export const useToolIconSources = (data?: Node['data']) => {
-  const toolNeeds =
-    data && isToolNode(data)
-      ? getNeededToolCollections(data.provider_type)
-      : { buildIn: false, custom: false, workflow: false, mcp: false }
-  const isTriggerPlugin = Boolean(data && isTriggerPluginNode(data))
-  const { buildInTools, customTools, workflowTools, mcpTools } = useToolCollections(toolNeeds)
+  const catalogsReady = useDeferredCatalogEnabled()
+  const { buildInTools, customTools, workflowTools, mcpTools } = useToolCollections(catalogsReady)
   const dataSourceList = useStore((s) => s.dataSourceList)
-  const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions(isTriggerPlugin))
+  const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions(catalogsReady))
   return useMemo(
     () =>
       findNodeIconSources({
@@ -113,23 +106,10 @@ export const useToolIcon = (data?: Node['data']) => {
   return resolveIconByTheme(useResolvedTheme(), sources) || ''
 }
 
-type ToolIconQueryOptions = {
-  buildIn?: boolean
-  custom?: boolean
-  workflow?: boolean
-  mcp?: boolean
-  triggers?: boolean
-}
-
-export const useGetToolIconSources = (options: ToolIconQueryOptions = {}) => {
-  const { buildIn = true, custom = true, workflow = true, mcp = true, triggers = true } = options
-  const { buildInTools, customTools, workflowTools, mcpTools } = useToolCollections({
-    buildIn,
-    custom,
-    workflow,
-    mcp,
-  })
-  const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions(triggers))
+export const useGetToolIconSources = () => {
+  const catalogsReady = useDeferredCatalogEnabled()
+  const { buildInTools, customTools, workflowTools, mcpTools } = useToolCollections(catalogsReady)
+  const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions(catalogsReady))
   const storeBuiltInTools = useStore((s) => s.buildInTools)
   const storeCustomTools = useStore((s) => s.customTools)
   const storeWorkflowTools = useStore((s) => s.workflowTools)
