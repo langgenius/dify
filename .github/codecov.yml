@@ -17,20 +17,20 @@ flag_management:
   individual_flags:
     - name: web
       paths:
-        - "web/"
+        - 'web/'
       # Four unit shards and three browser shards upload under the web flag.
       after_n_builds: 7
 
     - name: dify-ui
       paths:
-        - "packages/dify-ui/"
+        - 'packages/dify-ui/'
 
     - name: api
       paths:
-        - "api/"
+        - 'api/'
       # Two unit shards, two controller shards, and integration tests upload under the api flag.
       after_n_builds: 5
 
     - name: cli
       paths:
-        - "cli/"
+        - 'cli/'
