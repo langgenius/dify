@@ -433,7 +433,7 @@ def test_workflow_generate_returns_service_result(app: Flask, monkeypatch: pytes
         response = method(api, WorkflowGeneratePayload.model_validate(request.get_json()), "t1")
 
     assert response == {
-        "graph": WorkflowGraph.model_validate(graph).model_dump(mode="json"),
+        "graph": graph,
         "message": "Summarize",
         "app_name": "",
         "icon": "",
@@ -807,8 +807,8 @@ def test_workflow_generate_stream_emits_plan_then_result(app: Flask, monkeypatch
             error="",
             mode="workflow",
         )
-        yield (plan_event.event, plan_event.model_dump(mode="json", exclude={"event"}))
-        yield (result_event.event, result_event.model_dump(mode="json", exclude={"event"}))
+        yield (plan_event.event, plan_event.model_dump(mode="json", exclude={"event"}, exclude_unset=True))
+        yield (result_event.event, result_event.model_dump(mode="json", exclude={"event"}, exclude_unset=True))
 
     monkeypatch.setattr(generator_module.WorkflowGeneratorService, "generate_workflow_graph_stream", _stream)
 
