@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
 import { mergePolicies } from '../policies/merge'
@@ -30,6 +32,20 @@ describe('mergePolicies', () => {
 })
 
 describe('freshness policies', () => {
+  it('rechecks log access on reopen without reloading pages on window focus', () => {
+    const options = consoleQuery.agent.byAgentId.logs.byConversationId.messages.get.infiniteOptions(
+      {
+        input: (page: number) => ({
+          params: { agent_id: 'agent', conversation_id: 'conversation' },
+          query: { page },
+        }),
+        initialPageParam: 1,
+        getNextPageParam: () => undefined,
+      },
+    )
+    expect(options).toMatchObject({ refetchOnWindowFocus: false, gcTime: 0, staleTime: 0 })
+  })
+
   it('revalidates a saved token whenever its form opens', () => {
     const options = consoleQuery.account.personalAccessTokens.byTokenId.get.queryOptions({
       input: { params: { token_id: 'token-1' } },

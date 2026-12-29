@@ -1,9 +1,10 @@
 import json
+import re
 import uuid
-from collections.abc import Generator
+from copy import deepcopy
 
 import pytest
-from pytest_mock import MockerFixture
+from pydantic import JsonValue
 from sqlalchemy.orm import Session
 
 from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom
@@ -12,6 +13,7 @@ from core.app.apps.agent_chat.app_config_manager import (
     AgentChatAppConfigManager,
 )
 from core.entities.agent_entities import PlanningStrategy
+from models.dataset import Dataset
 from models.enums import ConversationFromSource
 from models.model import App, AppMode, AppModelConfig, Conversation
 
@@ -48,22 +50,6 @@ def _conversation() -> Conversation:
         _inputs={},
         from_source=ConversationFromSource.CONSOLE,
     )
-
-
-_CURRENT_SESSION: Session | None = None
-
-
-@pytest.fixture(autouse=True)
-def _bind_unbound_session(unbound_session: Session) -> Generator[None]:
-    global _CURRENT_SESSION
-    _CURRENT_SESSION = unbound_session
-    yield
-    _CURRENT_SESSION = None
-
-
-def _session() -> Session:
-    assert _CURRENT_SESSION is not None
-    return _CURRENT_SESSION
 
 
 class TestAgentChatAppConfigManagerGetAppConfig:
@@ -142,200 +128,153 @@ class TestAgentChatAppConfigManagerGetAppConfig:
 
 
 class TestAgentChatAppConfigManagerConfigValidate:
-    def test_config_validate_filters_related_keys(self, mocker: MockerFixture) -> None:
-        config: dict[str, object] = {
-            "model": {},
-            "user_input_form": {},
-            "file_upload": {},
-            "prompt_template": {},
-            "agent_mode": {},
-            "opening_statement": {},
-            "suggested_questions_after_answer": {},
-            "speech_to_text": {},
-            "text_to_speech": {},
-            "retriever_resource": {},
-            "dataset": {},
-            "moderation": {},
+    def test_config_validate_filters_related_keys(
+        self, monkeypatch: pytest.MonkeyPatch, unbound_session: Session
+    ) -> None:
+        def validate_model(tenant_id: str, config: dict[str, JsonValue]) -> tuple[dict[str, JsonValue], list[str]]:
+            """Stand in for the model validator, the only one that needs the plugin daemon here."""
+            assert tenant_id == "tenant"
+            return config, ["model"]
+
+        monkeypatch.setattr(
+            "core.app.apps.agent_chat.app_config_manager.ModelConfigManager.validate_and_set_defaults", validate_model
+        )
+        # One configured key per validator, so a validator whose result is dropped loses its value.
+        configured: dict[str, JsonValue] = {
+            "model": {"provider": "langgenius/openai/openai", "name": "m", "mode": "chat"},
+            "user_input_form": [{"text-input": {"label": "Name", "variable": "name", "required": True}}],
+            "external_data_tools": [{"enabled": False, "variable": "weather", "type": "api", "config": {}}],
+            "file_upload": {"allowed_file_types": ["image"], "number_limits": 3},
+            "pre_prompt": "Help {{name}}.",
+            "opening_statement": "Hello",
+            "suggested_questions": ["b", "a", "b"],
+            "suggested_questions_after_answer": {"enabled": True},
+            "speech_to_text": {"enabled": True},
+            "text_to_speech": {"enabled": True, "voice": "alloy", "language": "en"},
+            "retriever_resource": {"enabled": True},
+        }
+        tool: dict[str, JsonValue] = {
+            "provider_type": "builtin",
+            "provider_id": "p1",
+            "tool_name": "tool",
+            "tool_parameters": {},
+        }
+        raw_config: dict[str, JsonValue] = {
+            **deepcopy(configured),
+            # Only the agent validator turns this blank switch into False; the dataset validator keeps it.
+            "agent_mode": {"enabled": True, "strategy": "function_call", "tools": [{**deepcopy(tool), "enabled": ""}]},
+            "sensitive_word_avoidance": {"enabled": False, "type": "", "config": {}},
+            "more_like_this": {"enabled": True},
             "extra": "value",
         }
 
-        def return_with_key(key: str) -> tuple[dict[str, object], list[str]]:
-            return config, [key]
+        filtered = AgentChatAppConfigManager.config_validate("tenant", raw_config, unbound_session)
 
-        mocker.patch(
-            "core.app.apps.agent_chat.app_config_manager.ModelConfigManager.validate_and_set_defaults",
-            side_effect=lambda _tenant_id, _cfg: return_with_key("model"),
-        )
-        mocker.patch(
-            "core.app.apps.agent_chat.app_config_manager.BasicVariablesConfigManager.validate_and_set_defaults",
-            side_effect=lambda _tenant_id, _cfg: return_with_key("user_input_form"),
-        )
-        mocker.patch(
-            "core.app.apps.agent_chat.app_config_manager.FileUploadConfigManager.validate_and_set_defaults",
-            side_effect=lambda _cfg: return_with_key("file_upload"),
-        )
-        mocker.patch(
-            "core.app.apps.agent_chat.app_config_manager.PromptTemplateConfigManager.validate_and_set_defaults",
-            side_effect=lambda _app_mode, _cfg: return_with_key("prompt_template"),
-        )
-        mocker.patch.object(
-            AgentChatAppConfigManager,
-            "validate_agent_mode_and_set_defaults",
-            side_effect=lambda _tenant_id, _cfg, _session: return_with_key("agent_mode"),
-        )
-        mocker.patch(
-            "core.app.apps.agent_chat.app_config_manager.OpeningStatementConfigManager.validate_and_set_defaults",
-            side_effect=lambda _cfg: return_with_key("opening_statement"),
-        )
-        mocker.patch(
-            "core.app.apps.agent_chat.app_config_manager.SuggestedQuestionsAfterAnswerConfigManager.validate_and_set_defaults",
-            side_effect=lambda _cfg: return_with_key("suggested_questions_after_answer"),
-        )
-        mocker.patch(
-            "core.app.apps.agent_chat.app_config_manager.SpeechToTextConfigManager.validate_and_set_defaults",
-            side_effect=lambda _cfg: return_with_key("speech_to_text"),
-        )
-        mocker.patch(
-            "core.app.apps.agent_chat.app_config_manager.TextToSpeechConfigManager.validate_and_set_defaults",
-            side_effect=lambda _cfg: return_with_key("text_to_speech"),
-        )
-        mocker.patch(
-            "core.app.apps.agent_chat.app_config_manager.RetrievalResourceConfigManager.validate_and_set_defaults",
-            side_effect=lambda _cfg: return_with_key("retriever_resource"),
-        )
-        mocker.patch(
-            "core.app.apps.agent_chat.app_config_manager.DatasetConfigManager.validate_and_set_defaults",
-            side_effect=lambda _tenant_id, _app_mode, _cfg, _session: return_with_key("dataset"),
-        )
-        mocker.patch(
-            "core.app.apps.agent_chat.app_config_manager.SensitiveWordAvoidanceConfigManager.validate_and_set_defaults",
-            side_effect=lambda _tenant_id, _cfg: return_with_key("moderation"),
-        )
-
-        filtered = AgentChatAppConfigManager.config_validate("tenant", config, _session())
-        assert set(filtered.keys()) == {
-            "model",
-            "user_input_form",
-            "file_upload",
-            "prompt_template",
-            "agent_mode",
-            "opening_statement",
-            "suggested_questions_after_answer",
-            "speech_to_text",
-            "text_to_speech",
-            "retriever_resource",
-            "dataset",
-            "moderation",
+        expected: dict[str, JsonValue] = {
+            **configured,
+            "prompt_type": "simple",
+            "chat_prompt_config": {},
+            "completion_prompt_config": {},
+            "agent_mode": {"enabled": True, "strategy": "function_call", "tools": [{**tool, "enabled": False}]},
+            "dataset_configs": {
+                "retrieval_model": "single",
+                "datasets": {"strategy": "router", "datasets": []},
+            },
+            "dataset_query_variable": None,
+            "sensitive_word_avoidance": {"enabled": False},
         }
-        assert "extra" not in filtered
+        assert filtered == expected
 
 
 class TestValidateAgentModeAndSetDefaults:
-    def test_defaults_when_missing(self) -> None:
-        config: dict[str, object] = {}
-        updated, keys = AgentChatAppConfigManager.validate_agent_mode_and_set_defaults("tenant", config, _session())
-        assert "agent_mode" in updated
-        assert updated["agent_mode"]["enabled"] is False
-        assert updated["agent_mode"]["tools"] == []
+    @pytest.mark.parametrize("config", [{}, {"agent_mode": []}], ids=["missing", "empty-list"])
+    def test_defaults(self, config: dict[str, JsonValue], unbound_session: Session) -> None:
+        updated, keys = AgentChatAppConfigManager.validate_agent_mode_and_set_defaults(
+            "tenant", config, unbound_session
+        )
+        assert updated == {"agent_mode": {"enabled": False, "strategy": "router", "tools": []}}
         assert keys == ["agent_mode"]
 
     @pytest.mark.parametrize(
-        "agent_mode",
-        ["invalid", 123],
+        ("agent_mode", "message"),
+        [
+            pytest.param("invalid", "agent_mode must be of object type", id="agent-mode-string"),
+            pytest.param(123, "agent_mode must be of object type", id="agent-mode-number"),
+            pytest.param({"enabled": "yes"}, "enabled in agent_mode must be of boolean type", id="enabled"),
+            pytest.param(
+                {"enabled": True, "strategy": "invalid"},
+                "strategy in agent_mode must be in the specified strategy list",
+                id="strategy",
+            ),
+            pytest.param(
+                {"enabled": True, "tools": "not-list"}, "tools in agent_mode must be a list of objects", id="tools"
+            ),
+            pytest.param(
+                {"enabled": True, "tools": [{"dataset": {"enabled": True}}]},
+                "id is required in dataset",
+                id="dataset-without-id",
+            ),
+            pytest.param(
+                {"enabled": True, "tools": [{"dataset": {"enabled": True, "id": "bad"}}]},
+                "id in dataset must be of UUID type",
+                id="dataset-id",
+            ),
+            pytest.param(
+                {
+                    "enabled": True,
+                    "tools": [{"dataset": {"enabled": "yes", "id": "7f3c1c52-5d0e-4a8e-9f0b-2b1f6f0f7a11"}}],
+                },
+                "enabled in agent_mode.tools must be of boolean type",
+                id="old-tool-enabled",
+            ),
+        ],
     )
-    def test_agent_mode_type_validation(self, agent_mode: str | int) -> None:
-        with pytest.raises(ValueError, match="agent_mode must be of object type"):
+    def test_invalid_agent_mode(self, agent_mode: JsonValue, message: str, unbound_session: Session) -> None:
+        with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
             AgentChatAppConfigManager.validate_agent_mode_and_set_defaults(
-                "tenant", {"agent_mode": agent_mode}, _session()
+                "tenant", {"agent_mode": agent_mode}, unbound_session
             )
 
-    def test_agent_mode_empty_list_defaults(self) -> None:
-        config: dict[str, object] = {"agent_mode": []}
-        updated, _ = AgentChatAppConfigManager.validate_agent_mode_and_set_defaults("tenant", config, _session())
-        assert updated["agent_mode"]["enabled"] is False
-        assert updated["agent_mode"]["tools"] == []
-
-    def test_enabled_must_be_bool(self) -> None:
-        with pytest.raises(ValueError, match="enabled in agent_mode must be of boolean type"):
-            AgentChatAppConfigManager.validate_agent_mode_and_set_defaults(
-                "tenant", {"agent_mode": {"enabled": "yes"}}, _session()
-            )
-
-    def test_strategy_must_be_valid(self) -> None:
-        with pytest.raises(ValueError, match="strategy in agent_mode must be in the specified strategy list"):
-            AgentChatAppConfigManager.validate_agent_mode_and_set_defaults(
-                "tenant", {"agent_mode": {"enabled": True, "strategy": "invalid"}}, _session()
-            )
-
-    def test_tools_must_be_list(self) -> None:
-        with pytest.raises(ValueError, match="tools in agent_mode must be a list of objects"):
-            AgentChatAppConfigManager.validate_agent_mode_and_set_defaults(
-                "tenant", {"agent_mode": {"enabled": True, "tools": "not-list"}}, _session()
-            )
-
-    def test_old_tool_dataset_requires_id(self) -> None:
-        with pytest.raises(ValueError, match="id is required in dataset"):
-            AgentChatAppConfigManager.validate_agent_mode_and_set_defaults(
-                "tenant", {"agent_mode": {"enabled": True, "tools": [{"dataset": {"enabled": True}}]}}, _session()
-            )
-
-    def test_old_tool_dataset_id_must_be_uuid(self) -> None:
-        with pytest.raises(ValueError, match="id in dataset must be of UUID type"):
-            AgentChatAppConfigManager.validate_agent_mode_and_set_defaults(
-                "tenant",
-                {"agent_mode": {"enabled": True, "tools": [{"dataset": {"enabled": True, "id": "bad"}}]}},
-                _session(),
-            )
-
-    def test_old_tool_dataset_id_not_exists(self, mocker: MockerFixture) -> None:
-        mocker.patch(
-            "core.app.apps.agent_chat.app_config_manager.DatasetConfigManager.is_dataset_exists",
-            return_value=False,
+    def test_old_tool_dataset_id_not_exists(self, sqlite_session: Session) -> None:
+        foreign_dataset = Dataset(
+            id=str(uuid.uuid4()), tenant_id="other-tenant", name="Foreign dataset", created_by="user"
         )
-        dataset_id = str(uuid.uuid4())
-        with pytest.raises(ValueError, match="Dataset ID does not exist, please check your permission\\."):
-            AgentChatAppConfigManager.validate_agent_mode_and_set_defaults(
-                "tenant",
-                {"agent_mode": {"enabled": True, "tools": [{"dataset": {"enabled": True, "id": dataset_id}}]}},
-                _session(),
-            )
+        sqlite_session.add(foreign_dataset)
+        sqlite_session.commit()
 
-    def test_old_tool_enabled_must_be_bool(self) -> None:
-        with pytest.raises(ValueError, match="enabled in agent_mode\\.tools must be of boolean type"):
-            AgentChatAppConfigManager.validate_agent_mode_and_set_defaults(
-                "tenant",
-                {"agent_mode": {"enabled": True, "tools": [{"dataset": {"enabled": "yes", "id": str(uuid.uuid4())}}]}},
-                _session(),
-            )
+        for dataset_id in (foreign_dataset.id, str(uuid.uuid4())):
+            with pytest.raises(ValueError, match=r"^Dataset ID does not exist, please check your permission\.$"):
+                AgentChatAppConfigManager.validate_agent_mode_and_set_defaults(
+                    "tenant",
+                    {"agent_mode": {"enabled": True, "tools": [{"dataset": {"enabled": True, "id": dataset_id}}]}},
+                    sqlite_session,
+                )
 
     @pytest.mark.parametrize("missing_key", ["provider_type", "provider_id", "tool_name", "tool_parameters"])
-    def test_new_style_tool_requires_fields(self, missing_key: str) -> None:
-        tool = {"enabled": True, "provider_type": "type", "provider_id": "id", "tool_name": "tool"}
+    def test_new_style_tool_requires_fields(self, missing_key: str, unbound_session: Session) -> None:
+        # The fields are checked in this order, so the first missing one is reported.
+        tool: dict[str, JsonValue] = {
+            "enabled": True,
+            "provider_type": "type",
+            "provider_id": "id",
+            "tool_name": "tool",
+        }
         tool.pop(missing_key, None)
-        with pytest.raises(
-            ValueError,
-            match=(
-                "(?:provider_id is required in agent_mode\\.tools|provider_type is "
-                "required in agent_mode\\.tools|tool_name is required in "
-                "agent_mode\\.tools|tool_parameters is required in agent_mode\\.tools)"
-            ),
-        ):
+        with pytest.raises(ValueError, match=rf"^{missing_key} is required in agent_mode\.tools$"):
             AgentChatAppConfigManager.validate_agent_mode_and_set_defaults(
-                "tenant", {"agent_mode": {"enabled": True, "tools": [tool]}}, _session()
+                "tenant", {"agent_mode": {"enabled": True, "tools": [tool]}}, unbound_session
             )
 
-    def test_valid_old_and_new_style_tools(self, mocker: MockerFixture) -> None:
-        mocker.patch(
-            "core.app.apps.agent_chat.app_config_manager.DatasetConfigManager.is_dataset_exists",
-            return_value=True,
-        )
-        dataset_id = str(uuid.uuid4())
+    def test_valid_old_and_new_style_tools(self, sqlite_session: Session) -> None:
+        dataset = Dataset(id=str(uuid.uuid4()), tenant_id="tenant", name="Dataset", created_by="user")
+        sqlite_session.add(dataset)
+        sqlite_session.commit()
         config: dict[str, object] = {
             "agent_mode": {
                 "enabled": True,
                 "strategy": PlanningStrategy.ROUTER.value,
                 "tools": [
-                    {"dataset": {"id": dataset_id}},
+                    {"dataset": {"id": dataset.id}},
                     {
                         "provider_type": "builtin",
                         "provider_id": "p1",
@@ -346,7 +285,7 @@ class TestValidateAgentModeAndSetDefaults:
             }
         }
 
-        updated, _ = AgentChatAppConfigManager.validate_agent_mode_and_set_defaults("tenant", config, _session())
+        updated, _ = AgentChatAppConfigManager.validate_agent_mode_and_set_defaults("tenant", config, sqlite_session)
         assert updated["agent_mode"]["tools"][0]["dataset"]["enabled"] is False
         assert updated["agent_mode"]["tools"][1]["enabled"] is False
 
@@ -363,7 +302,7 @@ class TestValidateAgentModeAndSetDefaults:
             pytest.param(["tool"], id="list"),
         ],
     )
-    def test_tool_entries_must_be_non_empty_objects(self, tool: object) -> None:
+    def test_tool_entries_must_be_non_empty_objects(self, tool: JsonValue, unbound_session: Session) -> None:
         config = {
             "agent_mode": {
                 "enabled": True,
@@ -372,4 +311,4 @@ class TestValidateAgentModeAndSetDefaults:
             }
         }
         with pytest.raises(ValueError, match=r"Each item in agent_mode\.tools must be a non-empty object"):
-            AgentChatAppConfigManager.validate_agent_mode_and_set_defaults("tenant", config, _session())
+            AgentChatAppConfigManager.validate_agent_mode_and_set_defaults("tenant", config, unbound_session)

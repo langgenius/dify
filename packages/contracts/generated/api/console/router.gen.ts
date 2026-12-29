@@ -17,7 +17,6 @@ import { codeBasedExtension } from './code-based-extension/orpc.gen.ts'
 import { compliance } from './compliance/orpc.gen.ts'
 import { dataSource } from './data-source/orpc.gen.ts'
 import { datasets } from './datasets/orpc.gen.ts'
-import { difyBuilder } from './dify-builder/orpc.gen.ts'
 import { emailCodeLogin } from './email-code-login/orpc.gen.ts'
 import { emailRegister } from './email-register/orpc.gen.ts'
 import { byEvaluateTargetType } from './evaluate-target-type/orpc.gen.ts'
@@ -38,6 +37,7 @@ import { instructionGenerate } from './instruction-generate/orpc.gen.ts'
 import { knowledgeFs } from './knowledge-fs/orpc.gen.ts'
 import { login } from './login/orpc.gen.ts'
 import { logout } from './logout/orpc.gen.ts'
+import { mcp } from './mcp/orpc.gen.ts'
 import { notification } from './notification/orpc.gen.ts'
 import { notion } from './notion/orpc.gen.ts'
 import { oauth } from './oauth/orpc.gen.ts'
@@ -84,7 +84,6 @@ const communityContract = {
   compliance,
   dataSource,
   datasets,
-  difyBuilder,
   emailCodeLogin,
   emailRegister,
   evaluation,
@@ -104,6 +103,7 @@ const communityContract = {
   knowledgeFs,
   login,
   logout,
+  mcp,
   notification,
   notion,
   oauth,

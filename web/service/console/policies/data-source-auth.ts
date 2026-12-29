@@ -2,6 +2,9 @@ import type { QueryClient } from '@tanstack/react-query'
 import type { ConsolePolicies, ConsoleQuery } from './types'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 
+// The pipeline catalog says which data sources are authorized.
+const catalogMeta = { alsoInvalidate: ['rag.pipelines.datasourcePlugins'] }
+
 export function dataSourceAuthPolicies(
   consoleQuery: ConsoleQuery,
 ): Pick<ConsolePolicies, 'auth' | 'notion'> {
@@ -16,6 +19,7 @@ export function dataSourceAuthPolicies(
           byProviderId: {
             post: {
               mutationOptions: {
+                meta: catalogMeta,
                 onSuccess: (_data, { params }, _result, { client }) =>
                   invalidateDataSourceCredentialQueries(consoleQuery, client, params.provider_id),
               },
@@ -24,6 +28,7 @@ export function dataSourceAuthPolicies(
             update: {
               post: {
                 mutationOptions: {
+                  meta: catalogMeta,
                   onSuccess: (_data, { params }, _result, { client }) =>
                     invalidateDataSourceCredentialQueries(consoleQuery, client, params.provider_id),
                 },
@@ -32,12 +37,14 @@ export function dataSourceAuthPolicies(
             customClient: {
               post: {
                 mutationOptions: {
+                  meta: catalogMeta,
                   onSuccess: (_data, { params }, _result, { client }) =>
                     invalidateDataSourceCredentialQueries(consoleQuery, client, params.provider_id),
                 },
               },
               delete: {
                 mutationOptions: {
+                  meta: catalogMeta,
                   onSuccess: (_data, { params }, _result, { client }) =>
                     invalidateDataSourceCredentialQueries(consoleQuery, client, params.provider_id),
                 },
@@ -47,6 +54,7 @@ export function dataSourceAuthPolicies(
             default: {
               post: {
                 mutationOptions: {
+                  meta: catalogMeta,
                   onSuccess: (_data, { params }, _result, { client }) =>
                     invalidateDataSourceCredentialQueries(consoleQuery, client, params.provider_id),
                 },
@@ -55,6 +63,7 @@ export function dataSourceAuthPolicies(
             delete: {
               post: {
                 mutationOptions: {
+                  meta: catalogMeta,
                   onSuccess: (_data, { params }, _result, { client }) =>
                     invalidateDataSourceCredentialQueries(consoleQuery, client, params.provider_id),
                 },

@@ -11,6 +11,12 @@ from models.agent import Agent, AgentConfigDraft, AgentConfigDraftType, AgentCon
 from models.agent_config_entities import AgentSoulConfig
 from models.model import UploadFile
 from repositories.agent.agent_drafts import find_agent_snapshot
+from repositories.agent.agent_skill_bindings import read_workspace_skill_sources
+from repositories.agent.composer_candidate_repository import (
+    advance_composer_revision,
+    agent_composer_scope,
+    is_managed_composer,
+)
 from repositories.file.file_grant_repository import find_file_row
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.agent_config_contracts import AgentConfigSelection, AgentConfigVersionKind
@@ -21,6 +27,8 @@ from services.agent.config_assets_store import (
     AgentConfigTarget,
     AgentConfigTargetError,
     AgentConfigTargetErrorCode,
+    WorkspaceSkillSelection,
+    WorkspaceSkillSource,
 )
 from services.entities.file_grant_entities import FileKind
 from services.file_reference_parser import added_trusted_upload_file_ids
@@ -46,6 +54,11 @@ class AgentConfigRepository:
     def __init__(self, *, session_factory: Callable[[], Session]) -> None:
         """Use the supplied session factory to load and persist one exact version at a time."""
         self._session_factory = session_factory
+
+    def read_workspace_skills(self, selection: WorkspaceSkillSelection) -> tuple[WorkspaceSkillSource, ...]:
+        """Return the scoped bindings and archive keys after releasing the read session."""
+        with self._session_factory() as session:
+            return read_workspace_skill_sources(session, selection)
 
     def get_config_target(self, selection: AgentConfigSelection) -> AgentConfigTarget:
         """Load the exact version and validate its Soul before closing the read session."""
@@ -187,7 +200,7 @@ class _AgentConfigEdit:
         )
 
     def commit(self) -> None:
-        """Persist the edited Soul after a successful use case, keeping snapshots immutable."""
+        """Commit the locked Soul and invalidate managed Composer reads of a changed draft."""
         if self._locked is None:
             return
         version, target = self._locked
@@ -200,5 +213,11 @@ class _AgentConfigEdit:
             lock_and_validate_owned_upload_files_in_session(
                 self._session, tenant_id=self._selection.tenant_id, upload_file_ids=tuple(sorted(added_ids))
             )
+        changed = version.config_snapshot_dict != target.agent_soul.model_dump(mode="json")
         version.config_snapshot = target.agent_soul
+        if changed and version.draft_type == AgentConfigDraftType.DRAFT:
+            tenant_id = self._selection.tenant_id
+            scope = agent_composer_scope(self._selection.agent_id)
+            if is_managed_composer(self._session, tenant_id=tenant_id, scope=scope):
+                advance_composer_revision(self._session, tenant_id=tenant_id, scope=scope)
         self._session.commit()
