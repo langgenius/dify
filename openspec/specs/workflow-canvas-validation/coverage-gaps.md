@@ -12,7 +12,8 @@ This baseline documents existing behavior. `untested` means that no test has yet
 | A disconnected island contains a configured output | untested | Check both warnings before and after connecting the island. |
 | Container membership only satisfies connectivity | untested | Assert the isolated child retains its configuration error. |
 | Distinguish missing entry from missing output | untested | Compare Start-only app modes. |
-| Revalidate the current graph before publishing | untested | Check fresh dependencies and first failure order. |
+| Revalidate the current graph before publishing | untested | Check fresh dependencies, first failure order and Call Agent revalidation after draft sync. |
+| An unpublished Call Agent target blocks publication only | untested | Verify the same finding blocks publication while leaving the test run available. |
 | Repair the last blocking issue | untested | Check both actions with only a test connection missing. |
 | Dataset refresh fails after a clean checklist | untested | Confirm no publish attempt after lookup failure. |
 | Determine the applicable depth limit | untested | Compare plan lookup failure with the configured local limit. |
@@ -40,7 +41,8 @@ This baseline documents existing behavior. `untested` means that no test has yet
 | An attachment supplies the entire query | untested | Clear the sole attachment and check the resulting error. |
 | Change the classic retrieval mix | untested | Contrast external-only and mixed datasets. |
 | Select an authorization source | untested | Cover workspace, direct and reused credentials. |
-| Check required tool values | untested | Compare raw, typed and multiple settings. |
+| Check required tool values | untested | Compare missing inputs, empty selectors and wrapped setting values. |
+| Empty multiple selections differ between tool inputs and settings | untested | Exercise both fields through the catalog and checklist together. |
 | Reject indirect authorization | untested | Verify a chain with an authorized root. |
 | Trigger on another branch conflicts with end-user authorization | untested | Check path independence with a test connection. |
 | Check a native Agent V2 job | untested | Cover reserved markers, routes and inline dependencies. |

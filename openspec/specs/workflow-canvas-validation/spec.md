@@ -64,14 +64,22 @@ The checklist SHALL consider executable nodes only. Apps require Start (User Inp
 
 ### Requirement: Separate live issues from publication checks
 
-The checklist SHALL associate configuration errors, invalid references, duplicate outputs and disconnection with the affected node. A node can have several independent issues even when its own field check returns a single message. Correcting the draft SHALL remove resolved issues. An error message or disconnection blocks checklist-gated preview and app publication. A missing Studio test connection alone does not.
+The checklist SHALL show each node's configuration errors, invalid references, duplicate outputs and disconnection together, even when its field check returns a single message. It SHALL remove resolved issues after edits. Local node errors and disconnection block checklist-gated preview and app publication. A missing Studio test connection alone blocks neither. Call Agent reference checks SHALL gate publication only.
 
 #### Scenario: Revalidate the current graph before publishing
 
 - **WHEN** app publication passes the depth and unresolved checklist checks
 - **THEN** the editor refreshes referenced classic datasets, verifies contacts and rechecks external Agents, stopping on a failed or superseded dataset lookup
 - **AND** it checks current nodes in canvas order, stops at the first failure and identifies the node by title
-- **AND** after individual nodes pass it checks required entries and types before allowing the publish attempt
+- **AND** after individual nodes pass it checks required entries and types
+- **AND** for an app with a bound Agent V2 node, the editor rechecks Call Agent references after synchronizing the draft and stops publication if the result is invalid or incomplete
+
+#### Scenario: An unpublished Call Agent target blocks publication only
+
+- **GIVEN** the graph passes local validation and an Agent V2 node calls an unpublished Agent
+- **WHEN** the editor receives the publication check results
+- **THEN** the checklist displays the finding on the calling node and blocks publication
+- **AND** the finding does not prevent the user from starting a test run
 
 #### Scenario: Repair the last blocking issue
 
@@ -277,9 +285,15 @@ For Tool, Plugin Trigger and Data Source nodes with a plugin identifier, the che
 
 #### Scenario: Check required tool values
 
-- **WHEN** a tool declares required inputs or settings
-- **THEN** absent, null or empty-string values and empty multiple selections fail
+- **WHEN** the checklist resolves required inputs or settings from the tool catalog
+- **THEN** absent, null or empty-string values fail
 - **AND** variable inputs require selectors and a typed setting must have a nonempty inner value, including a nonempty array when supplied as an array
+
+#### Scenario: Empty multiple selections differ between tool inputs and settings
+
+- **GIVEN** a tool with a required multiple-selection input (`form=llm`) and a required multiple-selection setting (`form=form`)
+- **WHEN** the user supplies an empty array as a constant for each field in turn, keeping the other field valid
+- **THEN** the checklist accepts the empty input but reports the empty setting as missing
 
 #### Scenario: Reject indirect authorization
 
