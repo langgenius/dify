@@ -1,24 +1,27 @@
-import type { CallTargetIdentity } from '@dify/contracts/api/console/agent/types.gen'
+import type { TargetKind } from '@dify/contracts/api/console/agent/types.gen'
 import type { AppIconProps } from '@/app/components/base/app-icon'
 import { Badge } from '@langgenius/dify-ui/badge'
+import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 
 export function CallAgentAvatar({
   kind,
   icon,
-  compact = false,
+  size = 'small',
+  className,
 }: {
-  kind: CallTargetIdentity['kind']
+  kind: TargetKind
   icon: AppIconProps['icon']
-  compact?: boolean
+  size?: AppIconProps['size']
+  className?: string
 }) {
   return (
     <AppIcon
       icon={icon}
       shape="circle"
-      size="small"
-      className={compact ? 'size-5 shrink-0 text-sm' : 'shrink-0'}
+      size={size}
+      className={cn('shrink-0', className)}
       fallback={
         kind === 'external'
           ? { content: '🔗', background: 'var(--color-components-icon-bg-midnight-soft)' }
