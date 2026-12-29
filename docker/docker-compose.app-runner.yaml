@@ -1,5 +1,5 @@
-# Local debug Docker Compose overlay for testing the App Runtime Host and Dedicated App Runner
-# alongside the full Dify stack built from source.
+# Local debug Docker Compose overlay for building and running the App Runtime Host
+# and Dedicated App Runner from source alongside the full Dify stack.
 #
 # Usage (from docker/):
 #   docker compose -f docker-compose.yaml -f docker-compose.app-runner.yaml up -d --build
@@ -15,8 +15,8 @@ x-api-build: &api-build
 x-app-runtime-env: &app-runtime-env
   INNER_API_KEY: ${APP_RUNNER_INNER_API_KEY:-dify-debug-app-runner-key}
   WORKFLOW_RUNTIME_BACKEND: ${WORKFLOW_RUNTIME_BACKEND:-apprunner}
-  APP_RUNNER_ENDPOINT: 127.0.0.1:50051
-  APP_RUNNER_RESUME_ENDPOINT: 127.0.0.1:50051
+  APP_RUNNER_ENDPOINT: 127.0.0.1:${APP_RUNNER_PORT:-50051}
+  APP_RUNNER_RESUME_ENDPOINT: 127.0.0.1:${APP_RUNNER_PORT:-50051}
   APP_RUNNER_ROUTES: ${APP_RUNNER_ROUTES:-[]}
   APP_RUNTIME_SANDBOX_ENABLED: ${APP_RUNTIME_SANDBOX_ENABLED:-true}
   APP_RUNTIME_HTTP_ENABLED: ${APP_RUNTIME_HTTP_ENABLED:-true}
@@ -24,34 +24,6 @@ x-app-runtime-env: &app-runtime-env
   APP_RUNTIME_HUMAN_INPUT_ENABLED: ${APP_RUNTIME_HUMAN_INPUT_ENABLED:-true}
   APP_RUNTIME_WORKFLOW_TOOLS_ENABLED: ${APP_RUNTIME_WORKFLOW_TOOLS_ENABLED:-true}
   APP_RUNTIME_READ_ONLY_TOOLS: ${APP_RUNTIME_READ_ONLY_TOOLS:-[]}
-
-x-shared-app-runtime-env-files: &shared-app-runtime-env-files
-  - path: ./envs/core-services/api-worker.env
-    required: false
-  - path: ./envs/security.env
-    required: false
-  - path: ./envs/databases/db-postgres.env
-    required: false
-  - path: ./envs/databases/db-mysql.env
-    required: false
-  - path: ./envs/databases/redis.env
-    required: false
-  - path: ./envs/vectorstores/weaviate.env
-    required: false
-  - path: ./envs/vectorstores/qdrant.env
-    required: false
-  - path: ./envs/infrastructure/ssrf-proxy.env
-    required: false
-  - path: ./envs/core-services/api.env
-    required: false
-  - path: ./envs/core-services/urls.env
-    required: false
-  - ./.env
-  - path: ./envs/vectorstores/${VECTOR_STORE:-weaviate}.defaults
-    required: false
-  - ./envs/core-services/api-worker.defaults
-  - ./envs/core-services/urls.defaults
-  - ./envs/core-services/api.defaults
 
 services:
   init_permissions:
@@ -90,76 +62,24 @@ services:
       <<: *app-runtime-env
       MODE: beat
 
-  # Sidecar RuntimeHost sharing api's loopback namespace so gRPC stays strictly
-  # on 127.0.0.1 with local_server_credentials() while reaching db/redis/sandbox/ssrf_proxy.
   app_runtime:
     image: dify-api:app-runner-local
     build: *api-build
-    restart: always
-    network_mode: "service:api"
-    env_file: *shared-app-runtime-env-files
+    profiles: !override []
     environment:
       <<: *app-runtime-env
       MIGRATION_ENABLED: "false"
-    entrypoint: ["python", "app_runtime_server.py", "--port", "50052"]
-    volumes:
+    volumes: !override
       - dify_app_runner_api_storage:/app/api/storage
-    depends_on:
-      api:
-        condition: service_healthy
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import os, grpc; from dify_app_proto.runtime.v1 import runtime_pb2 as rt, runtime_pb2_grpc as rpc; ch = grpc.secure_channel('127.0.0.1:50052', grpc.local_channel_credentials()); rpc.RuntimeDiscoveryServiceStub(ch).Describe(rt.DescribeRuntimeRequest(), metadata=(('x-inner-api-key', os.environ['INNER_API_KEY']),), timeout=3)",
-        ]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-      start_period: 15s
 
-  # Dedicated Go + Graphon Python worker runner sharing api's loopback namespace.
   app_runner:
     image: dify-app-runner:local
     build:
       context: ..
       dockerfile: dify-runner/Dockerfile
-    restart: always
-    network_mode: "service:api"
+    profiles: !override []
     environment:
       INNER_API_KEY: ${APP_RUNNER_INNER_API_KEY:-dify-debug-app-runner-key}
-    command:
-      - "-port"
-      - "50051"
-      - "-runtime-port"
-      - "50052"
-      - "-runner-id"
-      - "docker-local"
-      - "-advertise"
-      - "127.0.0.1:50051"
-      - "-workers"
-      - "4"
-      - "-timeout"
-      - "2m"
-      - "-python"
-      - "/app/dify-runner/worker/.venv/bin/python"
-    depends_on:
-      app_runtime:
-        condition: service_healthy
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "/app/dify-runner/worker/.venv/bin/python",
-          "-c",
-          "import os, sys, grpc; from dify_app_proto.application.v1 import application_pb2 as app, application_pb2_grpc as rpc; ch = grpc.secure_channel('127.0.0.1:50051', grpc.local_channel_credentials()); r = rpc.ApplicationServiceStub(ch).HealthCheck(app.HealthCheckRequest(), metadata=(('x-inner-api-key', os.environ['INNER_API_KEY']),), timeout=3); sys.exit(0 if r.serving else 1)",
-        ]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-      start_period: 15s
 
   agent_backend:
     image: dify-agent-backend:app-runner-local

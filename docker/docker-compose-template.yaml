@@ -1,72 +1,74 @@
 # Shared configuration using YAML anchors and env_file
+x-shared-api-env-files: &shared-api-env-files
+  - path: ./envs/core-services/api-worker.env
+    required: false
+  - path: ./envs/security.env
+    required: false
+  - path: ./envs/databases/db-postgres.env
+    required: false
+  - path: ./envs/databases/db-mysql.env
+    required: false
+  - path: ./envs/databases/redis.env
+    required: false
+  - path: ./envs/vectorstores/weaviate.env
+    required: false
+  - path: ./envs/vectorstores/qdrant.env
+    required: false
+  - path: ./envs/vectorstores/oceanbase.env
+    required: false
+  - path: ./envs/vectorstores/seekdb.env
+    required: false
+  - path: ./envs/vectorstores/couchbase.env
+    required: false
+  - path: ./envs/vectorstores/pgvector.env
+    required: false
+  - path: ./envs/vectorstores/vastbase.env
+    required: false
+  - path: ./envs/vectorstores/pgvecto-rs.env
+    required: false
+  - path: ./envs/vectorstores/chroma.env
+    required: false
+  - path: ./envs/vectorstores/iris.env
+    required: false
+  - path: ./envs/vectorstores/oracle.env
+    required: false
+  - path: ./envs/vectorstores/opengauss.env
+    required: false
+  - path: ./envs/vectorstores/myscale.env
+    required: false
+  - path: ./envs/vectorstores/matrixone.env
+    required: false
+  - path: ./envs/vectorstores/elasticsearch.env
+    required: false
+  - path: ./envs/vectorstores/opensearch.env
+    required: false
+  - path: ./envs/vectorstores/milvus.env
+    required: false
+  - path: ./envs/infrastructure/nginx.env
+    required: false
+  - path: ./envs/infrastructure/certbot.env
+    required: false
+  - path: ./envs/infrastructure/ssrf-proxy.env
+    required: false
+  - path: ./envs/infrastructure/etcd.env
+    required: false
+  - path: ./envs/infrastructure/minio.env
+    required: false
+  - path: ./envs/infrastructure/milvus-standalone.env
+    required: false
+  - path: ./envs/core-services/api.env
+    required: false
+  - path: ./envs/core-services/urls.env
+    required: false
+  - ./.env
+  - path: ./envs/vectorstores/${VECTOR_STORE:-weaviate}.defaults
+    required: false
+  - ./envs/core-services/api-worker.defaults
+  - ./envs/core-services/urls.defaults
+  - ./envs/core-services/api.defaults
+
 x-shared-api-config: &shared-api-config
-  env_file:
-    - path: ./envs/core-services/api-worker.env
-      required: false
-    - path: ./envs/security.env
-      required: false
-    - path: ./envs/databases/db-postgres.env
-      required: false
-    - path: ./envs/databases/db-mysql.env
-      required: false
-    - path: ./envs/databases/redis.env
-      required: false
-    - path: ./envs/vectorstores/weaviate.env
-      required: false
-    - path: ./envs/vectorstores/qdrant.env
-      required: false
-    - path: ./envs/vectorstores/oceanbase.env
-      required: false
-    - path: ./envs/vectorstores/seekdb.env
-      required: false
-    - path: ./envs/vectorstores/couchbase.env
-      required: false
-    - path: ./envs/vectorstores/pgvector.env
-      required: false
-    - path: ./envs/vectorstores/vastbase.env
-      required: false
-    - path: ./envs/vectorstores/pgvecto-rs.env
-      required: false
-    - path: ./envs/vectorstores/chroma.env
-      required: false
-    - path: ./envs/vectorstores/iris.env
-      required: false
-    - path: ./envs/vectorstores/oracle.env
-      required: false
-    - path: ./envs/vectorstores/opengauss.env
-      required: false
-    - path: ./envs/vectorstores/myscale.env
-      required: false
-    - path: ./envs/vectorstores/matrixone.env
-      required: false
-    - path: ./envs/vectorstores/elasticsearch.env
-      required: false
-    - path: ./envs/vectorstores/opensearch.env
-      required: false
-    - path: ./envs/vectorstores/milvus.env
-      required: false
-    - path: ./envs/infrastructure/nginx.env
-      required: false
-    - path: ./envs/infrastructure/certbot.env
-      required: false
-    - path: ./envs/infrastructure/ssrf-proxy.env
-      required: false
-    - path: ./envs/infrastructure/etcd.env
-      required: false
-    - path: ./envs/infrastructure/minio.env
-      required: false
-    - path: ./envs/infrastructure/milvus-standalone.env
-      required: false
-    - path: ./envs/core-services/api.env
-      required: false
-    - path: ./envs/core-services/urls.env
-      required: false
-    - ./.env
-    - path: ./envs/vectorstores/${VECTOR_STORE:-weaviate}.defaults
-      required: false
-    - ./envs/core-services/api-worker.defaults
-    - ./envs/core-services/urls.defaults
-    - ./envs/core-services/api.defaults
+  env_file: *shared-api-env-files
   networks:
     - ssrf_proxy_network
     - default
@@ -418,6 +420,84 @@ services:
     networks:
       - ssrf_proxy_network
       - default
+
+  # Opt-in App Runtime Host gRPC sidecar sharing api's loopback namespace.
+  # Keeps gRPC strictly on 127.0.0.1 with local_server_credentials() while
+  # reaching database, Redis, sandbox, and SSRF proxy through api's networks.
+  app_runtime:
+    image: langgenius/dify-api:1.21.1
+    profiles:
+      - app-runner
+    restart: always
+    network_mode: "service:api"
+    env_file: *shared-api-env-files
+    environment:
+      MIGRATION_ENABLED: "false"
+      APP_RUNTIME_PORT: ${APP_RUNTIME_PORT:-50052}
+    entrypoint:
+      - python
+      - app_runtime_server.py
+      - --port
+      - "${APP_RUNTIME_PORT:-50052}"
+    volumes:
+      - ./volumes/app/storage:/app/api/storage
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os, grpc; from dify_app_proto.runtime.v1 import runtime_pb2 as rt, runtime_pb2_grpc as rpc; port = os.environ.get('APP_RUNTIME_PORT', '50052'); ch = grpc.secure_channel(f'127.0.0.1:{port}', grpc.local_channel_credentials()); rpc.RuntimeDiscoveryServiceStub(ch).Describe(rt.DescribeRuntimeRequest(), metadata=(('x-inner-api-key', os.environ['INNER_API_KEY']),), timeout=3)",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+  # Opt-in Dedicated App Runner (Go gRPC endpoint + Graphon Python worker pool).
+  # Receives only INNER_API_KEY; database and provider credentials stay on app_runtime.
+  app_runner:
+    image: langgenius/dify-app-runner:1.21.1
+    profiles:
+      - app-runner
+    restart: always
+    network_mode: "service:api"
+    environment:
+      INNER_API_KEY: ${INNER_API_KEY:-}
+      APP_RUNNER_PORT: ${APP_RUNNER_PORT:-50051}
+    command:
+      - "-port"
+      - "${APP_RUNNER_PORT:-50051}"
+      - "-runtime-port"
+      - "${APP_RUNTIME_PORT:-50052}"
+      - "-runner-id"
+      - "${APP_RUNNER_ID:-docker-local}"
+      - "-advertise"
+      - "127.0.0.1:${APP_RUNNER_PORT:-50051}"
+      - "-workers"
+      - "${APP_RUNNER_WORKERS:-4}"
+      - "-timeout"
+      - "${APP_RUNNER_TIMEOUT:-2m}"
+      - "-python"
+      - "/app/dify-runner/worker/.venv/bin/python"
+    depends_on:
+      app_runtime:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "/app/dify-runner/worker/.venv/bin/python",
+          "-c",
+          "import os, sys, grpc; from dify_app_proto.application.v1 import application_pb2 as app, application_pb2_grpc as rpc; port = os.environ.get('APP_RUNNER_PORT', '50051'); ch = grpc.secure_channel(f'127.0.0.1:{port}', grpc.local_channel_credentials()); r = rpc.ApplicationServiceStub(ch).HealthCheck(app.HealthCheckRequest(), metadata=(('x-inner-api-key', os.environ['INNER_API_KEY']),), timeout=3); sys.exit(0 if r.serving else 1)",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
 
   # Frontend web application.
   web:

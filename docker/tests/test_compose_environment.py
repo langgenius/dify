@@ -781,6 +781,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
         consumers = (
             "api",
             "api_websocket",
+            "app_runtime",
             "worker",
             "worker_external_agents",
             "worker_beat",
@@ -904,6 +905,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
             "web": "web",
             "api": "api",
             "api_websocket": "api",
+            "app_runtime": "api",
             "worker": "worker",
             "worker_external_agents": "worker",
             "worker_beat": "worker-beat",
@@ -1252,8 +1254,31 @@ class ComposeEnvironmentTests(unittest.TestCase):
         services = self.render()
         self.assertEqual(services["web"]["environment"]["NEXT_PUBLIC_ENABLE_HITL_IM"], "true")
         self.assertEqual(services["api"]["environment"]["PASSWORD_PEPPER"], "api-only-test-secret")
-        for name in ("web", "plugin_daemon", "nginx", "db_postgres", "agent_backend"):
+        for name in ("web", "plugin_daemon", "nginx", "db_postgres", "agent_backend", "app_runner"):
             self.assertNotIn("PASSWORD_PEPPER", services[name]["environment"], name)
+
+    def test_app_runner_profile_and_overlay(self):
+        default_services = self.render(all_profiles=False)
+        self.assertNotIn("app_runtime", default_services)
+        self.assertNotIn("app_runner", default_services)
+
+        self.override_root({"INNER_API_KEY": "runner-test-key"})
+        profile_services = self.render("--profile", "app-runner", all_profiles=False)
+        self.assertEqual(profile_services["app_runtime"]["network_mode"], "service:api")
+        self.assertEqual(profile_services["app_runtime"]["environment"]["MIGRATION_ENABLED"], "false")
+        self.assertEqual(profile_services["app_runtime"]["environment"]["DB_HOST"], "db_postgres")
+        self.assertEqual(profile_services["app_runner"]["network_mode"], "service:api")
+        self.assertEqual(profile_services["app_runner"]["environment"]["INNER_API_KEY"], "runner-test-key")
+        self.assertNotIn("DB_PASSWORD", profile_services["app_runner"]["environment"])
+
+        self.copy_template("docker-compose.app-runner.yaml", "docker-compose.app-runner.yaml")
+        overlay_services = self.render(
+            "-f", "docker-compose.yaml", "-f", "docker-compose.app-runner.yaml", all_profiles=False
+        )
+        self.assertIn("app_runtime", overlay_services)
+        self.assertIn("app_runner", overlay_services)
+        self.assertEqual(overlay_services["api"]["environment"]["WORKFLOW_RUNTIME_BACKEND"], "apprunner")
+        self.assertEqual(overlay_services["app_runner"]["network_mode"], "service:api")
 
     def test_generated_compose_matches_template(self):
         self.assertTrue(
