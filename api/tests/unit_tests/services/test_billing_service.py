@@ -1,10 +1,8 @@
 """BillingService delegates to the generated billing and saas clients; HTTP behavior is covered in billing_client."""
 
-from collections.abc import Callable
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+from collections.abc import Callable, Iterator
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
@@ -31,116 +29,81 @@ ACCOUNT_ID = "33333333-3333-3333-3333-333333333333"
 class TestBillingServiceSubscriptionInfo:
     """Subscription and usage reads delegate to the generated billing client."""
 
-    def test_get_info_uses_the_generated_billing_client(self, config_overrides: Callable[..., None]) -> None:
+    @pytest.fixture
+    def billing_http(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+    ) -> Iterator[Callable[[transport.BillingModel], list[httpx.Request]]]:
+        requests: list[httpx.Request] = []
+        response_body: bytes | None = None
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if response_body is None:
+                raise RuntimeError("Billing mock reply was not configured")
+            requests.append(request)
+            return httpx.Response(200, content=response_body, headers={"Content-Type": "application/json"})
+
+        def serve(reply: transport.BillingModel) -> list[httpx.Request]:
+            nonlocal response_body
+            response_body = reply.model_dump_json(by_alias=True).encode()
+            return requests
+
+        config_overrides(BILLING_API_URL="http://billing/v1")
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            monkeypatch.setattr(transport, "_http_client", client)
+            yield serve
+
+    def test_get_info_uses_the_generated_billing_client(
+        self, billing_http: Callable[[transport.BillingModel], list[httpx.Request]]
+    ) -> None:
         reply = builders.subscription_info("team", vector_space=builders.vector_space(size=1.5, limit=50))
-        request_targets: list[str] = []
+        requests = billing_http(reply)
 
-        class BillingHandler(BaseHTTPRequestHandler):
-            def do_GET(self) -> None:
-                request_targets.append(self.path)
-                body = reply.model_dump_json(by_alias=True).encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
-        with ThreadingHTTPServer(("127.0.0.1", 0), BillingHandler) as server:
-            server_thread = Thread(target=server.serve_forever, daemon=True)
-            server_thread.start()
-            config_overrides(BILLING_API_URL=f"http://127.0.0.1:{server.server_port}/v1")
-            try:
-                result = BillingService.get_info(
-                    TENANT_ID,
-                    exclude_vector_space=True,
-                )
-            finally:
-                server.shutdown()
-                server_thread.join()
+        result = BillingService.get_info(TENANT_ID, exclude_vector_space=True)
 
         assert result == reply
-        [request_target] = request_targets
-        request = urlsplit(request_target)
-        assert request.path == "/v1/subscription/info"
-        assert parse_qs(request.query) == {
+        [request] = requests
+        assert request.method == "GET"
+        assert request.url.path == "/v1/subscription/info"
+        assert parse_qs(request.url.query.decode()) == {
             "tenant_id": [TENANT_ID],
             "exclude_vector_space": ["true"],
         }
 
     @pytest.mark.parametrize("bypass_cache", [False, True])
     def test_get_vector_space_uses_the_generated_billing_client(
-        self, bypass_cache: bool, config_overrides: Callable[..., None]
+        self,
+        bypass_cache: bool,
+        billing_http: Callable[[transport.BillingModel], list[httpx.Request]],
     ) -> None:
         reply = builders.vector_space(size=12.5, limit=50, usage_unknown=True)
-        request_targets: list[str] = []
+        requests = billing_http(reply)
 
-        class BillingHandler(BaseHTTPRequestHandler):
-            def do_GET(self) -> None:
-                request_targets.append(self.path)
-                body = reply.model_dump_json(by_alias=True).encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
-        with ThreadingHTTPServer(("127.0.0.1", 0), BillingHandler) as server:
-            server_thread = Thread(target=server.serve_forever, daemon=True)
-            server_thread.start()
-            config_overrides(BILLING_API_URL=f"http://127.0.0.1:{server.server_port}/v1")
-            try:
-                result = BillingService.get_vector_space(
-                    TENANT_ID,
-                    bypass_cache=bypass_cache,
-                    vector_space=billing.subscription_get_subscription_vector_space,
-                )
-            finally:
-                server.shutdown()
-                server_thread.join()
+        result = BillingService.get_vector_space(TENANT_ID, bypass_cache=bypass_cache)
 
         assert result == reply
-        [request_target] = request_targets
-        parsed_request = urlsplit(request_target)
-        assert parsed_request.path == "/v1/subscription/vector-space"
-        assert parse_qs(parsed_request.query) == {
+        [request] = requests
+        assert request.method == "GET"
+        assert request.url.path == "/v1/subscription/vector-space"
+        assert parse_qs(request.url.query.decode()) == {
             "tenant_id": [TENANT_ID],
             "bypass_cache": [str(bypass_cache).lower()],
         }
 
     def test_get_knowledge_rate_limit_uses_the_generated_billing_client(
-        self, config_overrides: Callable[..., None]
+        self, billing_http: Callable[[transport.BillingModel], list[httpx.Request]]
     ) -> None:
         reply = billing.GetKnowledgeRateLimitReply(subscription_plan="professional", limit=100)
-        request_targets: list[str] = []
+        requests = billing_http(reply)
 
-        class BillingHandler(BaseHTTPRequestHandler):
-            def do_GET(self) -> None:
-                request_targets.append(self.path)
-                body = reply.model_dump_json(by_alias=True).encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
-        with ThreadingHTTPServer(("127.0.0.1", 0), BillingHandler) as server:
-            server_thread = Thread(target=server.serve_forever, daemon=True)
-            server_thread.start()
-            try:
-                config_overrides(BILLING_API_URL=f"http://127.0.0.1:{server.server_port}/v1")
-                result = BillingService.get_knowledge_rate_limit(
-                    TENANT_ID,
-                    knowledge_rate_limit=billing.subscription_get_knowledge_rate_limit,
-                )
-            finally:
-                server.shutdown()
-                server_thread.join()
+        result = BillingService.get_knowledge_rate_limit(TENANT_ID)
 
         assert result == reply
-        [request_target] = request_targets
-        parsed_request = urlsplit(request_target)
-        assert parsed_request.path == "/v1/subscription/knowledge-rate-limit"
-        assert parse_qs(parsed_request.query) == {"tenant_id": [TENANT_ID]}
+        [request] = requests
+        assert request.method == "GET"
+        assert request.url.path == "/v1/subscription/knowledge-rate-limit"
+        assert parse_qs(request.url.query.decode()) == {"tenant_id": [TENANT_ID]}
 
     def test_get_subscription_returns_the_portal_link(self) -> None:
         reply = billing.GetSubscriptionPaymentLinkReply(url="https://payment.example.com/checkout")
