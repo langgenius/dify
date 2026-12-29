@@ -3,7 +3,8 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.app_config.entities import (
     EasyUIBasedAppConfig,
@@ -352,3 +353,47 @@ def test_handle_requires_session_or_session_maker() -> None:
             sender=message,
             application_generate_entity=application_generate_entity,
         )
+
+
+def test_handle_session_maker_commits_provider_update(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant_id = str(uuid4())
+    with sqlite_session_factory.begin() as seed_session:
+        seed_session.add(
+            Provider(
+                tenant_id=tenant_id,
+                provider_name="openai",
+                provider_type=ProviderType.CUSTOM,
+                is_valid=True,
+            )
+        )
+    monkeypatch.setattr(update_provider_when_message_created, "_get_last_update_timestamp", lambda _key: None)
+    monkeypatch.setattr(update_provider_when_message_created, "_set_last_update_timestamp", lambda _key, _ts: None)
+    application_generate_entity = ChatAppGenerateEntity(
+        task_id="task-1",
+        inputs={},
+        files=[],
+        user_id="user-1",
+        stream=False,
+        invoke_from=InvokeFrom.DEBUGGER,
+        app_config=_app_config(tenant_id, AppMode.CHAT),
+        model_conf=_model_config(
+            SystemConfiguration(enabled=False, current_quota_type=ProviderQuotaType.FREE, quota_configurations=[])
+        ),
+    )
+    message = Message(message_tokens=2, answer_tokens=1)
+    message.id = "message-1"
+
+    update_provider_when_message_created.handle(
+        sender=message,
+        application_generate_entity=application_generate_entity,
+        session_maker=sqlite_session_factory,
+    )
+
+    with sqlite_session_factory() as verify_session:
+        updated = verify_session.scalar(
+            select(Provider).where(Provider.tenant_id == tenant_id, Provider.provider_name == "openai")
+        )
+    assert updated is not None
+    assert updated.last_used is not None
