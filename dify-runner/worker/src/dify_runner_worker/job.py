@@ -1,12 +1,15 @@
-"""One private connection, one authenticated run, one terminal decision."""
+"""Private worker IPC with reusable-on-clean, retire-on-dirty lifecycle."""
 
 import base64
+import contextvars
 import hashlib
 import json
 import os
 import queue
+import resource
 import select
 import socket
+import sys
 import threading
 from contextlib import ExitStack, suppress
 from multiprocessing.connection import Connection
@@ -24,6 +27,28 @@ from dify_runner_core.constants import (
 )
 
 from .execution import execute
+
+DEFAULT_MAX_RUNS = 200
+DEFAULT_MAX_RSS_BYTES = 512 << 20
+_THREAD_JOIN_TIMEOUT_S = 2.0
+
+
+def _current_rss_bytes() -> int:
+    """Return current resident set size in bytes (fast /proc path on Linux)."""
+    try:
+        with open("/proc/self/statm", encoding="ascii") as statm:
+            resident_pages = int(statm.read().split()[1])
+        return resident_pages * os.sysconf("SC_PAGE_SIZE")
+    except (OSError, ValueError, IndexError):
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return rss if sys.platform == "darwin" else rss * 1024
+
+
+def _thread_exited_cleanly(thread: threading.Thread | None) -> bool:
+    if thread is None:
+        return False
+    thread.join(timeout=_THREAD_JOIN_TIMEOUT_S)
+    return not thread.is_alive()
 
 
 def encode(kind: str, payload: dict) -> bytes:
@@ -43,7 +68,7 @@ def run_graph(
     save_nodes=None,
     bundle=None,
     checkpoint: bytes = b"",
-) -> tuple[str, dict]:
+) -> tuple[str, dict, threading.Thread]:
     # The control thread remains responsive even if Graphon is blocked in a node.
     events = queue.Queue(maxsize=32)
 
@@ -52,7 +77,10 @@ def run_graph(
 
     def run() -> None:
         try:
-            execute(
+            # Run each execution inside a fresh ContextVar snapshot so no
+            # Graphon or dependency ContextVar state can leak across runs.
+            contextvars.copy_context().run(
+                execute,
                 request,
                 context,
                 emit,
@@ -63,7 +91,8 @@ def run_graph(
         except Exception:  # noqa: BLE001 - Graphon errors can contain user inputs and env values.
             events.put(("workflow_failed", {"error": "invalid workflow or inputs"}))
 
-    threading.Thread(target=run, daemon=True).start()
+    worker_thread = threading.Thread(target=run, daemon=True)
+    worker_thread.start()
     indices: dict[str, int] = {}
     offset = 0
     public_events = 0
@@ -91,7 +120,7 @@ def run_graph(
                 raise ValueError("Incomplete tool execution")
             if pending:
                 save_nodes(pending)
-            return kind, payload
+            return kind, payload, worker_thread
         if kind == "workflow_started":
             offset = payload.pop("previous_steps", 0)
         if kind == "app_event":
@@ -170,7 +199,7 @@ def run_graph(
             conn.sendall(encode(kind, payload))
     if pending:
         save_nodes(pending)
-    return "workflow_stopped", {}
+    return "workflow_stopped", {}, worker_thread
 
 
 def authorized(request: InvokeRequest, context: rt.StartRunContext) -> bool:
@@ -195,10 +224,11 @@ def handle(
     *,
     prewarmed_client=None,
     grpc_module=None,
-) -> None:
+    keep_client_open: bool = False,
+) -> bool:
     # Import gRPC only in a child, after fork. No channels or gRPC threads
     # are inherited from the forkserver.
-    # The endpoint reserves this private mode for a successful host claim.
+    # Returns True only when the run settled cleanly and the worker is safe to reuse.
     with ExitStack() as resources:
         client = prewarmed_client
         grpc_mod = grpc_module
@@ -214,9 +244,11 @@ def handle(
         )
         claimed = False
         settled = False
+        run_thread: threading.Thread | None = None
         context = rt.StartRunContext()
         if client is not None:
-            resources.callback(client.close)
+            if not keep_client_open:
+                resources.callback(client.close)
         elif port:
             import grpc
             from dify_app_proto.runtime.client import GrpcRuntimeClient
@@ -240,7 +272,7 @@ def handle(
                     claimed = True
             if len(raw_bundle) > 4 << 20:
                 if not claimed:
-                    return
+                    return False
                 early_error = "oversized revision bundle"
                 bundle = rt.RevisionBundle()
             else:
@@ -253,13 +285,13 @@ def handle(
                         or not bundle.dsl
                     ):
                         if not claimed:
-                            return
+                            return False
                         early_error = "invalid revision bundle"
                     else:
                         request.inline_dsl = bundle.dsl
                 elif raw_bundle:
                     if not claimed:
-                        return
+                        return False
                     early_error = "unexpected revision bundle"
 
             if client and not early_error:
@@ -283,7 +315,7 @@ def handle(
                         or bundle.workflow_tools
                     ):
                         if not claimed:
-                            return
+                            return False
                         early_error = "invalid resume context"
                     else:
                         identity = resume.identity
@@ -323,7 +355,7 @@ def handle(
                         conn.sendall(
                             encode("workflow_failed", {"error": "StartRun failed"})
                         )
-                        return
+                        return False
 
             try:
                 if early_error:
@@ -555,7 +587,7 @@ def handle(
                         )
 
                         try:
-                            kind, payload = run_graph(
+                            kind, payload, run_thread = run_graph(
                                 conn,
                                 request,
                                 context,
@@ -634,12 +666,14 @@ def handle(
                             },
                         )
                     )
-                    return
+                    return decision == b"C" and _thread_exited_cleanly(run_thread)
+            finish_ok = True
             try:
                 frame = encode(kind, payload)
                 if len(frame) >= 3 << 20:
                     raise ValueError("oversized result")
             except (ValueError, TypeError):
+                finish_ok = False
                 kind, payload = (
                     "workflow_failed",
                     {"error": "invalid or oversized result"},
@@ -677,6 +711,7 @@ def handle(
                         timeout=5,
                     )
                 except grpc_mod.RpcError:
+                    finish_ok = False
                     frame = encode("workflow_failed", {"error": "FinishRun failed"})
             if decision:
                 if kind == "workflow_finished" and isinstance(
@@ -702,6 +737,13 @@ def handle(
                         )
                     )
                 conn.sendall(frame)
+            return (
+                decision == b"C"
+                and not early_error
+                and finish_ok
+                and kind == "workflow_finished"
+                and _thread_exited_cleanly(run_thread)
+            )
         finally:
             if client and claimed and not settled:
                 with suppress(Exception):
@@ -717,9 +759,15 @@ def handle(
                     )
 
 
-def serve(listener: socket.socket, port: int, ready: Connection) -> None:
-    # Pre-import gRPC and open this single-use child's private host channel AFTER fork
-    # and BEFORE accepting a request, scrubbing INNER_API_KEY from os.environ early.
+def serve(
+    listener: socket.socket,
+    port: int,
+    ready: Connection,
+    max_runs: int = DEFAULT_MAX_RUNS,
+    max_rss_bytes: int = DEFAULT_MAX_RSS_BYTES,
+) -> None:
+    # Pre-import gRPC and open this worker's private host channel AFTER fork
+    # and BEFORE accepting requests, scrubbing INNER_API_KEY from os.environ once.
     prewarmed_client = None
     grpc_mod = None
     if port:
@@ -734,33 +782,45 @@ def serve(listener: socket.socket, port: int, ready: Connection) -> None:
         )
     ready.send_bytes(b"ready")
     ready.close()
-    conn, _ = listener.accept()
-    listener.close()
-    # Graphon's execution threads may still be running after explicit stop.
     # Never allow child exceptions or third-party diagnostics to log run data.
     with open(os.devnull, "wb") as sink:
         os.dup2(sink.fileno(), 1)
         os.dup2(sink.fileno(), 2)
+    baseline_threads = threading.active_count()
+    effective_max_runs = max(1, max_runs)
     try:
-        with conn:
-            conn.sendall(encode("pid", {"pid": os.getpid()}))
-            header = conn.recv(8, socket.MSG_WAITALL)
-            size = int.from_bytes(header[:4], "big")
-            bundle_size = int.from_bytes(header[4:], "big")
-            if len(header) == 8 and size and size + bundle_size <= 8 << 20:
-                raw = conn.recv(size, socket.MSG_WAITALL)
-                bundle = conn.recv(bundle_size, socket.MSG_WAITALL)
-                if len(raw) == size and len(bundle) == bundle_size:
-                    handle(
-                        conn,
-                        InvokeRequest.FromString(raw),
-                        port,
-                        bundle,
-                        prewarmed_client=prewarmed_client,
-                        grpc_module=grpc_mod,
-                    )
-                    prewarmed_client = None
+        for _ in range(effective_max_runs):
+            conn, _ = listener.accept()
+            reusable = False
+            with conn:
+                conn.sendall(encode("pid", {"pid": os.getpid()}))
+                header = conn.recv(8, socket.MSG_WAITALL)
+                size = int.from_bytes(header[:4], "big")
+                bundle_size = int.from_bytes(header[4:], "big")
+                if len(header) == 8 and size and size + bundle_size <= 8 << 20:
+                    raw = conn.recv(size, socket.MSG_WAITALL)
+                    bundle = conn.recv(bundle_size, socket.MSG_WAITALL)
+                    if len(raw) == size and len(bundle) == bundle_size:
+                        reusable = handle(
+                            conn,
+                            InvokeRequest.FromString(raw),
+                            port,
+                            bundle,
+                            prewarmed_client=prewarmed_client,
+                            grpc_module=grpc_mod,
+                            keep_client_open=effective_max_runs > 1,
+                        )
+            # Retire immediately on any dirty/failed/stopped/timed-out run,
+            # leaked execution thread, or RSS ceiling breach.
+            if not reusable or effective_max_runs <= 1:
+                break
+            if threading.active_count() > baseline_threads:
+                break
+            if max_rss_bytes > 0 and _current_rss_bytes() > max_rss_bytes:
+                break
     finally:
+        with suppress(Exception):
+            listener.close()
         if prewarmed_client is not None:
             with suppress(Exception):
                 prewarmed_client.close()

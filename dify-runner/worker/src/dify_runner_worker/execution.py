@@ -378,14 +378,15 @@ def execute(
         return final_answer
 
     answer_parts: list[str] = []
+    raw_stream = engine.run()
     event_stream = (
         filter_engine_events(
-            engine.run(),
+            raw_stream,
             context=EngineEventFilterContext.from_engine(engine),
             filters=[ResponseStreamFilter()],
         )
         if is_chatflow
-        else engine.run()
+        else raw_stream
     )
     paused_node = None
     draft_outputs_by_node: dict[str, dict[str, object]] = {}
@@ -407,98 +408,105 @@ def execute(
                 )
             )
 
-    for event in event_stream:
-        if isinstance(event, GraphRunStartedEvent):
-            emit("workflow_started", previous_steps=previous_steps)
-        elif (
-            isinstance(event, GraphRunPausedEvent)
-            and request.allow_pause
-            and not checkpoint
-        ):
-            hi_ids = {
-                n["id"] for n in graph["nodes"] if n["data"]["type"] == BuiltinNodeTypes.HUMAN_INPUT
-            }
-            deferred = engine.runtime_state.take_deferred_ready_tasks()
-            for task in deferred:
-                engine.runtime_state.defer_ready_task(task)
-            matched = [t.node_id for t in deferred if t.node_id in hi_ids]
-            if matched:
-                paused_node = matched[0]
-            elif len(hi_ids) == 1:
-                paused_node = next(iter(hi_ids))
-        elif (
-            isinstance(event, NodeRunVariableUpdatedEvent)
-            and is_chatflow
-            and caps.update_conv_var is not None
-            and context.conversation_id
-            and len(event.variable.selector) >= 2
-            and event.variable.selector[0] == "conversation"
-        ):
-            caps.update_conv_var(
-                rt.UpdateConvVarRequest(
-                    conversation_id=context.conversation_id,
-                    variable_id=event.variable.name,
-                    value_json=json.dumps(
-                        event.variable.value, ensure_ascii=False, allow_nan=False
-                    ).encode(),
-                )
-            )
-        elif isinstance(event, NodeRunStreamChunkEvent) and is_chatflow:
-            if event.chunk:
-                answer_parts.append(event.chunk)
-                emit(
-                    "app_event",
-                    event_pb=ApplicationEvent(
-                        event_type=WorkflowEventName.MESSAGE,
-                        message=MessageEvent(
-                            id=context.message_id,
-                            answer=event.chunk,
-                            from_variable_selector=list(event.selector),
-                        ),
-                    ),
-                )
-        elif isinstance(event, GraphRunSucceededEvent):
-            _save_draft_outputs()
-            _finalize_chat_answer()
-            encoded_outputs = converter.to_json_encodable(event.outputs or {})
-            finish_kwargs: dict[str, object] = {"outputs": encoded_outputs}
-            if usage := _usage_payload():
-                finish_kwargs["usage"] = usage
-            emit("workflow_finished", **finish_kwargs)
-            return
-        elif isinstance(event, GraphRunPartialSucceededEvent):
-            _save_draft_outputs()
-            _finalize_chat_answer()
-            encoded_outputs = converter.to_json_encodable(event.outputs or {})
-            finish_kwargs = {
-                "outputs": encoded_outputs,
-                "status": "PARTIAL_SUCCEEDED",
-                "exceptions_count": event.exceptions_count,
-            }
-            if usage := _usage_payload():
-                finish_kwargs["usage"] = usage
-            emit("workflow_finished", **finish_kwargs)
-            return
-        elif isinstance(event, GraphRunFailedEvent):
-            _save_draft_outputs()
-            emit("workflow_failed", error=event.error or "graph execution failed")
-            return
-        elif (
-            app_event := graphon_event_to_application_event(
-                event, stream_text=stream_text, root_frame_id=ROOT_FRAME_ID
-            )
-        ) is not None:
-            if (
-                is_draft_run
-                and isinstance(event, NodeRunSucceededEvent)
-                and event.node_run_result.outputs
+    try:
+        for event in event_stream:
+            if isinstance(event, GraphRunStartedEvent):
+                emit("workflow_started", previous_steps=previous_steps)
+            elif (
+                isinstance(event, GraphRunPausedEvent)
+                and request.allow_pause
+                and not checkpoint
             ):
-                encoded_node_out = converter.to_json_encodable(
-                    event.node_run_result.outputs
+                hi_ids = {
+                    n["id"]
+                    for n in graph["nodes"]
+                    if n["data"]["type"] == BuiltinNodeTypes.HUMAN_INPUT
+                }
+                deferred = engine.runtime_state.take_deferred_ready_tasks()
+                for task in deferred:
+                    engine.runtime_state.defer_ready_task(task)
+                matched = [t.node_id for t in deferred if t.node_id in hi_ids]
+                if matched:
+                    paused_node = matched[0]
+                elif len(hi_ids) == 1:
+                    paused_node = next(iter(hi_ids))
+            elif (
+                isinstance(event, NodeRunVariableUpdatedEvent)
+                and is_chatflow
+                and caps.update_conv_var is not None
+                and context.conversation_id
+                and len(event.variable.selector) >= 2
+                and event.variable.selector[0] == "conversation"
+            ):
+                caps.update_conv_var(
+                    rt.UpdateConvVarRequest(
+                        conversation_id=context.conversation_id,
+                        variable_id=event.variable.name,
+                        value_json=json.dumps(
+                            event.variable.value, ensure_ascii=False, allow_nan=False
+                        ).encode(),
+                    )
                 )
-                if isinstance(encoded_node_out, dict):
-                    draft_outputs_by_node[event.node_id] = encoded_node_out
-            emit("app_event", event_pb=app_event)
+            elif isinstance(event, NodeRunStreamChunkEvent) and is_chatflow:
+                if event.chunk:
+                    answer_parts.append(event.chunk)
+                    emit(
+                        "app_event",
+                        event_pb=ApplicationEvent(
+                            event_type=WorkflowEventName.MESSAGE,
+                            message=MessageEvent(
+                                id=context.message_id,
+                                answer=event.chunk,
+                                from_variable_selector=list(event.selector),
+                            ),
+                        ),
+                    )
+            elif isinstance(event, GraphRunSucceededEvent):
+                _save_draft_outputs()
+                _finalize_chat_answer()
+                encoded_outputs = converter.to_json_encodable(event.outputs or {})
+                finish_kwargs: dict[str, object] = {"outputs": encoded_outputs}
+                if usage := _usage_payload():
+                    finish_kwargs["usage"] = usage
+                emit("workflow_finished", **finish_kwargs)
+                return
+            elif isinstance(event, GraphRunPartialSucceededEvent):
+                _save_draft_outputs()
+                _finalize_chat_answer()
+                encoded_outputs = converter.to_json_encodable(event.outputs or {})
+                finish_kwargs = {
+                    "outputs": encoded_outputs,
+                    "status": "PARTIAL_SUCCEEDED",
+                    "exceptions_count": event.exceptions_count,
+                }
+                if usage := _usage_payload():
+                    finish_kwargs["usage"] = usage
+                emit("workflow_finished", **finish_kwargs)
+                return
+            elif isinstance(event, GraphRunFailedEvent):
+                _save_draft_outputs()
+                emit("workflow_failed", error=event.error or "graph execution failed")
+                return
+            elif (
+                app_event := graphon_event_to_application_event(
+                    event, stream_text=stream_text, root_frame_id=ROOT_FRAME_ID
+                )
+            ) is not None:
+                if (
+                    is_draft_run
+                    and isinstance(event, NodeRunSucceededEvent)
+                    and event.node_run_result.outputs
+                ):
+                    encoded_node_out = converter.to_json_encodable(
+                        event.node_run_result.outputs
+                    )
+                    if isinstance(encoded_node_out, dict):
+                        draft_outputs_by_node[event.node_id] = encoded_node_out
+                emit("app_event", event_pb=app_event)
+    finally:
+        if event_stream is not raw_stream and hasattr(event_stream, "close"):
+            event_stream.close()
+        raw_stream.close()
     if paused_node:
         # Graphon releases its snapshot lock only after the engine iterator drains.
         emit(

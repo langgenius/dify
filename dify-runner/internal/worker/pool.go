@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -23,6 +24,7 @@ type Pool struct {
 	control  io.WriteCloser
 	done     chan struct{}
 	waitErr  error
+	lastPID  atomic.Int64
 }
 
 func (p *Pool) Hosted() bool            { return p.hosted }
@@ -41,10 +43,20 @@ func (p *Pool) SetOwner(id, endpoint string, epoch int64) {
 
 func (p *Pool) Done() <-chan struct{} { return p.done }
 
+// DefaultMaxRuns is the default number of clean executions a worker serves
+// before retiring to bound memory growth. Setting maxRuns=1 enforces strict single-use.
+const DefaultMaxRuns = 200
+
 // Start waits until the supervisor has preloaded Graphon and filled all slots.
 // Runtime callbacks are restricted to a configured loopback port.
 func Start(python string, size, runtimePort int) (*Pool, error) {
-	if size < 1 || runtimePort < 0 || runtimePort > 65535 {
+	return StartWithMaxRuns(python, size, runtimePort, DefaultMaxRuns)
+}
+
+// StartWithMaxRuns starts a worker pool where each child serves up to maxRuns
+// clean executions (retiring immediately on any dirty/stopped/failed run).
+func StartWithMaxRuns(python string, size, runtimePort, maxRuns int) (*Pool, error) {
+	if size < 1 || runtimePort < 0 || runtimePort > 65535 || maxRuns < 1 {
 		return nil, errors.New("invalid pool configuration")
 	}
 	dir, err := os.MkdirTemp("", "dify-")
@@ -52,7 +64,7 @@ func Start(python string, size, runtimePort int) (*Pool, error) {
 		return nil, err
 	}
 	p := &Pool{socket: filepath.Join(dir, "pool.sock"), hosted: runtimePort != 0, done: make(chan struct{})}
-	cmd := exec.Command(python, "-I", "-m", "dify_runner_worker", p.socket, strconv.Itoa(size), strconv.Itoa(runtimePort))
+	cmd := exec.Command(python, "-I", "-m", "dify_runner_worker", p.socket, strconv.Itoa(size), strconv.Itoa(runtimePort), strconv.Itoa(maxRuns))
 	p.cmd = cmd
 	cmd.Env = []string{"LANG=en_US.UTF-8", "PATH=/usr/bin:/bin", "OPENBLAS_NUM_THREADS=1", "OMP_NUM_THREADS=1"}
 	if p.hosted {

@@ -29,6 +29,7 @@ func main() {
 	runnerID := flag.String("runner-id", "local", "stable identifier for this runner instance")
 	advertise := flag.String("advertise", "", "advertised host:port for persisted run ownership (defaults to listen address)")
 	limit := flag.Int("workers", 2, "maximum simultaneous Graphon processes")
+	workerMaxRuns := flag.Int("worker-max-runs", worker.DefaultMaxRuns, "maximum clean runs per worker before retirement (1 for single-use)")
 	maxQueue := flag.Int("max-queue", -1, "maximum queued admissions when workers are busy (-1 defaults to max(workers*4, 32))")
 	queueWait := flag.Duration("queue-wait", 15*time.Second, "maximum wait time for an admission slot when queued")
 	timeout := flag.Duration("timeout", 2*time.Minute, "deadline per execution")
@@ -51,8 +52,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if *limit < 1 || *timeout <= 0 {
-		log.Fatal("workers and timeout must be positive")
+	if *limit < 1 || *workerMaxRuns < 1 || *timeout <= 0 {
+		log.Fatal("workers, worker-max-runs, and timeout must be positive")
 	}
 	listener, err := net.Listen("tcp", net.JoinHostPort(*listen, strconv.Itoa(*port)))
 	if err != nil {
@@ -73,7 +74,7 @@ func main() {
 		revisions = revision.New(rt.NewRevisionServiceClient(conn), key)
 		pauses = rt.NewPauseServiceClient(conn)
 	}
-	pool, err := worker.Start(*python, *limit, *runtimePort)
+	pool, err := worker.StartWithMaxRuns(*python, *limit, *runtimePort, *workerMaxRuns)
 	if err != nil {
 		log.Fatal(err)
 	}

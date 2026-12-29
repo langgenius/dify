@@ -1,11 +1,11 @@
-"""Supervise pre-forked, single-use workers. Only children accept run data."""
+"""Supervise pre-forked Graphon workers with clean-run reuse and dirty-run retirement."""
 
 import multiprocessing as mp
 import socket
 import sys
 from multiprocessing.connection import wait
 
-from .job import serve
+from .job import DEFAULT_MAX_RUNS, serve
 
 _PRELOAD_MODULES = [
     "dify_runner_worker.execution",
@@ -18,7 +18,9 @@ _PRELOAD_MODULES = [
 ]
 
 
-def supervise(path: str, size: int, port: int) -> None:
+def supervise(
+    path: str, size: int, port: int, max_runs: int = DEFAULT_MAX_RUNS
+) -> None:
     mp.set_forkserver_preload(_PRELOAD_MODULES)
     ctx = mp.get_context("forkserver")
     workers = {}
@@ -31,7 +33,9 @@ def supervise(path: str, size: int, port: int) -> None:
                 pending_readers = []
                 while len(workers) < size:
                     reader, writer = ctx.Pipe(duplex=False)
-                    child = ctx.Process(target=serve, args=(listener, port, writer))
+                    child = ctx.Process(
+                        target=serve, args=(listener, port, writer, max_runs)
+                    )
                     child.start()
                     workers[child.sentinel] = child
                     writer.close()
@@ -57,4 +61,5 @@ def supervise(path: str, size: int, port: int) -> None:
 
 
 if __name__ == "__main__":
-    supervise(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]))
+    max_runs = int(sys.argv[4]) if len(sys.argv) > 4 else DEFAULT_MAX_RUNS
+    supervise(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), max_runs)

@@ -77,7 +77,11 @@ func (p *Pool) Run(ctx context.Context, req *app.InvokeRequest, bundle []byte, e
 	// forcefully kill any stuck child PID if settlement stalls past the deadline.
 	conn.SetDeadline(time.Time{})
 	var childPID atomic.Int64
+	var finished atomic.Bool
 	killStuck := func() {
+		if finished.Load() {
+			return
+		}
 		if pid := int(childPID.Load()); pid > 0 {
 			_ = syscall.Kill(pid, syscall.SIGKILL)
 		}
@@ -86,6 +90,7 @@ func (p *Pool) Run(ctx context.Context, req *app.InvokeRequest, bundle []byte, e
 	var killTimer *time.Timer
 	var timerMu sync.Mutex
 	defer func() {
+		finished.Store(true)
 		timerMu.Lock()
 		if killTimer != nil {
 			killTimer.Stop()
@@ -112,7 +117,11 @@ func (p *Pool) Run(ctx context.Context, req *app.InvokeRequest, bundle []byte, e
 	defer stop()
 	scanner := bufio.NewScanner(conn)
 	scanner.Buffer(nil, 3<<20)
-	return readEvents(scanner, emit, decide, &childPID)
+	outputs, runErr := readEvents(scanner, emit, decide, &childPID)
+	if pid := childPID.Load(); pid > 0 {
+		p.lastPID.Store(pid)
+	}
+	return outputs, runErr
 }
 
 func readEvents(scanner *bufio.Scanner, emit func(string, []byte), decide func(), childPID *atomic.Int64) ([]byte, error) {
