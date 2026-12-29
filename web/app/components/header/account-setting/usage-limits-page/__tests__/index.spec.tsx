@@ -26,6 +26,7 @@ vi.mock('@/context/workspace-state', async () => {
   mockState.setLoading = (loading) => store.set(loadingAtom, loading)
   return {
     currentWorkspaceAtom: workspaceAtom,
+    currentWorkspaceLoadErrorAtom: atom(null),
     currentWorkspaceLoadingAtom: loadingAtom,
     isCurrentWorkspaceManagerAtom: managerAtom,
   }

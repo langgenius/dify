@@ -2,13 +2,16 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
 import {
   currentWorkspaceAtom,
+  currentWorkspaceLoadErrorAtom,
   currentWorkspaceLoadingAtom,
   isCurrentWorkspaceManagerAtom,
 } from '@/context/workspace-state'
@@ -16,9 +19,11 @@ import { consoleQuery } from '@/service/console'
 
 export default function UsageLimitsPage() {
   const { t } = useTranslation(['common'])
+  const queryClient = useQueryClient()
+  const loadError = useAtomValue(currentWorkspaceLoadErrorAtom)
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const isCurrentWorkspaceLoading = useAtomValue(currentWorkspaceLoadingAtom)
-  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const canEdit = useAtomValue(isCurrentWorkspaceManagerAtom)
   const updateSettings = useMutation(
     consoleQuery.workspaces.current.settings.post.mutationOptions({
       meta: { errorMessage: t(($) => $['actionMsg.modifiedUnsuccessfully']) },
@@ -26,9 +31,22 @@ export default function UsageLimitsPage() {
   )
   const [draft, setDraft] = useState<string | null>(null)
 
+  if (isCurrentWorkspaceLoading) return <LoadingPlaceholder className="py-10" />
+  if (loadError) {
+    return (
+      <LoadError
+        onRetry={() =>
+          void queryClient.refetchQueries({
+            queryKey: consoleQuery.workspaces.current.summary.get.queryKey(),
+            exact: true,
+          })
+        }
+      />
+    )
+  }
+
   const currentValue = String(currentWorkspace.max_active_requests)
   const inputValue = draft ?? currentValue
-  const canEdit = isCurrentWorkspaceManager && !isCurrentWorkspaceLoading
   const unchanged = Number(inputValue) === Number(currentValue) && inputValue !== ''
 
   const handleSave = () => {

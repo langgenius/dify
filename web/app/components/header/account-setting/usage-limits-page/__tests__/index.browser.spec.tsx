@@ -2,7 +2,7 @@ import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { hold, setupFakeApi } from '@/test/fake-api'
+import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import UsageLimitsPage from '../index'
 
 const workspace = {
@@ -33,8 +33,7 @@ const fake = setupFakeApi(() => {
   }
 })
 
-it('keeps keyboard focus on Save while pending and after the saved limit disables it', async () => {
-  const pending = hold(fake.console.workspaces.current.settings.post)
+async function renderPage() {
   const { queryClient, wrapper: Providers } = createConsoleQueryWrapper({ currentWorkspace: null })
   onTestFinished(() => queryClient.clear())
   const screen = await render(
@@ -47,6 +46,29 @@ it('keeps keyboard focus on Save while pending and after the saved limit disable
   })
   const button = screen.getByRole('button', { name: 'common.operation.save' })
 
+  return { screen, input, button }
+}
+
+it('withholds the limit until a failed workspace read is retried successfully', async () => {
+  const request = hold(fake.console.workspaces.current.summary.get)
+  const { screen, input, button } = await renderPage()
+  await request.arrived
+  await expect.element(input).not.toBeInTheDocument()
+  request.reject(
+    apiError({ status: 503, code: 'SERVICE_UNAVAILABLE', message: 'Workspace unavailable' }),
+  )
+  await expect.element(screen.getByRole('alert')).toBeVisible()
+  await expect.element(input).not.toBeInTheDocument()
+  await expect.element(button).not.toBeInTheDocument()
+  await screen.getByRole('button', { name: 'common.operation.retry' }).click()
+  await expect.element(input).toHaveValue(5)
+  await expect.element(input).toBeEnabled()
+  await expect.element(screen.getByRole('alert')).not.toBeInTheDocument()
+})
+
+it('keeps keyboard focus on Save while pending and after the saved limit disables it', async () => {
+  const pending = hold(fake.console.workspaces.current.settings.post)
+  const { input, button } = await renderPage()
   await expect.element(input).toHaveValue(5)
   await input.fill('12')
   await userEvent.tab()

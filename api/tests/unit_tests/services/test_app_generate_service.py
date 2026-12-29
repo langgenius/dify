@@ -106,9 +106,9 @@ class _DummyRateLimit:
         return generator
 
 
-def _make_app(mode: AppMode | str, *, max_active_requests: int = 0) -> App:
+def _make_app(mode: AppMode | str, *, max_active_requests: int = 0, app_id: str = "app-id") -> App:
     app = App(
-        id="app-id",
+        id=app_id,
         tenant_id="tenant-id",
         name="App",
         description="",
@@ -907,10 +907,12 @@ class TestAppGenerateServiceCases:
 
             monkeypatch.setattr(MessageBasedAppGenerator, "retrieve_events", retrieve_events)
             app = _make_app(app_mode, max_active_requests=1)
+            # A different app has a free slot, so only the shared workspace can reject it.
+            contender = _make_app(app_mode, max_active_requests=1, app_id="other-app") if workspace_limit == 1 else app
 
-            def generate() -> RateLimitLeaseGenerator:
+            def generate(target: App) -> RateLimitLeaseGenerator:
                 response = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
-                    app_model=app,
+                    app_model=target,
                     user=_make_user(),
                     args={"inputs": {}, "query": "hi"},
                     invoke_from=InvokeFrom.DEBUGGER,
@@ -920,16 +922,20 @@ class TestAppGenerateServiceCases:
                 assert isinstance(response, RateLimitLeaseGenerator)
                 return response
 
-            first = generate()
-            active_keys = [RateLimit(app.id, 1).active_requests_key]
-            if workspace_limit:
-                active_keys.append(RateLimit(f"workspace:{app.tenant_id}", workspace_limit).active_requests_key)
-            first_ids = {key: set(redis.hgetall(key)) for key in active_keys}
+            def active_ids(target: App) -> dict[str, set[str]]:
+                slots = {"app": set(redis.hgetall(RateLimit(target.id, 1).active_requests_key))}
+                if workspace_limit:
+                    workspace = RateLimit(f"workspace:{target.tenant_id}", workspace_limit)
+                    slots["workspace"] = set(redis.hgetall(workspace.active_requests_key))
+                return slots
+
+            first = generate(app)
+            first_ids = active_ids(app)
             assert all(len(request_ids) == 1 for request_ids in first_ids.values())
 
             with pytest.raises(AppInvokeQuotaExceededError, match="maximum concurrent requests allowed"):
-                generate()
-            assert {key: set(redis.hgetall(key)) for key in active_keys} == first_ids
+                generate(contender)
+            assert active_ids(app) == first_ids
 
             assert next(first) == "event: ping\n\n"
             if termination == "finish":
@@ -940,14 +946,14 @@ class TestAppGenerateServiceCases:
             else:
                 first.close()
                 first.close()
-            assert all(redis.hlen(key) == 0 for key in active_keys)
+            assert not any(active_ids(app).values())
 
-            following = generate()
-            following_ids = {key: set(redis.hgetall(key)) for key in active_keys}
+            following = generate(contender)
+            following_ids = active_ids(contender)
             assert all(len(request_ids) == 1 for request_ids in following_ids.values())
-            assert all(following_ids[key] != first_ids[key] for key in active_keys)
+            assert all(following_ids[key] != first_ids[key] for key in first_ids)
             following.close()
-            assert all(redis.hlen(key) == 0 for key in active_keys)
+            assert not any(active_ids(contender).values())
 
     # ---------------------------------------------------------------------------
     # generate – billing / quota
