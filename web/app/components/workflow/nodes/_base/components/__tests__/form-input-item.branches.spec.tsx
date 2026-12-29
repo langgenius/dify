@@ -16,6 +16,7 @@ import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
+import { createDeferred } from '@/test/deferred'
 import { VarKindType } from '../../types'
 import FormInputItem from '../form-input-item'
 
@@ -350,6 +351,29 @@ describe('FormInputItem selections', () => {
       })
     },
   )
+
+  it('retries a failed eager tree query on reopen and keeps the recovered choices', async () => {
+    const user = userEvent.setup()
+    const response = createDeferred<{ options: FormOption[] }>()
+    mockDynamicTreeOptions
+      .mockReturnValueOnce(response.promise)
+      .mockResolvedValue({ options: [createOption('Platform')] })
+    renderForm({
+      schema: createSchema({ type: FormTypeEnum.dynamicTreeSelect }),
+      currentProvider: provider,
+      currentTool: tool,
+    })
+    const trigger = await screen.findByRole('button', { name: /^Field / })
+    await user.click(trigger)
+    response.reject(new Error('offline'))
+    expect(await screen.findByText('common.dynamicSelect.error')).toBeVisible()
+    await user.keyboard('{Escape}')
+    await user.click(trigger)
+    expect(await screen.findByRole('button', { name: 'Platform' })).toBeVisible()
+    await user.keyboard('{Escape}')
+    await user.click(trigger)
+    expect(mockDynamicTreeOptions).toHaveBeenCalledTimes(2)
+  })
 
   it('loads nested tool choices with sibling values and preserves a multi-selection when reopened', async () => {
     const user = userEvent.setup()

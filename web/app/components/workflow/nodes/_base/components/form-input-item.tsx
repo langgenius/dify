@@ -58,6 +58,7 @@ type Props = {
   nodeId: string
   schema: FormInputSchema
   value: ResourceVarInputs
+  dynamicOptionInputs?: ResourceVarInputs
   onChange: (value: ResourceVarInputs) => void
   currentTool?: Tool | Event
   currentProvider?: ToolWithProvider | TriggerWithProvider
@@ -107,6 +108,7 @@ const FormInputItem = ({
   nodeId,
   schema,
   value,
+  dynamicOptionInputs = value,
   onChange,
   currentTool,
   currentProvider,
@@ -161,7 +163,7 @@ const FormInputItem = ({
             parameter: variable,
             credential_id: currentProvider.credential_id,
             parameter_values: {
-              ...serializeResourceVarInputsForDynamicOptions(value, variable),
+              ...serializeResourceVarInputsForDynamicOptions(dynamicOptionInputs, variable),
               ...extraParams,
             },
           }
@@ -204,7 +206,11 @@ const FormInputItem = ({
   const isTrigger = providerType === PluginCategoryEnum.trigger
   const dynamicOptions = isTrigger ? triggerDynamicOptions?.options : toolQuery.data
   const isLoadingOptions = isTrigger ? isTriggerOptionsLoading : toolQuery.isLoading
-  const handleOptionsOpenChange = lazy ? setOptionsOpen : undefined
+  const handleOptionsOpenChange = (open: boolean) => {
+    if (lazy) setOptionsOpen(open)
+    else if (open && toolQuery.isError && toolQuery.isEnabled && !toolQuery.isFetching)
+      void toolQuery.refetch()
+  }
   const lockDynamicSelectWhileLoading = isLoadingOptions && !lazy
 
   const handleTypeChange = (newType: string) => {
@@ -279,12 +285,12 @@ const FormInputItem = ({
 
   const visibleSelectOptions = useMemo(() => filterVisibleOptions(options, value), [options, value])
   const visibleDynamicOptions = useMemo(
-    () => filterVisibleOptions(dynamicOptions || options || [], value),
-    [dynamicOptions, options, value],
+    () => filterVisibleOptions(dynamicOptions || options || [], dynamicOptionInputs),
+    [dynamicOptions, options, dynamicOptionInputs],
   )
   const visibleDynamicTreeOptions = useMemo(
-    () => filterVisibleTreeOptions(toolQuery.data || options || [], value),
-    [toolQuery.data, options, value],
+    () => filterVisibleTreeOptions(toolQuery.data || options || [], dynamicOptionInputs),
+    [toolQuery.data, options, dynamicOptionInputs],
   )
   const staticSelectItems = useMemo(
     () => mapSelectItems(visibleSelectOptions, language),

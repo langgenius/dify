@@ -63,7 +63,7 @@ export const MultiSelectField = ({
       value={value}
       onValueChange={onChange}
       onOpenChange={onOpenChange}
-      disabled={disabled || isLoading}
+      disabled={disabled}
     >
       <div className="min-w-0 grow">
         <SelectTrigger aria-label={placeholder || selectedLabel || 'Options'}>

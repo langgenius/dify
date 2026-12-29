@@ -41,6 +41,8 @@ const Panel = ({ id, data }: NodePanelProps<ToolNodeType>) => {
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const setShowInputFieldPanel = useStore((s) => s.setShowInputFieldPanel)
   const { schemaTypeDefinitions } = useMatchSchemaType()
+  // Option dependencies can cross sections, but each form must only save its own fields.
+  const dynamicOptionInputs = { ...inputs.tool_parameters, ...toolSettingValue }
   const workspaceAuth = getToolAuthorizationTab(inputs) === 'workspace-auth'
   const showToolForm = !isShowAuthBtn || !workspaceAuth
   const formProvider =
@@ -69,6 +71,7 @@ const Panel = ({ id, data }: NodePanelProps<ToolNodeType>) => {
                 value={inputs.tool_parameters}
                 onChange={setInputVar}
                 currentProvider={formProvider}
+                dynamicOptionInputs={dynamicOptionInputs}
                 currentTool={currTool}
                 showManageInputField={resourceKind === 'knowledge-pipeline'}
                 onManageInputField={() => setShowInputFieldPanel?.(true)}
@@ -94,6 +97,7 @@ const Panel = ({ id, data }: NodePanelProps<ToolNodeType>) => {
                   value={toolSettingValue}
                   onChange={setToolSettingValue}
                   currentProvider={formProvider}
+                  dynamicOptionInputs={dynamicOptionInputs}
                   currentTool={currTool}
                 />
               </OutputVars>

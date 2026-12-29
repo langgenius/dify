@@ -13,6 +13,7 @@ type Props = {
   nodeId: string
   schema: FormInputSchema[]
   value: ResourceVarInputs
+  dynamicOptionInputs?: ResourceVarInputs
   onChange: (value: ResourceVarInputs) => void
   onOpen?: (index: number) => void
   currentTool?: Tool
@@ -28,6 +29,7 @@ const ToolForm = ({
   nodeId,
   schema,
   value,
+  dynamicOptionInputs,
   onChange,
   currentTool,
   currentProvider,
@@ -66,6 +68,7 @@ const ToolForm = ({
           nodeId={nodeId}
           schema={formSchema}
           value={value}
+          dynamicOptionInputs={dynamicOptionInputs}
           onChange={onChange}
           currentTool={currentTool}
           currentProvider={currentProvider}

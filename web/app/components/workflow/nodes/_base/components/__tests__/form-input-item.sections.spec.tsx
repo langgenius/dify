@@ -4,12 +4,12 @@ import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/wor
 import { MultiSelectField } from '../form-input-item.sections'
 
 describe('form-input-item sections', () => {
-  it('prevents selecting options while they are loading', async () => {
+  it('respects an explicitly disabled field while loading', async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()
     renderWorkflowComponent(
       <MultiSelectField
-        disabled={false}
+        disabled
         isLoading
         items={[{ name: 'Alpha', value: 'alpha' }]}
         onChange={onChange}

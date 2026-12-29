@@ -171,16 +171,15 @@ const FormInputDynamicTreeSelect = ({
 
     if (!selectedValues.length) return fallbackPlaceholder
 
-    const selectedNodes = selectedValues
-      .map((v) => findNodeByValue(options, v))
-      .filter((node): node is FormOption => !!node)
+    if (selectedValues.length > 2)
+      return t(($) => $['dynamicSelect.selected'], { count: selectedValues.length })
 
-    if (!selectedNodes.length) return selectedValues.join(', ')
-
-    if (selectedNodes.length <= 2)
-      return selectedNodes.map((node) => getOptionLabel(node, language)).join(', ')
-
-    return t(($) => $['dynamicSelect.selected'], { count: selectedNodes.length })
+    return selectedValues
+      .map((value) => {
+        const node = findNodeByValue(options, value)
+        return node ? getOptionLabel(node, language) : value
+      })
+      .join(', ')
   }, [fallbackPlaceholder, isLoading, language, options, selectedValues, t])
 
   const toggleExpand = (optionValue: string) => {

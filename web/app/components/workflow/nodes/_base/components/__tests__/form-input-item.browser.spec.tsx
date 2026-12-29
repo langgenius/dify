@@ -1,0 +1,72 @@
+import { userEvent } from 'vite-plus/test/browser'
+import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import { selectToolProvider } from '@/app/components/tools/utils/query-select'
+import { renderWorkflowBrowserComponent } from '@/app/components/workflow/__tests__/workflow-browser-test-env'
+import { ToolFormItem } from '@/app/components/workflow/nodes/tool/components/tool-form/item'
+import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
+import { hold, setupFakeApi } from '@/test/fake-api'
+import { VarKindType } from '../../types'
+
+const fake = setupFakeApi({
+  console: {
+    workspaces: {
+      current: {
+        plugin: {
+          parameters: {
+            dynamicOptions: {
+              get: () => ({ options: [{ value: 'us', label: { en_US: 'United States' } }] }),
+            },
+          },
+        },
+      },
+    },
+  },
+})
+
+it('returns focus to the lazy multi-select when Escape closes it before options arrive', async () => {
+  const provider = selectToolProvider(
+    createToolProviderFixture({
+      plugin_id: 'plugin-1',
+      tools: [
+        {
+          name: 'search',
+          author: 'Dify',
+          label: { en_US: 'Search' },
+          description: { en_US: 'Search' },
+        },
+      ],
+    }),
+  )
+  const request = hold(fake.console.workspaces.current.plugin.parameters.dynamicOptions.get)
+  const screen = await renderWorkflowBrowserComponent(
+    <ToolFormItem
+      readOnly={false}
+      nodeId="node-1"
+      currentProvider={provider}
+      currentTool={provider.tools[0]}
+      schema={{
+        name: 'region',
+        variable: 'region',
+        type: FormTypeEnum.dynamicSelect,
+        label: { en_US: 'Region', zh_Hans: '地区' },
+        placeholder: { en_US: 'Choose regions', zh_Hans: '选择地区' },
+        multiple: true,
+        dynamic_select_lazy_load: true,
+        required: false,
+        show_on: [],
+      }}
+      value={{ region: { type: VarKindType.constant, value: [] } }}
+      onChange={vi.fn()}
+    />,
+  )
+  const trigger = screen.getByRole('combobox', { name: 'Choose regions' })
+  await trigger.click()
+  await request.arrived
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'true')
+  await userEvent.keyboard('{Escape}')
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
+  await expect.element(trigger).toHaveFocus()
+  request.release()
+  await expect.element(trigger).toHaveTextContent('Choose regions')
+  await expect.element(trigger).toHaveFocus()
+})
