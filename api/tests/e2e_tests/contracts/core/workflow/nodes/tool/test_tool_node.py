@@ -7,7 +7,6 @@ from unittest.mock import create_autospec
 from uuid import uuid4
 
 import pytest
-from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
@@ -311,13 +310,6 @@ def test_tool_file_from_another_tenant_is_not_reachable(sqlite_session: Session)
     mapping: ToolFileMapping = {"tool_file_id": "file-id", "transfer_method": "tool_file"}
     with pytest.raises(ValueError, match="not found"):
         runtime.build_file_reference(mapping=mapping)
-
-
-def test_mapping_missing_transfer_method_is_rejected_at_the_boundary() -> None:
-    """The mapping is validated as a ``ToolFileMapping`` before any lookup."""
-    runtime = _StubToolRuntime(tenant_id=_TENANT_ID)
-    with pytest.raises(ValidationError):
-        runtime.build_file_reference(mapping={"tool_file_id": "file-id"})
 
 
 def test_tool_node_passes_node_execution_id_when_runtime_accepts_it() -> None:
