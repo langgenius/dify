@@ -23,7 +23,7 @@ from models.dataset import Dataset
 if TYPE_CHECKING:
     from dify_vdb_oceanbase.oceanbase_vector import (
         OceanBaseDistanceFunc,
-        OceanBaseInsertValue,
+        OceanBaseInsertRow,
         OceanBaseMappedRow,
         OceanBaseVector,
         OceanBaseVectorConfig,
@@ -154,7 +154,7 @@ class _FakeObVecClient:
         self.executed_raw_sql: list[str] = []
         self.created_tables: list[tuple[str, list[Column], IndexParams | None]] = []
         self.refreshed_metadata: list[list[str] | None] = []
-        self.inserted_batches: list[tuple[str, list[dict[str, OceanBaseInsertValue]]]] = []
+        self.inserted_batches: list[tuple[str, list[OceanBaseInsertRow]]] = []
         self.refreshed_indexes: list[tuple[str, str]] = []
         self.get_rowcount = 0
         self.deleted_id_batches: list[tuple[str, list[str]]] = []
@@ -203,7 +203,7 @@ class _FakeObVecClient:
     def refresh_metadata(self, tables: list[str] | None = None) -> None:
         self.refreshed_metadata.append(tables)
 
-    def insert(self, *, table_name: str, data: list[dict[str, "OceanBaseInsertValue"]]) -> None:
+    def insert(self, *, table_name: str, data: list["OceanBaseInsertRow"]) -> None:
         if self.insert_error is not None:
             raise self.insert_error
         self.inserted_batches.append((table_name, data))
@@ -260,9 +260,13 @@ def _build_fake_pyobvector_module() -> FakeModule:
             self.init_kwargs = kwargs
             self.metadata_obj = MetaData()
             self.engine = _FakeSqlEngine()
+            self.inserted_batches: list[tuple[str, list[dict[str, object]]]] = []
 
         def check_table_exists(self, table_name: str) -> bool:
             return False
+
+        def insert(self, *, table_name: str, data: list[dict[str, object]]) -> None:
+            self.inserted_batches.append((table_name, data))
 
     pyobvector.VECTOR = VECTOR
     pyobvector.ObVecClient = ObVecClient
@@ -373,6 +377,27 @@ def test_init_defaults_to_configured_client_and_shared_redis_client(oceanbase_mo
     assert vector._cache is oceanbase_module.redis_client
     assert vector._hybrid_search_enabled is False
     assert vector._fields == []
+
+
+def test_default_sdk_adapter_inserts_fixed_fields(oceanbase_module: ModuleType) -> None:
+    vector = oceanbase_module.OceanBaseVector("collection_1", _config(oceanbase_module))
+    vector.add_texts(
+        [Document(page_content="text", metadata={"doc_id": "one", "nested": {"tags": ["x"]}})],
+        [[0.1, 0.2]],
+    )
+    assert vector._client.inserted_batches == [
+        (
+            "collection_1",
+            [
+                {
+                    "id": "one",
+                    "vector": [0.1, 0.2],
+                    "text": "text",
+                    "metadata": {"doc_id": "one", "nested": {"tags": ["x"]}},
+                }
+            ],
+        )
+    ]
 
 
 def test_distance_to_score_for_supported_metrics(oceanbase_module: ModuleType) -> None:
@@ -637,13 +662,27 @@ def test_add_texts_batches_refresh_and_exceptions(oceanbase_module: ModuleType) 
         config=_config(oceanbase_module, batch_size=2, hnsw_refresh_threshold=2),
     )
     docs = [
-        Document(page_content="a", metadata={"doc_id": "id-1"}),
+        Document(page_content="a", metadata={"doc_id": "id-1", "nested": {"tags": ["x", "y"]}}),
         Document(page_content="b", metadata={"doc_id": "id-2"}),
         Document(page_content="c", metadata={"doc_id": "id-3"}),
     ]
 
     vector.add_texts(docs, [[0.1], [0.2], [0.3]])
-    assert len(client.inserted_batches) == 2
+    assert client.inserted_batches == [
+        (
+            "collection_1",
+            [
+                {"id": "id-1", "vector": [0.1], "text": "a", "metadata": docs[0].metadata},
+                {"id": "id-2", "vector": [0.2], "text": "b", "metadata": docs[1].metadata},
+            ],
+        ),
+        (
+            "collection_1",
+            [
+                {"id": "id-3", "vector": [0.3], "text": "c", "metadata": docs[2].metadata},
+            ],
+        ),
+    ]
     assert client.refreshed_indexes == [("collection_1", "vector_index")]
 
     client.inserted_batches.clear()

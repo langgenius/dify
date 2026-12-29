@@ -3,7 +3,7 @@ import logging
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
-from typing import TYPE_CHECKING, Any, Literal, Protocol, override, runtime_checkable
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict, override, runtime_checkable
 
 from pydantic import BaseModel, model_validator
 from pyobvector import VECTOR, ObVecClient, VecIndexType, cosine_distance, inner_product, l2_distance  # type: ignore
@@ -33,7 +33,15 @@ OCEANBASE_SUPPORTED_VECTOR_INDEX_TYPE = VecIndexType.HNSW
 _VALID_TABLE_NAME_RE = re.compile(r"^[a-zA-Z0-9_]+$")
 
 type OceanBaseDistanceFunc = type[l2_distance] | type[cosine_distance] | type[inner_product]
-type OceanBaseInsertValue = str | list[float] | dict[str, str | int | float | bool | None]
+type OceanBaseInsertValue = str | list[float] | dict[str, object]
+
+
+class OceanBaseInsertRow(TypedDict):
+    id: str
+    vector: list[float]
+    text: str
+    metadata: dict[str, object]
+
 
 _DISTANCE_FUNC_MAP: dict[str, OceanBaseDistanceFunc] = {
     "l2": l2_distance,
@@ -115,7 +123,7 @@ class OceanBaseSqlEngine(Protocol):
     def connect(self) -> AbstractContextManager[OceanBaseSqlConnection]: ...
 
 
-class OceanBaseClient(Protocol):
+class OceanBaseCoreClient(Protocol):
     """Client interface that ``OceanBaseVector`` requires from ``ObVecClient``."""
 
     @property
@@ -139,8 +147,6 @@ class OceanBaseClient(Protocol):
     ) -> None: ...
 
     def refresh_metadata(self, tables: list[str] | None = None) -> None: ...
-
-    def insert(self, *, table_name: str, data: list[dict[str, OceanBaseInsertValue]]) -> None: ...
 
     def refresh_index(self, *, table_name: str, index_name: str) -> None: ...
 
@@ -166,6 +172,27 @@ class OceanBaseClient(Protocol):
     def drop_table_if_exist(self, table_name: str) -> None: ...
 
 
+class OceanBaseInsertPort(Protocol):
+    def insert(self, *, table_name: str, data: list[OceanBaseInsertRow]) -> None: ...
+
+
+class OceanBaseClient(OceanBaseCoreClient, OceanBaseInsertPort, Protocol):
+    """Injectable client with the typed Dify insertion boundary."""
+
+
+class OceanBaseSdkInsertAdapter:
+    """Translate Dify rows to mutable dictionaries accepted by pyobvector."""
+
+    def __init__(self, client: ObVecClient) -> None:
+        self._client = client
+
+    def insert(self, *, table_name: str, data: list[OceanBaseInsertRow]) -> None:
+        sdk_data: list[dict[str, OceanBaseInsertValue]] = [
+            {"id": row["id"], "vector": row["vector"], "text": row["text"], "metadata": row["metadata"]} for row in data
+        ]
+        self._client.insert(table_name=table_name, data=sdk_data)
+
+
 class OceanBaseVector(BaseVector):
     def __init__(
         self,
@@ -185,9 +212,10 @@ class OceanBaseVector(BaseVector):
         self._config = config
         self._hnsw_ef_search = self._config.hnsw_ef_search
         if client is not None:
-            self._client: OceanBaseClient = client
+            self._client: OceanBaseCoreClient = client
+            self._insert_client: OceanBaseInsertPort = client
         else:
-            self._client = ObVecClient(
+            sdk_client = ObVecClient(
                 uri=f"{self._config.host}:{self._config.port}",
                 user=self._config.user,
                 password=self._config.password,
@@ -197,6 +225,8 @@ class OceanBaseVector(BaseVector):
                 pool_recycle=3600,
                 pool_pre_ping=True,
             )
+            self._client = sdk_client
+            self._insert_client = OceanBaseSdkInsertAdapter(sdk_client)
         self._cache: CollectionCache = cache if cache is not None else redis_client
         self._fields: list[str] = []  # List of fields in the collection
         if self._client.check_table_exists(collection_name):
@@ -379,7 +409,7 @@ class OceanBaseVector(BaseVector):
         batch_size = self._config.batch_size
         total = len(documents)
 
-        all_data: list[dict[str, OceanBaseInsertValue]] = [
+        all_data: list[OceanBaseInsertRow] = [
             {
                 "id": doc_id,
                 "vector": emb,
@@ -392,7 +422,7 @@ class OceanBaseVector(BaseVector):
         for start in range(0, total, batch_size):
             batch = all_data[start : start + batch_size]
             try:
-                self._client.insert(
+                self._insert_client.insert(
                     table_name=self._collection_name,
                     data=batch,
                 )
