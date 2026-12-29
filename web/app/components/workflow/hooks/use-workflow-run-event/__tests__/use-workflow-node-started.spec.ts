@@ -237,4 +237,29 @@ describe('useWorkflowNodeStarted', () => {
       expect(rounds?.map(([node]) => node?.inputs.arg1)).toEqual([1, 2, 3])
     },
   )
+
+  it('skips canvas updates without throwing when started or finished node is missing from canvas', () => {
+    const { result, store } = renderViewportHook(
+      () => ({ ...useWorkflowNodeStarted(), ...useWorkflowNodeFinished() }),
+      { initialStoreState: { workflowRunningData: baseRunningData() } },
+    )
+    const missingData = createNodeTracing({ id: 'trace-missing', node_id: 'missing-node' })
+
+    act(() => {
+      result.current.handleWorkflowNodeStarted(
+        createNodeStartedResponse({ data: missingData }),
+        containerParams,
+      )
+      result.current.handleWorkflowNodeFinished(
+        createNodeFinishedResponse({
+          data: { ...missingData, status: NodeRunningStatus.Succeeded },
+        }),
+      )
+    })
+
+    expect(result.current.reactFlowStore.getState().transform).toEqual([0, 0, 1])
+    expect(store.getState().workflowRunningData!.tracing).toMatchObject([
+      { id: 'trace-missing', node_id: 'missing-node', status: NodeRunningStatus.Succeeded },
+    ])
+  })
 })
