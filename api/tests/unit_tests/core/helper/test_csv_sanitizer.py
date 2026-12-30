@@ -35,6 +35,11 @@ class TestCSVSanitizer:
             "\t  ",
             "\r=1+1",
             "\rcmd",
+            # Formula characters hidden behind leading whitespace/newlines
+            "\n=1+1",
+            "\n=SUM(A1)",
+            "  =1+1",
+            " \t+cmd",
         ],
     )
     def test_formula_is_prefixed_with_a_quote(self, value: str) -> None:
