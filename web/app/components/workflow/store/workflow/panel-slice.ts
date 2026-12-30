@@ -10,8 +10,6 @@ export type WorkflowContextMenuTarget =
 export type PanelSliceShape = {
   messageLogItem?: IChatItem & { workflow_run_id: string }
   setMessageLogItem: (item?: IChatItem) => void
-  panelWidth: number
-  setPanelWidth: (width: number) => void
   showFeaturesPanel: boolean
   setShowFeaturesPanel: (showFeaturesPanel: boolean) => void
   checklistOpen: boolean
@@ -50,9 +48,6 @@ export const createPanelSlice: StateCreator<PanelSliceShape> = (set) => ({
       set({ messageLogItem: { ...item, workflow_run_id: item.workflow_run_id } })
     }
   },
-  panelWidth: 420,
-  setPanelWidth: (width) =>
-    set((state) => (state.panelWidth === width ? state : { panelWidth: width })),
   showFeaturesPanel: false,
   setShowFeaturesPanel: (showFeaturesPanel) => set(() => ({ showFeaturesPanel })),
   checklistOpen: false,

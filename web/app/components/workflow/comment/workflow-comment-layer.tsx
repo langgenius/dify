@@ -33,7 +33,6 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useStore, useWorkflowStore } from '../store/workflow'
-import { ControlMode } from '../types'
 import { CommentIcon } from './comment-icon'
 import { CommentInput } from './comment-input'
 import { prefetchCommentThread } from './comment-prefetch'
@@ -138,7 +137,7 @@ export function WorkflowCommentLayer() {
   const popupBounds = useCommentPopupBounds()
   const workflowStore = useWorkflowStore()
   const revealComment = useRevealComment()
-  const controlMode = useStore((s) => s.controlMode)
+  const isCommentMode = useStore((s) => s.isCommentMode)
   const showUserComments = useStore((s) => s.showUserComments)
   const showResolvedComments = useStore((s) => s.showResolvedComments)
   const pendingComment = useStore((s) => s.pendingComment)
@@ -380,9 +379,7 @@ export function WorkflowCommentLayer() {
         />
       )}
       {visibleComments.map((comment) =>
-        comment.id === activeCommentId ||
-        showUserComments ||
-        controlMode === ControlMode.Comment ? (
+        comment.id === activeCommentId || showUserComments || isCommentMode ? (
           <CommentIcon
             key={comment.id}
             comment={comment}

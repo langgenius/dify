@@ -9,13 +9,12 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import debounce from 'es-toolkit/compat/debounce'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
-import { memo, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { memo, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import ResizeHandle from '@/app/components/base/resize-handle'
+import { ResizeHandle } from '@/app/components/base/resize-handle'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import {
   settingsQueryParamName,
@@ -43,7 +42,6 @@ import { NodeActionsMenu } from '@/app/components/workflow/node-actions-menu'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
 import { isAgentV2NodeData } from '@/app/components/workflow/nodes/agent-v2/types'
 import { OldVersionLabel } from '@/app/components/workflow/nodes/human-input/old-version-label'
-import { nodePanelWidthStorage } from '@/app/components/workflow/persistence/local-storage-options'
 import { AgentInputTruncationCanvasScope } from '@/app/components/workflow/run/agent-input-truncation-canvas-scope'
 import { useLogs } from '@/app/components/workflow/run/hooks'
 import SpecialResultPanel from '@/app/components/workflow/run/special-result-panel'
@@ -71,7 +69,6 @@ import { useNodesMetaData } from '../../../../hooks/use-nodes-meta-data'
 import { useToolIconSources } from '../../../../hooks/use-tool-icon'
 import { useNodesReadOnly } from '../../../../hooks/use-workflow'
 import { useWorkflowHistory, WorkflowHistoryEvent } from '../../../../hooks/use-workflow-history'
-import { useResizePanel } from '../../hooks/use-resize-panel'
 import BeforeRunForm from '../before-run-form'
 import PanelWrap from '../before-run-form/panel-wrap'
 import ErrorHandleOnPanel from '../error-handle/error-handle-on-panel'
@@ -81,13 +78,10 @@ import RetryOnPanel from '../retry/retry-on-panel'
 import SingleRunButton from '../single-run-button'
 import { DescriptionInput, TitleInput } from '../title-description-input'
 import {
-  clampNodePanelWidth,
-  getCompressedNodePanelWidth,
   getCurrentDataSource,
   getCurrentToolCollection,
   getCurrentTriggerPlugin,
   getCustomRunForm,
-  getMaxNodePanelWidth,
 } from './helpers'
 import LastRun from './last-run'
 import { defaultUseLastRun, lastRunHooks } from './last-run/use-last-run'
@@ -99,6 +93,7 @@ import {
 import ToolAuthorization from './tool-authorization'
 import { TriggerSubscription } from './trigger-subscription'
 import { TabType } from './types'
+import { useNodePanelWidth } from './use-node-panel-width'
 
 const renderTracingPanel = (props: TracingPanelProps) => <TracingPanel {...props} />
 
@@ -160,60 +155,19 @@ const createBasePanel = (useLastRun: UseLastRun) =>
     )
 
     const showSingleRunPanel = useStore((s) => s.showSingleRunPanel)
-    const workflowCanvasWidth = useStore((s) => s.workflowCanvasWidth)
-    const nodePanelWidth = useStore((s) => s.nodePanelWidth)
     const otherPanelWidth = useStore((s) => s.otherPanelWidth)
-    const setNodePanelWidth = useStore((s) => s.setNodePanelWidth)
     const pendingSingleRun = useStore((s) => s.pendingSingleRun)
     const setPendingSingleRun = useStore((s) => s.setPendingSingleRun)
     const pendingNodePanelFocusId = useStore((s) => s.pendingNodePanelFocusId)
     const setPendingNodePanelFocusId = useStore((s) => s.setPendingNodePanelFocusId)
     const descriptionInputRef = useRef<HTMLTextAreaElement>(null)
 
-    const reservedCanvasWidth = 400 // Reserve the minimum visible width for the canvas
-
-    const maxNodePanelWidth = getMaxNodePanelWidth(
-      workflowCanvasWidth,
-      otherPanelWidth,
-      reservedCanvasWidth,
-    )
-
-    const updateNodePanelWidth = useCallback(
-      (width: number, source: 'user' | 'system' = 'user') => {
-        const newValue = clampNodePanelWidth(width, maxNodePanelWidth)
-
-        if (source === 'user') nodePanelWidthStorage.set(newValue)
-
-        setNodePanelWidth(newValue)
-      },
-      [maxNodePanelWidth, setNodePanelWidth],
-    )
-
-    const handleResize = (width: number) => {
-      updateNodePanelWidth(width, 'user')
-    }
-
-    const { triggerRef, containerRef } = useResizePanel({
-      direction: 'horizontal',
-      triggerDirection: 'left',
-      minWidth: 400,
-      maxWidth: maxNodePanelWidth,
-      onResize: debounce(handleResize),
-    })
-
-    const debounceUpdate = debounce((width: number) => {
-      updateNodePanelWidth(width, 'system')
-    })
-
-    useEffect(() => {
-      const compressedWidth = getCompressedNodePanelWidth(
-        nodePanelWidth,
-        workflowCanvasWidth,
-        otherPanelWidth,
-        reservedCanvasWidth,
-      )
-      if (compressedWidth !== undefined) debounceUpdate(compressedWidth)
-    }, [nodePanelWidth, otherPanelWidth, workflowCanvasWidth, debounceUpdate])
+    const panelWidth = useNodePanelWidth()
+    const panelStyle = {
+      width: `${panelWidth.value}px`,
+      '--workflow-node-panel-width': `${panelWidth.value}px`,
+    } as CSSProperties
+    const panelRef = useRef<HTMLDivElement>(null)
 
     const { handleNodeSelect } = useNodesInteractions()
     const handlePanelKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -363,12 +317,12 @@ const createBasePanel = (useLastRun: UseLastRun) =>
     }
 
     useEffect(() => {
-      if (pendingNodePanelFocusId !== id || !containerRef.current) return
+      if (pendingNodePanelFocusId !== id || !panelRef.current) return
 
       setTabType(TabType.settings)
-      ;(descriptionInputRef.current ?? containerRef.current).focus({ preventScroll: true })
+      ;(descriptionInputRef.current ?? panelRef.current).focus({ preventScroll: true })
       setPendingNodePanelFocusId(undefined)
-    }, [containerRef, id, pendingNodePanelFocusId, setPendingNodePanelFocusId, setTabType])
+    }, [id, pendingNodePanelFocusId, setPendingNodePanelFocusId, setTabType])
 
     useEffect(() => {
       if (!pendingSingleRun || pendingSingleRun.nodeId !== id) return
@@ -473,7 +427,7 @@ const createBasePanel = (useLastRun: UseLastRun) =>
         <div className={cn('relative me-1 h-full')}>
           {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The panel handles bubbling Escape after its child controls have handled it. */}
           <div
-            ref={containerRef}
+            ref={panelRef}
             onKeyDown={handlePanelKeyDown}
             role="region"
             aria-label={`${data.title} ${t(($) => $['panel.nodePanel'], { ns: 'workflow' })}`}
@@ -482,9 +436,7 @@ const createBasePanel = (useLastRun: UseLastRun) =>
               'flex h-full flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               isSingleRunPanelVisible ? 'overflow-hidden' : 'overflow-y-auto',
             )}
-            style={{
-              width: `${nodePanelWidth}px`,
-            }}
+            style={panelStyle}
           >
             <PanelWrap nodeName={data.title} onHide={hideSingleRun}>
               <div className="h-0 grow overflow-y-auto pb-4">
@@ -536,7 +488,7 @@ const createBasePanel = (useLastRun: UseLastRun) =>
         <div className={cn('relative me-1 h-full')}>
           {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The panel handles bubbling Escape after its child controls have handled it. */}
           <div
-            ref={containerRef}
+            ref={panelRef}
             onKeyDown={handlePanelKeyDown}
             role="region"
             aria-label={`${data.title} ${t(($) => $['panel.nodePanel'], { ns: 'workflow' })}`}
@@ -545,9 +497,7 @@ const createBasePanel = (useLastRun: UseLastRun) =>
               'flex h-full flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               isSingleRunPanelVisible ? 'overflow-hidden' : 'overflow-y-auto',
             )}
-            style={{
-              width: `${nodePanelWidth}px`,
-            }}
+            style={panelStyle}
           >
             {singleRunPanelContent}
           </div>
@@ -591,35 +541,17 @@ const createBasePanel = (useLastRun: UseLastRun) =>
           } as CSSProperties
         }
       >
-        <ResizeHandle
-          ref={triggerRef}
-          side="left"
-          value={nodePanelWidth}
-          min={400}
-          max={maxNodePanelWidth}
-          label={t(($) => $['panel.nodePanel'], { ns: 'workflow' })}
-          controls={panelId}
-          onResize={handleResize}
-          className="absolute -inset-s-1 top-0 flex h-full w-1 cursor-col-resize items-center justify-center"
-        >
-          <div className="h-10 w-0.5 rounded-xs bg-state-base-handle group-focus-visible/resize:h-full group-focus-visible/resize:bg-state-accent-solid hover:h-full hover:bg-state-accent-solid active:h-full active:bg-state-accent-solid"></div>
-        </ResizeHandle>
         <Tabs
           id={panelId}
-          ref={containerRef}
+          ref={panelRef}
           onKeyDown={handlePanelKeyDown}
           role="region"
           aria-label={`${data.title} ${t(($) => $['panel.nodePanel'], { ns: 'workflow' })}`}
           tabIndex={-1}
           value={tabType}
           onValueChange={(selectedValue) => setTabType(selectedValue)}
-          className="relative flex h-full flex-col overflow-hidden rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg transition-[width] ease-linear focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-          style={
-            {
-              width: `${nodePanelWidth}px`,
-              '--workflow-node-panel-width': `${nodePanelWidth}px`,
-            } as CSSProperties
-          }
+          className="relative flex h-full flex-col overflow-hidden rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+          style={panelStyle}
         >
           <NodePanelEditingFrame editor={latestEditor} />
           <OldVersionLabel data={data} compact />
@@ -822,6 +754,14 @@ const createBasePanel = (useLastRun: UseLastRun) =>
             </TabsPanel>
           )}
         </Tabs>
+        {!messageLogItem && (
+          <ResizeHandle
+            side="inline-start"
+            {...panelWidth}
+            aria-label={t(($) => $['panel.nodePanel'], { ns: 'workflow' })}
+            aria-controls={panelId}
+          />
+        )}
       </div>
     )
   })

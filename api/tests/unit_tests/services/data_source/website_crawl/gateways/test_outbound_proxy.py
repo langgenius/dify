@@ -11,6 +11,7 @@ from typing import Never
 import httpx
 import pytest
 
+from configs import dify_config
 from core.helper import ssrf_proxy
 from core.tools.errors import ToolSSRFError
 from domain.website_crawl.provider import WebsiteCrawlProvider
@@ -182,4 +183,9 @@ def test_the_status_stream_is_read_without_a_read_timeout_and_closed_after_the_f
 
     assert page.markdown == "page"
     assert stream.is_closed
-    assert requests[1].extensions["timeout"] == {"connect": 10.0, "read": None, "write": None, "pool": None}
+    assert requests[1].extensions["timeout"] == {
+        "connect": 10.0,
+        "read": None,
+        "write": None,
+        "pool": dify_config.SSRF_DEFAULT_TIME_OUT,
+    }

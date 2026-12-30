@@ -22,7 +22,6 @@ import { setAutoFreeze } from 'immer'
 import { useAtomValue } from 'jotai'
 import {
   memo,
-  Suspense,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -66,6 +65,7 @@ import { editorResourceAtom } from './editor-resource/state'
 import HelpLine from './help-line'
 import { HooksStoreContextProvider } from './hooks-store/provider'
 import { useCollaborativeWorkflow } from './hooks/use-collaborative-workflow'
+import { useControlMode } from './hooks/use-control-mode'
 import { useEdgesInteractions } from './hooks/use-edges-interactions'
 import { useLocateNode } from './hooks/use-locate-node'
 import { useNodeKeyboardInteractions } from './hooks/use-node-keyboard-interactions'
@@ -91,7 +91,6 @@ import CustomNoteNode from './note-node'
 import { CUSTOM_NOTE_NODE } from './note-node/constants'
 import Operator from './operator'
 import Control from './operator/control'
-import { WorkflowLocalStorageBridge } from './persistence/local-storage-bridge'
 import PointAndTalk from './point-and-talk'
 import { PointAndTalkToolbarContext } from './point-and-talk/toolbar'
 import { WorkflowCanvas } from './shortcuts/workflow-canvas'
@@ -158,7 +157,7 @@ export const Workflow = memo(
     const [isMouseOverCanvas, setIsMouseOverCanvas] = useState(false)
     const [nodes, setNodes] = useNodesState(originalNodes)
     const [edges, setEdges] = useEdgesState(originalEdges)
-    const controlMode = useStore((s) => s.controlMode)
+    const controlMode = useControlMode()
     const nodeAnimation = useStore((s) => s.nodeAnimation)
     const showConfirm = useStore((s) => s.showConfirm)
     const setWorkflowCanvasWidth = useStore((s) => s.setWorkflowCanvasWidth)
@@ -767,9 +766,6 @@ const WorkflowWithDefaultContext = ({
   return (
     <ReactFlowProvider>
       <WorkflowHistoryStoreInitializer nodes={nodes} edges={edges}>
-        <Suspense fallback={null}>
-          <WorkflowLocalStorageBridge />
-        </Suspense>
         <DatasetsDetailProvider nodes={nodes}>{children}</DatasetsDetailProvider>
       </WorkflowHistoryStoreInitializer>
     </ReactFlowProvider>
