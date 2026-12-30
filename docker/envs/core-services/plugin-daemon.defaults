@@ -11,6 +11,19 @@ PLUGIN_STDIO_BUFFER_SIZE=${PLUGIN_STDIO_BUFFER_SIZE:-1024}
 PLUGIN_STDIO_MAX_BUFFER_SIZE=${PLUGIN_STDIO_MAX_BUFFER_SIZE:-5242880}
 PLUGIN_PYTHON_ENV_INIT_TIMEOUT=${PLUGIN_PYTHON_ENV_INIT_TIMEOUT:-120}
 PLUGIN_MAX_EXECUTION_TIMEOUT=${PLUGIN_MAX_EXECUTION_TIMEOUT:-600}
+# Outbound proxy for plugin processes only; the daemon itself is not proxied.
+# Plugins reach model endpoints and other HTTP(S) services through ssrf_proxy,
+# which denies private, loopback and link-local targets. Allow trusted internal
+# endpoints (for example a self-hosted model server) with
+# SSRF_PROXY_ALLOW_PRIVATE_IPS or SSRF_PROXY_ALLOW_PRIVATE_DOMAINS in
+# envs/infrastructure/ssrf-proxy.env. Set both proxies to an empty value in
+# docker/.env to let plugins connect directly.
+PLUGIN_RUNTIME_HTTP_PROXY=${PLUGIN_RUNTIME_HTTP_PROXY-http://ssrf_proxy:3128}
+PLUGIN_RUNTIME_HTTPS_PROXY=${PLUGIN_RUNTIME_HTTPS_PROXY-http://ssrf_proxy:3128}
+# Comma-separated hosts plugins reach without the proxy. Keep `api` so plugins
+# can read and upload files when INTERNAL_FILES_URL is http://api:5001; add the
+# FILES_URL host if plugins use FILES_URL and it resolves to a private address.
+PLUGIN_RUNTIME_NO_PROXY=${PLUGIN_RUNTIME_NO_PROXY-api}
 PLUGIN_DEBUGGING_HOST=${PLUGIN_DEBUGGING_HOST:-0.0.0.0}
 # Set PLUGIN_DEBUGGING_PORT in docker/.env; Compose needs it before loading service files.
 # Set PLUGIN_DAEMON_KEY in docker/.env; API, workers, and Agent must share the daemon's credential.
