@@ -1149,6 +1149,8 @@ Check login status
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /logout
+**Expire only the Web App cookie on logout, even when the caller has no active session**
+
 Logout user from web application
 
 #### Responses
