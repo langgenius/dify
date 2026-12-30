@@ -13,9 +13,9 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import copy from 'copy-to-clipboard'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import CodeEditor from '@/app/components/workflow/nodes/llm/components/json-schema-config-modal/code-editor'
 import { toast } from '@/app/notifications'
 import PromptRes from './prompt-res'
@@ -63,17 +63,13 @@ const Result = ({
           />
         </div>
         <div className="flex items-center space-x-2">
-          <IconButton
-            aria-label={t(($) => $['operation.copy'], { ns: 'common' })}
-            variant="secondary"
-            size="lg"
-            onClick={() => {
-              copy(current.modified)
-              toast.success(t(($) => $['actionMsg.copySuccessfully'], { ns: 'common' }))
+          <CopyFeedback
+            content={current.modified}
+            onCopyError={() => {
+              toast.error(t(($) => $['operation.copyErrorFailed'], { ns: 'common' }))
             }}
-          >
-            <span aria-hidden="true" className="i-ri-clipboard-line size-4 text-text-secondary" />
-          </IconButton>
+            render={(props) => <IconButton {...props} size="lg" variant="secondary" />}
+          />
           <AlertDialog actionsRef={actionsRef}>
             <AlertDialogTrigger render={<Button variant="primary" />}>
               {t(($) => $['generate.apply'], { ns: 'appGeneration' })}

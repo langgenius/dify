@@ -1,14 +1,12 @@
 import type { HumanInputNodeType } from '../types'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import copy from 'copy-to-clipboard'
 import { BlockEnum, InputVarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { renderNodePanel } from '../../__tests__/render-node-panel'
 import Panel from '../panel'
 import { DeliveryMethodType, UserActionButtonType } from '../types'
 
-vi.mock('copy-to-clipboard', () => ({ default: vi.fn() }))
 vi.mock('@/app/notifications', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 // Delivery configuration has its own interaction suite; these cases exercise panel-owned controls.
@@ -113,8 +111,11 @@ describe('human-input/panel', () => {
     const user = userEvent.setup()
     renderPanel()
     await user.click(screen.getByRole('button', { name: 'common.operation.copy' }))
-    expect(copy).toHaveBeenCalledWith('Please review this request')
-    expect(toast.success).toHaveBeenCalledWith('common.actionMsg.copySuccessfully')
+    expect(await navigator.clipboard.readText()).toBe('Please review this request')
+    expect(
+      await screen.findByRole('button', { name: 'common.operation.copied' }),
+    ).toBeInTheDocument()
+    expect(toast.success).not.toHaveBeenCalledWith('common.actionMsg.copySuccessfully')
 
     await user.click(screen.getByRole('button', { name: 'share.chat.expand' }))
     await user.click(screen.getByRole('button', { name: 'share.chat.collapse' }))

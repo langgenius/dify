@@ -13,6 +13,8 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
+import { useClipboard } from 'foxact/use-clipboard'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import BaseForm from '@/app/components/base/form/components/base/base-form'
 import { LoadError } from '@/app/components/base/load-error'
@@ -83,6 +85,13 @@ function OAuthClientSettingsForm({
   showOAuthCreateModal,
 }: Props & { oauthConfig: TriggerOAuthConfig }) {
   const { t } = useTranslation(['common', 'plugin', 'pluginTrigger'])
+  const redirectCopyLabelId = useId()
+  const { copied: redirectCopied, copy: copyRedirectUri } = useClipboard({
+    timeout: 2000,
+    onCopyError: () => {
+      toast.error(t(($) => $['operation.copyErrorFailed'], { ns: 'common' }))
+    },
+  })
 
   const oauthClientSettings = useOAuthClientSettings({
     oauthConfig,
@@ -106,8 +115,7 @@ function OAuthClientSettingsForm({
   const showClientForm = isCustomClient && oauthClientSchema.length > 0
 
   const handleCopyRedirectUri = () => {
-    navigator.clipboard.writeText(oauthConfig.redirect_uri)
-    toast.success(t(($) => $['actionMsg.copySuccessfully'], { ns: 'common' }))
+    void copyRedirectUri(oauthConfig.redirect_uri)
   }
 
   return (
@@ -150,9 +158,23 @@ function OAuthClientSettingsForm({
               <div className="my-1.5 system-sm-medium leading-4 break-all">
                 {oauthConfig.redirect_uri}
               </div>
-              <Button variant="secondary" size="sm" onClick={handleCopyRedirectUri}>
-                <span aria-hidden="true" className="i-ri-clipboard-line h-3.5 w-3.5" />
-                {t(($) => $['operation.copy'], { ns: 'common' })}
+              <Button
+                aria-labelledby={redirectCopyLabelId}
+                variant="secondary"
+                size="sm"
+                onClick={handleCopyRedirectUri}
+              >
+                <span
+                  aria-hidden="true"
+                  className={
+                    redirectCopied ? 'i-ri-check-line size-3.5' : 'i-ri-clipboard-line size-3.5'
+                  }
+                />
+                <span id={redirectCopyLabelId}>
+                  {redirectCopied
+                    ? t(($) => $['operation.copied'], { ns: 'common' })
+                    : t(($) => $['operation.copy'], { ns: 'common' })}
+                </span>
               </Button>
             </div>
           </div>
