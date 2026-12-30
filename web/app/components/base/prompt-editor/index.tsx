@@ -22,7 +22,7 @@ import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { CodeNode } from '@lexical/code-core'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { LexicalExtensionComposer } from '@lexical/react/LexicalExtensionComposer'
-import { $getRoot, defineExtension, TextNode } from 'lexical'
+import { $getRoot, defineExtension, SKIP_DOM_SELECTION_TAG, TextNode } from 'lexical'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { UPDATE_DATASETS_EVENT_EMITTER, UPDATE_HISTORY_EVENT_EMITTER } from './constants'
@@ -62,14 +62,17 @@ const ValueSyncPlugin = ({ value }: { value?: string }) => {
     if (!shouldUpdate) return
 
     const editorState = editor.parseEditorState(textToEditorState(incomingValue))
-    editor.setEditorState(editorState)
-    editor.update(() => {
-      $getRoot()
-        .getAllTextNodes()
-        .forEach((node) => {
-          if (node instanceof CustomTextNode) node.markDirty()
-        })
-    })
+    editor.setEditorState(editorState, { tag: SKIP_DOM_SELECTION_TAG })
+    editor.update(
+      () => {
+        $getRoot()
+          .getAllTextNodes()
+          .forEach((node) => {
+            if (node instanceof CustomTextNode) node.markDirty()
+          })
+      },
+      { tag: SKIP_DOM_SELECTION_TAG },
+    )
   }, [editor, value])
 
   return null

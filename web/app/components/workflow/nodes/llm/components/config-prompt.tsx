@@ -152,6 +152,8 @@ const ConfigPrompt = ({
               disabled={readOnly || keyboardSort.isSorting}
               setList={handleSort}
               handle=".handle"
+              filter="input, textarea, select, [contenteditable]"
+              preventOnFilter={false}
               ghostClass="opacity-50"
               animation={150}
             >
@@ -177,8 +179,7 @@ const ConfigPrompt = ({
                           ? `${nodeId}-chat-workflow-llm-prompt-editor`
                           : `${nodeId}-chat-workflow-llm-prompt-editor-${item.id}`
                       }
-                      className={cn(canDrag && 'handle')}
-                      headerClassName={cn(canDrag && 'cursor-grab')}
+                      headerClassName={cn(canDrag && 'handle cursor-grab')}
                       canNotChooseSystemRole={!canChooseSystemRole}
                       canRemove={payload.length > 1 && !isLeadingSystem}
                       readOnly={readOnly}

@@ -157,6 +157,8 @@ const ClassList = ({
                     handleSortTopic(items)
                 }}
                 handle=".handle"
+                filter="input, textarea, select, [contenteditable]"
+                preventOnFilter={false}
                 ghostClass="bg-components-panel-bg"
                 animation={150}
                 disabled={readonly || keyboardSort.isSorting}
@@ -174,7 +176,7 @@ const ClassList = ({
                       )}
                       style={{
                         // Performance hint for browser
-                        contain: 'layout style paint',
+                        contain: 'layout style',
                       }}
                     >
                       <div>
@@ -188,9 +190,9 @@ const ClassList = ({
                         )}
                         <Item
                           labelId={`${labelPrefixId}-${item.id}`}
-                          className={cn(canDrag && 'handle')}
                           headerClassName={cn(
-                            canDrag && 'cursor-grab group-focus-within:ps-5 group-hover:ps-5',
+                            canDrag &&
+                              'handle cursor-grab group-focus-within:ps-5 group-hover:ps-5',
                           )}
                           nodeId={nodeId}
                           key={item.id}
