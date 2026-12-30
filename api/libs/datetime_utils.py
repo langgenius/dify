@@ -10,11 +10,8 @@ from zoneinfo import ZoneInfo
 class _NowFunction(Protocol):
     @overload
     @abc.abstractmethod
-    def __call__(self, tz: None = None) -> datetime.datetime: ...
-
-    @overload
-    @abc.abstractmethod
-    def __call__(self, tz: datetime.tzinfo) -> datetime.datetime: ...
+    def __call__(self, tz: datetime.timezone) -> datetime.datetime:
+        pass
 
 
 # _now_func is a callable with the _NowFunction signature.
