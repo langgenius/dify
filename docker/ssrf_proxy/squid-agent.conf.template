@@ -1,8 +1,10 @@
 # Dedicated Squid config for the dify-agent local_sandbox SSRF proxy.
-# All traffic on this proxy is restricted to:
+# Internal access on this proxy is restricted to:
 #   - agent_backend /agent-stub/* endpoints
 #   - Dify API /files/* endpoints (signed upload/download URLs)
-# External internet is allowed; all other private-network destinations are denied.
+#   - Optional private targets in dify_allow_private.conf
+# Public HTTP/HTTPS egress (Safe_ports / SSL_ports) is allowed; all other
+# private-network destinations are denied.
 
 include /etc/squid/dify_common.conf
 
