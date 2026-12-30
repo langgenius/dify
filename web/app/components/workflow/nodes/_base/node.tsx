@@ -131,7 +131,7 @@ const BaseNode = ({ id, data, children }: BaseNodeProps) => {
   const nodeContent = (
     <div
       className={cn(
-        'relative flex rounded-2xl border',
+        'relative flex rounded-2xl border select-none',
         showSelectedBorder
           ? 'border-components-option-card-option-selected-border'
           : 'border-transparent',

@@ -3080,7 +3080,7 @@
       "count": 1
     },
     "typescript/no-floating-promises": {
-      "count": 16
+      "count": 15
     },
     "typescript/no-misused-promises": {
       "count": 1
@@ -4198,7 +4198,7 @@
   },
   "web/app/components/workflow/shortcuts/use-workflow-hotkeys.ts": {
     "typescript/no-floating-promises": {
-      "count": 8
+      "count": 7
     }
   },
   "web/app/components/workflow/store/workflow/debug/inspect-vars-slice.ts": {

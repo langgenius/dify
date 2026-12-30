@@ -61,7 +61,7 @@ const NoteNode = ({ id, data }: NodeProps<NoteNodeType>) => {
   return (
     <div
       className={cn(
-        'group relative flex flex-col rounded-md border shadow-xs hover:shadow-md',
+        'group relative flex flex-col rounded-md border shadow-xs select-none hover:shadow-md',
         THEME_MAP[theme]!.bg,
         data.selected ? THEME_MAP[theme]!.border : 'border-black/5',
       )}
@@ -103,7 +103,7 @@ const NoteNode = ({ id, data }: NodeProps<NoteNodeType>) => {
             </div>
           )}
           <div className="grow overflow-y-auto px-3 py-2.5">
-            <div className={cn(data.selected && 'nodrag nopan nowheel cursor-text')}>
+            <div className={cn('select-text', data.selected && 'nodrag nopan nowheel cursor-text')}>
               <NoteEditor
                 containerElement={nodeElement}
                 placeholder={t(($) => $['nodes.note.editor.placeholder'], { ns: 'workflow' })}

@@ -1,9 +1,29 @@
 import type { ReactFlowProps } from 'reactflow'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ReactFlow from 'reactflow'
+import { consoleQuery } from '@/service/console'
+import { useNodesInteractions } from '../hooks/use-nodes-interactions'
+import { useNodesReadOnly } from '../hooks/use-workflow'
+import { useWorkflowStore } from '../store/workflow'
+import { parseWorkflowClipboardText } from '../utils/clipboard'
 import { useWorkflowHotkeys } from './use-workflow-hotkeys'
+
+const TYPING_TARGET_SELECTOR =
+  'input, textarea, select, [role="combobox"], [contenteditable]:not([contenteditable="false"])'
+
+function isTypingTarget(target: EventTarget | null) {
+  const element =
+    target instanceof Element ? target : target instanceof Node ? target.parentElement : null
+  if (!element) return false
+
+  return (
+    (element instanceof HTMLElement && element.isContentEditable) ||
+    Boolean(element.closest(TYPING_TARGET_SELECTOR))
+  )
+}
 
 export function WorkflowCanvas({
   className,
@@ -15,11 +35,20 @@ export function WorkflowCanvas({
   onNodeDragStart,
   onSelectionStart,
   onMoveStart,
+  onPaste,
   ...props
 }: Omit<ReactFlowProps, 'panOnScroll' | 'zoomOnScroll' | 'zoomOnPinch'>) {
   const canvasRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(['app'])
   const [canvasHasFocus, setCanvasHasFocus] = useState(false)
+  const workflowStore = useWorkflowStore()
+  const { getNodesReadOnly } = useNodesReadOnly()
+  const { handleNodesPasteFromClipboardData } = useNodesInteractions()
+  const { data: appDslVersion = '' } = useQuery(
+    consoleQuery.appDslVersion.get.queryOptions({
+      select: (data) => data.app_dsl_version,
+    }),
+  )
   useWorkflowHotkeys(canvasRef, canvasHasFocus)
 
   function isCanvasFocusTarget(element: EventTarget | null) {
@@ -93,6 +122,41 @@ export function WorkflowCanvas({
         // Wheel navigation must not blur inputs in adjacent panels.
         if (event?.type === 'mousedown' || event?.type === 'touchstart') focusCanvas()
         onMoveStart?.(event, viewport)
+      }}
+      onPaste={(event) => {
+        onPaste?.(event)
+        if (event.defaultPrevented) return
+
+        const { showDebugAndPreviewPanel, clipboardElements, clipboardEdges } =
+          workflowStore.getState()
+        if (getNodesReadOnly() || showDebugAndPreviewPanel) return
+
+        if (
+          !(event.target instanceof Node) ||
+          !canvasRef.current?.contains(event.target) ||
+          isTypingTarget(event.target)
+        )
+          return
+
+        const text = event.clipboardData?.getData('text/plain') ?? ''
+        const parsed = parseWorkflowClipboardText(text, appDslVersion)
+        if (parsed.nodes.length > 0) {
+          event.preventDefault()
+          handleNodesPasteFromClipboardData(parsed, { syncStoreClipboard: true })
+          return
+        }
+
+        const hasClipboardPayload =
+          (event.clipboardData?.files.length ?? 0) > 0 ||
+          (event.clipboardData?.types.length ?? 0) > 0
+        if (!text && !hasClipboardPayload && clipboardElements.length > 0) {
+          event.preventDefault()
+          handleNodesPasteFromClipboardData({
+            nodes: clipboardElements,
+            edges: clipboardEdges,
+            isVersionMismatch: false,
+          })
+        }
       }}
     />
   )

@@ -27,7 +27,6 @@ const workflowHotkeyOptions = {
 type WorkflowHotkeyOptions = {
   enabled?: boolean
   allowRepeat?: boolean
-  shouldHandle?: () => boolean
 }
 
 const toHotkeyDefinitions = (
@@ -37,7 +36,7 @@ const toHotkeyDefinitions = (
   target: RefObject<HTMLDivElement | null>,
   options?: WorkflowHotkeyOptions,
 ): UseHotkeyDefinition[] => {
-  const { allowRepeat = false, shouldHandle, ...registrationOptions } = options ?? {}
+  const { allowRepeat = false, ...registrationOptions } = options ?? {}
   return shortcut.hotkeys.map((hotkey) => ({
     hotkey,
     callback: (event, context) => {
@@ -45,8 +44,7 @@ const toHotkeyDefinitions = (
         event.defaultPrevented ||
         event.isComposing ||
         !(event.target instanceof Node) ||
-        !target.current?.contains(event.target) ||
-        (shouldHandle && !shouldHandle())
+        !target.current?.contains(event.target)
       )
         return
       event.preventDefault()
@@ -71,7 +69,6 @@ export const useWorkflowHotkeys = (
 ): void => {
   const {
     handleNodesCopy,
-    handleNodesPaste,
     handleNodesDuplicate,
     handleNodesDelete,
     handleHistoryBack,
@@ -92,7 +89,7 @@ export const useWorkflowHotkeys = (
   const { handleLayout } = useWorkflowOrganize()
   const { nodesReadOnly } = useNodesReadOnly()
 
-  const { zoomTo, getZoom, fitView, getNodes } = useReactFlow()
+  const { zoomTo, getZoom, fitView } = useReactFlow()
   const isShiftHeld = useKeyHold(WORKFLOW_CANVAS_SHORTCUTS['workflow.dim-other-nodes'].holdKey)
   const shiftDimmedRef = useRef(false)
   const undimAllNodesOnUnmount = useEffectEvent(undimAllNodes)
@@ -107,13 +104,6 @@ export const useWorkflowHotkeys = (
     const currentZoom = getZoom()
     const newZoom = Math.min(currentZoom + 0.1, 2)
     zoomTo(newZoom)
-  }
-
-  function shouldHandleCopy() {
-    if (getNodes().some((node) => node.data._isBundled)) return true
-
-    const selection = document.getSelection()
-    return !selection || selection.isCollapsed || !selection.rangeCount
   }
 
   const bind = (
@@ -140,18 +130,8 @@ export const useWorkflowHotkeys = (
       { enabled: !nodesReadOnly },
     ),
     ...bind('workflow.copy', () => handleNodesCopy(), {
-      shouldHandle: shouldHandleCopy,
       enabled: !nodesReadOnly && !showDebugAndPreviewPanel,
     }),
-    ...bind(
-      'workflow.paste',
-      () => {
-        handleNodesPaste()
-      },
-      {
-        enabled: !nodesReadOnly && !showDebugAndPreviewPanel,
-      },
-    ),
     ...bind(
       'workflow.duplicate',
       () => {

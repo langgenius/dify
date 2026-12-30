@@ -77,7 +77,7 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
             initialFocus={false}
             finalFocus={false}
             className={cn(
-              'nodrag nopan inline-flex w-max items-center rounded-md border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg',
+              'nodrag nopan inline-flex w-max items-center rounded-md border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg select-text',
               !linkOperatorShow && 'p-1 shadow-md',
               linkOperatorShow && 'p-0.5 system-xs-medium text-text-tertiary shadow-sm',
             )}

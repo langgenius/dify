@@ -26,7 +26,7 @@ const SimpleNode = ({ id, data }: NodeProps) => {
   return (
     <div
       className={cn(
-        'flex rounded-2xl border-2',
+        'flex rounded-2xl border-2 select-none',
         showSelectedBorder
           ? 'border-components-option-card-option-selected-border'
           : 'border-transparent',

@@ -9,9 +9,9 @@ import type {
 } from 'reactflow'
 import type { BlockDefaultValue } from '../block-selector/types'
 import type { IterationNodeType } from '../nodes/iteration/types'
-import type { LoopNodeType } from '../nodes/loop/types'
 import type { VariableAssignerNodeType } from '../nodes/variable-assigner/types'
 import type { Edge, Node, OnNodeAdd } from '../types'
+import type { WorkflowClipboardApplyInput } from '../utils/clipboard'
 import type { RAGPipelineVariables } from '@/models/pipeline'
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
@@ -36,7 +36,7 @@ import {
   X_OFFSET,
   Y_OFFSET,
 } from '../constants'
-import { getNodeUsedVars, updateNodeVars } from '../nodes/_base/components/variable/node-used-vars'
+import { getNodeUsedVars } from '../nodes/_base/components/variable/node-used-vars'
 import { useCreateInlineAgentBinding } from '../nodes/agent-v2/hooks'
 import {
   hasAgentV2OutputRoutes,
@@ -44,34 +44,25 @@ import {
   needsInlineAgentBindingCreation,
 } from '../nodes/agent-v2/types'
 import { notifyHumanInputInsertionBlocked } from '../nodes/human-input-v2/migration/insertion-feedback'
-import {
-  getHumanInputInsertionBlocker,
-  getHumanInputNodesInsertionBlocker,
-} from '../nodes/human-input-v2/migration/policy'
+import { getHumanInputInsertionBlocker } from '../nodes/human-input-v2/migration/policy'
 import { CUSTOM_ITERATION_START_NODE } from '../nodes/iteration-start/constants'
 import { useNodeIterationInteractions } from '../nodes/iteration/use-interactions'
 import { CUSTOM_LOOP_START_NODE } from '../nodes/loop-start/constants'
 import { useNodeLoopInteractions } from '../nodes/loop/use-interactions'
-import { getTransferredToolData } from '../nodes/tool/authorization-config'
 import { CUSTOM_NOTE_NODE } from '../note-node/constants'
 import { useWorkflowStore } from '../store/workflow'
 import { BlockEnum, ControlMode, isTriggerNode } from '../types'
 import {
-  isClipboardEdgeStructurallyValid,
-  isClipboardNodeStructurallyValid,
-  isClipboardValueCompatibleWithDefault,
+  buildPastedWorkflowGraph,
+  collectWorkflowClipboardData,
   readWorkflowClipboard,
-  sanitizeClipboardValueByDefault,
   writeWorkflowClipboard,
 } from '../utils/clipboard'
 import {
   generateNewNode,
-  genNewNodeTitleFromOld,
-  getNestedNodePosition,
   getNodeCatalogType,
   getNodeCustomTypeByNodeDataType,
   getNodesWithSameDefaultDataType,
-  getTopLeftNodePosition,
 } from '../utils/node'
 import { getNodesConnectedSourceOrTargetHandleIdsMap } from '../utils/workflow'
 import { useWorkflowHistoryStore } from '../workflow-history-store'
@@ -120,52 +111,6 @@ function agentV2NodeDefaultsNeedInlineBinding(
     ...(defaultValue && typeof defaultValue === 'object' ? defaultValue : {}),
     ...(pluginDefaultValue && typeof pluginDefaultValue === 'object' ? pluginDefaultValue : {}),
   })
-}
-
-const pruneClipboardNodesWithFilteredAncestors = (
-  sourceNodes: Node[],
-  candidateNodes: Node[],
-): Node[] => {
-  const candidateNodeIds = new Set(candidateNodes.map((node) => node.id))
-  const filteredRootIds = sourceNodes
-    .filter((node) => !candidateNodeIds.has(node.id))
-    .map((node) => node.id)
-
-  if (!filteredRootIds.length) return candidateNodes
-
-  const childrenByParent = new Map<string, string[]>()
-  sourceNodes.forEach((node) => {
-    if (!node.parentId) return
-
-    const children = childrenByParent.get(node.parentId) ?? []
-    children.push(node.id)
-    childrenByParent.set(node.parentId, children)
-  })
-
-  const filteredNodeIds = new Set(filteredRootIds)
-  const queue = [...filteredRootIds]
-
-  while (queue.length) {
-    const currentNodeId = queue.shift()!
-    const children = childrenByParent.get(currentNodeId) ?? []
-    children.forEach((childId) => {
-      if (filteredNodeIds.has(childId)) return
-
-      filteredNodeIds.add(childId)
-      queue.push(childId)
-    })
-  }
-
-  return candidateNodes.filter((node) => !filteredNodeIds.has(node.id))
-}
-
-const getUniquePastedNodeTitle = (sourceTitle: string, reservedTitles: Set<string>) => {
-  let titleCandidate = sourceTitle
-
-  while (reservedTitles.has(titleCandidate)) titleCandidate = genNewNodeTitleFromOld(titleCandidate)
-
-  reservedTitles.add(titleCandidate)
-  return titleCandidate
 }
 
 const isNoteLinkClickTarget = (target: EventTarget | null, node: Node) => {
@@ -1528,172 +1473,62 @@ export const useNodesInteractions = () => {
     handleNodeSelect(node.id, true)
   }
 
-  const isNodeCopyable = (node: Node) => {
-    if (node.type === CUSTOM_ITERATION_START_NODE || node.type === CUSTOM_LOOP_START_NODE) {
-      return false
-    }
-
-    if (
-      node.data.type === BlockEnum.Start ||
-      node.data.type === BlockEnum.LoopEnd ||
-      node.data.type === BlockEnum.KnowledgeBase ||
-      node.data.type === BlockEnum.DataSourceEmpty
-    ) {
-      return false
-    }
-
-    if (node.type === CUSTOM_NOTE_NODE) return true
-
-    const nodeMeta = nodesMetaDataMap?.[getNodeCatalogType(node.data)]
-    if (!nodeMeta) return false
-
-    const { metaData } = nodeMeta
-    return !metaData.isSingleton
-  }
-
-  const getNodeDefaultValueForPaste = (node: Node) => {
-    if (node.type === CUSTOM_NOTE_NODE) return {}
-
-    const nodeMeta = nodesMetaDataMap?.[getNodeCatalogType(node.data)]
-    return nodeMeta?.defaultValue
-  }
-
   const handleNodesCopy = (nodeId?: string) => {
     if (getNodesReadOnly()) return
 
     const { setClipboardData } = workflowStore.getState()
     const { nodes, edges } = collaborativeWorkflow.getState()
-    let nodesToCopy: Node[] = []
+    const clipboardData = collectWorkflowClipboardData({
+      nodes,
+      edges,
+      nodeId,
+      nodesMetaDataMap,
+    })
 
-    if (nodeId) {
-      const nodeToCopy = nodes.find((node) => node.id === nodeId && isNodeCopyable(node))
-      if (nodeToCopy) nodesToCopy = [nodeToCopy]
-    } else {
-      const bundledNodes = nodes.filter((node) => {
-        if (!node.data._isBundled) return false
-
-        if (!isNodeCopyable(node)) return false
-
-        if (node.type === CUSTOM_NOTE_NODE) return true
-        return !node.data.isInIteration && !node.data.isInLoop
-      })
-
-      if (bundledNodes.length) {
-        nodesToCopy = bundledNodes
-      } else {
-        const selectedNodes = nodes.filter((node) => node.data.selected && isNodeCopyable(node))
-
-        if (selectedNodes.length) nodesToCopy = selectedNodes
-      }
-    }
-
-    if (!nodesToCopy.length) return
-
-    const copiedNodesMap = new Map(nodesToCopy.map((node) => [node.id, node]))
-    const queue = nodesToCopy
-      .filter((node) => node.data.type === BlockEnum.Iteration || node.data.type === BlockEnum.Loop)
-      .map((node) => node.id)
-
-    while (queue.length) {
-      const parentId = queue.shift()!
-      nodes.forEach((node) => {
-        if (node.parentId !== parentId || copiedNodesMap.has(node.id)) return
-
-        copiedNodesMap.set(node.id, node)
-        if (node.data.type === BlockEnum.Iteration || node.data.type === BlockEnum.Loop)
-          queue.push(node.id)
-      })
-    }
-
-    const copiedNodes = [...copiedNodesMap.values()]
-    const copiedNodeIds = new Set(copiedNodes.map((node) => node.id))
-    const copiedEdges = edges.filter(
-      (edge) => copiedNodeIds.has(edge.source) && copiedNodeIds.has(edge.target),
-    )
-
-    const clipboardData = {
-      nodes: copiedNodes,
-      edges: copiedEdges,
-    }
+    if (!clipboardData.nodes.length) return
 
     setClipboardData(clipboardData)
     void writeWorkflowClipboard(clipboardData, appDslVersion).catch(() => {})
   }
 
-  const handleNodesPaste = async () => {
-    if (getNodesReadOnly()) return
-
-    const {
-      clipboardElements: storeClipboardElements,
-      clipboardEdges: storeClipboardEdges,
-      mousePosition,
-      setClipboardData,
-    } = workflowStore.getState()
-    const clipboardData = await readWorkflowClipboard(appDslVersion)
-    const hasSystemClipboard = clipboardData.nodes.length > 0
-    const shouldRunCompatibilityCheck = hasSystemClipboard && clipboardData.isVersionMismatch
-
-    const clipboardElements = hasSystemClipboard ? clipboardData.nodes : storeClipboardElements
-    const clipboardEdges = hasSystemClipboard ? clipboardData.edges : storeClipboardEdges
-
-    if (hasSystemClipboard) setClipboardData(clipboardData)
-
-    const validatedClipboardElements = clipboardElements.filter(isClipboardNodeStructurallyValid)
-    const validatedClipboardEdges = clipboardEdges.filter(isClipboardEdgeStructurallyValid)
-
-    if (!validatedClipboardElements.length) return
-
+  const applyPastedWorkflowClipboard = (
+    clipboardData: WorkflowClipboardApplyInput,
+    options?: { syncStoreClipboard?: boolean },
+  ) => {
+    const { mousePosition, setClipboardData } = workflowStore.getState()
     const { nodes, setNodes, edges, setEdges } = collaborativeWorkflow.getState()
-    const insertionBlocker = getHumanInputNodesInsertionBlocker(nodes, validatedClipboardElements)
-    if (insertionBlocker) {
-      notifyHumanInputInsertionBlocked(insertionBlocker, t)
-      return
-    }
-    const reservedNodeTitles = new Set(
-      nodes
-        .map((node) => node.data.title)
-        .filter((title): title is string => typeof title === 'string'),
-    )
-
-    const nodesToPaste: Node[] = []
-    const edgesToPaste: Edge[] = []
-
-    let compatibleClipboardElements = validatedClipboardElements.filter((node) => {
-      if (node.type === CUSTOM_NOTE_NODE) return true
-
-      const nodeDefaultValue = getNodeDefaultValueForPaste(node)
-      if (!nodeDefaultValue) return false
-
-      if (
-        shouldRunCompatibilityCheck &&
-        !isClipboardValueCompatibleWithDefault(nodeDefaultValue, node.data)
-      ) {
-        return false
-      }
-
-      return true
+    const targetPosition = reactflow.screenToFlowPosition({
+      x: mousePosition.pageX,
+      y: mousePosition.pageY,
+    })
+    const result = buildPastedWorkflowGraph({
+      clipboardData,
+      nodes,
+      edges,
+      targetPosition,
+      nodesMetaDataMap,
+      resourceKind,
+      isChatflow,
+      copyIterationChildren: handleNodeIterationChildrenCopy,
+      copyLoopChildren: handleNodeLoopChildrenCopy,
+      preparePastedNodeData: (node) => {
+        if (isExternalAgentWorkflowPreviewData(node.data) && node.data.agent_binding) {
+          // The new node receives its own binding epoch when its draft is saved.
+          node.data.agent_binding = { ...node.data.agent_binding, binding_epoch: undefined }
+          delete node.data._externalSingleRunExecutionId
+          delete node.data._externalSingleRunCreatedAt
+          delete node.data._singleRunningStatus
+          delete node.data._isSingleRun
+        }
+      },
     })
 
-    if (shouldRunCompatibilityCheck) {
-      compatibleClipboardElements = pruneClipboardNodesWithFilteredAncestors(
-        validatedClipboardElements,
-        compatibleClipboardElements,
-      )
+    if (result.status === 'blocked') {
+      notifyHumanInputInsertionBlocked(result.blocker, t)
+      return false
     }
 
-    const compatibleClipboardNodeIds = new Set(compatibleClipboardElements.map((node) => node.id))
-    const filteredNodeCount = shouldRunCompatibilityCheck
-      ? validatedClipboardElements.length - compatibleClipboardElements.length
-      : 0
-    const filteredEdgeCount = shouldRunCompatibilityCheck
-      ? validatedClipboardEdges.filter(
-          (edge) =>
-            !compatibleClipboardNodeIds.has(edge.source) ||
-            !compatibleClipboardNodeIds.has(edge.target),
-        ).length
-      : 0
-
-    if (shouldRunCompatibilityCheck && (filteredNodeCount > 0 || filteredEdgeCount > 0)) {
+    if (result.hasCompatibilityWarning) {
       toast.warning(
         t(($) => $['common.clipboardVersionCompatibilityWarning'], {
           ns: 'workflow',
@@ -1701,423 +1536,65 @@ export const useNodesInteractions = () => {
       )
     }
 
-    if (!compatibleClipboardElements.length) return
+    if (result.status !== 'ready') return false
 
-    const rootClipboardNodes = compatibleClipboardElements.filter(
-      (node) => !node.parentId || !compatibleClipboardNodeIds.has(node.parentId),
-    )
-    const positionReferenceNodes = rootClipboardNodes.length
-      ? rootClipboardNodes
-      : compatibleClipboardElements
-    const { x, y } = getTopLeftNodePosition(positionReferenceNodes)
-    const { screenToFlowPosition } = reactflow
-    const currentPosition = screenToFlowPosition({
-      x: mousePosition.pageX,
-      y: mousePosition.pageY,
-    })
-    const offsetX = currentPosition.x - x
-    const offsetY = currentPosition.y - y
-    let idMapping: Record<string, string> = {}
-    const pastedNodesMap: Record<string, Node> = {}
-    const parentChildrenToAppend: { parentId: string; childId: string; childType: BlockEnum }[] = []
-    const selectedNodes = nodes.filter((node) => node.selected)
-    // Keep this list aligned with availableBlocksFilter(inContainer)
-    // in use-available-blocks.ts.
-    const commonNestedDisallowPasteNodes: BlockEnum[] = [
-      BlockEnum.End,
-      BlockEnum.Iteration,
-      BlockEnum.Loop,
-      BlockEnum.DataSource,
-      BlockEnum.KnowledgeBase,
-    ]
-    // Same-canvas copy keeps the source container selected, so only treat a
-    // selected container as the paste target when it is not part of the clipboard.
-    const selectedContainerNode =
-      selectedNodes.length === 1 &&
-      (selectedNodes[0]?.data.type === BlockEnum.Iteration ||
-        selectedNodes[0]?.data.type === BlockEnum.Loop) &&
-      !compatibleClipboardNodeIds.has(selectedNodes[0].id)
-        ? selectedNodes[0]
-        : undefined
+    if (options?.syncStoreClipboard) setClipboardData(result.acceptedClipboardData)
 
-    rootClipboardNodes.forEach((nodeToPaste, index) => {
-      const nodeDefaultValue = getNodeDefaultValueForPaste(nodeToPaste)
-      if (nodeToPaste.type !== CUSTOM_NOTE_NODE && !nodeDefaultValue) return
-
-      if (selectedContainerNode && commonNestedDisallowPasteNodes.includes(nodeToPaste.data.type))
-        return
-
-      const mergedData = shouldRunCompatibilityCheck
-        ? (sanitizeClipboardValueByDefault(nodeDefaultValue ?? {}, nodeToPaste.data) as Record<
-            string,
-            unknown
-          >)
-        : {
-            ...(nodeToPaste.type !== CUSTOM_NOTE_NODE ? nodeDefaultValue : {}),
-            ...nodeToPaste.data,
-          }
-      const sourceTitle =
-        typeof mergedData.title === 'string'
-          ? mergedData.title
-          : typeof nodeToPaste.data.title === 'string'
-            ? nodeToPaste.data.title
-            : 'Node'
-      const sourceDesc =
-        typeof mergedData.desc === 'string'
-          ? mergedData.desc
-          : typeof nodeToPaste.data.desc === 'string'
-            ? nodeToPaste.data.desc
-            : ''
-
-      const { newNode, newIterationStartNode, newLoopStartNode } = generateNewNode({
-        type: nodeToPaste.type,
-        data: {
-          ...mergedData,
-          type: nodeToPaste.data.type,
-          desc: sourceDesc,
-          selected: false,
-          _isBundled: false,
-          _connectedSourceHandleIds: [],
-          _connectedTargetHandleIds: [],
-          _dimmed: false,
-          isInIteration: false,
-          iteration_id: undefined,
-          isInLoop: false,
-          loop_id: undefined,
-          title: getUniquePastedNodeTitle(sourceTitle, reservedNodeTitles),
-        },
-        position: {
-          x: nodeToPaste.position.x + offsetX,
-          y: nodeToPaste.position.y + offsetY,
-        },
-        extent: nodeToPaste.extent,
-        zIndex: 0,
-      })
-      newNode.id = newNode.id + index
-
-      let newChildren: Node[] = []
-      if (nodeToPaste.data.type === BlockEnum.Iteration) {
-        if (newIterationStartNode) {
-          newIterationStartNode.parentId = newNode.id
-          const iterationNodeData = newNode.data as IterationNodeType
-          iterationNodeData.start_node_id = newIterationStartNode.id
-        }
-
-        const oldIterationStartNodeInClipboard = compatibleClipboardElements.find(
-          (n) => n.parentId === nodeToPaste.id && n.type === CUSTOM_ITERATION_START_NODE,
-        )
-        if (oldIterationStartNodeInClipboard && newIterationStartNode)
-          idMapping[oldIterationStartNodeInClipboard.id] = newIterationStartNode.id
-
-        const copiedIterationChildren = compatibleClipboardElements.filter(
-          (n) => n.parentId === nodeToPaste.id && n.type !== CUSTOM_ITERATION_START_NODE,
-        )
-        if (copiedIterationChildren.length) {
-          copiedIterationChildren.forEach((child, childIndex) => {
-            const childType = child.data.type
-            const childDefaultValue = getNodeDefaultValueForPaste(child)
-            if (child.type !== CUSTOM_NOTE_NODE && !childDefaultValue) return
-
-            const mergedChildData = shouldRunCompatibilityCheck
-              ? (sanitizeClipboardValueByDefault(childDefaultValue ?? {}, child.data) as Record<
-                  string,
-                  unknown
-                >)
-              : {
-                  ...(child.type !== CUSTOM_NOTE_NODE ? childDefaultValue : {}),
-                  ...child.data,
-                }
-            const childSourceTitle =
-              typeof mergedChildData.title === 'string'
-                ? mergedChildData.title
-                : typeof child.data.title === 'string'
-                  ? child.data.title
-                  : 'Node'
-            const childSourceDesc =
-              typeof mergedChildData.desc === 'string'
-                ? mergedChildData.desc
-                : typeof child.data.desc === 'string'
-                  ? child.data.desc
-                  : ''
-
-            const { newNode: newChild } = generateNewNode({
-              type: child.type,
-              data: {
-                ...mergedChildData,
-                desc: childSourceDesc,
-                selected: false,
-                _isBundled: false,
-                _connectedSourceHandleIds: [],
-                _connectedTargetHandleIds: [],
-                _dimmed: false,
-                title: getUniquePastedNodeTitle(childSourceTitle, reservedNodeTitles),
-                isInIteration: true,
-                iteration_id: newNode.id,
-                isInLoop: false,
-                loop_id: undefined,
-                type: childType,
-              },
-              position: child.position,
-              positionAbsolute: child.positionAbsolute,
-              parentId: newNode.id,
-              extent: child.extent,
-              zIndex: NESTED_ELEMENT_Z_INDEX,
-            })
-            newChild.id = `${newNode.id}${newChild.id + childIndex}`
-            idMapping[child.id] = newChild.id
-            newChildren.push(newChild)
-          })
-        } else {
-          const oldIterationStartNode = nodes.find(
-            (n) => n.parentId === nodeToPaste.id && n.type === CUSTOM_ITERATION_START_NODE,
-          )
-          if (oldIterationStartNode && newIterationStartNode)
-            idMapping[oldIterationStartNode.id] = newIterationStartNode.id
-
-          const { copyChildren, newIdMapping } = handleNodeIterationChildrenCopy(
-            nodeToPaste.id,
-            newNode.id,
-            idMapping,
-          )
-          newChildren = copyChildren
-          idMapping = newIdMapping
-        }
-
-        newChildren.forEach((child) => {
-          newNode.data._children?.push({
-            nodeId: child.id,
-            nodeType: child.data.type,
-          })
-        })
-        if (newIterationStartNode) newChildren.push(newIterationStartNode)
-      } else if (nodeToPaste.data.type === BlockEnum.Loop) {
-        if (newLoopStartNode) {
-          newLoopStartNode.parentId = newNode.id
-          const loopNodeData = newNode.data as LoopNodeType
-          loopNodeData.start_node_id = newLoopStartNode.id
-        }
-
-        const oldLoopStartNodeInClipboard = compatibleClipboardElements.find(
-          (n) => n.parentId === nodeToPaste.id && n.type === CUSTOM_LOOP_START_NODE,
-        )
-        if (oldLoopStartNodeInClipboard && newLoopStartNode)
-          idMapping[oldLoopStartNodeInClipboard.id] = newLoopStartNode.id
-
-        const copiedLoopChildren = compatibleClipboardElements.filter(
-          (n) => n.parentId === nodeToPaste.id && n.type !== CUSTOM_LOOP_START_NODE,
-        )
-        if (copiedLoopChildren.length) {
-          copiedLoopChildren.forEach((child, childIndex) => {
-            const childType = child.data.type
-            const childDefaultValue = getNodeDefaultValueForPaste(child)
-            if (child.type !== CUSTOM_NOTE_NODE && !childDefaultValue) return
-
-            const mergedChildData = shouldRunCompatibilityCheck
-              ? (sanitizeClipboardValueByDefault(childDefaultValue ?? {}, child.data) as Record<
-                  string,
-                  unknown
-                >)
-              : {
-                  ...(child.type !== CUSTOM_NOTE_NODE ? childDefaultValue : {}),
-                  ...child.data,
-                }
-            const childSourceTitle =
-              typeof mergedChildData.title === 'string'
-                ? mergedChildData.title
-                : typeof child.data.title === 'string'
-                  ? child.data.title
-                  : 'Node'
-            const childSourceDesc =
-              typeof mergedChildData.desc === 'string'
-                ? mergedChildData.desc
-                : typeof child.data.desc === 'string'
-                  ? child.data.desc
-                  : ''
-
-            const { newNode: newChild } = generateNewNode({
-              type: child.type,
-              data: {
-                ...mergedChildData,
-                desc: childSourceDesc,
-                selected: false,
-                _isBundled: false,
-                _connectedSourceHandleIds: [],
-                _connectedTargetHandleIds: [],
-                _dimmed: false,
-                title: getUniquePastedNodeTitle(childSourceTitle, reservedNodeTitles),
-                isInIteration: false,
-                iteration_id: undefined,
-                isInLoop: true,
-                loop_id: newNode.id,
-                type: childType,
-              },
-              position: child.position,
-              positionAbsolute: child.positionAbsolute,
-              parentId: newNode.id,
-              extent: child.extent,
-              zIndex: NESTED_ELEMENT_Z_INDEX,
-            })
-            newChild.id = `${newNode.id}${newChild.id + childIndex}`
-            idMapping[child.id] = newChild.id
-            newChildren.push(newChild)
-          })
-        } else {
-          const oldLoopStartNode = nodes.find(
-            (n) => n.parentId === nodeToPaste.id && n.type === CUSTOM_LOOP_START_NODE,
-          )
-          if (oldLoopStartNode && newLoopStartNode)
-            idMapping[oldLoopStartNode.id] = newLoopStartNode.id
-
-          const { copyChildren, newIdMapping } = handleNodeLoopChildrenCopy(
-            nodeToPaste.id,
-            newNode.id,
-            idMapping,
-          )
-          newChildren = copyChildren
-          idMapping = newIdMapping
-        }
-
-        newChildren.forEach((child) => {
-          newNode.data._children?.push({
-            nodeId: child.id,
-            nodeType: child.data.type,
-          })
-        })
-        if (newLoopStartNode) newChildren.push(newLoopStartNode)
-      } else if (selectedContainerNode) {
-        if (
-          selectedContainerNode.data.type === BlockEnum.Iteration ||
-          selectedContainerNode.data.type === BlockEnum.Loop
-        ) {
-          const isIteration = selectedContainerNode.data.type === BlockEnum.Iteration
-
-          newNode.data.isInIteration = isIteration
-          newNode.data.iteration_id = isIteration ? selectedContainerNode.id : undefined
-          newNode.data.isInLoop = !isIteration
-          newNode.data.loop_id = !isIteration ? selectedContainerNode.id : undefined
-
-          newNode.parentId = selectedContainerNode.id
-          newNode.zIndex = NESTED_ELEMENT_Z_INDEX
-          newNode.positionAbsolute = {
-            x: newNode.position.x,
-            y: newNode.position.y,
-          }
-          newNode.position = getNestedNodePosition(newNode, selectedContainerNode)
-          parentChildrenToAppend.push({
-            parentId: selectedContainerNode.id,
-            childId: newNode.id,
-            childType: newNode.data.type,
-          })
-        }
-      }
-
-      idMapping[nodeToPaste.id] = newNode.id
-      nodesToPaste.push(newNode)
-      pastedNodesMap[newNode.id] = newNode
-
-      if (newChildren.length) {
-        newChildren.forEach((child) => {
-          pastedNodesMap[child.id] = child
-        })
-        nodesToPaste.push(...newChildren)
-      }
-    })
-
-    const resolveNodeId = (id: string) => idMapping[id]
-    nodesToPaste.forEach((node, index) => {
-      node.data = getTransferredToolData(node.data, resourceKind, resolveNodeId)
-      if (isExternalAgentWorkflowPreviewData(node.data) && node.data.agent_binding) {
-        // The new node receives its own binding epoch when its draft is saved.
-        node.data.agent_binding = { ...node.data.agent_binding, binding_epoch: undefined }
-        delete node.data._externalSingleRunExecutionId
-        delete node.data._externalSingleRunCreatedAt
-        delete node.data._singleRunningStatus
-        delete node.data._isSingleRun
-      }
-      const remappedNode = getNodeUsedVars(node).reduce((currentNode, selector) => {
-        if (!Array.isArray(selector) || !selector.length) return currentNode
-        const mappedNodeId = idMapping[selector[0]!]
-        if (!mappedNodeId) return currentNode
-
-        return updateNodeVars(currentNode, selector, [mappedNodeId, ...selector.slice(1)])
-      }, node)
-      nodesToPaste[index] = remappedNode
-      pastedNodesMap[remappedNode.id] = remappedNode
-    })
-
-    const sourceEdges = validatedClipboardEdges
-
-    sourceEdges.forEach((edge) => {
-      const sourceId = idMapping[edge.source]
-      const targetId = idMapping[edge.target]
-
-      if (sourceId && targetId) {
-        const sourceNode = pastedNodesMap[sourceId]
-        const targetNode = pastedNodesMap[targetId]
-        if (!sourceNode || !targetNode) return
-
-        const parentNode =
-          sourceNode.parentId && sourceNode.parentId === targetNode.parentId
-            ? (pastedNodesMap[sourceNode.parentId] ??
-              nodes.find((n) => n.id === sourceNode.parentId))
-            : null
-        const isInIteration = parentNode?.data.type === BlockEnum.Iteration
-        const isInLoop = parentNode?.data.type === BlockEnum.Loop
-        const newEdge: Edge = {
-          ...edge,
-          id: `${sourceId}-${edge.sourceHandle}-${targetId}-${edge.targetHandle}`,
-          source: sourceId,
-          target: targetId,
-          data: {
-            ...edge.data,
-            sourceType: sourceNode.data.type,
-            targetType: targetNode.data.type,
-            isInIteration,
-            iteration_id: isInIteration ? parentNode?.id : undefined,
-            isInLoop,
-            loop_id: isInLoop ? parentNode?.id : undefined,
-            _connectedNodeIsSelected: false,
-          },
-          zIndex: parentNode && (isInIteration || isInLoop) ? NESTED_ELEMENT_Z_INDEX : 0,
-        }
-        edgesToPaste.push(newEdge)
-      }
-    })
-
-    if (!isChatflow) {
-      const memoryNodeTypes: BlockEnum[] = [
-        BlockEnum.LLM,
-        BlockEnum.QuestionClassifier,
-        BlockEnum.ParameterExtractor,
-        BlockEnum.Agent,
-      ]
-      nodesToPaste.forEach((node) => {
-        if (memoryNodeTypes.includes(getNodeCatalogType(node.data)) && 'memory' in node.data)
-          delete node.data.memory
-      })
-    }
-
-    const newNodes = produce(nodes, (draft: Node[]) => {
-      parentChildrenToAppend.forEach(({ parentId, childId, childType }) => {
-        const p = draft.find((n) => n.id === parentId)
-        if (p) p.data._children?.push({ nodeId: childId, nodeType: childType })
-      })
-      draft.push(...nodesToPaste)
-    })
-
-    setNodes(newNodes)
-    setEdges([...edges, ...edgesToPaste])
+    setNodes(result.nodes)
+    setEdges(result.edges)
     saveStateToHistory(WorkflowHistoryEvent.NodePaste, {
-      nodeId: nodesToPaste?.[0]?.id,
+      nodeId: result.pastedNodes[0]?.id,
     })
     handleSyncWorkflowDraft()
+    return true
+  }
+
+  const handleNodesPasteFromClipboardData = (
+    clipboardData: WorkflowClipboardApplyInput,
+    options?: { syncStoreClipboard?: boolean },
+  ) => {
+    if (getNodesReadOnly()) return false
+
+    return applyPastedWorkflowClipboard(clipboardData, options)
+  }
+
+  const handleNodesPaste = async () => {
+    if (getNodesReadOnly()) return
+
+    const { clipboardElements: storeClipboardElements, clipboardEdges: storeClipboardEdges } =
+      workflowStore.getState()
+    const clipboardData = await readWorkflowClipboard(appDslVersion)
+    const hasSystemClipboard = clipboardData.nodes.length > 0
+
+    applyPastedWorkflowClipboard(
+      hasSystemClipboard
+        ? clipboardData
+        : {
+            nodes: storeClipboardElements,
+            edges: storeClipboardEdges,
+            isVersionMismatch: false,
+          },
+      { syncStoreClipboard: hasSystemClipboard },
+    )
   }
 
   const handleNodesDuplicate = (nodeId?: string) => {
     if (getNodesReadOnly()) return
 
-    handleNodesCopy(nodeId)
-    handleNodesPaste()
+    const { nodes, edges } = collaborativeWorkflow.getState()
+    const clipboardData = collectWorkflowClipboardData({
+      nodes,
+      edges,
+      nodeId,
+      nodesMetaDataMap,
+    })
+
+    if (!clipboardData.nodes.length) return
+
+    applyPastedWorkflowClipboard({
+      ...clipboardData,
+      isVersionMismatch: false,
+    })
   }
 
   const handleNodesDelete = () => {
@@ -2401,6 +1878,7 @@ export const useNodesInteractions = () => {
     handleNodeContextMenu,
     handleNodesCopy,
     handleNodesPaste,
+    handleNodesPasteFromClipboardData,
     handleNodesDuplicate,
     handleNodesDelete,
     handleNodeResize,

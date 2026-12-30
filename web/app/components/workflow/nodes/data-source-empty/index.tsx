@@ -20,7 +20,7 @@ const DataSourceEmptyNode = ({ id, data }: NodeProps) => {
 
   return (
     <div
-      className={cn('relative flex rounded-2xl border', 'border-transparent')}
+      className={cn('relative flex rounded-2xl border select-none', 'border-transparent')}
       style={{
         width: data.width,
         height: data.height,

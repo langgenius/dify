@@ -418,6 +418,30 @@ it('copies selected nodes with their internal connections and pastes an independ
   expect(result.current.edges).toHaveLength(3)
 })
 
+it('duplicates the selected node in memory without reading or overwriting system clipboard', async () => {
+  const staleClipboardNode = codeNode('stale', { data: { title: 'Stale clipboard node' } })
+  const selected = codeNode('selected-node', {
+    selected: true,
+    data: { title: 'Selected node', selected: true },
+  })
+  const { result, store } = setup({ nodes: [selected] })
+  await writeWorkflowClipboard({ nodes: [staleClipboardNode], edges: [] }, '1.0.0')
+  const staleClipboardText = await navigator.clipboard.readText()
+  act(() => store.getState().setClipboardData({ nodes: [staleClipboardNode], edges: [] }))
+
+  const readSpy = vi.spyOn(navigator.clipboard, 'readText')
+  const writeSpy = vi.spyOn(navigator.clipboard, 'writeText')
+
+  act(() => result.current.handleNodesDuplicate())
+
+  const duplicated = result.current.nodes.find((node) => node.id !== selected.id)
+  expect(duplicated?.data.title).toBe('Selected node (1)')
+  expect(readSpy).not.toHaveBeenCalled()
+  expect(writeSpy).not.toHaveBeenCalled()
+  expect(await navigator.clipboard.readText()).toBe(staleClipboardText)
+  expect(store.getState().clipboardElements.map((node) => node.id)).toEqual(['stale'])
+})
+
 // spec: credential-management/paste-tools-into-a-knowledge-pipeline-or-snippet
 it.each([
   { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },

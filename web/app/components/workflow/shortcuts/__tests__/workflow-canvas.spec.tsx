@@ -5,6 +5,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createPortal } from 'react-dom'
 import { ReactFlowProvider, useEdges, useNodes, useViewport } from 'reactflow'
+import { toast } from '@/app/notifications'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/query-data'
 import {
@@ -15,6 +16,7 @@ import { createEdge, createNode } from '../../__tests__/fixtures'
 import { renderWorkflowComponent } from '../../__tests__/workflow-test-env'
 import { CUSTOM_NODE } from '../../constants'
 import { BlockEnum, ControlMode } from '../../types'
+import { stringifyWorkflowClipboardData } from '../../utils/clipboard'
 import { WorkflowCanvas } from '../workflow-canvas'
 
 const mockGetLayoutByELK = vi.hoisted(() => vi.fn())
@@ -60,10 +62,24 @@ function Canvas({ nodes, edges }: { nodes: Node[]; edges: Edge[] }) {
       <WorkflowCanvas nodes={nodes} edges={edges} nodeTypes={nodeTypes} deleteKeyCode={null}>
         <input aria-label="Node name" />
         <textarea aria-label="Node prompt" />
+        <select aria-label="Node mode" defaultValue="auto">
+          <option value="auto">Auto</option>
+        </select>
+        <div
+          role="combobox"
+          aria-label="Node picker"
+          aria-controls="node-picker-list"
+          aria-expanded={false}
+          tabIndex={0}
+        />
         <div contentEditable suppressContentEditableWarning role="textbox" aria-label="Note">
           <span>Note content</span>
         </div>
-        <button type="button" onKeyDown={(event) => event.preventDefault()}>
+        <button
+          type="button"
+          onKeyDown={(event) => event.preventDefault()}
+          onPaste={(event) => event.preventDefault()}
+        >
           Handled by a local widget
         </button>
         {createPortal(<button type="button">Popup action</button>, document.body)}
@@ -72,6 +88,7 @@ function Canvas({ nodes, edges }: { nodes: Node[]; edges: Edge[] }) {
       <CanvasEdgesProbe />
       <CanvasStateProbe />
       <button type="button">Outside canvas</button>
+      <p>Outside text</p>
     </>
   )
 }
@@ -90,12 +107,16 @@ function renderCanvas({
   nodes = [selectedNode()],
   edges = [],
   readOnly = false,
+  showDebugAndPreviewPanel = false,
+  clipboardElements = [],
   collaborationEnabled = false,
   platform = 'windows',
 }: {
   nodes?: Node[]
   edges?: Edge[]
   readOnly?: boolean
+  showDebugAndPreviewPanel?: boolean
+  clipboardElements?: Node[]
   collaborationEnabled?: boolean
   platform?: 'mac' | 'windows'
 } = {}) {
@@ -112,7 +133,11 @@ function renderCanvas({
     {
       queryClient,
       resource: { kind: 'app', appId: 'app-1', mode: 'workflow', collaborationEnabled },
-      initialStoreState: { canvasReadOnly: readOnly },
+      initialStoreState: {
+        canvasReadOnly: readOnly,
+        showDebugAndPreviewPanel,
+        clipboardElements,
+      },
       historyStore: { nodes, edges },
       hooksStoreProps: { doSyncWorkflowDraft: sync },
     },
@@ -131,6 +156,21 @@ const canvasNodeIds = () =>
     .getByLabelText(CANVAS_NODES_STATUS_NAME, { selector: 'output' })
     .textContent.split(',')
     .filter(Boolean)
+
+function dispatchPaste(
+  target: EventTarget,
+  { text = '', types, files = [] }: { text?: string; types?: string[]; files?: File[] } = {},
+) {
+  const clipboardData = {
+    getData: (type: string) => (type === 'text/plain' ? text : ''),
+    types: types ?? (text ? ['text/plain'] : []),
+    files,
+  }
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', { value: clipboardData })
+  fireEvent(target as Element, event)
+  return event
+}
 
 describe('Workflow canvas commands', () => {
   beforeEach(async () => {
@@ -358,26 +398,192 @@ describe('Workflow canvas commands', () => {
     })
   })
 
-  it('copies a selected real node to the clipboard and pastes a real clone', async () => {
+  it('copies a selected real node to the clipboard and pastes a real clone via native paste', async () => {
     const user = userEvent.setup()
     const { store } = renderCanvas()
-    focusCanvas()
+    const canvas = focusCanvas()
 
     await user.keyboard('{Control>}c{/Control}')
 
     expect(store.getState().clipboardElements.map((node) => node.id)).toEqual(['node-1'])
+    let serialized = ''
     await waitFor(async () => {
-      const clipboard = JSON.parse(await navigator.clipboard.readText()) as {
+      serialized = await navigator.clipboard.readText()
+      const clipboard = JSON.parse(serialized) as {
         nodes: Array<{ id: string }>
       }
       expect(clipboard.nodes.map((node) => node.id)).toEqual(['node-1'])
     })
 
-    await user.keyboard('{Control>}v{/Control}')
-    await waitFor(() => expect(canvasNodeIds()).toHaveLength(2))
+    // Keydown Ctrl+V stays unclaimed so the browser fires the native paste event.
+    const pasteKeyDown = new KeyboardEvent('keydown', {
+      key: 'v',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    fireEvent(canvas, pasteKeyDown)
+    fireEvent.keyUp(canvas, { key: 'v', ctrlKey: true })
+    expect(pasteKeyDown.defaultPrevented).toBe(false)
+
+    act(() => store.getState().setClipboardData({ nodes: [], edges: [] }))
+    const pasteEvent = dispatchPaste(canvas, { text: serialized })
+
+    expect(pasteEvent.defaultPrevented).toBe(true)
+    expect(store.getState().clipboardElements.map((node) => node.id)).toEqual(['node-1'])
+    expect(canvasNodeIds()).toHaveLength(2)
     const pastedNodeIds = canvasNodeIds().map((nodeId) => nodeId.replace(/\*$/, ''))
     expect(pastedNodeIds).toContain('node-1')
     expect(new Set(pastedNodeIds).size).toBe(2)
+  })
+
+  it.each([
+    { name: 'plain text', payload: { text: 'hello world' } },
+    { name: 'explicit empty text/plain', payload: { text: '', types: ['text/plain'] } },
+    { name: 'html without plain text', payload: { text: '', types: ['text/html'] } },
+    {
+      name: 'image file payload',
+      payload: {
+        text: '',
+        types: ['Files'],
+        files: [new File(['png'], 'diagram.png', { type: 'image/png' })],
+      },
+    },
+  ])('ignores $name clipboard payload even when store clipboard has nodes', ({ payload }) => {
+    renderCanvas({ clipboardElements: [selectedNode('stale-node')] })
+    const canvas = focusCanvas()
+
+    const event = dispatchPaste(canvas, payload)
+
+    expect(event.defaultPrevented).toBe(false)
+    expect(canvasNodeIds()).toEqual(['node-1*'])
+  })
+
+  it('falls back to in-memory store clipboard only when clipboardData is completely empty', () => {
+    const { unmount } = renderCanvas()
+    const emptyCanvas = focusCanvas()
+
+    const emptyWithoutStore = dispatchPaste(emptyCanvas, { text: '', types: [] })
+    expect(emptyWithoutStore.defaultPrevented).toBe(false)
+    expect(canvasNodeIds()).toEqual(['node-1*'])
+
+    unmount()
+    renderCanvas({ clipboardElements: [selectedNode('in-memory-node')] })
+    const fallbackCanvas = focusCanvas()
+
+    const emptyWithStore = dispatchPaste(fallbackCanvas, { text: '', types: [] })
+    expect(emptyWithStore.defaultPrevented).toBe(true)
+    expect(canvasNodeIds()).toHaveLength(2)
+  })
+
+  it.each([
+    'Node name',
+    'Node prompt',
+    'Node mode',
+    'Node picker',
+    'Note',
+    'Note content',
+    'Note text node',
+  ])('ignores native canvas paste while pasting inside %s', (name) => {
+    renderCanvas()
+    const serialized = stringifyWorkflowClipboardData(
+      { nodes: [selectedNode('pasted-node')], edges: [] },
+      '1.0.0',
+    )
+    const target: EventTarget =
+      name === 'Note text node'
+        ? screen.getByText('Note content').firstChild!
+        : name === 'Note content'
+          ? screen.getByText(name)
+          : name === 'Node mode' || name === 'Node picker'
+            ? screen.getByRole('combobox', { name })
+            : screen.getByRole('textbox', { name })
+
+    const pasteEvent = dispatchPaste(target, { text: serialized })
+
+    expect(pasteEvent.defaultPrevented).toBe(false)
+    expect(canvasNodeIds()).toEqual(['node-1*'])
+  })
+
+  it('ignores native canvas paste when a child widget already prevented default', () => {
+    renderCanvas()
+    const serialized = stringifyWorkflowClipboardData(
+      { nodes: [selectedNode('pasted-node')], edges: [] },
+      '1.0.0',
+    )
+
+    const pasteEvent = dispatchPaste(
+      screen.getByRole('button', { name: 'Handled by a local widget' }),
+      { text: serialized },
+    )
+
+    expect(pasteEvent.defaultPrevented).toBe(true)
+    expect(canvasNodeIds()).toEqual(['node-1*'])
+  })
+
+  it('ignores native canvas paste from a portal child outside the canvas DOM subtree', () => {
+    renderCanvas()
+    const serialized = stringifyWorkflowClipboardData(
+      { nodes: [selectedNode('pasted-node')], edges: [] },
+      '1.0.0',
+    )
+
+    const pasteEvent = dispatchPaste(screen.getByRole('button', { name: 'Popup action' }), {
+      text: serialized,
+    })
+
+    expect(pasteEvent.defaultPrevented).toBe(false)
+    expect(canvasNodeIds()).toEqual(['node-1*'])
+  })
+
+  it.each([
+    { name: 'readonly canvas', readOnly: true, showDebugAndPreviewPanel: false },
+    { name: 'open debug and preview panel', readOnly: false, showDebugAndPreviewPanel: true },
+  ])('blocks native canvas paste when $name', ({ readOnly, showDebugAndPreviewPanel }) => {
+    renderCanvas({ readOnly, showDebugAndPreviewPanel })
+    const canvas = focusCanvas()
+    const serialized = stringifyWorkflowClipboardData(
+      { nodes: [selectedNode('pasted-node')], edges: [] },
+      '1.0.0',
+    )
+
+    const pasteEvent = dispatchPaste(canvas, { text: serialized })
+
+    expect(pasteEvent.defaultPrevented).toBe(false)
+    expect(canvasNodeIds()).toEqual(['node-1*'])
+  })
+
+  it('filters incompatible nodes, warns, and keeps only compatible nodes in store on cross-version paste', () => {
+    const warnSpy = vi.spyOn(toast, 'warning').mockImplementation(() => '')
+    try {
+      const { store } = renderCanvas()
+      const canvas = focusCanvas()
+      const incompatibleNode = createNode({
+        id: 'bad-code',
+        data: {
+          type: BlockEnum.Code,
+          title: 'Broken code',
+          // variables expects an array in Code defaultValue
+          variables: 'invalid-shape',
+        },
+      })
+      const compatibleNode = selectedNode('good-code')
+      const serialized = stringifyWorkflowClipboardData(
+        { nodes: [incompatibleNode, compatibleNode], edges: [] },
+        '0.5.0',
+      )
+
+      const pasteEvent = dispatchPaste(canvas, { text: serialized })
+
+      expect(pasteEvent.defaultPrevented).toBe(true)
+      expect(canvasNodeIds()).toHaveLength(2)
+      expect(screen.getByText('Node good-code')).toBeInTheDocument()
+      expect(screen.queryByText('Broken code')).not.toBeInTheDocument()
+      expect(store.getState().clipboardElements.map((node) => node.id)).toEqual(['good-code'])
+      expect(warnSpy).toHaveBeenCalledWith('workflow.common.clipboardVersionCompatibilityWarning')
+    } finally {
+      warnSpy.mockRestore()
+    }
   })
 
   it('uses real graph history and disables undo while debug preview is open', async () => {
@@ -455,22 +661,36 @@ describe('Workflow canvas commands', () => {
     expect(screen.getByLabelText('Canvas edges')).toBeEmptyDOMElement()
   })
 
-  it.each([
-    { name: 'preserves text copying with unbundled nodes', bundled: false, copiedNodeIds: [] },
-    {
-      name: 'copies bundled nodes while text is selected',
-      bundled: true,
-      copiedNodeIds: ['node-1'],
+  it.each(['Outside text', 'Note content'] as const)(
+    'does not hijack copying selected text in %s',
+    (label) => {
+      const { store } = renderCanvas()
+      const target = screen.getByText(label)
+      const selection = document.getSelection()!
+      const range = document.createRange()
+      range.selectNodeContents(target)
+      selection.addRange(range)
+
+      const copy = new KeyboardEvent('keydown', {
+        key: 'c',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      fireEvent(target, copy)
+      fireEvent.keyUp(target, { key: 'c', ctrlKey: true })
+
+      expect(copy.defaultPrevented).toBe(false)
+      expect(store.getState().clipboardElements).toEqual([])
     },
-  ])('$name', ({ bundled, copiedNodeIds }) => {
-    const node = selectedNode()
-    const { store } = renderCanvas({
-      nodes: [{ ...node, data: { ...node.data, _isBundled: bundled } }],
-    })
+  )
+
+  it('copies a selected single node on canvas even when a stray text selection exists elsewhere', () => {
+    const { store } = renderCanvas()
     const canvas = focusCanvas()
     const selection = document.getSelection()!
     const range = document.createRange()
-    range.selectNodeContents(screen.getByText('Note content'))
+    range.selectNodeContents(screen.getByText('Outside text'))
     selection.addRange(range)
 
     const copy = new KeyboardEvent('keydown', {
@@ -482,7 +702,7 @@ describe('Workflow canvas commands', () => {
     fireEvent(canvas, copy)
     fireEvent.keyUp(canvas, { key: 'c', ctrlKey: true })
 
-    expect(copy.defaultPrevented).toBe(bundled)
-    expect(store.getState().clipboardElements.map((node) => node.id)).toEqual(copiedNodeIds)
+    expect(copy.defaultPrevented).toBe(true)
+    expect(store.getState().clipboardElements.map((node) => node.id)).toEqual(['node-1'])
   })
 })
