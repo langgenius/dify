@@ -1,10 +1,11 @@
 import { changeLanguage } from '../client'
-import { createClientI18n, getRootI18n } from '../instance'
+import { createI18n, getRootI18n } from '../instance'
 import { loadLocaleBundle } from '../locale-bundle'
 import { namespaces } from '../resources'
 
 vi.unmock('react-i18next')
 const mocks = vi.hoisted(() => ({ loadNamespace: vi.fn(async () => ({ default: {} })) }))
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
 vi.mock('../load-resource', () => ({ loadI18nResource: mocks.loadNamespace }))
 
 it('makes every namespace ready at once and keeps it so after a language change', async () => {
@@ -24,7 +25,7 @@ it('makes every namespace ready at once and keeps it so after a language change'
 
 it('does not download English next to a bundle that already includes it', async () => {
   mocks.loadNamespace.mockClear()
-  const i18n = createClientI18n('zh-Hans')
+  const i18n = createI18n('zh-Hans')
   await loadLocaleBundle(i18n, 'zh-Hans')
 
   await i18n.loadNamespaces(['common', 'login'])

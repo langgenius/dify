@@ -1,15 +1,20 @@
 import logging
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from contextvars import copy_context
+from dataclasses import replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict, override
 from uuid import uuid4
+
+from pydantic import ValidationError
 
 from configs import dify_config
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import (
+    DIFY_RUN_CONTEXT_KEY,
+    DifyRunContext,
     InvokeFrom,
     UserFrom,
     build_dify_run_context,
@@ -19,6 +24,7 @@ from core.app.layers.execution_context_layer import ExecutionContextLayer
 from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
 from core.app.workflow.layers.observability import ObservabilityLayer
 from core.credit_usage import CreditUsageAppType
+from core.logging.context import IdentityContext, get_logging_context, use_logging_context, validate_request_id
 from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.node_factory import (
@@ -28,23 +34,29 @@ from core.workflow.node_factory import (
     resolve_workflow_node_class,
 )
 from core.workflow.node_runtime import build_knowledge_index_files
+from core.workflow.node_validation_error import format_node_validation_error, raw_node_data_from_graph
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingResolver
+from core.workflow.nodes.human_input._exc import InvalidConfigError as HumanInputInvalidConfigError
 from core.workflow.nodes.human_input.boundary import HumanInputFormEventFilter
 from core.workflow.system_variables import (
+    SystemVariableKey,
     default_system_variables,
     get_node_creation_preload_selectors,
+    get_system_text,
     inject_default_system_variable_mappings,
     preload_node_creation_variables,
 )
 from core.workflow.variable_pool_initializer import add_node_inputs_to_pool, add_variables_to_pool
 from core.workflow.variable_prefixes import ENVIRONMENT_VARIABLE_NODE_ID
 from core.workflow.workflow_tool_container_handler import (
+    WORKFLOW_TOOL_CALLER,
+    WorkflowToolCaller,
     WorkflowToolContainerHandler,
     WorkflowToolEventListenerFactory,
     WorkflowToolNestedContainerHandler,
 )
 from domain.workflow.agent_node import is_dify_agent_node_data
-from extensions.otel.runtime import is_instrument_flag_enabled
+from extensions.otel.instrumentation import set_correlation_span_attributes, should_start_span
 from factories import file_factory
 from graphon.engine import Engine
 from graphon.engine.command import CommandChannel, InMemoryChannel
@@ -151,6 +163,56 @@ class SingleNodeGraphDict(TypedDict):
     edges: list[_EdgeConfigDict]
 
 
+class _NodeCorrelationLayer(Layer):
+    """Enter after host context and node span activation, including container resumes."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        # Graphon schedules at most one worker per execution ID. Suspension
+        # releases that worker, while a failed attempt ends before retry.
+        self._attempts: dict[str, str] = {}
+
+    @override
+    @contextmanager
+    def node_run_context(self, node: Node, *, parent_execution_id: str | None = None) -> Generator[None]:
+        """Scope an already bound execution to this worker, without changing a suspended caller."""
+        current = get_logging_context()
+        owner = node.run_context.get(DIFY_RUN_CONTEXT_KEY)
+        if isinstance(owner, DifyRunContext):
+            current = current.for_tenant(owner.tenant_id)
+            user_type = current.identity.user_type if current.identity.user_id == owner.user_id else ""
+            current = replace(
+                current, app_id=owner.app_id, identity=IdentityContext(owner.tenant_id, owner.user_id, user_type)
+            )
+        caller = node.run_context.get(WORKFLOW_TOOL_CALLER)
+        if isinstance(caller, WorkflowToolCaller):
+            current = replace(
+                current, caller_workflow_id=caller.workflow_id, caller_node_execution_id=caller.node_execution_id
+            )
+        run_id = get_system_text(self.runtime_state.variable_pool, SystemVariableKey.WORKFLOW_EXECUTION_ID)
+        snapshot = replace(
+            current,
+            workflow_id=node.workflow_id,
+            workflow_run_id=run_id or current.workflow_run_id,
+            node_id=validate_request_id(node.id),
+            node_execution_id=node.execution_id,
+            node_attempt_id=self._attempts.setdefault(node.execution_id, str(uuid4())),
+        )
+        with use_logging_context(snapshot):
+            set_correlation_span_attributes()
+            yield
+
+    @override
+    def on_node_run_end(self, node: Node, error: Exception | None, result_event: NodeEvent | None = None) -> None:
+        """Release the attempt on terminal delivery, including failures before a retry."""
+        self._attempts.pop(node.execution_id, None)
+
+    @override
+    def on_graph_end(self, error: Exception | None) -> None:
+        """Drop suspended container attempts on pause, failure or cancellation."""
+        self._attempts.clear()
+
+
 class WorkflowEntry:
     def __init__(
         self,
@@ -239,8 +301,9 @@ class WorkflowEntry:
             self.graph_engine.add_layer(ExternalWorkflowBudgetLayer(application_services().external_agents.repository))
 
         # Add observability layer when OTel is enabled
-        if dify_config.ENABLE_OTEL or is_instrument_flag_enabled():
+        if should_start_span():
             self.graph_engine.add_layer(ObservabilityLayer())
+        self.graph_engine.add_layer(_NodeCorrelationLayer())
 
     def _create_workflow_tool_event_listener(
         self, source: WorkflowToolSource, caller_workflow_id: str, caller_node_execution_id: str
@@ -352,6 +415,15 @@ class WorkflowEntry:
             )
         except NotImplementedError:
             variable_mapping = {}
+        except (ValidationError, HumanInputInvalidConfigError) as exc:
+            adapted_data = node_config_data.model_dump(mode="python")
+            raw_data = raw_node_data_from_graph(workflow.graph_dict, node_id, adapted_data)
+            raise format_node_validation_error(
+                node_id=node_id,
+                raw_data=raw_data,
+                adapted_data=adapted_data,
+                error=exc,
+            ) from exc
         is_dify_agent = is_dify_agent_node_data(node_config_data)
         if is_dify_agent:
             # Agent Soul lives in its owned snapshot, outside graph node data.
@@ -541,7 +613,10 @@ class WorkflowEntry:
         )
 
         # init workflow run state
-        node_config = NodeConfigDictAdapter.validate_python({"id": node_id, "data": node_data})
+        try:
+            node_config = NodeConfigDictAdapter.validate_python({"id": node_id, "data": node_data})
+        except ValidationError as exc:
+            raise format_node_validation_error(node_id=node_id, raw_data=node_data, error=exc) from exc
         node_factory = DifyNodeFactory.from_graph_init_context(
             graph_init_context=graph_init_context,
             runtime_state=graph_runtime_state,
@@ -556,6 +631,13 @@ class WorkflowEntry:
                 )
             except NotImplementedError:
                 variable_mapping = {}
+            except (ValidationError, HumanInputInvalidConfigError) as exc:
+                raise format_node_validation_error(
+                    node_id=node_id,
+                    raw_data=node_data,
+                    adapted_data=node_config["data"].model_dump(mode="python"),
+                    error=exc,
+                ) from exc
             variable_mapping = inject_default_system_variable_mappings(
                 node_id=node_id,
                 node_type=node_type,
@@ -682,7 +764,10 @@ class WorkflowEntry:
         command_channel = InMemoryChannel()
         runtime_state = ReadOnlyRuntimeStateWrapper(node.runtime_state)
         with use_workflow_file_runtime(file_runtime):
-            layers: Sequence[Layer] = (ExecutionContextLayer(), ObservabilityLayer())
+            layers: list[Layer] = [ExecutionContextLayer()]
+            if should_start_span():
+                layers.append(ObservabilityLayer())
+            layers.append(_NodeCorrelationLayer())
             for layer in layers:
                 layer.initialize(runtime_state, command_channel)
                 layer.on_graph_start()

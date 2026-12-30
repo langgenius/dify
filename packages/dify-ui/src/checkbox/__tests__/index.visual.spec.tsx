@@ -45,7 +45,7 @@ describeVisual('checkbox', {
 
         <div className="system-xs-medium text-text-secondary">skeleton</div>
         <div className="flex justify-center">
-          <CheckboxSkeleton aria-hidden="true" />
+          <CheckboxSkeleton />
         </div>
       </div>
     ),

@@ -11,11 +11,10 @@ import { editorResourceAtom, isChatflowAtom } from '@/app/components/workflow/ed
 import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { workflowRunHistoryQueryOptions } from '@/service/workflow-queries'
-import { useHooksStore } from '../hooks-store/store'
 import { useNodesInteractions } from '../hooks/use-nodes-interactions'
 import { useWorkflowInteractions } from '../hooks/use-workflow-panel-interactions'
 import { useWorkflowRun } from '../hooks/use-workflow-run'
-import { ControlMode, WorkflowRunningStatus } from '../types'
+import { WorkflowRunningStatus } from '../types'
 import { formatWorkflowRunIdentifier } from '../utils/common'
 
 // Only chatflow runs carry a conversation id.
@@ -29,14 +28,14 @@ export type ViewHistoryProps = {
 const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) => {
   const { t } = useTranslation(['common', 'workflow'])
   const resource = useAtomValue(editorResourceAtom)
+  const isApp = resource.kind === 'app'
   const isChatflow = useAtomValue(isChatflowAtom)
   const [open, setOpen] = useState(false)
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const { handleNodesCancelSelected } = useNodesInteractions()
   const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
   const workflowStore = useWorkflowStore()
-  const onWorkflowHistoryOpen = useHooksStore((s) => s.onWorkflowHistoryOpen)
-  const setControlMode = useStore((s) => s.setControlMode)
+  const setCommentMode = useStore((s) => s.setCommentMode)
   const historyWorkflowData = useStore((s) => s.historyWorkflowData)
   const { handleBackupDraft } = useWorkflowRun()
   const { closeAllInputFieldPanels } = useInputFieldPanel()
@@ -154,13 +153,14 @@ const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) 
                         showInputsPanel: false,
                         showEnvPanel: false,
                       })
-                      onWorkflowHistoryOpen()
                       closeAllInputFieldPanels()
+                      // Exclude the active app run's node and edge status from the draft snapshot.
+                      if (isApp) handleCancelDebugAndPreviewPanel()
                       handleBackupDraft()
                       setOpen(false)
                       handleNodesCancelSelected()
-                      handleCancelDebugAndPreviewPanel()
-                      setControlMode(ControlMode.Hand)
+                      if (!isApp) handleCancelDebugAndPreviewPanel()
+                      setCommentMode(false)
                     }}
                   >
                     {!isChatflow && isInterrupted && (

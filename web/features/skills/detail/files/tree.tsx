@@ -1,15 +1,8 @@
-'use client'
-
 import type {
   SkillDetailResponse,
   SkillFileResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type {
-  DragEvent,
-  MouseEvent,
-  KeyboardEvent as ReactKeyboardEvent,
-  PointerEvent as ReactPointerEvent,
-} from 'react'
+import type { DragEvent, MouseEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { SkillDraftMutationCoordinator } from '../mutations'
 import type { SkillFileClipboard } from './transfer'
 import type { SkillDropOperation, SkillDropTarget } from './tree-dnd'
@@ -43,6 +36,7 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { ORPCError } from '@orpc/client'
@@ -50,9 +44,9 @@ import { matchesKeyboardEvent, useHotkey } from '@tanstack/react-hotkeys'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
 import { parseAsBoolean, useQueryState } from 'nuqs'
-import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { getKeyboardResizeValue } from '@/app/components/base/resize-handle/keyboard'
+import { ResizeHandle } from '@/app/components/base/resize-handle'
 import { DetailSidebarReturnLink } from '@/app/components/detail-sidebar/return-link'
 import { DetailSidebarSearchButton } from '@/app/components/detail-sidebar/search-button'
 import AccountSection from '@/app/components/main-nav/components/account-section'
@@ -140,8 +134,27 @@ function SkillSidebarAccountFooter({ compact = false }: { compact?: boolean }) {
   )
 }
 
-const clampSkillSidebarWidth = (width: number) =>
-  Math.min(skillSidebarMaxWidth, Math.max(skillSidebarMinWidth, width))
+function SkillFileListSkeleton() {
+  return (
+    <div className="space-y-px">
+      {Array.from({ length: 3 }, (_, index) => (
+        <div key={index} className="flex h-6 items-center gap-2 px-2">
+          <Skeleton className="size-4" />
+          <SkeletonText className="w-24 system-xs-regular" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function SkillSidebarMetaSkeleton({ iconClassName }: { iconClassName: string }) {
+  return (
+    <div className="-mx-2 flex h-6 w-[calc(100%+16px)] items-center gap-2 px-2.5 text-text-tertiary">
+      <span aria-hidden className={cn(iconClassName, 'size-4 shrink-0')} />
+      <SkeletonText className="w-28 system-xs-regular" />
+    </div>
+  )
+}
 
 export function SkillFileTree({
   canEdit,
@@ -199,7 +212,6 @@ export function SkillFileTree({
   const [deleteFileHandle] = useState(() => createAlertDialogHandle<FileTreeNode>())
   const [sidebarWidth, setSidebarWidth] = useState(skillSidebarMinWidth)
   const [sidebarFloating, setSidebarFloating] = useState(false)
-  const [sidebarResizing, setSidebarResizing] = useState(false)
   const referencesQuery = useQuery({
     ...consoleQuery.workspaces.current.skills.bySkillId.references.get.queryOptions({
       input: {
@@ -208,7 +220,8 @@ export function SkillFileTree({
         },
       },
     }),
-    refetchOnMount: 'always',
+    enabled: !!detail,
+    staleTime: 0,
   })
   const referenceCount = referencesQuery.data?.data?.length ?? detail?.reference_count ?? 0
   const referenceCountLabel = t(($) => $['skillManagement.detail.referencedBy'], {
@@ -216,7 +229,6 @@ export function SkillFileTree({
   })
   const activeUploadRef = useRef<AbortController | undefined>(undefined)
   const cancelUploadRef = useRef(false)
-  const stopSidebarResizeRef = useRef<() => void>(() => undefined)
   const closeSidebarFloatingTimeout = useTimeout()
 
   useEffect(() => {
@@ -234,13 +246,6 @@ export function SkillFileTree({
     })
   }, [detail, queryClient, referencesQuery.data?.data?.length, skillId])
 
-  useEffect(
-    () => () => {
-      stopSidebarResizeRef.current()
-    },
-    [],
-  )
-
   const openSidebarFloatingPreview = () => {
     if (!collapsed) return
     closeSidebarFloatingTimeout.clear()
@@ -249,57 +254,6 @@ export function SkillFileTree({
 
   const closeSidebarFloatingPreview = () => {
     closeSidebarFloatingTimeout.start(120, () => setSidebarFloating(false))
-  }
-
-  const handleSidebarResizePointerDown = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (event.button !== 0) return
-
-      event.preventDefault()
-      stopSidebarResizeRef.current()
-
-      const startX = event.clientX
-      const startWidth = sidebarWidth
-      const previousUserSelect = document.body.style.userSelect
-      const previousCursor = document.body.style.cursor
-      const handlePointerMove = (moveEvent: PointerEvent) => {
-        setSidebarWidth(clampSkillSidebarWidth(startWidth + moveEvent.clientX - startX))
-      }
-      const stopResize = () => {
-        document.removeEventListener('pointermove', handlePointerMove)
-        document.removeEventListener('pointerup', stopResize)
-        document.removeEventListener('pointercancel', stopResize)
-        window.removeEventListener('blur', stopResize)
-        document.body.style.userSelect = previousUserSelect
-        document.body.style.cursor = previousCursor
-        setSidebarResizing(false)
-        stopSidebarResizeRef.current = () => undefined
-      }
-
-      setSidebarResizing(true)
-      document.body.style.userSelect = 'none'
-      document.body.style.cursor = 'col-resize'
-      document.addEventListener('pointermove', handlePointerMove)
-      document.addEventListener('pointerup', stopResize)
-      document.addEventListener('pointercancel', stopResize)
-      window.addEventListener('blur', stopResize)
-      stopSidebarResizeRef.current = stopResize
-    },
-    [sidebarWidth],
-  )
-
-  const handleSidebarResizeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const nextWidth = getKeyboardResizeValue(event, {
-      side: 'right',
-      value: sidebarWidth,
-      min: skillSidebarMinWidth,
-      max: skillSidebarMaxWidth,
-    })
-    if (nextWidth === undefined) return
-
-    event.preventDefault()
-    event.stopPropagation()
-    setSidebarWidth(nextWidth)
   }
 
   const fileMutation = useMutation(
@@ -1030,7 +984,7 @@ export function SkillFileTree({
 
   useEffect(() => {
     const handlePasteEvent = (event: ClipboardEvent) => {
-      if (readonly || !clipboard || fileMutation.isPending) return
+      if (readonly || !detail || !clipboard || fileMutation.isPending) return
       if (!isInSidebar(event.target)) return
       if (isEditableKeyboardTarget(event.target)) return
 
@@ -1045,7 +999,7 @@ export function SkillFileTree({
   })
 
   const handleRootDragOver = (event: DragEvent<HTMLElement>) => {
-    if (readonly) return
+    if (readonly || !detail) return
 
     event.preventDefault()
     const operation: SkillDropOperation = Array.from(event.dataTransfer.types).includes('Files')
@@ -1056,7 +1010,7 @@ export function SkillFileTree({
   }
 
   const handleRootDrop = (event: DragEvent<HTMLElement>) => {
-    if (readonly) return
+    if (readonly || !detail) return
 
     event.preventDefault()
     setDropTarget(undefined)
@@ -1086,7 +1040,6 @@ export function SkillFileTree({
     setSelectionAnchorPath(undefined)
   }
 
-  const creatorName = detail?.created_by_name ?? detail?.created_by ?? '-'
   if (collapsed && !sidebarFloating) {
     return (
       <div
@@ -1132,7 +1085,7 @@ export function SkillFileTree({
     <>
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The sidebar delegates paste shortcuts from its portalled menus after child handlers. */}
       <section
-        aria-labelledby={filesTitleId}
+        aria-labelledby={detail ? filesTitleId : undefined}
         ref={sidebarRef}
         onKeyDown={handleOpenMenuPaste}
         data-testid="skill-detail-sidebar-shell"
@@ -1155,30 +1108,6 @@ export function SkillFileTree({
           )}
           style={{ width: collapsed ? skillSidebarMinWidth : sidebarWidth }}
         >
-          {!collapsed && (
-            <div
-              role="separator"
-              aria-label={t(($) => $['skillManagement.detail.resizeSidebar'])}
-              aria-orientation="vertical"
-              aria-valuemax={skillSidebarMaxWidth}
-              aria-valuemin={skillSidebarMinWidth}
-              aria-valuenow={sidebarWidth}
-              aria-valuetext={t(($) => $['resize.width'], { ns: 'common', width: sidebarWidth })}
-              aria-controls={sidebarPanelId}
-              tabIndex={0}
-              className="group/resize absolute -inset-e-2 top-0 z-40 flex h-full w-4 cursor-col-resize touch-none items-center justify-center outline-hidden"
-              onKeyDown={handleSidebarResizeKeyDown}
-              onPointerDown={handleSidebarResizePointerDown}
-            >
-              <span
-                aria-hidden
-                className={cn(
-                  'absolute inset-e-1.25 h-10 w-0.5 rounded-full bg-state-base-handle opacity-0 transition-[height,background-color,opacity] group-hover/resize:opacity-100 group-focus-visible/resize:opacity-100',
-                  sidebarResizing && 'h-full bg-state-accent-solid opacity-100',
-                )}
-              />
-            </div>
-          )}
           <div data-testid="skill-detail-sidebar-header" className="flex shrink-0 items-center p-2">
             <DetailSidebarReturnLink href="/skills">
               {tCommon(($) => $['mainNav.skills'], { ns: 'navigation' })}
@@ -1222,23 +1151,31 @@ export function SkillFileTree({
               </div>
               <div className="min-w-0 flex-1">
                 {detail ? (
-                  <SkillDisplayNameEditor
-                    detail={detail}
-                    editing={skillRenameEditing}
-                    draftMutationCoordinator={draftMutationCoordinator}
-                    onEditingChange={setSkillRenameEditing}
-                    readonly={readonly}
-                    skillId={skillId}
-                  />
+                  <>
+                    <SkillDisplayNameEditor
+                      detail={detail}
+                      editing={skillRenameEditing}
+                      draftMutationCoordinator={draftMutationCoordinator}
+                      onEditingChange={setSkillRenameEditing}
+                      readonly={readonly}
+                      skillId={skillId}
+                    />
+                    <p className="truncate px-1 system-xs-regular text-text-tertiary">
+                      {detail.name}
+                    </p>
+                  </>
                 ) : (
-                  <div className="w-full truncate rounded-md px-1 py-0.5 system-md-semibold text-text-secondary">
-                    {skillId}
-                  </div>
+                  <>
+                    <div className="px-1 py-0.5">
+                      <SkeletonText className="w-32 system-md-semibold" />
+                    </div>
+                    <div className="px-1">
+                      <SkeletonText className="w-24 system-xs-regular" />
+                    </div>
+                  </>
                 )}
-                <p className="truncate px-1 system-xs-regular text-text-tertiary">
-                  {detail?.name ?? skillId}
-                </p>
               </div>
+              {!readonly && !detail && <Skeleton className="mt-px size-6 rounded-md" />}
               {!readonly &&
                 detail &&
                 (canEdit || canDelete || !!detail.latest_published_version_id) && (
@@ -1250,23 +1187,33 @@ export function SkillFileTree({
                   />
                 )}
             </div>
-            <SkillTagsEditor
-              detail={detail}
-              draftMutationCoordinator={draftMutationCoordinator}
-              readonly={readonly}
-              skillId={skillId}
-            />
+            {detail ? (
+              <SkillTagsEditor
+                detail={detail}
+                draftMutationCoordinator={draftMutationCoordinator}
+                readonly={readonly}
+                skillId={skillId}
+              />
+            ) : (
+              <Skeleton className="mt-3 h-5 w-16 rounded-[5px]" />
+            )}
           </div>
           <div className="flex h-4.25 shrink-0 items-center px-3">
             <div className="h-px w-full bg-linear-to-r from-divider-subtle to-transparent" />
           </div>
           <div className="flex h-8 shrink-0 items-center gap-1 px-3">
-            <h2
-              id={filesTitleId}
-              className="min-w-0 flex-1 system-xs-medium-uppercase text-text-tertiary"
-            >
-              {t(($) => $['skillManagement.detail.fileCount'], { count: fileCount })}
-            </h2>
+            {detail ? (
+              <h2
+                id={filesTitleId}
+                className="min-w-0 flex-1 system-xs-medium-uppercase text-text-tertiary"
+              >
+                {t(($) => $['skillManagement.detail.fileCount'], { count: fileCount })}
+              </h2>
+            ) : (
+              <div className="min-w-0 flex-1">
+                <SkeletonText className="w-16 system-xs-medium-uppercase" />
+              </div>
+            )}
             {!readonly && (
               <Menu modal={false}>
                 <MenuTrigger
@@ -1345,7 +1292,9 @@ export function SkillFileTree({
                       }
                     }}
                   >
-                    {tree.length === 0 && inlineAction?.kind !== 'create' ? (
+                    {!detail ? (
+                      <SkillFileListSkeleton />
+                    ) : tree.length === 0 && inlineAction?.kind !== 'create' ? (
                       <p className="px-2 py-3 system-xs-regular text-text-tertiary">
                         {t(($) => $['skillManagement.detail.noFiles'])}
                       </p>
@@ -1536,7 +1485,9 @@ export function SkillFileTree({
             )}
           </AlertDialog>
           <div className="mx-3 border-t border-divider-subtle pt-2 pb-3">
-            {referenceCount > 0 ? (
+            {!detail ? (
+              <SkillSidebarMetaSkeleton iconClassName="i-ri-apps-2-line" />
+            ) : referenceCount > 0 ? (
               <Popover>
                 <PopoverTrigger
                   render={
@@ -1566,7 +1517,8 @@ export function SkillFileTree({
                   <SkillReferencesPanel
                     compact
                     embedded
-                    maxHeight="max-h-[240px]"
+                    maxHeight="max-h-60"
+                    referenceCount={referenceCount}
                     skillId={skillId}
                   />
                 </PopoverContent>
@@ -1577,16 +1529,32 @@ export function SkillFileTree({
                 <span className="min-w-0 flex-1 truncate">{referenceCountLabel}</span>
               </div>
             )}
-            <div className="-mx-2 flex h-6 w-[calc(100%+16px)] items-center gap-2 px-2.5 system-xs-regular text-text-tertiary">
-              <span aria-hidden className="i-ri-account-circle-line size-4 shrink-0" />
-              <span className="min-w-0 truncate">
-                {t(($) => $['skillManagement.detail.createdBy'], {
-                  name: creatorName,
-                })}
-              </span>
-            </div>
+            {detail ? (
+              <div className="-mx-2 flex h-6 w-[calc(100%+16px)] items-center gap-2 px-2.5 system-xs-regular text-text-tertiary">
+                <span aria-hidden className="i-ri-account-circle-line size-4 shrink-0" />
+                <span className="min-w-0 truncate">
+                  {t(($) => $['skillManagement.detail.createdBy'], {
+                    name: detail.created_by_name ?? detail.created_by ?? '-',
+                  })}
+                </span>
+              </div>
+            ) : (
+              <SkillSidebarMetaSkeleton iconClassName="i-ri-account-circle-line" />
+            )}
           </div>
           <SkillSidebarAccountFooter />
+          {!collapsed && (
+            <ResizeHandle
+              side="inline-end"
+              value={sidebarWidth}
+              min={skillSidebarMinWidth}
+              max={skillSidebarMaxWidth}
+              aria-controls={sidebarPanelId}
+              aria-label={t(($) => $['skillManagement.detail.resizeSidebar'])}
+              onValueChange={setSidebarWidth}
+              onReset={() => setSidebarWidth(skillSidebarMinWidth)}
+            />
+          )}
         </div>
       </section>
     </>

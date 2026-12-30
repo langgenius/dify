@@ -1,5 +1,3 @@
-'use client'
-
 import type { WorkflowEnvironmentVariableResponse } from '@dify/contracts/api/console/rag/types.gen'
 import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'

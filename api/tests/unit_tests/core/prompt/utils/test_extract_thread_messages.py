@@ -13,6 +13,12 @@ from core.prompt.utils.get_thread_messages_length import get_thread_messages_len
 from models.enums import ConversationFromSource
 from models.model import Message
 
+ID1 = "9b2f6c1e-4d7a-4e0b-8f53-2a6d1c7e9b04"
+ID2 = "17c4e8a2-6b3d-4f95-a1e0-5d8b3f2c7a61"
+ID3 = "e05a9d73-2c18-4b6f-9d42-7f1e6a3b8c25"
+ID4 = "4a8d1f56-9e27-4c3b-b670-c3f5e2a19d78"
+ID5 = "c36b7e90-5f41-4a8d-8e29-1b9d4c6f0a37"
+
 
 def _persisted_message(
     *,
@@ -46,92 +52,33 @@ def _unsaved_message(message_id: str, parent_message_id: str | None, answer: str
     return Message(id=message_id, parent_message_id=parent_message_id, answer=answer)
 
 
-def test_extract_thread_messages_single_message() -> None:
-    messages = [_unsaved_message(str(uuid4()), UUID_NIL)]
-    result = extract_thread_messages(messages)
-    assert len(result) == 1
-    assert result[0] == messages[0]
+@pytest.mark.parametrize(
+    ("message_and_parent_ids", "expected_ids"),
+    [
+        pytest.param([], [], id="empty"),
+        pytest.param([(ID1, UUID_NIL)], [ID1], id="single-message"),
+        pytest.param(
+            [(ID5, ID4), (ID4, ID3), (ID3, ID2), (ID2, ID1), (ID1, UUID_NIL)],
+            [ID5, ID4, ID3, ID2, ID1],
+            id="linear-thread",
+        ),
+        pytest.param([(ID4, ID2), (ID3, ID2), (ID2, ID1), (ID1, UUID_NIL)], [ID4, ID2, ID1], id="branched-thread"),
+        pytest.param([(ID3, ID2), (ID2, ID1), (ID1, ID5)], [ID3, ID2, ID1], id="oldest-parent-not-loaded"),
+        pytest.param([(ID3, UUID_NIL), (ID2, UUID_NIL), (ID1, UUID_NIL)], [ID3, ID2, ID1], id="legacy-messages"),
+        pytest.param(
+            [(ID5, ID4), (ID4, ID2), (ID3, ID2), (ID2, UUID_NIL), (ID1, UUID_NIL)],
+            [ID5, ID4, ID2, ID1],
+            id="branch-on-legacy-messages",
+        ),
+        pytest.param([(ID2, None), (ID1, UUID_NIL)], [ID2], id="regenerated-first-message-starts-new-thread"),
+    ],
+)
+def test_extract_thread_messages(message_and_parent_ids: list[tuple[str, str | None]], expected_ids: list[str]) -> None:
+    messages = {message_id: _unsaved_message(message_id, parent) for message_id, parent in message_and_parent_ids}
 
+    result = extract_thread_messages(list(messages.values()))
 
-def test_extract_thread_messages_linear_thread() -> None:
-    id1, id2, id3, id4, id5 = str(uuid4()), str(uuid4()), str(uuid4()), str(uuid4()), str(uuid4())
-    messages = [
-        _unsaved_message(id5, id4),
-        _unsaved_message(id4, id3),
-        _unsaved_message(id3, id2),
-        _unsaved_message(id2, id1),
-        _unsaved_message(id1, UUID_NIL),
-    ]
-    result = extract_thread_messages(messages)
-    assert len(result) == 5
-    assert [msg.id for msg in result] == [id5, id4, id3, id2, id1]
-
-
-def test_extract_thread_messages_branched_thread() -> None:
-    id1, id2, id3, id4 = str(uuid4()), str(uuid4()), str(uuid4()), str(uuid4())
-    messages = [
-        _unsaved_message(id4, id2),
-        _unsaved_message(id3, id2),
-        _unsaved_message(id2, id1),
-        _unsaved_message(id1, UUID_NIL),
-    ]
-    result = extract_thread_messages(messages)
-    assert len(result) == 3
-    assert [msg.id for msg in result] == [id4, id2, id1]
-
-
-def test_extract_thread_messages_empty_list() -> None:
-    messages = []
-    result = extract_thread_messages(messages)
-    assert len(result) == 0
-
-
-def test_extract_thread_messages_partially_loaded() -> None:
-    id0, id1, id2, id3 = str(uuid4()), str(uuid4()), str(uuid4()), str(uuid4())
-    messages = [
-        _unsaved_message(id3, id2),
-        _unsaved_message(id2, id1),
-        _unsaved_message(id1, id0),
-    ]
-    result = extract_thread_messages(messages)
-    assert len(result) == 3
-    assert [msg.id for msg in result] == [id3, id2, id1]
-
-
-def test_extract_thread_messages_legacy_messages() -> None:
-    id1, id2, id3 = str(uuid4()), str(uuid4()), str(uuid4())
-    messages = [
-        _unsaved_message(id3, UUID_NIL),
-        _unsaved_message(id2, UUID_NIL),
-        _unsaved_message(id1, UUID_NIL),
-    ]
-    result = extract_thread_messages(messages)
-    assert len(result) == 3
-    assert [msg.id for msg in result] == [id3, id2, id1]
-
-
-def test_extract_thread_messages_mixed_with_legacy_messages() -> None:
-    id1, id2, id3, id4, id5 = str(uuid4()), str(uuid4()), str(uuid4()), str(uuid4()), str(uuid4())
-    messages = [
-        _unsaved_message(id5, id4),
-        _unsaved_message(id4, id2),
-        _unsaved_message(id3, id2),
-        _unsaved_message(id2, UUID_NIL),
-        _unsaved_message(id1, UUID_NIL),
-    ]
-    result = extract_thread_messages(messages)
-    assert len(result) == 4
-    assert [msg.id for msg in result] == [id5, id4, id2, id1]
-
-
-def test_extract_thread_messages_breaks_when_parent_is_none() -> None:
-    id1, id2 = str(uuid4()), str(uuid4())
-    messages = [_unsaved_message(id2, None), _unsaved_message(id1, UUID_NIL)]
-
-    result = extract_thread_messages(messages)
-
-    assert len(result) == 1
-    assert result[0].id == id2
+    assert result == [messages[message_id] for message_id in expected_ids]
 
 
 @pytest.mark.parametrize("sqlite_session", [(Message,)], indirect=True)
@@ -167,34 +114,6 @@ def test_get_thread_messages_length_excludes_newly_created_empty_answer(sqlite_s
     length = get_thread_messages_length("conversation-1", session=sqlite_session)
 
     assert length == 1
-
-
-@pytest.mark.parametrize("sqlite_session", [(Message,)], indirect=True)
-def test_get_thread_messages_length_keeps_non_empty_latest_answer(sqlite_session: Session) -> None:
-    id1, id2 = str(uuid4()), str(uuid4())
-    now = datetime.now()
-    messages = [
-        _persisted_message(
-            message_id=id2,
-            conversation_id="conversation-2",
-            parent_message_id=id1,
-            answer="latest-answer",
-            created_at=now,
-        ),
-        _persisted_message(
-            message_id=id1,
-            conversation_id="conversation-2",
-            parent_message_id=UUID_NIL,
-            answer="older-answer",
-            created_at=now - timedelta(seconds=1),
-        ),
-    ]
-    sqlite_session.add_all(messages)
-    sqlite_session.commit()
-
-    length = get_thread_messages_length("conversation-2", session=sqlite_session)
-
-    assert length == 2
 
 
 def test_get_thread_messages_length_skips_saved_prompt_column(sqlite_engine: Engine, sqlite_session: Session) -> None:

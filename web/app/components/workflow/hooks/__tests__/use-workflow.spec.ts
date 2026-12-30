@@ -1,5 +1,6 @@
 import type { Edge, Node, NodeDefault } from '../../types'
 import { act } from '@testing-library/react'
+import { useStoreApi } from 'reactflow'
 import { createEdge, createNode } from '../../__tests__/fixtures'
 import {
   baseRunningData,
@@ -14,6 +15,7 @@ import {
   useNodesReadOnly,
   useNodesReadOnlyByCanEdit,
   useWorkflow,
+  useWorkflowGraph,
   useWorkflowReadOnly,
 } from '../use-workflow'
 
@@ -431,5 +433,74 @@ describe('workflow performance regressions', () => {
       'start',
       'branch-a',
     ])
+  })
+})
+
+describe('useWorkflowGraph', () => {
+  const setup = () => {
+    const nodes = [
+      createNode({ id: 'a', position: { x: 0, y: 0 } }),
+      createNode({ id: 'b', position: { x: 300, y: 0 } }),
+    ]
+    const { result } = renderWorkflowFlowHook(
+      () => ({ graph: useWorkflowGraph(), store: useStoreApi() }),
+      { nodes, edges: [] },
+    )
+    return { nodes, result }
+  }
+
+  it('publishes new queries when a connection changes what a node can read', () => {
+    const { result } = setup()
+    const before = result.current.graph
+    expect(before.getBeforeNodesInSameBranch('b')).toEqual([])
+
+    act(() => result.current.store.getState().setEdges([createEdge({ source: 'a', target: 'b' })]))
+
+    const after = result.current.graph
+    expect(after.getBeforeNodesInSameBranch).not.toBe(before.getBeforeNodesInSameBranch)
+    expect(after.getBeforeNodesInSameBranch('b').map((node) => node.id)).toEqual(['a'])
+  })
+
+  it('stays unchanged while nodes are moved, hovered and selected', () => {
+    const { nodes, result } = setup()
+    const { store } = result.current
+    act(() => store.getState().setEdges([createEdge({ source: 'a', target: 'b' })]))
+    const before = result.current.graph
+
+    act(() => store.getState().setNodes([{ ...nodes[0]!, position: { x: 40, y: 900 } }, nodes[1]!]))
+    act(() =>
+      store
+        .getState()
+        .setNodes([
+          { ...nodes[0]!, data: { ...nodes[0]!.data, selected: true, _isEntering: true } },
+          nodes[1]!,
+        ]),
+    )
+    act(() =>
+      store
+        .getState()
+        .setEdges(
+          store
+            .getState()
+            .edges.map((edge) => ({ ...edge, data: { _connectedNodeIsHovering: true } })),
+        ),
+    )
+
+    expect(result.current.graph).toBe(before)
+  })
+
+  it('publishes a node that moves past another one or whose configuration changes', () => {
+    const { nodes, result } = setup()
+    const { store } = result.current
+
+    act(() => store.getState().setNodes([{ ...nodes[0]!, position: { x: 900, y: 0 } }, nodes[1]!]))
+    expect(result.current.graph.getNodeById('a')?.position.x).toBe(900)
+
+    act(() =>
+      store
+        .getState()
+        .setNodes([{ ...nodes[0]!, data: { ...nodes[0]!.data, title: 'Renamed' } }, nodes[1]!]),
+    )
+    expect(result.current.graph.getNodeById('a')?.data.title).toBe('Renamed')
   })
 })

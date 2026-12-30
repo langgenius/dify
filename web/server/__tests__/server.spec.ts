@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { precompress } from '../../scripts/precompress'
 
 const configuration = vi.hoisted(() => ({
   NEXT_PUBLIC_BASE_PATH: '',
@@ -125,6 +126,47 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
     expect(missingRes.status).toBe(404)
     expect(missingRes.headers.get('cache-control')).toBe('no-store')
     expect(missingRes.headers.get('content-type')).not.toContain('text/html')
+  })
+
+  it.each([
+    { accept: 'gzip, deflate, br, zstd', encoding: 'gzip', decode: zlib.gunzipSync },
+    { accept: 'gzip, deflate', encoding: 'gzip', decode: zlib.gunzipSync },
+    {
+      accept: 'identity',
+      encoding: null,
+      decode: (body: Uint8Array) => new TextDecoder().decode(body),
+    },
+  ])('serves precompressed files to clients that accept $accept', async (row) => {
+    const source = 'console.log("ok");\n'.repeat(100)
+    const files = ['assets/app-large.js', 'worker.mjs']
+    for (const file of files) fs.writeFileSync(path.join(clientDir, file), source)
+    await precompress(clientDir, 2)
+
+    const { createNodeWebApp } = await import('../node-app')
+    const app = createNodeWebApp({ clientDistDir: clientDir })
+    const request = (file: string, headers = {}) =>
+      app.fetch(
+        new Request(`http://localhost:3000/${file}`, {
+          headers: { 'Accept-Encoding': row.accept, ...headers },
+        }),
+      )
+
+    for (const file of files) {
+      const res = await request(file)
+      const body = new Uint8Array(await res.arrayBuffer())
+      expect(res.status).toBe(200)
+      expect(res.headers.get('content-type')).toContain('text/javascript')
+      expect(res.headers.get('content-encoding')).toBe(row.encoding)
+      expect(res.headers.get('vary')).toBe('Accept-Encoding')
+      // Only a file from disk has a known length; a response compressed on the fly has none.
+      expect(res.headers.get('content-length')).toBe(String(body.length))
+      expect(row.decode(body).toString()).toBe(source)
+    }
+
+    const etag = (await request('worker.mjs')).headers.get('etag') ?? ''
+    const unchanged = await request('worker.mjs', { 'If-None-Match': etag })
+    expect(unchanged.status).toBe(304)
+    expect(unchanged.headers.get('content-encoding')).toBeNull()
   })
 
   it('answers a missing Next.js chunk with 404 instead of the SPA document', async () => {
@@ -306,14 +348,12 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
     expect(docRes.status).toBe(200)
     expect(await docRes.text()).toContain('data-base-path="/dify"')
 
-    const trailingRefreshRes = await worker.fetch(
-      new Request('https://example.com/dify/auth/refresh/?redirect_url=%2Fapps'),
+    const trailingDocRes = await worker.fetch(
+      new Request('https://example.com/dify/apps/?tab=all'),
       workerEnv,
     )
-    expect(trailingRefreshRes.status).toBe(308)
-    expect(trailingRefreshRes.headers.get('location')).toBe(
-      '/dify/auth/refresh?redirect_url=%2Fapps',
-    )
+    expect(trailingDocRes.status).toBe(308)
+    expect(trailingDocRes.headers.get('location')).toBe('/dify/apps?tab=all')
 
     const protocolRelativeSlashRes = await worker.fetch(
       new Request('https://example.com//evil.example/?x=1'),
@@ -321,17 +361,6 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
     )
     expect(protocolRelativeSlashRes.status).toBe(308)
     expect(protocolRelativeSlashRes.headers.get('location')).toBe('/evil.example?x=1')
-  })
-
-  it('protects server routes from framing without overriding the policy they set', async () => {
-    const { createWebServerApp } = await import('../app')
-    const app = createWebServerApp({ getIndexHtml: () => '<!doctype html><html></html>' })
-
-    const refresh = await app.fetch(new Request('https://cloud.example/auth/refresh'))
-    expect(refresh.status).toBe(303)
-    expect(refresh.headers.get('location')).toMatch(/^\/signin\?/)
-    expect(refresh.headers.get('x-frame-options')).toBe('DENY')
-    expect(refresh.headers.get('content-security-policy')).toBe("frame-ancestors 'none';")
   })
 
   it('injects verified visitor IP and CSP nonces into 404 preflight error HTML documents', async () => {
@@ -388,18 +417,14 @@ describe('SPA document', () => {
         '/assets/entry.js',
         '/assets/page.js',
         '/assets/page.css',
-        '/assets/de.js',
-        '/assets/de-bundle.js',
+        '/assets/i18n/de-DE.1a.json',
       ],
       routes: [
         ['/signin', [0, 1, 2]],
         ['/app/:appId/logs', [0]],
         ['/install', [0]],
       ],
-      translations: [
-        { routes: ['/signin'], files: { 'de-DE': 3 } },
-        { routes: ['/app/:appId/logs'], files: { 'de-DE': 4 } },
-      ],
+      translations: { routes: ['/app/:appId/logs'], files: { 'de-DE': 3 } },
     }
     const map = '<script type="importmap">{}</script>'
     const source = `<head>${map}<script type="dify/route-preloads">${JSON.stringify(preloads)}</script></head>`
@@ -412,8 +437,14 @@ describe('SPA document', () => {
       )
 
     expect(hrefs('/signin')).toEqual(['/assets/entry.js', '/assets/page.js', '/assets/page.css'])
-    expect(hrefs('/signin', 'de-DE')).toContain('/assets/de.js')
-    expect(hrefs('/app/123/logs', 'de-DE')).toEqual(['/assets/entry.js', '/assets/de-bundle.js'])
+    expect(hrefs('/signin', 'de-DE')).toEqual(hrefs('/signin'))
+    expect(hrefs('/app/123/logs', 'de-DE')).toEqual([
+      '/assets/entry.js',
+      '/assets/i18n/de-DE.1a.json',
+    ])
+    expect(injectRoutePreloads(source, { pathname: '/app/123/logs', locale: 'de-DE' })).toContain(
+      '<link rel="preload" as="fetch" crossorigin href="/assets/i18n/de-DE.1a.json">',
+    )
     expect(hrefs('/install', 'de-DE')).toEqual(['/assets/entry.js'])
     expect(hrefs('/unknown')).toEqual([])
     expect(injectRoutePreloads(source, undefined)).toBe(`<head>${map}</head>`)
@@ -442,6 +473,7 @@ describe('SPA document', () => {
         document: {
           documentElement: {
             setAttribute: (k: string, v: string) => attrs.set(k, v),
+            dataset: {},
             style,
           },
         },

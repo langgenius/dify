@@ -1,4 +1,4 @@
-import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
+import { useState } from 'react'
 import { createDataSourceStore, DataSourceContext } from './'
 
 type DataSourceProviderProps = {
@@ -6,9 +6,9 @@ type DataSourceProviderProps = {
 }
 
 const DataSourceProvider = ({ children }: DataSourceProviderProps) => {
-  const storeRef = useRefWithInit(createDataSourceStore)
+  const [store] = useState(createDataSourceStore)
 
-  return <DataSourceContext value={storeRef.current}>{children}</DataSourceContext>
+  return <DataSourceContext value={store}>{children}</DataSourceContext>
 }
 
 export default DataSourceProvider

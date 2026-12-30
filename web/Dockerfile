@@ -25,12 +25,16 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml /app/
 COPY patches /app/patches
 COPY web/package.json /app/web/
-COPY e2e/package.json /app/e2e/
-COPY sdks/nodejs-client/package.json /app/sdks/nodejs-client/
-COPY packages /app/packages
+COPY packages/contracts/package.json /app/packages/contracts/
+COPY packages/dev-proxy/package.json /app/packages/dev-proxy/
+COPY packages/dify-ui/package.json /app/packages/dify-ui/
+COPY packages/iconify-collections/package.json /app/packages/iconify-collections/
+COPY packages/nuqs-jotai/package.json /app/packages/nuqs-jotai/
+COPY packages/tooling/package.json /app/packages/tooling/
+COPY packages/tsconfig/package.json /app/packages/tsconfig/
 
 RUN corepack install
-RUN pnpm install --frozen-lockfile --ignore-scripts
+RUN pnpm install --frozen-lockfile --filter dify-web... --ignore-scripts
 
 
 # build resources
@@ -43,7 +47,7 @@ WORKDIR /app/web
 ENV NODE_OPTIONS="--max-old-space-size=4096"
 ENV pnpm_config_verify_deps_before_run=false
 # The unused translations check runs in pull requests and the merge queue. It does not change the output.
-RUN DIFY_SKIP_I18N_ANALYSIS=true pnpm build
+RUN DIFY_SKIP_I18N_ANALYSIS=true pnpm build && pnpm precompress
 
 
 # production stage

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { createInstance } from 'i18next'
 import app from '../locales/en-US/app.json'
 import common from '../locales/en-US/common.json'

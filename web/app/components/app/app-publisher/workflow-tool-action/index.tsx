@@ -3,8 +3,8 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
-import Link from '@/next/link'
 import SuggestedAction from '../suggested-action'
 import WorkflowToolDisabledReason from './disabled-reason'
 import WorkflowToolLoadingStatus from './loading-status'
@@ -128,7 +128,7 @@ const WorkflowToolAction = ({
                 </button>
               ) : (
                 <Link
-                  href={buildIntegrationPath('workflow-tool')}
+                  to={buildIntegrationPath('workflow-tool')}
                   className="flex h-6 items-center gap-1 rounded-md px-2 system-xs-medium text-text-tertiary outline-hidden hover:bg-components-button-tertiary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 >
                   {manageInToolsLabel}

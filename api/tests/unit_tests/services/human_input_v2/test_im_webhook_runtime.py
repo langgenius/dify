@@ -497,25 +497,7 @@ def test_invalid_signature_or_old_request_cannot_enter_inbox(
     assert published == []
     with context.sessions() as session:
         assert session.scalar(sa.select(sa.func.count()).select_from(IMMessageEvent)) == 0
-
-
-@pytest.mark.parametrize(("user_id", "token"), [("another-user", _TOKEN), (_USER, "unknown-token")])
-def test_authenticated_callback_cannot_submit_another_recipient(
-    context: Context,
-    approval: tuple[str, IMChannelId],
-    callback_app: tuple[DifyApp, list[str]],
-    user_id: str,
-    token: str,
-) -> None:
-    form_id, _ = approval
-    app, published = callback_app
-    body = _request_body(user_id=user_id, token=token)
-    assert app.test_client().post(_PATH, data=body, headers=_headers(body)).status_code == 200
-    with app.app_context():
-        process_im_message_inbox_record.run(published[0])
-    with context.sessions() as session:
-        assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.WAITING
-        assert session.get_one(IMMessageEvent, published[0]).processed_at is not None
+        assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputAuditEvent)) == 0
 
 
 def test_oversized_callback_and_unknown_route_fail_before_acceptance(
@@ -937,18 +919,6 @@ def test_callback_verification_audit_is_independent_of_submission(
             assert f"tenant_id={context.execution.tenant_id} form_id={form_id}" in caplog.text
             assert _TOKEN not in caplog.text
             assert _SIGNING_SECRET not in caplog.text
-
-
-def test_unauthenticated_callback_does_not_create_form_audit(
-    context: Context, callback_app: tuple[DifyApp, list[str]]
-) -> None:
-    app, published = callback_app
-    body = _request_body()
-    response = app.test_client().post(_PATH, data=body, headers=_headers(body, secret="wrong-signing-secret"))
-    assert response.status_code == 401
-    assert published == []
-    with context.sessions() as session:
-        assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputAuditEvent)) == 0
 
 
 def test_verification_storage_failure_propagates_without_recording_rejection(

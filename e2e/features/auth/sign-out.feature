@@ -1,5 +1,6 @@
 @auth @authenticated @core
 Feature: Sign out
+  # spec: console-account/reopen-the-console-after-signing-out
   Scenario: Redirect back to sign-in when reopening the apps console after signing out
     Given I am signed in as the default E2E admin
     When I open the apps console

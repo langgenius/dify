@@ -82,6 +82,20 @@ class BlockingKeywordLocks:
             lock.release()
 
 
+def stored_table(session: Session, dataset: Dataset, storage: KeywordStorage) -> dict[str, set[str]]:
+    row = get_dataset_keyword_table(dataset, session=session)
+    assert row is not None
+    payload = load_keyword_table(
+        storage=storage,
+        tenant_id=dataset.tenant_id,
+        dataset_id=dataset.id,
+        storage_type=row.data_source_type,
+        data=row.keyword_table,
+    )
+    assert payload is not None
+    return payload["__data__"]["table"]
+
+
 @dataclass
 class KeywordRuntime:
     session: Session
@@ -91,17 +105,7 @@ class KeywordRuntime:
     extracted: list[tuple[str, int]]
 
     def table(self) -> dict[str, set[str]]:
-        row = get_dataset_keyword_table(self.dataset, session=self.session)
-        assert row is not None
-        payload = load_keyword_table(
-            storage=self.storage,
-            tenant_id=self.dataset.tenant_id,
-            dataset_id=self.dataset.id,
-            storage_type=row.data_source_type,
-            data=row.keyword_table,
-        )
-        assert payload is not None
-        return payload["__data__"]["table"]
+        return stored_table(self.session, self.dataset, self.storage)
 
 
 @pytest.fixture(params=["database", "file"])
@@ -373,15 +377,6 @@ def test_keyword_decoder_handles_missing_and_invalid_payloads(storage_type: str,
         )
 
 
-def test_delete_removes_the_database_record_and_file(runtime: KeywordRuntime) -> None:
-    keyword = Jieba(runtime.dataset)
-    keyword.create([Document(page_content="alpha", metadata={"doc_id": "node-1"})], runtime.session)
-    runtime.session.commit()
-    keyword.delete(session=runtime.session)
-    assert runtime.session.scalar(select(DatasetKeywordTable)) is None
-    assert runtime.storage.files == {}
-
-
 def test_mutation_does_not_replace_an_unreadable_table(
     runtime: KeywordRuntime, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -431,7 +426,7 @@ def test_deletion_does_not_initialize_the_keyword_extractor(
 
 @pytest.mark.parametrize("storage_type", ["database", "file"])
 @pytest.mark.parametrize("consumer", ["search", "text_exists"])
-def test_read_uses_the_callers_checked_out_connection(
+def test_write_and_read_use_the_callers_checked_out_connection(
     sqlite_engine: Engine,
     monkeypatch: pytest.MonkeyPatch,
     storage_type: str,
@@ -447,15 +442,18 @@ def test_read_uses_the_callers_checked_out_connection(
         with sessions.begin() as session:
             session.add(Dataset(id="dataset-1", tenant_id="tenant-1", name="Test", created_by="author"))
             session.add(segment("node-1"))
-        with sessions() as seed:
-            dataset = seed.get(Dataset, "dataset-1")
+        with sessions() as writer:
+            dataset = writer.get(Dataset, "dataset-1")
             assert dataset is not None
+            assert writer.in_transaction()
             Jieba(dataset).add_texts(
                 [Document(page_content="alpha", metadata={"doc_id": "node-1"})],
-                seed,
+                writer,
                 keywords_list=[["alpha"]],
             )
-            seed.commit()
+            assert locks.acquired == ["keyword_indexing_lock_dataset-1"]
+            writer.commit()
+            assert not locks.held
 
         with sessions() as caller:
             dataset = caller.get(Dataset, "dataset-1")
@@ -468,7 +466,8 @@ def test_read_uses_the_callers_checked_out_connection(
                 ]
             else:
                 assert keyword.text_exists("node-1", session=caller)
-            assert locks.held is False
+            assert not locks.held
+            assert stored_table(caller, dataset, keyword_storage) == {"alpha": {"node-1"}}
     finally:
         engine.dispose()
 
@@ -548,17 +547,7 @@ def test_caller_can_refresh_latest_table_before_reusing_a_session(
     with sqlite_session_factory() as verifier:
         dataset = verifier.get(Dataset, "dataset-1")
         assert dataset is not None
-        row = get_dataset_keyword_table(dataset, session=verifier)
-        assert row is not None
-        payload = load_keyword_table(
-            storage=keyword_storage,
-            tenant_id=dataset.tenant_id,
-            dataset_id=dataset.id,
-            storage_type=row.data_source_type,
-            data=row.keyword_table,
-        )
-        assert payload is not None
-        assert payload["__data__"]["table"] == {
+        assert stored_table(verifier, dataset, keyword_storage) == {
             "alpha": {"node-1"},
             "beta": {"node-2"},
             "gamma": {"node-3"},
@@ -670,17 +659,7 @@ def test_two_committed_sessions_preserve_both_keyword_updates(
     with sqlite_session_factory() as session:
         dataset = session.get(Dataset, "dataset-1")
         assert dataset is not None
-        row = get_dataset_keyword_table(dataset, session=session)
-        assert row is not None
-        payload = load_keyword_table(
-            storage=keyword_storage,
-            tenant_id=dataset.tenant_id,
-            dataset_id=dataset.id,
-            storage_type=row.data_source_type,
-            data=row.keyword_table,
-        )
-        assert payload is not None
-        assert payload["__data__"]["table"] == {"alpha": {"node-1"}, "beta": {"node-2"}}
+        assert stored_table(session, dataset, keyword_storage) == {"alpha": {"node-1"}, "beta": {"node-2"}}
         segments = session.scalars(
             select(DocumentSegment)
             .where(DocumentSegment.dataset_id == "dataset-1")
@@ -689,54 +668,6 @@ def test_two_committed_sessions_preserve_both_keyword_updates(
         assert [segment.keywords for segment in segments] == [["alpha"], ["beta"]]
     if storage_type == "file":
         assert len(keyword_storage.files) == 1
-
-
-@pytest.mark.parametrize("storage_type", ["database", "file"])
-def test_write_uses_the_callers_checked_out_connection(
-    sqlite_engine: Engine,
-    monkeypatch: pytest.MonkeyPatch,
-    storage_type: str,
-) -> None:
-    keyword_storage = KeywordStorage()
-    locks = KeywordLocks()
-    monkeypatch.setattr(jieba_module, "redis_client", locks)
-    monkeypatch.setattr(jieba_module, "storage", keyword_storage)
-    apply_config_overrides(monkeypatch, KEYWORD_DATA_SOURCE_TYPE=storage_type)
-    engine, sessions = single_connection_sessions(sqlite_engine)
-    try:
-        with sessions.begin() as session:
-            session.add(Dataset(id="dataset-1", tenant_id="tenant-1", name="Test", created_by="author"))
-            session.add(segment("node-1"))
-
-        with sessions() as caller:
-            dataset = caller.get(Dataset, "dataset-1")
-            assert dataset is not None
-            assert caller.in_transaction()
-            Jieba(dataset).add_texts(
-                [Document(page_content="alpha", metadata={"doc_id": "node-1"})],
-                caller,
-                keywords_list=[["alpha"]],
-            )
-            assert locks.acquired == ["keyword_indexing_lock_dataset-1"]
-            caller.commit()
-            assert locks.held is False
-
-        with sessions() as verifier:
-            dataset = verifier.get(Dataset, "dataset-1")
-            assert dataset is not None
-            row = get_dataset_keyword_table(dataset, session=verifier)
-            assert row is not None
-            payload = load_keyword_table(
-                storage=keyword_storage,
-                tenant_id=dataset.tenant_id,
-                dataset_id=dataset.id,
-                storage_type=row.data_source_type,
-                data=row.keyword_table,
-            )
-            assert payload is not None
-            assert payload["__data__"]["table"] == {"alpha": {"node-1"}}
-    finally:
-        engine.dispose()
 
 
 def test_repeated_writes_in_one_transaction_reuse_uncommitted_table(runtime: KeywordRuntime) -> None:

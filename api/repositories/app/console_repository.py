@@ -20,7 +20,7 @@ import sqlalchemy as sa
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.engine import Row
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.trigger import TRIGGER_NODE_TYPES
@@ -28,7 +28,7 @@ from core.app.public_runtime import published_app_filter
 from libs.datetime_utils import naive_utc_now
 from libs.pagination import PaginatedResult, paginate_query
 from machinery.context import AppRequestContext, RequestContext
-from models.account import Account, AccountStatus, Tenant
+from models.account import Account, AccountStatus, Tenant, TenantStatus
 from models.account_webapp import AccountWebApp
 from models.agent import (
     Agent,
@@ -38,6 +38,7 @@ from models.agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
+from models.app_console_visibility import console_visible_condition
 from models.enums import AppStatus, EndUserType, TagType
 from models.evaluation import EvaluationTargetType
 from models.model import App, AppMode, AppModelConfig, AppStar, EndUser, IconType, Site, Tag, TagBinding
@@ -50,7 +51,7 @@ from repositories.agent.agent_app_queries import (
     find_published_agent_soul,
     is_agent_app_access_ready,
 )
-from repositories.agent.agent_runtime_app import sync_backing_agent_identity
+from repositories.agent.agent_runtime_app import raise_for_agent_identity_truncation, sync_backing_agent_identity
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.app.audio import draft_speech_settings, speech_source
 from repositories.app.response import app_record, app_summary
@@ -129,13 +130,14 @@ class StageTargetEvaluationCleanup(Protocol):
 
 
 def find_console_app(session: Session, *, workspace_id: str, app_id: str) -> App | None:
-    """Shared normal-app lookup, including the hidden workflow backing-app gate."""
+    """Shared normal-app lookup, including the hidden runtime backing-app gate."""
     app = session.scalar(
         select(App)
         .where(
             App.id == app_id,
             App.tenant_id == workspace_id,
             App.status == AppStatus.NORMAL,
+            console_visible_condition(),
         )
         .limit(1)
     )
@@ -537,6 +539,21 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         """List every App row in the workspace, ignoring console visibility and status."""
         with self._session_factory() as session:
             return list(session.scalars(select(App.id).where(App.tenant_id == tenant_id)).all())
+
+    def has_active_app(self, *, tenant_id: str, app_id: str) -> bool:
+        """Check that the runtime-scoped App and its tenant are still available."""
+        statement = (
+            select(App.id)
+            .join(Tenant, Tenant.id == App.tenant_id)
+            .where(
+                App.id == app_id,
+                App.tenant_id == tenant_id,
+                App.status == AppStatus.NORMAL,
+                Tenant.status != TenantStatus.ARCHIVE,
+            )
+        )
+        with self._session_factory() as session:
+            return session.scalar(statement) is not None
 
     @override
     def find_visible_app(self, app_id: str, tenant_id: str) -> AppSummary | None:
@@ -1177,6 +1194,11 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         agent_app = app.mode == AppMode.AGENT
         try:
             session.commit()
+        except DataError as exc:
+            session.rollback()
+            if agent_app:
+                raise_for_agent_identity_truncation(exc)
+            raise
         except IntegrityError as exc:
             session.rollback()
             if agent_app:
@@ -1303,7 +1325,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
             account_id=account_id,
             updated_at=app.updated_at,
         )
-        session.commit()
+        cls._commit_app_identity_update(app, session=session)
 
         return app
 

@@ -2,7 +2,7 @@ import type { i18n as I18nInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { I18nDirectionProvider } from './i18n-direction'
 
-export function I18nInstanceProvider({
+export function I18nProvider({
   i18n,
   children,
 }: {

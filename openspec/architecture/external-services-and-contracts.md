@@ -199,3 +199,81 @@ handling breaks clients when the proxy rejects a request.
 `test_service_api_resource_token_uses_x_dify_app_id_selector_header`,
 `test_attribution_schema_tables_and_columns_exist`,
 `test_app_mcp_server_rejects_truncated_body_before_dispatch`.
+
+### DIFY-EXT-09 — Preserve the authorised scope and deadline across full-text searches
+
+**Rule.** When Dify serves a KnowledgeFS full-text request it MUST select the backend from
+deployment configuration and isolate the index by tenant, knowledge space and index version.
+The supplied text format MUST match that version. Each search window MUST stay within its
+authorised IDs, limit and remaining deadline. Reject foreign or duplicate matches and
+non-finite scores. A native filter may return IDs without scores. A missing index MUST fail
+the search. A pending index may signal a bounded retry. Reads and cleanup MUST NOT allocate
+a new tenant binding.
+
+**Why.** A broader search can disclose another space's evidence. An empty response for an
+unavailable index falsely tells the caller that nothing matched. Restarting the deadline for
+each window can keep a search running after its caller has stopped waiting.
+
+**Test case.** `api/tests/unit_tests/services/knowledge_fs/test_text_store.py` ›
+`test_scope_isolation_and_missing_search_fails_closed`,
+`test_raw_format_must_match_version_on_all_operations`,
+`test_unauthorized_duplicate_and_nonfinite_matches_rejected` and
+`test_raw_text_only_accepts_authorized_distinct_unscored_matches`.
+`api/tests/unit_tests/controllers/inner_api/knowledge_fs/test_texts.py` ›
+`test_search_deadline_interrupts_stalled_backend_and_runs_cleanup`,
+`test_http_pending_response_preserves_retry_after_header` and
+`test_http_cleanup_after_interrupted_first_write_does_not_initialize_database`.
+
+### DIFY-EXT-10 — Authorise tenant storage separately from admitting each write
+
+**Rule.** Dify owns the tenant assignment and write admission for direct KnowledgeFS
+access to TiDB. A binding lookup MUST authenticate the caller and the signed request,
+reject stale or replayed requests and fail closed when replay protection is unavailable.
+Return credentials only for the requested tenant in a sealed, non-cacheable response
+bound to the request. Only a write may request allocation. Concurrent first writes MUST
+converge on one assignment. A missing SQL endpoint MUST NOT redirect a client to another
+database or prevent use of an existing vector endpoint.
+
+Each vector batch MUST pass the tenant's quota check before allocation or writing, even
+when KnowledgeFS has cached credentials. An admission-only request MUST describe the batch
+and MUST NOT resolve or disclose credentials. Document content, queries, vectors and lists
+of authorised IDs stay outside this exchange. KnowledgeFS executes the direct storage
+operations. The binding grants no authority over the service's metadata database.
+
+**Why.** Reusing a connection across requests must not bypass quota checks, provision
+storage during a read or give one workspace another workspace's data.
+
+**Test case.** `api/tests/unit_tests/controllers/inner_api/knowledge_fs/test_tidb_binding.py` ›
+`test_issued_binding_is_authenticated_once_and_bound_to_request`,
+`test_nonce_storage_failure_is_not_an_authorization`,
+`test_resolver_owner_mismatch_cannot_issue_cross_tenant_credentials`,
+`test_admission_only_does_not_resolve_or_disclose_a_binding`,
+`test_quota_failure_is_sanitized_and_prevents_allocation` and
+`test_missing_cloud_metadata_allows_existing_vector_access`.
+`api/tests/unit_tests/services/test_tidb_binding_service.py` ›
+`test_read_without_binding_never_allocates` and `test_concurrent_first_writes_create_once`.
+
+### DIFY-EXT-11 — Invalidate affected tenant credentials only after the binding change commits
+
+**Rule.** With `VECTOR_STORE=tidb_on_qdrant`, Dify MUST track inserts, updates and
+deletes of TiDB binding instances through the ORM. For each affected tenant, invalidate
+credentials once after the outer transaction commits. A reassignment includes both the previous and new tenant. Discard
+rolled-back changes, including changes in a rolled-back savepoint. Mark the shared cache
+entry stale before notifying subscribers so an older lookup cannot overwrite that marker.
+Bulk imports, direct SQL updates and rotations outside the ORM require explicit
+invalidation of every affected tenant after commit.
+
+An invalidation failure MUST preserve the committed result and emit a warning without
+connection details. Delivery is best effort. KnowledgeFS owns credential expiry, local
+cache eviction, retirement of connections using old credentials and the bounded refresh
+after a storage authentication failure. See the credential rotation procedure in
+`knowledge-fs: docs/tidb-direct.md`.
+
+**Why.** Early invalidation can reload the previous password. Missing either owner on
+reassignment can leave a process using credentials for a cluster the tenant no longer owns.
+
+**Test case.** `api/tests/unit_tests/extensions/test_tidb_binding_invalidation.py` ›
+`test_each_commit_flushes_affected_tenants_only`, `test_rollbacks_savepoints_and_reuse`
+and `test_failed_cache_invalidation_cannot_undo_an_authoritative_commit`.
+`api/tests/unit_tests/controllers/inner_api/knowledge_fs/test_tidb_binding.py` ›
+`test_fresh_lookup_observes_changed_sql_endpoint`.

@@ -1,5 +1,3 @@
-'use client'
-
 import type { FileScanProviderResponse } from '@dify/contracts/api/console/file-scan/types.gen'
 import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'

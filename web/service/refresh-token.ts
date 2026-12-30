@@ -20,6 +20,7 @@ let isRefreshing = false
  */
 if (isClient) {
   globalThis.addEventListener('pagehide', () =>
+    // oxlint-disable-next-line no-restricted-globals -- The refresh lock hands its owner to the next document of this tab during unload.
     sessionStorage.setItem(PREVIOUS_DOCUMENT_KEY, documentId),
   )
 }
@@ -27,6 +28,7 @@ if (isClient) {
 function releaseLockLeftByPreviousDocument() {
   // oxlint-disable-next-line no-restricted-properties -- Imperative auth refresh mutex reads the cross-tab refresh lock synchronously outside React hooks.
   const owner = globalThis.localStorage.getItem(LOCK_OWNER_KEY)
+  // oxlint-disable-next-line no-restricted-globals -- The refresh lock hands its owner to the next document of this tab during unload.
   if (!isRefreshing && owner && owner === sessionStorage.getItem(PREVIOUS_DOCUMENT_KEY))
     releaseRefreshLock()
 }

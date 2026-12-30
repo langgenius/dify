@@ -7,18 +7,21 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createKnowledgeSpaceFixture } from '@/test/knowledge-space'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { KnowledgeSpaceShell } from '../shell'
+
+const testNavigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 const service = vi.hoisted(() => ({
   getExternalAccess: vi.fn<() => Promise<KnowledgeFsExternalAccessResponse>>(),
   getSpace: vi.fn<() => Promise<KnowledgeFsSpaceDetailResponse>>(),
-}))
-const pathnameMock = vi.hoisted(() => ({ value: '/datasets/new/space-1/sources' }))
-
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => pathnameMock.value,
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -67,7 +70,7 @@ function renderShell(children: ReactNode = 'source content', knowledgeSpaceId = 
 describe('KnowledgeSpaceShell', () => {
   beforeEach(() => {
     document.title = ''
-    pathnameMock.value = '/datasets/new/space-1/sources'
+    testNavigation.navigate('/datasets/new/space-1/sources')
     service.getSpace.mockResolvedValue(space())
     service.getExternalAccess.mockResolvedValue(externalAccess())
   })
@@ -81,7 +84,7 @@ describe('KnowledgeSpaceShell', () => {
     ['/datasets/new/space-1/quality', 'knowledgeSpace.quality'],
     ['/datasets/new/space-1/settings', 'common.datasetMenus.settings'],
   ])('identifies the current detail page for %s', async (pathname, pageTitle) => {
-    pathnameMock.value = pathname
+    testNavigation.navigate(pathname)
 
     renderShell()
 
@@ -91,7 +94,7 @@ describe('KnowledgeSpaceShell', () => {
   })
 
   it('delegates a document detail title to the document page', async () => {
-    pathnameMock.value = '/datasets/new/space-1/documents/document-1'
+    testNavigation.navigate('/datasets/new/space-1/documents/document-1')
     function DocumentPage() {
       useDocumentTitle('Refund policy.pdf')
       return <p>document content</p>
@@ -137,7 +140,7 @@ describe('KnowledgeSpaceShell', () => {
     ['/datasets/new/space-1/retrieval', 'knowledgeSpace.retrievalTest.title'],
     ['/datasets/new/space-1/settings', 'common.datasetMenus.settings'],
   ])('marks only the navigation item for %s as current', async (pathname, linkName) => {
-    pathnameMock.value = pathname
+    testNavigation.navigate(pathname)
 
     renderShell()
 

@@ -2,6 +2,7 @@
 Feature: Sign-in page automated WCAG checks
   Axe checks only automatically detectable issues and does not establish WCAG conformance.
 
+  # spec: console-accessibility/sign-in-checks
   Scenario Outline: Sign-in page has no automatically detectable WCAG Level <level> violations
     Given I am not signed in
     When I open the sign-in page

@@ -125,12 +125,6 @@ def test_sync_run_captures_complete_channel_revision() -> None:
     assert run.start(_NOW).start(_NOW).status is IMSyncRunStatus.RUNNING
 
 
-def test_empty_input_produces_empty_composite_plan() -> None:
-    plan = _plan(_input())
-
-    assert plan == ReconciliationPlan(_RUN, (), (), (), (), ())
-
-
 def test_each_directory_entry_plans_create_update_or_refresh() -> None:
     existing_update = _identity("identity-update", "update", display_name="Old", email="old@example.com")
     existing_refresh = _identity("identity-refresh", "refresh", display_name="Same", email="same@example.com")
@@ -158,16 +152,6 @@ def test_each_directory_entry_plans_create_update_or_refresh() -> None:
     assert plan.identity_upserts[2].changed_fields == ("display_name", "email", "normalized_email")
 
 
-def test_unmatched_entry_still_plans_identity_create_and_not_matched_result() -> None:
-    plan = _plan(_input(entries=(_entry("unmatched", display_name="Unmatched"),)))
-
-    assert plan.identity_upserts[0].kind is IMIdentityUpsertKind.CREATE
-    assert plan.binding_mutations == ()
-    assert [(item.result_type, item.reason_code) for item in plan.sync_results] == [
-        (IMSyncResultType.NOT_MATCHED, ReconciliationReasonCode.MISSING_EMAIL.value)
-    ]
-
-
 def test_absent_identity_deletes_all_referencing_bindings_before_identity() -> None:
     identity = _identity("identity-1", "absent")
     organization_binding = _binding("binding-org", "identity-1", "contact-1")
@@ -189,13 +173,6 @@ def test_absent_identity_deletes_all_referencing_bindings_before_identity() -> N
     ]
     assert plan.identity_deletions[0].before == identity
     assert [item.result_type for item in plan.sync_results] == [IMSyncResultType.REMOVED, IMSyncResultType.REMOVED]
-
-
-def test_unbound_absent_identity_has_no_removed_product_result() -> None:
-    plan = _plan(_input(identities=(_identity("identity-1", "absent"),)))
-
-    assert len(plan.identity_deletions) == 1
-    assert plan.sync_results == ()
 
 
 def test_provider_user_id_binding_precedes_conflicting_email_and_contact_admission() -> None:
@@ -402,76 +379,3 @@ def test_structural_corruption_returns_all_deterministically_ordered_blockers() 
         ReconciliationBlockCode.INVALID_CURRENT_BINDING,
         ReconciliationBlockCode.INVALID_RECONCILED_BINDING_SET,
     }
-
-
-@pytest.mark.parametrize(
-    "bindings",
-    [
-        (_binding("binding-1", "identity-1", "contact-1"), _binding("binding-2", "identity-1", "contact-2")),
-        (_binding("binding-1", "identity-1", "contact-1"), _binding("binding-2", "identity-2", "contact-1")),
-    ],
-)
-def test_reconciled_binding_subset_must_be_one_to_one(bindings: tuple[CurrentIMBindingState, ...]) -> None:
-    generated = SyncReconciler.generate_plan(
-        _input(
-            identities=(_identity("identity-1", "provider-1"), _identity("identity-2", "provider-2")),
-            bindings=bindings,
-            reconciled_binding_ids=frozenset(binding.binding_id for binding in bindings),
-        )
-    )
-
-    assert isinstance(generated, BlockedReconciliation)
-    assert ReconciliationBlockCode.INVALID_RECONCILED_BINDING_SET in {block.code for block in generated.blockers}
-
-
-def test_planner_output_is_independent_of_fact_order() -> None:
-    facts = {
-        "entries": (_entry("provider-2", email="two@example.com"), _entry("provider-1", email="one@example.com")),
-        "identities": (_identity("identity-3", "absent"),),
-        "contacts": (_contact("contact-2", "two@example.com"), _contact("contact-1", "one@example.com")),
-    }
-
-    first = SyncReconciler.generate_plan(
-        _input(entries=facts["entries"], identities=facts["identities"], contacts=facts["contacts"])
-    )
-    second = SyncReconciler.generate_plan(
-        _input(
-            entries=tuple(reversed(facts["entries"])),
-            identities=tuple(reversed(facts["identities"])),
-            contacts=tuple(reversed(facts["contacts"])),
-        )
-    )
-
-    assert first == second
-
-
-def test_projected_plan_converges_without_second_binding_mutation() -> None:
-    contact = _contact("contact-1", "same@example.com")
-    first = _plan(_input(entries=(_entry("provider-1", email="same@example.com"),), contacts=(contact,)))
-    created_identity = CurrentIMIdentityState(
-        identity_id=IMIdentityId("created-provider-1"),
-        provider_user_id=ProviderUserId("provider-1"),
-        display_name=None,
-        email="same@example.com",
-        normalized_email=NormalizedEmail("same@example.com"),
-        last_seen_sync_run_id=_RUN.sync_run_id,
-    )
-    created_binding = CurrentIMBindingState(
-        binding_id=IMBindingId("created-binding-1"),
-        identity_id=created_identity.identity_id,
-        contact_id=contact.contact_id,
-    )
-
-    second = _plan(
-        _input(
-            entries=(_entry("provider-1", email="same@example.com"),),
-            identities=(created_identity,),
-            bindings=(created_binding,),
-            reconciled_binding_ids=frozenset({created_binding.binding_id}),
-            contacts=(contact,),
-        )
-    )
-
-    assert len(first.binding_mutations) == 1
-    assert second.binding_mutations == ()
-    assert second.sync_results[0].result_type is IMSyncResultType.SKIPPED

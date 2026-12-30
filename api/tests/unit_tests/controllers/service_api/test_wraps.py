@@ -602,17 +602,3 @@ class TestValidateAppToken:
 
         assert observed == [(False, app_model.id, False)]
         assert account.current_tenant_id == tenant.id
-
-
-class TestFetchUserArg:
-    def test_fetch_user_arg_defaults(self) -> None:
-        arg = FetchUserArg(fetch_from=WhereisUserArg.JSON)
-
-        assert arg.fetch_from == WhereisUserArg.JSON
-        assert arg.required is False
-
-    def test_fetch_user_arg_required(self) -> None:
-        arg = FetchUserArg(fetch_from=WhereisUserArg.QUERY, required=True)
-
-        assert arg.fetch_from == WhereisUserArg.QUERY
-        assert arg.required is True

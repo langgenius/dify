@@ -1,5 +1,3 @@
-'use client'
-
 import type { TFunction } from 'i18next'
 import type { TriggerMetadata } from '@/models/log'
 import { useTranslation } from 'react-i18next'

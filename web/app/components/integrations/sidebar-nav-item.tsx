@@ -1,9 +1,7 @@
-'use client'
-
 import type { ComponentType } from 'react'
 import type { IntegrationSection } from './routes'
 import { cn } from '@langgenius/dify-ui/cn'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 import { buildIntegrationPath } from './routes'
 import { integrationSidebarRowVariants } from './sidebar-nav-item-styles'
 
@@ -89,7 +87,7 @@ export function IntegrationSidebarNavItem({
 
   return (
     <Link
-      href={buildIntegrationPath(item.section)}
+      to={buildIntegrationPath(item.section)}
       aria-current={isActive ? 'page' : undefined}
       className={className}
     >

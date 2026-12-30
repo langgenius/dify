@@ -595,6 +595,7 @@ def test_grep_forwards_path_limit_and_cursor_and_reports_the_next_page(harness: 
     )
 
 
+# spec: knowledge-agent-access/continue-a-partial-grep-without-matches
 def test_grep_says_a_search_that_ran_out_of_time_is_not_finished(harness: Harness) -> None:
     """Regression: a large knowledge base timed out as "temporarily unavailable" on every call."""
     harness.facade.answers["grep_knowledge_fs"] = _grep([], next_cursor="page-2", truncated=True)
@@ -1089,6 +1090,7 @@ def _tidy(
 
 
 # spec: knowledge-agent-access/links-back-to-the-web-app
+# spec: knowledge-agent-access/the-scan-is-still-in-progress
 def test_tidy_findings_quote_both_sides_and_link_to_the_review_page(harness: Harness) -> None:
     _tidy(harness, [_finding("f" * 64, "similar", 0.93456), _finding("e" * 64, "conflict", None)], next_cursor="c" * 64)
     assert harness.read("list_tidy_findings", {}) == {
@@ -1170,6 +1172,8 @@ def test_tidy_findings_quote_both_sides_and_link_to_the_review_page(harness: Har
         ({"scanning": 0}, {"enabled": True, "conflictDetection": True}, None),
     ],
 )
+# spec: knowledge-agent-access/tidy-is-off
+# spec: knowledge-agent-access/a-completed-scan-excludes-conflicts
 def test_tidy_findings_say_what_was_checked_when_there_is_nothing_to_report(
     harness: Harness, state: _TidyState, tidy: dict[str, object], note: str | None
 ) -> None:
@@ -1235,6 +1239,7 @@ FAILURES: list[tuple[Exception, str, bool]] = [
 ]
 
 
+# spec: knowledge-agent-access/report-a-refused-field-or-a-public-failure
 def test_a_refusal_says_what_the_public_error_contract_says_and_which_fields(harness: Harness) -> None:
     """Regression: every refusal read the same, so an agent could not tell a bad argument from an outage."""
     harness.facade.failures["open_knowledge_fs_node"] = KnowledgeFSProductRequestRejectedError(
@@ -1258,6 +1263,7 @@ def test_a_refusal_says_what_the_public_error_contract_says_and_which_fields(har
 
 
 @pytest.mark.parametrize("mode", ["deep", "research"])
+# spec: knowledge-agent-access/a-search-mode-is-temporarily-unavailable
 def test_a_search_mode_that_is_not_ready_points_the_agent_at_fast(harness: Harness, mode: str) -> None:
     harness.facade.failures["retrieve_evidence"] = KnowledgeFSProductRequestRejectedError(status_code=503)
     assert harness.refused("search", {"query": "refunds", "mode": mode}) == (
@@ -1273,6 +1279,7 @@ def test_a_search_mode_that_is_not_ready_points_the_agent_at_fast(harness: Harne
     )
 
 
+# spec: knowledge-agent-access/a-tool-request-times-out
 def test_a_request_the_knowledge_service_did_not_answer_in_time_says_so(harness: Harness) -> None:
     failure = KnowledgeFSProductRemoteError("KnowledgeFS request failed")
     failure.__cause__ = httpx.ReadTimeout("10.0.0.5:secret timed out")
@@ -1293,6 +1300,7 @@ def test_every_knowledge_base_tool_is_covered_by_the_failure_table() -> None:
 # spec: knowledge-agent-access/unknown-document
 @pytest.mark.parametrize("tool", sorted(READS))
 @pytest.mark.parametrize(("failure", "message", "logged"), FAILURES, ids=lambda value: type(value).__name__)
+# spec: knowledge-agent-access/error-texts
 def test_a_failing_knowledge_service_reads_as_a_tool_error_that_gives_nothing_away(
     harness: Harness, caplog: pytest.LogCaptureFixture, tool: str, failure: Exception, message: str, logged: bool
 ) -> None:

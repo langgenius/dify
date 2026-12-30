@@ -18,7 +18,6 @@ from sqlalchemy.engine import Engine
 from core.tools.utils.parser import ApiBasedToolSchemaParser
 from core.workflow.generator.tool_catalogue import (
     ToolCapabilityQuery,
-    ToolCatalogueEntry,
     build_tool_catalogue,
     find_tool_entry,
     format_tool_catalogue,
@@ -27,10 +26,8 @@ from core.workflow.generator.tool_catalogue import (
 )
 from core.workflow.generator.types import GraphDict
 from models.tools import ApiToolProvider
-from tests.unit_tests.services.dify_builder.installed_tool_inventory import (
-    ACCOUNT_A,
+from tests.helpers.installed_tool_inventory import (
     ACCOUNT_B,
-    OTHER_TENANT_ID,
     TENANT_ID,
     FakeToolDaemon,
     forbid_secret_and_business_calls,
@@ -121,13 +118,10 @@ def _add_parsed_public_fixture(engine: Engine) -> None:
 def public_inventory(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> PublicInventory:
     from core.tools.custom_tool.provider import ApiToolProviderController
     from core.tools.tool_manager import ToolManager
-    from services.dify_builder.agent import resources
     from services.tools.api_tools_manage_service import ApiToolManageService
     from services.tools.tools_transform_service import ToolTransformService
 
     install_fake_daemon(monkeypatch, FakeToolDaemon())
-    monkeypatch.setattr(resources, "_list_models", lambda _tenant: [])
-    monkeypatch.setattr(resources, "_list_datasets", lambda _tenant: [])
     forbidden = forbid_secret_and_business_calls(monkeypatch)
 
     def deny(name: str) -> Callable[..., NoReturn]:
@@ -209,24 +203,6 @@ def test_real_openapi_parser_bundle_includes_capability_description_once(public_
     assert forbidden == []
 
 
-def test_api_visibility_is_tenant_wide_and_does_not_filter_by_creator(public_inventory: PublicInventory) -> None:
-    engine, forbidden, _sql = public_inventory
-    _add_provider(engine, user_id=ACCOUNT_B)
-    foreign_id = str(uuid4())
-    _add_provider(engine, provider_id=foreign_id, tenant_id=OTHER_TENANT_ID, name="Foreign News")
-
-    from services.dify_builder.agent import resources
-
-    own = resources.list_tenant_resources(TENANT_ID, account_id=ACCOUNT_A)
-    other = resources.list_tenant_resources(OTHER_TENANT_ID, account_id=ACCOUNT_A)
-
-    assert f"{PROVIDER_ID}/{ACTION}" in {tool.id for tool in own.tools}
-    assert f"{foreign_id}/{ACTION}" not in {tool.id for tool in own.tools}
-    assert f"{foreign_id}/{ACTION}" in {tool.id for tool in other.tools}
-    assert f"{PROVIDER_ID}/{ACTION}" not in {tool.id for tool in other.tools}
-    assert forbidden == []
-
-
 def test_api_provider_label_routes_to_uuid_and_formatter_preserves_native_type(
     public_inventory: PublicInventory,
 ) -> None:
@@ -289,57 +265,6 @@ def test_api_inventory_remains_complete_beyond_prompt_cap(public_inventory: Publ
     assert (PROVIDER_ID, "news_099") in installed_tool_keys(entries)
     assert len([entry for entry in entries if entry["provider_type"] == "api"]) == 100
     assert len(format_tool_catalogue(entries).splitlines()) == 80
-
-
-@pytest.mark.parametrize("authorized", [None, set(), {PROVIDER_ID}])
-@pytest.mark.parametrize("needs_credentials", [False, True])
-def test_api_readiness_cannot_borrow_builtin_authorization(
-    authorized: set[str] | None, needs_credentials: bool
-) -> None:
-    from services.dify_builder.agent import resources
-
-    entry: ToolCatalogueEntry = {
-        "provider_name": PROVIDER_ID,
-        "provider_type": "api",
-        "plugin_id": "",
-        "tool_name": ACTION,
-        "tool_label": "QA News Search",
-        "description": "Search recent news headlines.",
-        "needs_credentials": needs_credentials,
-    }
-
-    readiness, note = resources._tool_readiness(entry, authorized)
-
-    assert readiness == "missing_config"
-    assert "authorization" in note.lower()
-    assert "not verified" in note.lower() or "could not be verified" in note.lower()
-
-
-def test_api_only_resources_stay_bindable_without_credential_queries(
-    public_inventory: PublicInventory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    engine, forbidden, _sql = public_inventory
-    _add_provider(engine)
-    from core.workflow.generator import tool_catalogue
-    from services.dify_builder.agent import build, resources
-
-    # Isolate the API inventory: builtin credentials are an independent owner.
-    monkeypatch.setattr(tool_catalogue.ToolManager, "list_hardcoded_providers", lambda: [])
-
-    def no_credentials(*_args: object, **_kwargs: object) -> NoReturn:
-        forbidden.append("builtin credential query")
-        raise AssertionError("API-only resource discovery must not query builtin credentials")
-
-    monkeypatch.setattr(resources, "_authorized_providers", no_credentials)
-    tools = build.ready_tool_catalogue(TENANT_ID, account_id=ACCOUNT_A, goal_text="QA News Search")
-
-    assert len(tools) == 1
-    assert tools[0].readiness == "missing_config"
-    assert "authorization" in tools[0].meta.lower()
-    assert "not verified" in tools[0].meta.lower() or "could not be verified" in tools[0].meta.lower()
-    bound = build.bind_resources(None, TENANT_ID, ["Search news"], [f"{PROVIDER_ID}/{ACTION}"], account_id=ACCOUNT_A)
-    assert bound == [f"Search news (using qa_news_search [{PROVIDER_ID}/{ACTION}])"]
-    assert forbidden == []
 
 
 def test_native_api_catalogue_hydration_preserves_runtime_keyword_and_fixed_parameters(

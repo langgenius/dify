@@ -282,7 +282,12 @@ class AppDefinitionQueryService:
                 }
                 web_requirements.append(
                     WebAppConnectionRequirement(
-                        **requirement.model_dump(),
+                        node_id=requirement.node_id,
+                        node_ids=requirement.node_ids,
+                        title=requirement.title,
+                        purpose=requirement.purpose,
+                        provider=requirement.provider,
+                        allowed_credential_types=requirement.allowed_credential_types,
                         provider_label=provider_labels.get(config.default_language) or metadata.provider_label.en_US,
                         plugin_unique_identifier=metadata.plugin_unique_identifier,
                         verified=verified_by_provider[requirement.provider],

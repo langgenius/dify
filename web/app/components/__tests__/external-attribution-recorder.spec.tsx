@@ -1,5 +1,5 @@
 import type { AnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
-import { act, render, waitFor } from '@testing-library/react'
+import { act, render as renderWithoutRouter, waitFor } from '@testing-library/react'
 import Cookies from 'js-cookie'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
@@ -7,14 +7,13 @@ import {
   setAnalyticsConsent,
 } from '@/app/components/base/analytics-consent/consent-store'
 import ExternalAttributionRecorder from '@/app/components/external-attribution-recorder'
-import { useSearchParams } from '@/next/navigation'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+
+const navigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 const { mockRememberCreateAppExternalAttribution } = vi.hoisted(() => ({
   mockRememberCreateAppExternalAttribution: vi.fn(),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useSearchParams: vi.fn(),
 }))
 
 vi.mock('@/utils/create-app-tracking', () => ({
@@ -22,12 +21,8 @@ vi.mock('@/utils/create-app-tracking', () => ({
     mockRememberCreateAppExternalAttribution(...args),
 }))
 
-const mockUseSearchParams = vi.mocked(useSearchParams)
-
 const setSearchParams = (search = '') => {
-  mockUseSearchParams.mockReturnValue(
-    new URLSearchParams(search) as ReturnType<typeof useSearchParams>,
-  )
+  navigation.navigate(`?${search}`)
 }
 
 const getUtmInfoCookie = () => {

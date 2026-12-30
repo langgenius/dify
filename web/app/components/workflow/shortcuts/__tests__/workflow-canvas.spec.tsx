@@ -16,6 +16,7 @@ import { renderWorkflowComponent } from '../../__tests__/workflow-test-env'
 import { CUSTOM_NODE } from '../../constants'
 import { BlockEnum, ControlMode } from '../../types'
 import { WorkflowCanvas } from '../workflow-canvas'
+import { currentMode } from './current-mode'
 
 const mockGetLayoutByELK = vi.hoisted(() => vi.fn())
 
@@ -155,11 +156,11 @@ describe('Workflow canvas commands', () => {
       focusCanvas()
 
       await user.keyboard('c')
-      expect(store.getState().controlMode).toBe(ControlMode.Comment)
+      expect(currentMode(store)).toBe(ControlMode.Comment)
       await user.keyboard('v')
-      expect(store.getState().controlMode).toBe(ControlMode.Pointer)
+      expect(currentMode(store)).toBe(ControlMode.Pointer)
       await user.keyboard(`h{${mod}>}s{/${mod}}`)
-      expect(store.getState().controlMode).toBe(ControlMode.Hand)
+      expect(currentMode(store)).toBe(ControlMode.Hand)
       act(() => store.getState().flushPendingSync())
       expect(sync).toHaveBeenCalledOnce()
 
@@ -169,7 +170,7 @@ describe('Workflow canvas commands', () => {
       await user.keyboard(`c{${mod}>}s{/${mod}}`)
       act(() => store.getState().flushPendingSync())
 
-      expect(store.getState().controlMode).toBe(ControlMode.Hand)
+      expect(currentMode(store)).toBe(ControlMode.Hand)
       expect(sync).toHaveBeenCalledOnce()
     },
   )
@@ -202,7 +203,7 @@ describe('Workflow canvas commands', () => {
 
       act(() => store.getState().flushPendingSync())
 
-      expect(store.getState().controlMode).toBe(ControlMode.Pointer)
+      expect(currentMode(store)).toBe(ControlMode.Pointer)
       expect(canvasNodeIds()).toEqual(['node-1*'])
       expect(store.getState().clipboardElements).toEqual([])
       expect(sync).not.toHaveBeenCalled()
@@ -215,7 +216,7 @@ describe('Workflow canvas commands', () => {
 
     await user.click(screen.getByRole('button', { name: 'Handled by a local widget' }))
     await user.keyboard('h')
-    expect(store.getState().controlMode).toBe(ControlMode.Pointer)
+    expect(currentMode(store)).toBe(ControlMode.Pointer)
 
     const canvas = focusCanvas()
     const composingMode = new KeyboardEvent('keydown', {
@@ -227,7 +228,7 @@ describe('Workflow canvas commands', () => {
     fireEvent(canvas, composingMode)
 
     expect(composingMode.defaultPrevented).toBe(false)
-    expect(store.getState().controlMode).toBe(ControlMode.Pointer)
+    expect(currentMode(store)).toBe(ControlMode.Pointer)
   })
 
   it('consumes owned repeats while duplicating the selected node only once', async () => {
@@ -279,7 +280,7 @@ describe('Workflow canvas commands', () => {
     expect(canvasNodeIds()).toEqual(['node-1*'])
     expect(store.getState().clipboardElements).toEqual([])
     expect(store.temporal.getState().pastStates).toEqual([])
-    expect(store.getState().controlMode).toBe(ControlMode.Pointer)
+    expect(currentMode(store)).toBe(ControlMode.Pointer)
     expect(sync).not.toHaveBeenCalled()
 
     await user.keyboard('{Control>}={/Control}')
