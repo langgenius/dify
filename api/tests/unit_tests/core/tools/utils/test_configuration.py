@@ -1,14 +1,15 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Generator
 from typing import Any, override
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from sqlalchemy.orm import Session
 
 from core.app.entities.app_invoke_entities import InvokeFrom
-from core.helper.tool_parameter_cache import ToolParameterCache
+from core.helper.tool_parameter_cache import CachedToolParameters, ToolParameterCache
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
@@ -20,6 +21,7 @@ from core.tools.entities.tool_entities import (
     ToolProviderType,
 )
 from core.tools.utils.configuration import ToolParameterConfigurationManager
+from extensions.ext_redis import RedisClientWrapper
 
 
 class _DummyTool(Tool):
@@ -73,13 +75,17 @@ def _param(
     )
 
 
-def _build_manager() -> ToolParameterConfigurationManager:
+def _build_manager(secret_name: str = "secret") -> ToolParameterConfigurationManager:
     base_params = [
-        _param("secret", typ=ToolParameter.ToolParameterType.SECRET_INPUT, form=ToolParameter.ToolParameterForm.FORM),
+        _param(
+            secret_name, typ=ToolParameter.ToolParameterType.SECRET_INPUT, form=ToolParameter.ToolParameterForm.FORM
+        ),
         _param("plain", typ=ToolParameter.ToolParameterType.STRING, form=ToolParameter.ToolParameterForm.FORM),
     ]
     runtime_overrides = [
-        _param("secret", typ=ToolParameter.ToolParameterType.SECRET_INPUT, form=ToolParameter.ToolParameterForm.FORM),
+        _param(
+            secret_name, typ=ToolParameter.ToolParameterType.SECRET_INPUT, form=ToolParameter.ToolParameterForm.FORM
+        ),
         _param("runtime_only", typ=ToolParameter.ToolParameterType.STRING, form=ToolParameter.ToolParameterForm.FORM),
     ]
     entity = ToolEntity(
@@ -116,32 +122,62 @@ def test_encrypt_tool_parameters() -> None:
     assert encrypted["plain"] == "x"
 
 
-def test_decrypt_tool_parameters_cache_hit_and_miss(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("secret_name", ["secret", "__cache_fingerprint", "fingerprint", "secrets"])
+def test_decrypt_tool_parameters_reuses_only_matching_secrets(
+    secret_name: str,
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Round-trip the stored entry, varying the non-secret field first and then the secret."""
+    manager = _build_manager(secret_name)
+    redis, commands = redis_transport
+    monkeypatch.setattr("core.helper.tool_parameter_cache.redis_client", redis)
+
+    with patch("core.tools.utils.configuration.encrypter.decrypt_token", side_effect=["dec-1", "dec-2"]) as decrypt:
+        first = manager.decrypt_tool_parameters({secret_name: "enc-1", "plain": "first"})
+        assert first == {secret_name: "dec-1", "plain": "first"}
+        stored = commands.call_args.args[3]
+        assert json.loads(stored)["secrets"] == {secret_name: "dec-1"}
+        commands.return_value = stored.encode()
+
+        second = manager.decrypt_tool_parameters({secret_name: "enc-1", "plain": "second"})
+        assert second == {secret_name: "dec-1", "plain": "second"}
+        decrypt.assert_called_once_with("tenant-1", "enc-1")
+
+        third = manager.decrypt_tool_parameters({secret_name: "enc-2", "plain": "third"})
+        assert third == {secret_name: "dec-2", "plain": "third"}
+        assert json.loads(commands.call_args.args[3])["secrets"] == {secret_name: "dec-2"}
+
+
+def test_decrypt_tool_parameters_rejects_legacy_and_invalid_cache_entries() -> None:
     manager = _build_manager()
+    fingerprint = manager._secret_input_fingerprint({"secret": "enc"})
+    invalid_entries: list[CachedToolParameters] = [
+        {"secret": "legacy"},
+        {"secret": "flat", "__cache_fingerprint": fingerprint},
+        {"fingerprint": fingerprint, "secrets": "malformed"},
+        {"fingerprint": fingerprint, "secrets": {}},
+        {"fingerprint": fingerprint, "secrets": {"secret": "bad", "plain": "stale"}},
+    ]
+    for entry in invalid_entries:
+        with (
+            patch.object(ToolParameterCache, "get", return_value=entry),
+            patch("core.tools.utils.configuration.encrypter.decrypt_token", return_value="dec"),
+        ):
+            assert manager.decrypt_tool_parameters({"secret": "enc", "plain": "fresh"}) == {
+                "secret": "dec",
+                "plain": "fresh",
+            }
 
-    with (
-        patch.object(ToolParameterCache, "get", return_value={"secret": "cached"}),
-        patch.object(ToolParameterCache, "set") as mock_set,
-    ):
-        assert manager.decrypt_tool_parameters({"secret": "enc"}) == {"secret": "cached"}
-        mock_set.assert_not_called()
 
-    with (
-        patch.object(ToolParameterCache, "get", return_value=None),
-        patch.object(ToolParameterCache, "set") as mock_set,
-        patch("core.tools.utils.configuration.encrypter.decrypt_token", return_value="dec"),
-    ):
-        decrypted = manager.decrypt_tool_parameters({"secret": "enc", "plain": "x"})
-        assert decrypted["secret"] == "dec"
-        mock_set.assert_called_once()
-
-
-def test_configuration_manager_decrypt_suppresses_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_configuration_manager_decrypt_suppresses_errors_without_caching() -> None:
     manager = _build_manager()
     with (
         patch.object(ToolParameterCache, "get", return_value=None),
         patch("core.tools.utils.configuration.encrypter.decrypt_token", side_effect=RuntimeError("boom")),
+        patch.object(ToolParameterCache, "set") as write,
     ):
         decrypted = manager.decrypt_tool_parameters({"secret": "enc"})
     # decryption failure is suppressed, original value is retained.
     assert decrypted["secret"] == "enc"
+    write.assert_not_called()

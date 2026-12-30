@@ -1,14 +1,25 @@
 import contextlib
+import hashlib
+import json
 from copy import deepcopy
 from typing import Any
 
+from pydantic import BaseModel, ValidationError
+
 from core.helper import encrypter
-from core.helper.tool_parameter_cache import ToolParameterCache, ToolParameterCacheType
+from core.helper.tool_parameter_cache import CachedToolParameters, ToolParameterCache, ToolParameterCacheType
 from core.tools.__base.tool import Tool
 from core.tools.entities.tool_entities import (
     ToolParameter,
     ToolProviderType,
 )
+
+
+class _CachedToolSecrets(BaseModel, extra="forbid"):
+    """Keep cache metadata separate from plugin-defined names, including 'fingerprint' and 'secrets'."""
+
+    fingerprint: str
+    secrets: CachedToolParameters
 
 
 class ToolParameterConfigurationManager:
@@ -110,14 +121,31 @@ class ToolParameterConfigurationManager:
 
         return parameters
 
-    def decrypt_tool_parameters(self, parameters: dict[str, Any]) -> dict[str, Any]:
-        """
-        decrypt tool parameters with tenant id
+    @staticmethod
+    def _secret_input_fingerprint(secret_inputs: CachedToolParameters) -> str:
+        """Return an order-independent fingerprint of the supplied secret-form inputs before decryption."""
+        canonical = json.dumps(secret_inputs, sort_keys=True, default=str)
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
-        return a deep copy of parameters with decrypted values
+    def decrypt_tool_parameters(self, parameters: dict[str, Any]) -> dict[str, Any]:
+        """Return a copy of the current call's parameters with supplied secret fields decrypted.
+
+        Reuse only complete cache entries for the same inputs. Legacy or malformed entries
+        count as misses. Leave undecryptable inputs unchanged and retry them on the next call.
+        Redis errors propagate.
         """
         parameters = self._deep_copy(parameters)
+        secret_inputs = {
+            parameter.name: parameters[parameter.name]
+            for parameter in self._merge_parameters()
+            if parameter.form == ToolParameter.ToolParameterForm.FORM
+            and parameter.type == ToolParameter.ToolParameterType.SECRET_INPUT
+            and parameter.name in parameters
+        }
+        if not secret_inputs:
+            return parameters
 
+        fingerprint = self._secret_input_fingerprint(secret_inputs)
         cache = ToolParameterCache(
             tenant_id=self.tenant_id,
             provider=f"{self.provider_type.value}.{self.provider_name}",
@@ -125,27 +153,24 @@ class ToolParameterConfigurationManager:
             cache_type=ToolParameterCacheType.PARAMETER,
             identity_id=self.identity_id,
         )
-        cached_parameters = cache.get()
-        if cached_parameters:
-            return cached_parameters
+        cached = cache.get()
+        if cached is not None:
+            with contextlib.suppress(ValidationError):
+                entry = _CachedToolSecrets.model_validate(cached)
+                if entry.fingerprint == fingerprint and entry.secrets.keys() == secret_inputs.keys():
+                    parameters.update(entry.secrets)
+                    return parameters
 
-        # override parameters
-        current_parameters = self._merge_parameters()
-        has_secret_input = False
+        decrypted: CachedToolParameters = {}
+        for name, value in secret_inputs.items():
+            with contextlib.suppress(Exception):
+                decrypted[name] = encrypter.decrypt_token(self.tenant_id, value)
 
-        for parameter in current_parameters:
-            if (
-                parameter.form == ToolParameter.ToolParameterForm.FORM
-                and parameter.type == ToolParameter.ToolParameterType.SECRET_INPUT
-            ):
-                if parameter.name in parameters:
-                    has_secret_input = True
-                    with contextlib.suppress(Exception):
-                        parameters[parameter.name] = encrypter.decrypt_token(self.tenant_id, parameters[parameter.name])
+        if decrypted.keys() == secret_inputs.keys():
+            entry = _CachedToolSecrets(fingerprint=fingerprint, secrets=decrypted)
+            cache.set(entry.model_dump(mode="json"))
 
-        if has_secret_input:
-            cache.set(parameters)
-
+        parameters.update(decrypted)
         return parameters
 
     def delete_tool_parameters_cache(self):
