@@ -8,7 +8,9 @@ from typing import override
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Engine, select
+from psycopg2.errors import StringDataRightTruncation
+from sqlalchemy import Engine, event, select
+from sqlalchemy.exc import DataError
 from sqlalchemy.orm import Session, sessionmaker
 
 from events.app_event import app_was_created
@@ -675,6 +677,107 @@ def test_create_returns_agent_detail_and_commits_app_and_agent(harness: Harness)
         assert agent.tenant_id == app.tenant_id == harness.tenant_id
         assert app.mode == AppMode.AGENT
         assert agent.role == "Helper"
+
+
+# spec: agent-v2-lifecycle/save-a-roster-agent-at-the-identity-limits
+def test_agent_identity_limits_preserve_complete_values(harness: Harness) -> None:
+    """Create, edit and copy a roster Agent at the supported character limits."""
+    payload = {"name": "名" * 255, "role": "🤖" * 255, "icon": "a" * 255, "icon_background": "b" * 255}
+    created = harness.client.post("/console/api/agent", headers=harness.headers, json=payload)
+    assert created.status_code == HTTPStatus.CREATED
+    assert created.get_json().items() >= payload.items()
+    path = f"/console/api/agent/{created.get_json()['id']}"
+    updated = {**payload, "name": "新" * 255, "role": "研" * 255}
+    edited = harness.client.put(path, headers=harness.headers, json=updated)
+    assert edited.status_code == HTTPStatus.OK
+    assert edited.get_json().items() >= updated.items()
+    copied = harness.client.post(f"{path}/copy", headers=harness.headers, json=payload)
+    assert copied.status_code == HTTPStatus.CREATED
+    assert copied.get_json().items() >= payload.items()
+
+
+# spec: agent-v2-lifecycle/reject-oversized-roster-agent-details
+def test_agent_identity_limits_reject_oversized_input_before_writes(harness: Harness) -> None:
+    """Invalid metadata must fail at admission even when the database ignores column lengths."""
+    agent_id, _ = harness.create_agent()
+    path = f"/console/api/agent/{agent_id}"
+
+    def reject_write(_mapper: object, _connection: object, _target: App) -> None:
+        """Fail if any invalid request reaches the backing App write."""
+        pytest.fail("Invalid Agent metadata reached persistence")
+
+    event.listen(App, "before_insert", reject_write)
+    event.listen(App, "before_update", reject_write)
+    try:
+        for method, url in (("POST", "/console/api/agent"), ("PUT", path), ("POST", f"{path}/copy")):
+            for field in ("role", "name", "icon", "icon_background"):
+                payload = {"name": "New Agent", field: "界" * 256}
+                response = harness.client.open(url, method=method, headers=harness.headers, json=payload)
+                assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+                [error] = json.loads(response.get_json()["message"])
+                assert error["loc"] == [field]
+                assert error["type"] == "string_too_long"
+                assert "255" in error["msg"]
+    finally:
+        event.remove(App, "before_insert", reject_write)
+        event.remove(App, "before_update", reject_write)
+
+
+def test_narrower_agent_column_rejects_create_and_update_without_partial_writes(harness: Harness) -> None:
+    """A deployment rejecting otherwise valid metadata returns a safe client error and rolls back."""
+
+    def reject_long_role(_mapper: object, _connection: object, target: Agent) -> None:
+        """Emulate a PostgreSQL truncation on an Agent write in the SQLite harness."""
+        if len(target.role) > 64:
+            raise DataError("Agent write", {"role": target.role}, StringDataRightTruncation())
+
+    event.listen(Agent, "before_insert", reject_long_role)
+    event.listen(Agent, "before_update", reject_long_role)
+    try:
+        created = harness.client.post(
+            "/console/api/agent", headers=harness.headers, json={"name": "Agent", "role": "a" * 64}
+        )
+        assert created.status_code == HTTPStatus.CREATED
+        agent_id, app_id = created.get_json()["id"], created.get_json()["app_id"]
+        path = f"/console/api/agent/{agent_id}"
+        updated = harness.client.put(path, headers=harness.headers, json={"name": "Agent", "role": "b" * 64})
+        assert updated.status_code == HTTPStatus.OK
+        for method, url in (("POST", "/console/api/agent"), ("PUT", path), ("POST", f"{path}/copy")):
+            payload = {"name": "New Agent", "role": "x" * 65}
+            response = harness.client.open(url, method=method, headers=harness.headers, json=payload)
+            assert response.status_code == HTTPStatus.BAD_REQUEST
+            assert "too long" in response.get_json()["message"]
+            assert payload["role"] not in response.get_data(as_text=True)
+    finally:
+        event.remove(Agent, "before_insert", reject_long_role)
+        event.remove(Agent, "before_update", reject_long_role)
+    with harness.sessions() as session:
+        assert session.execute(select(App.id, App.name)).all() == [(app_id, "Agent")]
+        assert session.execute(select(Agent.id, Agent.name, Agent.role)).all() == [(agent_id, "Agent", "b" * 64)]
+
+
+def test_copy_name_reserves_space_for_timestamp_when_numbered_names_are_taken(harness: Harness) -> None:
+    """A full-length source can still be copied after all numbered suffixes are used."""
+    name = "名" * 255
+    created = harness.client.post("/console/api/agent", headers=harness.headers, json={"name": name})
+    assert created.status_code == HTTPStatus.CREATED
+    with harness.sessions.begin() as session:
+        for index in range(1, 100):
+            suffix = " copy" if index == 1 else f" copy {index}"
+            session.add(
+                Agent(
+                    tenant_id=harness.tenant_id,
+                    name=name[: 255 - len(suffix)] + suffix,
+                    scope=AgentScope.ROSTER,
+                    source=AgentSource.AGENT_APP,
+                )
+            )
+    copied = harness.client.post(
+        f"/console/api/agent/{created.get_json()['id']}/copy", headers=harness.headers, json={}
+    )
+    assert copied.status_code == HTTPStatus.CREATED
+    assert len(copied.get_json()["name"]) == 255
+    assert copied.get_json()["name"].split(" copy ")[1].isdigit()
 
 
 def test_create_omitted_role_and_duplicate_name(harness: Harness) -> None:
