@@ -71,6 +71,32 @@ class TestNotionExtractor:
             extractor._load_data_as_documents("object-id", "unsupported")
 
 
+class TestNotionPaginationLimits:
+    def test_block_data_stops_after_page_limit(self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(notion_extractor, "_MAX_PAGINATION_PAGES", 2)
+        request = mocker.patch(
+            "httpx.request",
+            return_value=_response({"results": [], "next_cursor": "again"}),
+        )
+
+        with pytest.raises(ValueError, match="exceeded 2 pages"):
+            _extractor()._get_notion_block_data("page-id")
+
+        assert request.call_count == 2
+
+    def test_read_block_stops_after_page_limit(self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(notion_extractor, "_MAX_PAGINATION_PAGES", 2)
+        request = mocker.patch(
+            "httpx.request",
+            return_value=_response({"results": [], "next_cursor": "again"}),
+        )
+
+        with pytest.raises(ValueError, match="exceeded 2 pages"):
+            _extractor()._read_block("root")
+
+        assert request.call_count == 2
+
+
 class TestNotionDatabase:
     def test_database_properties_preserve_all_text_segments_and_pagination(self, mocker: MockerFixture) -> None:
         extractor = _extractor(page_type="database")
