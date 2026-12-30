@@ -435,6 +435,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         )
         # ──── Retry loop (Stage 4 §7) ────
         attempt = 0
+        evaluation_trace_collector: AgentV2TraceCollector | None = None
         first_input_text_truncations: tuple[WorkflowAgentTextTruncation, ...] = ()
         current_session_snapshot = stored_session.session_snapshot
         accumulated_tool_call_limits: dict[str, ToolCallLimitSnapshot] = {}
@@ -483,6 +484,10 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             # node's "inputs" payload that ends up in the workflow detail view.
             if attempt == 0:
                 inputs["agent_backend_request"] = runtime_request.redacted_request
+                evaluation_trace_collector = self._build_evaluation_trace_collector(
+                    enabled=dify_ctx.capture_agent_evaluation_trace,
+                    available_tools=runtime_request.available_tools,
+                )
             # Action history spans attempts, while usage describes the current run.
             history = {key: metadata[key] for key in ("action_logs", "action_logs_truncated") if key in metadata}
             metadata.clear()
@@ -492,10 +497,8 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             if first_input_text_truncations:
                 metadata[WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY] = first_input_text_truncations
             self._record_tool_call_limits(metadata, accumulated_tool_call_limits)
-            evaluation_trace_collector = self._build_evaluation_trace_collector(
-                enabled=dify_ctx.capture_agent_evaluation_trace,
-                available_tools=runtime_request.available_tools,
-            )
+            if evaluation_trace_collector is not None:
+                evaluation_trace_collector.begin_attempt(attempt)
 
             try:
                 try:
@@ -636,6 +639,11 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                     metadata["output_failure_reason"] = outcome.primary_reason
 
                     if outcome.decision == OutputFailureDecision.RETRY:
+                        if evaluation_trace_collector is not None:
+                            evaluation_trace_collector.record_failed_output_attempt(
+                                output=terminal_event.output,
+                                error=outcome.primary_reason,
+                            )
                         attempt = outcome.next_attempt
                         retry_failures = tuple(failures)
                         continue
