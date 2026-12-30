@@ -409,6 +409,50 @@ def test_search_by_vector_and_full_text(opengauss_module: ModuleType) -> None:
     assert cursor.executed_params == [("'hello world'", "'hello world'")]
 
 
+def test_search_by_vector_applies_document_ids_filter(opengauss_module: ModuleType) -> None:
+    cursor = _RecordingCursor()
+    vector, _ = _build_vector(opengauss_module, cursor)
+
+    vector.search_by_vector([0.1, 0.2], top_k=3, document_ids_filter=["doc-a", "doc-b"])
+
+    assert len(cursor.executed_sql) == 1
+    assert "WHERE meta->>'document_id' IN %s ORDER BY distance LIMIT 3" in cursor.executed_sql[0]
+    assert cursor.executed_params == [(json.dumps([0.1, 0.2]), ("doc-a", "doc-b"))]
+
+
+def test_search_by_vector_without_document_ids_filter_has_no_where_clause(opengauss_module: ModuleType) -> None:
+    cursor = _RecordingCursor()
+    vector, _ = _build_vector(opengauss_module, cursor)
+
+    vector.search_by_vector([0.1, 0.2], top_k=3)
+
+    assert len(cursor.executed_sql) == 1
+    assert "WHERE" not in cursor.executed_sql[0]
+    assert cursor.executed_params == [(json.dumps([0.1, 0.2]),)]
+
+
+def test_search_by_full_text_applies_document_ids_filter(opengauss_module: ModuleType) -> None:
+    cursor = _RecordingCursor()
+    vector, _ = _build_vector(opengauss_module, cursor)
+
+    vector.search_by_full_text("hello world", top_k=2, document_ids_filter=["doc-a"])
+
+    assert len(cursor.executed_sql) == 1
+    assert "plainto_tsquery(%s) AND meta->>'document_id' IN %s" in cursor.executed_sql[0]
+    assert cursor.executed_params == [("'hello world'", "'hello world'", ("doc-a",))]
+
+
+def test_search_by_full_text_without_document_ids_filter(opengauss_module: ModuleType) -> None:
+    cursor = _RecordingCursor()
+    vector, _ = _build_vector(opengauss_module, cursor)
+
+    vector.search_by_full_text("hello world", top_k=2)
+
+    assert len(cursor.executed_sql) == 1
+    assert "document_id" not in cursor.executed_sql[0]
+    assert cursor.executed_params == [("'hello world'", "'hello world'")]
+
+
 def test_search_validates_top_k_before_querying(opengauss_module: ModuleType) -> None:
     vector, pool = _build_vector(opengauss_module, _RecordingCursor())
 
