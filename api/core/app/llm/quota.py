@@ -70,10 +70,8 @@ class ModelQuotaReservation:
 
     @property
     def commit_before_delivery(self) -> bool:
-        """Fixed credit charges, including zero, can settle before terminal usage arrives."""
-        return self.credit_pool_reservation is not None or (
-            self.quota_unit == QuotaUnit.CREDITS and not self.requires_settlement
-        )
+        """Reservations with no terminal settlement can commit before terminal usage arrives."""
+        return self.credit_pool_reservation is not None or not self.requires_settlement
 
     def commit(self, usage: LLMUsage | None = None) -> None:
         if self._state == ModelQuotaReservationState.COMMITTED:
