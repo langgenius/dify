@@ -363,7 +363,10 @@ describe('human-input utils', () => {
       const twoMinutesAgo = now - 2 * 60 * 1000
 
       expect(getRelativeTime(twoMinutesAgo, 'en-US')).toBe('2 minutes ago')
-      expect(getRelativeTime(twoMinutesAgo, 'es-ES')).toBe('2 minutes ago')
+      expect(getRelativeTime(twoMinutesAgo, 'es-ES')).toBe('hace 2 minutos')
+      expect(getRelativeTime(twoMinutesAgo, 'fr-FR')).toBe('il y a 2 minutes')
+      expect(getRelativeTime(twoMinutesAgo, 'zh-Hant')).toBe('2 分鐘前')
+      expect(getRelativeTime(twoMinutesAgo, 'ar-TN')).toBe('منذ 2 دقائق')
     })
 
     it('should compare utc timestamp against current time', () => {
