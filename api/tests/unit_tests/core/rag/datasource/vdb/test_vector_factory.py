@@ -95,6 +95,31 @@ def _dataset(
     return dataset
 
 
+def _make_vector(
+    vector_factory_module: types.ModuleType,
+    *,
+    embeddings: object | None = None,
+    processor: object | None = None,
+    dataset: Dataset | None = None,
+    session: Session | None = None,
+) -> object:
+    """Construct ``Vector`` through ``__init__`` with a fake backend processor.
+
+    ``_init_vector`` is patched so no real vector backend is created; the
+    embeddings adapter is supplied explicitly so no model is materialized.
+    """
+    with patch.object(
+        vector_factory_module.Vector,
+        "_init_vector",
+        return_value=processor if processor is not None else MagicMock(),
+    ):
+        return vector_factory_module.Vector(
+            dataset if dataset is not None else _dataset(),
+            session=session if session is not None else MagicMock(),
+            embeddings=embeddings if embeddings is not None else MagicMock(),
+        )
+
+
 @pytest.fixture
 def vector_factory_module() -> Iterator[types.ModuleType]:
     """Reload the factory module and leave no cached test factories after the case."""
@@ -373,9 +398,7 @@ def test_create_batches_texts_logs_progress_and_skips_empty_input(
     extra: dict[str, str],
 ) -> None:
     """Progress logs must report the batch count, not a text count with the raw remainder."""
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector._embeddings = MagicMock()
-    vector._vector_processor = MagicMock()
+    vector = _make_vector(vector_factory_module)
 
     docs = [Document(page_content=f"doc-{i}", metadata={"doc_id": f"id-{i}"}) for i in range(1000 + last_batch_size)]
     vector._embeddings.embed_documents.side_effect = [
@@ -405,10 +428,8 @@ def test_create_batches_texts_logs_progress_and_skips_empty_input(
 
 
 def test_create_skips_empty_text_documents_before_embedding(vector_factory_module: types.ModuleType) -> None:
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector._embeddings = MagicMock()
+    vector = _make_vector(vector_factory_module)
     vector._embeddings.embed_documents.return_value = [[0.1], [0.2]]
-    vector._vector_processor = MagicMock()
 
     docs = [
         Document(page_content="foo", metadata={"doc_id": "id-1"}),
@@ -449,10 +470,8 @@ def test_create_multimodal_filters_missing_uploads(
     )
     sqlite_session.add(upload_file)
     sqlite_session.commit()
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector._embeddings = MagicMock()
+    vector = _make_vector(vector_factory_module)
     vector._embeddings.embed_multimodal_documents.return_value = [[0.1, 0.2]]
-    vector._vector_processor = MagicMock()
     vector._vector_processor.text_exists.return_value = False
     vector._session = sqlite_session
     vector._dataset = Dataset(tenant_id=upload_file.tenant_id, name="dataset", created_by=upload_file.created_by)
@@ -516,7 +535,7 @@ def test_create_multimodal_keeps_completed_batches_before_later_local_failure(
             raise OSError("second batch local read failed")
         return b"abc"
 
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
+    vector = _make_vector(vector_factory_module)
     embeddings = _MultimodalEmbeddings()
     processor = _RecordingMultimodalProcessor()
     _install_multimodal_dependencies(vector, embeddings, processor)
@@ -548,7 +567,7 @@ def test_create_multimodal_stably_deduplicates_attachment_ids_before_batching(
     ]
     documents.append(Document(page_content="duplicate", metadata={"doc_id": attachment_ids[0], "doc_type": "image"}))
 
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
+    vector = _make_vector(vector_factory_module)
     embeddings = _MultimodalEmbeddings()
     processor = _RecordingMultimodalProcessor()
     _install_multimodal_dependencies(vector, embeddings, processor)
@@ -570,7 +589,7 @@ def test_create_multimodal_supports_image_only_first_write_and_shared_replay(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     attachment_id = str(uuid4())
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
+    vector = _make_vector(vector_factory_module)
     embeddings = _MultimodalEmbeddings()
     processor = _RecordingMultimodalProcessor()
     _install_multimodal_dependencies(vector, embeddings, processor)
@@ -604,9 +623,7 @@ def test_create_multimodal_supports_image_only_first_write_and_shared_replay(
 
 
 def test_add_texts_with_optional_duplicate_check(vector_factory_module: types.ModuleType) -> None:
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector._embeddings = MagicMock()
-    vector._vector_processor = MagicMock()
+    vector = _make_vector(vector_factory_module)
     vector._filter_duplicate_texts = MagicMock()
 
     docs = [
@@ -634,10 +651,8 @@ def test_add_texts_with_optional_duplicate_check(vector_factory_module: types.Mo
 
 
 def test_add_texts_skips_empty_text_documents(vector_factory_module: types.ModuleType) -> None:
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector._embeddings = MagicMock()
+    vector = _make_vector(vector_factory_module)
     vector._embeddings.embed_documents.return_value = [[0.1]]
-    vector._vector_processor = MagicMock()
 
     docs = [
         Document(page_content="keep", metadata={"doc_id": "id-1"}),
@@ -657,10 +672,8 @@ def test_add_texts_skips_empty_text_documents(vector_factory_module: types.Modul
 
 
 def test_add_texts_filters_empty_documents_before_duplicate_check(vector_factory_module: types.ModuleType) -> None:
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector._embeddings = MagicMock()
+    vector = _make_vector(vector_factory_module)
     vector._embeddings.embed_documents.return_value = [[0.1]]
-    vector._vector_processor = MagicMock()
     vector._filter_duplicate_texts = MagicMock(return_value=[])
 
     docs = [
@@ -676,9 +689,11 @@ def test_add_texts_filters_empty_documents_before_duplicate_check(vector_factory
 
 
 def test_search_by_file_uses_pre_authorized_file_key(vector_factory_module: types.ModuleType) -> None:
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector._embeddings = create_autospec(vector_factory_module.Embeddings, instance=True, spec_set=True)
-    vector._vector_processor = create_autospec(vector_factory_module.BaseVector, instance=True, spec_set=True)
+    vector = _make_vector(
+        vector_factory_module,
+        embeddings=create_autospec(vector_factory_module.Embeddings, instance=True, spec_set=True),
+        processor=create_autospec(vector_factory_module.BaseVector, instance=True, spec_set=True),
+    )
     vector._embeddings.embed_multimodal_query.return_value = [0.3, 0.4]
     vector._vector_processor.search_by_vector.return_value = ["hit"]
 
