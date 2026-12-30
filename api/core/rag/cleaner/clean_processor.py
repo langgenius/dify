@@ -29,7 +29,19 @@ class CleanProcessor:
                     # the link text (which might also be a URL) from being removed
                     markdown_link_pattern = r"\[([^\]]*)\]\((https?://[^)]+)\)"
                     markdown_image_pattern = r"!\[.*?\]\((https?://[^)]+)\)"
+                    reference_definition_pattern = r"(?m)^[ \t]{0,3}\[[^\]]+\]:[^\n]*$"
                     placeholders: list[tuple[str, str, str]] = []  # (type, text, url)
+
+                    def replace_reference_definition_with_placeholder(match, placeholders=placeholders):
+                        definition = match.group(0)
+                        placeholder = f"__MARKDOWN_PLACEHOLDER_{len(placeholders)}__"
+                        placeholders.append(("reference", definition, ""))
+                        return placeholder
+
+                    # Reference-style links images keep their destinations on a separate
+                    # "[id]: URL" line. Protect that line before removing bare URLs so the
+                    # definitions are not stripped and the links stay usable.
+                    text = re.sub(reference_definition_pattern, replace_reference_definition_with_placeholder, text)
 
                     def replace_markdown_with_placeholder(match, placeholders=placeholders):
                         link_type = "link"
@@ -67,10 +79,12 @@ class CleanProcessor:
                     url_pattern = r"https?://\S+"
                     text = re.sub(url_pattern, "", text)
 
-                    # Restore the Markdown links and images
+                    # Restore the Markdown links, images and reference definitions
                     for i, (link_type, text_or_alt, url) in enumerate(placeholders):
                         placeholder = f"__MARKDOWN_PLACEHOLDER_{i}__"
-                        if link_type == "link":
+                        if link_type == "reference":
+                            text = text.replace(placeholder, text_or_alt)
+                        elif link_type == "link":
                             text = text.replace(placeholder, f"[{text_or_alt}]({url})")
                         else:  # image
                             text = text.replace(placeholder, f"![{text_or_alt}]({url})")
