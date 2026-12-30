@@ -37,6 +37,16 @@ Avoid mentioning that you obtained the information from the context.
 And answer according to the language of the user's question.
 
 """
+CONTEXT_INSTRUCTION_PROMPT = """Use the context in the user's message as your learned knowledge, inside <context></context> XML tags.
+
+When answer to user:
+- If you don't know, just say that you don't know.
+- If you don't know when you are not sure, ask for clarification.
+Avoid mentioning that you obtained the information from the context.
+And answer according to the language of the user's question.
+
+"""
+QUERY_CONTEXT_PROMPT = "<context>\n{{#context#}}\n</context>\n\n"
 HISTORIES_PROMPT = """Here is the chat histories between human and assistant, inside <histories></histories> XML tags.
 
 <histories>
@@ -49,14 +59,16 @@ CHAT_PROMPT_RULES: dict[str, str | list[str] | None] = {
     "human_prefix": "Human",
     "assistant_prefix": "Assistant",
     "context_prompt": CONTEXT_PROMPT,
+    "context_instruction_prompt": CONTEXT_INSTRUCTION_PROMPT,
+    "query_context_prompt": QUERY_CONTEXT_PROMPT,
     "histories_prompt": HISTORIES_PROMPT,
-    "system_prompt_orders": ["context_prompt", "pre_prompt", "histories_prompt"],
+    "system_prompt_orders": ["pre_prompt", "context_prompt", "histories_prompt"],
     "query_prompt": CHAT_QUERY_PROMPT,
     "stops": ["\nHuman:", "</histories>"],
 }
 COMPLETION_PROMPT_RULES: dict[str, str | list[str] | None] = {
     "context_prompt": CONTEXT_PROMPT,
-    "system_prompt_orders": ["context_prompt", "pre_prompt"],
+    "system_prompt_orders": ["pre_prompt", "context_prompt"],
     "query_prompt": "{{#query#}}",
     "stops": None,
 }
@@ -80,7 +92,7 @@ COMPLETION_PROMPT_RULES: dict[str, str | list[str] | None] = {
             True,
             True,
             True,
-            CONTEXT_PROMPT + "You are a helpful assistant.\n" + HISTORIES_PROMPT + CHAT_QUERY_PROMPT,
+            "You are a helpful assistant.\n" + CONTEXT_PROMPT + HISTORIES_PROMPT + CHAT_QUERY_PROMPT,
             [],
             ["#context#", "#histories#", "#query#"],
             id="chat-pre-prompt-context-histories-query",
@@ -91,7 +103,7 @@ COMPLETION_PROMPT_RULES: dict[str, str | list[str] | None] = {
             True,
             True,
             False,
-            CONTEXT_PROMPT + "You are a helpful assistant.\n" + CHAT_QUERY_PROMPT,
+            "You are a helpful assistant.\n" + CONTEXT_PROMPT + CHAT_QUERY_PROMPT,
             [],
             ["#context#", "#query#"],
             id="workflow-pre-prompt-context-query",
@@ -125,7 +137,7 @@ COMPLETION_PROMPT_RULES: dict[str, str | list[str] | None] = {
             True,
             True,
             False,
-            CONTEXT_PROMPT + "you are {{name}}\n{{#query#}}",
+            "you are {{name}}\n" + CONTEXT_PROMPT + "{{#query#}}",
             ["name"],
             ["#context#", "#query#"],
             id="completion-pre-prompt-context-query",
@@ -149,7 +161,6 @@ def test_get_prompt_template(
         query_in_prompt=query_in_prompt,
         with_memory_prompt=with_memory_prompt,
     )
-
     assert prompt_template["prompt_template"].template == expected_template
     assert prompt_template["custom_variable_keys"] == expected_custom_keys
     assert prompt_template["special_variable_keys"] == expected_special_keys
@@ -183,14 +194,59 @@ def test__get_chat_model_prompt_messages(mocker: MockerFixture) -> None:
     )
 
     assert prompt_messages == [
-        SystemPromptMessage(
-            content=CONTEXT_PROMPT.replace("{{#context#}}", "yes or no.") + "You are a helpful assistant John.\n"
-        ),
+        SystemPromptMessage(content="You are a helpful assistant John.\n" + CONTEXT_INSTRUCTION_PROMPT),
         UserPromptMessage(content="Hi"),
         AssistantPromptMessage(content="Hello"),
-        UserPromptMessage(content="How are you?"),
+        UserPromptMessage(content="<context>\nyes or no.\n</context>\n\nHow are you?"),
     ]
     assert stops is None
+
+
+def _chat_system_prompt(context: str | None) -> str:
+    prompt_transform = SimplePromptTransform()
+    model_config = make_model_config(provider="openai", model="gpt-4", mode="chat")
+    prompt_messages, _ = prompt_transform._get_chat_model_prompt_messages(
+        app_mode=AppMode.CHAT,
+        pre_prompt="You are a helpful assistant.",
+        inputs={},
+        query="How are you?",
+        files=[],
+        context=context,
+        memory=None,
+        model_config=model_config,
+    )
+    content = prompt_messages[0].content
+    assert isinstance(content, str)
+    return content
+
+
+def test_chat_model_system_prompt_does_not_change_with_context() -> None:
+    assert _chat_system_prompt("first retrieved chunk") == _chat_system_prompt("second retrieved chunk")
+
+
+def test_chat_model_system_prompt_excludes_context() -> None:
+    system_prompt = _chat_system_prompt("first retrieved chunk")
+
+    assert "first retrieved chunk" not in system_prompt
+    assert "{{#context#}}" not in system_prompt
+
+
+def test_chat_model_prompt_messages_without_context_keep_query_as_last_message() -> None:
+    prompt_transform = SimplePromptTransform()
+    model_config = make_model_config(provider="openai", model="gpt-4", mode="chat")
+
+    prompt_messages, _ = prompt_transform._get_chat_model_prompt_messages(
+        app_mode=AppMode.CHAT,
+        pre_prompt="You are a helpful assistant.",
+        inputs={},
+        query="How are you?",
+        files=[],
+        context=None,
+        memory=None,
+        model_config=model_config,
+    )
+
+    assert [message.content for message in prompt_messages] == ["You are a helpful assistant.\n", "How are you?"]
 
 
 def test__get_completion_model_prompt_messages(mocker: MockerFixture) -> None:
@@ -220,8 +276,8 @@ def test__get_completion_model_prompt_messages(mocker: MockerFixture) -> None:
 
     assert prompt_messages == [
         UserPromptMessage(
-            content=CONTEXT_PROMPT.replace("{{#context#}}", "yes or no.")
-            + "You are a helpful assistant John.\n"
+            content="You are a helpful assistant John.\n"
+            + CONTEXT_PROMPT.replace("{{#context#}}", "yes or no.")
             + HISTORIES_PROMPT.replace("{{#histories#}}", "Human: Hi\nAssistant: Hello")
             + "\n\nHuman: How are you?\n\nAssistant: "
         )
