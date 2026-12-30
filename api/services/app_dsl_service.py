@@ -120,6 +120,7 @@ from services.workflow.agent_package_import import (
     import_workflow_agent_packages,
     is_agent_v2_graph,
 )
+from services.workflow.graph_check import GRAPH_MODES, IssueCode, check_graph
 from services.workflow.graph_diff import draft_token
 from services.workflow_draft_variable_service import WorkflowDraftVariableService
 from services.workflow_service import WorkflowService
@@ -519,6 +520,7 @@ class AppDslService:
 
             draft_var_srv = WorkflowDraftVariableService(session=self._session)
             draft_var_srv.delete_app_workflow_variables(app_id=app.id)
+            self._collect_node_schema_warnings(data=data, app_mode=AppMode(app.mode))
             result_status = self._status_with_warnings(status)
             return Import(
                 id=import_id,
@@ -624,6 +626,7 @@ class AppDslService:
 
             # Delete import info from Redis
             redis_client.delete(redis_key)
+            self._collect_node_schema_warnings(data=data, app_mode=AppMode(app.mode))
 
             return Import(
                 id=import_id,
@@ -1313,6 +1316,24 @@ class AppDslService:
                 key: package.model_dump(mode="json") for key, package in agent_packages.items()
             }
         return dependencies
+
+    def _collect_node_schema_warnings(self, *, data: Mapping[str, Any], app_mode: AppMode) -> None:
+        if app_mode not in GRAPH_MODES:
+            return
+        workflow = data.get("workflow")
+        graph = workflow.get("graph") if isinstance(workflow, Mapping) else None
+        if not isinstance(graph, Mapping):
+            return
+        for issue in check_graph(graph, mode=app_mode):
+            if issue.code == IssueCode.NODE_DATA_INVALID:
+                self._warnings.append(
+                    DslImportWarning(
+                        code=issue.code.value,
+                        path=".".join(str(part) for part in issue.loc),
+                        message=issue.message,
+                        details={"node_id": issue.node_id} if issue.node_id is not None else {},
+                    )
+                )
 
     def _status_with_warnings(self, status: ImportStatus) -> ImportStatus:
         if status == ImportStatus.COMPLETED and self._warnings:
