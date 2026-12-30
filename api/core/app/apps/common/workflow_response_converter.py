@@ -766,7 +766,7 @@ class WorkflowResponseConverter:
                 status=WorkflowNodeExecutionStatus.SUCCEEDED
                 if event.error is None
                 else WorkflowNodeExecutionStatus.FAILED,
-                error=None,
+                error=event.error,
                 elapsed_time=(naive_utc_now() - event.start_at).total_seconds(),
                 total_tokens=(lambda x: x if isinstance(x, int) else 0)(event.metadata.get("total_tokens", 0)),
                 execution_metadata=event.metadata,
@@ -845,7 +845,7 @@ class WorkflowResponseConverter:
                 status=WorkflowNodeExecutionStatus.SUCCEEDED
                 if event.error is None
                 else WorkflowNodeExecutionStatus.FAILED,
-                error=None,
+                error=event.error,
                 elapsed_time=(naive_utc_now() - event.start_at).total_seconds(),
                 total_tokens=(lambda x: x if isinstance(x, int) else 0)(event.metadata.get("total_tokens", 0)),
                 execution_metadata=event.metadata,
