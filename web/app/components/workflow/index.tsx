@@ -22,7 +22,6 @@ import { setAutoFreeze } from 'immer'
 import { useAtomValue } from 'jotai'
 import {
   memo,
-  Suspense,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -767,7 +766,6 @@ const WorkflowWithDefaultContext = ({
   return (
     <ReactFlowProvider>
       <WorkflowHistoryStoreInitializer nodes={nodes} edges={edges}>
-        <Suspense fallback={null}></Suspense>
         <DatasetsDetailProvider nodes={nodes}>{children}</DatasetsDetailProvider>
       </WorkflowHistoryStoreInitializer>
     </ReactFlowProvider>

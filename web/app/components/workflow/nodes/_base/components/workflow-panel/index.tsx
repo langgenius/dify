@@ -9,7 +9,6 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import debounce from 'es-toolkit/compat/debounce'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { memo, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -159,6 +158,7 @@ const createBasePanel = (useLastRun: UseLastRun) =>
 
     const showSingleRunPanel = useStore((s) => s.showSingleRunPanel)
     const otherPanelWidth = useStore((s) => s.otherPanelWidth)
+    const setResizingNodePanelWidth = useStore((s) => s.setResizingNodePanelWidth)
     const pendingSingleRun = useStore((s) => s.pendingSingleRun)
     const setPendingSingleRun = useStore((s) => s.setPendingSingleRun)
     const pendingNodePanelFocusId = useStore((s) => s.pendingNodePanelFocusId)
@@ -166,12 +166,15 @@ const createBasePanel = (useLastRun: UseLastRun) =>
     const descriptionInputRef = useRef<HTMLTextAreaElement>(null)
 
     const { width: nodePanelWidth, minWidth, maxWidth } = useNodePanelWidth()
-    const { triggerRef, containerRef } = useResizePanel({
-      direction: 'horizontal',
-      triggerDirection: 'left',
-      minWidth,
-      maxWidth,
-      onResize: debounce((width: number) => nodePanelWidthStorage.set(width)),
+    const { containerRef, handleProps } = useResizePanel({
+      side: 'left',
+      min: minWidth,
+      max: maxWidth,
+      onResize: setResizingNodePanelWidth,
+      onResizeEnd: (width) => {
+        nodePanelWidthStorage.set(width)
+        setResizingNodePanelWidth(undefined)
+      },
     })
 
     const { handleNodeSelect } = useNodesInteractions()
@@ -551,7 +554,7 @@ const createBasePanel = (useLastRun: UseLastRun) =>
         }
       >
         <ResizeHandle
-          ref={triggerRef}
+          {...handleProps}
           side="left"
           value={nodePanelWidth}
           min={minWidth}

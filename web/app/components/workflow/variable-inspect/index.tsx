@@ -1,5 +1,4 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import debounce from 'es-toolkit/compat/debounce'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import ResizeHandle from '@/app/components/base/resize-handle'
@@ -18,14 +17,11 @@ const VariableInspectPanel = () => {
   const maxHeight = workflowCanvasHeight ? Math.max(120, workflowCanvasHeight - 60) : 480
   const height = Math.max(120, Math.min(preferredHeight, maxHeight))
 
-  const { triggerRef, containerRef } = useResizePanel({
-    direction: 'vertical',
-    triggerDirection: 'top',
-    minHeight: 120,
-    maxHeight,
-    onResize: debounce((_width: number, height: number) =>
-      variableInspectPanelHeightStorage.set(height),
-    ),
+  const { containerRef, handleProps } = useResizePanel({
+    side: 'top',
+    min: 120,
+    max: maxHeight,
+    onResizeEnd: (height) => variableInspectPanelHeightStorage.set(height),
   })
 
   if (!showVariableInspectPanel) return null
@@ -33,7 +29,7 @@ const VariableInspectPanel = () => {
   return (
     <div className={cn('pointer-events-auto relative pb-1')}>
       <ResizeHandle
-        ref={triggerRef}
+        {...handleProps}
         side="top"
         value={height}
         min={120}

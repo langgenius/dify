@@ -5,15 +5,7 @@ import { getKeyboardResizeValue } from './keyboard'
 
 type ResizeHandleProps = Pick<
   ComponentProps<'div'>,
-  | 'ref'
-  | 'className'
-  | 'children'
-  | 'onMouseDown'
-  | 'onPointerDown'
-  | 'onPointerMove'
-  | 'onPointerUp'
-  | 'onPointerCancel'
-  | 'onLostPointerCapture'
+  'className' | 'children' | 'onPointerDown' | 'onPointerMove' | 'onLostPointerCapture'
 > & {
   side: 'left' | 'right' | 'top' | 'bottom'
   value: number
@@ -62,7 +54,7 @@ export default function ResizeHandle({
         onResize(next)
       }}
       className={cn(
-        'group/resize rounded-sm focus-visible:bg-state-accent-solid focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+        'group/resize touch-none rounded-sm select-none focus-visible:bg-state-accent-solid focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         className,
       )}
     />

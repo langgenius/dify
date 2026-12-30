@@ -3,7 +3,6 @@ import type { PreviewChatState } from './chat-wrapper'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import debounce from 'es-toolkit/compat/debounce'
 import { noop } from 'es-toolkit/function'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -48,18 +47,17 @@ const DebugAndPreview = () => {
   }
 
   const { width: panelWidth, minWidth, maxWidth } = usePreviewPanelWidth()
-  const { triggerRef, containerRef } = useResizePanel({
-    direction: 'horizontal',
-    triggerDirection: 'left',
-    minWidth,
-    maxWidth,
-    onResize: debounce((width: number) => previewPanelWidthStorage.set(width)),
+  const { containerRef, handleProps } = useResizePanel({
+    side: 'left',
+    min: minWidth,
+    max: maxWidth,
+    onResizeEnd: (width) => previewPanelWidthStorage.set(width),
   })
 
   return (
     <div className="relative h-full">
       <ResizeHandle
-        ref={triggerRef}
+        {...handleProps}
         side="left"
         value={panelWidth}
         min={minWidth}

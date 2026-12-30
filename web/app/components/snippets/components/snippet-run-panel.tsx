@@ -5,7 +5,6 @@ import { Button } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import copy from 'copy-to-clipboard'
-import debounce from 'es-toolkit/compat/debounce'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCheckInputsForms } from '@/app/components/base/chat/chat/check-input-forms-hooks'
@@ -81,12 +80,11 @@ const SnippetRunPanel = ({ fields, evaluationHref }: SnippetRunPanelProps) => {
   const workflowRunningData = useStore((s) => s.workflowRunningData)
   const showInputsPanel = useStore((s) => s.showInputsPanel)
   const { width: panelWidth, minWidth, maxWidth } = usePreviewPanelWidth()
-  const { triggerRef, containerRef } = useResizePanel({
-    direction: 'horizontal',
-    triggerDirection: 'left',
-    minWidth,
-    maxWidth,
-    onResize: debounce((width: number) => previewPanelWidthStorage.set(width)),
+  const { containerRef, handleProps } = useResizePanel({
+    side: 'left',
+    min: minWidth,
+    max: maxWidth,
+    onResizeEnd: (width) => previewPanelWidthStorage.set(width),
   })
   const evaluationGuidanceHref =
     workflowRunningData?.result.status === WorkflowRunningStatus.Succeeded
@@ -149,7 +147,7 @@ const SnippetRunPanel = ({ fields, evaluationHref }: SnippetRunPanelProps) => {
       style={{ width: `${panelWidth}px` }}
     >
       <ResizeHandle
-        ref={triggerRef}
+        {...handleProps}
         side="left"
         value={panelWidth}
         min={minWidth}

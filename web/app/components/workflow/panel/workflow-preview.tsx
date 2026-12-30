@@ -3,7 +3,6 @@ import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/a
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import copy from 'copy-to-clipboard'
-import debounce from 'es-toolkit/compat/debounce'
 import { useAtomValue } from 'jotai'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -80,12 +79,11 @@ const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
   const isListening = useStore((s) => s.isListening)
   const showInputsPanel = useStore((s) => s.showInputsPanel)
   const { width: panelWidth, minWidth, maxWidth } = usePreviewPanelWidth()
-  const { triggerRef, containerRef } = useResizePanel({
-    direction: 'horizontal',
-    triggerDirection: 'left',
-    minWidth,
-    maxWidth,
-    onResize: debounce((width: number) => previewPanelWidthStorage.set(width)),
+  const { containerRef, handleProps } = useResizePanel({
+    side: 'left',
+    min: minWidth,
+    max: maxWidth,
+    onResizeEnd: (width) => previewPanelWidthStorage.set(width),
   })
   const isTriggerMode = useReactFlowStore((s) => isTriggerWorkflow(s.getNodes()))
   // Evaluation rejects trigger-started workflows, so do not send them there.
@@ -155,7 +153,7 @@ const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
       style={{ width: `${panelWidth}px` }}
     >
       <ResizeHandle
-        ref={triggerRef}
+        {...handleProps}
         side="left"
         value={panelWidth}
         min={minWidth}
