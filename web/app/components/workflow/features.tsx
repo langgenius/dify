@@ -6,6 +6,7 @@ import { useAtomValue } from 'jotai'
 import { useNodes } from 'reactflow'
 import { useFeaturesStore } from '@/app/components/base/features/hooks'
 import NewFeaturePanel from '@/app/components/base/features/new-feature-panel'
+import { normalizeFileUploadForSave } from '@/app/components/workflow-app/utils'
 import { reportRequestError } from '@/app/query-error-toast'
 import { updateFeatures } from '@/service/workflow'
 import { webSocketClient } from './collaboration/core/websocket-manager'
@@ -58,7 +59,7 @@ const Features = () => {
         speech_to_text: currentFeatures.speech2text,
         retriever_resource: currentFeatures.citation,
         sensitive_word_avoidance: currentFeatures.moderation,
-        file_upload: currentFeatures.file,
+        file_upload: normalizeFileUploadForSave(currentFeatures.file),
       }
 
       await updateFeatures({

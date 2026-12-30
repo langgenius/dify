@@ -34,6 +34,7 @@ import { hydratePendingExternalAgentBindings } from '@/features/agent-v2/externa
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
 import { isAppDeletingOrDeleted } from '@/service/app-deletion'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { normalizeFileUploadForSave } from '../utils'
 import { useWorkflowRefreshDraft } from './use-workflow-refresh-draft'
 
 const shouldSkipDraftSync = (appId: string | undefined, isWorkflowDataLoaded: boolean) =>
@@ -138,7 +139,7 @@ const useNodesSyncDraftBase = ({
       speech_to_text: features.speech2text,
       retriever_resource: features.citation,
       sensitive_word_avoidance: features.moderation,
-      file_upload: features.file,
+      file_upload: normalizeFileUploadForSave(features.file),
     }
 
     return {
