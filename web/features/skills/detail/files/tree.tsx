@@ -2,12 +2,7 @@ import type {
   SkillDetailResponse,
   SkillFileResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type {
-  DragEvent,
-  MouseEvent,
-  KeyboardEvent as ReactKeyboardEvent,
-  PointerEvent as ReactPointerEvent,
-} from 'react'
+import type { DragEvent, MouseEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { SkillDraftMutationCoordinator } from '../mutations'
 import type { SkillFileClipboard } from './transfer'
 import type { SkillDropOperation, SkillDropTarget } from './tree-dnd'
@@ -49,9 +44,9 @@ import { matchesKeyboardEvent, useHotkey } from '@tanstack/react-hotkeys'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
 import { parseAsBoolean, useQueryState } from 'nuqs'
-import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { getKeyboardResizeValue } from '@/app/components/base/resize-handle/keyboard'
+import { ResizeHandle } from '@/app/components/base/resize-handle'
 import { DetailSidebarReturnLink } from '@/app/components/detail-sidebar/return-link'
 import { DetailSidebarSearchButton } from '@/app/components/detail-sidebar/search-button'
 import AccountSection from '@/app/components/main-nav/components/account-section'
@@ -161,9 +156,6 @@ function SkillSidebarMetaSkeleton({ iconClassName }: { iconClassName: string }) 
   )
 }
 
-const clampSkillSidebarWidth = (width: number) =>
-  Math.min(skillSidebarMaxWidth, Math.max(skillSidebarMinWidth, width))
-
 export function SkillFileTree({
   canEdit,
   canDelete,
@@ -220,7 +212,6 @@ export function SkillFileTree({
   const [deleteFileHandle] = useState(() => createAlertDialogHandle<FileTreeNode>())
   const [sidebarWidth, setSidebarWidth] = useState(skillSidebarMinWidth)
   const [sidebarFloating, setSidebarFloating] = useState(false)
-  const [sidebarResizing, setSidebarResizing] = useState(false)
   const referencesQuery = useQuery({
     ...consoleQuery.workspaces.current.skills.bySkillId.references.get.queryOptions({
       input: {
@@ -238,7 +229,6 @@ export function SkillFileTree({
   })
   const activeUploadRef = useRef<AbortController | undefined>(undefined)
   const cancelUploadRef = useRef(false)
-  const stopSidebarResizeRef = useRef<() => void>(() => undefined)
   const closeSidebarFloatingTimeout = useTimeout()
 
   useEffect(() => {
@@ -256,13 +246,6 @@ export function SkillFileTree({
     })
   }, [detail, queryClient, referencesQuery.data?.data?.length, skillId])
 
-  useEffect(
-    () => () => {
-      stopSidebarResizeRef.current()
-    },
-    [],
-  )
-
   const openSidebarFloatingPreview = () => {
     if (!collapsed) return
     closeSidebarFloatingTimeout.clear()
@@ -271,57 +254,6 @@ export function SkillFileTree({
 
   const closeSidebarFloatingPreview = () => {
     closeSidebarFloatingTimeout.start(120, () => setSidebarFloating(false))
-  }
-
-  const handleSidebarResizePointerDown = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (event.button !== 0) return
-
-      event.preventDefault()
-      stopSidebarResizeRef.current()
-
-      const startX = event.clientX
-      const startWidth = sidebarWidth
-      const previousUserSelect = document.body.style.userSelect
-      const previousCursor = document.body.style.cursor
-      const handlePointerMove = (moveEvent: PointerEvent) => {
-        setSidebarWidth(clampSkillSidebarWidth(startWidth + moveEvent.clientX - startX))
-      }
-      const stopResize = () => {
-        document.removeEventListener('pointermove', handlePointerMove)
-        document.removeEventListener('pointerup', stopResize)
-        document.removeEventListener('pointercancel', stopResize)
-        window.removeEventListener('blur', stopResize)
-        document.body.style.userSelect = previousUserSelect
-        document.body.style.cursor = previousCursor
-        setSidebarResizing(false)
-        stopSidebarResizeRef.current = () => undefined
-      }
-
-      setSidebarResizing(true)
-      document.body.style.userSelect = 'none'
-      document.body.style.cursor = 'col-resize'
-      document.addEventListener('pointermove', handlePointerMove)
-      document.addEventListener('pointerup', stopResize)
-      document.addEventListener('pointercancel', stopResize)
-      window.addEventListener('blur', stopResize)
-      stopSidebarResizeRef.current = stopResize
-    },
-    [sidebarWidth],
-  )
-
-  const handleSidebarResizeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const nextWidth = getKeyboardResizeValue(event, {
-      side: 'right',
-      value: sidebarWidth,
-      min: skillSidebarMinWidth,
-      max: skillSidebarMaxWidth,
-    })
-    if (nextWidth === undefined) return
-
-    event.preventDefault()
-    event.stopPropagation()
-    setSidebarWidth(nextWidth)
   }
 
   const fileMutation = useMutation(
@@ -1176,30 +1108,6 @@ export function SkillFileTree({
           )}
           style={{ width: collapsed ? skillSidebarMinWidth : sidebarWidth }}
         >
-          {!collapsed && (
-            <div
-              role="separator"
-              aria-label={t(($) => $['skillManagement.detail.resizeSidebar'])}
-              aria-orientation="vertical"
-              aria-valuemax={skillSidebarMaxWidth}
-              aria-valuemin={skillSidebarMinWidth}
-              aria-valuenow={sidebarWidth}
-              aria-valuetext={t(($) => $['resize.width'], { ns: 'common', width: sidebarWidth })}
-              aria-controls={sidebarPanelId}
-              tabIndex={0}
-              className="group/resize absolute -inset-e-2 top-0 z-40 flex h-full w-4 cursor-col-resize touch-none items-center justify-center outline-hidden"
-              onKeyDown={handleSidebarResizeKeyDown}
-              onPointerDown={handleSidebarResizePointerDown}
-            >
-              <span
-                aria-hidden
-                className={cn(
-                  'absolute inset-e-1.25 h-10 w-0.5 rounded-full bg-state-base-handle opacity-0 transition-[height,background-color,opacity] group-hover/resize:opacity-100 group-focus-visible/resize:opacity-100',
-                  sidebarResizing && 'h-full bg-state-accent-solid opacity-100',
-                )}
-              />
-            </div>
-          )}
           <div data-testid="skill-detail-sidebar-header" className="flex shrink-0 items-center p-2">
             <DetailSidebarReturnLink href="/skills">
               {tCommon(($) => $['mainNav.skills'], { ns: 'navigation' })}
@@ -1635,6 +1543,18 @@ export function SkillFileTree({
             )}
           </div>
           <SkillSidebarAccountFooter />
+          {!collapsed && (
+            <ResizeHandle
+              side="inline-end"
+              value={sidebarWidth}
+              min={skillSidebarMinWidth}
+              max={skillSidebarMaxWidth}
+              aria-controls={sidebarPanelId}
+              aria-label={t(($) => $['skillManagement.detail.resizeSidebar'])}
+              onValueChange={setSidebarWidth}
+              onReset={() => setSidebarWidth(skillSidebarMinWidth)}
+            />
+          )}
         </div>
       </section>
     </>

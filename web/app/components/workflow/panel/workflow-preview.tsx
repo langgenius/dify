@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { useStore as useReactFlowStore } from 'reactflow'
 import ReasoningPanel from '@/app/components/base/chat/chat/answer/reasoning-panel'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import ResizeHandle from '@/app/components/base/resize-handle'
+import { ResizeHandle } from '@/app/components/base/resize-handle'
 import { TestRunGuidanceCard } from '@/app/components/evaluation/test-run-guidance-card'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
@@ -76,13 +76,7 @@ const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
         : undefined
   const isListening = useStore((s) => s.isListening)
   const showInputsPanel = useStore((s) => s.showInputsPanel)
-  const {
-    width: panelWidth,
-    minWidth,
-    maxWidth,
-    setDraftWidth,
-    commitWidth,
-  } = usePreviewPanelWidth()
+  const panelWidth = usePreviewPanelWidth()
   const isTriggerMode = useReactFlowStore((s) => isTriggerWorkflow(s.getNodes()))
   // Evaluation rejects trigger-started workflows, so do not send them there.
   const evaluationGuidanceHref =
@@ -147,19 +141,8 @@ const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
     <div
       id={panelId}
       className="relative flex h-full flex-col rounded-s-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl"
-      style={{ width: `${panelWidth}px` }}
+      style={{ width: `${panelWidth.value}px` }}
     >
-      <ResizeHandle
-        side="left"
-        value={panelWidth}
-        min={minWidth}
-        max={maxWidth}
-        controls={panelId}
-        label={t(($) => $['singleRun.testRun'], { ns: 'workflow' })}
-        onValueChange={setDraftWidth}
-        onValueCommitted={commitWidth}
-        className="absolute inset-s-0.75 top-1/2 bottom-0 z-50 h-6 w-0.75 cursor-col-resize bg-state-base-handle"
-      />
       <div className="flex items-center justify-between p-4 pb-1 text-base font-semibold text-text-primary">
         {`Test Run${workflowRunningData ? formatWorkflowRunIdentifier(workflowRunningData.result.finished_at, workflowRunningData.result.status) : ''}`}
         <div className="flex items-center gap-1">
@@ -406,6 +389,12 @@ const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
           )}
         </div>
       </div>
+      <ResizeHandle
+        side="inline-start"
+        {...panelWidth}
+        aria-controls={panelId}
+        aria-label={t(($) => $['singleRun.testRun'], { ns: 'workflow' })}
+      />
     </div>
   )
 }

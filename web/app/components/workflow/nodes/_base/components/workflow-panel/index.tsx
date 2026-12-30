@@ -14,7 +14,7 @@ import { useQueryState } from 'nuqs'
 import { memo, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import ResizeHandle from '@/app/components/base/resize-handle'
+import { ResizeHandle } from '@/app/components/base/resize-handle'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import {
   settingsQueryParamName,
@@ -162,16 +162,10 @@ const createBasePanel = (useLastRun: UseLastRun) =>
     const setPendingNodePanelFocusId = useStore((s) => s.setPendingNodePanelFocusId)
     const descriptionInputRef = useRef<HTMLTextAreaElement>(null)
 
-    const {
-      width: nodePanelWidth,
-      minWidth,
-      maxWidth,
-      setDraftWidth,
-      commitWidth,
-    } = useNodePanelWidth()
+    const panelWidth = useNodePanelWidth()
     const panelStyle = {
-      width: `${nodePanelWidth}px`,
-      '--workflow-node-panel-width': `${nodePanelWidth}px`,
+      width: `${panelWidth.value}px`,
+      '--workflow-node-panel-width': `${panelWidth.value}px`,
     } as CSSProperties
     const panelRef = useRef<HTMLDivElement>(null)
 
@@ -547,19 +541,6 @@ const createBasePanel = (useLastRun: UseLastRun) =>
           } as CSSProperties
         }
       >
-        <ResizeHandle
-          side="left"
-          value={nodePanelWidth}
-          min={minWidth}
-          max={maxWidth}
-          label={t(($) => $['panel.nodePanel'], { ns: 'workflow' })}
-          controls={panelId}
-          onValueChange={setDraftWidth}
-          onValueCommitted={commitWidth}
-          className="absolute -inset-s-1 top-0 flex h-full w-1 cursor-col-resize items-center justify-center"
-        >
-          <div className="h-10 w-0.5 rounded-xs bg-state-base-handle group-focus-visible/resize:h-full group-focus-visible/resize:bg-state-accent-solid hover:h-full hover:bg-state-accent-solid active:h-full active:bg-state-accent-solid"></div>
-        </ResizeHandle>
         <Tabs
           id={panelId}
           ref={panelRef}
@@ -773,6 +754,14 @@ const createBasePanel = (useLastRun: UseLastRun) =>
             </TabsPanel>
           )}
         </Tabs>
+        {!messageLogItem && (
+          <ResizeHandle
+            side="inline-start"
+            {...panelWidth}
+            aria-label={t(($) => $['panel.nodePanel'], { ns: 'workflow' })}
+            aria-controls={panelId}
+          />
+        )}
       </div>
     )
   })

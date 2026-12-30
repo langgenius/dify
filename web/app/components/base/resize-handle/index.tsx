@@ -1,20 +1,26 @@
-import type { ComponentProps, PointerEvent } from 'react'
+import type { MouseEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import { useEffect, useEffectEvent, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getKeyboardResizeValue } from './keyboard'
 
-type ResizeHandleProps = Pick<ComponentProps<'div'>, 'className' | 'children'> & {
-  side: 'left' | 'right' | 'top' | 'bottom'
+type Side = 'inline-start' | 'inline-end' | 'top' | 'bottom'
+
+type ResizeHandleProps = {
+  /** The edge of the panel that moves. */
+  side: Side
   value: number
   min: number
   max: number
-  label: string
-  controls: string
-  /** Called with each new size while the user resizes. */
   onValueChange: (value: number) => void
-  /** Called with the final size when a resize that changed it ends. */
-  onValueCommitted: (value: number) => void
+  /** Called once with the final size when a resize that changed it ends. Save preferences here. */
+  onValueCommitted?: (value: number) => void
+  /** Called on a double click, to give the panel its default size. */
+  onReset?: () => void
+  /** Names the panel being resized. */
+  'aria-label': string
+  'aria-controls': string
 }
 
 type Drag = {
@@ -25,39 +31,59 @@ type Drag = {
   changed: boolean
 }
 
-export default function ResizeHandle({
+// The line and its focus ring stay within 4px outside the panel, where a neighbour does not cover
+// them.
+const sideClassNames = {
+  'inline-start':
+    'inset-y-0 -inset-s-1 w-2.5 cursor-col-resize pointer-coarse:w-6 before:inset-y-0 before:inset-s-0.5 before:w-0.5 after:inset-s-0.5 after:top-1/2 after:h-10 after:w-0.5 after:-translate-y-1/2',
+  'inline-end':
+    'inset-y-0 -inset-e-1 w-2.5 cursor-col-resize pointer-coarse:w-6 before:inset-y-0 before:inset-e-0.5 before:w-0.5 after:inset-e-0.5 after:top-1/2 after:h-10 after:w-0.5 after:-translate-y-1/2',
+  top: 'inset-x-0 -top-1 h-2.5 cursor-row-resize pointer-coarse:h-6 before:inset-x-0 before:top-0.5 before:h-0.5 after:inset-x-0 after:top-0.5 after:mx-auto after:h-0.5 after:w-10',
+  bottom:
+    'inset-x-0 -bottom-1 h-2.5 cursor-row-resize pointer-coarse:h-6 before:inset-x-0 before:bottom-0.5 before:h-0.5 after:inset-x-0 after:bottom-0.5 after:mx-auto after:h-0.5 after:w-10',
+} satisfies Record<Side, string>
+
+/**
+ * Render it last inside the positioned element that has the panel's size, so its area lies over the
+ * content without a z-index. The owner holds the size, keeps it between `min` and `max`, and applies
+ * it without a transition so the edge follows the pointer.
+ */
+export function ResizeHandle({
   side,
   value,
   min,
   max,
-  label,
-  controls,
   onValueChange,
   onValueCommitted,
-  className,
-  children,
+  onReset,
+  ...ariaProps
 }: ResizeHandleProps) {
   const { t } = useTranslation(['common'])
-  const horizontal = side === 'left' || side === 'right'
+  const direction = useDirection()
   const dragRef = useRef<Drag>(null)
+  const pressPositionRef = useRef(0)
+  const horizontal = side === 'inline-start' || side === 'inline-end'
+  const physicalSide = horizontal
+    ? (side === 'inline-start') === (direction === 'ltr')
+      ? 'left'
+      : 'right'
+    : side
 
-  const getPosition = (event: PointerEvent) => (horizontal ? event.clientX : event.clientY)
+  const getPosition = (event: MouseEvent) => (horizontal ? event.clientX : event.clientY)
   const endDrag = () => {
     const drag = dragRef.current
     dragRef.current = null
-    if (drag?.changed) onValueCommitted(drag.value)
+    if (drag?.changed) onValueCommitted?.(drag.value)
   }
-
   // A handle removed during a drag gets no lostpointercapture.
   const endDragOnUnmount = useEffectEvent(endDrag)
   useEffect(() => () => endDragOnUnmount(), [])
 
   return (
     <div
+      {...ariaProps}
       role="separator"
       tabIndex={0}
-      aria-label={label}
-      aria-controls={controls}
       aria-orientation={horizontal ? 'vertical' : 'horizontal'}
       aria-valuemin={min}
       aria-valuemax={Math.max(min, max)}
@@ -71,12 +97,12 @@ export default function ResizeHandle({
         if (event.button !== 0 || dragRef.current) return
 
         event.currentTarget.setPointerCapture(event.pointerId)
+        pressPositionRef.current = getPosition(event)
         dragRef.current = {
           pointerId: event.pointerId,
           startPosition: getPosition(event),
           startValue: value,
-          // Measured limits can be fractional, while a drag reports whole pixels.
-          value: Math.round(value),
+          value,
           changed: false,
         }
       }}
@@ -85,9 +111,10 @@ export default function ResizeHandle({
         if (drag?.pointerId !== event.pointerId) return
 
         const moved = getPosition(event) - drag.startPosition
-        const growsForward = side === 'right' || side === 'bottom'
-        const next = Math.round(
-          Math.max(min, Math.min(drag.startValue + (growsForward ? moved : -moved), max)),
+        const growsForward = physicalSide === 'right' || physicalSide === 'bottom'
+        const next = Math.max(
+          min,
+          Math.min(drag.startValue + Math.round(growsForward ? moved : -moved), max),
         )
         if (next === drag.value) return
 
@@ -99,21 +126,27 @@ export default function ResizeHandle({
       onLostPointerCapture={(event) => {
         if (dragRef.current?.pointerId === event.pointerId) endDrag()
       }}
+      onDoubleClick={(event) => {
+        // A drag that starts right after a click also ends in a double click.
+        if (Math.abs(getPosition(event) - pressPositionRef.current) < 4) onReset?.()
+      }}
       onKeyDown={(event) => {
-        const next = getKeyboardResizeValue(event, { side, value, min, max })
+        const next = getKeyboardResizeValue(event, { side: physicalSide, value, min, max })
         if (next === undefined) return
         event.preventDefault()
         event.stopPropagation()
         if (next === value) return
         onValueChange(next)
-        onValueCommitted(next)
+        onValueCommitted?.(next)
       }}
       className={cn(
-        'group/resize touch-none rounded-sm select-none focus-visible:bg-state-accent-solid focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
-        className,
+        'absolute touch-none outline-hidden select-none',
+        // Line along the edge
+        'before:absolute before:rounded-full before:bg-state-accent-solid before:opacity-0 hover:before:opacity-100 active:before:opacity-100',
+        // Grip
+        'after:absolute after:rounded-full after:bg-state-base-handle after:outline-state-accent-solid hover:after:bg-transparent focus-visible:after:outline-2 focus-visible:after:outline-solid active:after:bg-transparent',
+        sideClassNames[side],
       )}
-    >
-      {children}
-    </div>
+    />
   )
 }

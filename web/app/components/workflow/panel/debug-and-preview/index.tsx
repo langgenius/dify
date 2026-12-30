@@ -7,7 +7,7 @@ import { noop } from 'es-toolkit/function'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes } from 'reactflow'
-import ResizeHandle from '@/app/components/base/resize-handle'
+import { ResizeHandle } from '@/app/components/base/resize-handle'
 import { useWorkflowInteractions } from '../../hooks/use-workflow-panel-interactions'
 import { BlockEnum } from '../../types'
 import { usePreviewPanelWidth } from '../panel-width'
@@ -44,35 +44,16 @@ const DebugAndPreview = () => {
     chatRef.current.handleRestart()
   }
 
-  const {
-    width: panelWidth,
-    minWidth,
-    maxWidth,
-    setDraftWidth,
-    commitWidth,
-  } = usePreviewPanelWidth()
+  const panelWidth = usePreviewPanelWidth()
 
   return (
     <div className="relative h-full">
-      <ResizeHandle
-        side="left"
-        value={panelWidth}
-        min={minWidth}
-        max={maxWidth}
-        controls={panelId}
-        label={t(($) => $['common.debugAndPreview'], { ns: 'workflow' })}
-        onValueChange={setDraftWidth}
-        onValueCommitted={commitWidth}
-        className="absolute -inset-s-1 top-0 flex h-full w-1 cursor-col-resize items-center justify-center"
-      >
-        <div className="h-10 w-0.5 rounded-xs bg-state-base-handle group-focus-visible/resize:h-full group-focus-visible/resize:bg-state-accent-solid hover:h-full hover:bg-state-accent-solid active:h-full active:bg-state-accent-solid"></div>
-      </ResizeHandle>
       <div
         id={panelId}
         className={cn(
           'relative flex h-full flex-col rounded-s-2xl border border-e-0 border-components-panel-border bg-chatbot-bg shadow-xl',
         )}
-        style={{ width: `${panelWidth}px` }}
+        style={{ width: `${panelWidth.value}px` }}
       >
         <div className="flex shrink-0 items-center justify-between px-4 pt-3 pb-2 system-xl-semibold text-text-primary">
           <div className="h-8">
@@ -137,6 +118,12 @@ const DebugAndPreview = () => {
           />
         </div>
       </div>
+      <ResizeHandle
+        side="inline-start"
+        {...panelWidth}
+        aria-controls={panelId}
+        aria-label={t(($) => $['common.debugAndPreview'], { ns: 'workflow' })}
+      />
     </div>
   )
 }

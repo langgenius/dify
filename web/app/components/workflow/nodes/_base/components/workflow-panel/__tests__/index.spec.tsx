@@ -541,6 +541,17 @@ it('resizes through the keyboard and persists the chosen width', async () => {
   expect(handle).not.toHaveFocus()
 })
 
+it('returns to the default width on a double click', async () => {
+  localStorage.setItem('workflow-node-panel-width', '480')
+  const user = userEvent.setup()
+  renderPanel()
+  const handle = screen.getByRole('separator', { name: 'workflow.panel.nodePanel' })
+  expect(handle).toHaveAttribute('aria-valuenow', '480')
+  await user.dblClick(handle)
+  expect(handle).toHaveAttribute('aria-valuenow', '400')
+  expect(localStorage.getItem('workflow-node-panel-width')).toBeNull()
+})
+
 it('clamps keyboard resizing to the available width and preserves unrelated keys', async () => {
   const user = userEvent.setup()
   const { store } = renderPanel()
@@ -563,6 +574,21 @@ it('clamps keyboard resizing to the available width and preserves unrelated keys
   } finally {
     document.removeEventListener('keydown', onKeyDown)
   }
+})
+
+it('cannot be resized while a message log fixes its width', () => {
+  const { store } = renderPanel()
+  const name = 'workflow.panel.nodePanel'
+  expect(screen.getByRole('separator', { name })).toBeInTheDocument()
+  act(() =>
+    store.getState().setMessageLogItem({
+      id: 'message-1',
+      content: 'Answer',
+      isAnswer: true,
+      workflow_run_id: 'run-1',
+    }),
+  )
+  expect(screen.queryByRole('separator', { name })).not.toBeInTheDocument()
 })
 
 it('compresses the panel while preview space grows and restores the preferred width after', async () => {
