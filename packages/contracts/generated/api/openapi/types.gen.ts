@@ -1678,7 +1678,8 @@ export type PluginDependencyPackage = {
 export type PluginDependencyType = 'github' | 'marketplace' | 'package'
 
 export type PluginInstallPayload = {
-  identifiers: Array<string>
+  identifiers?: Array<string> | null
+  package?: Blob | File | null
 }
 
 export type PluginInstallTaskStatus = 'failed' | 'pending' | 'running' | 'success'
