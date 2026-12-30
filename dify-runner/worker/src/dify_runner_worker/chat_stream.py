@@ -196,7 +196,7 @@ class ChatStream:
             if usage := self.usage_payload():
                 meta["usage"] = usage
             if self.retriever_resources:
-                meta["self.retriever_resources"] = list(self.retriever_resources)
+                meta["retriever_resources"] = list(self.retriever_resources)
         return meta
 
     def flush_pending_mod_chunks(self, *, force=False):
