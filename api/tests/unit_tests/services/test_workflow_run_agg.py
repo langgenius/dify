@@ -12,10 +12,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from clients.agent_backend import FakeAgentBackendRunClient, FakeAgentBackendScenario
-from core.app.apps.pipeline.pipeline_runner import PipelineRunner
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfig
-from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
-from core.app.apps.workflow.app_runner import WorkflowAppRunner
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
     AppQueueEvent,
@@ -26,8 +23,6 @@ from core.app.entities.queue_entities import (
     QueueWorkflowPausedEvent,
     QueueWorkflowSucceededEvent,
 )
-from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig, WorkflowResumptionContext
-from core.app.layers.trigger_post_layer import TriggerPostLayer
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.helper import encrypter
 from core.human_input_v2.shared.values import AccountId
@@ -81,10 +76,15 @@ from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.file_adapters import build_file_service
 from services.human_input_v2.submission_service import HumanInputSubmissionService
 from services.workflow_pause_service import load_workflow_pause_snapshot
-from services.workflow_run_agg import WorkflowRunAgg
-from tasks.app_generate.workflow_execute_task import resume_app_execution
 from tasks.human_input_im_card_tasks import update_human_input_im_card_task
+from tests.helpers.app_queue_manager import WorkflowAppQueueManager
+from tests.helpers.approval_dispatch import observe_dispatch
+from tests.helpers.pause_context import PauseStateLayerConfig, WorkflowResumptionContext
+from tests.helpers.pipeline_reference import PipelineRunner
+from tests.helpers.trigger_post_layer import TriggerPostLayer
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.workflow_run_agg import WorkflowRunAgg
+from tests.helpers.workflow_runner import WorkflowAppRunner
 from tests.unit_tests.core.app.apps.pipeline.test_pipeline_runner import (
     _build_app_generate_entity,
     _build_runner,
@@ -482,7 +482,7 @@ class TestWorkflowRunAggCases:
     @pytest.fixture
     def _local_storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
-        from core.app.apps import workflow_app_runner
+        from tests.helpers import workflow_app_runner
 
         monkeypatch.setattr(
             workflow_app_runner.dispatch_human_input_form_delivery_task, "apply_async", lambda **_kwargs: None
@@ -571,11 +571,11 @@ class TestWorkflowRunAggCases:
             return ["workspace-1"]
 
         monkeypatch.setattr(
-            "core.workflow.nodes.agent_v2.workspace_retirement_layer.WorkflowAgentWorkspaceStore.retire_workflow_run",
+            "tests.helpers.workspace_retirement_layer.WorkflowAgentWorkspaceStore.retire_workflow_run",
             retire,
         )
         monkeypatch.setattr(
-            "core.workflow.nodes.agent_v2.workspace_retirement_layer.enqueue_agent_resource_collection",
+            "tests.helpers.workspace_retirement_layer.enqueue_agent_resource_collection",
             lambda **kwargs: collections.append(kwargs),
         )
         runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
@@ -641,9 +641,9 @@ class TestWorkflowRunAggCases:
 
     @staticmethod
     def test_late_form_submission_is_refreshed_before_the_real_queue_closes(sqlite_session: Session) -> None:
-        from core.app.apps.workflow_app_runner import WorkflowBasedAppRunner
         from core.workflow.nodes.human_input.enums import HumanInputFormStatus
         from graphon.engine_events import NodeRunStartedEvent
+        from tests.helpers.workflow_app_runner import WorkflowBasedAppRunner
         from tests.unit_tests.core.app.apps.test_workflow_app_runner import (
             _make_paused_workflow,
             _resume_events,
@@ -918,11 +918,11 @@ class TestWorkflowRunAggCases:
         monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
     ) -> None:
-        from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
         from core.app.entities.task_entities import WorkflowPauseStreamResponse
         from core.workflow.nodes.human_input.enums import HumanInputFormStatus
         from core.workflow.system_variables import build_system_variables
         from graphon.entities import WorkflowStartReason
+        from tests.helpers.workflow_response_converter import WorkflowResponseConverter
 
         clock = [100.0]
         monkeypatch.setattr("repositories.entities.workflow_execution.perf_counter", lambda: clock[0])
@@ -1268,7 +1268,6 @@ def test_chatflow_resumes_an_external_wait_after_streaming_a_child_answer(
     from flask import Flask
 
     from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfig
-    from core.app.apps.advanced_chat.app_runner import AdvancedChatAppRunner
     from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
     from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity
     from core.app.entities.queue_entities import QueueTextChunkEvent
@@ -1280,6 +1279,7 @@ def test_chatflow_resumes_an_external_wait_after_streaming_a_child_answer(
     from services.external_agents.contracts import ExternalOrigin
     from services.external_agents.runtime_contracts import LocalState, RuntimeScope
     from services.external_agents.workflow_runtime import ExternalNodeJob
+    from tests.helpers.advanced_chat_runner import AdvancedChatAppRunner
     from tests.helpers.unit.model_factories import make_app, make_conversation, make_message
     from tests.unit_tests.repositories.external_agents.test_runtime_repository import NOW, RemoteAgent, command, service
 
@@ -1711,7 +1711,7 @@ def resume_requests(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[dic
     monkeypatch.setattr(encrypter, "decrypt_token", lambda _tenant, token: cipher.decrypt(token.encode()).decode())
     monkeypatch.setattr(update_human_input_im_card_task, "apply_async", lambda **_kwargs: None)
     requests: list[dict[str, object]] = []
-    monkeypatch.setattr(resume_app_execution, "apply_async", lambda **kwargs: requests.append(kwargs))
+    observe_dispatch(monkeypatch, lambda **kwargs: requests.append(kwargs))
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
     return requests
 

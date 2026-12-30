@@ -423,6 +423,19 @@ jobs:
       - name: Install dependencies
         run: uv sync --project api --dev
 
+      - name: Setup Go for workflow integration tests
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: dify-runner/go.mod
+          cache-dependency-path: dify-runner/go.sum
+
+      - name: Build workflow Runner and install Graphon worker
+        working-directory: dify-runner
+        run: |
+          uv sync --project worker --locked --python 3.12
+          go build -o worker/.venv/bin/dify-runner ./cmd/dify-runner
+          echo "DIFY_RUNNER_TEST_BINARY=$PWD/worker/.venv/bin/dify-runner" >> "$GITHUB_ENV"
+
       - name: Run Integration Tests
         run: |
           uv run --project api pytest \

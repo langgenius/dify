@@ -3,7 +3,7 @@
 import hashlib
 import hmac
 import json
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from typing import Literal, override
 from urllib.parse import urlsplit
@@ -70,7 +70,7 @@ from services.app_runtime import (
     expand_secret_handles,
     expand_secret_handles_in_json,
     http_node_spec,
-    is_supported_agent_v2_node,
+    is_supported_agent_node,
     redact_secrets_in_json_to_handles,
     redact_secrets_to_handles,
     resolve_http_auth_header,
@@ -184,6 +184,8 @@ class RuntimeHost(
         on_run_finished: OnRunFinishedFn | None = None,
         retrieve_v2: RetrieveKnowledgeV2Fn | None = None,
         stream_agent_node: StreamAgentNodeFn | None = None,
+        evaluation_cancelled: Callable[[str], bool] | None = None,
+        pipeline_handler: Callable[[Run, str, str, dict], Iterator[bytes]] | None = None,
     ) -> None:
         """Fail closed on a missing key or characters invalid for gRPC metadata."""
         if not key or not key.isascii() or not key.isprintable() or " " in key:
@@ -195,6 +197,8 @@ class RuntimeHost(
         self._retrieve = retrieve
         self._retrieve_v2 = retrieve_v2
         self._stream_agent_node = stream_agent_node
+        self._evaluation_cancelled = evaluation_cancelled
+        self._pipeline_handler = pipeline_handler
         self._allow_approval = allow_approval
         self._execute_code = execute_code
         self._render_template = render_template
@@ -213,20 +217,16 @@ class RuntimeHost(
         self._run_extras: dict[str, tuple[str, str, dict[str, JsonValue]]] = {}
 
     def _uploads(self, run: Run, task_id: str, ids: list[str], path: tuple[str, ...], node_id: str) -> list[Upload]:
-        """Separate existing local sys.files access from named standalone extractor grants."""
-        if node_id or path:
-            if (
-                task_id
-                or not node_id
-                or len(ids) != 1
-                or len(path) > min(32, self._max_depth)
-                or any(not part or len(part) > 255 for part in (*path, node_id))
-            ):
-                raise ValueError("Invalid extractor scope")
-            return [self._store.extractor_file(run, path, node_id, str(UUID(ids[0])))]
-        if run.revision.generation or UUID(task_id).version != 4 or not 1 <= len(ids) <= 32:
-            raise ValueError("Invalid upload request")
-        return self._store.uploads(run, str(UUID(task_id)), [str(UUID(i)) for i in ids])
+        """Only a scoped Runner extractor may request an upload grant."""
+        if (
+            task_id
+            or not node_id
+            or len(ids) != 1
+            or len(path) > min(32, self._max_depth)
+            or any(not part or len(part) > 255 for part in (*path, node_id))
+        ):
+            raise ValueError("Invalid extractor scope")
+        return [self._store.extractor_file(run, path, node_id, str(UUID(ids[0])))]
 
     @override
     def AuthorizeFiles(self, request: rt.AuthorizeFilesRequest, context: grpc.ServicerContext) -> rt.RunFileContext:
@@ -390,16 +390,13 @@ class RuntimeHost(
         """Admit text prompts only for the pinned model of an active node."""
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
-            local_task = UUID(request.local_task_id) if request.local_task_id else None
-            # Local generators issue UUID4; standalone tasks are host-derived UUID5.
-            if local_task and local_task.version != 4:
-                raise ValueError("Invalid local task")
-            task_id = str(local_task) if local_task else None
+            if request.local_task_id:
+                raise UnsupportedWorkflowError("Local model invocation is retired")
             path = tuple(request.workflow_tool_path)
             if len(path) > min(32, self._max_depth) or any(not node or len(node) > 256 for node in path):
                 raise ValueError("Invalid Workflow Tool path")
-            graph = self._store.active_graph(run, local_task_id=task_id, tool_path=path)
-            run_env = self._store.active_run_env(run, local_task_id=task_id)
+            graph = self._store.active_graph(run, tool_path=path)
+            run_env = self._store.active_run_env(run)
             model = selected_model(graph, request.node_id, llm_env_vars=run_env.llm_vars)
             if request.model != rt.ModelRef(provider=model.provider, model=model.name, model_type=EnvVarValueType.LLM):
                 raise UnsupportedWorkflowError("Model configuration mismatch")
@@ -438,7 +435,7 @@ class RuntimeHost(
         """Estimate token count for prompt messages under an active run's tenant model."""
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
-            self._store.active_graph(run, local_task_id=None, tool_path=())
+            self._store.active_graph(run, tool_path=())
             messages = TypeAdapter(list[Message]).validate_json(request.input_json)
             model = ChatModel(provider=request.model.provider, name=request.model.model, mode="chat")
             if self._count_tokens is not None:
@@ -452,7 +449,7 @@ class RuntimeHost(
         """Apply configured host input moderation for an active run."""
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
-            self._store.active_graph(run, local_task_id=None, tool_path=())
+            self._store.active_graph(run, tool_path=())
             if self._moderate_input is None:
                 return rt.ModerateResponse(blocked=False)
             inputs = _object.validate_json(request.inputs_json or b"{}")
@@ -468,7 +465,7 @@ class RuntimeHost(
         """Apply configured host output moderation for an active run."""
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
-            self._store.active_graph(run, local_task_id=None, tool_path=())
+            self._store.active_graph(run, tool_path=())
             if self._moderate_output is None:
                 return rt.ModerateResponse(blocked=False)
             result = self._moderate_output(run, request.text)
@@ -555,7 +552,7 @@ class RuntimeHost(
                 raise ValueError("Expected ToolFileHeader as first chunk")
             header = first.header
             run = self._run(context, header.run_id, header.identity)
-            self._store.active_graph(run, local_task_id=None, tool_path=())
+            self._store.active_graph(run, tool_path=())
             if not header.name or len(header.name) > 255 or len(header.mime_type) > 255:
                 raise ValueError("Invalid tool file header")
             buf = bytearray()
@@ -582,11 +579,11 @@ class RuntimeHost(
     def InvokeAgentNode(
         self, request: rt.InvokeAgentNodeRequest, context: grpc.ServicerContext
     ) -> Iterator[rt.AgentNodeEvent]:
-        """Proxy an admitted Agent V2 node (dify_agent / external_a2a); strictly reject Agent V1."""
+        """Authorize Agent calls against the active graph before resolving variables."""
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
             if self._stream_agent_node is None:
-                raise UnsupportedWorkflowError("Agent V2 execution disabled")
+                raise UnsupportedWorkflowError("Agent execution disabled")
             if (
                 not request.node_id
                 or len(request.node_id) > 255
@@ -598,22 +595,26 @@ class RuntimeHost(
                 or len(request.granted_upload_file_ids) > 64
                 or len(request.granted_tool_file_ids) > 64
             ):
-                raise ValueError("Invalid Agent V2 invocation request")
+                raise ValueError("Invalid Agent invocation request")
             path = tuple(request.workflow_tool_path)
             if len(path) > min(32, self._max_depth) or any(not node or len(node) > 256 for node in path):
                 raise ValueError("Invalid Workflow Tool path")
-            graph = self._store.active_graph(run, local_task_id=None, tool_path=path)
+            graph = self._store.active_graph(run, tool_path=path)
             nodes = _object.validate_json(graph).get("nodes")
             node_cfg: dict[str, JsonValue] | None = None
             if isinstance(nodes, list):
                 for entry in nodes:
-                    if isinstance(entry, dict) and entry.get("id") == request.node_id and isinstance(entry.get("data"), dict):
+                    if (
+                        isinstance(entry, dict)
+                        and entry.get("id") == request.node_id
+                        and isinstance(entry.get("data"), dict)
+                    ):
                         node_cfg = entry["data"]
                         break
             if node_cfg is None or node_cfg.get("type") not in ("agent", AGENT_V2_EDITOR_NODE_TYPE):
-                raise MissingPublicationError("Agent V2 node unavailable")
-            if not is_supported_agent_v2_node(node_cfg):
-                raise UnsupportedWorkflowError("Agent V1 nodes are not supported")
+                raise MissingPublicationError("Agent node unavailable")
+            if not is_supported_agent_node(node_cfg):
+                raise UnsupportedWorkflowError("Unsupported Agent configuration")
             run_env = self._store.active_run_env(run)
             handle_to_plain, plain_to_handle, plaintexts = self._secret_maps(run, run_env)
             raw_vars_doc = _object.validate_json(request.resolved_variables_json or b"{}")
@@ -659,7 +660,7 @@ class RuntimeHost(
                     )
                     remaining -= len(safe_text.encode()) + len(payload_bytes)
                     if remaining < 0:
-                        raise UnsupportedWorkflowError("Agent V2 output too large")
+                        raise UnsupportedWorkflowError("Agent output too large")
                     yield rt.AgentNodeEvent(
                         event_type=ev.event_type,
                         text=safe_text,
@@ -679,7 +680,7 @@ class RuntimeHost(
                 raise UnsupportedWorkflowError("Sandbox code execution disabled")
             if not request.node_id or len(request.node_id) > 255 or len(request.inputs_json) > 1 << 20:
                 raise ValueError("Invalid code execution request")
-            graph = self._store.active_graph(run, local_task_id=None, tool_path=())
+            graph = self._store.active_graph(run, tool_path=())
             run_env = self._store.active_run_env(run)
             handle_to_plain, plain_to_handle, plaintexts = self._secret_maps(run, run_env)
             spec = code_node_spec(graph, request.node_id)
@@ -718,7 +719,7 @@ class RuntimeHost(
                 raise UnsupportedWorkflowError("Sandbox template rendering disabled")
             if not request.node_id or len(request.node_id) > 255 or len(request.inputs_json) > 1 << 20:
                 raise ValueError("Invalid template request")
-            graph = self._store.active_graph(run, local_task_id=None, tool_path=())
+            graph = self._store.active_graph(run, tool_path=())
             run_env = self._store.active_run_env(run)
             handle_to_plain, plain_to_handle, plaintexts = self._secret_maps(run, run_env)
             spec = template_node_spec(graph, request.node_id)
@@ -762,7 +763,7 @@ class RuntimeHost(
             parsed = urlsplit(request.url)
             if parsed.scheme not in ("http", "https") or not parsed.hostname:
                 raise ValueError("Invalid HTTP URL")
-            graph = self._store.active_graph(run, local_task_id=None, tool_path=())
+            graph = self._store.active_graph(run, tool_path=())
             run_env = self._store.active_run_env(run)
             handle_to_plain, _, plaintexts = self._secret_maps(run, run_env)
             spec = http_node_spec(graph, request.node_id)
@@ -847,6 +848,31 @@ class RuntimeHost(
             )
 
     @override
+    def InvokeDatasource(
+        self, request: rt.PipelineNodeRequest, context: grpc.ServicerContext
+    ) -> Iterator[rt.PipelineNodeResult]:
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            if not self._pipeline_handler or request.inputs_json or not request.node_execution_id:
+                raise UnsupportedWorkflowError("Invalid datasource operation")
+            for payload in self._pipeline_handler(run, request.node_id, "datasource", {}):
+                if not context.is_active():
+                    return
+                yield rt.PipelineNodeResult(outputs_json=payload)
+
+    @override
+    def IndexKnowledgeNode(
+        self, request: rt.PipelineNodeRequest, context: grpc.ServicerContext
+    ) -> rt.PipelineNodeResult:
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            inputs = _object.validate_json(request.inputs_json)
+            if not self._pipeline_handler or not request.node_execution_id or set(inputs) != {"chunks"}:
+                raise UnsupportedWorkflowError("Invalid pipeline index operation")
+            (payload,) = self._pipeline_handler(run, request.node_id, "knowledge-index", inputs)
+            return rt.PipelineNodeResult(outputs_json=payload)
+
+    @override
     def RetrieveKnowledge(self, request: rt.KnowledgeQuery, context: grpc.ServicerContext) -> rt.KnowledgeResult:
         """Require host-pinned datasets and config; never accept dataset overrides or provider config."""
         with _boundary(context):
@@ -920,7 +946,7 @@ class RuntimeHost(
         """Return authorized attachment descriptors for retrieved segment IDs."""
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
-            self._store.active_graph(run, local_task_id=None, tool_path=())
+            self._store.active_graph(run, tool_path=())
             if self._load_attachments is None or not request.segment_ids:
                 return rt.AttachmentList()
             if len(request.segment_ids) > 64:
@@ -962,12 +988,16 @@ class RuntimeHost(
             path = tuple(request.workflow_tool_path)
             if len(path) > min(32, self._max_depth) or any(not node or len(node) > 256 for node in path):
                 raise ValueError("Invalid Workflow Tool path")
-            graph = self._store.active_graph(run, local_task_id=None, tool_path=path)
+            graph = self._store.active_graph(run, tool_path=path)
             nodes = _object.validate_json(graph).get("nodes")
             matched = False
             if isinstance(nodes, list):
                 for entry in nodes:
-                    if isinstance(entry, dict) and entry.get("id") == request.node_id and isinstance(entry.get("data"), dict):
+                    if (
+                        isinstance(entry, dict)
+                        and entry.get("id") == request.node_id
+                        and isinstance(entry.get("data"), dict)
+                    ):
                         matched = entry["data"].get("type") == KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE
                         break
             if not matched:
@@ -976,13 +1006,13 @@ class RuntimeHost(
             handle_to_plain, plain_to_handle, plaintexts = self._secret_maps(run, run_env)
             query = expand_secret_handles(request.query, handle_to_plain)
             query_files = (
-                TypeAdapter(list[JsonValue]).validate_json(request.query_files_json)
-                if request.query_files_json
-                else []
+                TypeAdapter(list[JsonValue]).validate_json(request.query_files_json) if request.query_files_json else []
             )
             if handle_to_plain and query_files:
                 query_files = [expand_secret_handles_in_json(f, handle_to_plain) for f in query_files]
-            manual_vars = _object.validate_json(request.manual_filter_vars_json) if request.manual_filter_vars_json else {}
+            manual_vars = (
+                _object.validate_json(request.manual_filter_vars_json) if request.manual_filter_vars_json else {}
+            )
             if handle_to_plain and manual_vars:
                 manual_vars = {k: expand_secret_handles_in_json(v, handle_to_plain) for k, v in manual_vars.items()}
             try:
@@ -1029,7 +1059,34 @@ class RuntimeHost(
         if identity.scope.deployment_id:
             raise UnsupportedWorkflowError("Deployments are unsupported")
         attempt = str(UUID(identity.attempt_id)) if identity.attempt_id else ""
-        return Run(scope.revision(), str(UUID(run_id)), str(UUID(identity.end_user_id)), attempt)
+        task = str(UUID(identity.evaluation_task_id)) if identity.evaluation_task_id else ""
+        if (task and attempt) or (identity.capture_agent_evaluation_trace and not task):
+            raise ValueError("Invalid evaluation identity")
+        if identity.internal_source or identity.internal_actor_role:
+            if (
+                task
+                or attempt
+                or identity.internal_source
+                not in (
+                    RunnerInvokeFrom.PLUGIN,
+                    RunnerInvokeFrom.WORKFLOW_TOOL,
+                    RunnerInvokeFrom.PIPELINE,
+                    RunnerInvokeFrom.PREVIEW,
+                    RunnerInvokeFrom.FREE_NODE,
+                )
+                or identity.internal_actor_role not in ("account", "end-user")
+            ):
+                raise ValueError("Invalid internal actor")
+        return Run(
+            scope.revision(),
+            str(UUID(run_id)),
+            str(UUID(identity.end_user_id)),
+            attempt,
+            task,
+            identity.capture_agent_evaluation_trace,
+            identity.internal_source,
+            identity.internal_actor_role,
+        )
 
     @override
     def Describe(self, request: rt.DescribeRuntimeRequest, context: grpc.ServicerContext) -> rt.RuntimeDescriptor:
@@ -1049,10 +1106,10 @@ class RuntimeHost(
             ],
             features={
                 "start_run": True,
-                "verify_local_pause": True,
                 "scheduled_pause": True,
                 "human_input_v2_approval": self._allow_approval,
                 "invoke_tool": self._stream_tool is not None,
+                "invoke_agent_v1": self._stream_agent_node is not None,
                 "invoke_agent_v2": self._stream_agent_node is not None,
                 "retrieve_knowledge": self._retrieve is not None,
                 "retrieve_knowledge_v2": self._retrieve_v2 is not None,
@@ -1062,7 +1119,6 @@ class RuntimeHost(
                 "finish_run": True,
                 "invoke_model_stream": True,
                 "node_execution_metadata": True,
-                "local_upload_stream": True,
             },
             limits={"bundle_bytes": 4 << 20},
         )
@@ -1076,7 +1132,29 @@ class RuntimeHost(
             self._authenticate(context)
             revision = _Scope.model_validate(request, from_attributes=True).revision()
             user = str(UUID(request.verify_for_end_user_id)) if request.verify_for_end_user_id else None
-            if user:
+            if request.internal_source:
+                if (
+                    user
+                    or request.evaluation_account_id
+                    or request.internal_source
+                    not in (
+                        RunnerInvokeFrom.PLUGIN,
+                        RunnerInvokeFrom.WORKFLOW_TOOL,
+                        RunnerInvokeFrom.PIPELINE,
+                        RunnerInvokeFrom.PREVIEW,
+                        RunnerInvokeFrom.FREE_NODE,
+                    )
+                ):
+                    raise ValueError("Invalid internal revision scope")
+                data = _bundle(revision, self._store.publication(revision, internal_source=request.internal_source))
+            elif request.evaluation_account_id:
+                if user:
+                    raise ValueError("Conflicting revision actors")
+                data = _bundle(
+                    revision,
+                    self._store.publication(revision, evaluation_account_id=str(UUID(request.evaluation_account_id))),
+                )
+            elif user:
                 graph = self._store.graph(revision, user)
                 bundle = rt.RevisionBundle(revision_id=revision.revision_id)
                 bundle.graph_sha256 = hashlib.sha256(graph.encode()).digest()
@@ -1138,76 +1216,59 @@ class RuntimeHost(
 
     @override
     def LoadResumeContext(self, request: rt.LoadResumeRequest, context: grpc.ServicerContext) -> rt.ResumeContext:
-        """Claim a standalone checkpoint or verify an embedded one without consuming it."""
+        """Claim a Runner checkpoint for the exact paused owner."""
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
-            if not request.local_task_id:
-                pause_id = str(UUID(request.pause_id))
-                owner = _runner_owner(request.runner if request.HasField("runner") else None)
-                resume = self._store.claim_pause(
-                    run,
-                    pause_id,
-                    request.pause_type or PauseType.SCHEDULED_PAUSE,
-                    owner=owner,
-                    secret_handle_fn=lambda name: secret_handle(self._key, run.run_id, name),
-                )
-                outcome = resume.approval
-                all_outcomes = resume.approvals if resume.approvals else ((outcome,) if outcome else ())
-                bundle = _bundle(run.revision, resume.publication)
-
-                def _to_form_pb(item) -> rt.FormOutcome:
-                    return rt.FormOutcome(
-                        node_id=item.node_id,
-                        execution_id=item.execution_id,
-                        content=item.content,
-                        action_id=item.action_id,
-                        action_title=item.action_title,
-                        timeout_unix=item.timeout_unix,
-                        form_data_json=json.dumps(item.form_data, ensure_ascii=False).encode()
-                        if item.form_data
-                        else b"",
-                    )
-
-                return rt.ResumeContext(
-                    form=_to_form_pb(outcome) if outcome else None,
-                    forms=[_to_form_pb(item) for item in all_outcomes],
-                    revision_id=run.revision.revision_id,
-                    generation=run.revision.generation,
-                    pause_id=pause_id,
-                    checkpoint=resume.checkpoint,
-                    last_seq=resume.last_seq,
-                    previous_answer=resume.previous_answer,
-                    response_stream_filter_state=resume.response_stream_filter_state,
-                    revision_bundle=bundle,
-                    identity=rt.RunIdentity(
-                        scope=request.identity.scope, end_user_id=run.end_user_id, attempt_id=resume.run.attempt_id
-                    ),
-                    context=rt.StartRunContext(
-                        task_id=resume.run.task_id,
-                        conversation_id=resume.conversation_id,
-                        message_id=resume.message_id,
-                        authorized_scope=request.identity.scope,
-                        bundle_sha256=hashlib.sha256(bundle).digest(),
-                        persist_node_executions=True,
-                        environment_variables_json=resume.environment,
-                        system_variables_json=resume.system_variables,
-                    ),
-                )
-            task = UUID(request.local_task_id)
-            if run.attempt_id or run.revision.generation or task.version != 4:
-                raise UnsupportedWorkflowError("Only embedded pause verification is supported")
+            if request.local_task_id:
+                raise UnsupportedWorkflowError("Local resume is retired")
             pause_id = str(UUID(request.pause_id))
-            pause = self._store.local_pause(run, str(task), pause_id)
-            digest = hashlib.sha256()
-            for chunk in self._read_storage(pause.key):
-                if not context.is_active():
-                    raise RunConflictError("Pause verification cancelled")
-                digest.update(chunk)
+            owner = _runner_owner(request.runner if request.HasField("runner") else None)
+            resume = self._store.claim_pause(
+                run,
+                pause_id,
+                request.pause_type or PauseType.SCHEDULED_PAUSE,
+                owner=owner,
+                secret_handle_fn=lambda name: secret_handle(self._key, run.run_id, name),
+            )
+            outcome = resume.approval
+            all_outcomes = resume.approvals or ((outcome,) if outcome else ())
+            bundle = _bundle(run.revision, resume.publication)
+
+            def _to_form_pb(item) -> rt.FormOutcome:
+                return rt.FormOutcome(
+                    node_id=item.node_id,
+                    execution_id=item.execution_id,
+                    content=item.content,
+                    action_id=item.action_id,
+                    action_title=item.action_title,
+                    timeout_unix=item.timeout_unix,
+                    form_data_json=json.dumps(item.form_data, ensure_ascii=False).encode() if item.form_data else b"",
+                )
+
             return rt.ResumeContext(
+                form=_to_form_pb(outcome) if outcome else None,
+                forms=[_to_form_pb(item) for item in all_outcomes],
                 revision_id=run.revision.revision_id,
+                generation=run.revision.generation,
                 pause_id=pause_id,
-                checkpoint_sha256=digest.digest(),
-                graph_sha256=hashlib.sha256(pause.graph.encode()).digest(),
+                checkpoint=resume.checkpoint,
+                last_seq=resume.last_seq,
+                previous_answer=resume.previous_answer,
+                response_stream_filter_state=resume.response_stream_filter_state,
+                revision_bundle=bundle,
+                identity=rt.RunIdentity(
+                    scope=request.identity.scope, end_user_id=run.end_user_id, attempt_id=resume.run.attempt_id
+                ),
+                context=rt.StartRunContext(
+                    task_id=resume.run.task_id,
+                    conversation_id=resume.conversation_id,
+                    message_id=resume.message_id,
+                    authorized_scope=request.identity.scope,
+                    bundle_sha256=hashlib.sha256(bundle).digest(),
+                    persist_node_executions=True,
+                    environment_variables_json=resume.environment,
+                    system_variables_json=resume.system_variables,
+                ),
             )
 
     @override
@@ -1226,6 +1287,7 @@ class RuntimeHost(
                     "",
                     RuntimeExecutionMode.NORMAL,
                     RuntimeExecutionMode.DRAFT,
+                    RuntimeExecutionMode.SINGLE_STEP,
                     *SINGLE_CONTAINER_EXECUTION_MODES,
                 )
                 or request.file_ids
@@ -1233,7 +1295,61 @@ class RuntimeHost(
                 raise UnsupportedWorkflowError("Only published and draft workflow/chatflow runs are supported")
             trigger_delivery_id = str(UUID(request.trigger_delivery_id)) if request.trigger_delivery_id else ""
             invoke_from = request.invoke_from
-            if request.execution_mode in (RuntimeExecutionMode.DRAFT, *SINGLE_CONTAINER_EXECUTION_MODES):
+            pipeline = run.internal_source == RunnerInvokeFrom.PIPELINE
+            preview = run.internal_source in (RunnerInvokeFrom.PREVIEW, RunnerInvokeFrom.FREE_NODE)
+            if preview:
+                if (
+                    invoke_from != run.internal_source
+                    or run.internal_actor_role != "account"
+                    or request.execution_mode != RuntimeExecutionMode.SINGLE_STEP
+                    or request.call_depth
+                    or trigger_delivery_id
+                    or request.connection_context_json
+                    or request.conversation_id
+                ):
+                    raise ValueError("Invalid isolated preview")
+            elif pipeline:
+                if (
+                    invoke_from != run.internal_source
+                    or run.internal_actor_role != "account"
+                    or trigger_delivery_id
+                    or request.call_depth
+                    or request.connection_context_json
+                    or request.execution_mode == ""
+                ):
+                    raise ValueError("Invalid pipeline scope")
+            elif run.internal_source or invoke_from in (RunnerInvokeFrom.PLUGIN, RunnerInvokeFrom.WORKFLOW_TOOL):
+                if (
+                    invoke_from != run.internal_source
+                    or trigger_delivery_id
+                    or request.connection_context_json
+                    or request.execution_mode != RuntimeExecutionMode.NORMAL
+                    or not 0 <= request.call_depth <= min(self._max_depth, 32)
+                    or (invoke_from == RunnerInvokeFrom.WORKFLOW_TOOL and not request.call_depth)
+                ):
+                    raise ValueError("Invalid internal workflow scope")
+            elif request.call_depth:
+                raise ValueError("Unexpected workflow call depth")
+            single_step = request.execution_mode == RuntimeExecutionMode.SINGLE_STEP
+            if run.evaluation_task_id and (
+                request.execution_mode != RuntimeExecutionMode.NORMAL
+                or invoke_from != RunnerInvokeFrom.SERVICE_API
+                or trigger_delivery_id
+                or request.connection_context_json
+            ):
+                raise ValueError("Invalid evaluation invocation")
+            if single_step:
+                if not request.target_node_id or len(request.target_node_id) > 255 or request.root_node_id:
+                    raise ValueError("Invalid single step target")
+            elif request.target_node_id:
+                raise ValueError("Only single step accepts a target")
+            if pipeline or preview:
+                if not single_step and not request.root_node_id:
+                    raise ValueError("Missing pipeline root")
+            elif single_step or request.execution_mode in (
+                RuntimeExecutionMode.DRAFT,
+                *SINGLE_CONTAINER_EXECUTION_MODES,
+            ):
                 if trigger_delivery_id:
                     raise UnsupportedWorkflowError("Draft execution does not support trigger_delivery_id")
                 if invoke_from not in ("", RunnerInvokeFrom.DEBUGGER):
@@ -1275,7 +1391,7 @@ class RuntimeHost(
                 parent_message_id=parent_msg_id,
                 query=request.query,
                 execution_mode=request.execution_mode,
-                root_node_id=request.root_node_id,
+                root_node_id=request.target_node_id if single_step else request.root_node_id,
                 invoke_from=invoke_from,
                 trigger_delivery_id=trigger_delivery_id,
                 secret_handle_fn=lambda name: secret_handle(self._key, run.run_id, name),
@@ -1283,6 +1399,16 @@ class RuntimeHost(
                 connection_context_json=conn_ctx_str,
                 extras_json=extras_str,
             )
+            # Check after route commit so cancellation during admission cannot miss both the flag and the route.
+            if run.evaluation_task_id and self._evaluation_cancelled is not None:
+                try:
+                    cancelled = self._evaluation_cancelled(run.task_id)
+                except Exception:
+                    self._store.finish(run, Result(Terminal.FAILED, "{}", "Evaluation cancellation check failed"))
+                    raise
+                if cancelled:
+                    self._store.finish(run, Result(Terminal.STOPPED, "{}", "Evaluation cancelled"))
+                    raise RunConflictError("Evaluation cancelled")
             if len(self._run_extras) >= 4096:
                 self._run_extras.pop(next(iter(self._run_extras)), None)
             self._run_extras[run.run_id] = (started.conversation_id, started.message_id, started.extras)
@@ -1329,8 +1455,8 @@ class RuntimeHost(
                 if started.history
                 else None,
                 bundle_sha256=hashlib.sha256(_bundle(rev, started.publication)).digest(),
-                workflow_call_max_depth=min(self._max_depth, 32),
-                persist_node_executions=True,
+                workflow_call_max_depth=max(1, min(self._max_depth, 32) - request.call_depth),
+                persist_node_executions=not preview,
                 persist_workflow_tool_nodes=bool(started.publication.tools),
                 task_id=run.task_id,
                 environment_variables_json=started.environment,
@@ -1402,7 +1528,9 @@ class RuntimeHost(
             run = self._run(context, request.run_id, request.identity)
             if len(request.node_ids) > 128 or any(not nid or len(nid) > 255 for nid in request.node_ids):
                 raise ValueError("Invalid draft variable node_ids")
-            loaded = self._store.load_draft_variables(run, list(request.node_ids))
+            loaded = self._store.load_draft_variables(
+                run, list(request.node_ids), issue_handle=lambda name: secret_handle(self._key, run.run_id, name)
+            )
             return rt.DraftVariables(
                 variables_json_by_node={
                     node_id: json.dumps(values, ensure_ascii=False, allow_nan=False).encode()
@@ -1427,7 +1555,10 @@ class RuntimeHost(
                 if total_bytes > 2 << 20:
                     raise ValueError("Draft variables payload too large")
                 parsed[node_id] = _object.validate_json(raw_bytes or b"{}")
-            self._store.save_draft_variables(run, parsed)
+            secrets: dict[str, str] = {}
+            if any(b"__DIFY_SECRET_HANDLE__:" in value for value in raw_map.values()):
+                secrets, _, _ = self._secret_maps(run, self._store.active_run_env(run))
+            self._store.save_draft_variables(run, parsed, secrets=secrets)
             return rt.Empty()
 
     @override
@@ -1462,7 +1593,7 @@ class RuntimeHost(
                 trigger_delivery_id=trigger_delivery_id,
             )
             conv_id, msg_id, extras = self._run_extras.pop(run.run_id, ("", "", {}))
-            if self._on_run_finished is not None:
+            if self._on_run_finished is not None and run.internal_source not in ("preview", "free-node"):
                 self._on_run_finished(
                     run,
                     conv_id,

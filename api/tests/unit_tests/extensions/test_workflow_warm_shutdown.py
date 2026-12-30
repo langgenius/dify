@@ -4,10 +4,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from core.app.apps.workflow.active_workflow_tasks import reset_active_workflow_tasks
-from core.app.apps.workflow.command_channels import CelerySignalCommandChannel
-from extensions import workflow_warm_shutdown
 from graphon.engine.command import AbortCommand
+from tests.helpers import workflow_warm_shutdown
+from tests.helpers.active_workflow_tasks import reset_active_workflow_tasks
+from tests.helpers.command_channels import CelerySignalCommandChannel
 
 
 @pytest.fixture(autouse=True)

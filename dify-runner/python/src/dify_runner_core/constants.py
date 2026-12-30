@@ -20,15 +20,11 @@ EVENT_FORMAT_HEADER = "x-dify-event-format"
 EVENT_FORMAT_TYPED = "typed"
 
 
-class RuntimeBackend(StrEnum):
-    LEGACY = "legacy"
-    APP_RUNNER = "apprunner"
-
-
 class RuntimeExecutionMode(StrEnum):
     NORMAL = "normal"
     DRAFT = "draft"
     RESUME = "resume"
+    SINGLE_STEP = "single_step"
     SINGLE_ITERATION = "single_iteration"
     SINGLE_LOOP = "single_loop"
 
@@ -48,6 +44,11 @@ class RunnerInvokeFrom(StrEnum):
     OPENAPI = "openapi"
     DEBUGGER = "debugger"
     TRIGGER = "trigger"
+    PLUGIN = "plugin"
+    WORKFLOW_TOOL = "workflow-tool"
+    PIPELINE = "pipeline"
+    PREVIEW = "preview"
+    FREE_NODE = "free-node"
 
 
 PUBLISHED_INVOKE_FROM: frozenset[str] = frozenset(
@@ -56,6 +57,8 @@ PUBLISHED_INVOKE_FROM: frozenset[str] = frozenset(
         RunnerInvokeFrom.WEB_APP,
         RunnerInvokeFrom.EXPLORE,
         RunnerInvokeFrom.OPENAPI,
+        RunnerInvokeFrom.PLUGIN,
+        RunnerInvokeFrom.WORKFLOW_TOOL,
     }
 )
 

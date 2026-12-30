@@ -216,10 +216,10 @@ def test_native_mcp_adapter_rechecks_current_owned_provider_before_dispatch(
     monkeypatch: pytest.MonkeyPatch,
     mutation: str,
 ) -> None:
-    from core.workflow.node_runtime import DifyToolNodeRuntime
     from graphon.nodes.tool.entities import ToolNodeData
     from graphon.nodes.tool.exc import ToolRuntimeResolutionError
     from graphon.runtime import VariablePool
+    from tests.helpers.node_runtime import DifyToolNodeRuntime
     from tests.workflow_test_utils import build_test_run_context
 
     bind_database(monkeypatch, sqlite_engine)

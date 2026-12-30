@@ -5,7 +5,6 @@ from functools import cache
 from typing import Final, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
-from dify_runner_core.constants import RuntimeBackend
 from pydantic import (
     AliasChoices,
     Field,
@@ -863,20 +862,8 @@ class InnerAPIConfig(BaseSettings):
         description="API key for accessing the internal API",
         default=None,
     )
-    APP_RUNTIME_API_ENDPOINT: str | None = Field(
-        description="Trusted API RuntimeInterface gRPC address for Celery workflow execution (host:port)",
-        default=None,
-    )
-    APP_RUNTIME_MODEL_ENABLED: bool = Field(
-        description="Route published Service API workflow text LLM nodes through the configured API runtime",
-        default=False,
-    )
     APP_RUNNER_RESUME_ENDPOINT: str | None = Field(
         default=None, description="Trusted Application gRPC host:port for direct approval resumes after commit"
-    )
-    WORKFLOW_RUNTIME_BACKEND: RuntimeBackend = Field(
-        default=RuntimeBackend.LEGACY,
-        description="Select workflow/chatflow execution backend (legacy embedded or standalone apprunner)",
     )
     APP_RUNNER_ENDPOINT: str | None = Field(
         default=None, description="Stable Application gRPC host:port for CE invocation, stop and replay"

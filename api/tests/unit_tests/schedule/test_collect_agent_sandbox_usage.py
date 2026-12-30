@@ -119,10 +119,7 @@ def test_transport_failure_is_logged_without_credentials_or_raw_message(
 
 @pytest.mark.parametrize("enabled", [False, True])
 @pytest.mark.parametrize("interval", [90, "90"])
-def test_beat_registers_only_enabled_collection_with_expiring_schedule(
-    enabled: bool, interval: int | str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(ext_celery, "setup_workflow_warm_shutdown_handler", lambda: None)
+def test_beat_registers_only_enabled_collection_with_expiring_schedule(enabled: bool, interval: int | str) -> None:
     with config_overrides_context(
         AGENT_SANDBOX_METERING_ENABLED=enabled,
         AGENT_SANDBOX_METERING_INTERVAL_SECONDS=interval,
@@ -151,7 +148,6 @@ def test_invalid_interval_env_only_disables_optional_schedule(
     monkeypatch.setenv("AGENT_SANDBOX_METERING_INTERVAL_SECONDS", raw_interval)
     config = AgentBackendConfig()
     assert raw_interval == config.AGENT_SANDBOX_METERING_INTERVAL_SECONDS
-    monkeypatch.setattr(ext_celery, "setup_workflow_warm_shutdown_handler", lambda: None)
     with config_overrides_context(
         AGENT_SANDBOX_METERING_INTERVAL_SECONDS=config.AGENT_SANDBOX_METERING_INTERVAL_SECONDS,
         ENABLE_CONVERSATION_CLEANUP_TASK=True,

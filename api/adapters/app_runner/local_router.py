@@ -47,21 +47,17 @@ def owns_initial_run(run: WorkflowRun) -> bool:
 def _backend_kind(name: str) -> routing.BackendKind.ValueType:
     if name == "standalone":
         return routing.BACKEND_KIND_STANDALONE
-    if name == "embedded":
-        return routing.BACKEND_KIND_EMBEDDED
     return routing.BACKEND_KIND_UNSPECIFIED
 
 
 def _backend_name(kind: routing.BackendKind.ValueType) -> str:
     if kind == routing.BACKEND_KIND_STANDALONE:
         return "standalone"
-    if kind == routing.BACKEND_KIND_EMBEDDED:
-        return "embedded"
     raise ValueError("Unsupported route backend")
 
 
 class LocalRouter(Router, RouteSink):
-    """CE router backed by workflow_run_routes, falling back to single-instance config and legacy task IDs."""
+    """Resolve only Runner routes and verified generation-zero Runner task IDs."""
 
     def __init__(
         self,
@@ -96,6 +92,8 @@ class LocalRouter(Router, RouteSink):
                 return routing.ResolveRunResponse(found=False)
         if route is not None:
             backend = _backend_kind(route.backend)
+            if backend != routing.BACKEND_KIND_STANDALONE:
+                return routing.ResolveRunResponse(found=False)
             endpoint = route.runner_endpoint
             if backend == routing.BACKEND_KIND_STANDALONE and not endpoint:
                 endpoint = dify_config.APP_RUNNER_ENDPOINT or ""
@@ -140,18 +138,7 @@ class LocalRouter(Router, RouteSink):
                     target=routing.RunnerEndpoint(endpoint=dify_config.APP_RUNNER_ENDPOINT or ""),
                 ),
             )
-        return routing.ResolveRunResponse(
-            found=True,
-            route=routing.RunRoute(
-                run_id=run.id,
-                tenant_id=run.tenant_id,
-                app_id=run.app_id,
-                revision_id=run.workflow_id,
-                generation=0,
-                task_id=run.task_id,
-                backend=routing.BACKEND_KIND_EMBEDDED,
-            ),
-        )
+        return routing.ResolveRunResponse(found=False)
 
     def resolve_resume(self, request: routing.ResolveResumeRequest) -> routing.ResolveResumeResponse:
         scope = request.scope
@@ -167,6 +154,8 @@ class LocalRouter(Router, RouteSink):
         if request.task_id and run.task_id != request.task_id:
             return routing.ResolveResumeResponse(found=False)
         if request.pause_id and (pause is None or pause.id != request.pause_id):
+            return routing.ResolveResumeResponse(found=False)
+        if route is not None and route.backend != "standalone":
             return routing.ResolveResumeResponse(found=False)
         standalone = (
             (pause is not None and is_standalone_pause_key(pause.state_object_key))
@@ -204,18 +193,7 @@ class LocalRouter(Router, RouteSink):
                     ),
                 ),
             )
-        return routing.ResolveResumeResponse(
-            found=True,
-            route=routing.RunRoute(
-                run_id=run.id,
-                tenant_id=run.tenant_id,
-                app_id=run.app_id,
-                revision_id=run.workflow_id,
-                generation=0,
-                task_id=run.task_id,
-                backend=routing.BACKEND_KIND_EMBEDDED,
-            ),
-        )
+        return routing.ResolveResumeResponse(found=False)
 
     def upsert_run_route(self, request: routing.UpsertRunRouteRequest) -> routing.UpsertRunRouteResponse:
         item = request.route

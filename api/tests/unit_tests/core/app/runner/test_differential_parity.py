@@ -38,17 +38,14 @@ from pydantic import JsonValue
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from adapters.app_runner.embedded_application import EmbeddedApplication
 from adapters.app_runner.grpc_client import GrpcApplication
 from adapters.app_runner.local_router import LocalRouter
 from adapters.app_runner.local_scheduler import LocalScheduler
 from adapters.app_runner.remote_application import get_run_status
 from app_runtime_server import build_search, build_tool_stream
 from configs import dify_config
-from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import RateLimit
-from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.helper import encrypter
 from core.helper.code_executor.code_executor import CodeExecutionError, CodeExecutor
 from core.helper.ssrf_proxy import graphon_ssrf_proxy
@@ -65,6 +62,7 @@ from models.dataset import AppDatasetJoin
 from models.enums import EndUserType
 from models.human_input_v2 import HumanInputForm
 from models.model import App, AppMode, EndUser
+from models.model import Message as StoredMessage
 from models.tools import WorkflowToolProvider
 from models.workflow import (
     Workflow,
@@ -96,10 +94,15 @@ from services.app_runtime import (
     ModerateInputFn,
     ModerateOutputFn,
     ModerateResult,
+    OnNewConversationFn,
+    OnRunFinishedFn,
+    ReadRemoteUrlFn,
     RenderTemplate,
     RetrieveKnowledge,
+    RetrieveKnowledgeV2Fn,
     Run,
     StoredFileData,
+    StreamAgentNodeFn,
     StreamModel,
     StreamTool,
     TextTool,
@@ -112,9 +115,12 @@ from services.human_input_v2.submission_service import HumanInputSubmissionServi
 from services.knowledge.entities.retrieval import Source, SourceMetadata
 from services.workflow_event_snapshot_service import build_workflow_event_stream
 from services.workflow_pause_service import load_workflow_pause_snapshot
-from services.workflow_run_agg import WorkflowRunAgg
-from tasks.app_generate import workflow_execute_task as execution
+from tests.helpers import resume_reference as execution
+from tests.helpers.pause_context import PauseStateLayerConfig
 from tests.helpers.unit.model_factories import make_dataset, make_upload_file
+from tests.helpers.workflow_generator import WorkflowAppGenerator
+from tests.helpers.workflow_reference import EmbeddedApplication
+from tests.helpers.workflow_run_agg import WorkflowRunAgg
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import (
     RecordingKnowledgeRetriever,
     make_knowledge_retriever,
@@ -408,12 +414,13 @@ def _standalone_runner(
     list_metadata_fields: ListMetadataFieldsFn | None = None,
     load_attachments: LoadAttachmentsFn | None = None,
     write_tool_file: WriteToolFileFn | None = None,
-    read_remote_url: Any = None,
-    query_annotation_reply: Any = None,
-    on_new_conversation: Any = None,
-    on_run_finished: Any = None,
-    retrieve_v2: Any = None,
-    stream_agent_node: Any = None,
+    read_remote_url: ReadRemoteUrlFn | None = None,
+    query_annotation_reply: Callable[[Session, str, StoredMessage, str, str, str], dict[str, JsonValue] | None]
+    | None = None,
+    on_new_conversation: OnNewConversationFn | None = None,
+    on_run_finished: OnRunFinishedFn | None = None,
+    retrieve_v2: RetrieveKnowledgeV2Fn | None = None,
+    stream_agent_node: StreamAgentNodeFn | None = None,
     monkeypatch: pytest.MonkeyPatch | None = None,
     delegate_embedded_model: bool = False,
 ) -> Generator[tuple[GrpcApplication, str, int]]:
@@ -467,8 +474,7 @@ def _standalone_runner(
             monkeypatch.setattr(dify_config, "APP_RUNNER_ENDPOINT", addr)
             monkeypatch.setattr(dify_config, "APP_RUNNER_RESUME_ENDPOINT", addr)
             if delegate_embedded_model:
-                monkeypatch.setattr(dify_config, "APP_RUNTIME_API_ENDPOINT", f"127.0.0.1:{host_port}")
-                monkeypatch.setattr(dify_config, "APP_RUNTIME_MODEL_ENABLED", True)
+                monkeypatch.setattr("tests.helpers.local_runtime.model_provider", stream_model)
         with grpc.insecure_channel(addr) as channel:
             yield GrpcApplication(channel, key=_KEY, timeout=15), addr, host_port
     finally:
@@ -1270,13 +1276,6 @@ def test_differential_human_input_v2_pause_and_resume(
         execution.WorkflowRepositoryFactory, "create_api_workflow_run_repository", lambda *_a, **_k: repo
     )
 
-    queued_resumes: list[str] = []
-    monkeypatch.setattr(
-        execution.resume_app_execution,
-        "apply_async",
-        lambda **kwargs: queued_resumes.append(kwargs["kwargs"]["payload"]["workflow_run_id"]),
-    )
-
     with _standalone_runner(sqlite_session_factory, monkeypatch=monkeypatch) as (remote, _, _):
         # 1. Pause both backends
         emb_id, rem_id = str(uuid4()), str(uuid4())
@@ -1330,7 +1329,6 @@ def test_differential_human_input_v2_pause_and_resume(
                 )
                 assert resumed[-1].workflow_finished.status == "succeeded"
             else:
-                assert run_id in queued_resumes
                 published: list[bytes] = []
                 topic = type("_Topic", (), {"publish": staticmethod(published.append)})()
                 monkeypatch.setattr(
@@ -1368,7 +1366,6 @@ def test_differential_rollback_preserves_owner_and_matches_new_embedded_run(
 
     ids = _Ids.fresh()
     _seed_graph(sqlite_session_factory, ids, _start_end_graph())
-    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
 
     router = LocalRouter(session_factory=sqlite_session_factory)
     scheduler = LocalScheduler(router=router)
@@ -1392,7 +1389,6 @@ def test_differential_rollback_preserves_owner_and_matches_new_embedded_run(
         remote_run_id = cast(str, remote_result["workflow_run_id"])
 
         # Roll back rollout policy AND clear global APP_RUNNER_ENDPOINT.
-        monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "legacy")
         monkeypatch.setattr(dify_config, "APP_RUNNER_ENDPOINT", None)
 
         # Persisted ownership still resolves status for the earlier standalone run.
@@ -1915,7 +1911,7 @@ def test_chatflow_multiturn_answer_and_conversation_variables(
     sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Published Chatflow runs multi-turn streaming/blocking with Answer, LLM, and persisted conversation variables."""
-    from adapters.app_runner.embedded_application import chatflow_request
+    from adapters.app_runner.requests import chatflow_request
     from models.model import Conversation, Message
     from models.workflow import ConversationVariable
     from services.app_runtime.events import chat_blocking_response, stream_response
@@ -2170,7 +2166,7 @@ def test_m4_chatflow_memory_count_tokens_moderation_and_billing(
     """Chatflow LLM uses HostMemory + CountTokens, settles Message billing, and enforces input/output moderation."""
     from decimal import Decimal
 
-    from adapters.app_runner.embedded_application import chatflow_request
+    from adapters.app_runner.requests import chatflow_request
     from models.model import Message as DbMessage
 
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
@@ -2432,6 +2428,38 @@ def test_m4_question_classifier_and_parameter_extractor(
         resp = remote.invoke(_embedded(sqlite_session_factory, ids, run_id, {"q": "Invoice for Alice $42"}).request())
         assert resp.status == "SUCCEEDED", resp.error
         assert json.loads(resp.outputs_json) == {"cls": "Billing", "customer": "Alice", "amount": 42}
+        from collections import UserDict
+
+        from adapters.app_runner.preview import run_free_node
+        from extensions import ext_redis
+
+        class Cache(UserDict):
+            def set(self, key, value, *, ex, nx):
+                assert ex > 0
+                assert nx
+                assert key not in self
+                self[key] = value
+                return True
+
+            delete = UserDict.pop
+
+        cache = Cache()
+        monkeypatch.setattr(ext_redis, "redis_client", cache)
+        for node in graph["nodes"][1:3]:
+            nid = node["id"]
+            selector = "query" if nid == "pe" else "query_variable_selector"
+            result = run_free_node(
+                ids.tenant,
+                ids.user,
+                nid,
+                {**node["data"], selector: [nid, "query"]},
+                {f"{nid}.query": "Invoice for Alice $42"},
+            )
+            assert result.status == "succeeded", result.error
+            assert result.outputs["customer" if nid == "pe" else "class_name"] == (
+                "Alice" if nid == "pe" else "Billing"
+            )
+            assert not cache.keys()
         assert resp.total_tokens == 30
 
 
@@ -2586,7 +2614,7 @@ def test_m5_knowledge_chatflow_rerank_metadata_filter_and_list_fields(
     from dify_app_proto.runtime.v1 import runtime_pb2 as rt
     from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
 
-    from adapters.app_runner.embedded_application import chatflow_request
+    from adapters.app_runner.requests import chatflow_request
 
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
 
@@ -2830,14 +2858,408 @@ def test_m5_root_document_extractor_rich_json_and_csv_uploads(
 
 
 @pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_pipeline_datasource_uses_host_and_persists_node_outputs(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dify_runner_core.constants import RuntimeExecutionMode
+
+    from adapters.app_runner.pipeline import pipeline_request
+    from adapters.app_runner.remote_application import dispatch_remote
+    from core.datasource.datasource_manager import DatasourceManager
+    from models.account import Account, TenantAccountJoin, TenantAccountRole
+    from models.dataset import Dataset, Pipeline
+
+    ids = _Ids.fresh()
+    monkeypatch.setattr(DatasourceManager, "get_icon_url", lambda *_: "icon")
+    with sqlite_session_factory.begin() as db:
+        account = Account(name="Dev", email=f"{ids.app}@example.test")
+        pipeline = Pipeline(tenant_id=ids.tenant, name="Ingest", description="")
+        db.add_all([account, pipeline])
+        db.flush()
+        dataset = Dataset(tenant_id=ids.tenant, name="Pages", pipeline_id=pipeline.id, created_by=account.id)
+        workflow = Workflow(
+            id=ids.rev,
+            tenant_id=ids.tenant,
+            app_id=pipeline.id,
+            type=WorkflowType.RAG_PIPELINE,
+            version=Workflow.VERSION_DRAFT,
+            _features="{}",
+            created_by=account.id,
+            graph=json.dumps(
+                {
+                    "nodes": [
+                        {
+                            "id": "source",
+                            "data": {
+                                "type": "datasource",
+                                "title": "Page",
+                                "provider_type": "website_crawl",
+                                "plugin_id": "test",
+                                "provider_name": "page",
+                                "datasource_name": "page",
+                            },
+                        },
+                        {
+                            "id": "end",
+                            "data": {
+                                "type": "end",
+                                "title": "End",
+                                "outputs": [{"variable": "text", "value_selector": ["source", "content"]}],
+                            },
+                        },
+                    ],
+                    "edges": [{"source": "source", "target": "end"}],
+                }
+            ),
+        )
+        db.add_all(
+            [
+                dataset,
+                workflow,
+                TenantAccountJoin(
+                    tenant_id=ids.tenant,
+                    account_id=account.id,
+                    role=TenantAccountRole.OWNER,
+                ),
+            ]
+        )
+        db.flush()
+        request = pipeline_request(
+            workflow,
+            user_id=account.id,
+            node_id="source",
+            inputs={},
+            mode=RuntimeExecutionMode.DRAFT,
+            context={
+                "dataset_id": dataset.id,
+                "datasource_type": "website_crawl",
+                "datasource_info": {"content": "page"},
+            },
+        )
+    with _standalone_runner(sqlite_session_factory, monkeypatch=monkeypatch):
+        response = dispatch_remote(request, streaming=False)
+        assert isinstance(response, Mapping)
+        assert response["data"]["outputs"] == {"text": "page"}, response
+        request.run_id = str(uuid4())
+        request.execution_mode = RuntimeExecutionMode.SINGLE_STEP
+        request.target_node_id = "source"
+        request.root_node_id = ""
+        step = dispatch_remote(request, streaming=False)
+        assert isinstance(step, Mapping)
+        assert step["data"]["status"] == "succeeded", step
+    with sqlite_session_factory() as db:
+        assert db.get_one(WorkflowRun, request.run_id).type == WorkflowType.RAG_PIPELINE
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_published_pipeline_preview_and_index_are_separate(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    from dify_runner_core.constants import RuntimeExecutionMode
+
+    from adapters.app_runner.pipeline import pipeline_request
+    from adapters.app_runner.remote_application import dispatch_remote
+    from core.datasource.datasource_manager import DatasourceManager
+    from core.rag.index_processor.index_processor import IndexProcessor
+    from enums.knowledge import DocumentCreatedFrom
+    from models.account import Account, TenantAccountJoin, TenantAccountRole
+    from models.dataset import Dataset, Document, Pipeline
+    from models.enums import DataSourceType
+    from repositories.pipeline_runtime import pipeline_inputs
+    from services.app_runtime import MissingPublicationError
+    from services.knowledge.indexing.adapters.execution import PipelineSummaryIndexDispatcher
+
+    ids = _Ids.fresh()
+    monkeypatch.setattr(DatasourceManager, "get_icon_url", lambda *_: "icon")
+    preview = Mock()
+    preview.return_value.model_dump.return_value = {"chunks": ["preview"]}
+    index = Mock(return_value={"display_status": "completed"})
+    summaries = Mock()
+    monkeypatch.setattr(IndexProcessor, "get_preview_output", preview)
+    monkeypatch.setattr(IndexProcessor, "index_and_clean", index)
+    monkeypatch.setattr(PipelineSummaryIndexDispatcher, "generate_and_vectorize_summary", summaries)
+    with sqlite_session_factory.begin() as db:
+        account = Account(name="Dev", email=f"{ids.app}@example.test")
+        pipeline = Pipeline(tenant_id=ids.tenant, name="Ingest", description="", workflow_id=ids.rev)
+        db.add_all([account, pipeline])
+        db.flush()
+        dataset = Dataset(tenant_id=ids.tenant, name="Pages", pipeline_id=pipeline.id, created_by=account.id)
+        workflow = Workflow(
+            id=ids.rev,
+            tenant_id=ids.tenant,
+            app_id=pipeline.id,
+            type=WorkflowType.RAG_PIPELINE,
+            version="2026-12-30 10:00:00",
+            _features="{}",
+            created_by=account.id,
+            graph=json.dumps(
+                {
+                    "nodes": [
+                        {
+                            "id": "source",
+                            "data": {
+                                "type": "datasource",
+                                "title": "Page",
+                                "provider_type": "website_crawl",
+                                "plugin_id": "test",
+                                "provider_name": "page",
+                                "datasource_name": "page",
+                            },
+                        },
+                        {
+                            "id": "index",
+                            "data": {
+                                "type": "knowledge-index",
+                                "title": "Index",
+                                "chunk_structure": "text_model",
+                                "index_chunk_variable_selector": ["source", "chunks"],
+                            },
+                        },
+                    ],
+                    "edges": [{"source": "source", "target": "index"}],
+                }
+            ),
+        )
+        db.add_all(
+            [
+                dataset,
+                workflow,
+                TenantAccountJoin(
+                    tenant_id=ids.tenant,
+                    account_id=account.id,
+                    role=TenantAccountRole.OWNER,
+                ),
+            ]
+        )
+        db.flush()
+        doc = Document(
+            tenant_id=ids.tenant,
+            dataset_id=dataset.id,
+            position=1,
+            data_source_type=DataSourceType.WEBSITE_CRAWL,
+            batch="batch",
+            name="Page",
+            created_from=DocumentCreatedFrom.RAG_PIPELINE,
+            created_by=account.id,
+        )
+        db.add(doc)
+        db.flush()
+        context = {
+            "dataset_id": dataset.id,
+            "document_id": doc.id,
+            "batch": "batch",
+            "datasource_type": "website_crawl",
+            "datasource_info": {"chunks": {"content": "hello"}},
+        }
+        for key in ("dataset_id", "document_id", "original_document_id"):
+            with pytest.raises(MissingPublicationError):
+                pipeline_inputs(db, workflow, "source", {**context, key: str(uuid4())}, False)
+        requests = [
+            pipeline_request(
+                workflow,
+                user_id=account.id,
+                node_id="source",
+                inputs={},
+                mode=RuntimeExecutionMode.NORMAL,
+                context={**context, "preview": flag},
+            )
+            for flag in (True, False)
+        ]
+    with _standalone_runner(sqlite_session_factory, monkeypatch=monkeypatch):
+        result = dispatch_remote(requests[0], streaming=False)
+        assert result["data"]["status"] == "succeeded", result
+        preview.assert_called_once()
+        index.assert_not_called()
+        summaries.assert_not_called()
+        result = dispatch_remote(requests[1], streaming=False)
+        assert result["data"]["status"] == "succeeded", result
+        index.assert_called_once()
+        assert index.call_args.args[:4] == (context["dataset_id"], context["document_id"], "", {"content": "hello"})
+        summaries.assert_called_once()
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_snippet_draft_runs_without_app_and_preserves_start_alias(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dify_runner_core.constants import RuntimeExecutionMode
+
+    from enums import WorkflowKind
+    from models.account import Account, TenantAccountJoin, TenantAccountRole
+    from models.snippet import CustomizedSnippet
+    from services.snippet_generate_service import SnippetGenerateService
+
+    ids = _Ids.fresh()
+    account_id = str(uuid4())
+    graph = json.dumps(
+        {
+            "nodes": [
+                {
+                    "id": "end",
+                    "data": {
+                        "type": "end",
+                        "title": "End",
+                        "outputs": [{"variable": "result", "value_selector": ["start", "name"]}],
+                    },
+                }
+            ],
+            "edges": [],
+        }
+    )
+    with sqlite_session_factory.begin() as db:
+        account = Account(name="Dev", email=f"{account_id}@example.test")
+        account.id = account_id
+        db.add_all(
+            [
+                account,
+                TenantAccountJoin(tenant_id=ids.tenant, account_id=account_id, role=TenantAccountRole.OWNER),
+                CustomizedSnippet(
+                    id=ids.app,
+                    tenant_id=ids.tenant,
+                    name="Draft",
+                    type="node",
+                    created_by=account_id,
+                    input_fields=json.dumps([{"variable": "name", "type": "text-input"}]),
+                ),
+                Workflow(
+                    id=ids.rev,
+                    tenant_id=ids.tenant,
+                    app_id=ids.app,
+                    type=WorkflowType.WORKFLOW,
+                    kind=WorkflowKind.SNIPPET,
+                    version=Workflow.VERSION_DRAFT,
+                    graph=graph,
+                    _features="{}",
+                    created_by=account_id,
+                ),
+            ]
+        )
+    with sqlite_session_factory() as db:
+        snippet = db.get_one(CustomizedSnippet, ids.app)
+        draft = db.get_one(Workflow, ids.rev)
+        account = db.get_one(Account, account_id)
+    with _standalone_runner(sqlite_session_factory, monkeypatch=monkeypatch):
+        result = SnippetGenerateService._dispatch_draft(
+            snippet, draft, account, {"inputs": {"name": "studio"}}, False, RuntimeExecutionMode.DRAFT
+        )
+        assert isinstance(result, Mapping)
+        assert result["data"]["outputs"] == {"result": "studio"}, result
+    with sqlite_session_factory() as db:
+        assert db.get_one(Workflow, ids.rev).graph == graph
+        assert db.get_one(WorkflowRun, result["workflow_run_id"]).created_by == account_id
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+@pytest.mark.parametrize("snippet_target", [False, True])
+def test_evaluation_uses_pinned_revision_and_stable_task_id(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, snippet_target: bool
+) -> None:
+    from adapters.app_runner.evaluation import invoke_evaluation
+    from enums import WorkflowKind
+    from models.account import Account, TenantAccountJoin, TenantAccountRole
+    from models.snippet import CustomizedSnippet
+    from services.snippet_generate_service import _SnippetAsApp
+
+    ids = _Ids.fresh()
+    account_id, task_id = str(uuid4()), str(uuid4())
+    fields = [{"variable": "name", "label": "Name", "type": "text-input", "required": True}]
+    graph = {
+        "nodes": [
+            {
+                "id": "end",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "result", "value_selector": ["start", "name"]}],
+                },
+            }
+        ],
+        "edges": [],
+    }
+    if not snippet_target:
+        graph["nodes"].insert(0, {"id": "start", "data": {"type": "start", "title": "Start", "variables": fields}})
+        graph["edges"].append({"source": "start", "target": "end"})
+    with sqlite_session_factory.begin() as db:
+        account = Account(name="Creator", email=f"{account_id}@example.test")
+        account.id = account_id
+        db.add_all(
+            [
+                account,
+                TenantAccountJoin(tenant_id=ids.tenant, account_id=account_id, role=TenantAccountRole.OWNER),
+                Workflow(
+                    id=ids.rev,
+                    tenant_id=ids.tenant,
+                    app_id=ids.app,
+                    type=WorkflowType.WORKFLOW,
+                    kind=WorkflowKind.SNIPPET if snippet_target else WorkflowKind.EVALUATION,
+                    version="pinned",
+                    graph=json.dumps(graph),
+                    _features="{}",
+                    created_by=account_id,
+                ),
+            ]
+        )
+        if snippet_target:
+            db.add(
+                CustomizedSnippet(
+                    id=ids.app,
+                    tenant_id=ids.tenant,
+                    name="Target",
+                    type="node",
+                    created_by=account_id,
+                    input_fields=json.dumps(fields),
+                    workflow_id=str(uuid4()),
+                )
+            )
+        else:
+            app = App(
+                tenant_id=ids.tenant,
+                name="Evaluator",
+                mode=AppMode.WORKFLOW,
+                enable_api=False,
+                enable_site=False,
+                created_by=account_id,
+                workflow_id=str(uuid4()),
+            )
+            app.id = ids.app
+            db.add(app)
+    with sqlite_session_factory() as db:
+        owner = (
+            cast(App, _SnippetAsApp(db.get_one(CustomizedSnippet, ids.app)))
+            if snippet_target
+            else db.get_one(App, ids.app)
+        )
+        workflow = db.get_one(Workflow, ids.rev)
+        account = db.get_one(Account, account_id)
+    with _standalone_runner(sqlite_session_factory, monkeypatch=monkeypatch):
+        result = invoke_evaluation(
+            app_model=owner,
+            workflow=workflow,
+            user=account,
+            args={"inputs": {"name": "row"}},
+            task_id=task_id,
+            capture_agent_evaluation_trace=snippet_target,
+        )
+        assert result["data"]["outputs"] == {"result": "row"}, result
+        assert result["task_id"] == task_id
+    with sqlite_session_factory() as db:
+        record = db.get_one(WorkflowRun, result["workflow_run_id"])
+        assert (record.task_id, record.workflow_id, record.created_by) == (task_id, ids.rev, account_id)
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
 def test_m6_studio_draft_debugging_single_node_and_node_tracing(
     sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Studio draft debugging persists node traces & draft vars, and runs single-node subgraphs via root_node_id."""
-    from adapters.app_runner.embedded_application import draft_workflow_request
+    from adapters.app_runner.requests import draft_workflow_request
+    from graphon.variables import SecretSegment
     from models.account import Account, TenantAccountJoin, TenantAccountRole
     from models.enums import WorkflowRunTriggeredFrom
     from models.workflow import WorkflowDraftVariable
+    from services.workflow_service import WorkflowService
 
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
 
@@ -2979,6 +3401,93 @@ def test_m6_studio_draft_debugging_single_node_and_node_tracing(
         assert resp2.status == "SUCCEEDED", resp2.error
         assert json.loads(resp2.outputs_json) == {"answer": "Hello echo:prep:studio"}
 
+        # A single step consumes the upstream draft but must never traverse the edge to End.
+        step = draft_workflow_request(
+            app=app_row,
+            workflow=draft_wf,
+            account=account,
+            args={"inputs": {}},
+            run_id=str(uuid4()),
+            execution_mode="single_step",
+            target_node_id="m1",
+            allow_pause=False,
+        )
+        result = remote.invoke(step)
+        assert result.status == "SUCCEEDED", result.error
+        assert json.loads(result.outputs_json)["text"] == "Hello echo:prep:studio"
+        with sqlite_session_factory() as db:
+            row = db.scalars(
+                select(WorkflowNodeExecutionModel).where(WorkflowNodeExecutionModel.workflow_run_id == step.run_id)
+            ).one()
+            assert row.node_id == "m1"
+            assert row.triggered_from == WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP
+
+        secret = "draft-credential-value-12345"
+        with sqlite_session_factory.begin() as db:
+            upstream = db.scalars(
+                select(WorkflowDraftVariable).where(
+                    WorkflowDraftVariable.app_id == ids.app,
+                    WorkflowDraftVariable.user_id == account_id,
+                    WorkflowDraftVariable.node_id == "t1",
+                    WorkflowDraftVariable.name == "output",
+                )
+            ).one()
+            upstream.set_value(SecretSegment(value=secret))
+        step.run_id = str(uuid4())
+        protected = remote.invoke(step)
+        assert protected.status == "SUCCEEDED", protected.error
+        assert json.loads(protected.outputs_json)["text"] == "Hello echo:***"
+        assert secret.encode() not in protected.SerializeToString()
+
+        execution = WorkflowService(sqlite_session_factory).run_draft_workflow_node(
+            app_model=app_row,
+            draft_workflow=draft_wf,
+            account=account,
+            node_id="m1",
+            user_inputs={},
+        )
+        assert execution.node_id == "m1"
+        assert execution.workflow_run_id not in (run1, run2, step.run_id)
+        assert json.loads(execution.outputs or "{}")["text"] == "Hello echo:***"
+
+        with sqlite_session_factory.begin() as db:
+            draft = db.get_one(Workflow, ids.rev)
+            draft.graph = json.dumps(
+                {
+                    "nodes": [
+                        {
+                            "id": "aggregate",
+                            "data": {
+                                "type": "variable-aggregator",
+                                "title": "Credential",
+                                "output_type": "string",
+                                "variables": [["t1", "output"]],
+                            },
+                        }
+                    ],
+                    "edges": [],
+                }
+            )
+        with sqlite_session_factory() as db:
+            draft = db.get_one(Workflow, ids.rev)
+        aggregate = WorkflowService(sqlite_session_factory).run_draft_workflow_node(
+            app_model=app_row,
+            draft_workflow=draft,
+            account=account,
+            node_id="aggregate",
+            user_inputs={},
+        )
+        assert aggregate.outputs_dict == {"output": "*" * 20}
+        with sqlite_session_factory() as db:
+            saved = db.scalars(
+                select(WorkflowDraftVariable).where(
+                    WorkflowDraftVariable.app_id == ids.app,
+                    WorkflowDraftVariable.node_id == "aggregate",
+                )
+            ).one()
+            assert saved.get_value(session=db) == SecretSegment(value=secret)
+            assert saved.node_execution_id == aggregate.id
+
 
 @pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
 def test_m6_human_input_v2_multinode_template_and_editable_inputs(
@@ -3111,13 +3620,15 @@ def test_m6_human_input_v2_multinode_template_and_editable_inputs(
         assert "Proposal:M6-Release" in final_outputs["rendered"]
 
 
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
 def test_phase1_app_features_surfaces_pinned_version_and_single_container_runner_parity(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify annotation_reply, buffered output moderation, auto_generate_name, tracing, OPENAPI, pinned versions, and single_iteration."""
-    from adapters.app_runner.embedded_application import chatflow_request, draft_workflow_request, workflow_request
+    """Verify chat features, tracing, OpenAPI, pinned versions, and single iteration."""
     from dify_runner_core.constants import RuntimeExecutionMode
+
+    from adapters.app_runner.requests import chatflow_request, draft_workflow_request
     from models.account import Account, TenantAccountJoin
     from models.workflow import WorkflowNodeExecutionModel as NodeRow
     from models.workflow import WorkflowNodeExecutionTriggeredFrom
@@ -3132,8 +3643,7 @@ def test_phase1_app_features_surfaces_pinned_version_and_single_container_runner
         prompt = str(messages[-1].content)
         llm_calls.append(prompt)
         if "LEAK" in prompt:
-            for tok in ("SEC", "RET_", "LEAK", "_END"):
-                yield tok
+            yield from ("SEC", "RET_", "LEAK", "_END")
         else:
             yield f"Echo:{prompt}"
 
@@ -3162,7 +3672,7 @@ def test_phase1_app_features_surfaces_pinned_version_and_single_container_runner
             }
         return None
 
-    def on_new_conv(run: Run, conv_id: str, _msg_id: str, query: str, _extras: dict[str, JsonValue]) -> None:
+    def on_new_conv(_run: Run, conv_id: str, _msg_id: str, query: str, _extras: dict[str, JsonValue]) -> None:
         named_convs.append((conv_id, query))
 
     def on_finished(run: Run, conv_id: str, msg_id: str, _tokens: int, _extras: dict[str, JsonValue]) -> None:
@@ -3359,9 +3869,7 @@ def test_phase1_app_features_surfaces_pinned_version_and_single_container_runner
         stream_evs = list(remote.invoke_stream(req_mod))
         # Turn 2 on existing conversation must NOT trigger auto_generate_name again
         assert len(named_convs) == 1
-        emitted_chunks = [
-            ev.message.answer for ev in stream_evs if ev.WhichOneof("event") == "message"
-        ] + [
+        emitted_chunks = [ev.message.answer for ev in stream_evs if ev.WhichOneof("event") == "message"] + [
             ev.message_replace.answer for ev in stream_evs if ev.WhichOneof("event") == "message_replace"
         ]
         assert not any("LEAK" in c or "SEC" in c for c in emitted_chunks), emitted_chunks
@@ -3410,19 +3918,17 @@ def test_phase2_sys_files_remote_url_multimodal_vision_http_upload_and_tool_file
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify sys.files (local_file + remote_url), LLM Vision base64 prompts, HTTP binary file output, and tool files."""
+    """Verify local and remote files, vision prompts, HTTP binary output, and tool files."""
     import base64
 
-    from adapters.app_runner.embedded_application import chatflow_request
+    from adapters.app_runner.requests import chatflow_request
     from extensions.ext_storage import storage
     from libs.datetime_utils import naive_utc_now
     from models.enums import CreatorUserRole, MessageFileBelongsTo
     from models.model import MessageFile, UploadFile
     from services.app_runtime import (
-        HttpProxyRequestData,
         HttpProxyResponseData,
         StoredFileData,
-        TextTool,
         ToolOutputEvent,
     )
 
@@ -3707,22 +4213,478 @@ def test_phase2_sys_files_remote_url_multimodal_vision_http_upload_and_tool_file
 
 
 @pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_plugin_agent_uses_host_strategy_and_runner_variables(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flask import Flask
+
+    from adapters.app_runner.selector import RunnerInputs, selected_request
+    from app_runtime_server import build_agent_node_stream
+    from core.agent.plugin_entities import AgentStrategyParameter
+    from core.tools.entities.tool_entities import ToolInvokeMessage
+    from core.workflow.nodes.agent.plugin_strategy_adapter import (
+        PluginAgentStrategyPresentationProvider,
+        PluginAgentStrategyResolver,
+    )
+
+    data: dict[str, object] = {
+        "type": "agent",
+        "title": "Agent",
+        "agent_strategy_provider_name": "test/provider",
+        "agent_strategy_name": "react",
+        "error_strategy": "default-value",
+        "default_value": [{"key": "text", "type": "string", "value": "unavailable"}],
+        "agent_parameters": {
+            "query": {"type": "variable", "value": ["s", "name"]},
+            "prompt": {"type": "mixed", "value": "Hello {{#s.name#}}"},
+        },
+    }
+    graph = {
+        "nodes": [
+            cast(list[object], _start_end_graph()["nodes"])[0],
+            {"id": "strategy", "data": data},
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [
+                        {"variable": "answer", "value_selector": ["strategy", "text"]},
+                    ],
+                },
+            },
+        ],
+        "edges": [{"source": "s", "target": "strategy"}, {"source": "strategy", "target": "e"}],
+    }
+    calls = []
+
+    class Strategy:
+        def get_parameters(self):
+            return [AgentStrategyParameter.model_construct(name=name, type="string") for name in ("query", "prompt")]
+
+        def invoke(self, *, params, user_id, app_id, conversation_id, credentials):
+            calls.append((params, user_id, app_id, conversation_id, credentials.tool_credentials))
+            if params["query"] == "fail":
+                raise RuntimeError("Strategy unavailable")
+            return iter(
+                [
+                    ToolInvokeMessage(
+                        type=ToolInvokeMessage.MessageType.TEXT,
+                        message=ToolInvokeMessage.TextMessage(text=params["prompt"]),
+                    )
+                ]
+            )
+
+    def resolve(_self, *, tenant_id, agent_strategy_provider_name, agent_strategy_name):
+        assert (tenant_id, agent_strategy_provider_name, agent_strategy_name) == (ids.tenant, "test/provider", "react")
+        return Strategy()
+
+    monkeypatch.setattr(PluginAgentStrategyResolver, "resolve", resolve)
+    monkeypatch.setattr(PluginAgentStrategyPresentationProvider, "get_icon", lambda *_args, **_kwargs: "icon")
+    with _standalone_runner(
+        sqlite_session_factory,
+        monkeypatch=monkeypatch,
+        stream_agent_node=build_agent_node_stream(Flask(__name__), sqlite_session_factory),
+    ) as (remote, _, _):
+        for version in ("1", "2", None):
+            ids = _Ids.fresh()
+            if version:
+                data["version"] = version
+            else:
+                data.pop("version")
+            _seed_graph(sqlite_session_factory, ids, graph)
+            run_id = str(uuid4())
+            with sqlite_session_factory() as db:
+                request = selected_request(
+                    app=db.get_one(App, ids.app),
+                    workflow=db.get_one(Workflow, ids.rev),
+                    user=db.get_one(EndUser, ids.user),
+                    args={"inputs": {"name": "Runner"}},
+                    run_id=run_id,
+                    generator_factory=RunnerInputs,
+                    session_factory=sqlite_session_factory,
+                )
+            assert request is not None
+            result = remote.invoke(request)
+            assert json.loads(result.outputs_json or "{}") == {"answer": "Hello Runner"}, result
+            assert calls.pop() == ({"query": "Runner", "prompt": "Hello Runner"}, ids.user, ids.app, None, {})
+            with sqlite_session_factory() as db:
+                assert db.get_one(WorkflowRun, run_id).status == "succeeded"
+        request.run_id = str(uuid4())
+        request.inputs_json = b'{"name":"fail"}'
+        result = remote.invoke(request)
+        assert json.loads(result.outputs_json or "{}") == {"answer": "unavailable"}, result
+        assert calls.pop()[0]["query"] == "fail"
+        with sqlite_session_factory() as db:
+            assert db.get_one(WorkflowRun, request.run_id).status == "partial-succeeded"
+    assert not calls
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_standalone_agent_preview_has_caller_without_workflow_run(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from adapters.app_runner.preview import run_preview
+    from adapters.app_runner.requests import draft_workflow_request
+    from enums.creator import CreatorUserRole
+    from graphon.entities import WorkflowNodeExecution
+    from models.account import Account, TenantAccountJoin, TenantAccountRole
+    from models.workflow import WorkflowNodeExecutionModel as NodeRow
+    from models.workflow import WorkflowNodeExecutionTriggeredFrom
+    from services.app_runtime import AgentNodeEventData
+
+    ids = _Ids.fresh()
+    _seed_graph(
+        sqlite_session_factory,
+        ids,
+        {
+            "nodes": [
+                {
+                    "id": "agent",
+                    "data": {
+                        "type": "agent",
+                        "version": "2",
+                        "title": "Agent",
+                        "agent_node_kind": "dify_agent",
+                        "agent_task": "Confirm",
+                    },
+                }
+            ],
+            "edges": [],
+        },
+    )
+    uid = str(uuid4())
+    with sqlite_session_factory.begin() as db:
+        account = Account(name="Dev", email=f"{uid}@example.test")
+        db.add(account)
+        db.flush()
+        db.add(TenantAccountJoin(tenant_id=ids.tenant, account_id=account.id, role=TenantAccountRole.OWNER))
+        workflow = db.get_one(Workflow, ids.rev)
+        workflow.version = Workflow.VERSION_DRAFT
+        request = draft_workflow_request(
+            app=db.get_one(App, ids.app),
+            workflow=workflow,
+            account=account,
+            args={"inputs": {}},
+            run_id=uid,
+            execution_mode="single_step",
+            target_node_id="agent",
+            allow_pause=False,
+        )
+        request.actor.invoke_from = "preview"
+        db.add(
+            NodeRow(
+                id=uid,
+                node_execution_id=uid,
+                workflow_id=ids.rev,
+                tenant_id=ids.tenant,
+                app_id=ids.app,
+                triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
+                node_id="agent",
+                node_type="agent",
+                index=1,
+                title="Agent",
+                created_by=account.id,
+                created_by_role=CreatorUserRole.ACCOUNT,
+                status="running",
+            )
+        )
+
+    def agent(run, *_args):
+        assert run.run_id == uid
+        yield AgentNodeEventData(
+            event_type="completed",
+            payload={
+                "status": "succeeded",
+                "inputs": {},
+                "outputs": {"text": "done"},
+            },
+        )
+
+    with _standalone_runner(sqlite_session_factory, monkeypatch=monkeypatch, stream_agent_node=agent):
+        result = run_preview(
+            request,
+            WorkflowNodeExecution(
+                id=uid,
+                workflow_id=ids.rev,
+                index=1,
+                node_id="agent",
+                node_type="agent",
+                title="Agent",
+                created_at=naive_utc_now(),
+            ),
+        )
+        assert result.outputs == {"text": "done"}, result
+    with sqlite_session_factory() as db:
+        assert db.get(WorkflowRun, uid) is None
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+@pytest.mark.parametrize("order", ["external_only", "external_first", "approval_first"])
+def test_external_agent_resumes_same_execution(
+    sqlite_session_factory: sessionmaker[Session],
+    sqlite_engine: Engine,
+    account_application_services,
+    monkeypatch: pytest.MonkeyPatch,
+    order: str,
+) -> None:
+    """A parallel approval and external result must both settle before reentering the original execution."""
+    from dataclasses import replace
+    from datetime import UTC, datetime
+
+    import httpx
+    from celery.contrib.testing.app import TestApp, setup_default_app
+
+    from adapters.app_runner.remote_application import RemoteApplication
+    from adapters.app_runner.selector import RunnerInputs, selected_request
+    from adapters.external_agents.transport import SSRFRequester
+    from app_runtime_server import build_agent_node_stream
+    from extensions.application_services.app_runner import dispatch_external_wait
+    from extensions.application_services.external_agents import build_external_agent_services
+    from models.agent import (
+        Agent,
+        AgentKind,
+        AgentScope,
+        AgentSource,
+        WorkflowAgentBindingType,
+        WorkflowAgentNodeBinding,
+    )
+    from models.external_agent import ExternalAgentConnectionRevision, ExternalAgentHead, ExternalAgentInvocation
+    from repositories.workspace.workspace_repository import WorkspaceRepository
+    from tests.helpers.unit.config_override import apply_config_overrides
+
+    apply_config_overrides(monkeypatch, EXTERNAL_AGENTS_ENABLED=True, EXTERNAL_AGENTS_QUEUE=f"runner-{uuid4()}")
+    base = account_application_services
+    external = build_external_agent_services(
+        sessions=sqlite_session_factory,
+        workspaces=WorkspaceRepository(sqlite_session_factory),
+        rbac=base.rbac,
+        tracing=base.tracing,
+        files=base.files,
+    )
+    host_app = Flask(__name__)
+    host_app.extensions["application_services"] = replace(base, external_agents=external)
+    monkeypatch.setattr(encrypter, "encrypt_token", lambda _tenant_id, token: token)
+    monkeypatch.setattr(encrypter, "decrypt_token", lambda _tenant_id, token: token)
+    monkeypatch.setattr(type(execution.db), "engine", property(lambda _: sqlite_engine))
+    repo = DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory)
+    monkeypatch.setattr(
+        execution.WorkflowRepositoryFactory, "create_api_workflow_run_repository", lambda *_a, **_k: repo
+    )
+    mixed = order != "external_only"
+    objects: dict[str, bytes] = {}
+    monkeypatch.setattr(storage, "save", objects.__setitem__)
+    monkeypatch.setattr(storage, "load", objects.__getitem__)
+    monkeypatch.setattr(storage, "delete", lambda key: objects.pop(key, None))
+    ids = _Ids.fresh()
+    _seed_graph(
+        sqlite_session_factory,
+        ids,
+        {
+            "nodes": [
+                {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+                {
+                    "id": "a",
+                    "data": {
+                        "type": "agent",
+                        "version": "2",
+                        "title": "Agent",
+                        "agent_node_kind": "external_a2a",
+                        "agent_task": "Confirm",
+                    },
+                },
+                *([cast(list[object], _human_input_graph()["nodes"])[1]] if mixed else []),
+                {
+                    "id": "e",
+                    "data": {
+                        "type": "end",
+                        "title": "End",
+                        "outputs": [
+                            {"variable": "result", "value_selector": ["a", "text"]},
+                            *([{"variable": "decision", "value_selector": ["h", "__action_id"]}] if mixed else []),
+                        ],
+                    },
+                },
+            ],
+            "edges": [
+                {"source": "s", "target": "a"},
+                {"source": "a", "target": "e"},
+                *(
+                    [{"source": "s", "target": "h"}, {"source": "h", "target": "e", "sourceHandle": "approve"}]
+                    if mixed
+                    else []
+                ),
+            ],
+        },
+    )
+    with sqlite_session_factory.begin() as db:
+        agent = Agent(
+            tenant_id=ids.tenant,
+            name="Remote",
+            scope=AgentScope.ROSTER,
+            source=AgentSource.ROSTER,
+            agent_kind=AgentKind.EXTERNAL_A2A,
+        )
+        db.add(agent)
+        db.flush()
+        revision_id = str(uuid4())
+        db.add(
+            ExternalAgentConnectionRevision(
+                id=revision_id,
+                tenant_id=ids.tenant,
+                agent_id=agent.id,
+                endpoint="https://example.test",
+                interface_url="https://example.test/a2a",
+                auth_type="none",
+                credential_ciphertext=None,
+                agent_card={"defaultInputModes": ["text/plain"]},
+                capabilities={"streaming": False},
+                fingerprint="a" * 64,
+                auth_check="not_exercised",
+                created_by=db.get_one(Workflow, ids.rev).created_by,
+                verified_at=naive_utc_now(),
+            )
+        )
+        db.add(ExternalAgentHead(agent_id=agent.id, tenant_id=ids.tenant, active_connection_revision_id=revision_id))
+        db.add(
+            WorkflowAgentNodeBinding(
+                tenant_id=ids.tenant,
+                app_id=ids.app,
+                workflow_id=ids.rev,
+                workflow_version="1",
+                node_id="a",
+                binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
+                agent_id=agent.id,
+                node_job_config={},
+                binding_epoch="epoch",
+                external_job_config={"agent_task": "Confirm"},
+            )
+        )
+    calls = []
+
+    def respond(_self, method, url, **kwargs):
+        calls.append((method, url, json.loads(kwargs["content"])))
+        return httpx.Response(
+            200,
+            json={"message": {"messageId": "m", "contextId": "ctx", "role": "ROLE_AGENT", "parts": [{"text": "done"}]}},
+        )
+
+    monkeypatch.setattr(SSRFRequester, "request", respond)
+    run_id = str(uuid4())
+    with (
+        TestApp(broker="memory://", backend="cache+memory://") as broker,
+        setup_default_app(broker),
+        _standalone_runner(
+            sqlite_session_factory,
+            monkeypatch=monkeypatch,
+            stream_agent_node=build_agent_node_stream(host_app, sqlite_session_factory),
+        ) as (remote, _, _),
+    ):
+        broker.set_default()
+        with sqlite_session_factory() as db:
+            request = selected_request(
+                app=db.get_one(App, ids.app),
+                workflow=db.get_one(Workflow, ids.rev),
+                user=db.get_one(EndUser, ids.user),
+                args={"inputs": {}},
+                run_id=run_id,
+                generator_factory=RunnerInputs,
+                session_factory=sqlite_session_factory,
+            )
+        assert request is not None
+        assert request.allow_pause
+        host = RemoteApplication(session_factory=sqlite_session_factory)
+        events = list(host._enrich_stream_events(remote.invoke_stream(request)))
+        assert events[-1].HasField("workflow_paused"), events[-2:]
+        with sqlite_session_factory() as db:
+            invocation = db.scalars(
+                select(ExternalAgentInvocation).where(ExternalAgentInvocation.workflow_run_id == run_id)
+            ).one()
+            wait_id = invocation.id
+            execution_id = invocation.runtime_snapshot["identity"]["execution_id"]
+            assert invocation.local_state == "waiting"
+
+        def settle_external():
+            for _ in range(2):
+                commands = external.repository.claim_publishable_commands(now=datetime.now(UTC), limit=10)
+                assert commands, "Expected a durable dispatch followed by a workflow wake"
+                for scope, command in commands:
+                    external.runtime.run_command(scope, command)
+            with sqlite_session_factory() as db:
+                row = db.get_one(ExternalAgentInvocation, wait_id)
+                assert row.local_state == "succeeded", (row.error_code, row.error_message, calls)
+
+        def approve():
+            token = next(e.human_input_required.form_token for e in events if e.HasField("human_input_required"))
+            HumanInputSubmissionService(session_factory=sqlite_session_factory).submit_service_api_form(
+                actor=ServiceAPIFormActor(TenantId(ids.tenant), ids.app),
+                end_user_id=ids.user,
+                form_token=token,
+                action="approve",
+                inputs={},
+            )
+
+        if mixed:
+            from services.app_runtime import UnsupportedWorkflowError
+
+            with sqlite_session_factory.begin() as db:
+                db.get_one(ExternalAgentInvocation, wait_id).workflow_run_id = str(uuid4())
+            with pytest.raises(UnsupportedWorkflowError, match="does not belong"):
+                dispatch_external_wait(run_id, sessions=sqlite_session_factory)
+            with sqlite_session_factory.begin() as db:
+                db.get_one(ExternalAgentInvocation, wait_id).workflow_run_id = run_id
+            first, last = (approve, settle_external) if order == "approval_first" else (settle_external, approve)
+            first()
+            with sqlite_session_factory() as db:
+                assert db.get_one(WorkflowRun, run_id).status == "paused"
+            assert len(calls) == int(order == "external_first")
+            last()
+        else:
+            settle_external()
+        resumed = list(
+            remote.attach_event_stream(
+                app.AttachStreamRequest(app_id=ids.app, run_id=run_id, after_seq=events[-1].seq, tenant_id=ids.tenant)
+            )
+        )
+        assert resumed[-1].workflow_finished.status == "succeeded", resumed[-1]
+        if mixed:
+            assert json.loads(resumed[-1].workflow_finished.outputs_json) == {"result": "done", "decision": "approve"}
+        assert len(calls) == 1
+        assert calls[0][0] == "POST"
+        assert calls[0][2]["message"]["parts"] == [{"text": "Confirm", "mediaType": "text/plain"}]
+        with sqlite_session_factory() as db:
+            node = db.scalars(
+                select(WorkflowNodeExecutionModel).where(
+                    WorkflowNodeExecutionModel.workflow_run_id == run_id, WorkflowNodeExecutionModel.node_id == "a"
+                )
+            ).one()
+            assert node.node_execution_id == execution_id
+            assert node.status == "succeeded"
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
 def test_phase3_agent_v2_knowledge_v2_legacy_aggregator_and_unpinned_chatflow_workflow_tool(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify Agent V2 (dify_agent branches + agent_log + external_a2a), Knowledge V2, legacy aggregator, and unpinned Chatflow Workflow-as-Tool."""
-    from adapters.app_runner.embedded_application import chatflow_request
-    from core.helper import encrypter
+    """Verify Agent V2, Knowledge V2, legacy aggregation, and unpinned Chatflow tools."""
     from dify_app_proto.runtime.v1 import runtime_pb2 as rt
     from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
+
+    from adapters.app_runner.requests import chatflow_request
+    from core.helper import encrypter
     from models.tools import WorkflowToolProvider
     from models.workflow import WorkflowNodeExecutionModel as NodeRow
     from models.workflow import WorkflowNodeExecutionTriggeredFrom
-    from services.app_runtime import AgentNodeEventData, KnowledgeV2ResultData, TextTool
+    from services.app_runtime import AgentNodeEventData, KnowledgeV2ResultData
 
-    monkeypatch.setattr(encrypter, "encrypt_token", lambda tenant_id, token: token)
-    monkeypatch.setattr(encrypter, "decrypt_token", lambda tenant_id, token: token)
+    def passthrough(tenant_id: str, token: str) -> str:
+        assert tenant_id
+        return token
+
+    monkeypatch.setattr(encrypter, "encrypt_token", passthrough)
+    monkeypatch.setattr(encrypter, "decrypt_token", passthrough)
 
     ids = _Ids.fresh()
     child_app_id, child_wf_id, provider_id = str(uuid4()), str(uuid4()), str(uuid4())
@@ -4069,7 +5031,7 @@ def test_phase3_agent_v2_knowledge_v2_legacy_aggregator_and_unpinned_chatflow_wo
         assert seen_agent_secrets["dify"] == secret_plain
         assert seen_kr2_queries == ["explain KnowledgeFS"]
 
-        # 3. Branch routing skipped 'skipped_ans', and unpinned Chatflow Workflow-as-Tool returned Answer with tool_configurations!
+        # 3. Branch routing skipped 'skipped_ans'; the unpinned Chatflow tool returned Answer.
         full_answer = "".join(e.message.answer for e in evs if e.WhichOneof("event") == "message")
         assert "SHOULD_NOT_RUN" not in full_answer
         assert full_answer == "DifyAgentHello |CFG:ExternalA2ADone"
@@ -4087,7 +5049,7 @@ def test_phase3_agent_v2_knowledge_v2_legacy_aggregator_and_unpinned_chatflow_wo
             child_rows = [r for r in rows if r.triggered_from == WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL]
             assert len(child_rows) == 3
 
-        # 6. Direct InvokeAgentNode RPC strictly aborts with FAILED_PRECONDITION if target node is Agent V1!
+        # Direct RPCs cannot reinterpret an unknown discriminator as a plugin strategy.
         v1_run_id = str(uuid4())
         with grpc.secure_channel(f"127.0.0.1:{host_port}", grpc.local_channel_credentials()) as host_ch:
             state_stub = rpc.ExecutionStateServiceStub(host_ch)
@@ -4117,7 +5079,12 @@ def test_phase3_agent_v2_knowledge_v2_legacy_aggregator_and_unpinned_chatflow_wo
                 tampered = json.loads(db.get_one(WorkflowRun, v1_run_id).graph)
                 for n in tampered["nodes"]:
                     if n["id"] == "ag_dify":
-                        n["data"] = {"type": "agent", "version": "2", "agent_strategy_name": "react"}
+                        n["data"] = {
+                            "type": "agent",
+                            "version": "2",
+                            "agent_node_kind": "unknown",
+                            "agent_strategy_name": "react",
+                        }
                 db.get_one(WorkflowRun, v1_run_id).graph = json.dumps(tampered)
             with pytest.raises(grpc.RpcError) as v1_err:
                 list(
@@ -4142,8 +5109,8 @@ def test_phase3_parallel_and_sequential_hitl_with_env_vars_and_studio_draft(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Parallel fan-out HITL barrier + sequential 2nd HITL + environment variables + Studio Draft HITL run on runner."""
-    from adapters.app_runner.embedded_application import draft_workflow_request
     from adapters.app_runner.remote_application import RemoteApplication
+    from adapters.app_runner.requests import draft_workflow_request
     from core.human_input_v2.shared.values import AccountId
     from models.account import Account, Tenant, TenantAccountJoin
     from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity
@@ -4153,8 +5120,8 @@ def test_phase3_parallel_and_sequential_hitl_with_env_vars_and_studio_draft(
     monkeypatch.setattr(storage, "save", objects.__setitem__)
     monkeypatch.setattr(storage, "load", objects.__getitem__)
     monkeypatch.setattr(storage, "delete", lambda k: objects.pop(k, None))
-    monkeypatch.setattr(encrypter, "encrypt_token", lambda tenant_id, token: token)
-    monkeypatch.setattr(encrypter, "decrypt_token", lambda tenant_id, token: token)
+    monkeypatch.setattr(encrypter, "encrypt_token", lambda _tenant_id, token: token)
+    monkeypatch.setattr(encrypter, "decrypt_token", lambda _tenant_id, token: token)
     monkeypatch.setattr(type(execution.db), "engine", property(lambda _: sqlite_engine))
 
     ids = _Ids.fresh()

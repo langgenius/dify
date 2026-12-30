@@ -13,8 +13,6 @@ from graphon.dsl.node_factory import (
     _PassthroughPromptMessageSerializer,
     _TextOnlyFileSaver,
     _TextOnlyHttpResponseFileManager,
-    _UnsupportedHttpFileReferenceFactory,
-    _UnsupportedHttpRequestFileManager,
 )
 from graphon.engine import Engine
 from graphon.entities.base_node_data import BaseNodeData
@@ -204,12 +202,9 @@ class RunnerNodeFactory(SlimDslNodeFactory):
     path: tuple[str, ...] = ()
     retrieve: Callable[[rt.KnowledgeQuery], rt.KnowledgeResult] | None = None
     retrieve_v2: (
-        Callable[[rt.RetrieveKnowledgeV2Request], rt.RetrieveKnowledgeV2Response]
-        | None
+        Callable[[rt.RetrieveKnowledgeV2Request], rt.RetrieveKnowledgeV2Response] | None
     ) = None
-    stream_agent_node: (
-        Callable[[rt.InvokeAgentNodeRequest], Any] | None
-    ) = None
+    stream_agent_node: Callable[[rt.InvokeAgentNodeRequest], Any] | None = None
     approval: rt.FormOutcome | None = None
     approvals: tuple[rt.FormOutcome, ...] = ()
     execute_code: ExecuteCodeCallback | None = None
@@ -272,7 +267,10 @@ class RunnerNodeFactory(SlimDslNodeFactory):
 
     def _text_tool(self, payload):
         data = ToolNodeData.model_validate(payload)
-        if self.tool_stream is None or data.provider_type not in EXTERNAL_TOOL_PROVIDER_TYPES:
+        if (
+            self.tool_stream is None
+            or data.provider_type not in EXTERNAL_TOOL_PROVIDER_TYPES
+        ):
             raise ValueError("Unsupported hosted tool")
         return data
 
@@ -282,16 +280,35 @@ class RunnerNodeFactory(SlimDslNodeFactory):
         if raw_type == BuiltinNodeTypes.LEGACY_VARIABLE_AGGREGATOR:
             dumped = data.model_dump() if hasattr(data, "model_dump") else dict(data)
             dumped["type"] = BuiltinNodeTypes.VARIABLE_AGGREGATOR
-            return NodeConfigDictAdapter.validate_python({**node_config, "data": dumped})
+            return NodeConfigDictAdapter.validate_python(
+                {**node_config, "data": dumped}
+            )
         if raw_type == AGENT_V2_EDITOR_NODE_TYPE:
             dumped = data.model_dump() if hasattr(data, "model_dump") else dict(data)
             dumped["type"] = BuiltinNodeTypes.AGENT
-            return NodeConfigDictAdapter.validate_python({**node_config, "data": dumped})
+            return NodeConfigDictAdapter.validate_python(
+                {**node_config, "data": dumped}
+            )
         return node_config
 
     def validate_node(self, node_config):
         node_config = self._normalize_legacy_config(node_config)
         req = self._node_request(node_config)
+        if req.node_type in (BuiltinNodeTypes.DATASOURCE, "knowledge-index"):
+            from .nodes.host_pipeline import (
+                HostDatasource,
+                HostKnowledgeIndex,
+                PipelineData,
+            )
+
+            if not self.capabilities.pipeline:
+                raise ValueError("Missing pipeline host")
+            PipelineData.model_validate(req.data_payload)
+            return (
+                HostDatasource
+                if req.node_type == BuiltinNodeTypes.DATASOURCE
+                else HostKnowledgeIndex
+            ).execution_type
         if req.node_type == BuiltinNodeTypes.DOCUMENT_EXTRACTOR:
             if (
                 self.capabilities.read_bytes is None
@@ -337,15 +354,15 @@ class RunnerNodeFactory(SlimDslNodeFactory):
         if req.node_type == BuiltinNodeTypes.AGENT:
             from graphon.enums import NodeExecutionType
 
-            from .nodes.host_agent_v2 import AgentV2Data, HostAgentV2Node
+            from .nodes.host_agent_v2 import HostAgentNode, HostedAgentData
 
             if self.stream_agent_node is None:
-                raise ValueError("Missing Agent V2 host")
-            agent_data = AgentV2Data.model_validate(req.data_payload)
+                raise ValueError("Missing Agent host")
+            agent_data = HostedAgentData.model_validate(req.data_payload)
             return (
                 NodeExecutionType.BRANCH
                 if agent_data.branch_mode
-                else HostAgentV2Node.execution_type
+                else HostAgentNode.execution_type
             )
         if req.node_type == BuiltinNodeTypes.TOOL:
             if req.data_payload.get("provider_type") == ToolProviderKind.WORKFLOW:
@@ -384,6 +401,25 @@ class RunnerNodeFactory(SlimDslNodeFactory):
     def create_node(self, node_config):
         node_config = self._normalize_legacy_config(node_config)
         req = self._node_request(node_config)
+        if req.node_type in (BuiltinNodeTypes.DATASOURCE, "knowledge-index"):
+            from .nodes.host_pipeline import (
+                HostDatasource,
+                HostKnowledgeIndex,
+                PipelineData,
+            )
+
+            cls = (
+                HostDatasource
+                if req.node_type == BuiltinNodeTypes.DATASOURCE
+                else HostKnowledgeIndex
+            )
+            return cls(
+                node_id=req.node_id,
+                data=PipelineData.model_validate(req.data_payload),
+                init_params=self.init_params,
+                runtime_state=self.runtime_state,
+                capabilities=self.capabilities,
+            )
         if req.node_type == BuiltinNodeTypes.DOCUMENT_EXTRACTOR:
             from .nodes.text_extractor import TextExtractor
 
@@ -522,14 +558,21 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                 dependencies={"retrieve_v2": self.retrieve_v2, "path": self.path},
             )
         if req.node_type == BuiltinNodeTypes.AGENT:
-            from .nodes.host_agent_v2 import AgentV2Data, HostAgentV2Node
+            from .nodes.host_agent_v2 import (
+                HostAgentNode,
+                HostedAgentData,
+                HostPluginAgentNode,
+            )
 
             if self.stream_agent_node is None:
-                raise ValueError("Missing Agent V2 host")
+                raise ValueError("Missing Agent host")
+            agent = HostedAgentData.model_validate(req.data_payload)
             return create_node(
-                node_class=HostAgentV2Node,
+                node_class=HostPluginAgentNode
+                if agent.version == "1"
+                else HostAgentNode,
                 node_id=req.node_id,
-                data=AgentV2Data.model_validate(req.data_payload),
+                data=agent,
                 init_params=self.init_params,
                 runtime_state=self.runtime_state,
                 dependencies={
@@ -782,18 +825,43 @@ def _resolve_node_container_id(
     return ""
 
 
+def single_step_graph(graph: Mapping[str, Any], target: str) -> dict[str, Any]:
+    """Isolate one unambiguous draft node, detaching it from enclosing containers and all edges."""
+    matches = [node for node in graph["nodes"] if node.get("id") == target]
+    if not target or len(matches) != 1:
+        raise ValueError("Expected exactly one single_step target")
+    node = dict(matches[0])
+    data = dict(node["data"])
+    if data["type"] in {"iteration", "loop"}:
+        raise ValueError("Use single container execution for iteration and loop nodes")
+    node.pop("parentId", None)
+    for key in ("container_id", "loop_id", "iteration_id"):
+        data.pop(key, None)
+    node["data"] = data
+    return {**graph, "nodes": [node], "edges": []}
+
+
 def prune_single_container_graph(
     graph: Mapping[str, Any], container_node_id: str
 ) -> tuple[dict[str, Any], str]:
     """Narrow a draft graph to the transitive child closure of one Iteration or Loop node."""
-    raw_nodes = [n for n in graph.get("nodes", []) if isinstance(n, Mapping) and isinstance(n.get("id"), str)]
+    raw_nodes = [
+        n
+        for n in graph.get("nodes", [])
+        if isinstance(n, Mapping) and isinstance(n.get("id"), str)
+    ]
     nodes_by_id = {str(n["id"]): n for n in raw_nodes}
     if container_node_id not in nodes_by_id:
         raise ValueError("Container node not found in workflow graph")
-    container_ids = {nid: _resolve_node_container_id(n, nodes_by_id) for nid, n in nodes_by_id.items()}
+    container_ids = {
+        nid: _resolve_node_container_id(n, nodes_by_id)
+        for nid, n in nodes_by_id.items()
+    }
     keep_ids = {container_node_id}
     while True:
-        children = {nid for nid, cid in container_ids.items() if cid in keep_ids} - keep_ids
+        children = {
+            nid for nid, cid in container_ids.items() if cid in keep_ids
+        } - keep_ids
         if not children:
             break
         keep_ids.update(children)
@@ -814,7 +882,9 @@ def prune_single_container_graph(
         and (e.get("source") is None or e.get("source") in keep_ids)
         and (e.get("target") is None or e.get("target") in keep_ids)
     ]
-    return {**graph, "nodes": selected_nodes, "edges": selected_edges}, container_ids[container_node_id]
+    return {**graph, "nodes": selected_nodes, "edges": selected_edges}, container_ids[
+        container_node_id
+    ]
 
 
 def chat_engine(
@@ -853,9 +923,8 @@ def chat_engine(
         if isinstance(node, Mapping) and isinstance(node.get("data"), Mapping)
     }
     start_ids = [nid for nid, ntype in node_types_by_id.items() if ntype == "start"]
-    entry_id = (
-        root_node_id
-        or (start_ids[0] if start_ids else get_default_root_node_id(graph))
+    entry_id = root_node_id or (
+        start_ids[0] if start_ids else get_default_root_node_id(graph)
     )
     entry_type = node_types_by_id.get(entry_id, "")
     input_owner_id = (

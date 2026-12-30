@@ -32,7 +32,6 @@ from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeBuildContext
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
-from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.nodes.agent_v2.runtime_request_builder import WorkflowAgentRuntimeBuildContext
 from domain.tracing.trace_run_agg import TraceRunState, TraceSourceKind
 from extensions.tracing import application_tracing_hooks, bind_tracing
@@ -74,6 +73,7 @@ from services.tracing.records import WorkflowTraceInfo
 from services.tracing.runtime_bridge import RuntimeApplicationTracingHooks
 from services.tracing.scopes import TraceScopes
 from services.tracing.service import ApplicationTracingService
+from tests.helpers.node_runtime import build_knowledge_index_files
 from tests.helpers.unit.model_factories import (
     make_account,
     make_app,

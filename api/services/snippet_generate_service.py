@@ -22,12 +22,14 @@ import json
 import logging
 from collections.abc import Callable, Generator, Mapping, Sequence
 from typing import Any, NotRequired, TypedDict, cast
+from uuid import uuid4
 
+from dify_runner_core.constants import RuntimeExecutionMode
 from pydantic import TypeAdapter, with_config
-from sqlalchemy.orm import Session, make_transient, sessionmaker
+from sqlalchemy.orm import make_transient
 
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
-from core.app.apps.workflow.app_generator import WorkflowAppGenerator
+from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.file_access import DatabaseFileAccessController
 from core.workflow.snippet_start import SNIPPET_VIRTUAL_START_NODE_ID
@@ -39,10 +41,7 @@ from models import Account
 from models.model import App, AppMode, EndUser
 from models.snippet import CustomizedSnippet
 from models.workflow import Workflow, WorkflowNodeExecutionModel
-from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.snippet_service import SnippetService
-from services.workflow_execution_identity import build_workflow_execution_identity
-from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_service import WorkflowService
 
 logger = logging.getLogger(__name__)
@@ -130,13 +129,9 @@ class SnippetGenerateService:
         *,
         snippets: SnippetService,
         workflows: WorkflowService,
-        session_factory: sessionmaker[Session],
-        knowledge_retrieval: KnowledgeRetriever,
     ) -> None:
         self._snippets = snippets
         self._workflows = workflows
-        self._sessions = session_factory
-        self._knowledge_retrieval = knowledge_retrieval
 
     @classmethod
     def _is_virtual_start_event(cls, message: Mapping[str, Any] | str) -> bool:
@@ -182,6 +177,37 @@ class SnippetGenerateService:
 
         return _stream()
 
+    @classmethod
+    def _dispatch_draft(
+        cls,
+        snippet: CustomizedSnippet,
+        workflow: Workflow,
+        user: Account | EndUser,
+        args: Mapping[str, Any],
+        streaming: bool,
+        mode: RuntimeExecutionMode,
+        node_id: str | None = None,
+    ) -> Mapping[str, Any] | Generator[str]:
+        """Run a scoped Studio draft with pause disabled; hide virtual Start events before SSE encoding."""
+        from adapters.app_runner.remote_application import dispatch_remote
+        from adapters.app_runner.requests import draft_workflow_request
+
+        if not isinstance(user, Account):
+            raise ValueError("Snippet debugging requires an account")
+        workflow = cls._ensure_start_node(workflow, snippet)
+        request = draft_workflow_request(
+            app=cast(App, _SnippetAsApp(snippet)),
+            workflow=workflow,
+            account=user,
+            args={"inputs": {}, **args},
+            run_id=str(uuid4()),
+            execution_mode=mode,
+            root_node_id=node_id,
+            allow_pause=False,
+        )
+        response = dispatch_remote(request, streaming=streaming)
+        return BaseAppGenerator.convert_to_event_stream(cls._filter_virtual_start_events(response))
+
     def generate(
         self,
         snippet: CustomizedSnippet,
@@ -213,27 +239,9 @@ class SnippetGenerateService:
         if not workflow:
             raise ValueError("Workflow not initialized")
 
-        # Inject a virtual Start node when the graph doesn't have one.
-        workflow = self._ensure_start_node(workflow, snippet)
-
-        # Adapt snippet to App-like interface for WorkflowAppGenerator
-        app_proxy = cast(App, _SnippetAsApp(snippet))
-
-        response = WorkflowAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
-        ).generate(
-            app_model=app_proxy,
-            workflow=workflow,
-            user=user,
-            execution_identity=build_workflow_execution_identity(user),
-            args=args,
-            invoke_from=invoke_from,
-            streaming=streaming,
-            call_depth=0,
-            allow_human_input=False,
-        )
-
-        return WorkflowAppGenerator.convert_to_event_stream(self._filter_virtual_start_events(response))
+        if invoke_from != InvokeFrom.DEBUGGER:
+            raise ValueError("Snippet draft requires debugger invocation")
+        return self._dispatch_draft(snippet, workflow, user, args, streaming, RuntimeExecutionMode.DRAFT)
 
     def run_published(
         self,
@@ -273,22 +281,18 @@ class SnippetGenerateService:
 
         app_proxy = cast(App, _SnippetAsApp(snippet))
 
-        response = WorkflowAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
-        ).generate(
+        from adapters.app_runner.evaluation import invoke_evaluation
+
+        if not isinstance(user, Account) or invoke_from != InvokeFrom.SERVICE_API:
+            raise ValueError("Published snippet evaluation requires a service account")
+        return invoke_evaluation(
             app_model=app_proxy,
             workflow=workflow,
             user=user,
-            execution_identity=build_workflow_execution_identity(user),
             args=args,
-            invoke_from=invoke_from,
-            streaming=False,
-            call_depth=0,
             task_id=task_id,
             capture_agent_evaluation_trace=capture_agent_evaluation_trace,
-            allow_human_input=False,
         )
-        return response
 
     @classmethod
     def ensure_start_node_for_worker(cls, workflow: Workflow, snippet: CustomizedSnippet) -> Workflow:
@@ -437,7 +441,6 @@ class SnippetGenerateService:
         app_proxy = cast(App, _SnippetAsApp(snippet))
 
         return self._workflows.run_draft_workflow_node(
-            knowledge_retrieval=self._knowledge_retrieval,
             app_model=app_proxy,
             draft_workflow=draft_workflow,
             node_id=node_id,
@@ -474,23 +477,9 @@ class SnippetGenerateService:
         if not workflow:
             raise ValueError("Workflow not initialized")
 
-        app_proxy = cast(App, _SnippetAsApp(snippet))
-
-        with self._sessions() as session:
-            return WorkflowAppGenerator.convert_to_event_stream(
-                WorkflowAppGenerator(
-                    execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
-                ).single_iteration_generate(
-                    app_model=app_proxy,
-                    workflow=workflow,
-                    node_id=node_id,
-                    user=user,
-                    execution_identity=build_workflow_execution_identity(user),
-                    args=args,
-                    streaming=streaming,
-                    session=session,
-                )
-            )
+        return self._dispatch_draft(
+            snippet, workflow, user, args, streaming, RuntimeExecutionMode.SINGLE_ITERATION, node_id
+        )
 
     def generate_single_loop(
         self,
@@ -519,23 +508,9 @@ class SnippetGenerateService:
         if not workflow:
             raise ValueError("Workflow not initialized")
 
-        app_proxy = cast(App, _SnippetAsApp(snippet))
-
-        with self._sessions() as session:
-            return WorkflowAppGenerator.convert_to_event_stream(
-                WorkflowAppGenerator(
-                    execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
-                ).single_loop_generate(
-                    app_model=app_proxy,
-                    workflow=workflow,
-                    node_id=node_id,
-                    user=user,
-                    execution_identity=build_workflow_execution_identity(user),
-                    args=args,  # type: ignore[arg-type]
-                    streaming=streaming,
-                    session=session,
-                )
-            )
+        return self._dispatch_draft(
+            snippet, workflow, user, {"inputs": args.inputs or {}}, streaming, RuntimeExecutionMode.SINGLE_LOOP, node_id
+        )
 
     @staticmethod
     def parse_files(

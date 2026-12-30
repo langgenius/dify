@@ -1,6 +1,4 @@
 import json
-import time
-from collections.abc import Generator
 from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
@@ -13,7 +11,6 @@ from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.datasource.entities.datasource_entities import (
     OnlineDriveBrowseFilesResponse,
     OnlineDriveFileBucket,
@@ -23,17 +20,6 @@ from core.datasource.entities.datasource_entities import (
 )
 from core.rag.index_processor.constant.index_type import IndexStructureType
 from extensions.application_services.rag_pipeline import build_pipeline_node_engine, build_rag_pipeline_service
-from graphon.engine_events import NodeEvent, NodeRunFailedEvent, NodeRunStartedEvent
-from graphon.enums import (
-    BuiltinNodeTypes,
-    ErrorStrategy,
-    WorkflowNodeExecutionMetadataKey,
-    WorkflowNodeExecutionStatus,
-)
-from graphon.node_events.base import NodeRunResult
-from graphon.nodes.start.entities import StartNodeData
-from graphon.nodes.start.start_node import StartNode
-from graphon.runtime import InitParams, RuntimeState, VariablePool
 from models import Account, Tenant
 from models.dataset import (
     Dataset,
@@ -49,8 +35,6 @@ from services.file_service import FileService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.rag_pipeline.adapters.node_engine import PipelineNodeEngine
 from services.rag_pipeline.rag_pipeline import RagPipelineService, stream_datasource_node
-from services.workflow.persistence import WorkflowNodeExecutionRepository
-from services.workflow_draft_variable_service import DraftVariableSaver
 
 
 @dataclass
@@ -168,52 +152,6 @@ def _persist(session: Session, *entities: object) -> None:
     session.commit()
 
 
-def _make_start_node(data: StartNodeData | None = None, variable_pool: VariablePool | None = None) -> StartNode:
-    return StartNode(
-        node_id="node-1",
-        data=data if data is not None else StartNodeData(title="Start"),
-        init_params=InitParams(workflow_id="wf-1", graph_config={}, run_context={}, call_depth=0),
-        runtime_state=RuntimeState(
-            workflow_id="wf-1",
-            variable_pool=variable_pool if variable_pool is not None else VariablePool(),
-            start_at=time.perf_counter(),
-        ),
-    )
-
-
-def _node_events(*events: NodeEvent) -> Generator[NodeEvent]:
-    yield from events
-
-
-def _failed_step_with_document_variables() -> tuple[StartNode, NodeRunFailedEvent]:
-    variable_pool = VariablePool()
-    for name, value in {
-        "invoke_from": InvokeFrom.PUBLISHED_PIPELINE,
-        "app_id": "pipeline-1",
-        "dataset_id": "dataset-1",
-        "document_id": "doc-1",
-    }.items():
-        variable_pool.add(["sys", name], value)
-    node_instance = _make_start_node(variable_pool=variable_pool)
-    run_result = NodeRunResult(
-        status=WorkflowNodeExecutionStatus.FAILED,
-        error="boom",
-        error_type="runtime",
-        inputs={},
-        outputs={},
-    )
-    event = NodeRunFailedEvent(
-        id="evt-1",
-        start_at=time.time(),
-        node_id="node-1",
-        node_type="start",
-        node_run_result=run_result,
-        error="boom",
-        route_node_id=None,
-    )
-    return node_instance, event
-
-
 class TestRagPipelineServiceCases:
     @pytest.fixture
     @staticmethod
@@ -318,48 +256,6 @@ class TestRagPipelineServiceCases:
         assert events[1]["completed"] == 10
 
     @staticmethod
-    def test_handle_node_run_result_success(mocker: MockerFixture, node_engine: NodeEngineContext) -> None:
-        from graphon.engine_events import NodeRunSucceededEvent
-        from graphon.node_events.base import NodeRunResult
-
-        # 1. Setup mock node and result
-        node_instance = mocker.Mock()
-        node_instance.workflow_id = "wf-1"
-        node_instance.node_type = "start"
-        node_instance.title = "Start"
-
-        node_run_result = NodeRunResult(
-            status=WorkflowNodeExecutionStatus.SUCCEEDED,
-            inputs={"q": "hi"},
-            outputs={"ans": "hello"},
-            metadata={WorkflowNodeExecutionMetadataKey.TOTAL_TOKENS: 10},
-        )
-
-        def mock_getter() -> Generator[NodeRunSucceededEvent]:
-            event = NodeRunSucceededEvent(
-                id="event-1",
-                start_at=time.time(),
-                node_id="node-1",
-                node_type="start",
-                node_run_result=node_run_result,
-                route_node_id=None,
-            )
-            yield event
-
-        # 2. Run test
-        result = node_engine.service._handle_node_run_result(
-            getter=lambda: (node_instance, mock_getter()),
-            start_at=time.perf_counter(),
-            node_id="node-1",
-        )
-
-        # 3. Assertions
-        assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-        assert result.inputs == {"q": "hi"}
-        assert result.outputs == {"ans": "hello"}
-        assert result.metadata == {WorkflowNodeExecutionMetadataKey.TOTAL_TOKENS: 10}
-
-    @staticmethod
     def test_retry_error_document_success(
         rag_pipeline_service: RagPipelineServiceTestContext, pipeline_generator: PipelineGenerator
     ) -> None:
@@ -430,94 +326,6 @@ class TestRagPipelineServiceCases:
 
         with pytest.raises(ValueError, match="Workflow not initialized"):
             node_engine.service.run_draft_workflow_node(pipeline, "node-1", {}, account)
-
-    @staticmethod
-    def test_run_draft_workflow_node_seeds_llm_environment_variable(
-        mocker: MockerFixture, node_engine: NodeEngineContext
-    ) -> None:
-        from factories import variable_factory
-
-        pipeline = _make_pipeline()
-        account = _make_account()
-        llm_environment_variable = variable_factory.build_environment_variable_from_mapping(
-            {
-                "id": "env-1",
-                "name": "for_summarize",
-                "value_type": "llm",
-                "value": {
-                    "provider": "langgenius/openai/openai",
-                    "name": "gpt-4o",
-                    "mode": "chat",
-                },
-                "description": "Shared summarization model",
-            }
-        )
-        draft_workflow = _make_workflow(workflow_id="wf-1")
-        draft_workflow.environment_variables = [llm_environment_variable]
-        mocker.patch.object(draft_workflow, "get_node_config_by_id", return_value={"id": "node-1"})
-        mocker.patch.object(draft_workflow, "get_enclosing_node_type_and_id", return_value=None)
-        mocker.patch.object(node_engine.service, "get_draft_workflow", return_value=draft_workflow)
-
-        execution = SimpleNamespace(id="exec-1", node_id="node-1", node_type="llm", process_data={}, outputs={})
-        handle_node_run_result = mocker.patch.object(
-            node_engine.service, "_handle_node_run_result", return_value=execution
-        )
-        single_step_run = mocker.patch("services.rag_pipeline.adapters.node_engine.WorkflowEntry.single_step_run")
-
-        repo = create_autospec(WorkflowNodeExecutionRepository, instance=True, spec_set=True)
-        mocker.patch(
-            "extensions.application_services.rag_pipeline.WorkflowRepositoryFactory.create_workflow_node_execution_repository",
-            return_value=repo,
-        )
-        node_execution_reader = create_autospec(DifyAPIWorkflowNodeExecutionRepository, instance=True, spec_set=True)
-        node_execution_reader.get_execution_by_id.return_value = "db"
-        node_engine.service._node_execution_service_repo = node_execution_reader
-        saver = create_autospec(DraftVariableSaver, instance=True, spec_set=True)
-        mocker.patch("services.rag_pipeline.adapters.node_engine.DraftVariableSaver", return_value=saver)
-        node_engine.service.run_draft_workflow_node(pipeline, "node-1", {}, account)
-
-        getter = handle_node_run_result.call_args.kwargs["getter"]
-        getter()
-        variable_pool = single_step_run.call_args.kwargs["variable_pool"]
-        llm_model = variable_pool.get(["env", "for_summarize"])
-        assert llm_model is not None
-        assert llm_model.value == {
-            "provider": "langgenius/openai/openai",
-            "name": "gpt-4o",
-            "mode": "chat",
-        }
-
-    @staticmethod
-    def test_run_draft_workflow_node_saves_execution_and_variables(
-        mocker: MockerFixture, node_engine: NodeEngineContext
-    ) -> None:
-        pipeline = _make_pipeline()
-        account = _make_account()
-        draft_workflow = _make_workflow(workflow_id="wf-1")
-        mocker.patch.object(draft_workflow, "get_node_config_by_id", return_value={"id": "node-1"})
-        mocker.patch.object(draft_workflow, "get_enclosing_node_type_and_id", return_value=("loop", "enclosing-node"))
-        mocker.patch.object(node_engine.service, "get_draft_workflow", return_value=draft_workflow)
-
-        execution = SimpleNamespace(id="exec-1", node_id="node-1", node_type="llm", process_data={}, outputs={})
-        mocker.patch.object(node_engine.service, "_handle_node_run_result", return_value=execution)
-
-        repo = create_autospec(WorkflowNodeExecutionRepository, instance=True, spec_set=True)
-        mocker.patch(
-            "extensions.application_services.rag_pipeline.WorkflowRepositoryFactory.create_workflow_node_execution_repository",
-            return_value=repo,
-        )
-        node_execution_reader = create_autospec(DifyAPIWorkflowNodeExecutionRepository, instance=True, spec_set=True)
-        node_execution_reader.get_execution_by_id.return_value = "db"
-        node_engine.service._node_execution_service_repo = node_execution_reader
-        saver = create_autospec(DraftVariableSaver, instance=True, spec_set=True)
-        mocker.patch("services.rag_pipeline.adapters.node_engine.DraftVariableSaver", return_value=saver)
-
-        result = node_engine.service.run_draft_workflow_node(pipeline, "node-1", {"q": "x"}, account)
-
-        assert result == "db"
-        assert execution.workflow_id == "wf-1"
-        repo.save.assert_called_once_with(execution)
-        saver.save.assert_called_once()
 
     @staticmethod
     def test_stream_datasource_node_returns_error_when_workflow_missing() -> None:
@@ -643,50 +451,6 @@ class TestRagPipelineServiceCases:
         assert events[1]["event"] == "datasource_completed"
 
     @staticmethod
-    def test_handle_node_run_result_default_value_strategy(
-        mocker: MockerFixture, node_engine: NodeEngineContext
-    ) -> None:
-        from datetime import datetime
-
-        from graphon.engine_events import NodeRunFailedEvent
-        from graphon.node_events.base import NodeRunResult
-
-        node_instance = _make_start_node(
-            StartNodeData(
-                title="Start",
-                error_strategy=ErrorStrategy.DEFAULT_VALUE,
-                default_value=[{"key": "fallback", "value": "ok", "type": "string"}],
-            )
-        )
-
-        failed_result = NodeRunResult(
-            status=WorkflowNodeExecutionStatus.FAILED,
-            error="boom",
-            error_type="runtime_error",
-            inputs={"x": 1},
-        )
-
-        def _events() -> Generator[NodeRunFailedEvent]:
-            yield NodeRunFailedEvent(
-                id="e-1",
-                node_id="node-1",
-                node_type=BuiltinNodeTypes.START,
-                start_at=datetime.now(),
-                error="boom",
-                node_run_result=failed_result,
-            )
-
-        result = node_engine.service._handle_node_run_result(
-            getter=lambda: (node_instance, _events()),
-            start_at=time.perf_counter(),
-            node_id="node-1",
-        )
-
-        assert result.status == WorkflowNodeExecutionStatus.EXCEPTION
-        assert result.outputs
-        assert result.outputs["fallback"] == "ok"
-
-    @staticmethod
     def test_set_datasource_variables_raises_when_node_id_missing(
         mocker: MockerFixture, node_engine: NodeEngineContext
     ) -> None:
@@ -775,47 +539,6 @@ class TestRagPipelineServiceCases:
             rag_pipeline_service.service.retry_error_document(
                 _make_dataset(), _make_document(), _make_account(), generator=pipeline_generator
             )
-
-    @staticmethod
-    def test_handle_node_run_result_raises_when_no_terminal_event(node_engine: NodeEngineContext) -> None:
-        node_instance = _make_start_node()
-        started = NodeRunStartedEvent(
-            id="evt-1", node_id="node-1", node_type="start", node_title="Start", start_at=time.time()
-        )
-
-        with pytest.raises(ValueError, match="Node run failed with no run result"):
-            node_engine.service._handle_node_run_result(
-                getter=lambda: (node_instance, _node_events(started)),
-                start_at=time.perf_counter(),
-                node_id="node-1",
-            )
-
-    @staticmethod
-    def test_failed_debug_step_preserves_document_indexing_status(
-        node_engine: NodeEngineContext,
-    ) -> None:
-        node_instance, event = _failed_step_with_document_variables()
-        dataset = _make_dataset(dataset_id="dataset-1", pipeline_id="pipeline-1", tenant_id="t1")
-        document = _make_document(document_id="doc-1", dataset_id="dataset-1", tenant_id="t1")
-        _persist(
-            node_engine.session,
-            dataset,
-            document,
-        )
-
-        result = node_engine.service._handle_node_run_result(
-            getter=lambda: (node_instance, _node_events(event)),
-            start_at=time.perf_counter(),
-            node_id="node-1",
-        )
-
-        assert result.status == WorkflowNodeExecutionStatus.FAILED
-        node_engine.session.expire_all()
-        updated_document = node_engine.session.get(Document, "doc-1")
-        assert updated_document is not None
-        assert result.error == "boom"
-        assert updated_document.indexing_status == IndexingStatus.WAITING
-        assert updated_document.error is None
 
     @staticmethod
     def test_stream_datasource_node_handles_variable_parameter_types(mocker: MockerFixture) -> None:

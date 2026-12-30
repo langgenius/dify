@@ -16,7 +16,6 @@ from graphon.enums import WorkflowExecutionStatus
 from models.enums import CreatorUserRole
 from models.model import AppMode
 from repositories.run_job_store import RedisRunJobStore
-from services.app_generate_service import AppGenerateService
 from services.run_job.contracts import JobEnding, JobFailure, JobIds, JobOwner, JobRecord, JobStatus, RunPlan
 from services.run_job.service import (
     ANSWER_SAVE_GRACE,
@@ -362,8 +361,7 @@ def test_a_wait_of_zero_still_enqueues_the_run(channel_type: str, monkeypatch: p
 
     def launch(plan: RunPlan | None) -> Iterable[str]:
         assert plan is not None
-        on_subscribe = AppGenerateService._build_streaming_task_on_subscribe(lambda: enqueued.append(plan.run_id))
-        return run.frames(idle_timeout=plan.idle_timeout_seconds, on_subscribe=on_subscribe)
+        return run.frames(idle_timeout=plan.idle_timeout_seconds, on_subscribe=lambda: enqueued.append(plan.run_id))
 
     view = _start(harness, launch, wait_seconds=0)
 

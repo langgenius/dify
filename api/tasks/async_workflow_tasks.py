@@ -8,17 +8,11 @@ from threading import Event, Thread
 from typing import Any, Protocol, runtime_checkable
 from uuid import uuid4
 
-from celery import Task, shared_task
+from celery import shared_task
 from redis.exceptions import LockNotOwnedError, RedisError
 from sqlalchemy.exc import SQLAlchemyError
-from typing_extensions import TypedDict
 
-from adapters.app_runner.remote_application import dispatch_remote
-from adapters.app_runner.selector import selected_trigger_request
-from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-from core.app.entities.app_invoke_entities import InvokeFrom
-from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-from core.app.layers.trigger_post_layer import TriggerPostLayer
+from adapters.app_runner.trigger import WorkflowTriggerExecutionGateway
 from core.db.session_factory import session_factory
 from extensions.ext_redis import redis_client
 from models.enums import WorkflowTriggerStatus
@@ -26,12 +20,8 @@ from repositories.sqlalchemy_workflow_trigger_log_repository import (
     SQLAlchemyWorkflowTriggerExecutionRepository,
     SQLAlchemyWorkflowTriggerLogRepository,
 )
-from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.system_feature_service import SystemFeatureService
-from services.workflow.entities import TriggerData, WorkflowTaskData
-from services.workflow_execution_identity import build_workflow_execution_identity
-from services.workflow_run_agg import WorkflowRunAgg
-from tasks.app_generate.workflow_execute_task import WorkflowTriggerPublicationError, _resume_app_execution
+from services.workflow.entities import WorkflowTaskData
 
 logger = logging.getLogger(__name__)
 
@@ -47,11 +37,6 @@ else:
     _PROFESSIONAL_QUEUE = "workflow"
     _TEAM_QUEUE = "workflow"
     _SANDBOX_QUEUE = "workflow"
-
-
-class WorkflowGeneratorArgsDict(TypedDict):
-    inputs: dict[str, Any]
-    files: list[Any]
 
 
 @runtime_checkable
@@ -179,12 +164,7 @@ def _hold_workflow_execution(trigger_log_id: str) -> Generator[_WorkflowExecutio
     max_retries=None,
 )
 def execute_workflow_professional(task_data_dict: dict[str, Any]) -> None:
-    from extensions.ext_application_services import application_services
-
-    _execute_workflow_common(
-        WorkflowTaskData.model_validate(task_data_dict),
-        knowledge_retrieval=application_services().knowledge.retrieval,
-    )
+    _execute_workflow_common(WorkflowTaskData.model_validate(task_data_dict))
 
 
 @shared_task(
@@ -202,12 +182,7 @@ def execute_workflow_professional(task_data_dict: dict[str, Any]) -> None:
     max_retries=None,
 )
 def execute_workflow_team(task_data_dict: dict[str, Any]) -> None:
-    from extensions.ext_application_services import application_services
-
-    _execute_workflow_common(
-        WorkflowTaskData.model_validate(task_data_dict),
-        knowledge_retrieval=application_services().knowledge.retrieval,
-    )
+    _execute_workflow_common(WorkflowTaskData.model_validate(task_data_dict))
 
 
 @shared_task(
@@ -225,23 +200,14 @@ def execute_workflow_team(task_data_dict: dict[str, Any]) -> None:
     max_retries=None,
 )
 def execute_workflow_sandbox(task_data_dict: dict[str, Any]) -> None:
-    from extensions.ext_application_services import application_services
-
-    _execute_workflow_common(
-        WorkflowTaskData.model_validate(task_data_dict),
-        knowledge_retrieval=application_services().knowledge.retrieval,
-    )
+    _execute_workflow_common(WorkflowTaskData.model_validate(task_data_dict))
 
 
-def _build_generator_args(trigger_data: TriggerData) -> WorkflowGeneratorArgsDict:
-    return {
-        "inputs": dict(trigger_data.inputs),
-        "files": list(trigger_data.files),
-    }
+def _execute_workflow_common(task_data: WorkflowTaskData) -> None:
+    """Claim a validated delivery once and dispatch it, or reconcile a previously claimed result.
 
-
-def _execute_workflow_common(task_data: WorkflowTaskData, *, knowledge_retrieval: KnowledgeRetriever) -> None:
-    """Execute workflow with common logic and trigger log updates."""
+    Persist the run ID before dispatch. Retry projection failures without replaying graph effects.
+    """
     with session_factory.create_session() as session:
         trigger_log_repo = SQLAlchemyWorkflowTriggerLogRepository(session)
         initial_trigger_log = trigger_log_repo.get_by_id(task_data.workflow_trigger_log_id)
@@ -292,8 +258,7 @@ def _execute_workflow_common(task_data: WorkflowTaskData, *, knowledge_retrieval
             sessions = session_factory.get_session_maker()
             models = SQLAlchemyWorkflowTriggerExecutionRepository(session_factory=sessions)
             execution = models.execution_from_log(trigger_log)
-            trigger_data = execution.data
-            # Persist the execution identity before invoking the generator so a
+            # Persist the execution identity before dispatch so a
             # redelivery can reconstruct a terminal receipt lost in memory.
             workflow_run_id = str(uuid4())
             trigger_log.workflow_run_id = workflow_run_id
@@ -303,58 +268,8 @@ def _execute_workflow_common(task_data: WorkflowTaskData, *, knowledge_retrieval
             execution_finished = False
 
             try:
-                app_model, workflow, user = models.get_execution_models(execution)
-                generator_args = _build_generator_args(trigger_data)
-                remote = selected_trigger_request(
-                    app=app_model,
-                    workflow=workflow,
-                    user=user,
-                    args=generator_args,
-                    run_id=workflow_run_id,
-                    root_node_id=trigger_data.root_node_id,
-                    trigger_delivery_id=trigger_log.id,
-                )
-                if remote is not None:
-                    dispatch_remote(remote, streaming=False)
-                    execution_finished = True
-                else:
-                    generator = WorkflowAppGenerator(
-                        execution_driver=WorkflowRunAgg.run,
-                        knowledge_retrieval=knowledge_retrieval,
-                    )
-                    pause_config = PauseStateLayerConfig(
-                        session_factory=sessions,
-                        state_owner_user_id=workflow.created_by,
-                    )
-                    trigger_post_layer = TriggerPostLayer(
-                        start_time, trigger_log.id, execution_guard=execution_lease.renew
-                    )
-                    generator.generate(
-                        app_model=app_model,
-                        workflow=workflow,
-                        user=user,
-                        execution_identity=build_workflow_execution_identity(user),
-                        args=generator_args,
-                        invoke_from=InvokeFrom.SERVICE_API,
-                        streaming=False,
-                        call_depth=0,
-                        workflow_run_id=trigger_log.workflow_run_id,
-                        triggered_from=trigger_data.trigger_from,
-                        root_node_id=trigger_data.root_node_id,
-                        graph_engine_layers=[trigger_post_layer],
-                        pause_state_config=pause_config,
-                    )
-                    execution_finished = True
-                    # Graphon logs layer failures instead of propagating them. A
-                    # successful engine return alone cannot acknowledge publication.
-                    for attempt in range(3):
-                        try:
-                            trigger_post_layer.publish_pending_terminal()
-                            break
-                        except (RedisError, SQLAlchemyError):
-                            if attempt == 2:
-                                raise
-                            logger.warning("Retrying workflow terminal publication: %s", trigger_log.id, exc_info=True)
+                WorkflowTriggerExecutionGateway(models=models).dispatch(execution, run_id=workflow_run_id)
+                execution_finished = True
                 session.expire_all()
                 current = trigger_log_repo.lock_for_execution_update(trigger_log_id=trigger_log.id)
                 if current is not None and current.status == WorkflowTriggerStatus.RUNNING:
@@ -384,21 +299,3 @@ def _execute_workflow_common(task_data: WorkflowTaskData, *, knowledge_retrieval
                 current.elapsed_time = (finished_at - start_time).total_seconds()
                 trigger_log_repo.update(current)
                 session.commit()
-
-
-@shared_task(
-    bind=True,
-    name="resume_workflow_execution",
-    autoretry_for=(WorkflowTriggerPublicationError,),
-    retry_backoff=True,
-    max_retries=None,
-)
-def resume_workflow_execution(self: Task, task_data_dict: dict[str, Any]) -> None:
-    """Consume legacy messages with this task's own retry context."""
-    from extensions.ext_application_services import application_services
-
-    _resume_app_execution(
-        task_data_dict,
-        knowledge_retrieval=application_services().knowledge.retrieval,
-        reconcile_only=self.request.retries > 0,
-    )

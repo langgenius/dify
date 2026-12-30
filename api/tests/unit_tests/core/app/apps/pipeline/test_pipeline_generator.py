@@ -1,14 +1,11 @@
-import contextlib
-import contextvars
 import json
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime
 from types import SimpleNamespace
-from unittest.mock import MagicMock, create_autospec
+from unittest.mock import create_autospec
 from uuid import uuid4
 
 import pytest
-from flask import Flask
 from pydantic import JsonValue
 from pytest_mock import MockerFixture
 from sqlalchemy import select
@@ -16,7 +13,6 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 import core.app.apps.pipeline.pipeline_generator as module
-from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.pipeline.pipeline_config_manager import PipelineConfig
 from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity, UserFrom
 from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
@@ -32,7 +28,6 @@ from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasour
 from core.rag.index_processor.constant.built_in_field import BuiltInField
 from core.rag.index_processor.constant.index_type import IndexStructureType
 from core.workflow.graph_topology import parse_workflow_graph
-from core.workflow.nodes.knowledge_index.protocols import SummaryIndexServiceProtocol
 from enums.knowledge import DocumentCreatedFrom
 from models.dataset import Dataset, Document, DocumentPipelineExecutionLog, Pipeline
 from models.enums import DataSourceType, EndUserType
@@ -44,13 +39,9 @@ from services.data_source.credential_gateway import (
     DatasourceCredentialNotFoundError,
 )
 from services.errors.file import UploadFileReferenceNotFoundError
-from services.file_service import FileService
 from services.knowledge.documents.contracts import DocumentCreationEnvironment, DocumentCreationLimits
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
-from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.rag_pipeline.drive import get_files_in_folder
-from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
-from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.core.datasource.factories import datasource_entity
 from tests.helpers.unit.model_factories import make_upload_file
 
@@ -121,7 +112,6 @@ def converted_website_reads() -> list[DocumentRef]:
 
 @pytest.fixture
 def generator(
-    mocker: MockerFixture,
     sqlite_engine: Engine,
     queued_batches: list[Sequence[RagPipelineInvokeEntity]],
     converted_website_reads: list[DocumentRef],
@@ -133,19 +123,10 @@ def generator(
     gen = module.PipelineGenerator(
         dispatch=queued_batches.append,
         read_converted_website=read_converted_website,
-        run_writer=lambda *_: create_autospec(WorkflowExecutionRepository, instance=True),
-        node_writer=lambda *_: create_autospec(WorkflowNodeExecutionRepository, instance=True),
-        execution_driver=WorkflowRunAgg.run,
         documents=SQLAlchemyDocumentRepository(session_factory=sessionmaker(bind=sqlite_engine)),
         credentials=create_autospec(ActorAwareDatasourceCredentialGateway, instance=True, spec_set=True),
-        knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
-        summary_index_service=create_autospec(SummaryIndexServiceProtocol, instance=True, spec_set=True),
-        files=create_autospec(FileService, instance=True, spec_set=True),
         file_admission=_FileAdmission(),
     )
-
-    mocker.patch.object(module.contexts, "plugin_tool_providers", SimpleNamespace(set=MagicMock()))
-    mocker.patch.object(module.contexts, "plugin_tool_providers_lock", SimpleNamespace(set=MagicMock()))
 
     return gen
 
@@ -273,12 +254,7 @@ def _run_published(generator: module.PipelineGenerator, session: Session) -> Non
         invoke_from=InvokeFrom.PUBLISHED_PIPELINE,
         streaming=False,
         call_depth=0,
-        workflow_thread_pool_id=None,
     )
-
-
-def _dummy_preserve[**P](*args: P.args, **kwargs: P.kwargs) -> contextlib.AbstractContextManager[None]:
-    return contextlib.nullcontext()
 
 
 def test_generate_published_pipeline_creates_documents_and_delay(
@@ -309,7 +285,6 @@ def test_generate_published_pipeline_creates_documents_and_delay(
         invoke_from=InvokeFrom.PUBLISHED_PIPELINE,
         streaming=False,
         call_depth=0,
-        workflow_thread_pool_id=None,
     )
 
     assert result["batch"]
@@ -396,7 +371,7 @@ def test_generate_runs_immediately_and_preserves_original_document_for_index_rep
     )
     mocker.patch.object(generator, "_prepare_user_inputs", return_value={"k": "v"})
 
-    generate = mocker.patch.object(generator, "_generate", return_value={"result": "ok"})
+    generate = mocker.patch.object(generator, "execute", return_value={"result": "ok"})
 
     args = _build_args()
     if original_document_id:
@@ -413,7 +388,6 @@ def test_generate_runs_immediately_and_preserves_original_document_for_index_rep
         streaming=True,
         is_retry=original_document_id is not None,
         call_depth=0,
-        workflow_thread_pool_id=None,
     )
 
     assert result == {"result": "ok"}
@@ -453,7 +427,6 @@ def test_generate_resolves_deferred_crawl_from_scoped_document(
         is_retry=not preview,
         streaming=False,
         call_depth=0,
-        workflow_thread_pool_id=None,
     )
     assert converted_website_reads == [DatasetRef(TENANT_ID, DATASET_ID).document("document-1")]
     info = execute.call_args.kwargs["application_generate_entity"].datasource_info
@@ -461,98 +434,13 @@ def test_generate_resolves_deferred_crawl_from_scoped_document(
     assert selection["content"] == ""
 
 
-def test_generate_worker_handles_errors(
-    generator: module.PipelineGenerator,
-    mocker: MockerFixture,
-    sqlite_session: Session,
-) -> None:
-    flask_app = MagicMock()
-    flask_app.app_context.return_value = contextlib.nullcontext()
-    mocker.patch.object(module, "preserve_flask_contexts", _dummy_preserve)
-    _persist_worker_records(sqlite_session)
-
-    application_generate_entity = _build_rag_pipeline_generate_entity(
-        invoke_from=InvokeFrom.WEB_APP,
-        user_id=USER_ID,
-        dataset_id=DATASET_ID,
-        document_id="doc-1",
-    )
-
-    runner_instance = MagicMock()
-    runner_instance.prepare.side_effect = ValueError("bad")
-    mocker.patch.object(module, "PipelineRunner", return_value=runner_instance)
-
-    queue_manager = MagicMock()
-    generator._generate_worker(
-        flask_app=flask_app,
-        application_generate_entity=application_generate_entity,
-        queue_manager=queue_manager,
-        context=contextvars.copy_context(),
-        variable_loader=MagicMock(),
-        workflow_execution_repository=MagicMock(),
-        workflow_node_execution_repository=MagicMock(),
-    )
-
-    queue_manager.publish_error.assert_called_once()
-
-
-def test_generate_worker_sets_system_user_id_for_external_call(
-    generator: module.PipelineGenerator,
-    mocker: MockerFixture,
-    sqlite_session: Session,
-) -> None:
-    flask_app = MagicMock()
-    flask_app.app_context.return_value = contextlib.nullcontext()
-    mocker.patch.object(module, "preserve_flask_contexts", _dummy_preserve)
-    _persist_worker_records(sqlite_session)
-
-    application_generate_entity = _build_rag_pipeline_generate_entity(
-        invoke_from=InvokeFrom.WEB_APP,
-        user_id=USER_ID,
-        dataset_id=DATASET_ID,
-        document_id="doc-1",
-    )
-
-    runner_instance = MagicMock()
-    execution_driver = mocker.patch.object(generator, "_execution_driver")
-    workflow_execution_repository = MagicMock()
-    workflow_node_execution_repository = MagicMock()
-    runner = mocker.patch.object(module, "PipelineRunner", return_value=runner_instance)
-
-    generator._generate_worker(
-        flask_app=flask_app,
-        application_generate_entity=application_generate_entity,
-        queue_manager=MagicMock(),
-        context=contextvars.copy_context(),
-        variable_loader=MagicMock(),
-        workflow_execution_repository=workflow_execution_repository,
-        workflow_node_execution_repository=workflow_node_execution_repository,
-    )
-
-    runner_kwargs = runner.call_args.kwargs
-    assert runner_kwargs["system_user_id"] == "session"
-    assert runner_kwargs["execution_driver"] is execution_driver
-    assert runner_kwargs["documents"] is generator._documents
-    assert "workflow_execution_repository" not in runner_kwargs
-    assert "workflow_node_execution_repository" not in runner_kwargs
-    execution_driver.assert_called_once_with(
-        runner_instance, None, workflow_execution_repository, workflow_node_execution_repository
-    )
-
-
-def test_generate_raises_when_workflow_not_found(
-    generator: module.PipelineGenerator, mocker: MockerFixture, sqlite_session: Session
-) -> None:
-    flask_app = MagicMock()
-    mocker.patch.object(module, "preserve_flask_contexts", _dummy_preserve)
+def test_generate_raises_when_workflow_not_found(generator: module.PipelineGenerator, sqlite_session: Session) -> None:
 
     session = sqlite_session
 
     with pytest.raises(ValueError, match="Workflow not found: wf"):
-        generator._generate(
+        generator.execute(
             session=session,
-            flask_app=flask_app,
-            context=contextvars.copy_context(),
             pipeline=_build_pipeline(),
             workflow_id="wf",
             user=_build_user(),
@@ -564,74 +452,8 @@ def test_generate_raises_when_workflow_not_found(
                 invoke_from=InvokeFrom.DEBUGGER,
             ),
             invoke_from=InvokeFrom.DEBUGGER,
-            workflow_execution_repository=MagicMock(),
-            workflow_node_execution_repository=MagicMock(),
             streaming=True,
         )
-
-
-@pytest.mark.parametrize("version", [Workflow.VERSION_DRAFT, "published"])
-@pytest.mark.parametrize("document_run", [False, True])
-def test_generate_uses_draft_variables_only_for_a_draft_workflow(
-    generator: module.PipelineGenerator,
-    mocker: MockerFixture,
-    sqlite_session: Session,
-    version: str,
-    document_run: bool,
-) -> None:
-    invocation = InvokeFrom.PUBLISHED_PIPELINE if document_run else InvokeFrom.DEBUGGER
-    flask_app = MagicMock()
-    mocker.patch.object(module, "preserve_flask_contexts", _dummy_preserve)
-
-    workflow = Workflow(
-        id="00000000-0000-0000-0000-000000000001",
-        tenant_id="00000000-0000-0000-0000-000000000002",
-        app_id="00000000-0000-0000-0000-000000000003",
-        type=WorkflowType.RAG_PIPELINE,
-        version=version,
-        graph="{}",
-        _features="{}",
-        created_by="00000000-0000-0000-0000-000000000004",
-    )
-    sqlite_session.add(workflow)
-    sqlite_session.commit()
-    session = sqlite_session
-
-    queue_manager = MagicMock()
-    mocker.patch.object(module, "PipelineQueueManager", return_value=queue_manager)
-
-    worker_thread = MagicMock()
-    worker_thread.is_alive.return_value = False
-    mocker.patch.object(module.threading, "Thread", return_value=worker_thread)
-
-    saver = mocker.patch.object(generator, "_get_draft_var_saver_factory", return_value=MagicMock())
-    mocker.patch.object(generator, "_handle_response", return_value="response")
-    mocker.patch.object(module.WorkflowAppGenerateResponseConverter, "convert", return_value="converted")
-
-    result = generator._generate(
-        session=session,
-        flask_app=flask_app,
-        context=contextvars.copy_context(),
-        pipeline=_build_pipeline(),
-        workflow_id=workflow.id,
-        user=_build_user(),
-        application_generate_entity=_build_rag_pipeline_generate_entity(
-            task_id="t",
-            app_id="pipe",
-            workflow_id=workflow.id,
-            user_id="user",
-            invoke_from=invocation,
-            document_id="doc" if document_run else None,
-        ),
-        invoke_from=invocation,
-        workflow_execution_repository=MagicMock(),
-        workflow_node_execution_repository=MagicMock(),
-        streaming=not document_run,
-    )
-
-    assert saver.call_args.kwargs["write_draft_variables"] == (version == Workflow.VERSION_DRAFT)
-    assert result == "converted"
-    worker_thread.join.assert_called_once_with(timeout=300)
 
 
 @pytest.mark.parametrize(
@@ -690,28 +512,6 @@ def test_container_run_uses_selected_dataset_when_pipeline_has_two(
     assert active.inputs == {"a": 1}
     assert inactive is None
     assert entity.extras == ({"auto_generate_conversation_name": False} if loop else {})
-
-
-def test_handle_response_value_error_triggers_generate_task_stopped(
-    generator: module.PipelineGenerator, mocker: MockerFixture
-) -> None:
-    _build_pipeline()
-    workflow = _build_workflow()
-    app_entity = _build_rag_pipeline_generate_entity(task_id="t")
-
-    task_pipeline = MagicMock()
-    task_pipeline.process.side_effect = ValueError("I/O operation on closed file.")
-    mocker.patch.object(module, "WorkflowAppGenerateTaskPipeline", return_value=task_pipeline)
-
-    with pytest.raises(GenerateTaskStoppedError):
-        generator._handle_response(
-            application_generate_entity=app_entity,
-            workflow=workflow,
-            queue_manager=MagicMock(),
-            user=_build_user(),
-            draft_var_saver_factory=MagicMock(),
-            stream=False,
-        )
 
 
 def _build_document_for(
@@ -1075,6 +875,8 @@ class _ScanEntity:
         datasource_info: dict[str, str] | None = None,
     ) -> None:
         self.datasource_type = datasource_type
+        self.user_id = USER_ID
+        self.app_config = SimpleNamespace(app_id=PIPELINE_ID, tenant_id=TENANT_ID, workflow_id=WORKFLOW_ID)
         self.datasource_info = datasource_info or {"related_id": UPLOAD_FILE_ID, "name": "report.docx"}
         self.dataset_id = DATASET_ID
         self.single_iteration_run = self.single_loop_run = None
@@ -1091,7 +893,7 @@ class _ScanEntity:
     ],
 )
 def test_scan_local_file_fails_only_its_own_document_when_the_file_is_rejected(
-    generator: module.PipelineGenerator, sqlite_session: Session, source: dict[str, object], app: Flask
+    generator: module.PipelineGenerator, sqlite_session: Session, source: dict[str, object]
 ) -> None:
     _persist_pipeline_scope(sqlite_session)
     for document_id in (DOCUMENT_ID, OTHER_DOCUMENT_ID):
@@ -1116,8 +918,6 @@ def test_scan_local_file_fails_only_its_own_document_when_the_file_is_rejected(
     with pytest.raises(module.PipelineFileRejectedError, match="Evil.A"):
         generator.execute(
             session=sqlite_session,
-            flask_app=app,
-            context=module.contextvars.copy_context(),
             pipeline=_build_pipeline(),
             workflow_id=WORKFLOW_ID,
             user=_build_user(),

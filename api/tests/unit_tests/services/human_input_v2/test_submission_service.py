@@ -146,9 +146,9 @@ def fail_commit(request: pytest.FixtureRequest) -> bool:
 
 @pytest.fixture
 def submission_service(context: Context, monkeypatch: pytest.MonkeyPatch) -> HumanInputSubmissionService:
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", lambda **_kwargs: None)
+    observe_dispatch(monkeypatch, lambda **_kwargs: None)
     return HumanInputSubmissionService(session_factory=context.sessions)
 
 

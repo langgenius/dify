@@ -1,7 +1,7 @@
 """Unit tests for PipelineRunner behavior.
 
 This module validates core control-flow outcomes for
-``core.app.apps.pipeline.pipeline_runner``: app/workflow lookup, graph
+``tests.helpers.pipeline_reference``: app/workflow lookup, graph
 initialization guards, invoke-source to user-source resolution, and failed-run
 event handling. Invariants asserted here include strict graph-config
 validation, correct ``InvokeFrom`` to ``UserFrom`` mapping, and publishing
@@ -21,13 +21,9 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.apps.pipeline.pipeline_config_manager import PipelineConfig
-from core.app.apps.pipeline.pipeline_queue_manager import PipelineQueueManager
-from core.app.apps.pipeline.pipeline_runner import PipelineRunner
 from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity, UserFrom
 from core.app.entities.queue_entities import AppQueueEvent, QueueWorkflowFailedEvent
-from core.workflow.node_runtime import resolve_dify_run_context
 from core.workflow.nodes.knowledge_index.protocols import SummaryIndexServiceProtocol
-from core.workflow.workflow_entry import WorkflowEntry
 from graphon.engine_events import EngineEvent, GraphRunFailedEvent
 from graphon.graph import Graph
 from graphon.runtime import RuntimeState, VariablePool
@@ -38,7 +34,11 @@ from models.model import AppMode, EndUser
 from models.workflow import Workflow, WorkflowType
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
 from services.file_adapters import build_file_service
+from tests.helpers.node_runtime import resolve_dify_run_context
+from tests.helpers.pipeline_queue_manager import PipelineQueueManager
+from tests.helpers.pipeline_reference import PipelineRunner
 from tests.helpers.unit.model_factories import make_dataset, make_document, make_end_user, make_workflow
+from tests.helpers.workflow_entry import WorkflowEntry
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 

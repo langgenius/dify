@@ -22,14 +22,11 @@ from core.repositories.human_input_repository import (
     HumanInputFormRepository,
     HumanInputFormRepositoryImpl,
 )
-from core.workflow import workflow_entry
-from core.workflow.nodes.agent_v2.agent_node import DifyAgentNode
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import HumanInputNodeData, UserActionConfig
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.system_variables import build_system_variables, default_system_variables
 from core.workflow.variable_prefixes import ENVIRONMENT_VARIABLE_NODE_ID
-from core.workflow.workflow_entry import WorkflowEntry, iter_dify_graph_engine_events
 from graphon.engine import Engine
 from graphon.engine.command import InMemoryChannel, RedisChannel
 from graphon.engine.filter import EngineEventFilterContext, ResponseStreamFilter, filter_engine_events
@@ -72,10 +69,13 @@ from models.agent_config_entities import AgentSoulConfig
 from models.human_input import HumanInputForm
 from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
 from services.workflow_draft_variable_service import DraftVarLoader
+from tests.helpers import workflow_entry
+from tests.helpers.dify_agent_node import DifyAgentNode
 from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
 from tests.helpers.unit.model_factories import make_workflow
 from tests.helpers.workflow.mock_config import MockConfig, MockConfigBuilder
 from tests.helpers.workflow.table_runner import WorkflowRunner
+from tests.helpers.workflow_entry import WorkflowEntry, iter_dify_graph_engine_events
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.unit_tests.core.workflow.nodes.agent_v2.test_binding_resolver import _agent, _binding, _snapshot
 from tests.unit_tests.core.workflow.test_workflow_tool_container_handler import (
@@ -1882,7 +1882,7 @@ class TestWorkflowEntryRedisChannelCases:
             redis_channel = RedisChannel(mock_redis_client, "test:channel:key")
 
             # Patch Engine to verify it receives the Redis channel
-            with patch("core.workflow.workflow_entry.Engine", autospec=True) as mock_graph_engine_type:
+            with patch("tests.helpers.workflow_entry.Engine", autospec=True) as mock_graph_engine_type:
                 # Create WorkflowEntry with Redis channel
                 workflow_entry = WorkflowEntry(
                     graph_config=mock_graph_config,

@@ -1,4 +1,4 @@
-"""Deterministic feature-gated backend selection and InvokeRequest assembly."""
+"""Validate Runner admission and prepare authorized workflow requests."""
 
 from __future__ import annotations
 
@@ -14,23 +14,19 @@ from dify_runner_core.constants import (
     FILE_START_VARIABLE_TYPES,
     SCALAR_START_VARIABLE_TYPES,
     SINGLE_CONTAINER_EXECUTION_MODES,
-    RuntimeBackend,
     RuntimeExecutionMode,
 )
 from dify_runner_core.node_factory import prune_single_container_graph
 from dify_runner_core.triggers import is_trigger_node_type
 from sqlalchemy.orm import Session, sessionmaker
 
-from configs import dify_config
 from context.connection_execution import ConnectionExecutionContext
+from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
-from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
-from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.db.session_factory import get_session_maker
-from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.helper.trace_id_helper import (
     extract_external_trace_id_from_args,
     extract_parent_trace_context_from_args,
@@ -53,13 +49,24 @@ from services.app_runtime.admission import (
 )
 from services.app_runtime.policy import runtime_policy_from_config
 
-from .embedded_application import (
+from .requests import (
     _encode_files_json,
     chatflow_request,
     draft_workflow_request,
     trigger_workflow_request,
     workflow_request,
 )
+
+
+class RunnerInputs(BaseAppGenerator):
+    """Validate Studio and published inputs without constructing an execution driver."""
+
+    def prepare_runner_inputs(self, app_model: App, workflow: Workflow, inputs: Mapping[str, Any]) -> Mapping[str, Any]:
+        """Apply Start defaults and reject invalid inputs before dispatch."""
+        config = WorkflowAppConfigManager.get_app_config(app_model=app_model, workflow=workflow)
+        return self._prepare_user_inputs(
+            user_inputs=inputs, variables=config.variables, tenant_id=app_model.tenant_id, strict_type_validation=True
+        )
 
 
 def _admitted_published_actor(*, user: Account | EndUser, invoke_from: InvokeFrom) -> bool:
@@ -179,7 +186,13 @@ def _eligible_for_runner(
     policy = runtime_policy_from_config()
     raw_files = args.get("files")
     if (
-        (bool(raw_files) and (not policy.allow_uploads or not _valid_top_level_files_arg(raw_files, workflow, require_feature=validate_start)))
+        (
+            bool(raw_files)
+            and (
+                not policy.allow_uploads
+                or not _valid_top_level_files_arg(raw_files, workflow, require_feature=validate_start)
+            )
+        )
         or has_enabled_tracing_config(getattr(app, "tracing", None))
         or has_unsupported_features(workflow.features_dict)
         or has_unsupported_env_vars(workflow._environment_variables, workflow.graph_dict)
@@ -215,10 +228,9 @@ def select_backend(
     invoke_from: InvokeFrom = InvokeFrom.SERVICE_API,
     session_factory: sessionmaker[Session] | Callable[[], sessionmaker[Session]] | None = None,
 ) -> routing.BackendKind.ValueType:
-    """Choose embedded or standalone backend for a new published request, falling back on gated features."""
+    """Return standalone for an admitted request and unspecified for a rejected request."""
     if (
-        dify_config.WORKFLOW_RUNTIME_BACKEND != RuntimeBackend.APP_RUNNER
-        or not app.workflow_id
+        not app.workflow_id
         or getattr(workflow, "tenant_id", app.tenant_id) != app.tenant_id
         or getattr(workflow, "app_id", app.id) != app.id
         or workflow.version == Workflow.VERSION_DRAFT
@@ -226,7 +238,7 @@ def select_backend(
         or not _admitted_published_actor(user=user, invoke_from=invoke_from)
         or not _eligible_for_runner(app, workflow, args, validate_start=True, session_factory=session_factory)
     ):
-        return routing.BACKEND_KIND_EMBEDDED
+        return routing.BACKEND_KIND_UNSPECIFIED
     return routing.BACKEND_KIND_STANDALONE
 
 
@@ -237,12 +249,12 @@ def selected_request(
     user: Account | EndUser,
     args: Mapping[str, Any],
     run_id: str,
-    generator_factory: Callable[[], WorkflowAppGenerator],
+    generator_factory: Callable[[], RunnerInputs],
     invoke_from: InvokeFrom = InvokeFrom.SERVICE_API,
     connection_context: ConnectionExecutionContext | None = None,
     session_factory: sessionmaker[Session] | Callable[[], sessionmaker[Session]] | None = None,
 ) -> pb.InvokeRequest | None:
-    """Build an InvokeRequest only when standalone backend is selected, or None for embedded fallback."""
+    """Build an InvokeRequest only when standalone backend is selected, or None on rejected admission."""
     if (
         select_backend(
             app=app,
@@ -291,12 +303,12 @@ def selected_chatflow_request(
     user: Account | EndUser,
     args: Mapping[str, Any],
     run_id: str,
-    generator_factory: Callable[[], AdvancedChatAppGenerator],
+    generator_factory: Callable[[], BaseAppGenerator],
     invoke_from: InvokeFrom = InvokeFrom.SERVICE_API,
     connection_context: ConnectionExecutionContext | None = None,
     session_factory: sessionmaker[Session] | Callable[[], sessionmaker[Session]] | None = None,
 ) -> pb.InvokeRequest | None:
-    """Build an InvokeRequest for an admitted published Chatflow, or None for embedded fallback."""
+    """Build an InvokeRequest for an admitted published Chatflow, or None on rejected admission."""
     if app.mode != AppMode.ADVANCED_CHAT or workflow.type != WorkflowType.CHAT:
         return None
     if (
@@ -356,14 +368,13 @@ def selected_draft_request(
     args: Mapping[str, Any],
     run_id: str,
     root_node_id: str | None = None,
-    generator_factory: Callable[[], WorkflowAppGenerator | AdvancedChatAppGenerator],
+    generator_factory: Callable[[], BaseAppGenerator],
     connection_context: ConnectionExecutionContext | None = None,
 ) -> pb.InvokeRequest | None:
-    """Build an InvokeRequest for an opted-in Studio Draft debugging run, or None for embedded fallback."""
+    """Build a Studio invocation; trigger-rooted drafts must either run remotely or fail admission."""
     inputs = args.get("inputs")
     if (
-        dify_config.WORKFLOW_RUNTIME_BACKEND != RuntimeBackend.APP_RUNNER
-        or workflow.version != Workflow.VERSION_DRAFT
+        workflow.version != Workflow.VERSION_DRAFT
         or app.mode not in {AppMode.WORKFLOW, AppMode.ADVANCED_CHAT}
         or not _eligible_for_runner(app, workflow, args, validate_start=root_node_id is None)
     ):
@@ -417,8 +428,7 @@ def selected_single_container_request(
 ) -> pb.InvokeRequest | None:
     """Build an InvokeRequest for Studio single_iteration or single_loop debugging."""
     if (
-        dify_config.WORKFLOW_RUNTIME_BACKEND != RuntimeBackend.APP_RUNNER
-        or execution_mode not in SINGLE_CONTAINER_EXECUTION_MODES
+        execution_mode not in SINGLE_CONTAINER_EXECUTION_MODES
         or workflow.version != Workflow.VERSION_DRAFT
         or app.mode not in {AppMode.WORKFLOW, AppMode.ADVANCED_CHAT}
         or not node_id
@@ -428,9 +438,7 @@ def selected_single_container_request(
     if not isinstance(raw_inputs, Mapping):
         raise ValueError("Invalid container inputs")
     expected_type = (
-        BuiltinNodeTypes.ITERATION
-        if execution_mode == RuntimeExecutionMode.SINGLE_ITERATION
-        else BuiltinNodeTypes.LOOP
+        BuiltinNodeTypes.ITERATION if execution_mode == RuntimeExecutionMode.SINGLE_ITERATION else BuiltinNodeTypes.LOOP
     )
     try:
         pruned_graph, _ = prune_single_container_graph(workflow.graph_dict, node_id)
@@ -445,25 +453,22 @@ def selected_single_container_request(
         return None
     policy = runtime_policy_from_config()
     pruned_graph_json = json.dumps(pruned_graph)
-    if (
-        has_unsupported_env_vars(workflow._environment_variables, pruned_graph)
-        or not is_admitted_graph(
-            app_id=app.id,
-            app_mode=str(app.mode),
-            workflow_type=str(workflow.type),
-            is_draft=True,
-            is_standard_kind=workflow.resolved_kind == WorkflowKind.STANDARD,
-            graph_json=pruned_graph_json,
-            env_vars_json=workflow._environment_variables,
-            policy=policy,
-            workflow_tools_pinned=lambda providers: has_pinned_workflow_tools(
-                get_session_maker,
-                tenant_id=app.tenant_id,
-                workflow_id=workflow.id,
-                providers=providers,
-                root_graph_json=pruned_graph_json,
-            ),
-        )
+    if has_unsupported_env_vars(workflow._environment_variables, pruned_graph) or not is_admitted_graph(
+        app_id=app.id,
+        app_mode=str(app.mode),
+        workflow_type=str(workflow.type),
+        is_draft=True,
+        is_standard_kind=workflow.resolved_kind == WorkflowKind.STANDARD,
+        graph_json=pruned_graph_json,
+        env_vars_json=workflow._environment_variables,
+        policy=policy,
+        workflow_tools_pinned=lambda providers: has_pinned_workflow_tools(
+            get_session_maker,
+            tenant_id=app.tenant_id,
+            workflow_id=workflow.id,
+            providers=providers,
+            root_graph_json=pruned_graph_json,
+        ),
     ):
         return None
     trace_args: Mapping[str, Any] = (
@@ -493,10 +498,9 @@ def selected_trigger_request(
     trigger_delivery_id: str,
     session_factory: sessionmaker[Session] | Callable[[], sessionmaker[Session]] | None = None,
 ) -> pb.InvokeRequest | None:
-    """Build an InvokeRequest for an opted-in async trigger workflow, or None for embedded fallback."""
+    """Return a scoped request for an admitted published trigger, or None to reject the delivery."""
     if (
-        dify_config.WORKFLOW_RUNTIME_BACKEND != RuntimeBackend.APP_RUNNER
-        or app.mode != AppMode.WORKFLOW
+        app.mode != AppMode.WORKFLOW
         or workflow.type != WorkflowType.WORKFLOW
         or workflow.version == Workflow.VERSION_DRAFT
         or not root_node_id

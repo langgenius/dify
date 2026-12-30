@@ -8,7 +8,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from hashlib import sha256
-from typing import Any, Literal, override
+from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import Field, model_validator
@@ -17,9 +17,10 @@ from adapters.external_agents.workflow_wake import (
     _terminal_metadata,
     last_run_inputs,
 )
-from core.agent.workflow_references import WORKFLOW_VARIABLE_PATTERN, extract_workflow_variable_selectors
+from core.agent.workflow_references import WORKFLOW_VARIABLE_PATTERN
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
 from core.app.file_access import get_current_file_access_scope, grant_upload_file_access
+from core.workflow.host_operation import HostOperation
 from core.workflow.system_variables import SystemVariableKey, get_system_text
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.pause_reason import ExternalWait
@@ -33,7 +34,6 @@ from graphon.file import File
 from graphon.file.enums import FileTransferMethod
 from graphon.node_events import NodeEventPayload, NodeRunResult, StreamCompletedEvent
 from graphon.node_events.node import PauseRequestedEvent
-from graphon.nodes.base.node import Node
 from graphon.runtime import InitParams, RuntimeState
 from graphon.variables.segments import ArrayFileSegment, FileSegment
 from services.agent.prompt_mentions import MentionKind, parse_prompt_mentions
@@ -208,7 +208,7 @@ class ExternalAgentNodeDependencies:
     root_app_id: str
 
 
-class ExternalAgentNode(Node[ExternalAgentNodeData]):
+class ExternalAgentOperation(HostOperation):
     node_type = BuiltinNodeTypes.AGENT
 
     def __init__(
@@ -226,7 +226,7 @@ class ExternalAgentNode(Node[ExternalAgentNodeData]):
         supplied state belongs to this frame. Construction only retains ports;
         execution still revalidates binding ownership and the root App profile.
         """
-        super().__init__(node_id=node_id, data=data, init_params=init_params, runtime_state=runtime_state)
+        self._initialize(node_id=node_id, data=data, init_params=init_params, runtime_state=runtime_state)
         self._runtime = ExternalWorkflowRuntime(dependencies.service, dependencies.store)
         self._store = dependencies.store
         self._bindings = dependencies.bindings
@@ -236,29 +236,15 @@ class ExternalAgentNode(Node[ExternalAgentNodeData]):
         self._default_forbidden = False
         self._root_app_id = dependencies.root_app_id
 
-    @classmethod
-    @override
-    def version(cls) -> str:
-        return "2"
-
     @property
-    @override
-    def retry(self) -> bool:
-        return False
-
-    @override
-    def _get_error_strategy(self):
-        strategy = super()._get_error_strategy()
+    def error_strategy(self):
+        strategy = self.node_data.error_strategy
         return None if self._default_forbidden and strategy == ErrorStrategy.DEFAULT_VALUE else strategy
 
-    @override
-    def _get_default_value_dict(self) -> dict[str, Any]:
+    @property
+    def default_value_dict(self) -> dict[str, Any]:
         job = ExternalNodeJob.parse_graph(self.node_data.model_dump(exclude_unset=True))
         return normalize_node_defaults(self.node_data.default_value_dict, job.output_fields())
-
-    @override
-    def populate_start_event(self, event) -> None:
-        event.extras["agent_node"] = {"version": "2", "agent_node_kind": "external_a2a"}
 
     def _identity(self, *, epoch: str, job: ExternalNodeJob) -> ExecutionIdentity:
         frames = [
@@ -285,8 +271,7 @@ class ExternalAgentNode(Node[ExternalAgentNodeData]):
             ).hexdigest(),
         )
 
-    @override
-    def _run(self) -> Generator[NodeEventPayload]:
+    def invoke(self) -> Generator[NodeEventPayload]:
         """Run an admitted saved binding or resume its fixed invocation result.
 
         Valid run context and binding ownership are rechecked before dispatch.
@@ -402,18 +387,3 @@ class ExternalAgentNode(Node[ExternalAgentNodeData]):
                     error_type=error.code if isinstance(error, RuntimeError) else "external_node_configuration_error",
                 )
             )
-
-    @classmethod
-    @override
-    def _extract_variable_selector_to_variable_mapping(
-        cls, *, graph_config: Mapping[str, Any], node_id: str, node_data: ExternalAgentNodeData
-    ) -> Mapping[str, Sequence[str]]:
-        """Expose Task references using Graphon's single-step editor key contract.
-
-        Preconditions: node_data contains the validated external Task template.
-        Postconditions: keys are ``node_id.#selector#`` and selector paths stay
-        unchanged, preserving editor input lookup and variable-loading policies.
-        Extraction performs no I/O and does not mutate variable state.
-        """
-        task = node_data.get("agent_task", "")
-        return {f"{node_id}.#{'.'.join(selector)}#": selector for selector in extract_workflow_variable_selectors(task)}

@@ -3,14 +3,11 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from functools import partial
 from typing import override
-from unittest.mock import MagicMock, patch
 from uuid import UUID, uuid4
 
 import pytest
 from redis import Redis
-from redis.client import Pipeline
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import event, select
 from sqlalchemy.engine import Connection, Engine
@@ -37,7 +34,6 @@ from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceSto
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from extensions.ext_redis import RedisClientWrapper
 from extensions.logstore.aliyun_logstore import AliyunLogStore
-from graphon.engine.command import AbortCommand
 from graphon.entities import WorkflowNodeExecution
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from libs.broadcast_channel.redis.pubsub_channel import Topic
@@ -52,55 +48,6 @@ from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchem
 from services.agent_calls.contracts import PrincipalKind
 from services.app_task_service import AppTaskControlService, AppTaskService, WorkflowStopOutcome
 from services.file_adapters import build_file_service
-
-"""Injected workflow cancellation preserves both transport mechanisms."""
-
-
-class TestAppTaskControlServiceCases:
-    @staticmethod
-    @pytest.mark.parametrize("command_fails", [False, True])
-    @pytest.mark.parametrize("task_id", ["task-1", ""])
-    def test_workflow_stop_sets_flag_before_sending_command(
-        redis_transport: tuple[RedisClientWrapper, MagicMock], command_fails: bool, task_id: str
-    ) -> None:
-        redis, commands = redis_transport
-        events: list[str] = []
-        queued: list[tuple[object, ...]] = []
-        commands.side_effect = lambda *_, **__: events.append("flag")
-
-        def execute_pipeline(pipeline: "Pipeline[bytes]") -> list[object]:
-            events.append("command")
-            queued.extend(args for args, _ in pipeline.command_stack)
-            if command_fails:
-                raise RuntimeError("command channel unavailable")
-            return []
-
-        with patch.object(Pipeline, "execute", autospec=True, side_effect=execute_pipeline):
-            AppTaskControlService(redis_client=redis).stop_workflow_task_no_user_check(task_id=task_id)
-
-        if task_id:
-            assert events == ["flag", "command"]
-            commands.assert_called_once_with("SETEX", "generate_task_stopped:task-1", 600, 1)
-            pushes = [args for args in queued if args[0] == "RPUSH"]
-            assert len(pushes) == 1
-            _, key, payload = pushes[0]
-            assert key == "workflow:task-1:commands"
-            assert isinstance(payload, str)
-            assert AbortCommand.model_validate_json(payload) == AbortCommand(reason="User requested stop")
-        else:
-            assert events == []
-            assert queued == []
-            commands.assert_not_called()
-
-    @staticmethod
-    def test_flag_failure_does_not_send_command(redis_transport: tuple[RedisClientWrapper, MagicMock]) -> None:
-        redis, commands = redis_transport
-        commands.side_effect = RuntimeError("flag store unavailable")
-        with patch.object(Pipeline, "execute", autospec=True) as execute:
-            with pytest.raises(RuntimeError, match="flag store unavailable"):
-                AppTaskControlService(redis_client=redis).stop_workflow_task_no_user_check(task_id="task-1")
-        execute.assert_not_called()
-
 
 _TASK_ID = "task-with-non-uuid-id"
 _USER_ID = "user-1"
@@ -176,16 +123,6 @@ class _StopPipeline:
 def _assert_stop_flag(redis: _AppTaskServiceStopredis) -> None:
     assert redis.values[_STOP_KEY] == b"1"
     assert redis.expirations[_STOP_KEY] == 600
-
-
-def _assert_graph_command(redis: _AppTaskServiceStopredis) -> None:
-    assert set(redis.commands) == {_COMMAND_KEY}
-    assert [json.loads(command) for command in redis.commands[_COMMAND_KEY]] == [
-        {"command_type": "abort", "reason": "User requested stop"}
-    ]
-    assert redis.expirations[_COMMAND_KEY] == 3600
-    assert redis.values[f"{_COMMAND_KEY}:pending"] == b"1"
-    assert redis.expirations[f"{_COMMAND_KEY}:pending"] == 3600
 
 
 class TestAppTaskServiceCases:
@@ -316,11 +253,7 @@ class TestAppTaskServiceCases:
         assert run.status == WorkflowExecutionStatus.RUNNING
         assert run.stop_requested_at is not None
         assert redis.reads == []
-        assert redis.operations == ["legacy_flag", "graph_command"]
-        assert redis.values[f"generate_task_stopped:{task_id}"] == b"1"
-        assert [json.loads(command) for command in redis.commands[f"workflow:{task_id}:commands"]] == [
-            {"command_type": "abort", "reason": "User requested stop"}
-        ]
+        assert redis.operations == []
 
     @staticmethod
     @pytest.mark.parametrize("status", [WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED])
@@ -423,65 +356,6 @@ class TestAppTaskServiceCases:
         assert redis.operations == []
 
     @staticmethod
-    @pytest.mark.parametrize("owner", [None, b"account-another-user"])
-    def test_unchecked_workflow_stop_skips_ownership_read(owner: bytes | None) -> None:
-        redis = _AppTaskServiceStopredis(
-            values={_OWNER_KEY: owner} if owner is not None else {},
-            read_error=AssertionError("Unchecked workflow stop must not read ownership"),
-        )
-
-        AppTaskControlService(redis_client=redis).stop_workflow_task_no_user_check(task_id=_TASK_ID)
-
-        assert redis.reads == []
-        assert redis.operations == ["legacy_flag", "graph_command"]
-        _assert_stop_flag(redis)
-        _assert_graph_command(redis)
-
-    @staticmethod
-    def test_unchecked_workflow_stop_with_empty_task_id_is_noop() -> None:
-        redis = _AppTaskServiceStopredis()
-
-        AppTaskControlService(redis_client=redis).stop_workflow_task_no_user_check(task_id="")
-
-        assert redis.reads == []
-        assert redis.operations == []
-        assert redis.values == {}
-        assert redis.commands == {}
-
-    @staticmethod
-    @pytest.mark.parametrize("unchecked", [False, True])
-    def test_flag_write_failure_propagates_before_graph_command(unchecked: bool) -> None:
-        error = RedisConnectionError("stop flag write failed")
-        redis = _AppTaskServiceStopredis(values={_OWNER_KEY: b"account-user-1"}, flag_error=error)
-        service = AppTaskControlService(redis_client=redis)
-        stop = (
-            partial(service.stop_workflow_task_no_user_check, task_id=_TASK_ID)
-            if unchecked
-            else partial(service.stop_task, _TASK_ID, InvokeFrom.EXPLORE, _USER_ID)
-        )
-
-        with pytest.raises(RedisConnectionError, match="stop flag write failed") as caught:
-            stop()
-
-        assert caught.value is error
-        assert redis.operations == ["legacy_flag"]
-        assert _STOP_KEY not in redis.values
-        assert redis.commands == {}
-
-    @staticmethod
-    def test_graph_redis_failure_is_swallowed_after_legacy_flag(caplog: pytest.LogCaptureFixture) -> None:
-        redis = _AppTaskServiceStopredis(
-            values={_OWNER_KEY: b"account-user-1"}, command_error=RedisConnectionError("command write failed")
-        )
-
-        AppTaskControlService(redis_client=redis).stop_workflow_task_no_user_check(task_id=_TASK_ID)
-
-        _assert_stop_flag(redis)
-        assert redis.operations == ["legacy_flag", "graph_command"]
-        assert redis.commands == {}
-        assert "Failed to send Engine abort command" in caplog.text
-
-    @staticmethod
     def test_ownership_read_failure_propagates_without_either_stop_signal() -> None:
         error = RedisConnectionError("ownership read failed")
         redis = _AppTaskServiceStopredis(read_error=error)
@@ -503,16 +377,12 @@ class TestAppTaskServiceCases:
         second_service = AppTaskControlService(redis_client=second)
 
         first_service.stop_task(_TASK_ID, InvokeFrom.EXPLORE, _USER_ID)
-        second_service.stop_workflow_task_no_user_check(task_id=_TASK_ID)
+        second_service.stop_task(_TASK_ID, InvokeFrom.EXPLORE, "another-user")
 
         assert first.reads == [_OWNER_KEY]
         assert first.operations == ["legacy_flag"]
-        assert first.commands == {}
-        assert second.reads == []
-        assert second.operations == ["legacy_flag", "graph_command"]
-        _assert_stop_flag(first)
+        assert second.reads == [_OWNER_KEY]
         _assert_stop_flag(second)
-        _assert_graph_command(second)
 
     @staticmethod
     def test_legacy_static_entry_point_passes_global_client_through_the_same_implementation(
@@ -598,8 +468,9 @@ class TestAppTaskServiceCases:
         AppTaskService.stop_task(
             task_id, InvokeFrom.SERVICE_API, _USER_ID, AppMode.ADVANCED_CHAT, tenant_id="tenant-1", app_id="app-1"
         )
-        assert redis.values[f"generate_task_stopped:{task_id}"] == b"1"
-        assert json.loads(redis.commands[f"workflow:{task_id}:commands"][0])["command_type"] == "abort"
+        sqlite_session.refresh(run)
+        assert run.stop_requested_at is not None
+        assert redis.commands == {}
 
     @staticmethod
     def test_invalid_workflow_task_id_is_rejected_before_database_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -921,7 +792,7 @@ class TestLegacyWorkflowTaskRecoveryCases:
         assert run.stop_requested_at is not None
         assert run.status == (WorkflowExecutionStatus.RUNNING if resumed else WorkflowExecutionStatus.STOPPED)
         assert recovery_redis.reads == []
-        assert recovery_redis.operations == (["legacy_flag", "graph_command"] if resumed else [])
+        assert recovery_redis.operations == []
 
     @staticmethod
     @pytest.mark.parametrize("status", [WorkflowExecutionStatus.PAUSED, WorkflowExecutionStatus.RUNNING])
@@ -1260,8 +1131,9 @@ class TestPausedWorkflowStopCases:
             owner=(CreatorUserRole.END_USER, "user-1"),
         )
         assert redis.reads == []
-        assert redis.values[f"generate_task_stopped:{run.task_id}"] == b"1"
-        assert json.loads(redis.commands[f"workflow:{run.task_id}:commands"][0])["command_type"] == "abort"
+        sqlite_session.refresh(run)
+        assert run.stop_requested_at is not None
+        assert redis.commands == {}
 
     @staticmethod
     @pytest.mark.parametrize(

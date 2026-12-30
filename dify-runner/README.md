@@ -13,40 +13,30 @@ Python/Go client → ApplicationService → Go session → Python process → Gr
 `python/` builds `dify-runner-core`, imported by both `api/` and `worker/`.
 The [node factory](python/src/dify_runner_core/node_factory.py) handles entry
 selection, version fallback, schema validation and construction. The package
-owns the LLM, Workflow Tool container and Webhook node implementations.
-It imports neither Flask nor the API. The embedded factory still binds
-file references, tools and model access and registers API-specific nodes.
-The standalone worker admits only the node types listed below; importing a
-node does not grant it access to host services.
+owns Graphon execution, including plugin Agent V1, Agent V2, trigger, datasource, knowledge
+index and approval nodes. The API consumes the shared schema catalog for
+editor defaults and validation. Runtime Host resolves credentials, authorizes
+file access, performs model and tool calls, commits form deliveries and writes
+run history. Go admits requests and manages sessions, cancellation and replay.
 
-The embedded path also uses shared Agent stream assembly and log events,
-Human Input v2 pause and completion handling, and Knowledge Retrieval v1
-selector validation, filter evaluation and result projection. The API
-resolves plugin credentials and files, commits and delivers forms, and
-authorizes knowledge searches. Agent still requires the embedded host.
-Standalone Human Input supports the initiator approval described below.
-A waiting form's authorized API presentation can carry an initiator token;
-only its session reference, node ID and title enter the pause reason.
+Legacy `agent` nodes with a strategy name and no `agent_node_kind` use the
+plugin adapter, including older graphs saved with version `2`. Runner receives
+variable selectors and error handling settings. Runtime Host reads the strategy
+and credentials from the authorized workflow and provider configuration.
 
 Workflow Tool execution uses the shared [container handlers](python/src/dify_runner_core/workflow_tool_container_handler.py).
 Child frames share the parent's Graphon queues and retain separate variable
-pools. The API adapter binds file access, input validation, child factories
+pools. The API adapter binds file access, input validation
 and form ownership. [Dependency discovery](python/src/dify_runner_core/workflow_tool_sources.py)
 visits each provider once and accepts a tenant-scoped batch resolver only
 on fresh runs. Resumes use saved definitions, including empty snapshots.
 
-### Standalone Workflow Tools (opt-in)
+### Workflow Tools
 
-Apply API migration `ec871bc14da2` before enabling
-`APP_RUNTIME_WORKFLOW_TOOLS_ENABLED=true` on the publisher and runtime host.
-Republish the root to pin its reachable providers. Existing publications
-are never backfilled from mutable provider records. Celery retains its
-original lookup and resume behavior.
-
-The standalone path accepts `start`, workflow `tool`, static text `llm`,
-restricted `document-extractor`, reviewed text tool leaves and `end` nodes in these bundles. Environment
-variables are unsupported. Model credentials and completion
-parameters stay on the host. Each root pins up to 128 providers. The depth limit
+Apply API migration `ec871bc14da2` and republish roots to pin reachable
+providers. Direct workflow-as-tool calls and reverse plugin invocations
+carry authenticated caller information and the current call depth.
+Each root pins up to 128 providers. The depth limit
 is `WORKFLOW_CALL_MAX_DEPTH` capped at 32. The host rechecks provider
 existence, tenant, active source app and pinned graph on every start.
 Provider version updates leave the pinned source unchanged. Removing the
@@ -90,11 +80,9 @@ Send `app_id`, a unique `run_id`, optional `inputs_json` (JSON object), and
 exactly one source: `inline_dsl` (UTF-8 Graphon `kind: graph` or Dify
 `kind: app` workflow) or a hosted `revision_id` as described below.
 See [the authenticated Python client](../api/tests/unit_tests/controllers/test_app_runtime.py).
-Supported node types are `start`, `end`, `if-else`, `variable-aggregator`
-and `list-operator`. Hosted published graphs also support text-only `llm`
-chat with static parameters. The host selects the model from the run snapshot
-and streams text via `InvokeModelStream`. The worker has no provider keys.
-Vision, memory, structured output, polling and usage settlement are pending.
+For hosted workflows, use the Runtime Host below. The host validates
+the revision and authorizes capabilities before execution. The standalone
+inline DSL example exercises only the local subset.
 
 ## Execution contract
 
@@ -114,76 +102,41 @@ Vision, memory, structured output, polling and usage settlement are pending.
 - `SIGTERM` stops admission and drains accepted runs. The execution deadline
   includes waiting for a replacement worker.
 
-## Phase one: Celery and standalone execution
+## Dify application execution
 
-Existing workflow callers use the [in-process runtime adapter](../api/adapters/app_runner/local_runtime.py).
-Blocking API and streaming Celery dispatch use the same [Application interface](../api/services/app_runtime/ports.py)
-for published Service API workflows without top-level file uploads or connection
-contexts. They select [EmbeddedApplication](../api/adapters/app_runner/embedded_application.py) by default. Other invocations
-keep the existing generator. `GrpcApplication` is available for explicit remote
-calls. Both variants use the generated request, response, status and event types.
-Celery still executes the graph locally. Its existing `WorkflowRunAgg` owns
-persistence, pause/resume and event delivery. The API installs the Python
-contracts as a local dependency. To enable the API callback, configure
-`INNER_API_KEY` and set
-`APP_RUNTIME_API_ENDPOINT=127.0.0.1:50052` on the worker. Use a TLS proxy for
-non-loopback API addresses. The endpoint comes from worker configuration.
+Workflow, Advanced Chat, Snippet, Evaluation, Trigger and RAG Pipeline executions
+require Runner. Studio uses `draft`, `single_step`, `single_iteration` or
+`single_loop`. Isolated Agent previews persist one node caller without a
+WorkflowRun. The API owns webhook matching, schedules, quotas, document staging
+and approval settlement. Celery jobs can submit work to Runner.
 
-For initial Service API workflow tasks, Celery calls `FetchRevisionBundle`
-in verification mode after local policy checks. The API checks the publication
-and Service API actor, then returns the revision ID and stored graph digest.
-The worker rejects mismatches and RPC failures before generation. This works
-for legacy node types without exporting their configurations. Celery does
-not issue a second `StartRun` or `FinishRun`.
-
-For a paused published Service API workflow, the same endpoint enables
-read-only `LoadResumeContext` verification before Celery claims the pause.
-Upgrade the host first. It needs read access to the same checkpoint store:
-the host hashes the stored bytes and the original workflow revision, even
-after a newer revision is published. Only digests and IDs cross the RPC.
-This adds a second storage read per resume attempt. A mismatch or RPC
-failure leaves the pause unclaimed. Celery retains the final atomic claim
-and cancellation reset.
-
-### CE Service API canary
-
-The [backend selector](../api/adapters/app_runner/selector.py) applies only to new requests
+The [admission check](../api/adapters/app_runner/selector.py) applies only to new requests
 and is kept separate from instance selection. The [CE router](../api/adapters/app_runner/local_router.py)
 (`LocalRouter`) resolves configured endpoints and persisted run ownership from
 `workflow_run_routes` (falling back to generation-zero task IDs for earlier runs).
 The [local scheduler](../api/adapters/app_runner/local_scheduler.py) (`LocalScheduler`) checks
 runner readiness, enforces epoch fencing on Stop/replay, and reconciles stale status
-after cross-process resume or restarts. Both embedded and standalone executions dispatch
-through the shared [Application interface](../api/services/app_runtime/ports.py).
-Cloud retains its existing Celery path.
+after cross-process resume or restarts.
 
 Apply API migration `f4a9c2e18b7d` before routing runs so `workflow_run_routes` records
 the owning runner endpoint, runner ID, epoch and attempt identity on `StartRun` and
 rotates them atomically on `LoadResumeContext`. Pass `-runner-id` and optional `-advertise`
 to `dify-runner` when running multiple local replicas.
 
-The API defaults to `WORKFLOW_RUNTIME_BACKEND=legacy`. For a single
-stable runner, configure the same `INNER_API_KEY` on the API, runner and
-runtime host, then set these API process variables:
+Generate a private `INNER_API_KEY` and configure the same value on the API,
+workers, Runner and Runtime Host. For a single local instance, set:
 
 ```dotenv
-WORKFLOW_RUNTIME_BACKEND=apprunner
 APP_RUNNER_ENDPOINT=127.0.0.1:50051
 ```
 
 Use the actual runner port. Non-loopback addresses require TLS (unless
 `APP_RUNNER_ALLOW_INSECURE_CHANNEL=true` is explicitly set on a private network).
-All admitted Workflow and Chatflow runs automatically dispatch to the standalone
-runner, while unsupported apps, entrypoints, nodes, or configurations safely fall
-back to Embedded execution.
-
-The API applies its normal policy, quota, rate and Start input checks
-before calling `Invoke` or `InvokeStream`. Remote failures never trigger
-a second execution. Set the backend back to `legacy` to move new work
-back. Keep the endpoint and key available until existing runs drain:
-active generation-zero runs use the persisted task ID for stop and
-Service API replay, independent of current route membership. Replay is
-bounded by the runner's in-memory window. Completed runs use database
+The API applies policy, quota, rate and Start input checks before dispatch.
+Unsupported requests and transport errors surface to the caller. No local
+executor retries the graph. Drain old workers and settle existing local
+pauses before upgrading; Runner cannot claim legacy checkpoints.
+Replay is bounded by the runner's in-memory window. Completed runs use database
 history. This does not provide routing across a pool of interchangeable
 runner processes.
 
@@ -210,11 +163,9 @@ checkpoint storage.
 
 ### Standalone Human Input v2
 
-Published standard Workflows and Chatflows can pause at one root-level
-Human Input v2 node with Current Initiator as the sole recipient. Editable
-inputs are supported. Graphs with parallel fan-out, nested approvals,
-Workflow Tools, environment variables or external deliveries use Embedded.
-New Chatflow conversations requesting automatic naming also use Embedded.
+The host validates form ownership against the paused run and the saved
+checkpoint. An external A2A wait is resumed using the original invocation
+and execution identity. Evaluations and direct workflow tools cannot pause.
 
 At a Chatflow pause, the host commits the partial answer, the message's
 form reference and the waiting node together with the pause. Reloading
@@ -232,10 +183,8 @@ Set `APP_RUNNER_RESUME_ENDPOINT=127.0.0.1:50051` and `INNER_API_KEY` on
 the API and the process settling form timeouts. Use the actual runner port.
 Non-loopback targets use TLS unless `APP_RUNNER_ALLOW_INSECURE_CHANNEL` is
 enabled for the isolated network. The form service captures pause ownership
-under the run lock. After commit it queues `resume_app_execution` for an
-embedded run or calls `ResumeRun` directly for a standalone run. The latter
-reads the checkpoint header and waits up to five seconds for the first
-gRPC event before detaching. It never queues a fallback. Existing periodic
+under the run lock. After commit it dispatches `ResumeRun` to Runner.
+Existing periodic
 timeout detection and settlement still use the Celery scheduler and workers.
 
 Without an endpoint, issue `ResumeRun` explicitly with `pause_type="hitl_required"`
@@ -245,77 +194,21 @@ check the durable run and pause before retrying an unclaimed wait. A lost
 response can also mean the runner already claimed it. Earlier events remain
 on the original runner.
 
-### Embedded model delegation
+### Hosted capabilities
 
-To delegate text LLM calls, also set `APP_RUNTIME_MODEL_ENABLED=true` on
-the executing process (Celery for streams, API for blocking calls). The
-default is false. This applies to published Service API end-user workflows
-without a connection context, including restored segments. The worker
-creates a scoped channel for the execution and closes it on exit. The API
-checks the existing running task, owner, revision and model node before
-resolving provider credentials. A failed call never falls back to the local
-provider. Enable only for static text chat workflows: multimodal prompts,
-memory, polling, structured output and usage settlement are unsupported.
-Other node types still use their existing adapters. Leave both settings
-unset for the original local execution path.
-
-### Standalone Code, Template Transform, and HTTP Request (opt-in)
-
-Set `APP_RUNTIME_SANDBOX_ENABLED=true` on the Runtime host to admit `code` (`python3` or
-`javascript`) and `template-transform` (Jinja2) nodes via `ExecuteSandboxCode` and
-`RenderSandboxTemplate`. The host verifies the active `RUNNING` run, compares `language`,
-`code` / `template`, and declared variable names against the saved graph snapshot, and
-executes through the API's configured sandbox.
-
-Set `APP_RUNTIME_HTTP_ENABLED=true` on the Runtime host to admit `no-auth` `http-request`
-nodes (excluding binary and file form-data bodies) via `HttpProxyRequest`. The host checks
-the active run, matches the node's HTTP method, validates URL scheme/bounds/headers, and
-executes outbound requests through Dify's SSRF-protected proxy with redirect validation.
-
-### Standalone knowledge retrieval
-
-Set `APP_RUNTIME_KNOWLEDGE_ENABLED=true` on the Runtime host to admit a
-published Start → Knowledge Retrieval v1 → End graph. The default is off.
-Bind one text input directly to the query (nonblank, up to 16 KiB) and
-return the node's `result`. Use `multiple` mode, 1–16 internal datasets,
-`top_k` between 1 and 20, and `reranking_enable: false`. Attachments,
-metadata filters, environment variables and nested retrieval are unsupported.
-
-The API keeps dataset selection and settings out of the worker DSL. On
-each `RetrieveKnowledge` call it checks the active run, saved query,
-tenant, end user and current app bindings. Responses contain text and
-citation fields (including dataset IDs), capped at 1 MiB. The worker does
-not receive separate attachments or custom document metadata.
-
-### Embedded file access
-
-`APP_RUNTIME_UPLOADS_ENABLED=true` optionally routes signed upload GETs
-through `ReadFileStream` after local file access checks. The host accepts
-only the running local task's own Service API user uploads in `sys.files`,
-up to 32 MiB per file. `AuthorizeFiles` returns IDs and sizes only. Tool
-and datasource files are outside this adapter.
-
-With both upload and Workflow Tool flags enabled, a published bundle can
-also bind a named Start input to a local UTF-8 `.txt` document (`text/plain`,
-up to 1 MiB). Pass `{"name":{"type":"document","transfer_method":"local_file","upload_file_id":"<uuid>"}}`
-in `inputs_json` for an input named `name`. Start must allow local documents.
-Each Tool forwards the input via a direct variable selector. The API checks
-the owner at admission and traces the extractor selector through every
-pinned Tool before reading bytes. Remote URLs, file lists and top-level
-`InvokeRequest.files` are unsupported.
+Model, sandbox, HTTP, knowledge, datasource and indexing calls go through
+authenticated Host RPCs. Secret values remain on the host. The worker receives
+opaque handles and scoped file grants. Pipeline previews use the preview
+processor; published ingestion checks the dataset and documents before indexing.
 
 When `StartRunContext.persist_node_executions` is set, the standalone
 worker batches terminal node IDs, start indices and statuses before
 `FinishRun`. The API derives titles and types from the run snapshot,
 deduplicates identical records, and rejects conflicting batches. Read
-metadata with `LoadNodeExecutions` in start order. Inputs, outputs,
-timing and partial in-flight nodes are not exported. Celery continues
-to use its existing persistence layer.
+metadata with `LoadNodeExecutions` in start order. Studio can also request
+bounded input, output, timing and diagnostic details.
 
-Standalone execution uses a separate ApplicationService endpoint. There is
-no automatic traffic switch or retry across runners.
-
-## Optional local host
+## Runtime Host
 
 Set `-runtime-endpoint host:port` to connect both Go and Python workers to the
 Runtime host. `-runtime-port <port>` remains a loopback shortcut. Omitting both
@@ -340,26 +233,16 @@ five-second timeouts, model streams 90 seconds. Go allows twelve seconds for set
 Failed callbacks are surfaced without retry. A lost response or process crash
 can leave durable state uncertain, including a running attempt after a
 successful claim. Automatic reconciliation remains pending.
-The API includes an opt-in [local host](../api/app_runtime_server.py).
+The API includes a [local host](../api/app_runtime_server.py).
 The HTTP and Celery entrypoints do not start it.
 
-### Debug Docker Compose orchestration
+### Docker Compose
 
-The API and Celery workers reach `app_runner:50051`. The runner calls
-`app_runtime:50052` through the internal `app_runner_network`, its only
-network. The host also joins the database and SSRF proxy networks.
-To build and run this configuration:
-
-```sh
-cd docker
-docker compose -f docker-compose.yaml -f docker-compose.app-runner.yaml up -d --build
-```
-
-The overlay uses isolated named volumes and disables host port `5003` on
-`plugin_daemon` so it does not collide with `dify-middlewares-dev`. Because
-`WORKFLOW_RUNTIME_BACKEND=apprunner` is set by default in this overlay, all
-admitted Workflow and Chatflow runs created in the browser UI (`http://localhost`)
-automatically execute on `app_runner`.
+Set `INNER_API_KEY` in `docker/.env` using a fresh `openssl rand -hex 32`
+value. The default Compose file starts `app_runner:50051` and
+`app_runtime:50052`. These services share a private network.
+The optional `docker-compose.app-runner.yaml` overlay isolates development
+volumes and disables the plugin daemon host port.
 
 ### CE host and database smoke test
 
@@ -367,7 +250,7 @@ With the API development environment already installed, run
 `make -C dify-runner test-api` from the repository root. This uses a
 temporary SQLite database, seeds a published workflow, starts the real runner
 and host, executes blocking and streaming runs with a deterministic model stream and checks
-their persisted results. It also tests Celery admission with a stub generator.
+their persisted results.
 
 To use a development API database, start the runner with `-runtime-endpoint 127.0.0.1:50052`
 and run the following with the same key from the repo root:
@@ -387,37 +270,10 @@ In-flight runs may settle after unpublishing. The local adapter writes
 `workflow_runs` and terminal node metadata directly. Billing and event
 publication remain outside this adapter.
 
-## Read-only text tools
-
-The Runtime host defaults to an empty `APP_RUNTIME_READ_ONLY_TOOLS`.
-To enable a reviewed tool, use a JSON array of exact triples, for example
-`APP_RUNTIME_READ_ONLY_TOOLS='[["builtin","time","localtime_to_timestamp"]]'`.
-The list applies to all tenants served by this host. Only include tools
-that are safe to repeat: the host checks the tool and arguments on every
-call but cannot enforce provider behavior or guarantee exactly-once effects.
-
-This path accepts a published Start → builtin/plugin Tool → End graph.
-Bind every tool argument directly to a text Start input. The host requires
-string parameters with form `llm`, default workspace authentication and
-text output. Tool configurations, explicit credentials,
-retries and error strategies are unsupported. The worker receives no
-provider credentials. Arguments are limited to 64 KiB of JSON and output
-to 1 MiB of UTF-8 text per invocation.
-
-The same linear graph can be a leaf in a pinned Workflow Tool bundle.
-Enable Workflow Tools and configure the reviewed tools on both the publisher
-and Runtime host, then republish the root. Every caller must forward supplied
-text inputs through direct Start variable selectors. Input names may change
-between frames. The host rechecks the pinned providers, reconstructs arguments
-from the saved root inputs and passes the leaf app ID to the tool. Tool
-installation versions are resolved at invocation time; only workflow graphs
-are pinned. Removing a Workflow Tool provider rejects subsequent calls.
-
 ## Published revisions
 
 With `-runtime-endpoint` or `-runtime-port`, supply `actor.tenant_id`, `actor.environment_id`,
-`app_id`, `revision_id` and `generation`. These five selectors
-form the cache key. On a miss Go calls `RevisionService.FetchRevisionBundle`
+`app_id`, `revision_id` and `generation`. The cache key also includes the internal source and, for evaluations, the creator. On a miss Go calls `RevisionService.FetchRevisionBundle`
 with the configured service key.
 The stream carries a serialized `RevisionBundle` split into ordered chunks.
 Only a complete, matching bundle with nonempty UTF-8 DSL is cached. Fetch
@@ -444,7 +300,7 @@ cross-language tests with real Graphon execution.
 
 Run `make -C dify-runner test-diff` (also included in `make -C dify-runner test-api`)
 to execute the [differential parity suite](../api/tests/unit_tests/core/app/runner/test_differential_parity.py)
-against both `EmbeddedApplication` and `GrpcApplication` with controlled dependencies on SQLite.
+against the test-only `EmbeddedApplication` oracle and `GrpcApplication` with controlled dependencies on SQLite.
 The suite covers every currently migrated node (`start`, `end`, `if-else`, `variable-aggregator`,
 `list-operator`, static text `llm`, `code`, `template-transform`, `http-request`, builtin read-only
 `tool`, `knowledge-retrieval` v1, pinned workflow `tool` with `document-extractor`, and

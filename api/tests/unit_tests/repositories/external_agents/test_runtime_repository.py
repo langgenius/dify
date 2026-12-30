@@ -1623,7 +1623,7 @@ def test_external_result_consumption_mirrors_exact_caller_before_async_history_a
         WorkflowType as GraphonWorkflowType,
     )
     from graphon.node_events import NodeRunResult
-    from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
+    from tests.helpers.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
 
     domain, identity, workflow_id, _ = workflow_domain
     _, sessions, scope, *_ = domain
@@ -1719,7 +1719,6 @@ def test_graphon_external_checkpoint_restores_same_execution_and_reads_fixed_res
     workflow_domain: WorkflowDomain,
 ) -> None:
     from adapters.external_agents.workflow_node import (
-        ExternalAgentNode,
         ExternalAgentNodeData,
         ExternalAgentNodeDependencies,
     )
@@ -1729,6 +1728,7 @@ def test_graphon_external_checkpoint_restores_same_execution_and_reads_fixed_res
     from graphon.engine_events import GraphRunPausedEvent, NodeRunSucceededEvent
     from graphon.entities.pause_reason import ExternalWait
     from graphon.runtime import RuntimeState, VariablePool
+    from tests.helpers.external_agent_node import ExternalAgentNode
     from tests.workflow_test_utils import build_test_graph_init_params
 
     domain, identity, workflow_id, job = workflow_domain
@@ -1886,17 +1886,20 @@ def test_wake_delivery_is_not_consumption_and_claimed_resume_crash_fails_at_pers
 
 @pytest.mark.parametrize("distinct_caller_pk", [False, True])
 def test_node_debug_returns_pause_then_writes_terminal_last_run_and_draft_variables(
-    workflow_domain: WorkflowDomain, distinct_caller_pk: bool
+    workflow_domain: WorkflowDomain, distinct_caller_pk: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from dify_app_proto.application.v1 import application_pb2 as pb
+
+    from adapters.app_runner.preview import RemoteApplication, run_preview
     from adapters.external_agents.workflow_node import (
-        ExternalAgentNode,
         ExternalAgentNodeData,
         ExternalAgentNodeDependencies,
+        ExternalAgentOperation,
     )
     from adapters.external_agents.workflow_wake import DifyExternalWorkflowWake
+    from graphon.entities import WorkflowNodeExecution
     from graphon.enums import WorkflowNodeExecutionMetadataKey
     from graphon.runtime import VariablePool
-    from services.workflow_service import WorkflowService
     from tests.workflow_test_utils import build_test_graph_init_params
 
     domain, identity, workflow_id, job = workflow_domain
@@ -1916,7 +1919,7 @@ def test_node_debug_returns_pause_then_writes_terminal_last_run_and_draft_variab
     params = build_test_graph_init_params(
         workflow_id=workflow_id, tenant_id=scope.tenant_id, app_id=required_id(scope.app_id), user_id=scope.initiator_id
     )
-    node = ExternalAgentNode(
+    node = ExternalAgentOperation(
         "external",
         ExternalAgentNodeData.model_validate(
             {"type": "agent", "agent_node_kind": "external_a2a", "version": "2", **job.model_dump(exclude_unset=True)}
@@ -1934,11 +1937,29 @@ def test_node_debug_returns_pause_then_writes_terminal_last_run_and_draft_variab
             root_app_id=required_id(scope.app_id),
         ),
     )
-    node.bind_execution_id(identity.execution_id)
-    result = WorkflowService(session_maker=sessions)._handle_single_step_result(
-        invoke_node_fn=lambda: (node, node.run()),
-        start_at=0,
-        node_id="external",
+    import json
+
+    node.execution_id = identity.execution_id
+    (pause,) = node.invoke()
+    wait = pause.reason
+    event = pb.ApplicationEvent()
+    event.workflow_finished.status = "succeeded"
+    event.workflow_finished.outputs_json = json.dumps(
+        {"external_wait": True, "invocation_id": wait.wait_id, "frame_id": wait.frame_id}
+    ).encode()
+    monkeypatch.setattr(RemoteApplication, "invoke_stream", lambda *_: iter([event]))
+    result = run_preview(
+        pb.InvokeRequest(),
+        WorkflowNodeExecution(
+            id=caller_pk,
+            node_execution_id=identity.execution_id,
+            workflow_id=workflow_id,
+            index=1,
+            node_id="external",
+            node_type="agent",
+            title="External",
+            created_at=NOW.replace(tzinfo=None),
+        ),
     )
     assert result.status == "paused"
     assert result.finished_at is None

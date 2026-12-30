@@ -11,11 +11,6 @@ from core.workflow.nodes.knowledge_retrieval.entities import (
     MultipleRetrievalConfig,
     SingleRetrievalConfig,
 )
-from core.workflow.nodes.knowledge_retrieval.knowledge_retrieval_node import (
-    KnowledgeRetrievalNode,
-    _normalize_metadata_filter_scalar,
-    _normalize_metadata_filter_sequence_item,
-)
 from graphon.enums import WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.nodes.llm.entities import ModelConfig
@@ -37,6 +32,11 @@ from services.knowledge.entities.retrieval_settings import (
     WeightedScoreConfig,
 )
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+from tests.helpers.knowledge_retrieval_node import (
+    KnowledgeRetrievalNode,
+    _normalize_metadata_filter_scalar,
+    _normalize_metadata_filter_sequence_item,
+)
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import (
     EmptyKnowledgeRetriever,
     RecordingKnowledgeRetriever,

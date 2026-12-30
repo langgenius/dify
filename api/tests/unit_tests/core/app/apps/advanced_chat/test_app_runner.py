@@ -9,10 +9,8 @@ from sqlalchemy import event, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-import core.app.apps.advanced_chat.app_runner as module
+import tests.helpers.advanced_chat_runner as module
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
-from core.app.apps.advanced_chat import app_runner as app_runner_module
-from core.app.apps.advanced_chat.app_runner import AdvancedChatAppRunner
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
 from core.app.entities.queue_entities import QueueAnnotationReplyEvent, QueueStopEvent, QueueTextChunkEvent
 from core.moderation.base import ModerationError
@@ -27,6 +25,8 @@ from models.model import AppMode, IconType, MessageAnnotation
 from models.model import Conversation as _app_runner_input_moderation_Conversation
 from models.model import Message as _app_runner_input_moderation_Message
 from models.workflow import Workflow, WorkflowType
+from tests.helpers import advanced_chat_runner as app_runner_module
+from tests.helpers.advanced_chat_runner import AdvancedChatAppRunner
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 """SQLite-backed conversation-variable synchronization tests for AdvancedChatAppRunner."""
@@ -188,7 +188,7 @@ MINIMAL_GRAPH: dict[str, object] = {
 def _patch_common_run_deps(runner: AdvancedChatAppRunner) -> AbstractContextManager[None]:
     """Context manager that patches common heavy deps used by run()."""
     return patch.multiple(
-        "core.app.apps.advanced_chat.app_runner",
+        "tests.helpers.advanced_chat_runner",
         RedisChannel=MagicMock(),
         redis_client=MagicMock(),
         WorkflowEntry=MagicMock(**{"return_value.run.return_value": iter([])}),

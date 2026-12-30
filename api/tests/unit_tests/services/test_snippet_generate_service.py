@@ -3,15 +3,14 @@ from collections.abc import Iterator, Mapping, Sequence
 from copy import deepcopy
 
 import pytest
+from dify_app_proto.application.v1.application_pb2 import InvokeRequest
 from sqlalchemy import inspect
 from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.console.app.workflow import LoopNodeRunPayload
-from core.app.apps.workflow.app_generator import WorkflowAppGenerator
+from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.file_access import FileAccessControllerProtocol
-from core.workflow.node_factory import DifyNodeFactory
-from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.snippet_start import SNIPPET_VIRTUAL_START_NODE_ID
 from graphon.file import FileTransferMethod, FileType, FileUploadConfig
 from graphon.file.models import File
@@ -27,6 +26,8 @@ from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchem
 from services.snippet_generate_service import SnippetGenerateService, SnippetGraph, SnippetGraphNode, _SnippetAsApp
 from services.snippet_service import SnippetService
 from services.workflow_service import WorkflowService
+from tests.helpers.node_factory import DifyNodeFactory
+from tests.helpers.node_runtime import build_knowledge_index_files
 from tests.helpers.unit.model_factories import make_account, make_workflow
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
@@ -44,8 +45,6 @@ def _snippet_generate_service(session_factory: sessionmaker[Session]) -> Snippet
     return SnippetGenerateService(
         snippets=_snippet_service(session_factory),
         workflows=WorkflowService(session_maker=session_factory),
-        session_factory=session_factory,
-        knowledge_retrieval=make_knowledge_retriever(),
     )
 
 
@@ -371,7 +370,7 @@ def test_draft_runs_raise_when_draft_workflow_missing(
         )
 
 
-def test_generate_delegates_to_workflow_generator_and_filters_stream(
+def test_generate_dispatches_draft_and_filters_stream(
     monkeypatch: pytest.MonkeyPatch,
     unbound_session_factory: sessionmaker[Session],
 ) -> None:
@@ -384,12 +383,13 @@ def test_generate_delegates_to_workflow_generator_and_filters_stream(
             {"event": "node_finished", "data": {"node_id": "llm-1"}},
         ]
     )
-    generate_kwargs: dict[str, object] = {}
+    requests: list[InvokeRequest] = []
     ensure_calls: list[tuple[Workflow, CustomizedSnippet]] = []
     converted: list[object] = []
 
-    def generate(_self, **kwargs: object) -> Iterator[Mapping[str, object] | str]:
-        generate_kwargs.update(kwargs)
+    def generate(request: InvokeRequest, *, streaming: bool) -> Iterator[Mapping[str, object] | str]:
+        assert streaming
+        requests.append(request)
         return raw_stream
 
     def ensure_start_node(
@@ -403,8 +403,8 @@ def test_generate_delegates_to_workflow_generator_and_filters_stream(
         return response
 
     _set_draft_workflow(monkeypatch, workflow)
-    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
-    monkeypatch.setattr(WorkflowAppGenerator, "convert_to_event_stream", staticmethod(convert_to_event_stream))
+    monkeypatch.setattr("adapters.app_runner.remote_application.dispatch_remote", generate)
+    monkeypatch.setattr(BaseAppGenerator, "convert_to_event_stream", staticmethod(convert_to_event_stream))
     monkeypatch.setattr(SnippetGenerateService, "_ensure_start_node", classmethod(ensure_start_node))
     service = _snippet_generate_service(unbound_session_factory)
 
@@ -417,19 +417,17 @@ def test_generate_delegates_to_workflow_generator_and_filters_stream(
 
     assert list(result) == [{"event": "node_finished", "data": {"node_id": "llm-1"}}]
     assert ensure_calls == [(workflow, snippet)]
-    kwargs = generate_kwargs
-    app_model = kwargs["app_model"]
-    assert isinstance(app_model, _SnippetAsApp)
-    assert app_model.id == "snippet-1"
-    assert kwargs["workflow"] is workflow
-    assert kwargs["user"] is user
-    assert kwargs["streaming"] is True
-    assert kwargs["call_depth"] == 0
-    assert kwargs["allow_human_input"] is False
+    (request,) = requests
+    assert request.app_id == snippet.id
+    assert request.revision_id == workflow.id
+    assert request.actor.user_id == user.id
+    assert request.execution_mode == "draft"
+    assert json.loads(request.inputs_json) == {"query": "hello"}
+    assert not request.allow_pause
     assert len(converted) == 1
 
 
-def test_run_published_delegates_to_workflow_generator_non_streaming(
+def test_run_published_delegates_to_runner_non_streaming(
     monkeypatch: pytest.MonkeyPatch,
     unbound_session_factory: sessionmaker[Session],
 ) -> None:
@@ -439,7 +437,7 @@ def test_run_published_delegates_to_workflow_generator_non_streaming(
     generate_kwargs: dict[str, object] = {}
     ensure_calls: list[tuple[Workflow, CustomizedSnippet]] = []
 
-    def generate(_self, **kwargs: object) -> dict[str, object]:
+    def generate(**kwargs: object) -> dict[str, object]:
         generate_kwargs.update(kwargs)
         return {"data": {"outputs": {"answer": "ok"}}}
 
@@ -450,7 +448,7 @@ def test_run_published_delegates_to_workflow_generator_non_streaming(
         return current_workflow
 
     _set_published_workflow(monkeypatch, workflow)
-    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
+    monkeypatch.setattr("adapters.app_runner.evaluation.invoke_evaluation", generate)
     monkeypatch.setattr(SnippetGenerateService, "_ensure_start_node", classmethod(ensure_start_node))
 
     result = _snippet_generate_service(unbound_session_factory).run_published(
@@ -466,10 +464,9 @@ def test_run_published_delegates_to_workflow_generator_non_streaming(
     app_model = kwargs["app_model"]
     assert isinstance(app_model, _SnippetAsApp)
     assert app_model.id == "snippet-1"
-    assert kwargs["streaming"] is False
-    assert kwargs["call_depth"] == 0
+    assert kwargs["user"] is user
+    assert kwargs["workflow"] is workflow
     assert kwargs["capture_agent_evaluation_trace"] is False
-    assert kwargs["allow_human_input"] is False
 
 
 def test_run_published_loads_requested_workflow_snapshot(
@@ -490,7 +487,7 @@ def test_run_published_loads_requested_workflow_snapshot(
     def unexpected_published_workflow(_self: SnippetService, _snippet: CustomizedSnippet) -> Workflow:
         raise AssertionError("A pinned run must not load the latest published workflow")
 
-    def generate(_self: WorkflowAppGenerator, **kwargs: object) -> dict[str, object]:
+    def generate(**kwargs: object) -> dict[str, object]:
         generate_kwargs.update(kwargs)
         return {"data": {"outputs": {"answer": "ok"}}}
 
@@ -499,7 +496,7 @@ def test_run_published_loads_requested_workflow_snapshot(
     monkeypatch.setattr(
         SnippetGenerateService, "_ensure_start_node", classmethod(lambda _cls, current, _snippet: current)
     )
-    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
+    monkeypatch.setattr("adapters.app_runner.evaluation.invoke_evaluation", generate)
 
     _snippet_generate_service(unbound_session_factory).run_published(
         snippet=snippet,
@@ -556,7 +553,7 @@ def test_run_draft_node_delegates_to_workflow_service(
     assert kwargs["files"] == []
 
 
-def test_generate_single_iteration_delegates_to_workflow_generator(
+def test_generate_single_iteration_dispatches_runner(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -567,8 +564,9 @@ def test_generate_single_iteration_delegates_to_workflow_generator(
     generate_kwargs: dict[str, object] = {}
     converted: list[object] = []
 
-    def single_iteration_generate(_self, **kwargs: object) -> Iterator[str]:
-        generate_kwargs.update(kwargs)
+    def single_iteration_generate(request: InvokeRequest, *, streaming: bool) -> Iterator[str]:
+        assert streaming
+        generate_kwargs["request"] = request
         return response
 
     def convert_to_event_stream(item: object) -> object:
@@ -576,8 +574,8 @@ def test_generate_single_iteration_delegates_to_workflow_generator(
         return item
 
     _set_draft_workflow(monkeypatch, workflow)
-    monkeypatch.setattr(WorkflowAppGenerator, "single_iteration_generate", single_iteration_generate)
-    monkeypatch.setattr(WorkflowAppGenerator, "convert_to_event_stream", staticmethod(convert_to_event_stream))
+    monkeypatch.setattr("adapters.app_runner.remote_application.dispatch_remote", single_iteration_generate)
+    monkeypatch.setattr(BaseAppGenerator, "convert_to_event_stream", staticmethod(convert_to_event_stream))
     service = _snippet_generate_service(sqlite_session_factory)
 
     result = service.generate_single_iteration(
@@ -588,19 +586,17 @@ def test_generate_single_iteration_delegates_to_workflow_generator(
     )
 
     assert list(result) == ["event"]
-    kwargs = generate_kwargs
-    app_model = kwargs["app_model"]
-    assert isinstance(app_model, _SnippetAsApp)
-    assert app_model.id == "snippet-1"
-    assert kwargs["workflow"] is workflow
-    assert kwargs["node_id"] == "iteration-1"
-    assert kwargs["user"] is user
-    assert kwargs["streaming"] is True
-    assert isinstance(kwargs["session"], Session)
-    assert converted == [response]
+    request = generate_kwargs["request"]
+    assert isinstance(request, InvokeRequest)
+    assert request.app_id == snippet.id
+    assert request.root_node_id == "iteration-1"
+    assert request.execution_mode == "single_iteration"
+    assert json.loads(request.inputs_json) == {"items": [1]}
+    assert not request.allow_pause
+    assert len(converted) == 1
 
 
-def test_generate_single_loop_delegates_to_workflow_generator(
+def test_generate_single_loop_dispatches_runner(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -611,8 +607,9 @@ def test_generate_single_loop_delegates_to_workflow_generator(
     generate_kwargs: dict[str, object] = {}
     converted: list[object] = []
 
-    def single_loop_generate(_self, **kwargs: object) -> Iterator[str]:
-        generate_kwargs.update(kwargs)
+    def single_loop_generate(request: InvokeRequest, *, streaming: bool) -> Iterator[str]:
+        assert streaming
+        generate_kwargs["request"] = request
         return response
 
     def convert_to_event_stream(item: object) -> object:
@@ -620,8 +617,8 @@ def test_generate_single_loop_delegates_to_workflow_generator(
         return item
 
     _set_draft_workflow(monkeypatch, workflow)
-    monkeypatch.setattr(WorkflowAppGenerator, "single_loop_generate", single_loop_generate)
-    monkeypatch.setattr(WorkflowAppGenerator, "convert_to_event_stream", staticmethod(convert_to_event_stream))
+    monkeypatch.setattr("adapters.app_runner.remote_application.dispatch_remote", single_loop_generate)
+    monkeypatch.setattr(BaseAppGenerator, "convert_to_event_stream", staticmethod(convert_to_event_stream))
     service = _snippet_generate_service(sqlite_session_factory)
 
     result = service.generate_single_loop(
@@ -632,13 +629,11 @@ def test_generate_single_loop_delegates_to_workflow_generator(
     )
 
     assert list(result) == ["event"]
-    kwargs = generate_kwargs
-    app_model = kwargs["app_model"]
-    assert isinstance(app_model, _SnippetAsApp)
-    assert app_model.id == "snippet-1"
-    assert kwargs["workflow"] is workflow
-    assert kwargs["node_id"] == "loop-1"
-    assert kwargs["user"] is user
-    assert kwargs["streaming"] is True
-    assert isinstance(kwargs["session"], Session)
-    assert converted == [response]
+    request = generate_kwargs["request"]
+    assert isinstance(request, InvokeRequest)
+    assert request.app_id == snippet.id
+    assert request.root_node_id == "loop-1"
+    assert request.execution_mode == "single_loop"
+    assert json.loads(request.inputs_json) == {"items": [1]}
+    assert not request.allow_pause
+    assert len(converted) == 1

@@ -21,7 +21,7 @@ from models.workflow import WorkflowPause, WorkflowPauseReason, WorkflowRun
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormExpirationRepository
 from services.human_input_service import HumanInputService
 from services.human_input_v2.form_service import handle_form_timeouts
-from tasks.app_generate.workflow_execute_task import WORKFLOW_BASED_APP_EXECUTION_QUEUE
+from tasks.workflow_execution_contract import WORKFLOW_BASED_APP_EXECUTION_QUEUE
 
 logger = logging.getLogger(__name__)
 
@@ -306,7 +306,7 @@ def _handle_legacy_human_input_timeouts(
                         session_factory=session_maker,
                     )
                 else:
-                    service.enqueue_resume(terminal.workflow_run_id)
+                    service.enqueue_resume(terminal.workflow_run_id, terminal.form_id)
             except Exception:
                 logger.exception(
                     "Failed to recover terminal human input for form_id=%s workflow_run_id=%s",

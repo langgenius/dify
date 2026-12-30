@@ -8,7 +8,7 @@ import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Literal, Protocol, Self, cast
+from typing import Protocol, Self, cast
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from dify_runner_core.capabilities import LOCAL_NODES
@@ -36,6 +36,7 @@ from dify_runner_core.triggers import (
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError, model_validator
 
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionStatus
+from graphon.model_runtime.entities.llm_entities import LLMMode
 
 _object = TypeAdapter(dict[str, JsonValue])
 _local_nodes = LOCAL_NODES
@@ -101,13 +102,44 @@ def is_standalone_pause_key(state_object_key: str) -> bool:
 
 
 def is_supported_agent_v2_node(config: Mapping[str, object]) -> bool:
-    """Return True strictly for Agent V2 (dify_agent / external_a2a); reject all Agent V1 nodes."""
+    """Identify native and external Agent V2 nodes eligible for standalone preview."""
     raw_type = config.get("type")
     if raw_type not in (BuiltinNodeTypes.AGENT, AGENT_V2_EDITOR_NODE_TYPE):
         return False
     if str(config.get("version") or "") != "2":
         return False
     return config.get("agent_node_kind") in ("dify_agent", "external_a2a")
+
+
+def is_supported_agent_node(config: Mapping[str, object]) -> bool:
+    """Historical plugin strategies may carry version 2 without a V2 discriminator."""
+    return is_supported_agent_v2_node(config) or (
+        config.get("type") == BuiltinNodeTypes.AGENT
+        and config.get("agent_node_kind") is None
+        and str(config.get("version", "1")) in ("1", "2")
+        and isinstance(config.get("agent_strategy_name"), str)
+        and bool(config["agent_strategy_name"])
+        and isinstance(config.get("agent_parameters", {}), Mapping)
+    )
+
+
+def _plugin_selectors(value: object) -> list[list[str]]:
+    """Project variable references, including nested tool bindings, without exporting strategy settings."""
+    if isinstance(value, str):
+        return _extract_template_selectors(value)
+    if isinstance(value, Mapping):
+        selector = value.get("value")
+        if (
+            value.get("type") == "variable"
+            and isinstance(selector, list)
+            and len(selector) >= 2
+            and all(isinstance(part, str) for part in selector)
+        ):
+            return [selector[:2]]
+        return [ref for item in value.values() for ref in _plugin_selectors(item)]
+    if isinstance(value, list):
+        return [ref for item in value for ref in _plugin_selectors(item)]
+    return []
 
 
 def _extract_template_selectors(text: str) -> list[list[str]]:
@@ -282,10 +314,16 @@ class Run:
     run_id: str
     end_user_id: str
     attempt_id: str = ""
+    evaluation_task_id: str = ""
+    capture_agent_evaluation_trace: bool = False
+    internal_source: str = ""
+    internal_actor_role: str = ""
 
     @property
     def task_id(self) -> str:
         """Keep standalone callbacks separate from Celery's independently allocated task IDs."""
+        if self.evaluation_task_id:
+            return self.evaluation_task_id
         suffix = f":{self.attempt_id}" if self.attempt_id else ""
         return str(uuid5(NAMESPACE_URL, f"dify:runner:{self.run_id}:{self.revision.generation}{suffix}"))
 
@@ -342,7 +380,7 @@ class ChatModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
     provider: str
     name: str
-    mode: Literal["chat"]
+    mode: LLMMode
     completion_params: dict[str, JsonValue] = {}
     runtime_options: dict[str, JsonValue] = Field(default_factory=dict)
 
@@ -572,7 +610,7 @@ class KnowledgeV2ResultData:
 
 @dataclass(frozen=True)
 class AgentNodeEventData:
-    """Streaming event yielded by host-executed Agent V2 (dify_agent / external_a2a) nodes."""
+    """Streaming event from a plugin strategy, native agent or external A2A invocation."""
 
     event_type: str
     text: str = ""
@@ -920,14 +958,6 @@ class Publication:
 
 
 @dataclass(frozen=True)
-class LocalPause:
-    """Host-private storage reference and the immutable revision selected by the paused run."""
-
-    key: str
-    graph: str
-
-
-@dataclass(frozen=True)
 class ApprovalOutcome:
     """Only frozen text, submitted editable inputs, and a settled action or timeout cross the host boundary."""
 
@@ -1024,10 +1054,6 @@ class RuntimeStore(Protocol):
         """Stop only the exact pending pause, leaving other attempts untouched."""
         ...
 
-    def local_pause(self, run: Run, task_id: str, pause_id: str) -> LocalPause:
-        """Resolve a live embedded pause without claiming it or following a newer publication."""
-        ...
-
     def active_search(self, run: Run, node_id: str = "") -> tuple[KnowledgeSearch, str | None]:
         """Recheck active ownership and all application dataset bindings before returning the frozen query."""
         ...
@@ -1054,18 +1080,19 @@ class RuntimeStore(Protocol):
         """Verify that dataset_id is tenant-owned and bound to the active run's application."""
         ...
 
-    def publication(self, revision: Revision) -> Publication:
+    def publication(
+        self, revision: Revision, *, evaluation_account_id: str = "", internal_source: str = ""
+    ) -> Publication:
         """Load an enabled root and its previously authorized dependencies."""
         ...
 
     def save_nodes(self, run: Run, nodes: list[NodeResult]) -> None: ...
     def load_nodes(self, run: Run, after: int, limit: int) -> list[NodeResult]: ...
-    def uploads(self, run: Run, task_id: str, file_ids: list[str]) -> list[Upload]: ...
-    def active_graph(self, run: Run, *, local_task_id: str | None, tool_path: tuple[str, ...]) -> str:
+    def active_graph(self, run: Run, *, tool_path: tuple[str, ...]) -> str:
         """Return an owned active root or an authorized child reached through its pinned Tool nodes."""
         ...
 
-    def active_run_env(self, run: Run, *, local_task_id: str | None = None) -> RunEnvData:
+    def active_run_env(self, run: Run) -> RunEnvData:
         """Load host-only resolved LLM, plain, and decrypted secret env vars for an active run."""
         ...
 
@@ -1094,11 +1121,15 @@ class RuntimeStore(Protocol):
         """Recheck publication/draft and actor, insert once and return environment JSON, system vars, and graphs."""
         ...
 
-    def load_draft_variables(self, run: Run, node_ids: list[str]) -> dict[str, dict[str, JsonValue]]:
+    def load_draft_variables(
+        self, run: Run, node_ids: list[str], *, issue_handle: SecretHandleFn
+    ) -> dict[str, dict[str, JsonValue]]:
         """Load persisted Studio draft variables for the requested node IDs (or all nodes when empty)."""
         ...
 
-    def save_draft_variables(self, run: Run, variables_by_node: dict[str, dict[str, JsonValue]]) -> None:
+    def save_draft_variables(
+        self, run: Run, variables_by_node: dict[str, dict[str, JsonValue]], *, secrets: Mapping[str, str]
+    ) -> None:
         """Persist Studio draft node outputs for subsequent single-node or draft debug runs."""
         ...
 
@@ -1324,7 +1355,7 @@ class RuntimePolicy:
     allow_human_input: bool = False
     allow_sandbox: bool = False
     allow_http: bool = False
-    allow_agent_v2: bool = False
+    allow_agents: bool = False
 
 
 def published_dsl(
@@ -1334,6 +1365,7 @@ def published_dsl(
     llm_env_vars: Mapping[str, ChatModel] | None = None,
     allow_sandbox: bool = False,
     allow_http: bool = False,
+    pipeline: bool = False,
 ) -> bytes:
     """Export admitted workflow nodes and edges, excluding host variables, HTTP auth keys, and provider secrets."""
     effective_sandbox = policy.allow_sandbox if policy is not None else allow_sandbox
@@ -1343,7 +1375,7 @@ def published_dsl(
     effective_workflow_tools = policy.allow_workflow_tools if policy is not None else False
     effective_uploads = policy.allow_uploads if policy is not None else False
     effective_human_input = policy.allow_human_input if policy is not None else False
-    effective_agent_v2 = policy.allow_agent_v2 if policy is not None else False
+    effective_agents = policy.allow_agents if policy is not None else False
     try:
         data = _object.validate_json(graph)
     except ValidationError:
@@ -1358,16 +1390,27 @@ def published_dsl(
         node_id = node.get("id") if isinstance(node, dict) else None
         config = node.get("data") if isinstance(node, dict) else None
         kind = config.get("type") if isinstance(config, dict) else None
+        if pipeline and kind in (BuiltinNodeTypes.DATASOURCE, "knowledge-index"):
+            if not isinstance(config, dict) or not isinstance(node_id, str):
+                raise UnsupportedWorkflowError("Invalid pipeline node")
+            fields = {"type", "title", "version", "index_chunk_variable_selector", "error_strategy", "default_value"}
+            exported_nodes.append({"id": node_id, "data": {k: v for k, v in config.items() if k in fields}})
+            continue
         if kind == BuiltinNodeTypes.LEGACY_VARIABLE_AGGREGATOR and isinstance(node, dict) and isinstance(config, dict):
             config = {**config, "type": BuiltinNodeTypes.VARIABLE_AGGREGATOR}
             node = {**node, "data": config}
             kind = BuiltinNodeTypes.VARIABLE_AGGREGATOR
         if kind in (BuiltinNodeTypes.AGENT, AGENT_V2_EDITOR_NODE_TYPE):
-            if not isinstance(config, dict) or not isinstance(node_id, str) or not is_supported_agent_v2_node(config):
-                raise UnsupportedWorkflowError("Agent V1 nodes are not supported")
-            if not effective_agent_v2:
-                raise UnsupportedWorkflowError("Agent V2 execution disabled")
-            selectors = _extract_template_selectors(str(config.get("agent_task") or ""))
+            if not isinstance(config, dict) or not isinstance(node_id, str) or not is_supported_agent_node(config):
+                raise UnsupportedWorkflowError("Unsupported Agent configuration")
+            if not effective_agents:
+                raise UnsupportedWorkflowError("Agent execution disabled")
+            plugin = config.get("agent_node_kind") is None
+            selectors = (
+                _plugin_selectors(config.get("agent_parameters"))
+                if plugin
+                else _extract_template_selectors(str(config.get("agent_task") or ""))
+            )
             routes_cfg = config.get("agent_output_routes")
             branch_mode = False
             if config.get("agent_node_kind") == "dify_agent" and isinstance(routes_cfg, Mapping):
@@ -1378,16 +1421,20 @@ def published_dsl(
                             selectors.extend(_extract_template_selectors(r_entry["name"]))
             projected_agent: dict[str, JsonValue] = {
                 "type": BuiltinNodeTypes.AGENT,
-                "version": "2",
+                "version": "1" if plugin else "2",
                 "title": config.get("title") or "Agent",
-                "agent_node_kind": config["agent_node_kind"],
+                "agent_node_kind": "plugin" if plugin else config["agent_node_kind"],
                 "branch_mode": branch_mode,
                 "variable_selectors": cast(JsonValue, selectors),
             }
             for opt_key in ("error_strategy", "default_value", "retry_config"):
                 if opt_key in config:
                     projected_agent[opt_key] = config[opt_key]
-            exported_nodes.append({**node, "id": node_id, "data": projected_agent} if isinstance(node, dict) else {"id": node_id, "data": projected_agent})
+            exported_nodes.append(
+                {**node, "id": node_id, "data": projected_agent}
+                if isinstance(node, dict)
+                else {"id": node_id, "data": projected_agent}
+            )
             continue
         if kind in _MODEL_NODE_TYPES and isinstance(node, dict) and isinstance(config, dict):
             model = chat_model(config, llm_env_vars=llm_env_vars)
@@ -1472,7 +1519,11 @@ def published_dsl(
             for opt_key in ("error_strategy", "default_value", "retry_config"):
                 if opt_key in config:
                     projected_kr_v2[opt_key] = config[opt_key]
-            node = {**node, "id": node_id, "data": projected_kr_v2} if isinstance(node, dict) else {"id": node_id, "data": projected_kr_v2}
+            node = (
+                {**node, "id": node_id, "data": projected_kr_v2}
+                if isinstance(node, dict)
+                else {"id": node_id, "data": projected_kr_v2}
+            )
         elif (
             kind == BuiltinNodeTypes.TOOL
             and isinstance(config, dict)

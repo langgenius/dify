@@ -43,7 +43,7 @@ def test_slack_markdown_limit_selects_delivery_and_preserves_approval(
     message_type: IMMessageType,
 ) -> None:
     """Deliver a resolved form through Slack; a fallback link submits that same form and recipient."""
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     config_overrides(CONSOLE_WEB_URL="https://console.example.com")
     add_slack_channel(context)
@@ -106,7 +106,7 @@ def test_slack_markdown_limit_selects_delivery_and_preserves_approval(
         def publish_resume(*, kwargs: dict[str, dict[str, str]]) -> None:
             resumed.append(kwargs["payload"]["workflow_run_id"])
 
-        monkeypatch.setattr(resume_app_execution, "apply_async", publish_resume)
+        observe_dispatch(monkeypatch, publish_resume)
         HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
             account_id=ACCOUNT_ID, form_token=token, action="approve", inputs={"note": "Approved"}
         )

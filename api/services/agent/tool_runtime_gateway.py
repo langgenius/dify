@@ -38,7 +38,6 @@ from services.errors.agent_inner import (
     AgentToolUnexpectedError,
 )
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
-from services.workflow_run_agg import WorkflowRunAgg
 
 
 class AgentToolRuntimeGateway:
@@ -86,7 +85,6 @@ class AgentToolRuntimeGateway:
                 trace_session_id=request.caller.trace_session_id,
             )
             tool_runtime = ToolManager.get_agent_tool_runtime(
-                execution_driver=WorkflowRunAgg.run,
                 tenant_id=request.caller.tenant_id,
                 app_id=request.caller.app_id,
                 agent_tool=agent_tool,

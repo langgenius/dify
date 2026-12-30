@@ -522,14 +522,10 @@ class HumanInputSubmissionService:
 
     def _resume(self, form: Form, target: StandaloneApproval | None) -> None:
         """After commit, dispatch to the captured owner once. Delivery tests have no run to resume."""
-        if target is not None:
-            from extensions.application_services.app_runner import dispatch_approval
+        if form.workflow_run_id is not None:
+            from extensions.application_services.app_runner import dispatch_settled
 
-            dispatch_approval(target, frozenset({form.id}), session_factory=self._session_factory)
-        elif form.workflow_run_id is not None:
-            from tasks.app_generate.workflow_execute_task import resume_app_execution
-
-            resume_app_execution.apply_async(kwargs={"payload": {"workflow_run_id": form.workflow_run_id}})
+            dispatch_settled(form.workflow_run_id, target, frozenset({form.id}), session_factory=self._session_factory)
 
     @staticmethod
     def _authorize_openapi(session: Session, *, actor: AccountId | WebAppFormActor, token_hash: str) -> _AuthorizedForm:

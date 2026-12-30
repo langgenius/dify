@@ -394,7 +394,6 @@ from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
 from services.webapp_access_query_service import WebAppAccessQueryService, WebAppAccessUnavailableError
 from services.workflow_app_log_contracts import WorkflowLogExportFilters
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
-from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_run_service import WorkflowRunService
 from services.workflow_service import WorkflowService
 from services.workflow_statistic_query_service import WorkflowStatisticQueryService
@@ -1005,7 +1004,6 @@ def build_application_services(
     trigger_subscriptions = TriggerSubscriptionRepository(session_factory=database_client)
     trigger_providers = PluginTriggerProviderLoader(client=PluginTriggerClient())
     triggers = build_trigger_services(
-        knowledge_retrieval=knowledge.retrieval,
         database_client=database_client,
         redis=redis,
         credentials=credential_queries,
@@ -1220,16 +1218,13 @@ def build_application_services(
         agent_sandbox_usage=build_agent_sandbox_usage_service(database_client=database_client),
         plugin_apps=PluginAppInvocationService(
             session_factory=database_client,
-            execution_driver=WorkflowRunAgg.run,
             end_users=app_scoped_end_users.commands,
             knowledge_retrieval=knowledge.retrieval,
         ),
         plugin_nodes=PluginNodeInvocationService(
             workflow=workflow_service,
-            knowledge_retrieval=knowledge.retrieval,
         ),
         plugin_tools=PluginToolInvocationService(
-            execution_driver=WorkflowRunAgg.run,
             knowledge_retrieval=knowledge.retrieval,
         ),
         snippets=snippets,
@@ -1243,8 +1238,6 @@ def build_application_services(
         snippet_generation=SnippetGenerateService(
             snippets=snippets,
             workflows=workflow_service,
-            session_factory=database_client,
-            knowledge_retrieval=knowledge.retrieval,
         ),
         app_generation=app_generation,
         workflow_composer_store=workflow_composer_store,

@@ -1,9 +1,8 @@
-"""Service API integration tests running identical workflows through both Embedded and Dedicated runtimes.
+"""Service API integration tests for Runner workflow execution.
 
 Uses real PostgreSQL, real Redis, real Flask HTTP endpoints (`/v1/workflows/run`,
 `/v1/workflows/run/<id>`, `/v1/workflows/logs`), real `RuntimeHost`, and the real
-`dify-runner` Go + Graphon worker binary so both runtime implementations are
-verified against the same HTTP, SSE, and database contracts.
+`dify-runner` Go + Graphon worker binary to verify HTTP, SSE, and database contracts.
 """
 
 from __future__ import annotations
@@ -12,7 +11,6 @@ import json
 import os
 import secrets
 import subprocess
-import threading
 from collections.abc import Generator, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -90,7 +88,6 @@ from services.workflow.entities import (
     WebhookTriggerData,
     WorkflowTaskData,
 )
-from tasks.app_generate import workflow_execute_task as workflow_task_module
 from tasks.async_workflow_tasks import _execute_workflow_common
 from tests.e2e_tests.containers.controllers.console.helpers import (
     authenticate_console_client,
@@ -101,7 +98,6 @@ from tests.helpers.unit.config_override import config_overrides_context
 
 
 class RuntimeMode(StrEnum):
-    EMBEDDED = "embedded"
     DEDICATED = "dedicated"
 
 
@@ -524,21 +520,110 @@ def dedicated_runner(flask_app_with_containers: Flask) -> Generator[_DedicatedRu
         server.stop(2).wait()
 
 
-def _install_inline_celery_stream_worker(app: Flask, monkeypatch: pytest.MonkeyPatch) -> list[threading.Thread]:
-    """Run Celery streaming workflow task on a daemon thread using the real Redis PubSub stream."""
-    threads: list[threading.Thread] = []
+def test_free_parameter_extractor_on_runner(flask_app_with_containers: Flask, dedicated_runner):
+    """A standalone extractor resolves its ephemeral graph and returns outputs without a workflow."""
+    from services.workflow_service import WorkflowService
 
-    def dispatch_in_thread(payload_json: str) -> None:
-        def _target() -> None:
-            with app.app_context():
-                workflow_task_module.workflow_based_app_execution_task.apply(args=(payload_json,))
+    if dedicated_runner is None:
+        pytest.skip("Requires dify-runner")
+    with (
+        flask_app_with_containers.app_context(),
+        config_overrides_context(INNER_API_KEY=dedicated_runner.key, APP_RUNNER_ENDPOINT=dedicated_runner.endpoint),
+    ):
+        account, tenant = create_console_account_and_tenant(db.session())
+        result = WorkflowService().run_free_workflow_node(
+            tenant_id=tenant.id,
+            user_id=account.id,
+            node_id="pe",
+            node_data={
+                "type": "parameter-extractor",
+                "title": "Extract",
+                "query": ["pe", "query"],
+                "model": {"provider": "test", "name": "demo", "mode": "chat", "completion_params": {}},
+                "parameters": [
+                    {"name": "customer", "type": "string", "description": "Customer name", "required": True},
+                    {"name": "amount", "type": "number", "description": "Invoice amount", "required": True},
+                ],
+                "reasoning_mode": "prompt",
+            },
+            user_inputs={"pe.query": "Invoice for Alice $42"},
+        )
+        assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED, result.error
+        assert result.node_id == "pe"
+        assert result.workflow_id == ""
+        assert result.index == 1
+        assert result.outputs["customer"] == "Alice"
+        assert result.outputs["amount"] == 42
 
-        thread = threading.Thread(target=_target, daemon=True)
-        threads.append(thread)
-        thread.start()
 
-    monkeypatch.setattr(workflow_task_module.workflow_based_app_execution_task, "delay", dispatch_in_thread)
-    return threads
+@pytest.mark.parametrize("expected", ["succeeded", "failed", "exception"])
+def test_draft_single_step_result_on_runner(flask_app_with_containers: Flask, dedicated_runner, expected: str):
+    """The Runner must persist the requested node's success, failure or configured default."""
+    from services.workflow_service import WorkflowService
+
+    if dedicated_runner is None:
+        pytest.skip("Requires dify-runner")
+    data: dict[str, object] = {
+        "type": "code",
+        "title": "Compute",
+        "code_language": "python3",
+        "code": "def main(name): return {'greeting':name,'length':len(name)}"
+        if expected == "succeeded"
+        else "def main(name): raise_boom()",
+        "variables": [{"variable": "name", "value_selector": ["s", "name"]}],
+        "outputs": {"greeting": {"type": "string", "children": None}, "length": {"type": "number", "children": None}},
+    }
+    if expected == "exception":
+        data.update(
+            error_strategy="default-value", default_value=[{"key": "greeting", "type": "string", "value": "fallback"}]
+        )
+    graph = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"variable": "name", "type": "text-input", "label": "Name", "required": True}],
+                },
+            },
+            {"id": "code", "data": data},
+            {"id": "e", "data": {"type": "end", "title": "End", "outputs": []}},
+        ],
+        "edges": [{"source": "s", "target": "code"}, {"source": "code", "target": "e"}],
+    }
+    with (
+        flask_app_with_containers.app_context(),
+        config_overrides_context(INNER_API_KEY=dedicated_runner.key, APP_RUNNER_ENDPOINT=dedicated_runner.endpoint),
+    ):
+        session = db.session()
+        account, tenant = create_console_account_and_tenant(session)
+        app_model = create_console_app(session, tenant.id, account.id, AppMode.WORKFLOW)
+        workflow = Workflow.new(
+            tenant_id=tenant.id,
+            app_id=app_model.id,
+            type=WorkflowType.WORKFLOW.value,
+            version=Workflow.VERSION_DRAFT,
+            graph=json.dumps(graph),
+            features="{}",
+            created_by=account.id,
+            environment_variables=[],
+            conversation_variables=[],
+            rag_pipeline_variables=[],
+        )
+        session.add(workflow)
+        session.commit()
+        row = WorkflowService().run_draft_workflow_node(app_model, workflow, "code", {"code.name": "Ada"}, account)
+        assert row.node_id == "code"
+        assert row.status == expected, row.error
+        if expected == "failed":
+            assert row.error
+        else:
+            outputs = json.loads(row.outputs or "{}")
+            assert outputs["greeting"] == ("Hello Ada from sandbox" if expected == "succeeded" else "fallback")
+            if expected == "exception":
+                assert outputs["error_message"]
+                assert outputs["error_type"]
 
 
 def _assert_runtime_mode_end_to_end(
@@ -547,28 +632,18 @@ def _assert_runtime_mode_end_to_end(
     seeded: _SeededWorkflow,
     mode: RuntimeMode,
     runner: _DedicatedRunnerHandle | None,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[str, str]:
     """Execute blocking, streaming, detail, logs, and failure flows against Service API for one runtime mode."""
     headers = {"Authorization": f"Bearer {seeded.api_token}"}
-    threads = _install_inline_celery_stream_worker(app, monkeypatch)
 
     overrides: dict[str, object] = {}
-    if mode == "dedicated":
-        assert runner is not None
-        overrides.update(
-            {
-                "INNER_API_KEY": runner.key,
-                "WORKFLOW_RUNTIME_BACKEND": "apprunner",
-                "APP_RUNNER_ENDPOINT": runner.endpoint,
-            }
-        )
-    else:
-        overrides.update(
-            {
-                "WORKFLOW_RUNTIME_BACKEND": "legacy",
-            }
-        )
+    assert runner is not None
+    overrides.update(
+        {
+            "INNER_API_KEY": runner.key,
+            "APP_RUNNER_ENDPOINT": runner.endpoint,
+        }
+    )
 
     expected_node_types = ["start", "if-else", "code", "template-transform", "http-request", "end"]
 
@@ -611,8 +686,6 @@ def _assert_runtime_mode_end_to_end(
         assert stream_resp.status_code == 200
         assert stream_resp.mimetype == "text/event-stream"
         sse_events = _parse_sse(stream_resp.get_data())
-        for thread in threads:
-            thread.join(timeout=15)
 
         lifecycle = [e["event"] for e in sse_events if e.get("event") not in {"ping", "text_chunk"}]
         assert lifecycle[0] == "workflow_started"
@@ -674,15 +747,12 @@ def _assert_runtime_mode_end_to_end(
             assert app_log.created_from == WorkflowAppLogCreatedFrom.SERVICE_API
 
             route = db.session.get(WorkflowRunRoute, run_id)
-            if mode == "dedicated":
-                assert runner is not None
-                assert route is not None
-                assert route.backend == "standalone"
-                assert route.runner_id == runner.runner_id
-                assert route.runner_endpoint == runner.endpoint
-                assert route.runner_epoch > 0
-            else:
-                assert route is None
+            assert runner is not None
+            assert route is not None
+            assert route.backend == "standalone"
+            assert route.runner_id == runner.runner_id
+            assert route.runner_endpoint == runner.endpoint
+            assert route.runner_epoch > 0
 
         node_rows = db.session.scalars(
             select(WorkflowNodeExecutionModel)
@@ -695,27 +765,16 @@ def _assert_runtime_mode_end_to_end(
     return block_run_id, stream_run_id
 
 
-def test_service_api_workflow_runs_across_embedded_and_dedicated_runtimes(
+def test_service_api_workflow_runs_on_runner(
     flask_app_with_containers: Flask,
     test_client_with_containers: FlaskClient,
     dedicated_runner: _DedicatedRunnerHandle | None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify blocking, streaming, logs, failure, and rollback parity across Embedded and Dedicated runtimes."""
+    """Verify blocking, streaming, logs, failure, and historical reads with Runner."""
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
     monkeypatch.setattr(CodeExecutor, "execute_workflow_code_template", staticmethod(_controlled_sandbox))
     monkeypatch.setattr(graphon_ssrf_proxy, "get", _controlled_http_get)
-
-    # Embedded runtime mode
-    embedded_seed = _seed_published_workflow(flask_app_with_containers)
-    _assert_runtime_mode_end_to_end(
-        flask_app_with_containers,
-        test_client_with_containers,
-        embedded_seed,
-        RuntimeMode.EMBEDDED,
-        None,
-        monkeypatch,
-    )
 
     if dedicated_runner is None:
         pytest.skip("dify-runner binary not built; run `make -C dify-runner build` to exercise dedicated mode")
@@ -728,33 +787,13 @@ def test_service_api_workflow_runs_across_embedded_and_dedicated_runtimes(
         dedicated_seed,
         RuntimeMode.DEDICATED,
         dedicated_runner,
-        monkeypatch,
     )
 
-    # Rollback from dedicated back to embedded preserves read continuity and routes new runs locally
     headers = {"Authorization": f"Bearer {dedicated_seed.api_token}"}
-    with config_overrides_context(
-        WORKFLOW_RUNTIME_BACKEND="legacy",
-    ):
+    with config_overrides_context(APP_RUNNER_ENDPOINT="127.0.0.1:1"):
         historical = test_client_with_containers.get(f"/v1/workflows/run/{ded_block_id}", headers=headers)
         assert historical.status_code == 200
         assert historical.get_json()["status"] == "succeeded"
-
-        fallback = test_client_with_containers.post(
-            "/v1/workflows/run",
-            headers=headers,
-            json={"inputs": {"name": "AfterRollback"}, "response_mode": "blocking", "user": "itest-rollback"},
-        )
-        assert fallback.status_code == 200, fallback.get_data(as_text=True)
-        fallback_body = fallback.get_json()
-        assert fallback_body["data"]["outputs"] == {
-            "text": "Result: [Hello AfterRollback from sandbox] (len=13)",
-            "length": 13,
-            "http_status": 200,
-        }
-        with flask_app_with_containers.app_context():
-            assert db.session.get(WorkflowRunRoute, fallback_body["workflow_run_id"]) is None
-            assert db.session.get(WorkflowRunRoute, ded_block_id) is not None
 
 
 def _seed_published_chatflow(app: Flask) -> _SeededWorkflow:
@@ -859,22 +898,16 @@ def _assert_chatflow_runtime_mode(
     seeded: _SeededWorkflow,
     mode: RuntimeMode,
     runner: _DedicatedRunnerHandle | None,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     headers = {"Authorization": f"Bearer {seeded.api_token}"}
-    threads = _install_inline_celery_stream_worker(app, monkeypatch)
     overrides: dict[str, object] = {}
-    if mode == "dedicated":
-        assert runner is not None
-        overrides.update(
-            {
-                "INNER_API_KEY": runner.key,
-                "WORKFLOW_RUNTIME_BACKEND": "apprunner",
-                "APP_RUNNER_ENDPOINT": runner.endpoint,
-            }
-        )
-    else:
-        overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy"})
+    assert runner is not None
+    overrides.update(
+        {
+            "INNER_API_KEY": runner.key,
+            "APP_RUNNER_ENDPOINT": runner.endpoint,
+        }
+    )
 
     with config_overrides_context(**overrides):
         # Turn 1: blocking
@@ -911,8 +944,6 @@ def _assert_chatflow_runtime_mode(
         )
         assert r2.status_code == 200, r2.get_data(as_text=True)
         events = _parse_sse(r2.get_data())
-        for t in threads:
-            t.join(timeout=15)
 
         answer_chunks = "".join(str(e.get("answer", "")) for e in events if e.get("event") == "message")
         assert answer_chunks == "Turn 2: second hello"
@@ -928,32 +959,21 @@ def _assert_chatflow_runtime_mode(
         assert len(msgs) == 2
         assert [m.answer for m in msgs] == ["Turn 1: first hello", "Turn 2: second hello"]
         assert all(m.provider_response_latency > 0 for m in msgs)
-        if mode == "dedicated":
-            assert runner is not None
-            route = db.session.get(WorkflowRunRoute, msgs[0].workflow_run_id)
-            assert route is not None
-            assert route.backend == "standalone"
-            assert route.runner_id == runner.runner_id
+        assert runner is not None
+        route = db.session.get(WorkflowRunRoute, msgs[0].workflow_run_id)
+        assert route is not None
+        assert route.backend == "standalone"
+        assert route.runner_id == runner.runner_id
 
 
-def test_service_api_chatflow_runs_across_embedded_and_dedicated_runtimes(
+def test_service_api_chatflow_runs_on_runner(
     flask_app_with_containers: Flask,
     test_client_with_containers: FlaskClient,
     dedicated_runner: _DedicatedRunnerHandle | None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify multi-turn Chatflow blocking, streaming, conversation variables, and DB persistence on both runtimes."""
+    """Verify multi-turn Chatflow blocking, streaming, conversation variables, and DB persistence on Runner."""
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
-
-    embedded_seed = _seed_published_chatflow(flask_app_with_containers)
-    _assert_chatflow_runtime_mode(
-        flask_app_with_containers,
-        test_client_with_containers,
-        embedded_seed,
-        RuntimeMode.EMBEDDED,
-        None,
-        monkeypatch,
-    )
 
     if dedicated_runner is None:
         pytest.skip("dify-runner binary not built; run `make -C dify-runner build` to exercise dedicated mode")
@@ -965,7 +985,6 @@ def test_service_api_chatflow_runs_across_embedded_and_dedicated_runtimes(
         dedicated_seed,
         RuntimeMode.DEDICATED,
         dedicated_runner,
-        monkeypatch,
     )
 
 
@@ -1110,33 +1129,32 @@ def test_service_api_text_input_matches_original_workflow(
         (False, type_error),
         (["bad"], type_error),
     ]
-    for backend in ("legacy", "apprunner"):
-        with config_overrides_context(
-            WORKFLOW_RUNTIME_BACKEND=backend,
-            APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
-            INNER_API_KEY=dedicated_runner.key,
-        ):
-            for value, error in cases:
-                response = test_client_with_containers.post(
-                    "/v1/workflows/run",
-                    headers={"Authorization": f"Bearer {seeded.api_token}"},
-                    json={
-                        "user": "test",
-                        "response_mode": "blocking",
-                        "inputs": {} if value is None else {"value": value},
-                    },
-                )
-                body = response.get_json()
-                if error:
-                    assert response.status_code == 400, (backend, value, body)
-                    assert body["code"] == "invalid_param"
-                    assert body["message"] == error
-                    continue
-                assert response.status_code == 200, (backend, value, body)
-                assert body["data"]["outputs"] == {"echo": value}
-                with flask_app_with_containers.app_context():
-                    route = db.session.get(WorkflowRunRoute, body["workflow_run_id"])
-                    assert (route is not None and route.backend == "standalone") == (backend == "apprunner")
+    with config_overrides_context(
+        APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
+        INNER_API_KEY=dedicated_runner.key,
+    ):
+        for value, error in cases:
+            response = test_client_with_containers.post(
+                "/v1/workflows/run",
+                headers={"Authorization": f"Bearer {seeded.api_token}"},
+                json={
+                    "user": "test",
+                    "response_mode": "blocking",
+                    "inputs": {} if value is None else {"value": value},
+                },
+            )
+            body = response.get_json()
+            if error:
+                assert response.status_code == 400, (value, body)
+                assert body["code"] == "invalid_param"
+                assert body["message"] == error
+                continue
+            assert response.status_code == 200, (value, body)
+            assert body["data"]["outputs"] == {"echo": value}
+            with flask_app_with_containers.app_context():
+                route = db.session.get(WorkflowRunRoute, body["workflow_run_id"])
+                assert route is not None
+                assert route.backend == "standalone"
 
 
 def test_service_api_file_input_survives_runner_serialization(
@@ -1205,7 +1223,6 @@ def test_service_api_file_input_survives_runner_serialization(
     assert upload.status_code == 201, upload.get_data(as_text=True)
     doc = {"type": "document", "transfer_method": "local_file", "upload_file_id": upload.get_json()["id"]}
     with config_overrides_context(
-        WORKFLOW_RUNTIME_BACKEND="apprunner",
         APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
         INNER_API_KEY=dedicated_runner.key,
     ):
@@ -1267,7 +1284,7 @@ def test_chatflow_approval_history_and_resume(
     test_client_with_containers: FlaskClient,
     dedicated_runner: _DedicatedRunnerHandle | None,
 ) -> None:
-    """Restore the same pending message from history and resume it after backend rollback."""
+    """Restore the same pending message from history and resume it through Runner."""
     from libs.key_providers import generate_key_pair
 
     if dedicated_runner is None:
@@ -1289,7 +1306,6 @@ def test_chatflow_approval_history_and_resume(
     headers = {"Authorization": f"Bearer {seeded.api_token}"}
     client = test_client_with_containers
     with config_overrides_context(
-        WORKFLOW_RUNTIME_BACKEND="apprunner",
         APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
         APP_RUNNER_RESUME_ENDPOINT=dedicated_runner.endpoint,
         INNER_API_KEY=dedicated_runner.key,
@@ -1313,54 +1329,53 @@ def test_chatflow_approval_history_and_resume(
         assert events[-2]["message_id"] == message_id
         with flask_app_with_containers.app_context():
             assert db.session.get_one(WorkflowRunRoute, run_id).backend == "standalone"
-        with config_overrides_context(WORKFLOW_RUNTIME_BACKEND="legacy"):
-            history = client.get(
-                "/v1/messages", headers=headers, query_string={"user": "reviewer", "conversation_id": conversation_id}
-            ).get_json()
-            turn = history["data"][0]
-            assert turn["id"] == message_id
-            prefix = "".join(str(e["answer"]) for e in events if e["event"] == "message")
-            assert prefix.strip() == "Waiting."
-            assert turn["answer"] == prefix
-            assert len(turn["extra_contents"]) == 1
-            path = f"/v1/workflow/{run_id}/events"
-            snapshot = _parse_sse(client.get(path, headers=headers, query_string={"user": "reviewer"}).get_data())
-            assert snapshot[-1]["event"] == "workflow_paused"
-            started = [cast(dict[str, object], e["data"]) for e in snapshot if e["event"] == "node_started"]
-            assert [node["node_id"] for node in started] == ["s", "before", "h"]
-            form = cast(dict[str, object], snapshot[-2]["data"])
-            assert turn["extra_contents"][0]["form_definition"]["form_id"] == form["form_id"]
-            assert client.get(path, headers=headers, query_string={"user": "other"}).status_code == 404
-            following = client.get(
-                path, headers=headers, query_string={"user": "reviewer", "continue_on_pause": "true"}, buffered=False
-            )
-            # The Web App waits for the pause snapshot before enabling submission.
-            frames = iter(following.iter_encoded())
-            replayed: list[dict[str, object]] = []
-            while not replayed or replayed[-1]["event"] != "workflow_paused":
-                replayed.extend(_parse_sse(next(frames)))
-            assert [e["event"] for e in replayed].count("human_input_required") == 1
-            submitted = client.post(
-                f"/v1/form/human_input/{form['form_token']}",
-                headers=headers,
-                json={"user": "reviewer", "action": "approve", "inputs": {"note": "同意"}},
-            )
-            assert submitted.status_code == 200, submitted.get_data(as_text=True)
-            resumed = _parse_sse(b"".join(frames))
-            assert resumed[-1]["event"] == "message_end", resumed[-1].get("data")
-            assert resumed[-1]["message_id"] == message_id
-            assert resumed[-1]["conversation_id"] == conversation_id
-            assert [e["event"] for e in resumed].count("human_input_form_filled") == 1
-            assert all(e["event"] != "human_input_required" for e in resumed)
-            history = client.get(
-                "/v1/messages", headers=headers, query_string={"user": "reviewer", "conversation_id": conversation_id}
-            ).get_json()
-            assert len(history["data"]) == 1
-            answer = history["data"][0]["answer"]
-            assert answer.startswith(prefix)
-            assert answer.endswith("Approved: 同意")
-            assert answer.count("Waiting.") == 1
-            assert history["data"][0]["extra_contents"][0]["submitted"] is True
+        history = client.get(
+            "/v1/messages", headers=headers, query_string={"user": "reviewer", "conversation_id": conversation_id}
+        ).get_json()
+        turn = history["data"][0]
+        assert turn["id"] == message_id
+        prefix = "".join(str(e["answer"]) for e in events if e["event"] == "message")
+        assert prefix.strip() == "Waiting."
+        assert turn["answer"] == prefix
+        assert len(turn["extra_contents"]) == 1
+        path = f"/v1/workflow/{run_id}/events"
+        snapshot = _parse_sse(client.get(path, headers=headers, query_string={"user": "reviewer"}).get_data())
+        assert snapshot[-1]["event"] == "workflow_paused"
+        started = [cast(dict[str, object], e["data"]) for e in snapshot if e["event"] == "node_started"]
+        assert [node["node_id"] for node in started] == ["s", "before", "h"]
+        form = cast(dict[str, object], snapshot[-2]["data"])
+        assert turn["extra_contents"][0]["form_definition"]["form_id"] == form["form_id"]
+        assert client.get(path, headers=headers, query_string={"user": "other"}).status_code == 404
+        following = client.get(
+            path, headers=headers, query_string={"user": "reviewer", "continue_on_pause": "true"}, buffered=False
+        )
+        # The Web App waits for the pause snapshot before enabling submission.
+        frames = iter(following.iter_encoded())
+        replayed: list[dict[str, object]] = []
+        while not replayed or replayed[-1]["event"] != "workflow_paused":
+            replayed.extend(_parse_sse(next(frames)))
+        assert [e["event"] for e in replayed].count("human_input_required") == 1
+        submitted = client.post(
+            f"/v1/form/human_input/{form['form_token']}",
+            headers=headers,
+            json={"user": "reviewer", "action": "approve", "inputs": {"note": "同意"}},
+        )
+        assert submitted.status_code == 200, submitted.get_data(as_text=True)
+        resumed = _parse_sse(b"".join(frames))
+        assert resumed[-1]["event"] == "message_end", resumed[-1].get("data")
+        assert resumed[-1]["message_id"] == message_id
+        assert resumed[-1]["conversation_id"] == conversation_id
+        assert [e["event"] for e in resumed].count("human_input_form_filled") == 1
+        assert all(e["event"] != "human_input_required" for e in resumed)
+        history = client.get(
+            "/v1/messages", headers=headers, query_string={"user": "reviewer", "conversation_id": conversation_id}
+        ).get_json()
+        assert len(history["data"]) == 1
+        answer = history["data"][0]["answer"]
+        assert answer.startswith(prefix)
+        assert answer.endswith("Approved: 同意")
+        assert answer.count("Waiting.") == 1
+        assert history["data"][0]["extra_contents"][0]["submitted"] is True
 
         another = client.post(
             "/v1/chat-messages",
@@ -1390,7 +1405,7 @@ def test_chatflow_approval_history_and_resume(
             assert db.session.get_one(WorkflowRun, str(waiting["workflow_run_id"])).status == "stopped"
 
 
-def test_service_api_approval_reconnect_and_rollback(
+def test_service_api_approval_reconnect_and_resume(
     flask_app_with_containers: Flask,
     test_client_with_containers: FlaskClient,
     dedicated_runner: _DedicatedRunnerHandle | None,
@@ -1411,7 +1426,6 @@ def test_service_api_approval_reconnect_and_rollback(
     headers = {"Authorization": f"Bearer {seeded.api_token}"}
     client = test_client_with_containers
     with config_overrides_context(
-        WORKFLOW_RUNTIME_BACKEND="apprunner",
         APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
         APP_RUNNER_RESUME_ENDPOINT=dedicated_runner.endpoint,
         INNER_API_KEY=dedicated_runner.key,
@@ -1437,35 +1451,34 @@ def test_service_api_approval_reconnect_and_rollback(
             assert reason["expiration_time"]
             assert reason["display_in_ui"]
             run_id = result["workflow_run_id"]
-            with config_overrides_context(WORKFLOW_RUNTIME_BACKEND="legacy"):
-                path = f"/v1/workflow/{run_id}/events"
-                assert client.get(path, headers=headers, query_string={"user": "other"}).status_code == 404
-                paused = client.get(path, headers=headers, query_string={"user": "reviewer"})
-                assert _parse_sse(paused.get_data())[-1]["event"] == "workflow_paused"
-                following = client.get(
-                    path,
-                    headers=headers,
-                    query_string={"user": "reviewer", "continue_on_pause": "true"},
-                    buffered=False,
-                )
-                assert following.status_code == 200
-                submitted = client.post(
-                    f"/v1/form/human_input/{reason['form_token']}",
-                    headers=headers,
-                    json={"user": "reviewer", "action": "approve", "inputs": {"note": "同意"}},
-                )
-                assert submitted.status_code == 200, submitted.get_data(as_text=True)
-                assert _parse_sse(following.get_data())[-1]["event"] == "workflow_finished"
-                resumed = client.get(path, headers=headers, query_string={"user": "reviewer"})
-                finish = _parse_sse(resumed.get_data())[-1]
-                assert finish["event"] == "workflow_finished"
-                assert cast(dict[str, object], finish["data"])["outputs"] == {"note": "同意"}
+            path = f"/v1/workflow/{run_id}/events"
+            assert client.get(path, headers=headers, query_string={"user": "other"}).status_code == 404
+            paused = client.get(path, headers=headers, query_string={"user": "reviewer"})
+            assert _parse_sse(paused.get_data())[-1]["event"] == "workflow_paused"
+            following = client.get(
+                path,
+                headers=headers,
+                query_string={"user": "reviewer", "continue_on_pause": "true"},
+                buffered=False,
+            )
+            assert following.status_code == 200
+            submitted = client.post(
+                f"/v1/form/human_input/{reason['form_token']}",
+                headers=headers,
+                json={"user": "reviewer", "action": "approve", "inputs": {"note": "同意"}},
+            )
+            assert submitted.status_code == 200, submitted.get_data(as_text=True)
+            assert _parse_sse(following.get_data())[-1]["event"] == "workflow_finished"
+            resumed = client.get(path, headers=headers, query_string={"user": "reviewer"})
+            finish = _parse_sse(resumed.get_data())[-1]
+            assert finish["event"] == "workflow_finished"
+            assert cast(dict[str, object], finish["data"])["outputs"] == {"note": "同意"}
 
 
-def test_service_api_moderation_and_historical_revision_fall_back_before_dispatch(
+def test_service_api_moderation_and_historical_revision_require_runner(
     flask_app_with_containers: Flask, test_client_with_containers: FlaskClient
 ) -> None:
-    """An unavailable runner cannot affect a moderated publication or a pinned historical request."""
+    """Neither moderated nor pinned requests can execute when Runner is unavailable."""
     graph: dict[str, object] = {
         "nodes": [
             {
@@ -1522,7 +1535,7 @@ def test_service_api_moderation_and_historical_revision_fall_back_before_dispatc
         db.session.get_one(App, seeded.app_id).workflow_id = current_id
         db.session.commit()
 
-    with config_overrides_context(WORKFLOW_RUNTIME_BACKEND="apprunner", APP_RUNNER_ENDPOINT="127.0.0.1:1"):
+    with config_overrides_context(APP_RUNNER_ENDPOINT="127.0.0.1:1"):
         for path, revision in [
             ("/v1/workflows/run", current_id),
             (f"/v1/workflows/{seeded.workflow_id}/run", seeded.workflow_id),
@@ -1532,22 +1545,18 @@ def test_service_api_moderation_and_historical_revision_fall_back_before_dispatc
                 headers={"Authorization": f"Bearer {seeded.api_token}"},
                 json={"inputs": {"value": "hello 世界"}, "response_mode": "blocking", "user": "fallback"},
             )
-            assert response.status_code == 200, response.get_data(as_text=True)
-            body = response.get_json()
-            assert body["data"]["outputs"] == {"echo": "hello 世界"}
+            assert response.status_code >= 400
             with flask_app_with_containers.app_context():
-                run = db.session.get_one(WorkflowRun, body["workflow_run_id"])
-                assert run.workflow_id == revision
-                assert db.session.get(WorkflowRunRoute, run.id) is None
+                assert db.session.scalar(select(WorkflowRun.id).where(WorkflowRun.workflow_id == revision)) is None
 
 
-def test_service_api_control_flow_and_partial_succeeded_across_runtimes(
+def test_service_api_control_flow_and_partial_succeeded_on_runner(
     flask_app_with_containers: Flask,
     test_client_with_containers: FlaskClient,
     dedicated_runner: _DedicatedRunnerHandle | None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """M2: Iteration + Loop + VariableAssigner + Parallel Retry/Default-Value (PARTIAL_SUCCEEDED) on both runtimes."""
+    """M2: Iteration + Loop + VariableAssigner + Parallel Retry/Default-Value (PARTIAL_SUCCEEDED) on Runner."""
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
     monkeypatch.setattr(CodeExecutor, "execute_workflow_code_template", staticmethod(_controlled_sandbox))
 
@@ -1695,81 +1704,68 @@ def test_service_api_control_flow_and_partial_succeeded_across_runtimes(
         ],
     }
 
-    modes: list[RuntimeMode] = [RuntimeMode.EMBEDDED]
-    if dedicated_runner is not None:
-        modes.append(RuntimeMode.DEDICATED)
+    if dedicated_runner is None:
+        pytest.skip("Requires dify-runner")
+    mode = RuntimeMode.DEDICATED
 
     expected_outputs = {"items": ["item:v1", "item:v2"], "cnt": 3, "fallback": "fallback-ok"}
-    embedded_exceptions = None
-    for mode in modes:
-        seeded, _ = _seed_custom_published_app(
-            flask_app_with_containers, mode=AppMode.WORKFLOW, workflow_type=WorkflowType.WORKFLOW, graph=graph
+    seeded, _ = _seed_custom_published_app(
+        flask_app_with_containers, mode=AppMode.WORKFLOW, workflow_type=WorkflowType.WORKFLOW, graph=graph
+    )
+    headers = {"Authorization": f"Bearer {seeded.api_token}"}
+    overrides: dict[str, object] = {}
+    assert dedicated_runner is not None
+    overrides.update(
+        {
+            "INNER_API_KEY": dedicated_runner.key,
+            "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint,
+        }
+    )
+
+    with config_overrides_context(**overrides):
+        # Blocking run
+        resp = test_client_with_containers.post(
+            "/v1/workflows/run",
+            headers=headers,
+            json={"inputs": {"seed": "v"}, "response_mode": "blocking", "user": f"m2-{mode}"},
         )
-        headers = {"Authorization": f"Bearer {seeded.api_token}"}
-        threads = _install_inline_celery_stream_worker(flask_app_with_containers, monkeypatch)
-        overrides: dict[str, object] = {}
-        if mode == "dedicated":
-            assert dedicated_runner is not None
-            overrides.update(
-                {
-                    "INNER_API_KEY": dedicated_runner.key,
-                    "WORKFLOW_RUNTIME_BACKEND": "apprunner",
-                    "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint,
-                }
-            )
-        else:
-            overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy"})
+        assert resp.status_code == 200, resp.get_data(as_text=True)
+        body = resp.get_json()
+        assert body["data"]["status"] == "partial-succeeded"
+        assert body["data"]["outputs"] == expected_outputs
+        block_run_id = body["workflow_run_id"]
 
-        with config_overrides_context(**overrides):
-            # Blocking run
-            resp = test_client_with_containers.post(
-                "/v1/workflows/run",
-                headers=headers,
-                json={"inputs": {"seed": "v"}, "response_mode": "blocking", "user": f"m2-{mode}"},
-            )
-            assert resp.status_code == 200, resp.get_data(as_text=True)
-            body = resp.get_json()
-            assert body["data"]["status"] == "partial-succeeded"
-            assert body["data"]["outputs"] == expected_outputs
-            block_run_id = body["workflow_run_id"]
+        # Streaming run
+        sresp = test_client_with_containers.post(
+            "/v1/workflows/run",
+            headers=headers,
+            json={"inputs": {"seed": "v"}, "response_mode": "streaming", "user": f"m2-stream-{mode}"},
+        )
+        assert sresp.status_code == 200, sresp.get_data(as_text=True)
+        events = _parse_sse(sresp.get_data())
 
-            # Streaming run
-            sresp = test_client_with_containers.post(
-                "/v1/workflows/run",
-                headers=headers,
-                json={"inputs": {"seed": "v"}, "response_mode": "streaming", "user": f"m2-stream-{mode}"},
-            )
-            assert sresp.status_code == 200, sresp.get_data(as_text=True)
-            events = _parse_sse(sresp.get_data())
-            for t in threads:
-                t.join(timeout=15)
+        ev_types = {e["event"] for e in events}
+        assert {
+            "iteration_started",
+            "iteration_completed",
+            "loop_started",
+            "loop_completed",
+            "node_retry",
+        } <= ev_types
+        finished = [e for e in events if e["event"] == "workflow_finished"]
+        assert len(finished) == 1
+        fin_data = cast(dict[str, object], finished[0]["data"])
+        assert fin_data["status"] == "partial-succeeded"
+        assert fin_data["outputs"] == expected_outputs
+        for envelope in (body["data"], fin_data):
+            for key in ("created_at", "finished_at", "elapsed_time", "total_tokens", "total_steps"):
+                assert envelope.get(key) is not None, key
 
-            ev_types = {e["event"] for e in events}
-            assert {
-                "iteration_started",
-                "iteration_completed",
-                "loop_started",
-                "loop_completed",
-                "node_retry",
-            } <= ev_types
-            finished = [e for e in events if e["event"] == "workflow_finished"]
-            assert len(finished) == 1
-            fin_data = cast(dict[str, object], finished[0]["data"])
-            assert fin_data["status"] == "partial-succeeded"
-            assert fin_data["outputs"] == expected_outputs
-            for envelope in (body["data"], fin_data):
-                for key in ("created_at", "finished_at", "elapsed_time", "total_tokens", "total_steps"):
-                    assert envelope.get(key) is not None, key
-
-        with flask_app_with_containers.app_context():
-            run = db.session.get(WorkflowRun, block_run_id)
-            assert run is not None
-            assert run.status == WorkflowExecutionStatus.PARTIAL_SUCCEEDED
-            if mode == RuntimeMode.EMBEDDED:
-                assert run.exceptions_count > 0
-                embedded_exceptions = run.exceptions_count
-            else:
-                assert run.exceptions_count == embedded_exceptions
+    with flask_app_with_containers.app_context():
+        run = db.session.get(WorkflowRun, block_run_id)
+        assert run is not None
+        assert run.status == WorkflowExecutionStatus.PARTIAL_SUCCEEDED
+        assert run.exceptions_count > 0
 
 
 def test_service_api_model_structured_output_moderation_and_billing_dedicated(
@@ -1863,7 +1859,6 @@ def test_service_api_model_structured_output_moderation_and_billing_dedicated(
     )
     with config_overrides_context(
         INNER_API_KEY=dedicated_runner.key,
-        WORKFLOW_RUNTIME_BACKEND="apprunner",
         APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
     ):
         resp = test_client_with_containers.post(
@@ -1912,7 +1907,6 @@ def test_service_api_model_structured_output_moderation_and_billing_dedicated(
     chat_headers = {"Authorization": f"Bearer {chat_seed.api_token}"}
     with config_overrides_context(
         INNER_API_KEY=dedicated_runner.key,
-        WORKFLOW_RUNTIME_BACKEND="apprunner",
         APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
     ):
         # Turn 1: normal blocking + billing
@@ -2080,7 +2074,6 @@ def test_service_api_knowledge_rerank_and_generalized_tool_dedicated(
     )
     with config_overrides_context(
         INNER_API_KEY=dedicated_runner.key,
-        WORKFLOW_RUNTIME_BACKEND="apprunner",
         APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
     ):
         resp = test_client_with_containers.post(
@@ -2095,7 +2088,7 @@ def test_service_api_knowledge_rerank_and_generalized_tool_dedicated(
         assert out["tool_json"] == [{"provider": "acme/search", "query": "find:runner-docs"}]
 
 
-def test_console_studio_draft_debug_and_node_details_across_runtimes(
+def test_console_studio_draft_debug_and_node_details_on_runner(
     flask_app_with_containers: Flask,
     test_client_with_containers: FlaskClient,
     dedicated_runner: _DedicatedRunnerHandle | None,
@@ -2139,95 +2132,84 @@ def test_console_studio_draft_debug_and_node_details_across_runtimes(
         ],
     }
 
-    modes: list[RuntimeMode] = [RuntimeMode.EMBEDDED]
-    if dedicated_runner is not None:
-        modes.append(RuntimeMode.DEDICATED)
+    if dedicated_runner is None:
+        pytest.skip("Requires dify-runner")
+    mode = RuntimeMode.DEDICATED
 
-    for mode in modes:
-        with flask_app_with_containers.app_context():
-            session = db.session()
-            account, tenant = create_console_account_and_tenant(session)
-            app_model = create_console_app(session, tenant.id, account.id, AppMode.WORKFLOW)
-            draft_wf = Workflow.new(
-                tenant_id=tenant.id,
-                app_id=app_model.id,
-                type=WorkflowType.WORKFLOW.value,
-                version=Workflow.VERSION_DRAFT,
-                graph=json.dumps(graph),
-                features=json.dumps({}),
-                created_by=account.id,
-                environment_variables=[],
-                conversation_variables=[],
-                rag_pipeline_variables=[],
-            )
-            db.session.add(draft_wf)
-            db.session.commit()
-            app_id, account_id = app_model.id, account.id
-            headers = authenticate_console_client(test_client_with_containers, account)
+    with flask_app_with_containers.app_context():
+        session = db.session()
+        account, tenant = create_console_account_and_tenant(session)
+        app_model = create_console_app(session, tenant.id, account.id, AppMode.WORKFLOW)
+        draft_wf = Workflow.new(
+            tenant_id=tenant.id,
+            app_id=app_model.id,
+            type=WorkflowType.WORKFLOW.value,
+            version=Workflow.VERSION_DRAFT,
+            graph=json.dumps(graph),
+            features=json.dumps({}),
+            created_by=account.id,
+            environment_variables=[],
+            conversation_variables=[],
+            rag_pipeline_variables=[],
+        )
+        db.session.add(draft_wf)
+        db.session.commit()
+        app_id, account_id = app_model.id, account.id
+        headers = authenticate_console_client(test_client_with_containers, account)
 
-        threads = _install_inline_celery_stream_worker(flask_app_with_containers, monkeypatch)
-        overrides: dict[str, object] = {}
-        if mode == "dedicated":
-            assert dedicated_runner is not None
-            overrides.update(
-                {
-                    "INNER_API_KEY": dedicated_runner.key,
-                    "WORKFLOW_RUNTIME_BACKEND": "apprunner",
-                    "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint,
-                }
-            )
-        else:
-            overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy"})
+    overrides: dict[str, object] = {}
+    assert dedicated_runner is not None
+    overrides.update(
+        {
+            "INNER_API_KEY": dedicated_runner.key,
+            "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint,
+        }
+    )
 
-        with config_overrides_context(**overrides):
-            resp = test_client_with_containers.post(
-                f"/console/api/apps/{app_id}/workflows/draft/run",
-                headers=headers,
-                json={"inputs": {"val": f"studio-{mode}"}},
-            )
-            assert resp.status_code == 200, resp.get_data(as_text=True)
-            events = _parse_sse(resp.get_data())
-            for t in threads:
-                t.join(timeout=15)
+    with config_overrides_context(**overrides):
+        resp = test_client_with_containers.post(
+            f"/console/api/apps/{app_id}/workflows/draft/run",
+            headers=headers,
+            json={"inputs": {"val": f"studio-{mode}"}},
+        )
+        assert resp.status_code == 200, resp.get_data(as_text=True)
+        events = _parse_sse(resp.get_data())
 
-            finished = [e for e in events if e.get("event") == "workflow_finished"]
-            assert len(finished) == 1
-            fin_data = cast(dict[str, object], finished[0]["data"])
-            assert fin_data["status"] == "succeeded"
-            assert fin_data["outputs"] == {"result": f"draft:studio-{mode}"}
-            run_id = str(finished[0]["workflow_run_id"])
+        finished = [e for e in events if e.get("event") == "workflow_finished"]
+        assert len(finished) == 1
+        fin_data = cast(dict[str, object], finished[0]["data"])
+        assert fin_data["status"] == "succeeded"
+        assert fin_data["outputs"] == {"result": f"draft:studio-{mode}"}
+        run_id = str(finished[0]["workflow_run_id"])
 
-        with flask_app_with_containers.app_context():
-            wf_run = db.session.get(WorkflowRun, run_id)
-            assert wf_run is not None
-            assert wf_run.version == Workflow.VERSION_DRAFT
-            assert wf_run.triggered_from == WorkflowRunTriggeredFrom.DEBUGGING
-            node_rows = {
-                r.node_id: r
-                for r in db.session.scalars(
-                    select(WorkflowNodeExecutionModel).where(WorkflowNodeExecutionModel.workflow_run_id == run_id)
-                ).all()
-            }
-            assert set(node_rows) == {"s", "tpl", "e"}
-            assert json.loads(node_rows["tpl"].outputs or "{}") == {"output": f"draft:studio-{mode}"}
-            draft_vars = db.session.scalars(
-                select(WorkflowDraftVariable).where(
-                    WorkflowDraftVariable.app_id == app_id,
-                    WorkflowDraftVariable.user_id == account_id,
-                    WorkflowDraftVariable.node_id == "tpl",
-                )
+    with flask_app_with_containers.app_context():
+        wf_run = db.session.get(WorkflowRun, run_id)
+        assert wf_run is not None
+        assert wf_run.version == Workflow.VERSION_DRAFT
+        assert wf_run.triggered_from == WorkflowRunTriggeredFrom.DEBUGGING
+        node_rows = {
+            r.node_id: r
+            for r in db.session.scalars(
+                select(WorkflowNodeExecutionModel).where(WorkflowNodeExecutionModel.workflow_run_id == run_id)
             ).all()
-            assert len(draft_vars) == 1
-            assert draft_vars[0].get_value(session=db.session()).to_object() == f"draft:studio-{mode}"
-            route = db.session.get(WorkflowRunRoute, run_id)
-            if mode == "dedicated":
-                assert route is not None
-                assert route.backend == "standalone"
-            else:
-                assert route is None
+        }
+        assert set(node_rows) == {"s", "tpl", "e"}
+        assert json.loads(node_rows["tpl"].outputs or "{}") == {"output": f"draft:studio-{mode}"}
+        draft_vars = db.session.scalars(
+            select(WorkflowDraftVariable).where(
+                WorkflowDraftVariable.app_id == app_id,
+                WorkflowDraftVariable.user_id == account_id,
+                WorkflowDraftVariable.node_id == "tpl",
+            )
+        ).all()
+        assert len(draft_vars) == 1
+        assert draft_vars[0].get_value(session=db.session()).to_object() == f"draft:studio-{mode}"
+        route = db.session.get(WorkflowRunRoute, run_id)
+        assert route is not None
+        assert route.backend == "standalone"
 
 
-def test_web_app_and_explore_workflow_and_chatflow_across_runtimes(
+def test_web_app_and_explore_workflow_and_chatflow_on_runner(
     flask_app_with_containers: Flask,
     test_client_with_containers: FlaskClient,
     dedicated_runner: _DedicatedRunnerHandle | None,
@@ -2305,285 +2287,265 @@ def test_web_app_and_explore_workflow_and_chatflow_across_runtimes(
         ],
     }
 
-    modes: list[RuntimeMode] = [RuntimeMode.EMBEDDED]
-    if dedicated_runner is not None:
-        modes.append(RuntimeMode.DEDICATED)
+    if dedicated_runner is None:
+        pytest.skip("Requires dify-runner")
+    mode = RuntimeMode.DEDICATED
 
-    for mode in modes:
-        with flask_app_with_containers.app_context():
-            session = db.session()
-            account, tenant = create_console_account_and_tenant(session)
-            console_headers = authenticate_console_client(test_client_with_containers, account)
+    with flask_app_with_containers.app_context():
+        session = db.session()
+        account, tenant = create_console_account_and_tenant(session)
+        console_headers = authenticate_console_client(test_client_with_containers, account)
 
-            # 1. WebApp Workflow (enable_api=False, enable_site=True)
-            web_wf_app = create_console_app(session, tenant.id, account.id, AppMode.WORKFLOW)
-            web_wf_app.enable_api = False
-            web_wf_app.enable_site = True
-            web_wf = Workflow.new(
-                tenant_id=tenant.id,
-                app_id=web_wf_app.id,
-                type=WorkflowType.WORKFLOW.value,
-                version="2026-12-29 12:00:00",
-                graph=json.dumps(wf_graph),
-                features=json.dumps({}),
-                created_by=account.id,
-                environment_variables=[],
-                conversation_variables=[],
-                rag_pipeline_variables=[],
-            )
-            db.session.add(web_wf)
-            db.session.flush()
-            web_wf_app.workflow_id = web_wf.id
-            web_wf_code = f"wf{secrets.token_hex(6)}"
-            web_wf_site = Site(
-                app_id=web_wf_app.id,
-                title="Web WF",
-                code=web_wf_code,
-                default_language="en-US",
-                customize_token_strategy=CustomizeTokenStrategy.NOT_ALLOW,
-            )
-            db.session.add(web_wf_site)
+        # 1. WebApp Workflow (enable_api=False, enable_site=True)
+        web_wf_app = create_console_app(session, tenant.id, account.id, AppMode.WORKFLOW)
+        web_wf_app.enable_api = False
+        web_wf_app.enable_site = True
+        web_wf = Workflow.new(
+            tenant_id=tenant.id,
+            app_id=web_wf_app.id,
+            type=WorkflowType.WORKFLOW.value,
+            version="2026-12-29 12:00:00",
+            graph=json.dumps(wf_graph),
+            features=json.dumps({}),
+            created_by=account.id,
+            environment_variables=[],
+            conversation_variables=[],
+            rag_pipeline_variables=[],
+        )
+        db.session.add(web_wf)
+        db.session.flush()
+        web_wf_app.workflow_id = web_wf.id
+        web_wf_code = f"wf{secrets.token_hex(6)}"
+        web_wf_site = Site(
+            app_id=web_wf_app.id,
+            title="Web WF",
+            code=web_wf_code,
+            default_language="en-US",
+            customize_token_strategy=CustomizeTokenStrategy.NOT_ALLOW,
+        )
+        db.session.add(web_wf_site)
 
-            # 2. WebApp Chatflow (enable_api=False, enable_site=True)
-            web_cf_app = create_console_app(session, tenant.id, account.id, AppMode.ADVANCED_CHAT)
-            web_cf_app.enable_api = False
-            web_cf_app.enable_site = True
-            web_cf = Workflow.new(
-                tenant_id=tenant.id,
-                app_id=web_cf_app.id,
-                type=WorkflowType.CHAT.value,
-                version="2026-12-29 12:00:00",
-                graph=json.dumps(cf_graph),
-                features=json.dumps({}),
-                created_by=account.id,
-                environment_variables=[],
-                conversation_variables=[IntegerVariable(id="turns-v", name="turns", value=0)],
-                rag_pipeline_variables=[],
-            )
-            db.session.add(web_cf)
-            db.session.flush()
-            web_cf_app.workflow_id = web_cf.id
-            web_cf_code = f"cf{secrets.token_hex(6)}"
-            web_cf_site = Site(
-                app_id=web_cf_app.id,
-                title="Web CF",
-                code=web_cf_code,
-                default_language="en-US",
-                customize_token_strategy=CustomizeTokenStrategy.NOT_ALLOW,
-            )
-            db.session.add(web_cf_site)
+        # 2. WebApp Chatflow (enable_api=False, enable_site=True)
+        web_cf_app = create_console_app(session, tenant.id, account.id, AppMode.ADVANCED_CHAT)
+        web_cf_app.enable_api = False
+        web_cf_app.enable_site = True
+        web_cf = Workflow.new(
+            tenant_id=tenant.id,
+            app_id=web_cf_app.id,
+            type=WorkflowType.CHAT.value,
+            version="2026-12-29 12:00:00",
+            graph=json.dumps(cf_graph),
+            features=json.dumps({}),
+            created_by=account.id,
+            environment_variables=[],
+            conversation_variables=[IntegerVariable(id="turns-v", name="turns", value=0)],
+            rag_pipeline_variables=[],
+        )
+        db.session.add(web_cf)
+        db.session.flush()
+        web_cf_app.workflow_id = web_cf.id
+        web_cf_code = f"cf{secrets.token_hex(6)}"
+        web_cf_site = Site(
+            app_id=web_cf_app.id,
+            title="Web CF",
+            code=web_cf_code,
+            default_language="en-US",
+            customize_token_strategy=CustomizeTokenStrategy.NOT_ALLOW,
+        )
+        db.session.add(web_cf_site)
 
-            # 3. Explore InstalledApp Workflow (enable_api=False, enable_site=False)
-            exp_wf_app = create_console_app(session, tenant.id, account.id, AppMode.WORKFLOW)
-            exp_wf_app.enable_api = False
-            exp_wf_app.enable_site = False
-            exp_wf = Workflow.new(
-                tenant_id=tenant.id,
-                app_id=exp_wf_app.id,
-                type=WorkflowType.WORKFLOW.value,
-                version="2026-12-29 12:00:00",
-                graph=json.dumps(wf_graph),
-                features=json.dumps({}),
-                created_by=account.id,
-                environment_variables=[],
-                conversation_variables=[],
-                rag_pipeline_variables=[],
-            )
-            db.session.add(exp_wf)
-            db.session.flush()
-            exp_wf_app.workflow_id = exp_wf.id
-            exp_wf_installed = InstalledApp(tenant_id=tenant.id, app_id=exp_wf_app.id, app_owner_tenant_id=tenant.id)
-            db.session.add(exp_wf_installed)
+        # 3. Explore InstalledApp Workflow (enable_api=False, enable_site=False)
+        exp_wf_app = create_console_app(session, tenant.id, account.id, AppMode.WORKFLOW)
+        exp_wf_app.enable_api = False
+        exp_wf_app.enable_site = False
+        exp_wf = Workflow.new(
+            tenant_id=tenant.id,
+            app_id=exp_wf_app.id,
+            type=WorkflowType.WORKFLOW.value,
+            version="2026-12-29 12:00:00",
+            graph=json.dumps(wf_graph),
+            features=json.dumps({}),
+            created_by=account.id,
+            environment_variables=[],
+            conversation_variables=[],
+            rag_pipeline_variables=[],
+        )
+        db.session.add(exp_wf)
+        db.session.flush()
+        exp_wf_app.workflow_id = exp_wf.id
+        exp_wf_installed = InstalledApp(tenant_id=tenant.id, app_id=exp_wf_app.id, app_owner_tenant_id=tenant.id)
+        db.session.add(exp_wf_installed)
 
-            # 4. Explore InstalledApp Chatflow (enable_api=False, enable_site=False)
-            exp_cf_app = create_console_app(session, tenant.id, account.id, AppMode.ADVANCED_CHAT)
-            exp_cf_app.enable_api = False
-            exp_cf_app.enable_site = False
-            exp_cf = Workflow.new(
-                tenant_id=tenant.id,
-                app_id=exp_cf_app.id,
-                type=WorkflowType.CHAT.value,
-                version="2026-12-29 12:00:00",
-                graph=json.dumps(cf_graph),
-                features=json.dumps({}),
-                created_by=account.id,
-                environment_variables=[],
-                conversation_variables=[IntegerVariable(id="turns-v", name="turns", value=0)],
-                rag_pipeline_variables=[],
-            )
-            db.session.add(exp_cf)
-            db.session.flush()
-            exp_cf_app.workflow_id = exp_cf.id
-            exp_cf_installed = InstalledApp(tenant_id=tenant.id, app_id=exp_cf_app.id, app_owner_tenant_id=tenant.id)
-            db.session.add(exp_cf_installed)
+        # 4. Explore InstalledApp Chatflow (enable_api=False, enable_site=False)
+        exp_cf_app = create_console_app(session, tenant.id, account.id, AppMode.ADVANCED_CHAT)
+        exp_cf_app.enable_api = False
+        exp_cf_app.enable_site = False
+        exp_cf = Workflow.new(
+            tenant_id=tenant.id,
+            app_id=exp_cf_app.id,
+            type=WorkflowType.CHAT.value,
+            version="2026-12-29 12:00:00",
+            graph=json.dumps(cf_graph),
+            features=json.dumps({}),
+            created_by=account.id,
+            environment_variables=[],
+            conversation_variables=[IntegerVariable(id="turns-v", name="turns", value=0)],
+            rag_pipeline_variables=[],
+        )
+        db.session.add(exp_cf)
+        db.session.flush()
+        exp_cf_app.workflow_id = exp_cf.id
+        exp_cf_installed = InstalledApp(tenant_id=tenant.id, app_id=exp_cf_app.id, app_owner_tenant_id=tenant.id)
+        db.session.add(exp_cf_installed)
 
-            db.session.commit()
-            account_id = account.id
-            exp_wf_installed_id = exp_wf_installed.id
-            exp_cf_installed_id = exp_cf_installed.id
+        db.session.commit()
+        account_id = account.id
+        exp_wf_installed_id = exp_wf_installed.id
+        exp_cf_installed_id = exp_cf_installed.id
 
-        threads = _install_inline_celery_stream_worker(flask_app_with_containers, monkeypatch)
-        overrides: dict[str, object] = {
-            "WEBAPP_ACCOUNT_PASSPORT_ENABLED": False,
+    overrides: dict[str, object] = {
+        "WEBAPP_ACCOUNT_PASSPORT_ENABLED": False,
+    }
+    assert dedicated_runner is not None
+    overrides.update(
+        {
+            "INNER_API_KEY": dedicated_runner.key,
+            "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint,
         }
-        if mode == "dedicated":
-            assert dedicated_runner is not None
-            overrides.update(
-                {
-                    "INNER_API_KEY": dedicated_runner.key,
-                    "WORKFLOW_RUNTIME_BACKEND": "apprunner",
-                    "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint,
-                }
-            )
-        else:
-            overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy"})
+    )
 
-        with config_overrides_context(**overrides):
-            # --- 1. WebApp Workflow ---
-            p1 = test_client_with_containers.get("/api/passport", headers={HEADER_NAME_APP_CODE: web_wf_code})
-            assert p1.status_code == 200, p1.get_data(as_text=True)
-            web_wf_headers = {
-                HEADER_NAME_APP_CODE: web_wf_code,
-                HEADER_NAME_PASSPORT: str(p1.get_json()["access_token"]),
-            }
-            r1 = test_client_with_containers.post(
-                "/api/workflows/run", headers=web_wf_headers, json={"inputs": {"who": f"web-{mode}"}}
-            )
-            assert r1.status_code == 200, r1.get_data(as_text=True)
-            e1 = _parse_sse(r1.get_data())
-            for t in threads:
-                t.join(timeout=15)
-            f1 = [e for e in e1 if e.get("event") == "workflow_finished"]
-            assert len(f1) == 1
-            assert cast(dict[str, object], f1[0]["data"])["outputs"] == {"msg": f"hi:web-{mode}"}
-            web_wf_run_id = str(f1[0]["workflow_run_id"])
+    with config_overrides_context(**overrides):
+        # --- 1. WebApp Workflow ---
+        p1 = test_client_with_containers.get("/api/passport", headers={HEADER_NAME_APP_CODE: web_wf_code})
+        assert p1.status_code == 200, p1.get_data(as_text=True)
+        web_wf_headers = {
+            HEADER_NAME_APP_CODE: web_wf_code,
+            HEADER_NAME_PASSPORT: str(p1.get_json()["access_token"]),
+        }
+        r1 = test_client_with_containers.post(
+            "/api/workflows/run", headers=web_wf_headers, json={"inputs": {"who": f"web-{mode}"}}
+        )
+        assert r1.status_code == 200, r1.get_data(as_text=True)
+        e1 = _parse_sse(r1.get_data())
+        f1 = [e for e in e1 if e.get("event") == "workflow_finished"]
+        assert len(f1) == 1
+        assert cast(dict[str, object], f1[0]["data"])["outputs"] == {"msg": f"hi:web-{mode}"}
+        web_wf_run_id = str(f1[0]["workflow_run_id"])
 
-            # --- 2. WebApp Chatflow (2 turns) ---
-            p2 = test_client_with_containers.get("/api/passport", headers={HEADER_NAME_APP_CODE: web_cf_code})
-            assert p2.status_code == 200, p2.get_data(as_text=True)
-            web_cf_headers = {
-                HEADER_NAME_APP_CODE: web_cf_code,
-                HEADER_NAME_PASSPORT: str(p2.get_json()["access_token"]),
-            }
-            r2a = test_client_with_containers.post(
-                "/api/chat-messages",
-                headers=web_cf_headers,
-                json={"inputs": {}, "query": "first", "response_mode": "streaming"},
-            )
-            assert r2a.status_code == 200, r2a.get_data(as_text=True)
-            e2a = _parse_sse(r2a.get_data())
-            for t in threads:
-                t.join(timeout=15)
-            ans2a = "".join(str(e.get("answer", "")) for e in e2a if e.get("event") == "message")
-            assert ans2a == "echo:first#1"
-            web_conv_id = str(e2a[0]["conversation_id"])
+        # --- 2. WebApp Chatflow (2 turns) ---
+        p2 = test_client_with_containers.get("/api/passport", headers={HEADER_NAME_APP_CODE: web_cf_code})
+        assert p2.status_code == 200, p2.get_data(as_text=True)
+        web_cf_headers = {
+            HEADER_NAME_APP_CODE: web_cf_code,
+            HEADER_NAME_PASSPORT: str(p2.get_json()["access_token"]),
+        }
+        r2a = test_client_with_containers.post(
+            "/api/chat-messages",
+            headers=web_cf_headers,
+            json={"inputs": {}, "query": "first", "response_mode": "streaming"},
+        )
+        assert r2a.status_code == 200, r2a.get_data(as_text=True)
+        e2a = _parse_sse(r2a.get_data())
+        ans2a = "".join(str(e.get("answer", "")) for e in e2a if e.get("event") == "message")
+        assert ans2a == "echo:first#1"
+        web_conv_id = str(e2a[0]["conversation_id"])
 
-            r2b = test_client_with_containers.post(
-                "/api/chat-messages",
-                headers=web_cf_headers,
-                json={"inputs": {}, "query": "second", "conversation_id": web_conv_id, "response_mode": "streaming"},
-            )
-            assert r2b.status_code == 200, r2b.get_data(as_text=True)
-            e2b = _parse_sse(r2b.get_data())
-            for t in threads:
-                t.join(timeout=15)
-            ans2b = "".join(str(e.get("answer", "")) for e in e2b if e.get("event") == "message")
-            assert ans2b == "echo:second#2"
-            web_cf_run_id = str([e for e in e2b if e.get("event") == "workflow_finished"][0]["workflow_run_id"])
+        r2b = test_client_with_containers.post(
+            "/api/chat-messages",
+            headers=web_cf_headers,
+            json={"inputs": {}, "query": "second", "conversation_id": web_conv_id, "response_mode": "streaming"},
+        )
+        assert r2b.status_code == 200, r2b.get_data(as_text=True)
+        e2b = _parse_sse(r2b.get_data())
+        ans2b = "".join(str(e.get("answer", "")) for e in e2b if e.get("event") == "message")
+        assert ans2b == "echo:second#2"
+        web_cf_run_id = str([e for e in e2b if e.get("event") == "workflow_finished"][0]["workflow_run_id"])
 
-            # --- 3. Explore InstalledApp Workflow ---
-            r3 = test_client_with_containers.post(
-                f"/console/api/installed-apps/{exp_wf_installed_id}/workflows/run",
-                headers=console_headers,
-                json={"inputs": {"who": f"exp-{mode}"}},
-            )
-            assert r3.status_code == 200, r3.get_data(as_text=True)
-            e3 = _parse_sse(r3.get_data())
-            for public_stream in (e1, e3):
-                nodes = [
-                    cast(dict[str, object], event["data"])
-                    for event in public_stream
-                    if event.get("event") == "node_finished"
-                ]
-                assert nodes
-                for node in nodes:
-                    for field in ("inputs", "outputs", "process_data", "execution_metadata", "error"):
-                        assert node.get(field) is None, field
-            for t in threads:
-                t.join(timeout=15)
-            f3 = [e for e in e3 if e.get("event") == "workflow_finished"]
-            assert len(f3) == 1
-            assert cast(dict[str, object], f3[0]["data"])["outputs"] == {"msg": f"hi:exp-{mode}"}
-            exp_wf_run_id = str(f3[0]["workflow_run_id"])
+        # --- 3. Explore InstalledApp Workflow ---
+        r3 = test_client_with_containers.post(
+            f"/console/api/installed-apps/{exp_wf_installed_id}/workflows/run",
+            headers=console_headers,
+            json={"inputs": {"who": f"exp-{mode}"}},
+        )
+        assert r3.status_code == 200, r3.get_data(as_text=True)
+        e3 = _parse_sse(r3.get_data())
+        for public_stream in (e1, e3):
+            nodes = [
+                cast(dict[str, object], event["data"])
+                for event in public_stream
+                if event.get("event") == "node_finished"
+            ]
+            assert nodes
+            for node in nodes:
+                for field in ("inputs", "outputs", "process_data", "execution_metadata", "error"):
+                    assert node.get(field) is None, field
+        f3 = [e for e in e3 if e.get("event") == "workflow_finished"]
+        assert len(f3) == 1
+        assert cast(dict[str, object], f3[0]["data"])["outputs"] == {"msg": f"hi:exp-{mode}"}
+        exp_wf_run_id = str(f3[0]["workflow_run_id"])
 
-            # --- 4. Explore InstalledApp Chatflow (2 turns) ---
-            r4a = test_client_with_containers.post(
-                f"/console/api/installed-apps/{exp_cf_installed_id}/chat-messages",
-                headers=console_headers,
-                json={"inputs": {}, "query": "hello", "response_mode": "streaming"},
-            )
-            assert r4a.status_code == 200, r4a.get_data(as_text=True)
-            e4a = _parse_sse(r4a.get_data())
-            for t in threads:
-                t.join(timeout=15)
-            ans4a = "".join(str(e.get("answer", "")) for e in e4a if e.get("event") == "message")
-            assert ans4a == "echo:hello#1"
-            exp_conv_id = str(e4a[0]["conversation_id"])
+        # --- 4. Explore InstalledApp Chatflow (2 turns) ---
+        r4a = test_client_with_containers.post(
+            f"/console/api/installed-apps/{exp_cf_installed_id}/chat-messages",
+            headers=console_headers,
+            json={"inputs": {}, "query": "hello", "response_mode": "streaming"},
+        )
+        assert r4a.status_code == 200, r4a.get_data(as_text=True)
+        e4a = _parse_sse(r4a.get_data())
+        ans4a = "".join(str(e.get("answer", "")) for e in e4a if e.get("event") == "message")
+        assert ans4a == "echo:hello#1"
+        exp_conv_id = str(e4a[0]["conversation_id"])
 
-            r4b = test_client_with_containers.post(
-                f"/console/api/installed-apps/{exp_cf_installed_id}/chat-messages",
-                headers=console_headers,
-                json={"inputs": {}, "query": "again", "conversation_id": exp_conv_id, "response_mode": "streaming"},
-            )
-            assert r4b.status_code == 200, r4b.get_data(as_text=True)
-            e4b = _parse_sse(r4b.get_data())
-            for t in threads:
-                t.join(timeout=15)
-            ans4b = "".join(str(e.get("answer", "")) for e in e4b if e.get("event") == "message")
-            assert ans4b == "echo:again#2"
-            exp_cf_run_id = str([e for e in e4b if e.get("event") == "workflow_finished"][0]["workflow_run_id"])
+        r4b = test_client_with_containers.post(
+            f"/console/api/installed-apps/{exp_cf_installed_id}/chat-messages",
+            headers=console_headers,
+            json={"inputs": {}, "query": "again", "conversation_id": exp_conv_id, "response_mode": "streaming"},
+        )
+        assert r4b.status_code == 200, r4b.get_data(as_text=True)
+        e4b = _parse_sse(r4b.get_data())
+        ans4b = "".join(str(e.get("answer", "")) for e in e4b if e.get("event") == "message")
+        assert ans4b == "echo:again#2"
+        exp_cf_run_id = str([e for e in e4b if e.get("event") == "workflow_finished"][0]["workflow_run_id"])
 
-        with flask_app_with_containers.app_context():
-            # Verify WebApp Workflow & Chatflow persistence parity
-            log1 = db.session.scalar(select(WorkflowAppLog).where(WorkflowAppLog.workflow_run_id == web_wf_run_id))
-            assert log1 is not None
-            assert log1.created_from == WorkflowAppLogCreatedFrom.WEB_APP
-            assert log1.created_by_role == CreatorUserRole.END_USER
+    with flask_app_with_containers.app_context():
+        # Verify WebApp Workflow & Chatflow persistence parity
+        log1 = db.session.scalar(select(WorkflowAppLog).where(WorkflowAppLog.workflow_run_id == web_wf_run_id))
+        assert log1 is not None
+        assert log1.created_from == WorkflowAppLogCreatedFrom.WEB_APP
+        assert log1.created_by_role == CreatorUserRole.END_USER
 
-            web_conv = db.session.get(Conversation, web_conv_id)
-            assert web_conv is not None
-            assert web_conv.from_source == ConversationFromSource.API
-            assert web_conv.invoke_from == ModelInvokeFrom.WEB_APP
+        web_conv = db.session.get(Conversation, web_conv_id)
+        assert web_conv is not None
+        assert web_conv.from_source == ConversationFromSource.API
+        assert web_conv.invoke_from == ModelInvokeFrom.WEB_APP
 
-            # Verify Explore InstalledApp Workflow & Chatflow persistence parity
-            log3 = db.session.scalar(select(WorkflowAppLog).where(WorkflowAppLog.workflow_run_id == exp_wf_run_id))
-            assert log3 is not None
-            assert log3.created_from == WorkflowAppLogCreatedFrom.INSTALLED_APP
-            assert log3.created_by_role == CreatorUserRole.ACCOUNT
-            assert log3.created_by == account_id
+        # Verify Explore InstalledApp Workflow & Chatflow persistence parity
+        log3 = db.session.scalar(select(WorkflowAppLog).where(WorkflowAppLog.workflow_run_id == exp_wf_run_id))
+        assert log3 is not None
+        assert log3.created_from == WorkflowAppLogCreatedFrom.INSTALLED_APP
+        assert log3.created_by_role == CreatorUserRole.ACCOUNT
+        assert log3.created_by == account_id
 
-            exp_conv = db.session.get(Conversation, exp_conv_id)
-            assert exp_conv is not None
-            assert exp_conv.from_source == ConversationFromSource.CONSOLE
-            assert exp_conv.invoke_from == ModelInvokeFrom.EXPLORE
-            assert exp_conv.from_account_id == account_id
+        exp_conv = db.session.get(Conversation, exp_conv_id)
+        assert exp_conv is not None
+        assert exp_conv.from_source == ConversationFromSource.CONSOLE
+        assert exp_conv.invoke_from == ModelInvokeFrom.EXPLORE
+        assert exp_conv.from_account_id == account_id
 
-            for run_id in (web_wf_run_id, web_cf_run_id, exp_wf_run_id, exp_cf_run_id):
-                route = db.session.get(WorkflowRunRoute, run_id)
-                if mode == "dedicated":
-                    assert route is not None
-                    assert route.backend == "standalone"
-                else:
-                    assert route is None
+        for run_id in (web_wf_run_id, web_cf_run_id, exp_wf_run_id, exp_cf_run_id):
+            route = db.session.get(WorkflowRunRoute, run_id)
+            assert route is not None
+            assert route.backend == "standalone"
 
 
-def test_async_trigger_webhook_schedule_and_plugin_across_runtimes(
+def test_async_trigger_webhook_schedule_and_plugin_on_runner(
     flask_app_with_containers: Flask,
     dedicated_runner: _DedicatedRunnerHandle | None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Async Trigger execution (webhook, schedule, plugin) + delivery idempotency on both Embedded and Dedicated."""
-    from extensions.ext_application_services import application_services
+    """Exercise all trigger roots and delivery idempotency against the standalone runner."""
+    if dedicated_runner is None:
+        pytest.skip("Requires the dedicated runner")
 
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
     monkeypatch.setattr(CodeExecutor, "execute_workflow_code_template", staticmethod(_controlled_sandbox))
@@ -2683,201 +2645,179 @@ def test_async_trigger_webhook_schedule_and_plugin_across_runtimes(
         ],
     }
 
-    modes: list[RuntimeMode] = [RuntimeMode.EMBEDDED]
-    if dedicated_runner is not None:
-        modes.append(RuntimeMode.DEDICATED)
+    mode = RuntimeMode.DEDICATED
+    with flask_app_with_containers.app_context():
+        session = db.session()
+        account, tenant = create_console_account_and_tenant(session)
+        app_model = create_console_app(session, tenant.id, account.id, AppMode.WORKFLOW)
+        app_model.enable_api = False
+        app_model.enable_site = False
+        wf = Workflow.new(
+            tenant_id=tenant.id,
+            app_id=app_model.id,
+            type=WorkflowType.WORKFLOW.value,
+            version="2026-12-29 14:00:00",
+            graph=json.dumps(graph),
+            features=json.dumps({}),
+            created_by=account.id,
+            environment_variables=[],
+            conversation_variables=[],
+            rag_pipeline_variables=[],
+        )
+        db.session.add(wf)
+        db.session.flush()
+        app_model.workflow_id = wf.id
 
-    for mode in modes:
-        with flask_app_with_containers.app_context():
-            session = db.session()
-            account, tenant = create_console_account_and_tenant(session)
-            app_model = create_console_app(session, tenant.id, account.id, AppMode.WORKFLOW)
-            app_model.enable_api = False
-            app_model.enable_site = False
-            wf = Workflow.new(
-                tenant_id=tenant.id,
-                app_id=app_model.id,
-                type=WorkflowType.WORKFLOW.value,
-                version="2026-12-29 14:00:00",
-                graph=json.dumps(graph),
-                features=json.dumps({}),
-                created_by=account.id,
-                environment_variables=[],
-                conversation_variables=[],
-                rag_pipeline_variables=[],
-            )
-            db.session.add(wf)
-            db.session.flush()
-            app_model.workflow_id = wf.id
+        trig_user = EndUser(
+            tenant_id=tenant.id,
+            app_id=app_model.id,
+            type=EndUserType.TRIGGER,
+            session_id=f"trigger-{uuid4().hex[:8]}",
+            name="Trigger User",
+        )
+        db.session.add(trig_user)
+        db.session.flush()
 
-            trig_user = EndUser(
-                tenant_id=tenant.id,
-                app_id=app_model.id,
-                type=EndUserType.TRIGGER,
-                session_id=f"trigger-{uuid4().hex[:8]}",
-                name="Trigger User",
-            )
-            db.session.add(trig_user)
-            db.session.flush()
+        wh_data = WebhookTriggerData(
+            app_id=app_model.id,
+            tenant_id=tenant.id,
+            workflow_id=wf.id,
+            root_node_id="trig_wh",
+            inputs={"webhook_data": {"body": {"who": f"wh-{mode}"}, "headers": {}, "query_params": {}}},
+        )
+        wh_log = WorkflowTriggerLog(
+            tenant_id=tenant.id,
+            app_id=app_model.id,
+            workflow_id=wf.id,
+            workflow_run_id=None,
+            root_node_id="trig_wh",
+            trigger_metadata="{}",
+            trigger_type=AppTriggerType.TRIGGER_WEBHOOK,
+            trigger_data=wh_data.model_dump_json(),
+            inputs=json.dumps(dict(wh_data.inputs)),
+            outputs=None,
+            status=WorkflowTriggerStatus.QUEUED,
+            error=None,
+            queue_name="workflow",
+            celery_task_id=None,
+            created_by_role=CreatorUserRole.END_USER,
+            created_by=trig_user.id,
+        )
 
-            wh_data = WebhookTriggerData(
-                app_id=app_model.id,
-                tenant_id=tenant.id,
-                workflow_id=wf.id,
-                root_node_id="trig_wh",
-                inputs={"webhook_data": {"body": {"who": f"wh-{mode}"}, "headers": {}, "query_params": {}}},
-            )
-            wh_log = WorkflowTriggerLog(
-                tenant_id=tenant.id,
-                app_id=app_model.id,
-                workflow_id=wf.id,
-                workflow_run_id=None,
-                root_node_id="trig_wh",
-                trigger_metadata="{}",
-                trigger_type=AppTriggerType.TRIGGER_WEBHOOK,
-                trigger_data=wh_data.model_dump_json(),
-                inputs=json.dumps(dict(wh_data.inputs)),
-                outputs=None,
-                status=WorkflowTriggerStatus.QUEUED,
-                error=None,
-                queue_name="workflow",
-                celery_task_id=None,
-                created_by_role=CreatorUserRole.END_USER,
-                created_by=trig_user.id,
-            )
+        sched_data = ScheduleTriggerData(
+            app_id=app_model.id,
+            tenant_id=tenant.id,
+            workflow_id=wf.id,
+            root_node_id="trig_sched",
+            inputs={},
+        )
+        sched_log = WorkflowTriggerLog(
+            tenant_id=tenant.id,
+            app_id=app_model.id,
+            workflow_id=wf.id,
+            workflow_run_id=None,
+            root_node_id="trig_sched",
+            trigger_metadata="{}",
+            trigger_type=AppTriggerType.TRIGGER_SCHEDULE,
+            trigger_data=sched_data.model_dump_json(),
+            inputs="{}",
+            outputs=None,
+            status=WorkflowTriggerStatus.QUEUED,
+            error=None,
+            queue_name="workflow",
+            celery_task_id=None,
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by=account.id,
+        )
 
-            sched_data = ScheduleTriggerData(
-                app_id=app_model.id,
-                tenant_id=tenant.id,
-                workflow_id=wf.id,
-                root_node_id="trig_sched",
-                inputs={},
-            )
-            sched_log = WorkflowTriggerLog(
-                tenant_id=tenant.id,
-                app_id=app_model.id,
-                workflow_id=wf.id,
-                workflow_run_id=None,
-                root_node_id="trig_sched",
-                trigger_metadata="{}",
-                trigger_type=AppTriggerType.TRIGGER_SCHEDULE,
-                trigger_data=sched_data.model_dump_json(),
-                inputs="{}",
-                outputs=None,
-                status=WorkflowTriggerStatus.QUEUED,
-                error=None,
-                queue_name="workflow",
-                celery_task_id=None,
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=account.id,
-            )
+        plug_data = PluginTriggerData(
+            app_id=app_model.id,
+            tenant_id=tenant.id,
+            workflow_id=wf.id,
+            root_node_id="trig_plug",
+            plugin_id="acme/events",
+            endpoint_id="ep-1",
+            inputs={"who": f"plug-{mode}"},
+        )
+        plug_log = WorkflowTriggerLog(
+            tenant_id=tenant.id,
+            app_id=app_model.id,
+            workflow_id=wf.id,
+            workflow_run_id=None,
+            root_node_id="trig_plug",
+            trigger_metadata="{}",
+            trigger_type=AppTriggerType.TRIGGER_PLUGIN,
+            trigger_data=plug_data.model_dump_json(),
+            inputs=json.dumps(dict(plug_data.inputs)),
+            outputs=None,
+            status=WorkflowTriggerStatus.QUEUED,
+            error=None,
+            queue_name="workflow",
+            celery_task_id=None,
+            created_by_role=CreatorUserRole.END_USER,
+            created_by=trig_user.id,
+        )
 
-            plug_data = PluginTriggerData(
-                app_id=app_model.id,
-                tenant_id=tenant.id,
-                workflow_id=wf.id,
-                root_node_id="trig_plug",
-                plugin_id="acme/events",
-                endpoint_id="ep-1",
-                inputs={"who": f"plug-{mode}"},
-            )
-            plug_log = WorkflowTriggerLog(
-                tenant_id=tenant.id,
-                app_id=app_model.id,
-                workflow_id=wf.id,
-                workflow_run_id=None,
-                root_node_id="trig_plug",
-                trigger_metadata="{}",
-                trigger_type=AppTriggerType.TRIGGER_PLUGIN,
-                trigger_data=plug_data.model_dump_json(),
-                inputs=json.dumps(dict(plug_data.inputs)),
-                outputs=None,
-                status=WorkflowTriggerStatus.QUEUED,
-                error=None,
-                queue_name="workflow",
-                celery_task_id=None,
-                created_by_role=CreatorUserRole.END_USER,
-                created_by=trig_user.id,
-            )
+        db.session.add_all([wh_log, sched_log, plug_log])
+        db.session.commit()
+        app_id = app_model.id
+        wh_log_id, sched_log_id, plug_log_id = wh_log.id, sched_log.id, plug_log.id
 
-            db.session.add_all([wh_log, sched_log, plug_log])
-            db.session.commit()
-            app_id = app_model.id
-            wh_log_id, sched_log_id, plug_log_id = wh_log.id, sched_log.id, plug_log.id
-
-        overrides: dict[str, object] = {}
-        if mode == "dedicated":
-            assert dedicated_runner is not None
-            overrides.update(
-                {
-                    "INNER_API_KEY": dedicated_runner.key,
-                    "WORKFLOW_RUNTIME_BACKEND": "apprunner",
-                    "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint,
-                }
-            )
-        else:
-            overrides.update({"WORKFLOW_RUNTIME_BACKEND": "legacy"})
-
-        with flask_app_with_containers.app_context(), config_overrides_context(**overrides):
-            retriever = application_services().knowledge.retrieval
-            for log_id in (wh_log_id, sched_log_id, plug_log_id):
-                _execute_workflow_common(
-                    WorkflowTaskData(workflow_trigger_log_id=log_id),
-                    knowledge_retrieval=retriever,
-                )
-            # Redelivering an already-settled trigger delivery is a safe no-op.
+    overrides = {"INNER_API_KEY": dedicated_runner.key, "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint}
+    with flask_app_with_containers.app_context(), config_overrides_context(**overrides):
+        for log_id in (wh_log_id, sched_log_id, plug_log_id):
             _execute_workflow_common(
-                WorkflowTaskData(workflow_trigger_log_id=wh_log_id),
-                knowledge_retrieval=retriever,
+                WorkflowTaskData(workflow_trigger_log_id=log_id),
             )
+        # Redelivering an already-settled trigger delivery is a safe no-op.
+        _execute_workflow_common(
+            WorkflowTaskData(workflow_trigger_log_id=wh_log_id),
+        )
 
-        with flask_app_with_containers.app_context():
-            wh_done = db.session.get(WorkflowTriggerLog, wh_log_id)
-            sched_done = db.session.get(WorkflowTriggerLog, sched_log_id)
-            plug_done = db.session.get(WorkflowTriggerLog, plug_log_id)
-            assert wh_done is not None
-            assert sched_done is not None
-            assert plug_done is not None
+    with flask_app_with_containers.app_context():
+        wh_done = db.session.get(WorkflowTriggerLog, wh_log_id)
+        sched_done = db.session.get(WorkflowTriggerLog, sched_log_id)
+        plug_done = db.session.get(WorkflowTriggerLog, plug_log_id)
+        assert wh_done is not None
+        assert sched_done is not None
+        assert plug_done is not None
 
-            assert wh_done.status == WorkflowTriggerStatus.SUCCEEDED
-            assert json.loads(wh_done.outputs or "{}") == {"msg": f"hi:wh-{mode}"}
-            assert wh_done.workflow_run_id is not None
+        assert wh_done.status == WorkflowTriggerStatus.SUCCEEDED
+        assert json.loads(wh_done.outputs or "{}") == {"msg": f"hi:wh-{mode}"}
+        assert wh_done.workflow_run_id is not None
 
-            assert sched_done.status == WorkflowTriggerStatus.SUCCEEDED
-            assert sched_done.workflow_run_id is not None
-            assert json.loads(sched_done.outputs or "{}") == {"run_id": sched_done.workflow_run_id}
+        assert sched_done.status == WorkflowTriggerStatus.SUCCEEDED
+        assert sched_done.workflow_run_id is not None
+        assert json.loads(sched_done.outputs or "{}") == {"run_id": sched_done.workflow_run_id}
 
-            assert plug_done.status == WorkflowTriggerStatus.SUCCEEDED
-            assert json.loads(plug_done.outputs or "{}") == {"msg": f"hi:plug-{mode}"}
-            assert plug_done.workflow_run_id is not None
+        assert plug_done.status == WorkflowTriggerStatus.SUCCEEDED
+        assert json.loads(plug_done.outputs or "{}") == {"msg": f"hi:plug-{mode}"}
+        assert plug_done.workflow_run_id is not None
 
-            wh_run = db.session.get(WorkflowRun, wh_done.workflow_run_id)
-            sched_run = db.session.get(WorkflowRun, sched_done.workflow_run_id)
-            plug_run = db.session.get(WorkflowRun, plug_done.workflow_run_id)
-            assert wh_run is not None
-            assert sched_run is not None
-            assert plug_run is not None
-            assert wh_run.triggered_from == WorkflowRunTriggeredFrom.WEBHOOK
-            assert sched_run.triggered_from == WorkflowRunTriggeredFrom.SCHEDULE
-            assert sched_run.created_by_role == CreatorUserRole.ACCOUNT
-            assert plug_run.triggered_from == WorkflowRunTriggeredFrom.PLUGIN
+        wh_run = db.session.get(WorkflowRun, wh_done.workflow_run_id)
+        sched_run = db.session.get(WorkflowRun, sched_done.workflow_run_id)
+        plug_run = db.session.get(WorkflowRun, plug_done.workflow_run_id)
+        assert wh_run is not None
+        assert sched_run is not None
+        assert plug_run is not None
+        assert wh_run.triggered_from == WorkflowRunTriggeredFrom.WEBHOOK
+        assert sched_run.triggered_from == WorkflowRunTriggeredFrom.SCHEDULE
+        assert sched_run.created_by_role == CreatorUserRole.ACCOUNT
+        assert plug_run.triggered_from == WorkflowRunTriggeredFrom.PLUGIN
 
-            # Redelivery created no extra runs, and WorkflowAppLog parity matches embedded.
-            total_runs = db.session.scalars(select(WorkflowRun).where(WorkflowRun.app_id == app_id)).all()
-            assert len(total_runs) == 3
-            app_logs = db.session.scalars(select(WorkflowAppLog).where(WorkflowAppLog.app_id == app_id)).all()
-            assert len(app_logs) == 3
+        # Redelivery must leave exactly one run and log per delivery.
+        total_runs = db.session.scalars(select(WorkflowRun).where(WorkflowRun.app_id == app_id)).all()
+        assert len(total_runs) == 3
+        app_logs = db.session.scalars(select(WorkflowAppLog).where(WorkflowAppLog.app_id == app_id)).all()
+        assert len(app_logs) == 3
 
-            for run_id in (wh_run.id, sched_run.id, plug_run.id):
-                route = db.session.get(WorkflowRunRoute, run_id)
-                if mode == "dedicated":
-                    assert route is not None
-                    assert route.backend == "standalone"
-                else:
-                    assert route is None
+        for run_id in (wh_run.id, sched_run.id, plug_run.id):
+            route = db.session.get(WorkflowRunRoute, run_id)
+            assert route is not None
+            assert route.backend == "standalone"
 
 
-def test_llm_env_secret_http_auth_and_mixed_workflow_tools_across_runtimes(
+def test_llm_env_secret_http_auth_and_mixed_workflow_tools_on_runner(
     flask_app_with_containers: Flask,
     test_client_with_containers: FlaskClient,
     dedicated_runner: _DedicatedRunnerHandle | None,
@@ -2894,7 +2834,7 @@ def test_llm_env_secret_http_auth_and_mixed_workflow_tools_across_runtimes(
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
     monkeypatch.setattr(graphon_ssrf_proxy, "get", _controlled_http_get)
 
-    # --- Part A: Dual-runtime (Embedded + Dedicated) authenticated HTTP with encrypted secret env var ---
+    # Part A: authenticated HTTP with an encrypted secret environment variable.
     auth_only_graph: dict[str, object] = {
         "nodes": [
             {
@@ -2939,74 +2879,63 @@ def test_llm_env_secret_http_auth_and_mixed_workflow_tools_across_runtimes(
         ],
     }
 
-    modes: list[RuntimeMode] = [RuntimeMode.EMBEDDED]
-    if dedicated_runner is not None:
-        modes.append(RuntimeMode.DEDICATED)
+    if dedicated_runner is None:
+        pytest.skip("Requires dify-runner")
+    mode = RuntimeMode.DEDICATED
 
-    for mode in modes:
-        with flask_app_with_containers.app_context():
-            session = db.session()
-            account, tenant = create_console_account_and_tenant(session)
-            tenant.encrypt_public_key = generate_key_pair(tenant.id)
-            db.session.flush()
-            app_row = create_console_app(session, tenant.id, account.id, AppMode.WORKFLOW)
-            app_row.enable_api = True
-            wf_row = Workflow.new(
-                tenant_id=tenant.id,
-                app_id=app_row.id,
-                type=WorkflowType.WORKFLOW.value,
-                version="2026-12-29 15:00:00",
-                graph=json.dumps(auth_only_graph),
-                features=json.dumps({}),
-                created_by=account.id,
-                environment_variables=[SecretVariable(id="v-sec", name="API_SECRET", value="super-secret-token-9876")],
-                conversation_variables=[],
-                rag_pipeline_variables=[],
-            )
-            db.session.add(wf_row)
-            db.session.flush()
-            app_row.workflow_id = wf_row.id
-            tok = f"app-{secrets.token_hex(12)}"
-            db.session.add(ApiToken(app_id=app_row.id, tenant_id=tenant.id, type=ApiTokenType.APP, token=tok))
-            db.session.commit()
-        ov: dict[str, object] = {}
-        if mode == "dedicated":
-            assert dedicated_runner is not None
-            ov.update(
-                {
-                    "INNER_API_KEY": dedicated_runner.key,
-                    "WORKFLOW_RUNTIME_BACKEND": "apprunner",
-                    "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint,
-                }
-            )
-        else:
-            ov.update({"WORKFLOW_RUNTIME_BACKEND": "legacy"})
+    with flask_app_with_containers.app_context():
+        session = db.session()
+        account, tenant = create_console_account_and_tenant(session)
+        tenant.encrypt_public_key = generate_key_pair(tenant.id)
+        db.session.flush()
+        app_row = create_console_app(session, tenant.id, account.id, AppMode.WORKFLOW)
+        app_row.enable_api = True
+        wf_row = Workflow.new(
+            tenant_id=tenant.id,
+            app_id=app_row.id,
+            type=WorkflowType.WORKFLOW.value,
+            version="2026-12-29 15:00:00",
+            graph=json.dumps(auth_only_graph),
+            features=json.dumps({}),
+            created_by=account.id,
+            environment_variables=[SecretVariable(id="v-sec", name="API_SECRET", value="super-secret-token-9876")],
+            conversation_variables=[],
+            rag_pipeline_variables=[],
+        )
+        db.session.add(wf_row)
+        db.session.flush()
+        app_row.workflow_id = wf_row.id
+        tok = f"app-{secrets.token_hex(12)}"
+        db.session.add(ApiToken(app_id=app_row.id, tenant_id=tenant.id, type=ApiTokenType.APP, token=tok))
+        db.session.commit()
+    ov: dict[str, object] = {}
+    assert dedicated_runner is not None
+    ov.update(
+        {
+            "INNER_API_KEY": dedicated_runner.key,
+            "APP_RUNNER_ENDPOINT": dedicated_runner.endpoint,
+        }
+    )
 
-        with config_overrides_context(**ov):
-            resp = test_client_with_containers.post(
-                "/v1/workflows/run",
-                headers={"Authorization": f"Bearer {tok}"},
-                json={"inputs": {"tag": mode}, "response_mode": "blocking", "user": f"auth-{mode}"},
-            )
-            assert resp.status_code == 200, resp.get_data(as_text=True)
-            body = resp.get_json()
-            assert body["data"]["status"] == "succeeded", body
-            assert body["data"]["outputs"]["http_status"] == 200
-            if mode == "dedicated":
-                # Zero-plaintext guarantee: even if external HTTP echoed the secret, Runner never receives it.
-                assert body["data"]["outputs"]["http_body"] == "auth-ok:***"
-                assert "super-secret-token-9876" not in resp.get_data(as_text=True)
-            else:
-                assert body["data"]["outputs"]["http_body"] == "auth-ok:super-secret-token-9876"
-            run_id_a = body["workflow_run_id"]
+    with config_overrides_context(**ov):
+        resp = test_client_with_containers.post(
+            "/v1/workflows/run",
+            headers={"Authorization": f"Bearer {tok}"},
+            json={"inputs": {"tag": mode}, "response_mode": "blocking", "user": f"auth-{mode}"},
+        )
+        assert resp.status_code == 200, resp.get_data(as_text=True)
+        body = resp.get_json()
+        assert body["data"]["status"] == "succeeded", body
+        assert body["data"]["outputs"]["http_status"] == 200
+        # Zero-plaintext guarantee: even if external HTTP echoed the secret, Runner never receives it.
+        assert body["data"]["outputs"]["http_body"] == "auth-ok:***"
+        assert "super-secret-token-9876" not in resp.get_data(as_text=True)
+        run_id_a = body["workflow_run_id"]
 
-        with flask_app_with_containers.app_context():
-            route_a = db.session.get(WorkflowRunRoute, run_id_a)
-            if mode == "dedicated":
-                assert route_a is not None
-                assert route_a.backend == "standalone"
-            else:
-                assert route_a is None
+    with flask_app_with_containers.app_context():
+        route_a = db.session.get(WorkflowRunRoute, run_id_a)
+        assert route_a is not None
+        assert route_a.backend == "standalone"
 
     # --- Part B: Dedicated full integration (llm env var + auth HTTP + mixed workflow & plugin tools) ---
     if dedicated_runner is None:
@@ -3219,7 +3148,6 @@ def test_llm_env_secret_http_auth_and_mixed_workflow_tools_across_runtimes(
 
     with config_overrides_context(
         INNER_API_KEY=dedicated_runner.key,
-        WORKFLOW_RUNTIME_BACKEND="apprunner",
         APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
     ):
         resp = test_client_with_containers.post(

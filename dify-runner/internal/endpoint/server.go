@@ -181,8 +181,15 @@ func (s *Server) Describe(_ context.Context, req *app.DescribeRequest) (*app.App
 }
 
 func revisionKey(req *app.InvokeRequest) revision.Key {
-	return revision.Key{Tenant: req.Actor.GetTenantId(), Environment: req.Actor.GetEnvironmentId(),
+	key := revision.Key{Tenant: req.Actor.GetTenantId(), Environment: req.Actor.GetEnvironmentId(),
 		App: req.AppId, Revision: req.RevisionId, Generation: req.Generation}
+	if req.EvaluationTaskId != "" {
+		key.EvaluationAccount = req.Actor.GetUserId()
+	}
+	if source := req.Actor.GetInvokeFrom(); source == "plugin" || source == "workflow-tool" || source == "pipeline" || source == "preview" || source == "free-node" {
+		key.InternalSource = source
+	}
+	return key
 }
 
 func (s *Server) admit(req *app.InvokeRequest) (*session, error) {
@@ -210,8 +217,25 @@ func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (
 	if len(req.RunId) > 256 || len(req.AppId) > 256 {
 		return nil, status.Error(codes.InvalidArgument, "identifiers exceed 256 bytes")
 	}
+	if req.EvaluationTaskId != "" || req.CaptureAgentEvaluationTrace {
+		if !s.executor.Hosted() || req.RevisionId == "" || req.ExecutionMode != "normal" ||
+			req.Actor.GetInvokeFrom() != "service-api" || req.Actor.GetUserFrom() != "account" ||
+			len(req.EvaluationTaskId) != 36 || req.TriggerDeliveryId != "" || req.AllowPause || req.PauseBeforeStart {
+			return nil, status.Error(codes.InvalidArgument, "invalid evaluation scope")
+		}
+	}
+	preview := req.Actor.GetInvokeFrom() == "preview" || req.Actor.GetInvokeFrom() == "free-node"
+	if preview && (req.ExecutionMode != "single_step" || req.AllowPause || req.CallDepth != 0 || req.Actor.GetUserFrom() != "account") {
+		return nil, status.Error(codes.InvalidArgument, "invalid isolated node invocation")
+	}
 	switch req.ExecutionMode {
 	case "", "normal", "draft", "single_iteration", "single_loop":
+	case "single_step":
+		if !s.executor.Hosted() || req.RevisionId == "" || (!preview && req.Actor.GetInvokeFrom() != "debugger" && req.Actor.GetInvokeFrom() != "pipeline") ||
+			req.TargetNodeId == "" || len(req.TargetNodeId) > 256 || req.RootNodeId != "" ||
+			req.TriggerDeliveryId != "" || req.PauseBeforeStart {
+			return nil, status.Error(codes.InvalidArgument, "single_step requires a hosted debugger revision and one target")
+		}
 	default:
 		return nil, status.Error(codes.Unimplemented, "unsupported execution mode")
 	}
@@ -221,7 +245,16 @@ func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (
 	if req.RuntimeEndpoint != "" && req.RuntimeEndpoint != s.executor.RuntimeEndpoint() {
 		return nil, status.Error(codes.PermissionDenied, "unconfigured runtime endpoint")
 	}
-	if req.CallDepth != 0 || req.TargetNodeId != "" ||
+	internal := revisionKey(req).InternalSource
+	if internal == "pipeline" && (req.AllowPause || req.CallDepth != 0 || req.ExecutionMode == "" || req.Actor.GetUserFrom() != "account") {
+		return nil, status.Error(codes.InvalidArgument, "invalid pipeline invocation")
+	}
+	if internal != "" && (!s.executor.Hosted() || req.RevisionId == "" || (!preview && internal != "pipeline" && req.ExecutionMode != "normal") ||
+		req.TriggerDeliveryId != "" || req.PauseBeforeStart || req.CallDepth < 0 || req.CallDepth > 32 ||
+		(internal == "workflow-tool" && (req.AllowPause || req.CallDepth == 0))) {
+		return nil, status.Error(codes.InvalidArgument, "invalid internal workflow invocation")
+	}
+	if (req.CallDepth != 0 && internal == "") || (req.TargetNodeId != "" && req.ExecutionMode != "single_step") ||
 		(!s.executor.Hosted() && (len(req.Files) > 0 || len(req.FilesJson) > 0 || len(req.ConnectionContextJson) > 0 || req.TriggerDeliveryId != "" || req.ConversationId != "" || req.ParentMessageId != "" || req.Query != "")) {
 		return nil, status.Error(codes.Unimplemented, "unsupported workflow execution options")
 	}
@@ -288,7 +321,13 @@ func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (
 				RevisionId:    req.RevisionId,
 				Generation:    req.Generation,
 			},
-			EndUserId: req.Actor.GetUserId(),
+			EndUserId:                   req.Actor.GetUserId(),
+			EvaluationTaskId:            req.EvaluationTaskId,
+			CaptureAgentEvaluationTrace: req.CaptureAgentEvaluationTrace,
+		}
+		if internal != "" {
+			identity.InternalSource = internal
+			identity.InternalActorRole = req.Actor.GetUserFrom()
 		}
 	}
 	r := &session{
@@ -298,7 +337,7 @@ func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (
 		state: &app.RunStatusResponse{RunId: req.RunId, TaskId: req.RunId, WorkflowId: req.RevisionId, Status: "RUNNING", State: app.RunState_RUN_STATE_RUNNING},
 	}
 	if s.executor.Hosted() {
-		r.state.TaskId = ""
+		r.state.TaskId = req.EvaluationTaskId
 	}
 	s.runs[req.RunId] = r
 	s.active++

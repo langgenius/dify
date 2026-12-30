@@ -482,6 +482,16 @@ class KnowledgeServiceStub:
         dify_app_proto.runtime.v1.runtime_pb2.IndexPreviewResponse,
     ]
 
+    InvokeDatasource: grpc.UnaryStreamMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.PipelineNodeRequest,
+        dify_app_proto.runtime.v1.runtime_pb2.PipelineNodeResult,
+    ]
+
+    IndexKnowledgeNode: grpc.UnaryUnaryMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.PipelineNodeRequest,
+        dify_app_proto.runtime.v1.runtime_pb2.PipelineNodeResult,
+    ]
+
     LoadRetrieverAttachments: grpc.UnaryUnaryMultiCallable[
         dify_app_proto.runtime.v1.runtime_pb2.LoadAttachmentsRequest,
         dify_app_proto.runtime.v1.runtime_pb2.AttachmentList,
@@ -511,6 +521,16 @@ class KnowledgeServiceAsyncStub:
     PreviewKnowledgeIndex: grpc.aio.UnaryUnaryMultiCallable[
         dify_app_proto.runtime.v1.runtime_pb2.IndexKnowledgeRequest,
         dify_app_proto.runtime.v1.runtime_pb2.IndexPreviewResponse,
+    ]
+
+    InvokeDatasource: grpc.aio.UnaryStreamMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.PipelineNodeRequest,
+        dify_app_proto.runtime.v1.runtime_pb2.PipelineNodeResult,
+    ]
+
+    IndexKnowledgeNode: grpc.aio.UnaryUnaryMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.PipelineNodeRequest,
+        dify_app_proto.runtime.v1.runtime_pb2.PipelineNodeResult,
     ]
 
     LoadRetrieverAttachments: grpc.aio.UnaryUnaryMultiCallable[
@@ -553,6 +573,20 @@ class KnowledgeServiceServicer(metaclass=abc.ABCMeta):
         request: dify_app_proto.runtime.v1.runtime_pb2.IndexKnowledgeRequest,
         context: _ServicerContext,
     ) -> typing.Union[dify_app_proto.runtime.v1.runtime_pb2.IndexPreviewResponse, collections.abc.Awaitable[dify_app_proto.runtime.v1.runtime_pb2.IndexPreviewResponse]]: ...
+
+    @abc.abstractmethod
+    def InvokeDatasource(
+        self,
+        request: dify_app_proto.runtime.v1.runtime_pb2.PipelineNodeRequest,
+        context: _ServicerContext,
+    ) -> typing.Union[collections.abc.Iterator[dify_app_proto.runtime.v1.runtime_pb2.PipelineNodeResult], collections.abc.AsyncIterator[dify_app_proto.runtime.v1.runtime_pb2.PipelineNodeResult]]: ...
+
+    @abc.abstractmethod
+    def IndexKnowledgeNode(
+        self,
+        request: dify_app_proto.runtime.v1.runtime_pb2.PipelineNodeRequest,
+        context: _ServicerContext,
+    ) -> typing.Union[dify_app_proto.runtime.v1.runtime_pb2.PipelineNodeResult, collections.abc.Awaitable[dify_app_proto.runtime.v1.runtime_pb2.PipelineNodeResult]]: ...
 
     @abc.abstractmethod
     def LoadRetrieverAttachments(

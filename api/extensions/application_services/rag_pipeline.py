@@ -14,8 +14,6 @@ from core.plugin.impl.plugin import PluginInstaller
 from core.plugin.impl.tool import PluginToolManager
 from extensions.ext_redis import RedisClientWrapper
 from machinery.context import RequestContext
-from models import Account
-from models.workflow import WorkflowNodeExecutionTriggeredFrom
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
 from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
@@ -81,12 +79,7 @@ def build_pipeline_node_engine(
     retrieval: KnowledgeRetriever,
     session: Session,
 ) -> PipelineNodeEngine:
-    def writer(tenant_id: str, account: Account, app_id: str):
-        return WorkflowRepositoryFactory.create_workflow_node_execution_repository(
-            sessions, tenant_id, account, app_id, WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP, files=files
-        )
-
-    return PipelineNodeEngine(session, sessions=sessions, files=files, nodes=nodes, writer=writer, retrieval=retrieval)
+    return PipelineNodeEngine(session, sessions=sessions)
 
 
 @dataclass(frozen=True, slots=True)

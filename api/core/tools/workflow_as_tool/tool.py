@@ -34,10 +34,8 @@ from models import Account, Tenant
 from models.model import App, EndUser
 from models.utils.file_input_compat import build_file_from_stored_mapping
 from models.workflow import Workflow
-from services.workflow_execution_identity import build_workflow_execution_identity
 
 if TYPE_CHECKING:
-    from core.app.apps.workflow_app_runner import WorkflowRunDriver
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
@@ -63,7 +61,6 @@ class WorkflowTool(Tool):
         runtime: ToolRuntime,
         knowledge_retrieval: KnowledgeRetriever | None = None,
         label: str = "Workflow",
-        execution_driver: WorkflowRunDriver | None = None,
     ):
         self.workflow_app_id = workflow_app_id
         self.workflow_id = workflow_id
@@ -71,7 +68,6 @@ class WorkflowTool(Tool):
         self.version = version
         self.workflow_call_depth = workflow_call_depth
         self.label = label
-        self.execution_driver = execution_driver
         self._knowledge_retrieval = knowledge_retrieval
         self._latest_usage = LLMUsage.empty_usage()
         self._parent_trace_context = None
@@ -107,17 +103,10 @@ class WorkflowTool(Tool):
         # transform the tool parameters
         tool_parameters, files = self._transform_args(tool_parameters=tool_parameters)
 
-        from core.app.apps.workflow.app_generator import WorkflowAppGenerator
+        from dify_runner_core.constants import RunnerInvokeFrom
 
-        if self.execution_driver is None:
-            raise ToolInvokeError("Workflow execution driver is required")
-        knowledge_retrieval = self._knowledge_retrieval
-        if knowledge_retrieval is None:
-            raise ToolInvokeError("Knowledge retrieval runtime is required")
-        generator = WorkflowAppGenerator(
-            execution_driver=self.execution_driver,
-            knowledge_retrieval=knowledge_retrieval,
-        )
+        from adapters.app_runner.internal import invoke_internal
+
         assert self.runtime is not None
         assert self.runtime.invoke_from is not None
 
@@ -135,20 +124,14 @@ class WorkflowTool(Tool):
         if self._trace_session_id:
             generator_args.update(extract_trace_session_id_from_args({"trace_session_id": self._trace_session_id}))
 
-        result = generator.generate(
-            app_model=app,
+        result = invoke_internal(
+            app=app,
             workflow=workflow,
             user=user,
-            execution_identity=build_workflow_execution_identity(user),
             args=generator_args,
-            invoke_from=self.runtime.invoke_from,
+            source=RunnerInvokeFrom.WORKFLOW_TOOL,
             streaming=False,
             call_depth=self.workflow_call_depth + 1,
-            # NOTE(QuantumGhost): We explicitly set `pause_state_config` to `None`
-            # because workflow pausing mechanisms (such as HumanInput) are not
-            # supported within WorkflowTool execution context.
-            pause_state_config=None,
-            allow_human_input=False,
         )
         assert isinstance(result, dict)
         data = result.get("data", {})
@@ -258,7 +241,6 @@ class WorkflowTool(Tool):
             workflow_call_depth=self.workflow_call_depth,
             version=self.version,
             label=self.label,
-            execution_driver=self.execution_driver,
             knowledge_retrieval=self._knowledge_retrieval,
         )
         forked._parent_trace_context = self._parent_trace_context.model_copy() if self._parent_trace_context else None
@@ -268,7 +250,6 @@ class WorkflowTool(Tool):
     def bind_execution_dependencies(
         self,
         *,
-        execution_driver: WorkflowRunDriver | None,
         knowledge_retrieval: KnowledgeRetriever,
     ) -> None:
         """Bind dependencies on an execution-scoped fork of this tool definition.
@@ -277,7 +258,6 @@ class WorkflowTool(Tool):
         metadata and parameter-configuration operations. Once a definition is
         bound for execution, knowledge retrieval is required.
         """
-        self.execution_driver = execution_driver
         self._knowledge_retrieval = knowledge_retrieval
 
     def set_parent_trace_context(

@@ -10,8 +10,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
-from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
-from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import QueueWorkflowPausedEvent
 from core.app.entities.task_entities import AppStreamResponse, StreamResponse, WorkflowAppStreamResponse
@@ -30,6 +28,8 @@ from models.workflow import WorkflowPauseReason, WorkflowRun, WorkflowType
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 from services.workflow_pause_service import load_workflow_pause_snapshot
+from tests.helpers.workflow_generate_response_converter import WorkflowAppGenerateResponseConverter
+from tests.helpers.workflow_response_converter import WorkflowResponseConverter
 
 
 def _wire(responses: list[StreamResponse], run_id: str) -> list[dict[str, object] | str]:

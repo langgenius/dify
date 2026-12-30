@@ -8,7 +8,6 @@ import pytest
 from sqlalchemy import func, select
 
 from adapters.external_agents.workflow_node import (
-    ExternalAgentNode,
     ExternalAgentNodeData,
     ExternalAgentNodeDependencies,
     _graph_value,
@@ -43,6 +42,7 @@ from services.external_agents.protocol import GatewayPort, GatewayReceipt, Gatew
 from services.external_agents.runtime_contracts import RuntimeError
 from services.external_agents.traceability import TraceLimits
 from services.file_adapters import build_file_service
+from tests.helpers.external_agent_node import ExternalAgentNode
 from tests.unit_tests.repositories.external_agents import test_runtime_repository as runtime_fixtures
 from tests.unit_tests.repositories.external_agents.test_runtime_repository import (
     Clock,

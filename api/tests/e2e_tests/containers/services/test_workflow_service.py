@@ -7,7 +7,6 @@ TestContainers to ensure realistic database interactions and proper isolation.
 
 import json
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
 from threading import Event
 
 import pytest
@@ -17,33 +16,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from enums.creator import CreatorUserRole
 from events.app_event import app_draft_workflow_was_synced
-from graphon.entities.base_node_data import BaseNodeData
-from graphon.enums import BuiltinNodeTypes, ErrorStrategy, WorkflowNodeExecutionStatus
 from models import Account, AccountStatus, App, TenantStatus, Workflow
 from models.model import AppMode
 from models.workflow import WorkflowType
 from services.errors.app import WorkflowHashNotEqualError
 from services.workflow.reference import WorkflowRef
 from services.workflow_service import WorkflowService
-from tests.helpers.unit.core.model_fixtures import make_model_instance
-from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
-
-
-@dataclass(frozen=True)
-class _ExecutedNode:
-    """Node metadata consumed by single-step result formatting tests."""
-
-    node_type: str
-    title: str
-    error_strategy: ErrorStrategy | None
-    default_value_dict: dict[str, object]
-
-    @property
-    def node_data(self) -> BaseNodeData:
-        """Expose validated node metadata for the normal Native result path."""
-        return BaseNodeData.model_validate(
-            {"type": self.node_type, "title": self.title, "error_strategy": self.error_strategy}
-        )
 
 
 class TestWorkflowService:
@@ -1622,62 +1600,6 @@ class TestWorkflowService:
                 ),
             )
 
-    def test_run_free_workflow_node_success(self, db_session_with_containers: Session):
-        """
-        Test successful execution of a free workflow node.
-
-        This test verifies that the service can correctly execute a standalone
-        workflow node without requiring a full workflow context, supporting
-        node testing and development workflows.
-        """
-        # Arrange
-        fake = Faker()
-        tenant_id = fake.uuid4()
-        user_id = fake.uuid4()
-        node_id = "test-node-1"
-        node_data = {
-            "type": "parameter-extractor",  # Use supported NodeType
-            "title": "Parameter Extractor Node",  # Required by BaseNodeData
-            "model": {
-                "provider": "openai",
-                "name": "gpt-3.5-turbo",
-                "mode": "chat",
-                "completion_params": {"max_tokens": 1000, "temperature": 0.7},
-            },
-            "query": ["Extract parameters from the input"],
-            "parameters": [{"name": "param1", "type": "string", "description": "First parameter", "required": True}],
-            "reasoning_mode": "function_call",
-        }
-        user_inputs = {"input1": "test_value"}
-
-        workflow_service = WorkflowService()
-
-        from unittest.mock import patch
-
-        from core.workflow.node_factory import DifyNodeFactory
-
-        # Act
-        with patch.object(
-            DifyNodeFactory,
-            "_build_model_instance_for_llm_node",
-            return_value=make_model_instance(provider="openai", model="gpt-3.5-turbo"),
-            autospec=True,
-        ):
-            result = workflow_service.run_free_workflow_node(
-                node_data=node_data,
-                tenant_id=tenant_id,
-                user_id=user_id,
-                node_id=node_id,
-                user_inputs=user_inputs,
-                knowledge_retrieval=make_knowledge_retriever(),
-            )
-
-        # Assert
-        assert result is not None
-        assert result.node_id == node_id
-        assert result.workflow_id == ""  # No workflow ID for free nodes
-        assert result.index == 1
-
     def test_run_free_workflow_node_with_complex_inputs(self, db_session_with_containers: Session):
         """
         Test execution of a free workflow node with complex input data.
@@ -1710,219 +1632,11 @@ class TestWorkflowService:
 
         # Act
         # Since start nodes are not supported in run_free_node, we expect an error
-        with pytest.raises(Exception, match="Node type start not supported") as exc_info:
+        with pytest.raises(ValueError, match="Unsupported free node type"):
             workflow_service.run_free_workflow_node(
                 node_data=node_data,
                 tenant_id=tenant_id,
                 user_id=user_id,
                 node_id=node_id,
                 user_inputs=user_inputs,
-                knowledge_retrieval=make_knowledge_retriever(),
             )
-
-        # Verify the error message indicates the expected issue
-        error_msg = str(exc_info.value).lower()
-        assert any(keyword in error_msg for keyword in ["start", "not supported", "external"])
-
-    def test_handle_node_run_result_success(self, db_session_with_containers: Session):
-        """
-        Test successful handling of node run results.
-
-        This test verifies that the service can correctly process and format
-        successful node execution results, ensuring proper data structure
-        for workflow execution tracking.
-        """
-        # Arrange
-        fake = Faker()
-        node_id = "test-node-1"
-        start_at = fake.unix_time()
-
-        # Mock successful node execution
-        def mock_successful_invoke():
-            import uuid
-            from datetime import datetime
-
-            from graphon.engine_events import NodeRunSucceededEvent
-            from graphon.node_events import NodeRunResult
-
-            node = _ExecutedNode(
-                node_type=BuiltinNodeTypes.START, title="Test Node", error_strategy=None, default_value_dict={}
-            )
-
-            # Create mock result with valid metadata
-            mock_result = NodeRunResult(
-                status=WorkflowNodeExecutionStatus.SUCCEEDED,
-                inputs={"input1": "value1"},
-                outputs={"output1": "result1"},
-                process_data={"process1": "data1"},
-                metadata={"total_tokens": 100},  # Use valid metadata field
-            )
-
-            # Create mock event with all required fields
-            mock_event = NodeRunSucceededEvent(
-                id=str(uuid.uuid4()),
-                node_id=node_id,
-                node_type=BuiltinNodeTypes.START,
-                node_run_result=mock_result,
-                start_at=datetime.now(),
-            )
-
-            # Return node and generator
-            def event_generator():
-                yield mock_event
-
-            return node, event_generator()
-
-        workflow_service = WorkflowService()
-
-        # Act
-        result = workflow_service._handle_single_step_result(
-            invoke_node_fn=mock_successful_invoke, start_at=start_at, node_id=node_id
-        )
-
-        # Assert
-        assert result is not None
-        assert result.node_id == node_id
-
-        assert result.node_type == BuiltinNodeTypes.START  # Should match the mock node type
-        assert result.title == "Test Node"
-        # Import the enum for comparison
-
-        assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-        assert result.inputs is not None
-        assert result.outputs is not None
-        assert result.process_data is not None
-
-    def test_handle_node_run_result_failure(self, db_session_with_containers: Session):
-        """
-        Test handling of failed node run results.
-
-        This test verifies that the service can correctly process and format
-        failed node execution results, ensuring proper error handling and
-        status tracking for workflow execution.
-        """
-        # Arrange
-        fake = Faker()
-        node_id = "test-node-1"
-        start_at = fake.unix_time()
-
-        # Mock failed node execution
-        def mock_failed_invoke():
-            import uuid
-            from datetime import datetime
-
-            from graphon.engine_events import NodeRunFailedEvent
-            from graphon.node_events import NodeRunResult
-
-            node = _ExecutedNode(
-                node_type=BuiltinNodeTypes.LLM, title="Test Node", error_strategy=None, default_value_dict={}
-            )
-
-            # Create mock failed result
-            mock_result = NodeRunResult(
-                status=WorkflowNodeExecutionStatus.FAILED,
-                inputs={"input1": "value1"},
-                error="Test error message",
-            )
-
-            # Create mock event with all required fields
-            mock_event = NodeRunFailedEvent(
-                id=str(uuid.uuid4()),
-                node_id=node_id,
-                node_type=BuiltinNodeTypes.LLM,
-                node_run_result=mock_result,
-                error="Test error message",
-                start_at=datetime.now(),
-            )
-
-            # Return node and generator
-            def event_generator():
-                yield mock_event
-
-            return node, event_generator()
-
-        workflow_service = WorkflowService()
-
-        # Act
-        result = workflow_service._handle_single_step_result(
-            invoke_node_fn=mock_failed_invoke, start_at=start_at, node_id=node_id
-        )
-
-        # Assert
-        assert result is not None
-        assert result.node_id == node_id
-        # Import the enum for comparison
-
-        assert result.status == WorkflowNodeExecutionStatus.FAILED
-        assert result.error is not None
-        assert "Test error message" in str(result.error)
-
-    def test_handle_node_run_result_continue_on_error(self, db_session_with_containers: Session):
-        """
-        Test handling of node run results with continue_on_error strategy.
-
-        This test verifies that the service can correctly handle nodes
-        configured to continue execution even when errors occur, supporting
-        resilient workflow execution strategies.
-        """
-        # Arrange
-        fake = Faker()
-        node_id = "test-node-1"
-        start_at = fake.unix_time()
-
-        # Mock node execution with continue_on_error
-        def mock_continue_on_error_invoke():
-            import uuid
-            from datetime import datetime
-
-            from graphon.engine_events import NodeRunFailedEvent
-            from graphon.node_events import NodeRunResult
-
-            node = _ExecutedNode(
-                node_type=BuiltinNodeTypes.TOOL,
-                title="Test Node",
-                error_strategy=ErrorStrategy.DEFAULT_VALUE,
-                default_value_dict={"default_output": "default_value"},
-            )
-
-            # Create mock failed result
-            mock_result = NodeRunResult(
-                status=WorkflowNodeExecutionStatus.FAILED,
-                inputs={"input1": "value1"},
-                error="Test error message",
-            )
-
-            # Create mock event with all required fields
-            mock_event = NodeRunFailedEvent(
-                id=str(uuid.uuid4()),
-                node_id=node_id,
-                node_type=BuiltinNodeTypes.TOOL,
-                node_run_result=mock_result,
-                error="Test error message",
-                start_at=datetime.now(),
-            )
-
-            # Return node and generator
-            def event_generator():
-                yield mock_event
-
-            return node, event_generator()
-
-        workflow_service = WorkflowService()
-
-        # Act
-        result = workflow_service._handle_single_step_result(
-            invoke_node_fn=mock_continue_on_error_invoke, start_at=start_at, node_id=node_id
-        )
-
-        # Assert
-        assert result is not None
-        assert result.node_id == node_id
-        # Import the enum for comparison
-
-        assert result.status == WorkflowNodeExecutionStatus.EXCEPTION  # Should be EXCEPTION, not FAILED
-        assert result.outputs is not None
-        assert "default_output" in result.outputs
-        assert result.outputs["default_output"] == "default_value"
-        assert "error_message" in result.outputs
-        assert "error_type" in result.outputs

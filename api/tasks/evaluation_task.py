@@ -69,7 +69,6 @@ from core.evaluation.runners.base_evaluation_runner import BaseEvaluationRunner
 from core.evaluation.runners.llm_evaluation_runner import LLMEvaluationRunner
 from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
 from core.model_context import use_credit_usage_metadata
-from extensions.ext_application_services import application_services
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from graphon.node_events import NodeRunResult
@@ -136,12 +135,9 @@ def _evaluate_with_customized_workflow(
     Postcondition: row failures contain only public diagnostics, results retain
     input positions, and cancellation is checked before and after each row.
     """
-    from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-    from core.app.entities.app_invoke_entities import InvokeFrom
+    from adapters.app_runner.evaluation import invoke_evaluation
     from core.evaluation.runners import get_service_account_for_app
     from models.model import App
-    from services.workflow_execution_identity import build_workflow_execution_identity
-    from services.workflow_run_agg import WorkflowRunAgg
     from services.workflow_service import WorkflowService
 
     workflow_id = customized_metrics.evaluation_workflow_id
@@ -179,24 +175,16 @@ def _evaluate_with_customized_workflow(
                 node_run_result_mapping,
             )
 
-            generator = WorkflowAppGenerator(
-                execution_driver=WorkflowRunAgg.run,
-                knowledge_retrieval=application_services().knowledge.retrieval,
-            )
             response = EvaluationService.run_app_for_evaluation(
                 app=app,
                 cancellation_check=cancellation_check,
-                action=lambda generator=generator, workflow_inputs=workflow_inputs, idx=idx: generator.generate(
-                    execution_identity=build_workflow_execution_identity(service_account),
+                action=lambda workflow_inputs=workflow_inputs, idx=idx: invoke_evaluation(
                     app_model=app,
                     workflow=published_workflow,
                     user=service_account,
                     args={"inputs": workflow_inputs},
-                    invoke_from=InvokeFrom.SERVICE_API,
-                    streaming=False,
-                    call_depth=0,
                     task_id=task_id_factory(idx) if task_id_factory is not None else None,
-                    allow_human_input=False,
+                    capture_agent_evaluation_trace=False,
                 ),
             )
 
@@ -426,7 +414,7 @@ def reconcile_stale_evaluation_runs() -> int:
 
     for tenant_id, run_id, celery_task_id, target_type, total_items in stale_runs:
         if target_type in {EvaluationTargetType.APPS.value, EvaluationTargetType.SNIPPETS.value}:
-            EvaluationService._stop_workflow_tasks(run_id, total_items)
+            EvaluationService._stop_workflow_tasks(run_id, total_items, tenant_id=tenant_id)
         elif target_type == EvaluationTargetType.AGENTS.value:
             EvaluationService._stop_agent_evaluation_tasks(
                 tenant_id=tenant_id,

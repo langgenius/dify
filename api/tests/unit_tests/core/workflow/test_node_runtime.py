@@ -39,7 +39,6 @@ from core.tools.tool_engine import ToolEngine
 from core.tools.tool_manager import ToolManager
 from core.tools.utils.configuration import ToolParameterConfigurationManager
 from core.tools.utils.message_transformer import ToolFileMessageTransformer
-from core.workflow import node_runtime
 from core.workflow.file_reference import parse_file_reference
 from core.workflow.human_input_adapter import (
     BoundRecipient,
@@ -49,21 +48,6 @@ from core.workflow.human_input_adapter import (
     EmailRecipients,
     WebAppDeliveryMethod,
     _WebAppDeliveryConfig,
-)
-from core.workflow.node_factory import DifyNodeFactory
-from core.workflow.node_runtime import (
-    DifyFileReferenceFactory,
-    DifyHumanInputNodeRuntime,
-    DifyPreparedLLM,
-    DifyPreparedPollingLLM,
-    DifyPromptMessageSerializer,
-    DifyRetrieverAttachmentLoader,
-    DifyToolFileManager,
-    DifyToolNodeRuntime,
-    _WorkflowToolRuntimeBinding,
-    apply_dify_debug_email_recipient,
-    build_dify_llm_file_saver,
-    resolve_dify_run_context,
 )
 from core.workflow.nodes.human_input.entities import FileInputConfig, FileListInputConfig, HumanInputNodeData
 from core.workflow.system_variables import build_system_variables
@@ -103,6 +87,22 @@ from services.moderation_invocation_errors import (
     ModerationUnavailableInvocationError,
 )
 from services.moderation_service import ModerationPhase
+from tests.helpers import node_runtime
+from tests.helpers.node_factory import DifyNodeFactory
+from tests.helpers.node_runtime import (
+    DifyFileReferenceFactory,
+    DifyHumanInputNodeRuntime,
+    DifyPreparedLLM,
+    DifyPreparedPollingLLM,
+    DifyPromptMessageSerializer,
+    DifyRetrieverAttachmentLoader,
+    DifyToolFileManager,
+    DifyToolNodeRuntime,
+    _WorkflowToolRuntimeBinding,
+    apply_dify_debug_email_recipient,
+    build_dify_llm_file_saver,
+    resolve_dify_run_context,
+)
 from tests.helpers.unit.core.model_fixtures import make_model_config, make_model_instance
 from tests.helpers.unit.core.model_moderation_fixtures import RecordingPollingRuntime, make_failing_moderated_model
 from tests.helpers.unit.core.workflow.nodes.parameter_extractor.fixtures.model import get_mocked_fetch_model_instance
@@ -927,9 +927,9 @@ class TestToolNodeRuntimeCases:
         )
 
         with (
-            patch("core.workflow.node_runtime.PluginInstaller") as installer_cls,
+            patch("tests.helpers.node_runtime.PluginInstaller") as installer_cls,
             patch(
-                "core.workflow.node_runtime.BuiltinToolManageService.list_builtin_tools", return_value=[builtin_tool]
+                "tests.helpers.node_runtime.BuiltinToolManageService.list_builtin_tools", return_value=[builtin_tool]
             ),
         ):
             installer_cls.return_value.list_plugins.return_value = [plugin]
@@ -942,8 +942,8 @@ class TestToolNodeRuntimeCases:
     @staticmethod
     def test_resolve_provider_icons_returns_default_when_provider_is_unknown(runtime: DifyToolNodeRuntime) -> None:
         with (
-            patch("core.workflow.node_runtime.PluginInstaller") as installer_cls,
-            patch("core.workflow.node_runtime.BuiltinToolManageService.list_builtin_tools", return_value=[]),
+            patch("tests.helpers.node_runtime.PluginInstaller") as installer_cls,
+            patch("tests.helpers.node_runtime.BuiltinToolManageService.list_builtin_tools", return_value=[]),
         ):
             installer_cls.return_value.list_plugins.return_value = list[object]()
 

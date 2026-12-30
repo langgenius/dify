@@ -286,9 +286,7 @@ def test_public_uploaded_file_can_be_submitted_and_restored(
         form = session.get_one(HumanInputForm, approval.form_id)
         run = session.get_one(WorkflowRun, form.workflow_run_id)
         session.add(WorkflowPause(workflow_id=run.workflow_id, workflow_run_id=run.id, state_object_key="checkpoint"))
-    monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.resume_app_execution.apply_async", lambda **_kwargs: None
-    )
+    monkeypatch.setattr("extensions.application_services.app_runner.dispatch_settled", lambda *_args, **_kwargs: None)
     service = HumanInputSubmissionService(session_factory=approval.sessions)
     from services.human_input_v2.email_otp_service import EmailOtpService, EmailSubject, VerifiedEmail
 

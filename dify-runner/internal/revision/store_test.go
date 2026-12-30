@@ -44,7 +44,7 @@ func (s *source) FetchRevisionBundle(_ context.Context, req *rt.FetchRevisionBun
 func TestConcurrentLoadsAndIsolation(t *testing.T) {
 	client := &source{}
 	cache := New(client, "test")
-	k := Key{"tenant", "env", "app", "rev", 1}
+	k := Key{"tenant", "env", "app", "rev", 1, "", ""}
 	var group sync.WaitGroup
 	for range 32 {
 		group.Add(1)
@@ -64,15 +64,17 @@ func TestConcurrentLoadsAndIsolation(t *testing.T) {
 		t.Fatalf("%d concurrent fetches", n)
 	}
 	for _, key := range []Key{
-		{"other", "env", "app", "rev", 1}, {"tenant", "prod", "app", "rev", 1},
-		{"tenant", "env", "other", "rev", 1}, {"tenant", "env", "app", "rev", 2},
+		{"other", "env", "app", "rev", 1, "", ""}, {"tenant", "prod", "app", "rev", 1, "", ""},
+		{"tenant", "env", "other", "rev", 1, "", ""}, {"tenant", "env", "app", "rev", 2, "", ""},
+		{"tenant", "env", "app", "rev", 1, "creator", ""},
+		{"tenant", "env", "app", "rev", 1, "", "workflow-tool"},
 	} {
 		var bundle rt.RevisionBundle
 		if b, err := cache.Bundle(context.Background(), key); err != nil || proto.Unmarshal(b, &bundle) != nil || string(bundle.Dsl) != key.Tenant {
 			t.Fatal(string(b), err)
 		}
 	}
-	if client.calls.Load() != 5 {
+	if client.calls.Load() != 7 {
 		t.Fatal("shared bundle across scopes")
 	}
 }
@@ -88,7 +90,7 @@ func TestEviction(t *testing.T) {
 				cache.maxBytes = 2 * proto.Size(&rt.RevisionBundle{RevisionId: "a", Dsl: []byte("tenant")})
 			}
 			for _, rev := range []string{"a", "b", "a", "c", "a", "b"} {
-				if _, err := cache.Bundle(context.Background(), Key{"tenant", "env", "app", rev, 1}); err != nil {
+				if _, err := cache.Bundle(context.Background(), Key{"tenant", "env", "app", rev, 1, "", ""}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -111,7 +113,7 @@ func TestRejectedStreamsNeverPopulateCache(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			cache := New(&source{first: first}, "test")
-			k := Key{"tenant", "env", "app", "rev", 1}
+			k := Key{"tenant", "env", "app", "rev", 1, "", ""}
 			if _, err := cache.Bundle(context.Background(), k); err == nil || cache.used != 0 {
 				t.Fatal("accepted invalid stream")
 			}

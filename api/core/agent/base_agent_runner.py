@@ -56,7 +56,6 @@ from models.model import (
 )
 
 if TYPE_CHECKING:
-    from core.app.apps.workflow_app_runner import WorkflowRunDriver
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
@@ -67,7 +66,6 @@ class BaseAgentRunner(AppRunner):
     def __init__(
         self,
         *,
-        execution_driver: "WorkflowRunDriver",
         knowledge_retrieval: "KnowledgeRetriever",
         session: Session,
         tenant_id: str,
@@ -83,7 +81,6 @@ class BaseAgentRunner(AppRunner):
         memory: TokenBufferMemory | None = None,
         prompt_messages: list[PromptMessage] | None = None,
     ):
-        self._execution_driver = execution_driver
         self._knowledge_retrieval = knowledge_retrieval
         self.tenant_id = tenant_id
         self.application_generate_entity = application_generate_entity
@@ -157,7 +154,6 @@ class BaseAgentRunner(AppRunner):
         convert tool to prompt message tool
         """
         tool_entity = ToolManager.get_agent_tool_runtime(
-            execution_driver=self._execution_driver,
             tenant_id=self.tenant_id,
             app_id=self.app_config.app_id,
             agent_tool=tool,

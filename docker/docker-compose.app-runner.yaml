@@ -4,16 +4,14 @@
 # Usage (from docker/):
 #   docker compose -f docker-compose.yaml -f docker-compose.app-runner.yaml up -d --build
 #
-# All admitted Workflow and Chatflow runs automatically dispatch to app_runner
-# when WORKFLOW_RUNTIME_BACKEND=apprunner; unsupported runs fall back to Embedded.
+# Workflow and Chatflow requests require a reachable app_runner and Runtime Host.
 
 x-api-build: &api-build
   context: ..
   dockerfile: api/Dockerfile
 
 x-app-runtime-env: &app-runtime-env
-  INNER_API_KEY: ${APP_RUNNER_INNER_API_KEY:-dify-debug-app-runner-key}
-  WORKFLOW_RUNTIME_BACKEND: ${WORKFLOW_RUNTIME_BACKEND:-apprunner}
+  INNER_API_KEY: ${INNER_API_KEY:?Set INNER_API_KEY in docker/.env}
   APP_RUNNER_ENDPOINT: ${APP_RUNNER_ENDPOINT:-app_runner:${APP_RUNNER_PORT:-50051}}
   APP_RUNNER_RESUME_ENDPOINT: ${APP_RUNNER_RESUME_ENDPOINT:-${APP_RUNNER_ENDPOINT:-app_runner:${APP_RUNNER_PORT:-50051}}}
   APP_RUNNER_ALLOW_INSECURE_CHANNEL: ${APP_RUNNER_ALLOW_INSECURE_CHANNEL:-true}
@@ -58,7 +56,6 @@ services:
   app_runtime:
     image: dify-api:app-runner-local
     build: *api-build
-    profiles: !override []
     environment:
       <<: *app-runtime-env
       MIGRATION_ENABLED: "false"
@@ -70,9 +67,6 @@ services:
     build:
       context: ..
       dockerfile: dify-runner/Dockerfile
-    profiles: !override []
-    environment:
-      INNER_API_KEY: ${APP_RUNNER_INNER_API_KEY:-dify-debug-app-runner-key}
 
   agent_backend:
     image: dify-agent-backend:app-runner-local

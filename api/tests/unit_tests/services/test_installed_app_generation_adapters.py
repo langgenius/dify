@@ -20,8 +20,6 @@ from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
 from libs.broadcast_channel.redis.streams_channel import (
     StreamsBroadcastChannel,
-    _StreamsSubscriber,
-    _StreamsSubscription,
 )
 from models import Account, App, AppMode, AppModelConfig, Conversation, Workflow
 from models.enums import ConversationFromSource
@@ -522,14 +520,12 @@ def _generate_workflow(
         pytest.param(AppMode.WORKFLOW, True, id="explore-trigger-workflow"),
     ],
 )
-def test_workflow_dispatch_starts_task_after_subscription_with_runtime_session_closed(
+def test_workflow_dispatch_uses_runner(
     harness: _RuntimeHarness,
-    monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
     config_overrides: Callable[..., None],
     mode: AppMode,
     trigger: bool,
-    redis_transport: tuple[RedisClientWrapper, MagicMock],
     mocker: MockerFixture,
 ) -> None:
     config_overrides(
@@ -554,7 +550,9 @@ def test_workflow_dispatch_starts_task_after_subscription_with_runtime_session_c
             version="2026-09-07 00:00:00",
             graph=json.dumps(
                 {
-                    "nodes": [{"id": "schedule", "data": {"type": "trigger-schedule"}}] if trigger else [],
+                    "nodes": [{"id": "schedule", "data": {"type": "trigger-schedule"}}]
+                    if trigger
+                    else [{"id": "start", "data": {"type": "start", "title": "Start", "variables": []}}],
                     "edges": [],
                 }
             ),
@@ -566,64 +564,29 @@ def test_workflow_dispatch_starts_task_after_subscription_with_runtime_session_c
         app.workflow_id = workflow.id
         workflow_id, tenant_id = workflow.id, app.tenant_id
 
-    transport_events: list[str] = []
-    redis, commands = redis_transport
-    empty_stream: list[tuple[bytes, dict[bytes, bytes]]] = []
-    commands.return_value = empty_stream
-    channel = StreamsBroadcastChannel(redis._require_client())
-    prepare = mocker.spy(_StreamsSubscriber, "prepare_subscription")
-    close = mocker.spy(_StreamsSubscription, "close")
-
-    def activate_subscription(subscription: _StreamsSubscription) -> None:
+    def stream() -> Generator[dict[str, str]]:
         assert len(harness.closed_sessions) == 2
         assert all(not session.in_transaction() for session in harness.closed_sessions)
-        if not transport_events:
-            transport_events.append("subscribe")
-            subscription._queue.put_nowait(b'{"event":"workflow_finished"}')
+        yield {"event": "workflow_finished"}
 
-    # Keep the real preparation, queue and lifecycle; replace only listener-thread startup.
-    start_listener = mocker.patch.object(
-        _StreamsSubscription, "_start_if_needed", autospec=True, side_effect=activate_subscription
-    )
-    monkeypatch.setattr(message_based_app_generator, "get_pubsub_broadcast_channel", lambda: channel)
-    submitted: list[generation_module.AppExecutionParams] = []
-
-    def enqueue(payload_json: str) -> None:
-        assert transport_events == ["subscribe"]
-        assert len(harness.closed_sessions) == 2
-        assert all(not session.in_transaction() for session in harness.closed_sessions)
-        submitted.append(generation_module.AppExecutionParams.model_validate_json(payload_json))
-        transport_events.append("enqueue")
-
-    monkeypatch.setattr(generation_module.workflow_based_app_execution_task, "delay", enqueue)
-
+    dispatch = mocker.patch.object(generation_module, "dispatch_remote", return_value=stream())
+    if trigger:
+        with pytest.raises(ValueError, match="not supported by the runner"):
+            _generate_workflow(harness, sqlite_session_factory, args)
+        dispatch.assert_not_called()
+        return
     result = _generate_workflow(harness, sqlite_session_factory, args)
-
     assert isinstance(result, RateLimitGenerator)
-    assert len(harness.closed_sessions) == 2
-    assert harness.committed_sessions == [harness.closed_sessions[1]]
-    assert submitted == []
-    prepare.assert_called_once()
-    subscription = prepare.spy_return
-    assert isinstance(subscription, _StreamsSubscription)
-    assert subscription._start_id == "0-0"
-    start_listener.assert_not_called()
-    assert commands.call_args.args[0] == "XREVRANGE"
-    assert next(result) == "event: ping\n\n"
-    assert submitted == []
-    assert json.loads(next(result).removeprefix("data: ")) == {"event": "workflow_finished"}
-    assert list(result) == []
-    assert transport_events == ["subscribe", "enqueue"]
-    assert len(submitted) == 1
-    payload = submitted[0]
-    assert (payload.app_id, payload.workflow_id, payload.tenant_id) == (harness.app_id, workflow_id, tenant_id)
-    assert payload.app_mode == mode
-    assert payload.user.model_dump(mode="json") == {"TYPE": "account", "user_id": harness.account_id}
-    assert payload.args == args
-    assert payload.invoke_from == InvokeFrom.EXPLORE
-    assert payload.streaming is True
-    close.assert_called_once_with(subscription)
-    assert subscription._closed is True
+    # Runner admission releases the read transaction; the adapter also commits at handoff.
+    assert harness.committed_sessions == [harness.closed_sessions[1]] * 2
+    assert [json.loads(frame.removeprefix("data: ")) for frame in result] == [{"event": "workflow_finished"}]
+    dispatch.assert_called_once()
+    request = dispatch.call_args.args[0]
+    assert (request.app_id, request.revision_id, request.actor.tenant_id) == (harness.app_id, workflow_id, tenant_id)
+    assert request.actor.user_id == harness.account_id
+    assert request.actor.invoke_from == InvokeFrom.EXPLORE
+    assert dispatch.call_args.kwargs["chat"] == (mode == AppMode.ADVANCED_CHAT)
+    assert dispatch.call_args.kwargs["streaming"] is True
     assert result.closed is True
 
 
@@ -662,7 +625,7 @@ def test_unpublished_workflow_raises_before_subscription_or_task_creation(
     topic = mocker.spy(channel, "topic")
     monkeypatch.setattr(message_based_app_generator, "get_pubsub_broadcast_channel", lambda: channel)
     enqueue = MagicMock()
-    monkeypatch.setattr(generation_module.workflow_based_app_execution_task, "delay", enqueue)
+    monkeypatch.setattr(generation_module, "dispatch_remote", enqueue)
 
     with pytest.raises(WorkflowNotPublishedError, match="^Workflow not published$"):
         _generate_workflow(harness, sqlite_session_factory, _WORKFLOW_ARGS)

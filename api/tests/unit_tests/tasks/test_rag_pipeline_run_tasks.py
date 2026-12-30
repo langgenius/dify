@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-import contextvars
 import uuid
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
 import pytest
-from flask import Flask, g
 from sqlalchemy import Engine, event
 from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.orm import Session, sessionmaker
@@ -21,10 +19,7 @@ from models.account import Account, Tenant, TenantAccountJoin
 from models.dataset import Pipeline
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowType
-from services.file_adapters import build_file_service
-from services.file_service import UploadFileCreator
-from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
-from tasks.rag_pipeline import priority_rag_pipeline_run_task, rag_pipeline_run_task
+from tasks.rag_pipeline import rag_pipeline_run_task
 from tests.helpers.unit.model_factories import make_account, make_tenant, make_workflow
 
 
@@ -66,10 +61,8 @@ class _GenerateCall:
     workflow_id: str
     user_id: str
     current_tenant_id: str | None
-    login_user_id: str | None
     invoke_from: InvokeFrom
     streaming: bool
-    workflow_thread_pool_id: str | None
     session_is_active: bool
 
 
@@ -81,37 +74,22 @@ class _RecordingPipelineRunner:
         self,
         *,
         session: Session,
-        flask_app: Flask,
-        context: contextvars.Context,
         pipeline: Pipeline,
         workflow_id: str,
         user: Account,
         application_generate_entity: RagPipelineGenerateEntity,
         invoke_from: InvokeFrom,
-        workflow_execution_repository: WorkflowExecutionRepository,
-        workflow_node_execution_repository: WorkflowNodeExecutionRepository,
         streaming: bool = True,
-        workflow_thread_pool_id: str | None = None,
     ) -> None:
-        _ = (
-            flask_app,
-            context,
-            application_generate_entity,
-            workflow_execution_repository,
-            workflow_node_execution_repository,
-        )
-        login_user = g.get("_login_user")
-        login_user_id = login_user.id if isinstance(login_user, Account) else None
+        assert application_generate_entity.user_id == user.id
         self.calls.append(
             _GenerateCall(
                 pipeline_id=pipeline.id,
                 workflow_id=workflow_id,
                 user_id=user.id,
                 current_tenant_id=user.current_tenant_id,
-                login_user_id=login_user_id,
                 invoke_from=invoke_from,
                 streaming=streaming,
-                workflow_thread_pool_id=workflow_thread_pool_id,
                 session_is_active=session.is_active,
             )
         )
@@ -205,26 +183,13 @@ def _build_invoke_entity(
         workflow_id=workflow_id,
         streaming=False,
         workflow_execution_id=generate_entity.workflow_execution_id,
-        workflow_thread_pool_id="pool-1",
     )
 
 
-type _ExecuteSingleFn = Callable[..., None]
-
-
-@pytest.mark.parametrize(
-    "execute_fn",
-    [
-        pytest.param(priority_rag_pipeline_run_task._execute_single_rag_pipeline, id="priority"),
-        pytest.param(rag_pipeline_run_task._execute_single_rag_pipeline, id="regular"),
-    ],
-)
 def test_execute_single_rag_pipeline_uses_injected_session_maker_and_returns_connections(
-    app: Flask,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     unbound_session_factory: sessionmaker[Session],
-    execute_fn: _ExecuteSingleFn,
 ) -> None:
     assert unbound_session_factory is not sqlite_session_factory
     persisted = _persist_rag_pipeline_models(sqlite_session_factory)
@@ -236,15 +201,12 @@ def test_execute_single_rag_pipeline_uses_injected_session_maker_and_returns_con
         app_id=persisted.workflow.app_id,
     )
     runner = _RecordingPipelineRunner()
-    file_service: UploadFileCreator = build_file_service(session_factory=sqlite_session_factory)
 
-    with app.app_context(), _track_pool_events(sqlite_engine) as pool_counts:
-        execute_fn(
+    with _track_pool_events(sqlite_engine) as pool_counts:
+        rag_pipeline_run_task._execute_single_rag_pipeline(
             invoke_entity,
-            app,
             session_maker=sqlite_session_factory,
             pipeline_runner=runner,
-            files=file_service,
         )
 
     assert runner.calls == [
@@ -253,10 +215,8 @@ def test_execute_single_rag_pipeline_uses_injected_session_maker_and_returns_con
             workflow_id=persisted.workflow.id,
             user_id=persisted.account.id,
             current_tenant_id=persisted.tenant.id,
-            login_user_id=persisted.account.id,
             invoke_from=InvokeFrom.PUBLISHED_PIPELINE,
             streaming=False,
-            workflow_thread_pool_id="pool-1",
             session_is_active=True,
         )
     ]
@@ -264,13 +224,6 @@ def test_execute_single_rag_pipeline_uses_injected_session_maker_and_returns_con
     assert pool_counts.checkouts == pool_counts.checkins
 
 
-@pytest.mark.parametrize(
-    "execute_fn",
-    [
-        pytest.param(priority_rag_pipeline_run_task._execute_single_rag_pipeline, id="priority"),
-        pytest.param(rag_pipeline_run_task._execute_single_rag_pipeline, id="regular"),
-    ],
-)
 @pytest.mark.parametrize(
     ("missing_target", "expected_message"),
     [
@@ -281,10 +234,8 @@ def test_execute_single_rag_pipeline_uses_injected_session_maker_and_returns_con
     ],
 )
 def test_execute_single_rag_pipeline_raises_and_returns_connections_when_entity_missing(
-    app: Flask,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
-    execute_fn: _ExecuteSingleFn,
     missing_target: str,
     expected_message: str,
 ) -> None:
@@ -308,16 +259,13 @@ def test_execute_single_rag_pipeline_raises_and_returns_connections_when_entity_
         app_id=persisted.workflow.app_id,
     )
     runner = _RecordingPipelineRunner()
-    file_service: UploadFileCreator = build_file_service(session_factory=sqlite_session_factory)
 
-    with app.app_context(), _track_pool_events(sqlite_engine) as pool_counts:
+    with _track_pool_events(sqlite_engine) as pool_counts:
         with pytest.raises(ValueError, match=expected_message):
-            execute_fn(
+            rag_pipeline_run_task._execute_single_rag_pipeline(
                 invoke_entity,
-                app,
                 session_maker=sqlite_session_factory,
                 pipeline_runner=runner,
-                files=file_service,
             )
 
     assert runner.calls == []

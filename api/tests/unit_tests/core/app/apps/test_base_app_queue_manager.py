@@ -9,13 +9,12 @@ from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.execution_coordinator import AppExecutionState
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.queue_entities import AppQueueEvent, QueueErrorEvent, QueueTextChunkEvent
-from graphon.engine.command import AbortCommand
 from graphon.runtime import RuntimeState, VariablePool
 from models import Tenant
 from models.model import AppMode
+from tests.helpers.app_queue_manager import WorkflowAppQueueManager
 
 
 class DummyQueueManager(AppQueueManager):
@@ -98,7 +97,6 @@ class TestBaseAppQueueManager:
     def test_completed_listener_defers_graph_runtime_state_cleanup_until_listener_exits(self) -> None:
         with (
             patch("core.app.apps.base_app_queue_manager.redis_client") as mock_redis,
-            patch("core.app.apps.execution_coordinator.send_abort_command") as send_abort_command,
         ):
             mock_redis.setex.return_value = True
             mock_redis.get.return_value = None
@@ -111,31 +109,24 @@ class TestBaseAppQueueManager:
             assert manager.graph_runtime_state is runtime_state
             assert list(manager.listen()) == []
             assert manager.graph_runtime_state is None
-            send_abort_command.assert_not_called()
 
-    def test_execution_coordinator_abort_is_idempotent_when_graph_stop_command_fails(
+    def test_execution_coordinator_abort_is_idempotent_when_stop_flag_fails(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         with (
             patch("core.app.apps.base_app_queue_manager.redis_client") as queue_redis,
             patch("core.app.apps.execution_coordinator.redis_client") as execution_redis,
-            patch("core.app.apps.execution_coordinator.RedisChannel") as redis_channel,
         ):
             queue_redis.setex.return_value = True
             execution_redis.setex.return_value = True
-            redis_channel.return_value.send_command.side_effect = RedisConnectionError("redis unavailable")
+            execution_redis.setex.side_effect = RedisConnectionError("redis unavailable")
             manager = DummyQueueManager(task_id="t1", user_id="u1", invoke_from=InvokeFrom.SERVICE_API)
 
             assert manager._execution_coordinator.request_abort("stream closed") is True
             assert manager._execution_coordinator.request_abort("duplicate") is False
 
         execution_redis.setex.assert_called_once_with("generate_task_stopped:t1", 600, 1)
-        redis_channel.assert_called_once_with(execution_redis, "workflow:t1:commands")
-        redis_channel.return_value.send_command.assert_called_once()
-        command = redis_channel.return_value.send_command.call_args.args[0]
-        assert isinstance(command, AbortCommand)
-        assert command.reason == "stream closed"
-        assert "Failed to send Engine abort command for task t1" in caplog.text
+        assert "Failed to set stop flag" in caplog.text
 
 
 def _message_queue_manager(app_mode: str) -> MessageBasedAppQueueManager:

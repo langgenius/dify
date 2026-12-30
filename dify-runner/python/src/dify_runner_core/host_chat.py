@@ -40,7 +40,12 @@ def _serialize_message(message: PromptMessage) -> dict[str, Any]:
         ]
     else:
         serialized = str(content or "")
-    return {"role": str(message.role.value if hasattr(message.role, "value") else message.role), "content": serialized}
+    return {
+        "role": str(
+            message.role.value if hasattr(message.role, "value") else message.role
+        ),
+        "content": serialized,
+    }
 
 
 def _parse_usage(raw: bytes) -> LLMUsage | None:
@@ -74,7 +79,9 @@ def _extract_json_object(text: str) -> dict[str, Any]:
     try:
         parsed = json.loads(stripped)
     except json.JSONDecodeError as exc:
-        raise HostStructuredOutputParseError(f"Invalid structured output JSON: {exc}") from exc
+        raise HostStructuredOutputParseError(
+            f"Invalid structured output JSON: {exc}"
+        ) from exc
     if not isinstance(parsed, dict):
         raise HostStructuredOutputParseError("Structured output must be a JSON object")
     return parsed
@@ -88,7 +95,8 @@ class HostMemory(PromptMessageMemory):
         *,
         conversation_id: str,
         initial_history: Sequence[rt.ChatMessage] = (),
-        load_history: Callable[[rt.LoadHistoryRequest], rt.ConversationHistory] | None = None,
+        load_history: Callable[[rt.LoadHistoryRequest], rt.ConversationHistory]
+        | None = None,
         token_counter: Callable[[Sequence[PromptMessage]], int] | None = None,
     ) -> None:
         self._conversation_id = conversation_id
@@ -133,7 +141,8 @@ class HostChat:
         node_id: str,
         invoke: Callable[[rt.InvokeModelRequest], Iterable[rt.ModelChunk]],
         *,
-        count_tokens: Callable[[rt.CountTokensRequest], rt.CountTokensResponse] | None = None,
+        count_tokens: Callable[[rt.CountTokensRequest], rt.CountTokensResponse]
+        | None = None,
         features: Sequence[ModelFeature] = (
             ModelFeature.VISION,
             ModelFeature.DOCUMENT,
@@ -145,6 +154,7 @@ class HostChat:
         ),
     ) -> None:
         self.model_name = model.name
+        self.mode = model.mode
         self.provider = model.provider
         self.parameters: Mapping[str, Any] = {}
         self.stop: Sequence[str] | None = None
@@ -161,7 +171,7 @@ class HostChat:
                 "model_type": "llm",
                 "fetch_from": "predefined-model",
                 "features": self._features,
-                "model_properties": {"mode": "chat", "context_size": 128000},
+                "model_properties": {"mode": self.mode, "context_size": 128000},
             }
         )
 
@@ -177,7 +187,9 @@ class HostChat:
                 )
             )
             return int(resp.tokens)
-        return max(1, sum(len(json.dumps(m, ensure_ascii=False)) for m in messages) // 4)
+        return max(
+            1, sum(len(json.dumps(m, ensure_ascii=False)) for m in messages) // 4
+        )
 
     def _build_request(
         self,

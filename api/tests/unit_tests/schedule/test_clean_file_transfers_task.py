@@ -83,10 +83,7 @@ def test_the_sweep_task_deletes_orphans_and_logs_how_many(
 
 
 @pytest.mark.parametrize("scheduled", [True, False], ids=["mcp on", "mcp off"])
-def test_the_task_is_scheduled_only_while_file_transfers_are_on(
-    scheduled: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(ext_celery, "setup_workflow_warm_shutdown_handler", lambda: None)
+def test_the_task_is_scheduled_only_while_file_transfers_are_on(scheduled: bool) -> None:
     with config_overrides_context(OPENAPI_MCP_ENABLED=scheduled, DISABLE_TELEMETRY=True):
         celery = ext_celery.init_app(DifyApp(__name__))
         try:

@@ -111,7 +111,6 @@ class RagPipelineService:
             invoke_from=InvokeFrom.PUBLISHED_PIPELINE,
             streaming=False,
             call_depth=0,
-            workflow_thread_pool_id=None,
             is_retry=True,
             credential_actor_id=user.id
             if isinstance(user, Account) and user.current_tenant_id == dataset.tenant_id

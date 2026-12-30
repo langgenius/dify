@@ -8,14 +8,12 @@ from pytest_mock import MockerFixture
 from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.plugin.backwards_invocation.base import BaseBackwardsInvocation
 from models import Account, Tenant, TenantAccountJoin
 from models.model import App, AppMode, AppModelConfig, EndUser
 from models.workflow import Workflow
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.plugin.app_invocation import PluginAppInvocationService
-from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.model_factories import make_app, make_end_user, make_workflow
 
 
@@ -128,7 +126,6 @@ class TestPluginAppInvocationService:
         self.knowledge_retrieval = create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
         self.service = PluginAppInvocationService(
             session_factory=sqlite_session_factory,
-            execution_driver=WorkflowRunAgg.run,
             end_users=self.end_users,
             knowledge_retrieval=self.knowledge_retrieval,
         )
@@ -272,7 +269,7 @@ class TestPluginAppInvocationService:
             (
                 AppMode.AGENT_CHAT,
                 "services.plugin.app_invocation.AgentChatAppGenerator",
-                {"execution_driver": WorkflowRunAgg.run},
+                {},
             ),
             (AppMode.CHAT, "services.plugin.app_invocation.ChatAppGenerator", {}),
         ],
@@ -306,15 +303,14 @@ class TestPluginAppInvocationService:
         )
         generator.return_value.generate.assert_called_once()
 
-    def test_invoke_chat_app_advanced_chat_injects_pause_state_config(self, mocker: MockerFixture) -> None:
+    def test_invoke_chat_app_advanced_chat_preserves_conversation(self, mocker: MockerFixture) -> None:
         workflow = _workflow()
         workflow.created_by = "owner-id"
 
         app = _app(mode=AppMode.ADVANCED_CHAT)
         mocker.patch.object(self.service, "_get_workflow", return_value=workflow)
 
-        generator = mocker.patch("services.plugin.app_invocation.AdvancedChatAppGenerator")
-        generator.return_value.generate.return_value = {"result": "ok"}
+        dispatch = mocker.patch("adapters.app_runner.internal.invoke_internal", return_value={"result": "ok"})
         session = self.session
 
         result = self.service.invoke_chat_app(
@@ -329,16 +325,12 @@ class TestPluginAppInvocationService:
         )
 
         assert result == {"result": "ok"}
-        generator.assert_called_once_with(
-            execution_driver=WorkflowRunAgg.run,
-            knowledge_retrieval=self.knowledge_retrieval,
-        )
-        call_kwargs = generator.return_value.generate.call_args.kwargs
-        assert call_kwargs["session"] is session
-        pause_state_config = call_kwargs.get("pause_state_config")
-        assert isinstance(pause_state_config, PauseStateLayerConfig)
-        assert pause_state_config.session_factory is self.session_factory
-        assert pause_state_config.state_owner_user_id == "owner-id"
+        dispatch.assert_called_once()
+        call_kwargs = dispatch.call_args.kwargs
+        assert call_kwargs["workflow"] is workflow
+        assert call_kwargs["source"] == "plugin"
+        assert call_kwargs["args"]["conversation_id"] == "conv-1"
+        assert call_kwargs["args"]["query"] == "hello"
 
     def test_invoke_chat_app_advanced_chat_without_workflow_raises(self, mocker: MockerFixture) -> None:
         app = _app(mode=AppMode.ADVANCED_CHAT)
@@ -370,14 +362,13 @@ class TestPluginAppInvocationService:
                 session=self.session,
             )
 
-    def test_invoke_workflow_app_injects_pause_state_config(self, mocker: MockerFixture) -> None:
+    def test_invoke_workflow_app_dispatches_published_revision(self, mocker: MockerFixture) -> None:
         workflow = _workflow()
         workflow.created_by = "owner-id"
 
         app = _app(mode=AppMode.WORKFLOW)
 
-        generator = mocker.patch("services.plugin.app_invocation.WorkflowAppGenerator")
-        generator.return_value.generate.return_value = {"result": "ok"}
+        dispatch = mocker.patch("adapters.app_runner.internal.invoke_internal", return_value={"result": "ok"})
 
         result = self.service.invoke_workflow_app(
             app=app,
@@ -389,15 +380,12 @@ class TestPluginAppInvocationService:
         )
 
         assert result == {"result": "ok"}
-        generator.assert_called_once_with(
-            execution_driver=WorkflowRunAgg.run,
-            knowledge_retrieval=self.knowledge_retrieval,
-        )
-        call_kwargs = generator.return_value.generate.call_args.kwargs
-        pause_state_config = call_kwargs.get("pause_state_config")
-        assert isinstance(pause_state_config, PauseStateLayerConfig)
-        assert pause_state_config.session_factory is self.session_factory
-        assert pause_state_config.state_owner_user_id == "owner-id"
+        dispatch.assert_called_once()
+        call_kwargs = dispatch.call_args.kwargs
+        assert call_kwargs["workflow"] is workflow
+        assert call_kwargs["source"] == "plugin"
+        assert call_kwargs["call_depth"] == 1
+        assert call_kwargs["args"] == {"inputs": {"k": "v"}, "files": []}
 
     def test_invoke_app_workflow_without_workflow_raises(self, mocker: MockerFixture) -> None:
         app = _app(mode=AppMode.WORKFLOW)

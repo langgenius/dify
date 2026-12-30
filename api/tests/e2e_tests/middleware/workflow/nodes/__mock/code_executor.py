@@ -1,8 +1,8 @@
 from collections.abc import Mapping
 from typing import override
 
-from core.workflow.node_factory import DefaultWorkflowCodeExecutor
 from graphon.nodes.code.entities import CodeLanguage
+from tests.helpers.node_factory import DefaultWorkflowCodeExecutor
 
 ADDITION_CODE = "def main(args1: int, args2: int):\n    return {'result': args1 + args2}"
 

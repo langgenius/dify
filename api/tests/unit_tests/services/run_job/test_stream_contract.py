@@ -18,11 +18,9 @@ from typing import override
 import pytest
 
 from configs import dify_config
-from core.app.apps.advanced_chat.generate_response_converter import AdvancedChatAppGenerateResponseConverter
 from core.app.apps.base_app_generate_response_converter import AppGenerateResponseConverter
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.streaming_utils import stream_topic_events
-from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.task_entities import (
     AppBlockingResponse,
@@ -48,7 +46,9 @@ from services.run_job.contracts import JobIds, JobKey, JobOwner, JobRecord, JobS
 from services.run_job.frames import pending_form
 from services.run_job.reader import FRAMES_BEFORE_SUBSCRIBE, read_in_request
 from services.run_job.service import GRAPH_JOBS
-from tasks.app_generate import workflow_execute_task
+from tests.helpers import resume_reference as workflow_execute_task
+from tests.helpers.advanced_chat_generate_response_converter import AdvancedChatAppGenerateResponseConverter
+from tests.helpers.workflow_generate_response_converter import WorkflowAppGenerateResponseConverter
 from tests.unit_tests.services.run_job.fakes import (
     InMemoryRedis,
     InMemorySubscription,

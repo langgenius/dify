@@ -24,7 +24,7 @@ from dify_runner_core.constants import (
     ToolProviderKind,
 )
 from dify_runner_core.file_reference import resolve_local_file_record_id
-from dify_runner_core.node_factory import prune_single_container_graph
+from dify_runner_core.node_factory import is_start_node_type, prune_single_container_graph, single_step_graph
 from dify_runner_core.tool_files import MAX_TEXT_BYTES
 from dify_runner_core.triggers import (
     TRIGGER_PLUGIN_NODE_TYPE,
@@ -60,12 +60,13 @@ from enums import WorkflowKind
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.entities.pause_reason import (
+    ExternalWait,
     HitlRequired,  # pyrefly: ignore[deprecated]
     SchedulingPause,
 )
 from graphon.enums import BuiltinNodeTypes, WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.runtime import RuntimeState
-from graphon.variables import SecretVariable, StringSegment, build_segment
+from graphon.variables import SecretSegment, SecretVariable, SegmentType, StringSegment, build_segment
 from libs.datetime_utils import naive_utc_now
 from models.account import Account, TenantAccountJoin
 from models.dataset import AppDatasetJoin, Dataset, SegmentAttachmentBinding
@@ -122,7 +123,6 @@ from services.app_runtime import (
     ApprovalOutcome,
     ChatTurn,
     KnowledgeSearch,
-    LocalPause,
     MissingPublicationError,
     NodeResult,
     Publication,
@@ -149,6 +149,11 @@ from services.app_runtime import (
     text_tool,
     tool_node_spec,
 )
+
+
+def _draft_secret_key(variable: WorkflowDraftVariable) -> str:
+    """Separate persisted draft secrets from environment names and invalidate handles after an edit."""
+    return f"\x00draft:{variable.id}:{variable.updated_at.isoformat()}"
 
 
 def _reject_secret(*, tenant_id: str, token: str) -> str:
@@ -272,8 +277,135 @@ def _trigger_publication(session: Session, revision: Revision, *, lock: bool) ->
     return workflow
 
 
+def _snippet_publication(session: Session, revision: Revision, *, lock: bool, creator: str = "") -> Workflow | None:
+    """Load a draft or a creator-owned published snapshot. Inject Start only on a detached workflow."""
+    from models.snippet import CustomizedSnippet
+
+    snippet_query = (
+        select(Workflow, CustomizedSnippet)
+        .join(CustomizedSnippet, CustomizedSnippet.id == Workflow.app_id)
+        .where(
+            CustomizedSnippet.tenant_id == revision.tenant_id,
+            Workflow.tenant_id == revision.tenant_id,
+            Workflow.app_id == revision.app_id,
+            Workflow.id == revision.revision_id,
+            Workflow.kind == WorkflowKind.SNIPPET,
+            Workflow.type == WorkflowType.WORKFLOW,
+            Workflow.version != Workflow.VERSION_DRAFT if creator else Workflow.version == Workflow.VERSION_DRAFT,
+        )
+    )
+    if creator:
+        snippet_query = snippet_query.where(CustomizedSnippet.created_by == creator)
+    row = session.execute(snippet_query.with_for_update(read=True) if lock else snippet_query).one_or_none()
+    if row is not None:
+        from services.snippet_generate_service import SnippetGenerateService
+
+        return SnippetGenerateService.ensure_start_node_for_worker(row[0], row[1])
+    return None
+
+
+def _evaluation_publication(session: Session, revision: Revision, account_id: str, *, lock: bool) -> Workflow:
+    """Require the current workspace creator and exact pinned version; never fall back to latest."""
+    _require_account(session, revision, account_id)
+    snippet = _snippet_publication(session, revision, lock=lock, creator=account_id)
+    if snippet is not None:
+        workflow = snippet
+    else:
+        query = (
+            select(Workflow)
+            .join(App, App.id == Workflow.app_id)
+            .where(
+                App.tenant_id == revision.tenant_id,
+                App.created_by == account_id,
+                App.status == AppStatus.NORMAL,
+                App.mode == AppMode.WORKFLOW,
+                Workflow.id == revision.revision_id,
+                Workflow.app_id == revision.app_id,
+                Workflow.tenant_id == revision.tenant_id,
+                Workflow.type == WorkflowType.WORKFLOW,
+                Workflow.version != Workflow.VERSION_DRAFT,
+                or_(Workflow.kind.is_(None), Workflow.kind.in_((WorkflowKind.STANDARD, WorkflowKind.EVALUATION))),
+            )
+        )
+        found = session.scalar(query.with_for_update(read=True) if lock else query)
+        if found is None:
+            raise MissingPublicationError("Pinned evaluation workflow unavailable")
+        workflow = found
+    if workflow.has_trigger_node():
+        raise UnsupportedWorkflowError("Evaluation cannot run trigger entries")
+    if any(n.get("data", {}).get("type") == BuiltinNodeTypes.HUMAN_INPUT for n in workflow.graph_dict["nodes"]):
+        raise UnsupportedWorkflowError("Evaluation cannot wait for human input")
+    return workflow
+
+
+def _internal_publication(session: Session, revision: Revision, source: str, *, lock: bool) -> Workflow:
+    """Allow plugin calls to the current publication and tool calls to the tenant's registered workflow."""
+    from models.tools import WorkflowToolProvider
+
+    if source == "pipeline":
+        from models.dataset import Pipeline
+
+        stmt = (
+            select(Workflow)
+            .join(Pipeline, Pipeline.id == Workflow.app_id)
+            .where(
+                Pipeline.id == revision.app_id,
+                Pipeline.tenant_id == revision.tenant_id,
+                Workflow.id == revision.revision_id,
+                Workflow.tenant_id == revision.tenant_id,
+                Workflow.type == WorkflowType.RAG_PIPELINE,
+                or_(Workflow.version == Workflow.VERSION_DRAFT, Pipeline.workflow_id == Workflow.id),
+            )
+        )
+        pipeline_workflow = session.scalar(stmt.with_for_update(read=True) if lock else stmt)
+        if pipeline_workflow is None:
+            raise MissingPublicationError("Pipeline workflow unavailable")
+        return pipeline_workflow
+    query = (
+        select(Workflow)
+        .join(App, App.id == Workflow.app_id)
+        .where(
+            App.tenant_id == revision.tenant_id,
+            App.status == AppStatus.NORMAL,
+            Workflow.id == revision.revision_id,
+            Workflow.tenant_id == revision.tenant_id,
+            Workflow.app_id == revision.app_id,
+            Workflow.version != Workflow.VERSION_DRAFT,
+            or_(Workflow.kind.is_(None), Workflow.kind == WorkflowKind.STANDARD),
+        )
+    )
+    if source == "plugin":
+        query = query.where(
+            App.workflow_id == Workflow.id,
+            or_(
+                (App.mode == AppMode.WORKFLOW) & (Workflow.type == WorkflowType.WORKFLOW),
+                (App.mode == AppMode.ADVANCED_CHAT) & (Workflow.type == WorkflowType.CHAT),
+            ),
+        )
+    elif source == "workflow-tool":
+        query = query.join(WorkflowToolProvider, WorkflowToolProvider.app_id == App.id).where(
+            WorkflowToolProvider.tenant_id == revision.tenant_id,
+            or_(
+                WorkflowToolProvider.version == Workflow.version,
+                (WorkflowToolProvider.version == "") & (App.workflow_id == Workflow.id),
+            ),
+            App.mode == AppMode.WORKFLOW,
+            Workflow.type == WorkflowType.WORKFLOW,
+        )
+    else:
+        raise UnsupportedWorkflowError("Unknown internal source")
+    workflow = session.scalar(query.with_for_update(read=True) if lock else query)
+    if workflow is None or workflow.has_trigger_node():
+        raise MissingPublicationError("Internal workflow unavailable")
+    if source == "workflow-tool" and any(
+        n.get("data", {}).get("type") == BuiltinNodeTypes.HUMAN_INPUT for n in workflow.graph_dict["nodes"]
+    ):
+        raise UnsupportedWorkflowError("Direct workflow tool calls cannot pause")
+    return workflow
+
+
 def _draft_publication(session: Session, revision: Revision, *, lock: bool) -> Workflow:
-    """Return an active Studio draft workflow/chatflow owned by this tenant and app."""
+    """Resolve a tenant-owned Studio draft. Snippets have an independent owner and no App row."""
     query = (
         select(Workflow)
         .join(App, App.id == Workflow.app_id)
@@ -282,6 +414,7 @@ def _draft_publication(session: Session, revision: Revision, *, lock: bool) -> W
             App.id == revision.app_id,
             App.mode.in_((AppMode.WORKFLOW, AppMode.ADVANCED_CHAT)),
             App.status == AppStatus.NORMAL,
+            or_(Workflow.kind.is_(None), Workflow.kind.in_((WorkflowKind.STANDARD, WorkflowKind.EVALUATION))),
             Workflow.id == revision.revision_id,
             Workflow.tenant_id == revision.tenant_id,
             Workflow.app_id == revision.app_id,
@@ -289,6 +422,8 @@ def _draft_publication(session: Session, revision: Revision, *, lock: bool) -> W
         )
     )
     workflow = session.scalar(query.with_for_update(read=True) if lock else query)
+    if workflow is None:
+        workflow = _snippet_publication(session, revision, lock=lock)
     if workflow is None:
         raise MissingPublicationError("Draft workflow unavailable")
     return workflow
@@ -367,8 +502,13 @@ def _require_run_actor(
     created_by_role: CreatorUserRole,
     version: str,
     triggered_from: WorkflowRunTriggeredFrom,
+    internal_source: str = "",
 ) -> Account | EndUser:
     """Verify the persisted run's actor against its recorded role and surface."""
+    if internal_source:
+        if created_by_role == CreatorUserRole.ACCOUNT:
+            return _require_account(session, revision, user_id)
+        return _internal_end_user(session, revision, user_id, internal_source)
     if created_by_role == CreatorUserRole.ACCOUNT:
         if version == Workflow.VERSION_DRAFT and triggered_from == WorkflowRunTriggeredFrom.DEBUGGING:
             return _require_account(session, revision, user_id)
@@ -392,6 +532,16 @@ def _require_run_actor(
         )
     )
     return _require_actor(session, revision, user_id, allowed_types=allowed)
+
+
+def _internal_end_user(session: Session, revision: Revision, user_id: str, source: str) -> EndUser:
+    query = select(EndUser).where(EndUser.id == user_id, EndUser.tenant_id == revision.tenant_id)
+    if source != "workflow-tool":
+        query = query.where(EndUser.app_id == revision.app_id)
+    actor = session.scalar(query)
+    if actor is None:
+        raise MissingPublicationError("Internal actor unavailable")
+    return actor
 
 
 def _node_result(row: NodeRow) -> NodeResult:
@@ -440,10 +590,18 @@ def _encode_pause(
     state = RuntimeState.from_snapshot(checkpoint.decode())
     graph = state.graph_execution
     owner = state.variable_pool.get(("sys", "workflow_run_id"))
-    valid_reasons = (
-        1 <= len(graph.pause_reasons) <= 32 and all(isinstance(r, SchedulingPause) for r in graph.pause_reasons)
-        if allow_containers
-        else len(graph.pause_reasons) == 1 and isinstance(graph.pause_reasons[0], SchedulingPause)
+    external = _external_waits(state)
+    valid_reasons = bool(graph.pause_reasons) and all(
+        isinstance(r, ExternalWait)
+        or (
+            isinstance(r, SchedulingPause)
+            and (
+                (allow_containers and r.message == "human-input")
+                if external
+                else (allow_containers or len(graph.pause_reasons) == 1)
+            )
+        )
+        for r in graph.pause_reasons
     )
     if (
         graph.workflow_id != run.revision.revision_id
@@ -454,7 +612,7 @@ def _encode_pause(
         or graph.completed
         or graph.aborted
         or not valid_reasons
-        or (not allow_containers and (state.container_frames() or state.container_runs()))
+        or (not external and not allow_containers and (state.container_frames() or state.container_runs()))
     ):
         raise UnsupportedWorkflowError("Invalid scheduling checkpoint")
     is_account = created_by_role == CreatorUserRole.ACCOUNT
@@ -507,6 +665,63 @@ def _encode_pause(
         last_seq=last_seq,
         generation=run.revision.generation,
         attempt_id=run.attempt_id,
+    )
+
+
+def _external_waits(state: RuntimeState) -> tuple[ExternalWait, ...]:
+    """Extract only external reasons; reject duplicate or unbound executions before any delivery."""
+    from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
+
+    graph = state.graph_execution
+    waits = tuple(r for r in graph.pause_reasons if isinstance(r, ExternalWait))
+    if (
+        len(graph.pause_reasons) > 32
+        or len({r.wait_id for r in waits}) != len(waits)
+        or len({r.node_execution_id for r in waits}) != len(waits)
+        or not all(
+            reason.wait_type == EXTERNAL_AGENT_WAIT_TYPE
+            and reason.wait_id
+            and (execution := graph.node_executions.get((reason.frame_id, reason.node_id))) is not None
+            and execution.execution_id == reason.node_execution_id
+            for reason in waits
+        )
+    ):
+        raise UnsupportedWorkflowError("Invalid external wait")
+    return waits
+
+
+def external_waits_ready(
+    session: Session, waits: tuple[ExternalWait, ...], *, tenant_id: str, app_id: str, run_id: str, user_id: str
+) -> bool:
+    """Given checked graph executions, reject foreign invocations and report whether all results are terminal."""
+    from models.external_agent import ExternalAgentInvocation as Invocation
+    from services.external_agents.runtime_contracts import LocalState
+
+    if not waits:
+        return True
+    rows = session.execute(
+        select(
+            Invocation.id,
+            Invocation.node_id,
+            Invocation.frame_id,
+            Invocation.runtime_snapshot["identity"]["execution_id"].as_string(),
+            Invocation.local_state,
+        ).where(
+            Invocation.tenant_id == tenant_id,
+            Invocation.app_id == app_id,
+            Invocation.workflow_run_id == run_id,
+            Invocation.initiator_id == user_id,
+            Invocation.deleted_at.is_(None),
+            Invocation.id.in_([r.wait_id for r in waits]),
+        )
+    ).all()
+    if {(i, n, f, e) for i, n, f, e, _ in rows} != {
+        (r.wait_id, r.node_id, r.frame_id, r.node_execution_id) for r in waits
+    }:
+        raise UnsupportedWorkflowError("External invocation does not belong to checkpoint")
+    return all(
+        row.local_state in (LocalState.SUCCEEDED, LocalState.FAILED, LocalState.ENDED, LocalState.STOPPED)
+        for row in rows
     )
 
 
@@ -613,6 +828,18 @@ class SQLRuntimeStore:
             if isinstance(n, dict) and n.get("type") != CUSTOM_NOTE_NODE_TYPE
         ]
         hi_nodes = [n for n in nodes if n.get("data", {}).get("type") == BuiltinNodeTypes.HUMAN_INPUT]
+        if workflow.type == WorkflowType.RAG_PIPELINE:
+            if hi_nodes:
+                raise UnsupportedWorkflowError("Pipeline runs cannot pause")
+            if any(
+                n["data"].get("type") == BuiltinNodeTypes.TOOL
+                and n["data"].get("provider_type") == ToolProviderKind.WORKFLOW
+                for n in nodes
+            ):
+                return load_publication(session, workflow, policy=self._policy)
+            return Publication(
+                published_dsl(workflow.graph, policy=self._policy, llm_env_vars=llm_env_vars, pipeline=True), {}
+            )
         if hi_nodes:
             if (
                 not self._create_approval
@@ -704,6 +931,7 @@ class SQLRuntimeStore:
             session,
             run.revision,
             run.end_user_id,
+            internal_source=run.internal_source,
             created_by_role=created_by_role,
             version=version,
             triggered_from=triggered_from,
@@ -722,7 +950,11 @@ class SQLRuntimeStore:
             for n in json.loads(graph).get("nodes", [])
             if isinstance(n, dict) and n.get("type") != CUSTOM_NOTE_NODE_TYPE
         ]
-        if any(n.get("data", {}).get("type") == BuiltinNodeTypes.HUMAN_INPUT for n in nodes):
+        if any(
+            n.get("data", {}).get("type") == BuiltinNodeTypes.HUMAN_INPUT
+            or n.get("data", {}).get("agent_node_kind") == "external_a2a"
+            for n in nodes
+        ):
             return self._publication_data(session, workflow)
         if workflow.version == Workflow.VERSION_DRAFT or json.loads(workflow._environment_variables or "{}"):
             raise UnsupportedWorkflowError("Unsupported scheduling context")
@@ -784,6 +1016,7 @@ class SQLRuntimeStore:
         """Validate the running owner before delivery. Only a committed pause enables submission or claim.
 
         Storage and form creation precede the atomic transition; a failed transition leaves no claimable snapshot.
+        External dispatch requires a persisted caller, committed together with its owning checkpoint.
         """
         target_nids = list(dict.fromkeys([*(paused_node_ids or ()), *([node_id] if node_id else ())]))
         with self._sessions() as session:
@@ -807,7 +1040,28 @@ class SQLRuntimeStore:
                 and n.get("data", {}).get("type") == BuiltinNodeTypes.HUMAN_INPUT
                 for n in json.loads(row.graph).get("nodes", [])
             )
-            if has_form != bool(target_nids):
+            snapshot = RuntimeState.from_snapshot(state.serialized_graph_runtime_state)
+            external = _external_waits(snapshot)
+            external_titles: dict[str, str] = {}
+            if external:
+                external_titles = {
+                    n["id"]: n["data"].get("title") or n["id"]
+                    for n in json.loads(row.graph)["nodes"]
+                    if n.get("data", {}).get("agent_node_kind") == "external_a2a"
+                }
+                if len(target_nids) + len(external) != len(snapshot.graph_execution.pause_reasons) or any(
+                    reason.node_id not in external_titles for reason in external
+                ):
+                    raise UnsupportedWorkflowError("Invalid external wait")
+                external_waits_ready(
+                    session,
+                    external,
+                    tenant_id=run.revision.tenant_id,
+                    app_id=run.revision.app_id,
+                    run_id=run.run_id,
+                    user_id=run.end_user_id,
+                )
+            elif has_form != bool(target_nids):
                 raise UnsupportedWorkflowError("Mismatched pause type")
             created = session.scalar(select(WorkflowRun.created_at).where(*self._owner(run)))
             is_trigger_run = bool(trigger_delivery_id) or row.triggered_from in _TRIGGER_RUN_SOURCES
@@ -820,7 +1074,6 @@ class SQLRuntimeStore:
             if target_nids:
                 if not self._create_approval or not created or len(target_nids) > 32:
                     raise UnsupportedWorkflowError("Invalid approval pause")
-                snapshot = RuntimeState.from_snapshot(checkpoint.decode())
                 base_idx = max(1, snapshot.node_run_steps - len(target_nids) + 1)
                 for offset, nid in enumerate(target_nids):
                     if len(target_nids) == 1:
@@ -864,6 +1117,7 @@ class SQLRuntimeStore:
                     )
                     for fid, _, nid, defn in created_forms
                 ]
+                snapshot.graph_execution.pause_reasons.extend(external)
                 state = state.model_copy(
                     update={
                         "node_id": target_nids[0],
@@ -898,17 +1152,62 @@ class SQLRuntimeStore:
                 )
                 pause.id = pause_id
                 session.add(pause)
+                callers = (
+                    {
+                        caller.id: caller
+                        for caller in session.scalars(
+                            select(NodeRow).where(
+                                NodeRow.tenant_id == run.revision.tenant_id,
+                                NodeRow.workflow_run_id == run.run_id,
+                                NodeRow.id.in_([wait.node_execution_id for wait in external]),
+                            )
+                        )
+                    }
+                    if external
+                    else {}
+                )
+                for offset, wait in enumerate(external):
+                    # Re-entry after another wait must retain the original caller and its dispatch fence.
+                    caller = callers.get(wait.node_execution_id)
+                    if caller is None:
+                        session.add(
+                            NodeRow(
+                                id=wait.node_execution_id,
+                                node_execution_id=wait.node_execution_id,
+                                node_id=wait.node_id,
+                                tenant_id=run.revision.tenant_id,
+                                app_id=run.revision.app_id,
+                                workflow_id=run.revision.revision_id,
+                                workflow_run_id=run.run_id,
+                                triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                                index=max(1, snapshot.node_run_steps - len(external) - len(target_nids) + 1) + offset,
+                                node_type=BuiltinNodeTypes.AGENT,
+                                title=external_titles[wait.node_id],
+                                created_by=run.end_user_id,
+                                created_by_role=row.created_by_role,
+                                status=WorkflowNodeExecutionStatus.PAUSED,
+                            )
+                        )
+                    elif (
+                        caller.app_id != run.revision.app_id
+                        or caller.created_by != run.end_user_id
+                        or caller.created_by_role != row.created_by_role
+                        or caller.node_type != BuiltinNodeTypes.AGENT
+                        or caller.workflow_id != run.revision.revision_id
+                        or caller.node_id != wait.node_id
+                        or caller.node_execution_id != wait.node_execution_id
+                        or caller.status != WorkflowNodeExecutionStatus.PAUSED
+                    ):
+                        raise RunConflictError("Mismatched external execution")
                 if message is not None:
                     turn = _chat_message(session, run)
-                    if turn.id != message.id or not created_forms or not paused_nodes:
+                    if turn.id != message.id or (not external and (not created_forms or not paused_nodes)):
                         raise RunConflictError("Chat approval owner changed")
                     turn.answer = partial_answer
                     turn.status = MessageStatus.PAUSED
                     turn.updated_at = naive_utc_now()
                     for fid, _, _, _ in created_forms:
-                        session.add(
-                            HumanInputContent.new(workflow_run_id=run.run_id, message_id=turn.id, form_id=fid)
-                        )
+                        session.add(HumanInputContent.new(workflow_run_id=run.run_id, message_id=turn.id, form_id=fid))
                     # History resolves v2 grants through the node row's primary key.
                     session.add_all(paused_nodes)
                 if is_trigger_run:
@@ -1013,8 +1312,17 @@ class SQLRuntimeStore:
             pause = self._pending(session, run, pause_id)
             if pause.state_object_key != key:
                 raise RunConflictError("Scheduling checkpoint replaced")
+            snap = RuntimeState.from_snapshot(state.serialized_graph_runtime_state)
+            if not external_waits_ready(
+                session,
+                _external_waits(snap),
+                tenant_id=run.revision.tenant_id,
+                app_id=run.revision.app_id,
+                run_id=run.run_id,
+                user_id=run.end_user_id,
+            ):
+                raise RunConflictError("External invocation still pending")
             if nids:
-                snap = RuntimeState.from_snapshot(state.serialized_graph_runtime_state)
                 for nid, fid in zip(nids, fids, strict=True):
                     exec_id = approval_execution(snap, nid)
                     approvals_list.append(settled_approval(session, run, nid, exec_id, fid))
@@ -1089,6 +1397,7 @@ class SQLRuntimeStore:
                 session,
                 run.revision,
                 run.end_user_id,
+                internal_source=run.internal_source,
                 created_by_role=meta.created_by_role,
                 version=meta.version,
                 triggered_from=meta.triggered_from,
@@ -1096,39 +1405,6 @@ class SQLRuntimeStore:
             pause = self._pending(session, run, pause_id)
             self._transition(session, run, WorkflowExecutionStatus.PAUSED, WorkflowExecutionStatus.STOPPED)
             pause.resumed_at = naive_utc_now()
-
-    def local_pause(self, run: Run, task_id: str, pause_id: str) -> LocalPause:
-        """Require a paused Service API owner and its original published workflow. Leave the claim to Celery."""
-        with self._sessions() as session:
-            _require_actor(session, run.revision, run.end_user_id)
-            row = session.execute(
-                select(WorkflowPause.state_object_key, Workflow.graph)
-                .select_from(WorkflowRun)
-                .join(WorkflowPause, WorkflowPause.workflow_run_id == WorkflowRun.id)
-                .join(Workflow, Workflow.id == WorkflowRun.workflow_id)
-                .join(App, App.id == WorkflowRun.app_id)
-                .where(
-                    *self._owner(run, local_task_id=task_id),
-                    WorkflowRun.status == WorkflowExecutionStatus.PAUSED,
-                    WorkflowRun.stop_requested_at.is_(None),
-                    WorkflowRun.type == WorkflowType.WORKFLOW,
-                    WorkflowRun.version == Workflow.version,
-                    Workflow.version != Workflow.VERSION_DRAFT,
-                    Workflow.type == WorkflowType.WORKFLOW,
-                    Workflow.tenant_id == WorkflowRun.tenant_id,
-                    Workflow.app_id == WorkflowRun.app_id,
-                    WorkflowPause.id == pause_id,
-                    WorkflowPause.workflow_id == WorkflowRun.workflow_id,
-                    WorkflowPause.resumed_at.is_(None),
-                    App.tenant_id == WorkflowRun.tenant_id,
-                    App.mode == AppMode.WORKFLOW,
-                    App.status == AppStatus.NORMAL,
-                    App.enable_api.is_(True),
-                )
-            ).one_or_none()
-            if row is None:
-                raise MissingPublicationError("Local pause unavailable")
-            return LocalPause(row.state_object_key, row.graph)
 
     def active_search(self, run: Run, node_id: str = "") -> tuple[KnowledgeSearch, str | None]:
         """An active standalone root may search only against still-bound datasets."""
@@ -1156,7 +1432,7 @@ class SQLRuntimeStore:
                 *self._owner(run),
                 WorkflowRun.status == WorkflowExecutionStatus.RUNNING,
                 WorkflowRun.stop_requested_at.is_(None),
-                WorkflowRun.type.in_((WorkflowType.WORKFLOW, WorkflowType.CHAT)),
+                WorkflowRun.type.in_((WorkflowType.WORKFLOW, WorkflowType.CHAT, WorkflowType.RAG_PIPELINE)),
             )
         ).one_or_none()
         if not row or not row.graph or not row.inputs:
@@ -1165,6 +1441,7 @@ class SQLRuntimeStore:
             session,
             run.revision,
             run.end_user_id,
+            internal_source=run.internal_source,
             created_by_role=row.created_by_role,
             version=row.version,
             triggered_from=row.triggered_from,
@@ -1302,8 +1579,7 @@ class SQLRuntimeStore:
         )
         if created_by_role == CreatorUserRole.END_USER:
             owner_clauses = [
-                (UploadFile.created_by_role == CreatorUserRole.END_USER)
-                & (UploadFile.created_by == run.end_user_id)
+                (UploadFile.created_by_role == CreatorUserRole.END_USER) & (UploadFile.created_by == run.end_user_id)
             ]
             if dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED:
                 linked_acc = session.scalar(
@@ -1317,13 +1593,13 @@ class SQLRuntimeStore:
                         EndUser.tenant_id == run.revision.tenant_id,
                         EndUser.account_id == linked_acc,
                     )
-                    owner_clauses.append(
-                        (UploadFile.created_by_role == CreatorUserRole.END_USER)
-                        & UploadFile.created_by.in_(sibling_eu_ids)
-                    )
-                    owner_clauses.append(
-                        (UploadFile.created_by_role == CreatorUserRole.ACCOUNT)
-                        & (UploadFile.created_by == linked_acc)
+                    owner_clauses.extend(
+                        [
+                            (UploadFile.created_by_role == CreatorUserRole.END_USER)
+                            & UploadFile.created_by.in_(sibling_eu_ids),
+                            (UploadFile.created_by_role == CreatorUserRole.ACCOUNT)
+                            & (UploadFile.created_by == linked_acc),
+                        ]
                     )
             stmt = stmt.where(or_(*owner_clauses))
         rows = session.scalars(stmt)
@@ -1389,6 +1665,7 @@ class SQLRuntimeStore:
                 session,
                 run.revision,
                 run.end_user_id,
+                internal_source=run.internal_source,
                 created_by_role=record.created_by_role,
                 version=record.version,
                 triggered_from=record.triggered_from,
@@ -1441,6 +1718,7 @@ class SQLRuntimeStore:
                 session,
                 run.revision,
                 run.end_user_id,
+                internal_source=run.internal_source,
                 created_by_role=record.created_by_role,
                 version=record.version,
                 triggered_from=record.triggered_from,
@@ -1526,9 +1804,23 @@ class SQLRuntimeStore:
                 )
             raise MissingPublicationError("Upload unavailable")
 
-    def publication(self, revision: Revision) -> Publication:
+    def publication(
+        self, revision: Revision, *, evaluation_account_id: str = "", internal_source: str = ""
+    ) -> Publication:
         """Return a scoped cacheable graph (published, trigger-pinned, or Studio draft) with validated children."""
         with self._sessions() as session:
+            if internal_source == "free-node":
+                from repositories.preview_runtime import free_graph
+
+                return Publication(published_dsl(free_graph(revision), policy=self._policy), {})
+            if internal_source == "preview":
+                return self._publication_data(session, _draft_publication(session, revision, lock=False))
+            if internal_source:
+                workflow = _internal_publication(session, revision, internal_source, lock=False)
+                return self._publication_data(session, workflow)
+            if evaluation_account_id:
+                workflow = _evaluation_publication(session, revision, evaluation_account_id, lock=False)
+                return self._publication_data(session, workflow)
             try:
                 workflow = _publication(session, revision, lock=False)
             except MissingPublicationError:
@@ -1538,43 +1830,11 @@ class SQLRuntimeStore:
                     workflow = _draft_publication(session, revision, lock=False)
             return self._publication_data(session, workflow)
 
-    def uploads(self, run: Run, task_id: str, file_ids: list[str]) -> list[Upload]:
-        """Return only owned uploads explicitly present in the running local task's saved system files."""
-        rev = run.revision
-        with self._sessions() as session:
-            _require_actor(session, rev, run.end_user_id)
-            inputs = session.scalar(
-                select(WorkflowRun.inputs).where(
-                    *self._owner(run, local_task_id=task_id),
-                    WorkflowRun.status == WorkflowExecutionStatus.RUNNING,
-                    WorkflowRun.type == WorkflowType.WORKFLOW,
-                    WorkflowRun.version != Workflow.VERSION_DRAFT,
-                    WorkflowRun.stop_requested_at.is_(None),
-                )
-            )
-            files = json.loads(inputs or "{}").get("sys.files") or []
-            allowed = {
-                resolve_local_file_record_id(f)
-                for f in files
-                if isinstance(f, dict) and f.get("transfer_method") == "local_file"
-            }
-            if not set(file_ids) <= allowed:
-                raise MissingPublicationError("Upload unavailable")
-            rows = session.scalars(
-                select(UploadFile).where(
-                    UploadFile.id.in_(file_ids),
-                    UploadFile.tenant_id == rev.tenant_id,
-                    UploadFile.created_by_role == CreatorUserRole.END_USER,
-                    UploadFile.created_by == run.end_user_id,
-                )
-            )
-            uploads = {f.id: Upload(f.id, f.key, f.size) for f in rows if 0 <= f.size <= 32 << 20}
-            if len(uploads) != len(file_ids):
-                raise MissingPublicationError("Upload unavailable")
-            return [uploads[file_id] for file_id in file_ids]
-
     def save_nodes(self, run: Run, nodes: list[NodeResult]) -> None:
         """Serialize batches against FinishRun. Repeated identical results are safe; conflicts roll back the batch."""
+        from services.workflow.inspector_events import publish_node_changed
+
+        changed = []
         with self._sessions.begin() as session:
             record = session.scalar(select(WorkflowRun).where(*self._owner(run)).with_for_update())
             if not record or not record.graph or record.status != WorkflowExecutionStatus.RUNNING:
@@ -1702,6 +1962,8 @@ class SQLRuntimeStore:
                             else (
                                 WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP
                                 if is_single_step_run
+                                else WorkflowNodeExecutionTriggeredFrom.RAG_PIPELINE_RUN
+                                if record.type == WorkflowType.RAG_PIPELINE
                                 else WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN
                             ),
                             triggered_from_workflow_id=caller_id,
@@ -1726,6 +1988,10 @@ class SQLRuntimeStore:
                     existing[item.execution_id] = item
                     indices.add(item.index)
                     record.total_steps = (record.total_steps or 0) + 1
+                    changed.append(item)
+
+        for item in changed:
+            publish_node_changed(workflow_run_id=run.run_id, node_id=item.node_id, status=item.status.value)
 
     def load_nodes(self, run: Run, after: int, limit: int) -> list[NodeResult]:
         """Read one page of standalone execution metadata after an exclusive start index."""
@@ -1796,33 +2062,43 @@ class SQLRuntimeStore:
         existing.runner_epoch = owner.runner_epoch if owner else 0
         existing.updated_at = now
 
-    def _resolve_single_container_variables(
+    def _resolve_debug_variables(
         self,
         session: Session,
         workflow: Workflow,
         user_id: str,
         container_node_id: str,
         user_inputs: dict[str, Any],
+        *,
+        single_step: bool,
+        reject_unread_inputs: bool,
+        issue_handle: SecretHandleFn | None,
     ) -> tuple[bytes, set[str]]:
-        """Resolve mock upstream and draft variables for Studio single_iteration / single_loop runs."""
-        from core.app.apps.workflow_app_runner import (
-            _WorkflowGraphConfig,
-            _WorkflowGraphNodeConfig,
+        """Resolve debug inputs for an authorized draft node; reject unknown keys before execution when requested."""
+        from core.workflow.system_variables import (
+            build_bootstrap_variables,
+            default_system_variables,
             inject_default_system_variable_mappings,
         )
-        from core.workflow.node_factory import resolve_workflow_node_class
-        from core.workflow.system_variables import build_bootstrap_variables, default_system_variables
         from core.workflow.variable_pool_initializer import add_variables_to_pool
-        from core.workflow.workflow_entry import WorkflowEntry
         from graphon.file import File
         from graphon.runtime import VariablePool
         from graphon.variable_loader import DUMMY_VARIABLE_LOADER
         from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
+        from services.workflow.node_schemas import resolve_workflow_node_class
+        from services.workflow_debug_graph import (
+            _WorkflowGraphConfig,
+            _WorkflowGraphNodeConfig,
+        )
         from services.workflow_draft_variable_service import WorkflowDraftVariableService
-        from services.workflow_node_variables import load_additional_node_variables
+        from services.workflow_node_variables import load_additional_node_variables, map_debug_inputs
+        from services.workflow_node_variables import reject_unread_inputs as validate_inputs
 
         WorkflowDraftVariableService(session).prefill_conversation_variable_default_values(workflow, user_id=user_id)
-        pruned_raw, _ = prune_single_container_graph(workflow.graph_dict, container_node_id)
+        if single_step:
+            pruned_raw = single_step_graph(workflow.graph_dict, container_node_id)
+        else:
+            pruned_raw, _ = prune_single_container_graph(workflow.graph_dict, container_node_id)
         source_graph = _WorkflowGraphConfig.model_validate(pruned_raw)
         selected_nodes = [_WorkflowGraphNodeConfig.model_validate(n) for n in pruned_raw["nodes"]]
         graph_config = {
@@ -1834,7 +2110,11 @@ class SQLRuntimeStore:
         if target_node is None:
             raise UnsupportedWorkflowError("Container node unavailable")
         node_type = target_node.data.type
-        node_cls = resolve_workflow_node_class(node_type=node_type, node_version=str(target_node.data.version))
+        if single_step and is_start_node_type(node_type):
+            return b"", set()
+        node_cls = resolve_workflow_node_class(
+            node_type=node_type, node_version=str(target_node.data.version), node_data=target_node.data
+        )
         variable_pool = VariablePool()
         add_variables_to_pool(
             variable_pool,
@@ -1852,7 +2132,12 @@ class SQLRuntimeStore:
             )
         ).all()
         for dv in draft_rows:
-            variable_pool.add((dv.node_id, dv.name), dv.get_value(session=session))
+            value = dv.get_value(session=session)
+            if isinstance(value, SecretSegment):
+                if issue_handle is None:
+                    raise UnsupportedWorkflowError("Draft secrets require opaque handle issuance")
+                value = SecretSegment(value=issue_handle(_draft_secret_key(dv)))
+            variable_pool.add((dv.node_id, dv.name), value)
 
         try:
             variable_mapping: dict[str, Sequence[str]] = dict(
@@ -1882,7 +2167,9 @@ class SQLRuntimeStore:
                 user_inputs=node_user_inputs,
             )
         )
-        WorkflowEntry.mapping_user_inputs_to_variable_pool(
+        if reject_unread_inputs:
+            validate_inputs(variable_mapping, node_user_inputs)
+        map_debug_inputs(
             variable_mapping=variable_mapping,
             user_inputs=node_user_inputs,
             variable_pool=variable_pool,
@@ -1919,6 +2206,8 @@ class SQLRuntimeStore:
             if base_sel in seen_selectors:
                 continue
             seg = variable_pool.get(base_sel)
+            if isinstance(seg, SecretSegment) and not seg.value.startswith("__DIFY_SECRET_HANDLE__:"):
+                raise UnsupportedWorkflowError("A secret draft input requires an opaque handle")
             if seg is not None:
                 seen_selectors.add(base_sel)
                 entries.append([list(base_sel), _encode_pool_val(seg.value)])
@@ -1945,7 +2234,8 @@ class SQLRuntimeStore:
         """Insert RUNNING once after scoped publication/draft/trigger and actor checks; failures roll back."""
         rev = run.revision
         is_single_container = execution_mode in SINGLE_CONTAINER_EXECUTION_MODES
-        is_draft = execution_mode == RuntimeExecutionMode.DRAFT or is_single_container
+        single_step = execution_mode == RuntimeExecutionMode.SINGLE_STEP
+        is_draft = execution_mode == RuntimeExecutionMode.DRAFT or is_single_container or single_step
         effective_invoke = (
             InvokeFrom.DEBUGGER
             if is_draft
@@ -1968,8 +2258,80 @@ class SQLRuntimeStore:
         with self._sessions.begin() as session:
             app_log_created_from: WorkflowAppLogCreatedFrom | None = None
             web_passport_actor: EndUser | None = None
-            if is_draft:
+            pipeline_context = None
+            if run.internal_source == "free-node":
+                from repositories.preview_runtime import free_graph
+
+                graph = free_graph(rev, run)
+                if not single_step or json.loads(graph)["nodes"][0]["id"] != root_node_id:
+                    raise UnsupportedWorkflowError("Unexpected free node target")
+                query_value = json.loads(inputs).get(f"{root_node_id}.query")
+                if not isinstance(query_value, str):
+                    raise UnsupportedWorkflowError("Missing node query")
+                return StartRunData(
+                    environment=b"{}",
+                    publication=Publication(published_dsl(graph, policy=self._policy), {}),
+                    uploads=[],
+                    prepopulated_variables=json.dumps({"entries": [[[root_node_id, "query"], query_value]]}).encode(),
+                )
+            if run.internal_source == "pipeline":
+                from repositories.pipeline_runtime import pipeline_inputs
+
+                workflow = _internal_publication(session, rev, run.internal_source, lock=True)
+                if (workflow.version == Workflow.VERSION_DRAFT) != is_draft or run.internal_actor_role != "account":
+                    raise UnsupportedWorkflowError("Incorrect pipeline invocation")
+                account = _require_account(session, rev, run.end_user_id)
+                pipeline_context = pipeline_inputs(
+                    session, workflow, root_node_id, parsed_extras, single_step or is_single_container
+                )
+                actor_user_id = account.id
+                created_by_role = CreatorUserRole.ACCOUNT
+                triggered_from = (
+                    WorkflowRunTriggeredFrom.RAG_PIPELINE_DEBUGGING
+                    if pipeline_context["invoke_from"] == "debugger"
+                    else WorkflowRunTriggeredFrom.RAG_PIPELINE_RUN
+                )
+                invoke_from_enum = ModelInvokeFrom.DEBUGGER if is_draft else ModelInvokeFrom.SERVICE_API
+                conv_from_source = ConversationFromSource.CONSOLE
+                from_end_user_id = None
+                from_account_id = account.id
+            elif run.internal_source and run.internal_source != "preview":
+                if is_draft or effective_invoke != run.internal_source or root_node_id or conn_ctx is not None:
+                    raise UnsupportedWorkflowError("Invalid internal workflow invocation")
+                workflow = _internal_publication(session, rev, run.internal_source, lock=True)
+                triggered_from = WorkflowRunTriggeredFrom.APP_RUN
+                invoke_from_enum = ModelInvokeFrom.SERVICE_API
+                if run.internal_actor_role == UserFrom.ACCOUNT:
+                    account = _require_account(session, rev, run.end_user_id)
+                    actor_user_id = account.id
+                    created_by_role = CreatorUserRole.ACCOUNT
+                    conv_from_source = ConversationFromSource.CONSOLE
+                    from_end_user_id = None
+                    from_account_id = account.id
+                else:
+                    internal_actor = _internal_end_user(session, rev, run.end_user_id, run.internal_source)
+                    actor_user_id = internal_actor.session_id
+                    created_by_role = CreatorUserRole.END_USER
+                    conv_from_source = ConversationFromSource.API
+                    from_end_user_id = run.end_user_id
+                    from_account_id = None
+            elif run.evaluation_task_id:
+                if is_draft or effective_invoke != InvokeFrom.SERVICE_API or root_node_id or conn_ctx is not None:
+                    raise UnsupportedWorkflowError("Invalid evaluation scope")
+                workflow = _evaluation_publication(session, rev, run.end_user_id, lock=True)
+                actor_user_id = run.end_user_id
+                created_by_role = CreatorUserRole.ACCOUNT
+                triggered_from = WorkflowRunTriggeredFrom.APP_RUN
+                invoke_from_enum = ModelInvokeFrom.SERVICE_API
+                conv_from_source = ConversationFromSource.CONSOLE
+                from_end_user_id = None
+                from_account_id = run.end_user_id
+            elif is_draft:
                 workflow = _draft_publication(session, rev, lock=True)
+                if run.internal_source == "preview":
+                    from repositories.preview_runtime import preview_owner
+
+                    preview_owner(session, run, root_node_id)
                 account = _require_account(session, rev, run.end_user_id)
                 actor_user_id = account.id
                 created_by_role = CreatorUserRole.ACCOUNT
@@ -2136,6 +2498,8 @@ class SQLRuntimeStore:
                 if root_node_id not in node_ids:
                     raise MissingPublicationError("Root node unavailable")
             parsed_inputs = json.loads(inputs or "{}")
+            if "__single_container_run__" in parsed_inputs:
+                raise ValueError("Reserved workflow input")
             raw_top_files = json.loads(files_json or "[]")
             if not isinstance(raw_top_files, list) or len(raw_top_files) > 32:
                 raise ValueError("Invalid workflow files_json")
@@ -2148,18 +2512,43 @@ class SQLRuntimeStore:
                         top_local_file_ids.add(fid)
             prepopulated_variables = b""
             extra_file_ids: set[str] = set()
-            if is_single_container:
+            if is_single_container or single_step:
                 if not root_node_id:
-                    raise UnsupportedWorkflowError("Single container run requires root_node_id")
-                pruned_graph_dict, _ = prune_single_container_graph(workflow.graph_dict, root_node_id)
-                llm_env_vars = parse_llm_env_vars(workflow._environment_variables)
-                published_dsl(json.dumps(pruned_graph_dict), policy=self._policy, llm_env_vars=llm_env_vars)
+                    raise UnsupportedWorkflowError("Missing debug node")
+                if is_single_container:
+                    pruned_graph_dict, _ = prune_single_container_graph(workflow.graph_dict, root_node_id)
+                    llm_env_vars = parse_llm_env_vars(workflow._environment_variables)
+                    published_dsl(
+                        json.dumps(pruned_graph_dict),
+                        policy=self._policy,
+                        llm_env_vars=llm_env_vars,
+                        pipeline=pipeline_context is not None,
+                    )
                 publication = self._publication_data(session, workflow, None)
-                prepopulated_variables, extra_file_ids = self._resolve_single_container_variables(
-                    session, workflow, run.end_user_id, root_node_id, parsed_inputs
+                prepopulated_variables, extra_file_ids = self._resolve_debug_variables(
+                    session,
+                    workflow,
+                    run.end_user_id,
+                    root_node_id,
+                    parsed_inputs,
+                    single_step=single_step,
+                    reject_unread_inputs=single_step and parsed_extras.get("reject_unread_inputs") is True,
+                    issue_handle=secret_handle_fn,
                 )
             else:
                 publication = self._publication_data(session, workflow, inputs)
+                if workflow.resolved_kind == WorkflowKind.SNIPPET:
+                    from core.workflow.snippet_start import get_compatible_start_aliases
+
+                    start_id = next(
+                        (n["id"] for n in workflow.graph_dict["nodes"] if n.get("data", {}).get("type") == "start"),
+                        None,
+                    )
+                    aliases = get_compatible_start_aliases(workflow_kind=workflow.resolved_kind, root_node_id=start_id)
+                    if aliases:
+                        prepopulated_variables = json.dumps(
+                            {"entries": [[[alias, k], v] for alias in aliases for k, v in parsed_inputs.items()]}
+                        ).encode()
             if publication.tools and not self._allow_tools:
                 uploads = self._text_uploads(
                     session, run, set(named_uploads(workflow.graph, inputs).values()), created_by_role=created_by_role
@@ -2202,7 +2591,7 @@ class SQLRuntimeStore:
             if top_files:
                 sys_vars["files"] = cast(JsonValue, top_files)
             started_at = naive_utc_now()
-            is_chat = workflow.type == WorkflowType.CHAT and not is_single_container
+            is_chat = workflow.type == WorkflowType.CHAT and not (is_single_container or single_step)
             conv_id = ""
             msg_id = ""
             conv_vars_json = b"{}"
@@ -2442,9 +2831,22 @@ class SQLRuntimeStore:
                     allow_nan=False,
                 )
             else:
-                if conversation_id or parent_message_id or query:
+                if single_step:
+                    sys_vars["query"] = query
+                    if workflow.type == WorkflowType.CHAT and any(
+                        n.get("id") == root_node_id and is_start_node_type(n.get("data", {}).get("type", ""))
+                        for n in workflow.graph_dict["nodes"]
+                    ):
+                        from services.workflow_draft_variable_service import WorkflowDraftVariableService
+
+                        chat_app = session.get_one(App, rev.app_id)
+                        sys_vars["conversation_id"] = WorkflowDraftVariableService(session).get_or_create_conversation(
+                            account_id=run.end_user_id, app=chat_app, workflow=workflow
+                        )
+                        sys_vars["dialogue_count"] = 1
+                if conversation_id or parent_message_id or (query and not single_step):
                     raise UnsupportedWorkflowError("Only chatflow runs accept conversation fields")
-                if is_single_container:
+                if is_single_container or single_step:
                     run_inputs_json = json.dumps(
                         {**parsed_inputs, "__single_container_run__": True},
                         sort_keys=True,
@@ -2459,7 +2861,28 @@ class SQLRuntimeStore:
                 else:
                     run_inputs_json = inputs
 
+            if pipeline_context is not None:
+                sys_vars.update({k: v for k, v in pipeline_context.items() if k not in {"credential_actor", "root"}})
+                run_inputs_json = json.dumps({**json.loads(run_inputs_json), "__pipeline__": pipeline_context})
+                if not (is_single_container or single_step):
+                    scoped = {}
+                    for variable in workflow.rag_pipeline_variables or []:
+                        owner = variable["belong_to_node_id"]
+                        name = variable["variable"]
+                        if owner in (root_node_id, "shared") and name in parsed_inputs:
+                            scoped.setdefault(owner, {})[name] = parsed_inputs[name]
+                    prepopulated_variables = json.dumps(
+                        {"entries": [[["rag", key], value] for key, value in scoped.items()]}
+                    ).encode()
             system_variables = json.dumps(sys_vars, allow_nan=False).encode()
+            if run.internal_source == "preview":
+                return StartRunData(
+                    environment=environment,
+                    publication=publication,
+                    uploads=uploads,
+                    system_variables=system_variables,
+                    prepopulated_variables=prepopulated_variables,
+                )
             serialized_conn_ctx: str | None = None
             if conn_ctx is not None:
                 from repositories.entities.workflow_execution import serialize_connection_context
@@ -2517,11 +2940,16 @@ class SQLRuntimeStore:
                 extras=parsed_extras,
             )
 
-    def load_draft_variables(self, run: Run, node_ids: list[str]) -> dict[str, dict[str, JsonValue]]:
-        """Load persisted Studio draft variables scoped to the active draft run's app and Account."""
+    def load_draft_variables(
+        self, run: Run, node_ids: list[str], *, issue_handle: SecretHandleFn
+    ) -> dict[str, dict[str, JsonValue]]:
+        """Load an active draft actor's variables; only opaque references may cross the Host for secrets."""
         with self._sessions() as session:
-            row = self._active_snapshot(session, run)
-            if row.version != Workflow.VERSION_DRAFT:
+            if run.internal_source == "preview":
+                from repositories.preview_runtime import preview_owner
+
+                preview_owner(session, run)
+            elif self._active_snapshot(session, run).version != Workflow.VERSION_DRAFT:
                 raise UnsupportedWorkflowError("Draft variables require a draft run")
             stmt = select(WorkflowDraftVariable).where(
                 WorkflowDraftVariable.app_id == run.revision.app_id,
@@ -2532,18 +2960,51 @@ class SQLRuntimeStore:
             result: dict[str, dict[str, JsonValue]] = {}
             for draft_var in session.scalars(stmt).all():
                 seg = draft_var.get_value(session=session)
-                result.setdefault(draft_var.node_id, {})[draft_var.name] = cast(JsonValue, seg.to_object())
+                result.setdefault(draft_var.node_id, {})[draft_var.name] = (
+                    issue_handle(_draft_secret_key(draft_var))
+                    if isinstance(seg, SecretSegment)
+                    else cast(JsonValue, seg.to_object())
+                )
             return result
 
-    def save_draft_variables(self, run: Run, variables_by_node: dict[str, dict[str, JsonValue]]) -> None:
-        """Upsert Studio draft node outputs for the active draft run's app and Account."""
+    def save_draft_variables(
+        self, run: Run, variables_by_node: dict[str, dict[str, JsonValue]], *, secrets: Mapping[str, str]
+    ) -> None:
+        """Store exact active handles as typed secrets; never expand embedded references into plain outputs."""
         with self._sessions.begin() as session:
             row = self._active_snapshot(session, run)
             if row.version != Workflow.VERSION_DRAFT:
                 raise UnsupportedWorkflowError("Draft variables require a draft run")
+            executions = dict(
+                session.execute(
+                    select(NodeRow.node_id, NodeRow.id)
+                    .where(
+                        NodeRow.workflow_run_id == run.run_id,
+                        NodeRow.tenant_id == run.revision.tenant_id,
+                        NodeRow.workflow_id == run.revision.revision_id,
+                        NodeRow.app_id == run.revision.app_id,
+                        NodeRow.node_id.in_(variables_by_node),
+                    )
+                    .order_by(NodeRow.index)
+                )
+                .tuples()
+                .all()
+            )
             for node_id, values in variables_by_node.items():
+                if node_id not in executions:
+                    raise MissingPublicationError("Draft node execution unavailable")
                 for name, raw_value in values.items():
-                    segment = build_segment(raw_value)
+                    if isinstance(raw_value, str) and raw_value in secrets:
+                        segment = SecretSegment(value=secrets[raw_value])
+                    else:
+                        encoded = json.dumps(raw_value, ensure_ascii=False, allow_nan=False)
+                        if "__DIFY_SECRET_HANDLE__:" in encoded:
+                            for handle in secrets:
+                                encoded = encoded.replace(handle, "*" * 20)
+                            if "__DIFY_SECRET_HANDLE__:" in encoded:
+                                raise ValueError("Unknown draft secret handle")
+                            raw_value = json.loads(encoded)
+                        segment = build_segment(raw_value)
                     existing = session.scalar(
                         select(WorkflowDraftVariable).where(
                             WorkflowDraftVariable.app_id == run.revision.app_id,
@@ -2554,6 +3015,8 @@ class SQLRuntimeStore:
                     )
                     if existing is not None:
                         existing.set_value(segment)
+                        existing.node_execution_id = executions[node_id]
+                        existing.last_edited_at = None
                         existing.updated_at = naive_utc_now()
                     else:
                         session.add(
@@ -2563,7 +3026,7 @@ class SQLRuntimeStore:
                                 node_id=node_id,
                                 name=name,
                                 value=segment,
-                                node_execution_id=run.run_id,
+                                node_execution_id=executions[node_id],
                             )
                         )
 
@@ -2636,11 +3099,7 @@ class SQLRuntimeStore:
                     .limit(1)
                 )
                 if existing_af is None:
-                    msg_role = (
-                        CreatorUserRole.ACCOUNT
-                        if msg.from_account_id is not None
-                        else CreatorUserRole.END_USER
-                    )
+                    msg_role = CreatorUserRole.ACCOUNT if msg.from_account_id is not None else CreatorUserRole.END_USER
                     msg_actor = msg.from_account_id or msg.from_end_user_id or run.end_user_id
                     new_af_rows: list[MessageFile] = []
                     for af in assistant_files:
@@ -2705,20 +3164,24 @@ class SQLRuntimeStore:
                 for m in reversed(rows)
             ]
 
-    def active_run_env(self, run: Run, *, local_task_id: str | None = None) -> RunEnvData:
+    def active_run_env(self, run: Run) -> RunEnvData:
         """Load host-only LLM, plain, and decrypted secret env vars for an active run."""
         with self._sessions() as session:
-            if local_task_id is not None:
-                _require_actor(session, run.revision, run.end_user_id)
+            if run.internal_source == "free-node":
+                return RunEnvData()
             exists_run = session.scalar(
                 select(WorkflowRun.id).where(
-                    *self._owner(run, local_task_id=local_task_id),
+                    *self._owner(run),
                     WorkflowRun.status == WorkflowExecutionStatus.RUNNING,
-                    WorkflowRun.type.in_((WorkflowType.WORKFLOW, WorkflowType.CHAT)),
+                    WorkflowRun.type.in_((WorkflowType.WORKFLOW, WorkflowType.CHAT, WorkflowType.RAG_PIPELINE)),
                     WorkflowRun.stop_requested_at.is_(None),
                 )
             )
-            if not exists_run:
+            if run.internal_source == "preview":
+                from repositories.preview_runtime import preview_owner
+
+                preview_owner(session, run)
+            elif not exists_run:
                 raise MissingPublicationError("Active run unavailable")
             workflow = session.scalar(
                 select(Workflow).where(
@@ -2727,15 +3190,25 @@ class SQLRuntimeStore:
                     Workflow.app_id == run.revision.app_id,
                 )
             )
-            if workflow is None or not workflow._environment_variables:
+            if workflow is None:
                 return RunEnvData()
-            llm_vars = parse_llm_env_vars(workflow._environment_variables)
+            llm_vars = parse_llm_env_vars(workflow._environment_variables or "{}")
             variables = load_environment_variables(
                 tenant_id=run.revision.tenant_id,
-                serialized_variables=workflow._environment_variables,
+                serialized_variables=workflow._environment_variables or "{}",
             )
             plain_env: dict[str, str] = {}
             secret_env: dict[str, str] = {}
+            if workflow.version == Workflow.VERSION_DRAFT:
+                draft_secrets = session.scalars(
+                    select(WorkflowDraftVariable).where(
+                        WorkflowDraftVariable.app_id == run.revision.app_id,
+                        WorkflowDraftVariable.user_id == run.end_user_id,
+                        WorkflowDraftVariable.value_type == SegmentType.SECRET,
+                    )
+                )
+                for draft_secret in draft_secrets:
+                    secret_env[_draft_secret_key(draft_secret)] = str(draft_secret.get_value(session=session).value)
             for variable in variables:
                 if isinstance(variable, LLMEnvironmentVariable):
                     continue
@@ -2745,38 +3218,46 @@ class SQLRuntimeStore:
                     plain_env[variable.name] = str(variable.value)
             return RunEnvData(llm_vars=llm_vars, plain_env=plain_env, secret_env=secret_env)
 
-    def active_graph(self, run: Run, *, local_task_id: str | None, tool_path: tuple[str, ...]) -> str:
+    def active_graph(self, run: Run, *, tool_path: tuple[str, ...]) -> str:
         """Check live ownership before resolving child edges. Local tasks can only access the root."""
         with self._sessions() as session:
-            if local_task_id is not None:
-                _require_actor(session, run.revision, run.end_user_id)
-                if run.revision.generation or not local_task_id:
-                    raise MissingPublicationError("Active run unavailable")
+            if run.internal_source in ("preview", "free-node"):
+                from repositories.preview_runtime import free_graph, preview_owner
+
+                if tool_path or run.internal_actor_role != "account":
+                    raise MissingPublicationError("Invalid preview scope")
+                return (
+                    free_graph(run.revision, run)
+                    if run.internal_source == "free-node"
+                    else preview_owner(session, run)[1]
+                )
             graph = session.scalar(
                 select(WorkflowRun.graph).where(
-                    *self._owner(run, local_task_id=local_task_id),
+                    *self._owner(run),
                     WorkflowRun.status == WorkflowExecutionStatus.RUNNING,
-                    WorkflowRun.type.in_((WorkflowType.WORKFLOW, WorkflowType.CHAT)),
+                    WorkflowRun.type.in_((WorkflowType.WORKFLOW, WorkflowType.CHAT, WorkflowType.RAG_PIPELINE)),
                     WorkflowRun.stop_requested_at.is_(None),
                 )
             )
             if not graph:
                 raise MissingPublicationError("Active run unavailable")
             if tool_path:
-                if local_task_id or not (self._allow_tools or self._policy.allow_workflow_tools):
+                if not (self._allow_tools or self._policy.allow_workflow_tools):
                     raise MissingPublicationError("Workflow Tool unavailable")
                 return resolve_tool_graph(session, run.revision, graph, tool_path)
             return graph
 
     @staticmethod
-    def _owner(run: Run, *, local_task_id: str | None = None):
+    def _owner(run: Run):
         """Bind callbacks to the same persisted workflow and actor across published and draft surfaces."""
         rev = run.revision
-        if local_task_id is not None:
+        if run.internal_source == "pipeline":
             actor_match = (
-                (WorkflowRun.created_by_role == CreatorUserRole.END_USER)
-                & (WorkflowRun.triggered_from == WorkflowRunTriggeredFrom.APP_RUN)
-                & (WorkflowRun.version != Workflow.VERSION_DRAFT)
+                (WorkflowRun.type == WorkflowType.RAG_PIPELINE)
+                & (WorkflowRun.created_by_role == CreatorUserRole.ACCOUNT)
+                & WorkflowRun.triggered_from.in_(
+                    (WorkflowRunTriggeredFrom.RAG_PIPELINE_DEBUGGING, WorkflowRunTriggeredFrom.RAG_PIPELINE_RUN)
+                )
             )
         else:
             published_sources = (
@@ -2798,7 +3279,7 @@ class SQLRuntimeStore:
             )
         return (
             WorkflowRun.id == run.run_id,
-            WorkflowRun.task_id == (local_task_id or run.task_id),
+            WorkflowRun.task_id == run.task_id,
             WorkflowRun.tenant_id == rev.tenant_id,
             WorkflowRun.app_id == rev.app_id,
             WorkflowRun.workflow_id == rev.revision_id,
@@ -2808,6 +3289,9 @@ class SQLRuntimeStore:
 
     def finish(self, run: Run, result: Result, *, trigger_delivery_id: str = "") -> None:
         """Settle only a matching running record, even if the publication has since changed."""
+        if run.internal_source in ("preview", "free-node"):
+            # The synchronous preview caller owns its terminal node row. There is no WorkflowRun.
+            return
         owner = self._owner(run)
         terminal = WorkflowExecutionStatus[result.status.value]
         with self._sessions.begin() as session:
@@ -2896,3 +3380,6 @@ class SQLRuntimeStore:
                     .where(Message.workflow_run_id == run.run_id, Message.app_id == run.revision.app_id)
                     .values(**msg_values)
                 )
+        from services.workflow.inspector_events import publish_workflow_completed
+
+        publish_workflow_completed(workflow_run_id=run.run_id, status=terminal.value)

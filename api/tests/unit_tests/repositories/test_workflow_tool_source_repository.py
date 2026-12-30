@@ -392,9 +392,6 @@ def test_running_tool_keeps_materialized_definition_after_republication(
     sqlite_session_factory: sessionmaker[Session],
     resuming: bool,
 ) -> None:
-    from core.workflow.node_factory import DifyNodeFactory
-    from core.workflow.node_runtime import build_knowledge_index_files
-    from core.workflow.workflow_tool_container_handler import WorkflowToolContainerHandler
     from graphon.engine import Engine
     from graphon.engine_events import NodeRunSucceededEvent
     from graphon.engine_events.graph import GraphRunSucceededEvent
@@ -402,6 +399,9 @@ def test_running_tool_keeps_materialized_definition_after_republication(
     from graphon.nodes.tool.entities import ToolNodeData
     from graphon.runtime import RuntimeState, VariablePool
     from services.workflow_tool_source_service import WorkflowToolSourceService
+    from tests.helpers.node_factory import DifyNodeFactory
+    from tests.helpers.node_runtime import build_knowledge_index_files
+    from tests.helpers.workflow_tool_container_handler import WorkflowToolContainerHandler
     from tests.workflow_test_utils import build_test_graph_init_params
 
     _save_source(sqlite_session_factory)

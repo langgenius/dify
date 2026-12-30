@@ -3,9 +3,8 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Generator, Mapping, Sequence
-from functools import singledispatchmethod
 from hashlib import sha256
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 from dify_agent.protocol import CancelRunRequest
 from dify_agent.protocol.snapshot import SessionSnapshot
@@ -34,9 +33,8 @@ from core.tools.entities.common_entities import I18nObjectDict
 from core.tools.entities.tool_entities import EmojiIconDict
 from core.workflow.agent_log_events import (
     AgentLogEvent,
-    NodeRunAgentLogEvent,
-    node_run_agent_log_event,
 )
+from core.workflow.host_operation import HostOperation
 from core.workflow.node_execution_process_data import (
     AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY,
     AGENT_SESSION_BRANCH_KEY,
@@ -45,7 +43,7 @@ from core.workflow.node_execution_process_data import (
     WORKFLOW_TOOL_INVOCATION_ID_KEY,
 )
 from core.workflow.system_variables import SystemVariableKey, get_system_text
-from graphon.engine_events import NodeEvent, NodeRunPauseRequestedEvent
+from graphon.engine_events import NodeRunPauseRequestedEvent
 from graphon.enums import (
     BuiltinNodeTypes,
     ErrorStrategy,
@@ -60,13 +58,10 @@ from graphon.node_events import (
     StreamChunkEvent,
     StreamCompletedEvent,
 )
-from graphon.nodes.base.node import Node
-from graphon.nodes.base.variable_template_parser import VariableTemplateParser
 from graphon.runtime.container_state import IterationFrameState, IterationRunState
 from graphon.runtime.execution import ROOT_FRAME_ID, GraphExecution
-from models.agent_config_entities import WorkflowNodeJobConfig, WorkflowOutputRoutes
+from models.agent_config_entities import WorkflowNodeJobConfig
 from services.agent.knowledge_citations import knowledge_sources_from_stream_event
-from services.agent.prompt_mentions import extract_workflow_node_output_selectors
 from services.agent_calls.logs import AgentCallThinking
 
 from .binding_resolver import WorkflowAgentBindingError, WorkflowAgentBindingResolver
@@ -116,7 +111,7 @@ type _TerminalAgentBackendEvent = (
 )
 
 
-class DifyAgentNode(Node[DifyAgentNodeData]):
+class AgentBackendOperation(HostOperation):
     """Execute a frozen node job and select one workflow exit on success.
 
     Enabled routing selects a stable route ID through the required ``switch``
@@ -147,7 +142,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         root_graph_config: Mapping[str, Any] | None = None,
         output_file_authority: WorkflowOutputFileAuthority | None = None,
     ) -> None:
-        super().__init__(
+        self._initialize(
             node_id=node_id,
             data=data,
             init_params=init_params,
@@ -223,33 +218,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         branch_path = json.dumps(list(reversed(branches)), separators=(",", ":"))
         return sha256(branch_path.encode()).hexdigest()
 
-    @classmethod
-    @override
-    def version(cls) -> str:
-        return "2"
-
-    @override
-    def populate_start_event(self, event) -> None:
-        event.extras["agent_node"] = {"version": "2", "agent_node_kind": self.node_data.agent_node_kind}
-
-    @override
-    @singledispatchmethod
-    def _dispatch(  # pyrefly: ignore[missing-override-decorator]
-        self, event: NodeEventPayload
-    ) -> NodeEvent:
-        return super()._dispatch(event)
-
-    @_dispatch.register
-    def _dispatch_agent_log(self, event: AgentLogEvent) -> NodeRunAgentLogEvent:
-        return node_run_agent_log_event(
-            event,
-            execution_id=self.execution_id,
-            node_id=self._node_id,
-            node_type=self.node_type,
-        )
-
-    @override
-    def _run(self) -> Generator[NodeEventPayload | NodeRunPauseRequestedEvent]:
+    def invoke(self) -> Generator[NodeEventPayload | NodeRunPauseRequestedEvent]:
         inputs: dict[str, Any] = {}
         process_data: dict[str, Any] = {}
         metadata: dict[str, Any] = {
@@ -1151,36 +1120,3 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             event.delta
         )
         metadata["agent_backend"] = agent_backend
-
-    @classmethod
-    @override
-    def _extract_variable_selector_to_variable_mapping(
-        cls,
-        *,
-        graph_config: Mapping[str, Any],
-        node_id: str,
-        node_data: DifyAgentNodeData,
-    ) -> Mapping[str, Sequence[str]]:
-        """Map each task or enabled route dependency to one debug input key.
-
-        Task mentions use the publish parser. Enabled route conditions use
-        Graphon template selectors, including environment and system variables;
-        disabled jobs do not load their saved conditions. Both parsers produce
-        selectors without loading or modifying the referenced values.
-        """
-        del graph_config
-
-        if isinstance(node_data, Mapping):
-            task = node_data.get("agent_task", "")
-            routes = WorkflowOutputRoutes.model_validate(node_data.get("agent_output_routes", {}))
-        else:
-            task = node_data.agent_task
-            routes = node_data.agent_output_routes
-        selectors = list(extract_workflow_node_output_selectors(task))
-        if routes.enabled:
-            for route in routes.routes:
-                selectors.extend(
-                    tuple(selector.value_selector)
-                    for selector in VariableTemplateParser(template=route.name).extract_variable_selectors()
-                )
-        return {f"{node_id}.#{'.'.join(selector)}#": list(selector) for selector in dict.fromkeys(selectors)}

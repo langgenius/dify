@@ -20,12 +20,8 @@ import services.app_generate_service as ags_module
 from controllers.service_api.app.error import NotWorkflowAppError
 from controllers.service_api.app.workflow_events import WorkflowEventsApi
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
-from core.app.apps.advanced_chat.generate_task_pipeline import ConversationSnapshot, MessageSnapshot, WorkflowSnapshot
-from core.app.apps.common import workflow_response_converter
-from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
 from core.app.apps.draft_variable_saver import DraftVariableSaver, NoopDraftVariableSaver
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.entities.app_invoke_entities import (
     AdvancedChatAppGenerateEntity,
     InvokeFrom,
@@ -63,7 +59,11 @@ from repositories.api_workflow_node_execution_repository import WorkflowNodeExec
 from repositories.entities.workflow_pause import WorkflowPauseEntity
 from services.app_generate_service import AppGenerateService
 from services.workflow_event_snapshot_service import _build_paused_snapshot_events
+from tests.helpers import workflow_response_converter
+from tests.helpers.advanced_chat_generate_task_pipeline import ConversationSnapshot, MessageSnapshot, WorkflowSnapshot
+from tests.helpers.app_queue_manager import WorkflowAppQueueManager
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.workflow_response_converter import WorkflowResponseConverter
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 """Dedicated tests for HITL behavior exposed through the Service API."""
@@ -476,7 +476,7 @@ class TestHitlServiceApi:
         assert isinstance(snapshot_session_maker, sessionmaker)
         assert snapshot_session_maker.kw["bind"] is sqlite_engine
 
-    def test_advanced_chat_blocking_injects_pause_state_config(
+    def test_advanced_chat_blocking_dispatches_to_runner(
         self,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
@@ -487,12 +487,10 @@ class TestHitlServiceApi:
         workflow = _workflow()
         monkeypatch.setattr(AppGenerateService, "_get_workflow", lambda *args, **kwargs: workflow)
         sqlite_session_maker = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
-        monkeypatch.setattr(ags_module.session_factory, "get_session_maker", lambda: sqlite_session_maker)
-
-        generator_instance = MagicMock()
-        generator_instance.generate.return_value = {"result": "advanced-blocking"}
-        generator_instance.convert_to_event_stream.side_effect = lambda payload: payload
-        monkeypatch.setattr(ags_module, "AdvancedChatAppGenerator", lambda **_kwargs: generator_instance)
+        request = object()
+        monkeypatch.setattr(ags_module, "selected_chatflow_request", lambda **_kwargs: request)
+        dispatch = MagicMock(return_value={"result": "advanced-blocking"})
+        monkeypatch.setattr(ags_module, "dispatch_remote", dispatch)
 
         app_model = _hitl_service_api_app(app_id="app-id", tenant_id="tenant-id", mode=AppMode.ADVANCED_CHAT)
         user = _hitl_service_api_end_user(user_id="user-id", app_id="app-id", tenant_id="tenant-id")
@@ -508,15 +506,14 @@ class TestHitlServiceApi:
             )
 
         assert result == {"result": "advanced-blocking"}
-        call_kwargs = generator_instance.generate.call_args.kwargs
+        assert dispatch.call_args.args == (request,)
+        call_kwargs = dispatch.call_args.kwargs
         assert call_kwargs["streaming"] is False
-        assert call_kwargs["pause_state_config"] is not None
-        assert call_kwargs["pause_state_config"].session_factory is sqlite_session_maker
-        assert call_kwargs["pause_state_config"].state_owner_user_id == "owner-id"
+        assert call_kwargs["chat"] is True
 
     # Blocking payload contract
     def test_advanced_chat_blocking_pause_payload_contract(self) -> None:
-        from core.app.apps.advanced_chat.generate_response_converter import AdvancedChatAppGenerateResponseConverter
+        from tests.helpers.advanced_chat_generate_response_converter import AdvancedChatAppGenerateResponseConverter
 
         response = AdvancedChatAppGenerateResponseConverter.convert_blocking_full_response(
             _build_advanced_chat_paused_blocking_response()
@@ -530,7 +527,7 @@ class TestHitlServiceApi:
         assert "human_input_forms" not in response["data"]
 
     def test_workflow_blocking_pause_payload_contract(self) -> None:
-        from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
+        from tests.helpers.workflow_generate_response_converter import WorkflowAppGenerateResponseConverter
 
         response = WorkflowAppGenerateResponseConverter.convert_blocking_full_response(
             _build_workflow_paused_blocking_response()
@@ -546,7 +543,7 @@ class TestHitlServiceApi:
 
     def test_advanced_chat_blocking_pipeline_pause_payload_contract(self) -> None:
         from core.app.app_config.entities import AppAdditionalFeatures
-        from core.app.apps.advanced_chat.generate_task_pipeline import AdvancedChatAppGenerateTaskPipeline
+        from tests.helpers.advanced_chat_generate_task_pipeline import AdvancedChatAppGenerateTaskPipeline
 
         app_config = WorkflowUIBasedAppConfig(
             tenant_id="tenant",
@@ -638,7 +635,7 @@ class TestHitlServiceApi:
         assert response.data.reasons[0]["expiration_time"] == 123
 
     def test_workflow_blocking_pipeline_pause_payload_contract(self) -> None:
-        from core.app.apps.workflow.generate_task_pipeline import WorkflowAppGenerateTaskPipeline
+        from tests.helpers.workflow_generate_task_pipeline import WorkflowAppGenerateTaskPipeline
 
         app_config = WorkflowUIBasedAppConfig(
             tenant_id="tenant",

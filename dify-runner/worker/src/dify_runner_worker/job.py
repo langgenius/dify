@@ -7,6 +7,7 @@ import ipaddress
 import json
 import os
 import queue
+import re
 import resource
 import select
 import socket
@@ -118,6 +119,31 @@ def encode(kind: str, payload: dict) -> bytes:
     ).encode()
 
 
+_SECRET_HANDLE = re.compile(rb"__DIFY_SECRET_HANDLE__:[0-9a-f]{32}__")
+
+
+def _mask_event(event: ApplicationEvent) -> None:
+    """Keep opaque handles inside the execution and draft-save channels."""
+    for field, value in event.ListFields():
+        if field.label == field.LABEL_REPEATED:
+            if (
+                field.message_type is not None
+                and not field.message_type.GetOptions().map_entry
+            ):
+                for item in value:
+                    _mask_event(item)
+        elif field.message_type is not None:
+            _mask_event(value)
+        elif isinstance(value, bytes) and b"__DIFY_SECRET_HANDLE__:" in value:
+            setattr(event, field.name, _SECRET_HANDLE.sub(b"*" * 20, value))
+        elif isinstance(value, str) and "__DIFY_SECRET_HANDLE__:" in value:
+            setattr(
+                event,
+                field.name,
+                _SECRET_HANDLE.sub(b"*" * 20, value.encode()).decode(),
+            )
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class GraphRunResult:
     """Terminal event and worker state needed to finalize or pause a run."""
@@ -202,6 +228,12 @@ def run_graph(
                 raise ValueError("Incomplete tool execution")
             if pending:
                 save_nodes(pending)
+            if "outputs" in payload:
+                encoded = json.dumps(payload["outputs"]).encode()
+                if b"__DIFY_SECRET_HANDLE__:" in encoded:
+                    payload["outputs"] = json.loads(
+                        _SECRET_HANDLE.sub(b"*" * 20, encoded)
+                    )
             return GraphRunResult(
                 kind=kind,
                 payload=payload,
@@ -209,9 +241,12 @@ def run_graph(
                 partial_answer="".join(answer_chunks),
             )
         if kind == "workflow_started":
-            offset = max(int(payload.pop("previous_steps", 0) or 0), persisted_max_index)
+            offset = max(
+                int(payload.pop("previous_steps", 0) or 0), persisted_max_index
+            )
         if kind == "app_event":
             event_pb: ApplicationEvent = payload["event_pb"]
+            _mask_event(event_pb)
             _track_answer(event_pb)
             variant = event_pb.WhichOneof("event")
             if save_nodes and variant == "node_started":
@@ -406,7 +441,18 @@ def handle(
                         generation=request.generation,
                     ),
                     end_user_id=request.actor.user_id,
+                    evaluation_task_id=request.evaluation_task_id,
+                    capture_agent_evaluation_trace=request.capture_agent_evaluation_trace,
                 )
+                if request.actor.invoke_from in (
+                    "plugin",
+                    "workflow-tool",
+                    "pipeline",
+                    "preview",
+                    "free-node",
+                ):
+                    expected_identity.internal_source = request.actor.invoke_from
+                    expected_identity.internal_actor_role = request.actor.user_from
                 if resume is not None:
                     if (
                         resume.identity.scope != expected_identity.scope
@@ -441,6 +487,8 @@ def handle(
                                 inputs_json=request.inputs_json,
                                 execution_mode=request.execution_mode,
                                 root_node_id=request.root_node_id,
+                                target_node_id=request.target_node_id,
+                                call_depth=request.call_depth,
                                 trigger_delivery_id=request.trigger_delivery_id,
                                 conversation_id=request.conversation_id,
                                 parent_message_id=request.parent_message_id,
@@ -505,6 +553,18 @@ def handle(
                                 )
                             except grpc_mod.RpcError:
                                 raise ValueError("Hosted retrieval failed") from None
+
+                        def pipeline(call, index):
+                            call.identity.CopyFrom(identity)
+                            call.run_id = request.run_id
+                            if index:
+                                yield client.knowledge.IndexKnowledgeNode(
+                                    call, timeout=120
+                                )
+                            else:
+                                yield from client.knowledge.InvokeDatasource(
+                                    call, timeout=120
+                                )
 
                         def retrieve_v2(call):
                             call.identity.CopyFrom(identity)
@@ -612,7 +672,9 @@ def handle(
                             expected_size = -1
                             if transfer_method == "local_file" and file_id:
                                 matched = [
-                                    g for g in context.files.grants if g.file_id == file_id
+                                    g
+                                    for g in context.files.grants
+                                    if g.file_id == file_id
                                 ]
                                 if matched and matched[0].size_bytes > 0:
                                     expected_size = int(matched[0].size_bytes)
@@ -635,7 +697,8 @@ def handle(
                                         raise ValueError("Oversized file stream")
                                     if (
                                         expected_size >= 0
-                                        and len(content) + len(chunk.data) > expected_size
+                                        and len(content) + len(chunk.data)
+                                        > expected_size
                                     ):
                                         raise ValueError("Invalid file size")
                                     content.extend(chunk.data)
@@ -669,7 +732,9 @@ def handle(
                                     _chunks(), timeout=60
                                 )
                             except grpc_mod.RpcError:
-                                raise ValueError("Hosted tool file write failed") from None
+                                raise ValueError(
+                                    "Hosted tool file write failed"
+                                ) from None
 
                         def load_attachments(segment_ids):
                             """Fetch retriever segment image attachments via KnowledgeService."""
@@ -750,10 +815,13 @@ def handle(
                             call.run_id = request.run_id
                             return client.state.LoadDraftVariables(call, timeout=5)
 
+                        draft_writes = []
+
                         def save_draft_vars(call):
                             call.identity.CopyFrom(identity)
                             call.run_id = request.run_id
-                            return client.state.SaveDraftVariables(call, timeout=5)
+                            draft_writes.append(call)
+                            return rt.Empty()
 
                         resume_approvals: tuple[rt.FormOutcome, ...] = ()
                         if resume is not None:
@@ -767,6 +835,9 @@ def handle(
                             tool_stream=tool_stream if client else None,
                             retrieve=retrieve if client else None,
                             retrieve_v2=retrieve_v2 if client else None,
+                            pipeline=pipeline
+                            if client and identity.internal_source == "pipeline"
+                            else None,
                             stream_agent_node=stream_agent_node if client else None,
                             execute_code=execute_code if client else None,
                             render_template=render_template if client else None,
@@ -790,15 +861,18 @@ def handle(
                                 )
                                 for g in context.files.grants
                             },
-                            approval=resume_approvals[0]
-                            if resume_approvals
-                            else None,
+                            approval=resume_approvals[0] if resume_approvals else None,
                             approvals=resume_approvals,
                             update_conv_var=update_conv_var if client else None,
                             save_chat_message=save_chat_message if client else None,
                             load_history=load_history if client else None,
-                            load_draft_vars=load_draft_vars if client else None,
-                            save_draft_vars=save_draft_vars if client else None,
+                            load_draft_vars=load_draft_vars
+                            if client and identity.internal_source != "free-node"
+                            else None,
+                            save_draft_vars=save_draft_vars
+                            if client
+                            and identity.internal_source not in ("preview", "free-node")
+                            else None,
                             count_tokens=count_tokens if client else None,
                             moderate_input=moderate_input if client else None,
                             moderate_output=moderate_output if client else None,
@@ -807,7 +881,11 @@ def handle(
                         )
 
                         persisted_max_index = 0
-                        if resume is not None and client and context.persist_node_executions:
+                        if (
+                            resume is not None
+                            and client
+                            and context.persist_node_executions
+                        ):
                             page_tok = ""
                             while True:
                                 page = client.state.LoadNodeExecutions(
@@ -839,8 +917,12 @@ def handle(
                                 else None,
                                 bundle=bundle,
                                 checkpoint=resume.checkpoint if resume else b"",
-                                previous_answer=resume.previous_answer if resume else "",
-                                response_stream_filter_state=resume.response_stream_filter_state if resume else "",
+                                previous_answer=resume.previous_answer
+                                if resume
+                                else "",
+                                response_stream_filter_state=resume.response_stream_filter_state
+                                if resume
+                                else "",
                                 base_seq=resume.last_seq if resume else 0,
                                 persisted_max_index=persisted_max_index,
                             )
@@ -848,6 +930,10 @@ def handle(
                             payload = result.payload
                             run_thread = result.worker_thread
                             partial_answer = result.partial_answer
+                            # Terminal node batches must commit before Draft rows can reference their SQL IDs.
+                            if kind != "workflow_stopped":
+                                for write in draft_writes:
+                                    client.state.SaveDraftVariables(write, timeout=5)
                         except (KeyError, ValueError, RuntimeError):
                             kind, payload = (
                                 "workflow_failed",
@@ -889,7 +975,9 @@ def handle(
             if client and kind == WorkflowEventName.WORKFLOW_PAUSED:
                 # Never serialize checkpoint bytes into an observer frame.
                 paused_nids = list(payload.get("paused_node_ids") or ())
-                primary_nid = payload.get("node_id") or (paused_nids[0] if paused_nids else "")
+                primary_nid = payload.get("node_id") or (
+                    paused_nids[0] if paused_nids else ""
+                )
                 try:
                     pause = client.pause.PauseRun(
                         rt.PauseRunRequest(
@@ -903,7 +991,9 @@ def handle(
                             checkpoint=payload["checkpoint"],
                             last_seq=payload["last_seq"],
                             partial_answer=partial_answer if context.message_id else "",
-                            response_stream_filter_state=payload.get("response_stream_filter_state", ""),
+                            response_stream_filter_state=payload.get(
+                                "response_stream_filter_state", ""
+                            ),
                             trigger_delivery_id=request.trigger_delivery_id,
                         ),
                         timeout=5,
@@ -1013,7 +1103,10 @@ def handle(
                         usage_frame["total_tokens"] = total_tokens
                 if payload.get("total_steps") is not None:
                     usage_frame["total_steps"] = int(payload["total_steps"])
-                if isinstance(payload.get("chat_metadata"), dict) and payload["chat_metadata"]:
+                if (
+                    isinstance(payload.get("chat_metadata"), dict)
+                    and payload["chat_metadata"]
+                ):
                     usage_frame["metadata"] = payload["chat_metadata"]
                 if usage_frame:
                     conn.sendall(encode("run_usage", usage_frame))

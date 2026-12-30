@@ -21,7 +21,6 @@ from graphon.model_runtime.entities import (
     ToolPromptMessage,
 )
 from models.model import Conversation, Message
-from services.workflow_run_agg import WorkflowRunAgg
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
@@ -42,7 +41,6 @@ def test_tool_rounds_preserve_model_messages(
     app_config.agent.max_iteration = 3
     runner_class = CotChatAgentRunner if mode == "react" else FunctionCallAgentRunner
     runner = runner_class(
-        execution_driver=WorkflowRunAgg.run,
         knowledge_retrieval=make_knowledge_retriever(),
         session=sqlite_session,
         tenant_id=app_config.tenant_id,

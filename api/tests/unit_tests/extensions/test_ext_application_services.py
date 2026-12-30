@@ -7,7 +7,7 @@ from datetime import timedelta
 from decimal import Decimal
 from io import BytesIO
 from typing import cast
-from unittest.mock import MagicMock, call, create_autospec, patch
+from unittest.mock import call, create_autospec, patch
 from uuid import uuid4
 
 import httpx
@@ -224,7 +224,6 @@ from tasks.delete_conversation_task import delete_conversation_related_data
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_app
 from tests.helpers.unit.services.conversation_name_fixtures import _MODEL, _PROVIDER, NamingPlugin
-from tests.unit_tests.services.test_app_task_service import _AppTaskServiceStopredis as _StopRedis
 
 pytest_plugins = ("tests.helpers.unit.services.conversation_name_fixtures",)
 
@@ -1354,31 +1353,6 @@ def test_build_application_services_wires_credential_query(
     assert subscription_gateway._providers is provider_loader
     assert oauth_gateway._providers is provider_loader
     assert parameter_gateway._providers is provider_loader
-
-
-def test_build_application_services_uses_supplied_redis_for_both_workflow_stop_signals(
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    redis = _StopRedis(read_error=AssertionError("Workflow stop must not inspect task ownership"))
-    script = MagicMock(side_effect=AssertionError("Workflow stop must not execute Redis scripts"))
-    with patch.object(redis, "register_script", return_value=script):
-        services = ext_application_services.build_application_services(
-            database_client=sqlite_session_factory,
-            deployment_edition=DeploymentEdition.COMMUNITY,
-            initialization_password="",
-            redis=redis,
-        )
-
-    services.app_tasks.stop_workflow_task_no_user_check(task_id="workflow-task")
-
-    assert redis.reads == []
-    assert redis.operations == ["legacy_flag", "graph_command"]
-    assert redis.values["generate_task_stopped:workflow-task"] == b"1"
-    assert redis.expirations["generate_task_stopped:workflow-task"] == 600
-    assert [json.loads(command) for command in redis.commands["workflow:workflow-task:commands"]] == [
-        {"command_type": "abort", "reason": "User requested stop"}
-    ]
-    assert redis.expirations["workflow:workflow-task:commands"] == 3600
 
 
 def test_build_application_services_wires_trial_app_usage(

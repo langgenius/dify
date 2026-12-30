@@ -8,9 +8,8 @@ from flask import Flask, has_app_context
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from adapters.external_agents.workflow_node import ExternalAgentNode, task_parts
+from adapters.external_agents.workflow_node import task_parts
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
-from core.workflow.node_factory import DifyNodeFactory
 from extensions.ext_application_services import ApplicationServices
 from graphon.node_events import StreamCompletedEvent
 from graphon.runtime import InitParams, RuntimeState, VariablePool
@@ -20,6 +19,8 @@ from models.model import App, AppMode
 from services.external_agents.io_contracts import JsonObject
 from services.external_agents.runtime_contracts import RuntimeError as ExternalRuntimeError
 from services.file_adapters import build_file_service
+from tests.helpers.external_agent_node import ExternalAgentNode
+from tests.helpers.node_factory import DifyNodeFactory
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 

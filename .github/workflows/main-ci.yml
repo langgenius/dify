@@ -72,6 +72,8 @@ jobs:
           filters: |
             api:
               - 'api/**'
+              - 'dify-runner/**'
+              - 'dify-app-proto/**'
               - 'dify-agent/pyproject.toml'
               - 'scripts/*.py'
               - 'scripts/ast_grep_rules/**'

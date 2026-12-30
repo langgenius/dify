@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from uuid import uuid4
@@ -20,7 +21,7 @@ from extensions.ext_application_services import ApplicationServices
 from models.end_user_connection import AppConnection, SessionConnection
 from models.enums import ConversationFromSource
 from models.model import App, AppMode, Conversation, EndUser, Message
-from models.workflow import WorkflowRun
+from models.workflow import Workflow, WorkflowRun, WorkflowType
 from services.app_generate_service import AppGenerateService
 from services.end_user_connection_oauth_adapters import PluginConnectionOAuthGateway
 from services.end_user_connection_preflight_adapters import PublishedPreflightRequirements
@@ -42,7 +43,6 @@ from services.end_user_connections.execution import ConnectionExecutionService
 from services.end_user_connections.preflight import ConnectionPreflightService
 from services.end_user_connections.selections import ConnectionSelectionService, SaveConnectionConfigurationInput
 from services.workflow_service import WorkflowService
-from tasks.app_generate.workflow_execute_task import AppExecutionParams
 from tests.helpers.end_user_api_key import ConnectionHarness, TestProviders, make_harness, plugin_provider
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
@@ -73,6 +73,12 @@ def client(
         app = session.get(App, harness.context.app_id)
         assert app is not None
         app.mode = mode
+        workflow = session.get_one(Workflow, harness.workflow_id)
+        workflow.type = WorkflowType.CHAT if mode == AppMode.ADVANCED_CHAT else WorkflowType.WORKFLOW
+        graph = workflow.graph_dict
+        graph["nodes"].insert(0, {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}})
+        graph["edges"].append({"source": "start", "target": "tool-1"})
+        workflow.graph = json.dumps(graph)
 
     def identity() -> tuple[App, EndUser]:
         with harness.sessions() as session:
@@ -267,17 +273,12 @@ def test_real_gate_rejects_before_run_creation_or_enqueue(
             payload["connection_revision"] = "00000000-0000-7000-8000-000000000001"
     if selection != "omitted":
         payload["connections"] = choices
-    params = mocker.spy(AppExecutionParams, "new")
-    subscribe = mocker.spy(AppGenerateService, "_build_streaming_task_on_subscribe")
-    enqueue = mocker.patch("services.app_generate_service.workflow_based_app_execution_task.delay")
-    workflow = mocker.patch("services.app_generate_service.WorkflowAppGenerator.generate")
-    chat = mocker.patch("services.app_generate_service.AdvancedChatAppGenerator.generate")
+    dispatch = mocker.patch("services.app_generate_service.dispatch_remote")
     http, path = client
     response = http.post(path, json=payload)
     assert response.status_code == status
     assert response.get_json()["code"] == code
-    for effect in (params, subscribe, enqueue, workflow, chat):
-        effect.assert_not_called()
+    dispatch.assert_not_called()
     with harness.sessions() as session:
         for model in (WorkflowRun, Conversation, Message, AppConnection, SessionConnection):
             assert session.scalar(sa.select(sa.func.count()).select_from(model)) == 0
@@ -291,10 +292,7 @@ def test_ready_selection_is_checked_before_serializing_the_queued_context(
 ) -> None:
     connection = harness.service.create_api_key(harness.context, harness.command())
     harness.auth.calls.clear()
-    enqueue = mocker.patch("services.app_generate_service.workflow_based_app_execution_task.delay")
-    retrieve = mocker.patch(
-        "services.app_generate_service.MessageBasedAppGenerator.retrieve_events", return_value=iter(())
-    )
+    dispatch = mocker.patch("services.app_generate_service.dispatch_remote", return_value=iter(()))
     http, path = client
     response = http.post(
         path,
@@ -308,14 +306,14 @@ def test_ready_selection_is_checked_before_serializing_the_queued_context(
     )
     assert response.status_code == 200
     assert len(harness.auth.calls) == 1
-    enqueue.assert_not_called()
-    retrieve.call_args.kwargs["on_subscribe"]()
-    enqueue.assert_called_once()
-    params = AppExecutionParams.model_validate_json(enqueue.call_args.args[0])
-    assert params.connection_context is not None
-    assert params.workflow_id == harness.workflow_id
-    assert params.connection_context.selections[0].connection_id == connection.id
-    assert "original-secret" not in enqueue.call_args.args[0]
+    from context.connection_execution import ConnectionExecutionContext
+
+    dispatch.assert_called_once()
+    request = dispatch.call_args.args[0]
+    ctx = ConnectionExecutionContext.model_validate_json(request.connection_context_json)
+    assert request.revision_id == harness.workflow_id
+    assert ctx.selections[0].connection_id == connection.id
+    assert b"original-secret" not in request.SerializeToString()
     with harness.sessions() as session:
         saved = session.scalar(sa.select(AppConnection).where(AppConnection.app_id == harness.context.app_id))
         assert saved is None
@@ -339,9 +337,7 @@ def test_only_chatflow_omission_restores_last_conversation_choices(
         session.add(conversation)
         session.flush()
         conversation_id = conversation.id
-    params = mocker.spy(AppExecutionParams, "new")
-    mocker.patch("services.app_generate_service.MessageBasedAppGenerator.retrieve_events", return_value=iter(()))
-    enqueue = mocker.patch("services.app_generate_service.workflow_based_app_execution_task.delay")
+    params = mocker.patch("services.app_generate_service.dispatch_remote", return_value=iter(()))
     http, path = client
     payload: dict[str, object] = {
         "inputs": {},
@@ -375,12 +371,14 @@ def test_only_chatflow_omission_restores_last_conversation_choices(
     if path == "/api/chat-messages" and selection == "omitted":
         assert response.status_code == 200
         params.assert_called_once()
-        assert params.call_args.kwargs["connection_context"].selections[0].connection_id == connection.id
+        from context.connection_execution import ConnectionExecutionContext
+
+        ctx = ConnectionExecutionContext.model_validate_json(params.call_args.args[0].connection_context_json)
+        assert ctx.selections[0].connection_id == connection.id
     else:
         assert response.status_code == 400
         assert response.get_json()["code"] == "connection_required"
         params.assert_not_called()
-    enqueue.assert_not_called()
 
 
 @pytest.mark.usefixtures("real_execution_gate")
@@ -388,9 +386,7 @@ def test_blocking_run_does_not_write_app_configuration(
     client: tuple[FlaskClient, str], harness: ConnectionHarness, mocker: MockerFixture
 ) -> None:
     _, path = client
-    generator = "AdvancedChatAppGenerator" if path == "/api/chat-messages" else "WorkflowAppGenerator"
-    mocker.patch(f"services.app_generate_service.{generator}.generate", return_value={"answer": "done"})
-    mocker.patch(f"services.app_generate_service.{generator}.convert_to_event_stream", side_effect=lambda value: value)
+    mocker.patch("services.app_generate_service.dispatch_remote", return_value={"answer": "done"})
     connection = harness.service.create_api_key(harness.context, harness.command())
     with harness.sessions() as session:
         app = session.get(App, harness.context.app_id)

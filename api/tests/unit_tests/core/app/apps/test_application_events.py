@@ -5,9 +5,6 @@ import pytest
 from dify_app_proto.application.v1 import application_pb2 as pb
 from dify_app_proto.application.v1.application_pb2 import RUN_STATE_PAUSED, ApplicationEvent, InvokeResponse
 
-from adapters.app_runner.embedded_application import CeleryStarter, ClaimedWorkflow, invoke_response
-from core.app.apps.advanced_chat.generate_response_converter import AdvancedChatAppGenerateResponseConverter
-from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
 from core.app.entities.task_entities import (
     ChatbotAppStreamResponse,
     MessageEndStreamResponse,
@@ -18,20 +15,10 @@ from core.app.entities.task_entities import (
 )
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from services.app_runtime.events import blocking_response, stream_response
-
-
-def test_celery_start_rejects_changed_scope_and_deduplicates_subscription() -> None:
-    queued: list[str] = []
-    request = pb.InvokeRequest(app_id="app", run_id="run")
-    starter = CeleryStarter(request, lambda: queued.append("run"))
-    request.run_id = "foreign"
-    with pytest.raises(ValueError, match="authorized"):
-        starter.start(request)
-    assert not queued
-    request.run_id = "run"
-    assert starter.start(request).accepted
-    assert starter.start(request).run_id == "run"
-    assert queued == ["run"]
+from tests.helpers.advanced_chat_generate_response_converter import AdvancedChatAppGenerateResponseConverter
+from tests.helpers.blocking_response import invoke_response
+from tests.helpers.resume_reference import ClaimedWorkflow
+from tests.helpers.workflow_generate_response_converter import WorkflowAppGenerateResponseConverter
 
 
 def test_claimed_pause_rejects_injected_state_and_cannot_restart_after_failure() -> None:

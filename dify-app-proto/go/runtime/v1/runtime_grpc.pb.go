@@ -1264,6 +1264,8 @@ const (
 	KnowledgeService_ListMetadataFields_FullMethodName       = "/dify.runtime.v1.KnowledgeService/ListMetadataFields"
 	KnowledgeService_IndexKnowledge_FullMethodName           = "/dify.runtime.v1.KnowledgeService/IndexKnowledge"
 	KnowledgeService_PreviewKnowledgeIndex_FullMethodName    = "/dify.runtime.v1.KnowledgeService/PreviewKnowledgeIndex"
+	KnowledgeService_InvokeDatasource_FullMethodName         = "/dify.runtime.v1.KnowledgeService/InvokeDatasource"
+	KnowledgeService_IndexKnowledgeNode_FullMethodName       = "/dify.runtime.v1.KnowledgeService/IndexKnowledgeNode"
 	KnowledgeService_LoadRetrieverAttachments_FullMethodName = "/dify.runtime.v1.KnowledgeService/LoadRetrieverAttachments"
 )
 
@@ -1276,6 +1278,8 @@ type KnowledgeServiceClient interface {
 	ListMetadataFields(ctx context.Context, in *ListMetadataRequest, opts ...grpc.CallOption) (*MetadataFieldsResponse, error)
 	IndexKnowledge(ctx context.Context, in *IndexKnowledgeRequest, opts ...grpc.CallOption) (*IndexKnowledgeResponse, error)
 	PreviewKnowledgeIndex(ctx context.Context, in *IndexKnowledgeRequest, opts ...grpc.CallOption) (*IndexPreviewResponse, error)
+	InvokeDatasource(ctx context.Context, in *PipelineNodeRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[PipelineNodeResult], error)
+	IndexKnowledgeNode(ctx context.Context, in *PipelineNodeRequest, opts ...grpc.CallOption) (*PipelineNodeResult, error)
 	LoadRetrieverAttachments(ctx context.Context, in *LoadAttachmentsRequest, opts ...grpc.CallOption) (*AttachmentList, error)
 }
 
@@ -1337,6 +1341,35 @@ func (c *knowledgeServiceClient) PreviewKnowledgeIndex(ctx context.Context, in *
 	return out, nil
 }
 
+func (c *knowledgeServiceClient) InvokeDatasource(ctx context.Context, in *PipelineNodeRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[PipelineNodeResult], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &KnowledgeService_ServiceDesc.Streams[0], KnowledgeService_InvokeDatasource_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[PipelineNodeRequest, PipelineNodeResult]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type KnowledgeService_InvokeDatasourceClient = grpc.ServerStreamingClient[PipelineNodeResult]
+
+func (c *knowledgeServiceClient) IndexKnowledgeNode(ctx context.Context, in *PipelineNodeRequest, opts ...grpc.CallOption) (*PipelineNodeResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PipelineNodeResult)
+	err := c.cc.Invoke(ctx, KnowledgeService_IndexKnowledgeNode_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *knowledgeServiceClient) LoadRetrieverAttachments(ctx context.Context, in *LoadAttachmentsRequest, opts ...grpc.CallOption) (*AttachmentList, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(AttachmentList)
@@ -1356,6 +1389,8 @@ type KnowledgeServiceServer interface {
 	ListMetadataFields(context.Context, *ListMetadataRequest) (*MetadataFieldsResponse, error)
 	IndexKnowledge(context.Context, *IndexKnowledgeRequest) (*IndexKnowledgeResponse, error)
 	PreviewKnowledgeIndex(context.Context, *IndexKnowledgeRequest) (*IndexPreviewResponse, error)
+	InvokeDatasource(*PipelineNodeRequest, grpc.ServerStreamingServer[PipelineNodeResult]) error
+	IndexKnowledgeNode(context.Context, *PipelineNodeRequest) (*PipelineNodeResult, error)
 	LoadRetrieverAttachments(context.Context, *LoadAttachmentsRequest) (*AttachmentList, error)
 	mustEmbedUnimplementedKnowledgeServiceServer()
 }
@@ -1381,6 +1416,12 @@ func (UnimplementedKnowledgeServiceServer) IndexKnowledge(context.Context, *Inde
 }
 func (UnimplementedKnowledgeServiceServer) PreviewKnowledgeIndex(context.Context, *IndexKnowledgeRequest) (*IndexPreviewResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method PreviewKnowledgeIndex not implemented")
+}
+func (UnimplementedKnowledgeServiceServer) InvokeDatasource(*PipelineNodeRequest, grpc.ServerStreamingServer[PipelineNodeResult]) error {
+	return status.Errorf(codes.Unimplemented, "method InvokeDatasource not implemented")
+}
+func (UnimplementedKnowledgeServiceServer) IndexKnowledgeNode(context.Context, *PipelineNodeRequest) (*PipelineNodeResult, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method IndexKnowledgeNode not implemented")
 }
 func (UnimplementedKnowledgeServiceServer) LoadRetrieverAttachments(context.Context, *LoadAttachmentsRequest) (*AttachmentList, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method LoadRetrieverAttachments not implemented")
@@ -1496,6 +1537,35 @@ func _KnowledgeService_PreviewKnowledgeIndex_Handler(srv interface{}, ctx contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _KnowledgeService_InvokeDatasource_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(PipelineNodeRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(KnowledgeServiceServer).InvokeDatasource(m, &grpc.GenericServerStream[PipelineNodeRequest, PipelineNodeResult]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type KnowledgeService_InvokeDatasourceServer = grpc.ServerStreamingServer[PipelineNodeResult]
+
+func _KnowledgeService_IndexKnowledgeNode_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PipelineNodeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(KnowledgeServiceServer).IndexKnowledgeNode(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: KnowledgeService_IndexKnowledgeNode_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(KnowledgeServiceServer).IndexKnowledgeNode(ctx, req.(*PipelineNodeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _KnowledgeService_LoadRetrieverAttachments_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(LoadAttachmentsRequest)
 	if err := dec(in); err != nil {
@@ -1542,11 +1612,21 @@ var KnowledgeService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _KnowledgeService_PreviewKnowledgeIndex_Handler,
 		},
 		{
+			MethodName: "IndexKnowledgeNode",
+			Handler:    _KnowledgeService_IndexKnowledgeNode_Handler,
+		},
+		{
 			MethodName: "LoadRetrieverAttachments",
 			Handler:    _KnowledgeService_LoadRetrieverAttachments_Handler,
 		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "InvokeDatasource",
+			Handler:       _KnowledgeService_InvokeDatasource_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "dify_app_proto/runtime/v1/runtime.proto",
 }
 

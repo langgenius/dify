@@ -72,6 +72,11 @@ _PATH_RULES: tuple[tuple[str, tuple[str, ...] | None], ...] = (
     (".github/workflows/*", (f"{_CONTRACTS}commands/", f"{_CONTRACTS}dev/")),
     ("packages/image-resources/*", (f"{_CONTRACTS}commands/",)),
     ("dify-agent/pyproject.toml", None),
+    ("dify-runner/*", ("api/tests/e2e_tests/containers/controllers/service_api/app/test_workflow_runtime_modes.py",)),
+    (
+        "dify-app-proto/*",
+        ("api/tests/e2e_tests/containers/controllers/service_api/app/test_workflow_runtime_modes.py",),
+    ),
 )
 
 

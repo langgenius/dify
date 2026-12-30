@@ -1,67 +1,39 @@
-import contextvars
 import json
 import logging
 import secrets
-import threading
 import time
 import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
 from functools import cache
 from typing import TYPE_CHECKING, Any, Literal, Protocol, overload
 
-from flask import Flask, current_app
-from pydantic import ValidationError
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-import contexts
-from configs import dify_config
 from core.app.apps.base_app_generator import BaseAppGenerator
-from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
-from core.app.apps.draft_variable_saver import DraftVariableSaverFactory
-from core.app.apps.exc import GenerateTaskStoppedError
+from core.app.apps.pipeline.documents import PipelineDocumentStore
 from core.app.apps.pipeline.pipeline_config_manager import PipelineConfigManager
-from core.app.apps.pipeline.pipeline_queue_manager import PipelineQueueManager
-from core.app.apps.pipeline.pipeline_runner import PipelineDocumentStore, PipelineRunner
-from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
-from core.app.apps.workflow.generate_task_pipeline import WorkflowAppGenerateTaskPipeline
 from core.app.entities.app_invoke_entities import InvokeFrom, RagPipelineGenerateEntity, UserFrom
 from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
-from core.app.entities.task_entities import (
-    WorkflowAppBlockingResponse,
-    WorkflowAppPausedBlockingResponse,
-    WorkflowAppStreamResponse,
-)
 from core.datasource.entities.datasource_entities import (
     DatasourceProviderType,
 )
 from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasourcePlugin
-from core.db.session_factory import session_factory
 from core.entities.knowledge_entities import PipelineDataset, PipelineDocument
 from core.rag.index_processor.constant.index_type import IndexStructureType
 from core.workflow.file_reference import resolve_local_file_record_id
-from core.workflow.nodes.knowledge_index.protocols import SummaryIndexServiceProtocol
-from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
-from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader
 from libs.datetime_utils import naive_utc_now
-from libs.flask_utils import preserve_flask_contexts
-from models import Account, EndUser, Workflow, WorkflowNodeExecutionTriggeredFrom
+from models import Account, EndUser, Workflow
 from models.dataset import Dataset, Document, DocumentPipelineExecutionLog, Pipeline, build_built_in_field_values
-from models.enums import DataSourceType, DocumentCreatedFrom, WorkflowRunTriggeredFrom
-from models.model import AppMode
+from models.enums import DataSourceType, DocumentCreatedFrom
 from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway
-from services.file_service import FileService
 from services.knowledge.documents.creation import check_document_creation_limits
 from services.knowledge.documents.creation_adapters import load_document_creation_environment
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.indexing.contracts import PENDING_UPLOAD_CLEANUP_IDS_KEY
 from services.rag_pipeline.drive import get_files_in_folder, open_drive_runtime
-from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
-from services.workflow_draft_variable_service import DraftVarLoader, WorkflowDraftVariableService
 
 if TYPE_CHECKING:
-    from core.app.apps.workflow_app_runner import WorkflowRunDriver
-    from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+    pass
 
 logger = logging.getLogger(__name__)
 
@@ -87,30 +59,16 @@ class PipelineGenerator(BaseAppGenerator):
     def __init__(
         self,
         *,
-        execution_driver: "WorkflowRunDriver",
-        run_writer: Callable[[str, Account | EndUser, str, WorkflowRunTriggeredFrom], WorkflowExecutionRepository],
-        node_writer: Callable[
-            [str, Account | EndUser, str, WorkflowNodeExecutionTriggeredFrom], WorkflowNodeExecutionRepository
-        ],
         documents: PipelineDocumentStore,
         dispatch: Callable[[Sequence[RagPipelineInvokeEntity]], None],
         read_converted_website: Callable[[DocumentRef], str],
         credentials: ActorAwareDatasourceCredentialGateway,
-        knowledge_retrieval: "KnowledgeRetriever",
-        summary_index_service: SummaryIndexServiceProtocol,
-        files: FileService,
         file_admission: PipelineFileAdmission,
     ) -> None:
-        self._run_writer = run_writer
-        self._node_writer = node_writer
-        self._execution_driver = execution_driver
         self._documents = documents
         self._dispatch = dispatch
         self._read_converted_website = read_converted_website
         self._credentials = credentials
-        self._knowledge_retrieval = knowledge_retrieval
-        self._summary_index_service = summary_index_service
-        self._files = files
         self._file_admission = file_admission
 
     @overload
@@ -126,7 +84,6 @@ class PipelineGenerator(BaseAppGenerator):
         invoke_from: InvokeFrom,
         streaming: Literal[True],
         call_depth: int,
-        workflow_thread_pool_id: str | None,
         is_retry: bool = False,
         credential_actor_id: str | None = None,
     ) -> Generator[Mapping | str]: ...
@@ -144,7 +101,6 @@ class PipelineGenerator(BaseAppGenerator):
         invoke_from: InvokeFrom,
         streaming: Literal[False],
         call_depth: int,
-        workflow_thread_pool_id: str | None,
         is_retry: bool = False,
         credential_actor_id: str | None = None,
     ) -> Mapping[str, Any]: ...
@@ -162,7 +118,6 @@ class PipelineGenerator(BaseAppGenerator):
         invoke_from: InvokeFrom,
         streaming: bool,
         call_depth: int,
-        workflow_thread_pool_id: str | None,
         is_retry: bool = False,
         credential_actor_id: str | None = None,
     ) -> Mapping[str, Any] | Generator[Mapping | str]: ...
@@ -179,7 +134,6 @@ class PipelineGenerator(BaseAppGenerator):
         invoke_from: InvokeFrom,
         streaming: bool = True,
         call_depth: int = 0,
-        workflow_thread_pool_id: str | None = None,
         is_retry: bool = False,
         credential_actor_id: str | None = None,
     ) -> Mapping[str, Any] | Generator[Mapping | str] | None:
@@ -308,20 +262,15 @@ class PipelineGenerator(BaseAppGenerator):
                 workflow_execution_id=workflow_run_id,
             )
 
-            contexts.plugin_tool_providers.set({})
-            contexts.plugin_tool_providers_lock.set(threading.Lock())
             if invoke_from == InvokeFrom.DEBUGGER or is_retry:
                 return self.execute(
                     session=session,
-                    flask_app=current_app._get_current_object(),  # type: ignore
-                    context=contextvars.copy_context(),
                     pipeline=pipeline,
                     workflow_id=workflow.id,
                     user=user,
                     application_generate_entity=application_generate_entity,
                     invoke_from=invoke_from,
                     streaming=streaming,
-                    workflow_thread_pool_id=workflow_thread_pool_id,
                 )
             else:
                 job = RagPipelineInvokeEntity(
@@ -331,7 +280,6 @@ class PipelineGenerator(BaseAppGenerator):
                     workflow_id=workflow.id,
                     streaming=streaming,
                     workflow_execution_id=workflow_run_id,
-                    workflow_thread_pool_id=workflow_thread_pool_id,
                     application_generate_entity=application_generate_entity.model_dump(),
                 )
                 rag_pipeline_invoke_entities.append(job)
@@ -368,138 +316,52 @@ class PipelineGenerator(BaseAppGenerator):
         self,
         *,
         session: Session,
-        flask_app: Flask,
-        context: contextvars.Context,
         pipeline: Pipeline,
         workflow_id: str,
         user: Account | EndUser,
         application_generate_entity: RagPipelineGenerateEntity,
         invoke_from: InvokeFrom,
         streaming: bool,
-        variable_loader: VariableLoader = DUMMY_VARIABLE_LOADER,
-        workflow_thread_pool_id: str | None = None,
     ) -> Mapping[str, Any] | Generator[str | Mapping[str, Any]]:
-        """Run the selected workflow with its execution and node writers."""
-        runs = self._run_writer(
-            pipeline.tenant_id,
-            user,
-            pipeline.id,
-            WorkflowRunTriggeredFrom.RAG_PIPELINE_DEBUGGING
-            if invoke_from == InvokeFrom.DEBUGGER
-            else WorkflowRunTriggeredFrom.RAG_PIPELINE_RUN,
-        )
-        nodes = self._node_writer(
-            pipeline.tenant_id,
-            user,
-            pipeline.id,
-            WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP
-            if application_generate_entity.single_iteration_run or application_generate_entity.single_loop_run
-            else WorkflowNodeExecutionTriggeredFrom.RAG_PIPELINE_RUN,
-        )
-        return self._generate(
-            session=session,
-            flask_app=flask_app,
-            context=context,
-            pipeline=pipeline,
-            workflow_id=workflow_id,
-            user=user,
-            application_generate_entity=application_generate_entity,
-            invoke_from=invoke_from,
-            workflow_execution_repository=runs,
-            workflow_node_execution_repository=nodes,
-            streaming=streaming,
-            variable_loader=variable_loader,
-            workflow_thread_pool_id=workflow_thread_pool_id,
-        )
+        """Submit one already-authorized document or draft to Runner."""
+        from adapters.app_runner.pipeline import dispatch_pipeline
 
-    def _generate(
-        self,
-        *,
-        session: Session,
-        flask_app: Flask,
-        context: contextvars.Context,
-        pipeline: Pipeline,
-        workflow_id: str,
-        user: Account | EndUser,
-        application_generate_entity: RagPipelineGenerateEntity,
-        invoke_from: InvokeFrom,
-        workflow_execution_repository: WorkflowExecutionRepository,
-        workflow_node_execution_repository: WorkflowNodeExecutionRepository,
-        streaming: bool = True,
-        variable_loader: VariableLoader = DUMMY_VARIABLE_LOADER,
-        workflow_thread_pool_id: str | None = None,
-    ) -> Mapping[str, Any] | Generator[str | Mapping[str, Any]]:
-        """
-        Generate App response.
-
-        :param pipeline: Pipeline
-        :param workflow: Workflow
-        :param user: account or end user
-        :param application_generate_entity: application generate entity
-        :param invoke_from: invoke from source
-        :param workflow_execution_repository: repository for workflow execution
-        :param workflow_node_execution_repository: repository for workflow node execution
-        :param streaming: is stream
-        :param workflow_thread_pool_id: workflow thread pool id
-        """
-        with preserve_flask_contexts(flask_app, context_vars=context):
-            self._scan_local_file(pipeline=pipeline, application_generate_entity=application_generate_entity)
-            # init queue manager
-            workflow = session.get(Workflow, workflow_id)
-            if not workflow:
-                raise ValueError(f"Workflow not found: {workflow_id}")
-            queue_manager = PipelineQueueManager(
-                task_id=application_generate_entity.task_id,
-                user_id=application_generate_entity.user_id,
-                invoke_from=application_generate_entity.invoke_from,
-                app_mode=AppMode.RAG_PIPELINE,
-            )
-            context = contextvars.copy_context()
-
-            # new thread
-            worker_thread = threading.Thread(
-                target=self._generate_worker,
-                kwargs={
-                    "flask_app": current_app._get_current_object(),  # type: ignore
-                    "context": context,
-                    "queue_manager": queue_manager,
-                    "application_generate_entity": application_generate_entity,
-                    "workflow_thread_pool_id": workflow_thread_pool_id,
-                    "variable_loader": variable_loader,
-                    "workflow_execution_repository": workflow_execution_repository,
-                    "workflow_node_execution_repository": workflow_node_execution_repository,
-                },
-            )
-
-            draft_var_saver_factory = self._get_draft_var_saver_factory(
-                invoke_from,
-                user,
-                tenant_id=pipeline.tenant_id,
-                write_draft_variables=workflow.version == Workflow.VERSION_DRAFT,
-            )
-            worker_thread.start()
-            try:
-                response = self._handle_response(
-                    application_generate_entity=application_generate_entity,
-                    workflow=workflow,
-                    queue_manager=queue_manager,
-                    user=user,
-                    stream=streaming,
-                    draft_var_saver_factory=draft_var_saver_factory,
+        entity = application_generate_entity
+        workflow = session.get(Workflow, workflow_id)
+        if workflow is None:
+            raise ValueError(f"Workflow not found: {workflow_id}")
+        if (
+            workflow.app_id != pipeline.id
+            or workflow.tenant_id != pipeline.tenant_id
+            or entity.user_id != user.id
+            or entity.app_config.app_id != pipeline.id
+            or entity.app_config.workflow_id != workflow_id
+            or entity.app_config.tenant_id != pipeline.tenant_id
+            or entity.invoke_from != invoke_from
+        ):
+            raise ValueError("Invalid pipeline execution scope")
+        self._scan_local_file(pipeline=pipeline, application_generate_entity=entity)
+        try:
+            result = dispatch_pipeline(workflow, entity, streaming)
+        except Exception as exc:
+            if entity.document_id and invoke_from != InvokeFrom.DEBUGGER:
+                self._documents.mark_failed(
+                    workspace_id=pipeline.tenant_id,
+                    dataset_id=entity.dataset_id,
+                    document_id=entity.document_id,
+                    error=str(exc),
                 )
-                converted_response = WorkflowAppGenerateResponseConverter.convert(
-                    response=response,
-                    invoke_from=invoke_from,
+            raise
+        if isinstance(result, Mapping) and entity.document_id and invoke_from != InvokeFrom.DEBUGGER:
+            data = result.get("data", {})
+            if data.get("status") == "failed":
+                self._documents.mark_failed(
+                    workspace_id=pipeline.tenant_id,
+                    dataset_id=entity.dataset_id,
+                    document_id=entity.document_id,
+                    error=data.get("error") or "Pipeline failed",
                 )
-            except BaseException:
-                self._join_worker_thread(worker_thread)
-                raise
-
-            if isinstance(converted_response, Generator):
-                return self._wrap_stream_with_worker_thread_join(converted_response, worker_thread)
-
-            self._join_worker_thread(worker_thread)
-            return converted_response
+        return result
 
     def generate_container(
         self,
@@ -552,153 +414,15 @@ class PipelineGenerator(BaseAppGenerator):
             application_generate_entity.single_iteration_run = RagPipelineGenerateEntity.SingleIterationRunEntity(
                 node_id=node_id, inputs=args["inputs"]
             )
-        contexts.plugin_tool_providers.set({})
-        contexts.plugin_tool_providers_lock.set(threading.Lock())
-        draft_var_srv = WorkflowDraftVariableService(session)
-        draft_var_srv.prefill_conversation_variable_default_values(workflow, user_id=user.id)
-        var_loader = DraftVarLoader(
-            engine=session.get_bind().engine,
-            app_id=application_generate_entity.app_config.app_id,
-            tenant_id=application_generate_entity.app_config.tenant_id,
-            user_id=user.id,
-        )
-
         return self.execute(
             session=session,
-            flask_app=current_app._get_current_object(),  # type: ignore
             pipeline=pipeline,
             workflow_id=workflow.id,
             user=user,
             invoke_from=InvokeFrom.DEBUGGER,
             application_generate_entity=application_generate_entity,
             streaming=streaming,
-            variable_loader=var_loader,
-            context=contextvars.copy_context(),
         )
-
-    def _generate_worker(
-        self,
-        flask_app: Flask,
-        application_generate_entity: RagPipelineGenerateEntity,
-        queue_manager: AppQueueManager,
-        context: contextvars.Context,
-        variable_loader: VariableLoader,
-        workflow_execution_repository: WorkflowExecutionRepository,
-        workflow_node_execution_repository: WorkflowNodeExecutionRepository,
-        workflow_thread_pool_id: str | None = None,
-    ) -> None:
-        """
-        Generate worker in a new thread.
-        :param flask_app: Flask app
-        :param application_generate_entity: application generate entity
-        :param queue_manager: queue manager
-        :param workflow_thread_pool_id: workflow thread pool id
-        :return:
-        """
-
-        with preserve_flask_contexts(flask_app, context_vars=context):
-            try:
-                with session_factory.create_session() as session:
-                    workflow = session.scalar(
-                        select(Workflow).where(
-                            Workflow.tenant_id == application_generate_entity.app_config.tenant_id,
-                            Workflow.app_id == application_generate_entity.app_config.app_id,
-                            Workflow.id == application_generate_entity.app_config.workflow_id,
-                        )
-                    )
-                    if workflow is None:
-                        raise ValueError("Workflow not found")
-
-                    # Determine system_user_id based on invocation source
-                    is_external_api_call = application_generate_entity.invoke_from in {
-                        InvokeFrom.WEB_APP,
-                        InvokeFrom.SERVICE_API,
-                    }
-
-                    if is_external_api_call:
-                        # For external API calls, use end user's session ID
-                        end_user = session.scalar(
-                            select(EndUser).where(EndUser.id == application_generate_entity.user_id)
-                        )
-                        system_user_id = end_user.session_id if end_user else ""
-                    else:
-                        # For internal calls, use the original user ID
-                        system_user_id = application_generate_entity.user_id
-
-                    # workflow app
-                    runner = PipelineRunner(
-                        execution_driver=self._execution_driver,
-                        application_generate_entity=application_generate_entity,
-                        queue_manager=queue_manager,
-                        workflow_thread_pool_id=workflow_thread_pool_id,
-                        variable_loader=variable_loader,
-                        workflow=workflow,
-                        system_user_id=system_user_id,
-                        documents=self._documents,
-                        knowledge_retrieval=self._knowledge_retrieval,
-                        summary_index_service=self._summary_index_service,
-                        files=self._files,
-                    )
-
-                    self._execution_driver(
-                        runner, None, workflow_execution_repository, workflow_node_execution_repository
-                    )
-            except GenerateTaskStoppedError:
-                pass
-            except InvokeAuthorizationError:
-                queue_manager.publish_error(
-                    InvokeAuthorizationError("Incorrect API key provided"), PublishFrom.APPLICATION_MANAGER
-                )
-            except ValidationError as e:
-                logger.exception("Validation Error when generating")
-                queue_manager.publish_error(e, PublishFrom.APPLICATION_MANAGER)
-            except ValueError as e:
-                if dify_config.DEBUG:
-                    logger.exception("Error when generating")
-                queue_manager.publish_error(e, PublishFrom.APPLICATION_MANAGER)
-            except Exception as e:
-                logger.exception("Unknown Error when generating")
-                queue_manager.publish_error(e, PublishFrom.APPLICATION_MANAGER)
-
-    def _handle_response(
-        self,
-        application_generate_entity: RagPipelineGenerateEntity,
-        workflow: Workflow,
-        queue_manager: AppQueueManager,
-        user: Account | EndUser,
-        draft_var_saver_factory: DraftVariableSaverFactory,
-        stream: bool = False,
-    ) -> WorkflowAppBlockingResponse | WorkflowAppPausedBlockingResponse | Generator[WorkflowAppStreamResponse]:
-        """
-        Handle response.
-        :param application_generate_entity: application generate entity
-        :param workflow: workflow
-        :param queue_manager: queue manager
-        :param user: account or end user
-        :param stream: is stream
-        :return:
-        """
-        # init generate task pipeline
-        generate_task_pipeline = WorkflowAppGenerateTaskPipeline(
-            application_generate_entity=application_generate_entity,
-            workflow=workflow,
-            queue_manager=queue_manager,
-            user=user,
-            stream=stream,
-            draft_var_saver_factory=draft_var_saver_factory,
-        )
-
-        try:
-            return generate_task_pipeline.process()
-        except ValueError as e:
-            if len(e.args) > 0 and e.args[0] == "I/O operation on closed file.":  # ignore this error
-                raise GenerateTaskStoppedError() from e
-            else:
-                logger.exception(
-                    "Fails to process generate task pipeline, task_id: %r",
-                    application_generate_entity.task_id,
-                )
-                raise e
 
     def _scan_local_file(self, *, pipeline: Pipeline, application_generate_entity: RagPipelineGenerateEntity) -> None:
         """Reject an uploaded file the dataset's malware scan does not allow, before any node reads it.

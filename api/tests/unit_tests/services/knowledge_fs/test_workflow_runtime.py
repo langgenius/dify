@@ -10,8 +10,6 @@ from flask import Flask
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import DifyRunContext
-from core.workflow.node_factory import DifyNodeFactory
-from core.workflow.node_runtime import build_knowledge_fs_node_dependencies, build_knowledge_index_files
 from extensions import ext_application_services
 from extensions.application_services.tracing import TracingServices, build_tracing_services
 from graphon.enums import WorkflowNodeExecutionStatus
@@ -24,9 +22,11 @@ from services.api_moderation_adapters import request_inputs, request_outputs
 from services.api_moderation_service import APIModerationService
 from services.knowledge_fs import runtime as runtime_module
 from services.knowledge_fs import workflow_runtime
-from services.knowledge_fs.knowledge_retrieval_v2.knowledge_retrieval_v2_node import KnowledgeRetrievalV2Node
 from services.knowledge_fs.resource import KnowledgeResourceRef
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSAppBindingPayload, KnowledgeFSRetrievalTestPayload
+from tests.helpers.knowledge_retrieval_v2node import KnowledgeRetrievalV2Node
+from tests.helpers.node_factory import DifyNodeFactory
+from tests.helpers.node_runtime import build_knowledge_fs_node_dependencies, build_knowledge_index_files
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 

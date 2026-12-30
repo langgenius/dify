@@ -4,25 +4,19 @@ from __future__ import annotations
 
 import json
 from concurrent.futures import ThreadPoolExecutor
-from contextvars import Context
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from uuid import uuid4
 
 import pytest
-from celery import Task
-from flask import Flask
-from redis import Redis
+from dify_app_proto.application.v1.application_pb2 import InvokeRequest
 from sqlalchemy import Engine, delete, inspect, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
-from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
+from adapters.app_runner.trigger import WorkflowTriggerExecutionGateway
 from core.workflow.system_variables import build_system_variables
-from enums import DeploymentEdition
-from extensions.ext_application_services import build_application_services
-from extensions.ext_redis import RedisClientWrapper
 from graphon.engine.command.builtin.in_memory import InMemoryChannel
 from graphon.engine_events import (
     EngineEvent,
@@ -32,7 +26,6 @@ from graphon.engine_events import (
     GraphRunStartedEvent,
     GraphRunSucceededEvent,
 )
-from graphon.file.runtime import use_workflow_file_runtime
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.runtime.read_only_wrappers import ReadOnlyRuntimeStateWrapper
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
@@ -44,20 +37,11 @@ from repositories.sqlalchemy_workflow_trigger_log_repository import (
     SQLAlchemyWorkflowTriggerExecutionRepository,
 )
 from services.errors.app import WorkflowNotFoundError
-from services.knowledge.retrieval.retrieval import KnowledgeRetriever
-from services.trigger.execution_gateway import WorkflowTriggerExecutionGateway
-from services.trigger.execution_layer import TriggerPostLayer
 from services.trigger.execution_service import TriggerExecutionService
 from services.trigger.execution_store import TriggerExecution, TriggerExecutionRef
-from services.workflow.entities import ScheduleTriggerData, TriggerActor, WorkflowTaskData
-from tasks.async_workflow_tasks import execute_workflow_professional, execute_workflow_sandbox, execute_workflow_team
+from services.workflow.entities import ScheduleTriggerData, TriggerActor
+from tests.helpers.execution_layer import TriggerPostLayer
 from tests.helpers.unit.model_factories import make_workflow
-from tests.unit_tests.controllers.console.workspace import test_trigger_oauth_client as oauth_tests
-from tests.unit_tests.controllers.console.workspace.test_trigger_oauth_client import _Harness
-from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
-
-application_redis = oauth_tests.application_redis
-harness = oauth_tests.harness
 
 
 @pytest.fixture
@@ -499,49 +483,12 @@ def test_end_user_runtime_hydration_is_scoped(
         logs.get_execution_models(replace(execution, actor=actor))
 
 
-@pytest.mark.parametrize("task", [execute_workflow_professional, execute_workflow_team, execute_workflow_sandbox])
-def test_each_worker_entrypoint_uses_injected_retrieval_with_reliable_execution(
-    app: Flask,
-    sqlite_session_factory: sessionmaker[Session],
-    execution: TriggerExecution,
-    monkeypatch: pytest.MonkeyPatch,
-    task: Task[[dict[str, object]], None],
-) -> None:
-    calls: list[tuple[WorkflowTaskData, KnowledgeRetriever]] = []
-    # Keep the PR's lease-protected retry pipeline; verify its composed retrieval dependency.
-    monkeypatch.setattr(
-        "tasks.async_workflow_tasks._execute_workflow_common",
-        lambda value, *, knowledge_retrieval: calls.append((value, knowledge_retrieval)),
-    )
-    redis = RedisClientWrapper()
-    client = Redis()
-    redis.initialize(client)
-    services = build_application_services(
-        database_client=sqlite_session_factory,
-        deployment_edition=DeploymentEdition.COMMUNITY,
-        initialization_password="",
-        redis=redis,
-    )
-    previous = app.extensions.get("application_services")
-    app.extensions["application_services"] = services
-    try:
-        task.run({"workflow_trigger_log_id": execution.log.id})
-    finally:
-        client.close()
-        if previous is None:
-            app.extensions.pop("application_services")
-        else:
-            app.extensions["application_services"] = previous
-    assert len(calls) == 1
-    assert calls[0] == (WorkflowTaskData(workflow_trigger_log_id=execution.log.id), services.knowledge.retrieval)
-
-
 @pytest.mark.parametrize("actor_role", [CreatorUserRole.ACCOUNT, CreatorUserRole.END_USER])
-def test_real_generator_runs_with_detached_models(
+def test_sync_delivery_uses_claimed_actor_and_revision(
     logs: SQLAlchemyWorkflowTriggerExecutionRepository,
     execution: TriggerExecution,
     sqlite_session_factory: sessionmaker[Session],
-    harness: _Harness,
+    monkeypatch: pytest.MonkeyPatch,
     actor_role: CreatorUserRole,
 ) -> None:
     with sqlite_session_factory.begin() as session:
@@ -564,27 +511,40 @@ def test_real_generator_runs_with_detached_models(
         workflow.graph = json.dumps(
             {
                 "nodes": [
-                    {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}},
+                    {
+                        "id": "schedule",
+                        "data": {
+                            "type": "trigger-schedule",
+                            "title": "Schedule",
+                            "mode": "cron",
+                            "cron_expression": "0 * * * *",
+                            "timezone": "UTC",
+                        },
+                    },
                     {"id": "end", "data": {"type": "end", "title": "End", "outputs": []}},
                 ],
-                "edges": [{"id": "start-end", "source": "start", "target": "end"}],
+                "edges": [{"id": "schedule-end", "source": "schedule", "target": "end"}],
             }
         )
-    execution = replace(execution, data=execution.data.model_copy(update={"root_node_id": "start", "inputs": {}}))
-    assert logs.start(execution.log.id) is not None
-    gateway = WorkflowTriggerExecutionGateway(
-        models=logs, logs=logs, session_factory=sqlite_session_factory, knowledge_retrieval=make_knowledge_retriever()
-    )
+    requests: list[InvokeRequest] = []
 
-    def run() -> None:
-        with harness.app.app_context(), use_workflow_file_runtime(create_dify_workflow_file_runtime()):
-            gateway.run(execution, datetime.now(UTC))
+    def dispatch(request: InvokeRequest, *, streaming: bool) -> dict[str, object]:
+        assert not streaming
+        requests.append(request)
+        return {"data": {"status": "failed", "error": "runner unavailable"}}
 
-    Context().run(run)
+    monkeypatch.setattr("adapters.app_runner.trigger.dispatch_remote", dispatch)
+    gateway = WorkflowTriggerExecutionGateway(models=logs)
+    service = TriggerExecutionService(logs=logs, run=gateway.run)
+    service.execute(execution.log.id)
+    service.execute(execution.log.id)
     with sqlite_session_factory() as session:
-        log = session.get(WorkflowTriggerLog, execution.log.id)
-        assert log is not None
-        assert log.status == WorkflowTriggerStatus.SUCCEEDED
-        assert log.workflow_run_id is not None
-        assert log.outputs == "{}"
-    assert all(not session.in_transaction() and not session.identity_map for session in harness.metadata.sessions)
+        log = session.get_one(WorkflowTriggerLog, execution.log.id)
+        assert log.status == WorkflowTriggerStatus.FAILED
+        assert log.error == "runner unavailable"
+    (request,) = requests
+    assert request.trigger_delivery_id == execution.log.id
+    assert request.actor.user_id == execution.actor.id
+    assert request.revision_id == execution.workflow_id
+    assert request.root_node_id == "schedule"
+    assert json.loads(request.inputs_json) == {"text": "hello"}

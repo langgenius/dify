@@ -1,7 +1,7 @@
 import json
 import uuid
 from typing import Literal
-from unittest.mock import ANY, MagicMock, create_autospec, patch
+from unittest.mock import create_autospec, patch
 
 import pytest
 import sqlalchemy as sa
@@ -40,13 +40,12 @@ class TestAppGenerateService:
             patch("services.app_generate_service.CompletionAppGenerator", autospec=True) as mock_completion_generator,
             patch("services.app_generate_service.ChatAppGenerator", autospec=True) as mock_chat_generator,
             patch("services.app_generate_service.AgentChatAppGenerator", autospec=True) as mock_agent_chat_generator,
-            patch(
-                "services.app_generate_service.AdvancedChatAppGenerator", autospec=True
-            ) as mock_advanced_chat_generator,
-            patch("services.app_generate_service.WorkflowAppGenerator", autospec=True) as mock_workflow_generator,
-            patch(
-                "services.app_generate_service.MessageBasedAppGenerator", autospec=True
-            ) as mock_message_based_generator,
+            patch("services.app_generate_service.selected_request") as published,
+            patch("services.app_generate_service.selected_chatflow_request") as chatflow,
+            patch("services.app_generate_service.selected_draft_request") as draft,
+            patch("services.app_generate_service.selected_single_container_request") as container,
+            patch("services.app_generate_service.dispatch_remote") as dispatch,
+            patch("services.app_generate_service.RunnerInputs.convert_to_event_stream", return_value=["runner_stream"]),
             patch(
                 "services.account.login_adapters.SystemFeatureService", autospec=True
             ) as mock_account_feature_service,
@@ -105,24 +104,6 @@ class TestAppGenerateService:
             mock_agent_chat_generator_instance.generate.return_value = ["agent_chat_response"]
             mock_agent_chat_generator.convert_to_event_stream.return_value = ["agent_chat_stream"]
 
-            mock_advanced_chat_generator_instance = mock_advanced_chat_generator.return_value
-            mock_advanced_chat_generator_instance.generate.return_value = ["advanced_chat_response"]
-            mock_advanced_chat_generator_instance.single_iteration_generate.return_value = ["single_iteration_response"]
-            mock_advanced_chat_generator_instance.single_loop_generate.return_value = ["single_loop_response"]
-            mock_advanced_chat_generator.retrieve_events.return_value = ["advanced_chat_events"]
-            mock_advanced_chat_generator_instance.convert_to_event_stream.return_value = ["advanced_chat_stream"]
-            mock_advanced_chat_generator.convert_to_event_stream.return_value = ["advanced_chat_stream"]
-
-            mock_workflow_generator_instance = mock_workflow_generator.return_value
-            mock_workflow_generator_instance.generate.return_value = ["workflow_response"]
-            mock_workflow_generator_instance.single_iteration_generate.return_value = [
-                "workflow_single_iteration_response"
-            ]
-            mock_workflow_generator_instance.single_loop_generate.return_value = ["workflow_single_loop_response"]
-            mock_workflow_generator.convert_to_event_stream.return_value = ["workflow_stream"]
-
-            mock_message_based_generator.retrieve_events.return_value = ["workflow_events"]
-
             # Setup default mock returns for account service
             mock_account_feature_service.is_registration_allowed.return_value = True
 
@@ -145,9 +126,11 @@ class TestAppGenerateService:
                 "completion_generator": mock_completion_generator,
                 "chat_generator": mock_chat_generator,
                 "agent_chat_generator": mock_agent_chat_generator,
-                "advanced_chat_generator": mock_advanced_chat_generator,
-                "workflow_generator": mock_workflow_generator,
-                "message_based_generator": mock_message_based_generator,
+                "dispatch": dispatch,
+                "published": published,
+                "chatflow": chatflow,
+                "draft": draft,
+                "container": container,
                 "account_feature_service": mock_account_feature_service,
                 "dify_config": mock_dify_config,
                 "quota_dify_config": mock_quota_dify_config,
@@ -384,8 +367,8 @@ class TestAppGenerateService:
         assert result == ["test_response"]
 
         # Verify advanced chat generator was called
-        mock_external_service_dependencies["advanced_chat_generator"].retrieve_events.assert_called_once()
-        mock_external_service_dependencies["advanced_chat_generator"].convert_to_event_stream.assert_called_once()
+        mock_external_service_dependencies["chatflow"].assert_called_once()
+        mock_external_service_dependencies["dispatch"].assert_called_once()
 
     def test_generate_workflow_mode_success(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -417,8 +400,8 @@ class TestAppGenerateService:
         assert result == ["test_response"]
 
         # Verify workflow generator was called
-        mock_external_service_dependencies["message_based_generator"].retrieve_events.assert_called_once()
-        mock_external_service_dependencies["workflow_generator"].convert_to_event_stream.assert_called_once()
+        mock_external_service_dependencies["published"].assert_called_once()
+        mock_external_service_dependencies["dispatch"].assert_called_once()
 
     def test_generate_with_specific_workflow_id(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -795,16 +778,11 @@ class TestAppGenerateService:
         )
 
         # Verify the result
-        assert result == ["advanced_chat_stream"]
-
-        # Verify advanced chat generator was called
-        mock_external_service_dependencies[
-            "advanced_chat_generator"
-        ].return_value.single_iteration_generate.assert_called_once()
-        assert (
-            mock_external_service_dependencies["advanced_chat_generator"].call_args.kwargs["knowledge_retrieval"]
-            is mock_external_service_dependencies["knowledge_retrieval"]
-        )
+        assert result == ["runner_stream"]
+        build = mock_external_service_dependencies["container"]
+        build.assert_called_once()
+        assert build.call_args.kwargs["execution_mode"] == "single_iteration"
+        mock_external_service_dependencies["dispatch"].assert_called_once()
 
     def test_generate_single_iteration_workflow_success(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -833,16 +811,11 @@ class TestAppGenerateService:
         )
 
         # Verify the result
-        assert result == ["advanced_chat_stream"]
-
-        # Verify workflow generator was called
-        mock_external_service_dependencies[
-            "workflow_generator"
-        ].return_value.single_iteration_generate.assert_called_once()
-        assert (
-            mock_external_service_dependencies["workflow_generator"].call_args.kwargs["knowledge_retrieval"]
-            is mock_external_service_dependencies["knowledge_retrieval"]
-        )
+        assert result == ["runner_stream"]
+        build = mock_external_service_dependencies["container"]
+        build.assert_called_once()
+        assert build.call_args.kwargs["execution_mode"] == "single_iteration"
+        mock_external_service_dependencies["dispatch"].assert_called_once()
 
     def test_generate_single_iteration_invalid_mode(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -901,16 +874,11 @@ class TestAppGenerateService:
         )
 
         # Verify the result
-        assert result == ["advanced_chat_stream"]
-
-        # Verify advanced chat generator was called
-        mock_external_service_dependencies[
-            "advanced_chat_generator"
-        ].return_value.single_loop_generate.assert_called_once()
-        assert (
-            mock_external_service_dependencies["advanced_chat_generator"].call_args.kwargs["knowledge_retrieval"]
-            is mock_external_service_dependencies["knowledge_retrieval"]
-        )
+        assert result == ["runner_stream"]
+        build = mock_external_service_dependencies["container"]
+        build.assert_called_once()
+        assert build.call_args.kwargs["execution_mode"] == "single_loop"
+        mock_external_service_dependencies["dispatch"].assert_called_once()
 
     def test_generate_single_loop_workflow_success(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -939,14 +907,11 @@ class TestAppGenerateService:
         )
 
         # Verify the result
-        assert result == ["advanced_chat_stream"]
-
-        # Verify workflow generator was called
-        mock_external_service_dependencies["workflow_generator"].return_value.single_loop_generate.assert_called_once()
-        assert (
-            mock_external_service_dependencies["workflow_generator"].call_args.kwargs["knowledge_retrieval"]
-            is mock_external_service_dependencies["knowledge_retrieval"]
-        )
+        assert result == ["runner_stream"]
+        build = mock_external_service_dependencies["container"]
+        build.assert_called_once()
+        assert build.call_args.kwargs["execution_mode"] == "single_loop"
+        mock_external_service_dependencies["dispatch"].assert_called_once()
 
     def test_generate_single_loop_invalid_mode(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -1174,34 +1139,22 @@ class TestAppGenerateService:
         }
 
         # Execute the method under test
-        with patch("services.app_generate_service.AppExecutionParams", autospec=True) as mock_exec_params:
-            mock_payload = MagicMock()
-            mock_payload.workflow_run_id = fake.uuid4()
-            mock_payload.model_dump_json.return_value = "{}"
-            mock_exec_params.new.return_value = mock_payload
-
-            result = AppGenerateService(
-                knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
-            ).generate(
-                app_model=app,
-                user=account,
-                args=args,
-                invoke_from=InvokeFrom.SERVICE_API,
-                streaming=True,
-                session=db_session_with_containers,
-            )
-
-        # Verify the result
-        assert result == ["test_response"]
-
-        # Verify payload was built with complex args
-        mock_exec_params.new.assert_called_once()
-        call_kwargs = mock_exec_params.new.call_args.kwargs
-        assert call_kwargs["args"] == args
-
-        # Verify workflow streaming event retrieval was used
-        mock_external_service_dependencies["message_based_generator"].retrieve_events.assert_called_once_with(
-            ANY,
-            mock_payload.workflow_run_id,
-            on_subscribe=ANY,
+        result = AppGenerateService(
+            knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]
+        ).generate(
+            app_model=app,
+            user=account,
+            args=args,
+            invoke_from=InvokeFrom.SERVICE_API,
+            streaming=True,
+            session=db_session_with_containers,
         )
+
+        assert result == ["test_response"]
+        build = mock_external_service_dependencies["published"]
+        build.assert_called_once()
+        assert build.call_args.kwargs["args"] == args
+        dispatch = mock_external_service_dependencies["dispatch"]
+        dispatch.assert_called_once()
+        assert dispatch.call_args.args[0] is build.return_value
+        assert dispatch.call_args.kwargs["streaming"]

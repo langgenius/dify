@@ -726,7 +726,6 @@ def test_get_tool_runtime_workflow_path(monkeypatch: pytest.MonkeyPatch, tool_da
         invoke_from=InvokeFrom.DEBUGGER,
         tool_invoke_from=ToolInvokeFrom.AGENT,
     )
-    assert runtime_tool.execution_driver is None
     assert runtime_tool._knowledge_retrieval is knowledge_retrieval
     assert "knowledge_retrieval" not in ToolRuntime.model_fields
 
@@ -819,7 +818,6 @@ def test_get_agent_runtime_apply_runtime_parameters():
         invoke_from=InvokeFrom.DEBUGGER,
         tool_invoke_from=ToolInvokeFrom.AGENT,
         credential_id=None,
-        execution_driver=None,
         knowledge_retrieval=None,
     )
 
@@ -870,7 +868,6 @@ def test_get_workflow_runtime_apply_runtime_parameters():
         invoke_from=InvokeFrom.DEBUGGER,
         tool_invoke_from=ToolInvokeFrom.WORKFLOW,
         credential_id=None,
-        execution_driver=None,
         knowledge_retrieval=knowledge_retrieval,
     )
 
@@ -937,7 +934,6 @@ def test_get_tool_runtime_from_plugin_only_uses_form_parameters():
         invoke_from=InvokeFrom.SERVICE_API,
         tool_invoke_from=ToolInvokeFrom.PLUGIN,
         credential_id=None,
-        execution_driver=None,
         knowledge_retrieval=knowledge_retrieval,
     )
 

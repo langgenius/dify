@@ -303,7 +303,7 @@ def test_signed_callback_is_committed_before_ack_then_submitted_by_worker(
     callback_app: tuple[DifyApp, list[str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     form_id, _ = approval
     app, published = callback_app
@@ -318,7 +318,7 @@ def test_signed_callback_is_committed_before_ack_then_submitted_by_worker(
             assert json.loads(form.raw_submission_inputs) == {"note": "你好，世界 🌍", "decision": "选项 β"}
         resumed.append(kwargs["payload"]["workflow_run_id"])
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", resume)
+    observe_dispatch(monkeypatch, resume)
     body = _request_body()
     response = app.test_client().post(_PATH, data=body, headers=_headers(body))
     assert response.status_code == 200
@@ -361,11 +361,11 @@ def test_additive_callback_roundtrip_preserves_the_persisted_payload(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     form_id, _ = approval
     app, published = callback_app
-    monkeypatch.setattr(resume_app_execution, "apply_async", lambda **_kwargs: None)
+    observe_dispatch(monkeypatch, lambda **_kwargs: None)
     callback = json.loads(parse_qs(_request_body().decode())["payload"][0])
     for button in (callback["actions"][0], callback["message"]["blocks"][-1]["elements"][0]):
         metadata = json.loads(button["value"])
@@ -398,7 +398,7 @@ def test_teams_callback_authorizes_the_directory_object_id(
     from botframework.connector.auth import ClaimsIdentity, JwtTokenValidation
 
     from core.human_input_v2.im_integration.adapters.credentials import MSTeamsCredentials
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     form_id, channel_id = approval
     app, published = callback_app
@@ -436,9 +436,8 @@ def test_teams_callback_authorizes_the_directory_object_id(
         AsyncMock(return_value=ClaimsIdentity({"aud": credentials.client_id}, True)),
     )
     resumed: list[str] = []
-    monkeypatch.setattr(
-        resume_app_execution,
-        "apply_async",
+    observe_dispatch(
+        monkeypatch,
         lambda *, kwargs: resumed.append(kwargs["payload"]["workflow_run_id"]),
     )
     callback = {
@@ -526,8 +525,8 @@ def test_worker_redelivery_repairs_resume_publication_without_resubmitting(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
     from tasks.im_message_inbox_tasks import IMInboxTaskRetryError
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     form_id, _ = approval
     app, published = callback_app
@@ -538,7 +537,7 @@ def test_worker_redelivery_repairs_resume_publication_without_resubmitting(
         if len(publications) == 1:
             raise ConnectionError("sensitive-broker-detail")
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", publication)
+    observe_dispatch(monkeypatch, publication)
     body = _request_body()
     assert app.test_client().post(_PATH, data=body, headers=_headers(body)).status_code == 200
     with app.app_context(), pytest.raises(IMInboxTaskRetryError):
@@ -625,8 +624,8 @@ def test_worker_rejects_revoked_im_authorization(
     expected_reason: str,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
     from tasks.human_input_im_card_tasks import update_human_input_im_card_task
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     form_id, channel_id = approval
     app, published = callback_app
@@ -724,7 +723,7 @@ def test_worker_rejects_revoked_im_authorization(
     def card_updates(*, kwargs: dict[str, object]) -> None:
         card_publications.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", resumed)
+    observe_dispatch(monkeypatch, resumed)
     monkeypatch.setattr(update_human_input_im_card_task, "apply_async", card_updates)
     with app.app_context():
         process_im_message_inbox_record.run(published[0])
@@ -761,7 +760,7 @@ def test_worker_accepts_current_binding_matching_frozen_target(
     binding_scope: str,
     retry_assignment: bool,
 ) -> None:
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     form_id, channel_id = approval
     app, published = callback_app
@@ -776,7 +775,7 @@ def test_worker_accepts_current_binding_matching_frozen_target(
     def resumed(*, kwargs: dict[str, object]) -> None:
         resumed_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", resumed)
+    observe_dispatch(monkeypatch, resumed)
     body = _request_body()
     assert app.test_client().post(_PATH, data=body, headers=_headers(body)).status_code == 200
     if retry_assignment:
@@ -809,7 +808,7 @@ def test_worker_uses_current_platform_contact_visibility(
     monkeypatch: pytest.MonkeyPatch,
     keep_platform_entry: bool,
 ) -> None:
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     form_id, _ = approval
     app, published = callback_app
@@ -840,7 +839,7 @@ def test_worker_uses_current_platform_contact_visibility(
     def resumed(*, kwargs: dict[str, object]) -> None:
         resumed_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", resumed)
+    observe_dispatch(monkeypatch, resumed)
     with app.app_context():
         process_im_message_inbox_record.run(published[0])
     with context.sessions() as session:
@@ -879,9 +878,9 @@ def test_callback_verification_audit_is_independent_of_submission(
     expected_ip: str | None,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", lambda **_kwargs: None)
+    observe_dispatch(monkeypatch, lambda **_kwargs: None)
     form_id, _ = approval
     app, published = callback_app
     body = _request_body(user_id=user_id, token=token).replace(b"approve", action.encode())

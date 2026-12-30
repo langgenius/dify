@@ -11,14 +11,14 @@ from sqlalchemy.orm import sessionmaker
 
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.workflow.file_reference import build_file_reference
-from core.workflow.node_factory import DifyNodeFactory
-from core.workflow.nodes.datasource.datasource_node import DatasourceNode
 from core.workflow.nodes.datasource.entities import DatasourceNodeData
 from core.workflow.system_variables import build_system_variables
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.node_events import NodeRunResult, StreamChunkEvent, StreamCompletedEvent
 from graphon.runtime import RuntimeState, VariablePool
 from services.file_service import UploadFileCreator
+from tests.helpers.datasource_node import DatasourceNode
+from tests.helpers.node_factory import DifyNodeFactory
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 
@@ -61,7 +61,7 @@ def test_datasource_node_delegates_to_manager_stream(mocker: MockerFixture) -> N
         def get_upload_file_by_id(cls, **_: object) -> Never:
             raise AssertionError("not called")
 
-    mocker.patch("core.workflow.nodes.datasource.datasource_node.DatasourceManager", new=_Mgr)
+    mocker.patch("tests.helpers.datasource_node.DatasourceManager", new=_Mgr)
 
     node = DatasourceNode(
         node_id="n",
@@ -126,7 +126,7 @@ def test_node_integration_minimal_stream(mocker: MockerFixture, sqlite_engine: E
         def get_upload_file_by_id(cls, **_: object) -> Never:
             raise AssertionError
 
-    mocker.patch("core.workflow.nodes.datasource.datasource_node.DatasourceManager", new=_Mgr)
+    mocker.patch("tests.helpers.datasource_node.DatasourceManager", new=_Mgr)
 
     load_credentials = mocker.Mock(return_value={"integration_secret": "token"})
     node_data = DatasourceNodeData(
@@ -140,7 +140,7 @@ def test_node_integration_minimal_stream(mocker: MockerFixture, sqlite_engine: E
     )
     if use_factory:
         database_client = sessionmaker(sqlite_engine)
-        mocker.patch("core.workflow.node_factory.get_session_maker", return_value=database_client)
+        mocker.patch("tests.helpers.node_factory.get_session_maker", return_value=database_client)
         mocker.patch(
             "services.data_source.credential_gateway.ActorAwareDatasourceCredentialGateway.resolve_pipeline_node",
             new=load_credentials,
@@ -200,7 +200,7 @@ def test_local_file_uses_shared_persisted_reference_precedence(
             fetched.append((file_id, tenant_id))
             return {"id": file_id}
 
-    mocker.patch("core.workflow.nodes.datasource.datasource_node.DatasourceManager", new=_Mgr)
+    mocker.patch("tests.helpers.datasource_node.DatasourceManager", new=_Mgr)
     node = DatasourceNode(
         node_id="n",
         data=DatasourceNodeData(

@@ -4,18 +4,18 @@ from collections.abc import Mapping
 from io import BytesIO
 
 import pytest
+from dify_runner_core.nodes.trigger_webhook.entities import (
+    ContentType,
+    WebhookBodyParameter,
+    WebhookData,
+    WebhookParameter,
+)
 from flask import Flask, request
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from controllers.trigger.webhook_request import WebhookRequestParser
 from core.app.file_access import DatabaseFileAccessController
 from core.tools.tool_file_manager import ToolFileManager
-from core.workflow.nodes.trigger_webhook.entities import (
-    ContentType,
-    WebhookBodyParameter,
-    WebhookData,
-    WebhookParameter,
-)
 from graphon.entities.graph_config import NodeConfigDict
 from graphon.variables.types import SegmentType
 from services.trigger.webhook_gateway import ToolWebhookFiles

@@ -1236,6 +1236,16 @@ class KnowledgeServiceStub(object):
                 request_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.IndexKnowledgeRequest.SerializeToString,
                 response_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.IndexPreviewResponse.FromString,
                 _registered_method=True)
+        self.InvokeDatasource = channel.unary_stream(
+                '/dify.runtime.v1.KnowledgeService/InvokeDatasource',
+                request_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.PipelineNodeRequest.SerializeToString,
+                response_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.PipelineNodeResult.FromString,
+                _registered_method=True)
+        self.IndexKnowledgeNode = channel.unary_unary(
+                '/dify.runtime.v1.KnowledgeService/IndexKnowledgeNode',
+                request_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.PipelineNodeRequest.SerializeToString,
+                response_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.PipelineNodeResult.FromString,
+                _registered_method=True)
         self.LoadRetrieverAttachments = channel.unary_unary(
                 '/dify.runtime.v1.KnowledgeService/LoadRetrieverAttachments',
                 request_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.LoadAttachmentsRequest.SerializeToString,
@@ -1276,6 +1286,18 @@ class KnowledgeServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def InvokeDatasource(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def IndexKnowledgeNode(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def LoadRetrieverAttachments(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -1309,6 +1331,16 @@ def add_KnowledgeServiceServicer_to_server(servicer, server):
                     servicer.PreviewKnowledgeIndex,
                     request_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.IndexKnowledgeRequest.FromString,
                     response_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.IndexPreviewResponse.SerializeToString,
+            ),
+            'InvokeDatasource': grpc.unary_stream_rpc_method_handler(
+                    servicer.InvokeDatasource,
+                    request_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.PipelineNodeRequest.FromString,
+                    response_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.PipelineNodeResult.SerializeToString,
+            ),
+            'IndexKnowledgeNode': grpc.unary_unary_rpc_method_handler(
+                    servicer.IndexKnowledgeNode,
+                    request_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.PipelineNodeRequest.FromString,
+                    response_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.PipelineNodeResult.SerializeToString,
             ),
             'LoadRetrieverAttachments': grpc.unary_unary_rpc_method_handler(
                     servicer.LoadRetrieverAttachments,
@@ -1451,6 +1483,60 @@ class KnowledgeService(object):
             '/dify.runtime.v1.KnowledgeService/PreviewKnowledgeIndex',
             dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.IndexKnowledgeRequest.SerializeToString,
             dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.IndexPreviewResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def InvokeDatasource(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_stream(
+            request,
+            target,
+            '/dify.runtime.v1.KnowledgeService/InvokeDatasource',
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.PipelineNodeRequest.SerializeToString,
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.PipelineNodeResult.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def IndexKnowledgeNode(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/dify.runtime.v1.KnowledgeService/IndexKnowledgeNode',
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.PipelineNodeRequest.SerializeToString,
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.PipelineNodeResult.FromString,
             options,
             channel_credentials,
             insecure,

@@ -8,7 +8,6 @@ import pytest
 from sqlalchemy import Engine, Table, event
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.layers.trigger_post_layer import TriggerPostLayer
 from core.workflow.system_variables import build_system_variables
 from enums.creator import CreatorUserRole
 from graphon.engine.command import InMemoryChannel
@@ -22,6 +21,7 @@ from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.runtime import ReadOnlyRuntimeStateWrapper, RuntimeState, VariablePool
 from models.enums import AppTriggerType, WorkflowTriggerStatus
 from models.trigger import WorkflowTriggerLog
+from tests.helpers.trigger_post_layer import TriggerPostLayer
 
 
 @dataclass(frozen=True)
@@ -108,7 +108,7 @@ class TestTriggerPostLayer:
         runtime_state = _runtime_state(outputs={"answer": "ok"}, total_tokens=12)
 
         with (
-            patch("core.app.layers.trigger_post_layer.datetime") as mock_datetime,
+            patch("tests.helpers.trigger_post_layer.datetime") as mock_datetime,
         ):
             mock_datetime.now.return_value = datetime(2026, 2, 20, tzinfo=UTC)
 
@@ -135,7 +135,7 @@ class TestTriggerPostLayer:
         runtime_state = _runtime_state(outputs={"partial": "ok"}, total_tokens=7)
 
         with (
-            patch("core.app.layers.trigger_post_layer.datetime") as mock_datetime,
+            patch("tests.helpers.trigger_post_layer.datetime") as mock_datetime,
         ):
             mock_datetime.now.return_value = datetime(2026, 2, 20, tzinfo=UTC)
 
@@ -201,7 +201,7 @@ class TestTriggerPostLayer:
         )
         layer.initialize(runtime_state, InMemoryChannel())
 
-        with caplog.at_level(logging.ERROR, logger="core.app.layers.trigger_post_layer"):
+        with caplog.at_level(logging.ERROR, logger="tests.helpers.trigger_post_layer"):
             layer.on_event(GraphRunFailedEvent(error="boom"))
 
         assert any(record.levelno == logging.ERROR for record in caplog.records)

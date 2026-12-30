@@ -67,7 +67,7 @@ message InvokeRequest {
   repeated FileRef files = 10;
   string root_node_id = 11;
   string execution_mode = 12;
-  string target_node_id = 13;
+  string target_node_id = 13; // Required for single_step. No graph traversal or trigger delivery.
   int32 call_depth = 14;
   bool allow_pause = 15;
   bool detail_view = 16;
@@ -82,6 +82,8 @@ message InvokeRequest {
   bytes files_json = 23; // Serialized top-level sys.files descriptors (local_file or remote_url).
   bytes connection_context_json = 24; // Secret-free serialized ConnectionExecutionContext.
   bytes extras_json = 25; // Caller options & trace correlation (auto_generate_name, external_trace_id, trace_session_id).
+  string evaluation_task_id = 26; // Stable across retries of a pinned evaluation row.
+  bool capture_agent_evaluation_trace = 27;
 }
 
 message StartResponse {

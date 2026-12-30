@@ -424,22 +424,24 @@ type InvokeRequest struct {
 	Files             []*FileRef    `protobuf:"bytes,10,rep,name=files,proto3" json:"files,omitempty"`
 	RootNodeId        string        `protobuf:"bytes,11,opt,name=root_node_id,json=rootNodeId,proto3" json:"root_node_id,omitempty"`
 	ExecutionMode     string        `protobuf:"bytes,12,opt,name=execution_mode,json=executionMode,proto3" json:"execution_mode,omitempty"`
-	TargetNodeId      string        `protobuf:"bytes,13,opt,name=target_node_id,json=targetNodeId,proto3" json:"target_node_id,omitempty"`
+	TargetNodeId      string        `protobuf:"bytes,13,opt,name=target_node_id,json=targetNodeId,proto3" json:"target_node_id,omitempty"` // Required for single_step. No graph traversal or trigger delivery.
 	CallDepth         int32         `protobuf:"varint,14,opt,name=call_depth,json=callDepth,proto3" json:"call_depth,omitempty"`
 	AllowPause        bool          `protobuf:"varint,15,opt,name=allow_pause,json=allowPause,proto3" json:"allow_pause,omitempty"`
 	DetailView        bool          `protobuf:"varint,16,opt,name=detail_view,json=detailView,proto3" json:"detail_view,omitempty"`
 	InlineDsl         []byte        `protobuf:"bytes,17,opt,name=inline_dsl,json=inlineDsl,proto3" json:"inline_dsl,omitempty"`
 	TriggerDeliveryId string        `protobuf:"bytes,18,opt,name=trigger_delivery_id,json=triggerDeliveryId,proto3" json:"trigger_delivery_id,omitempty"`
 	// Reserved for future run-scoped authentication. Never put the shared key here.
-	RunToken              string            `protobuf:"bytes,19,opt,name=run_token,json=runToken,proto3" json:"run_token,omitempty"`
-	Metadata              map[string]string `protobuf:"bytes,20,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	RuntimeEndpoint       string            `protobuf:"bytes,21,opt,name=runtime_endpoint,json=runtimeEndpoint,proto3" json:"runtime_endpoint,omitempty"`                     // Must match the configured host if supplied.
-	PauseBeforeStart      bool              `protobuf:"varint,22,opt,name=pause_before_start,json=pauseBeforeStart,proto3" json:"pause_before_start,omitempty"`               // Opt-in scheduling handoff before the first node. Requires allow_pause.
-	FilesJson             []byte            `protobuf:"bytes,23,opt,name=files_json,json=filesJson,proto3" json:"files_json,omitempty"`                                       // Serialized top-level sys.files descriptors (local_file or remote_url).
-	ConnectionContextJson []byte            `protobuf:"bytes,24,opt,name=connection_context_json,json=connectionContextJson,proto3" json:"connection_context_json,omitempty"` // Secret-free serialized ConnectionExecutionContext.
-	ExtrasJson            []byte            `protobuf:"bytes,25,opt,name=extras_json,json=extrasJson,proto3" json:"extras_json,omitempty"`                                    // Caller options & trace correlation (auto_generate_name, external_trace_id, trace_session_id).
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	RunToken                    string            `protobuf:"bytes,19,opt,name=run_token,json=runToken,proto3" json:"run_token,omitempty"`
+	Metadata                    map[string]string `protobuf:"bytes,20,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	RuntimeEndpoint             string            `protobuf:"bytes,21,opt,name=runtime_endpoint,json=runtimeEndpoint,proto3" json:"runtime_endpoint,omitempty"`                     // Must match the configured host if supplied.
+	PauseBeforeStart            bool              `protobuf:"varint,22,opt,name=pause_before_start,json=pauseBeforeStart,proto3" json:"pause_before_start,omitempty"`               // Opt-in scheduling handoff before the first node. Requires allow_pause.
+	FilesJson                   []byte            `protobuf:"bytes,23,opt,name=files_json,json=filesJson,proto3" json:"files_json,omitempty"`                                       // Serialized top-level sys.files descriptors (local_file or remote_url).
+	ConnectionContextJson       []byte            `protobuf:"bytes,24,opt,name=connection_context_json,json=connectionContextJson,proto3" json:"connection_context_json,omitempty"` // Secret-free serialized ConnectionExecutionContext.
+	ExtrasJson                  []byte            `protobuf:"bytes,25,opt,name=extras_json,json=extrasJson,proto3" json:"extras_json,omitempty"`                                    // Caller options & trace correlation (auto_generate_name, external_trace_id, trace_session_id).
+	EvaluationTaskId            string            `protobuf:"bytes,26,opt,name=evaluation_task_id,json=evaluationTaskId,proto3" json:"evaluation_task_id,omitempty"`                // Stable across retries of a pinned evaluation row.
+	CaptureAgentEvaluationTrace bool              `protobuf:"varint,27,opt,name=capture_agent_evaluation_trace,json=captureAgentEvaluationTrace,proto3" json:"capture_agent_evaluation_trace,omitempty"`
+	unknownFields               protoimpl.UnknownFields
+	sizeCache                   protoimpl.SizeCache
 }
 
 func (x *InvokeRequest) Reset() {
@@ -645,6 +647,20 @@ func (x *InvokeRequest) GetExtrasJson() []byte {
 		return x.ExtrasJson
 	}
 	return nil
+}
+
+func (x *InvokeRequest) GetEvaluationTaskId() string {
+	if x != nil {
+		return x.EvaluationTaskId
+	}
+	return ""
+}
+
+func (x *InvokeRequest) GetCaptureAgentEvaluationTrace() bool {
+	if x != nil {
+		return x.CaptureAgentEvaluationTrace
+	}
+	return false
 }
 
 type StartResponse struct {
@@ -4031,7 +4047,7 @@ const file_dify_app_proto_application_v1_application_proto_rawDesc = "" +
 	"\auser_id\x18\x03 \x01(\tR\x06userId\x12\x1b\n" +
 	"\tuser_from\x18\x04 \x01(\tR\buserFrom\x12\x1f\n" +
 	"\vinvoke_from\x18\x05 \x01(\tR\n" +
-	"invokeFrom\"\x8f\b\n" +
+	"invokeFrom\"\x82\t\n" +
 	"\rInvokeRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1f\n" +
 	"\vrevision_id\x18\x02 \x01(\tR\n" +
@@ -4069,7 +4085,9 @@ const file_dify_app_proto_application_v1_application_proto_rawDesc = "" +
 	"files_json\x18\x17 \x01(\fR\tfilesJson\x126\n" +
 	"\x17connection_context_json\x18\x18 \x01(\fR\x15connectionContextJson\x12\x1f\n" +
 	"\vextras_json\x18\x19 \x01(\fR\n" +
-	"extrasJson\x1a;\n" +
+	"extrasJson\x12,\n" +
+	"\x12evaluation_task_id\x18\x1a \x01(\tR\x10evaluationTaskId\x12C\n" +
+	"\x1ecapture_agent_evaluation_trace\x18\x1b \x01(\bR\x1bcaptureAgentEvaluationTrace\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"e\n" +

@@ -7,8 +7,6 @@ import pytest
 from configs import dify_config
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.workflow.graph_config import WorkflowGraphConfigDict
-from core.workflow.node_factory import DifyNodeFactory
-from core.workflow.node_runtime import DifyFileReferenceFactory, DifyToolFileManager, build_knowledge_index_files
 from core.workflow.system_variables import build_system_variables
 from graphon.entities.graph_config import NodeConfigDict
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionStatus
@@ -18,6 +16,8 @@ from graphon.http import HttpClientProtocol
 from graphon.nodes.http_request import HttpRequestNode, HttpRequestNodeConfig, HttpRequestNodeData
 from graphon.nodes.start.entities import StartNodeData
 from graphon.runtime import RuntimeState, VariablePool
+from tests.helpers.node_factory import DifyNodeFactory
+from tests.helpers.node_runtime import DifyFileReferenceFactory, DifyToolFileManager, build_knowledge_index_files
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 

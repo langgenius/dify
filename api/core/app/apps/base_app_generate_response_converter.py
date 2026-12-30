@@ -62,7 +62,7 @@ class AppGenerateResponseConverter[TBlockingResponse: AppBlockingResponse](ABC):
         cls, stream: Iterable[AppStreamResponse], *, detail: bool
     ) -> Generator[ApplicationEvent]:
         """Return the local runner's typed stream for the caller's already authorized visibility level."""
-        from adapters.app_runner.embedded_application import application_events
+        from adapters.app_runner.requests import application_events
 
         yield from application_events(
             stream, detail=detail, format_error=cls._error_to_stream_response, filter_metadata=cls._get_simple_metadata

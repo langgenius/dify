@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session
 
 from core.app.apps.exc import ModerationInvocationError
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
-from core.workflow.node_factory import resolve_workflow_node_class
 from core.workflow.system_variables import build_system_variables
 from graphon.engine_events.node import NodeRunFailedEvent
 from graphon.enums import WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
@@ -42,7 +41,6 @@ from services.knowledge_fs.knowledge_retrieval_v2.exc import (
     KnowledgeFSRetrievalConfigurationError,
     KnowledgeFSRetrievalContractError,
 )
-from services.knowledge_fs.knowledge_retrieval_v2.knowledge_retrieval_v2_node import KnowledgeRetrievalV2Node
 from services.knowledge_fs.knowledge_retrieval_v2.validation import (
     collect_control_space_ids,
     missing_control_space_ids,
@@ -60,6 +58,8 @@ from services.moderation_invocation_errors import (
     ModerationUnavailableInvocationError,
 )
 from tasks import knowledge_fs_failed_retrieval_tasks as failed_retrieval_dependencies
+from tests.helpers.knowledge_retrieval_v2node import KnowledgeRetrievalV2Node
+from tests.helpers.node_factory import resolve_workflow_node_class
 from tests.workflow_test_utils import build_test_graph_init_params
 
 

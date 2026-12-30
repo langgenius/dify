@@ -1257,45 +1257,99 @@ class ComposeEnvironmentTests(unittest.TestCase):
         for name in ("web", "plugin_daemon", "nginx", "db_postgres", "agent_backend", "app_runner"):
             self.assertNotIn("PASSWORD_PEPPER", services[name]["environment"], name)
 
-    def test_app_runner_profile_and_overlay(self):
+    def test_app_runner_default_and_overlay(self):
         default_services = self.render(all_profiles=False)
-        self.assertNotIn("app_runtime", default_services)
-        self.assertNotIn("app_runner", default_services)
+        self.assertIn("app_runtime", default_services)
+        self.assertIn("app_runner", default_services)
 
         self.override_root({"INNER_API_KEY": "runner-test-key"})
-        profile_services = self.render("--profile", "app-runner", all_profiles=False)
+        profile_services = self.render(all_profiles=False)
+        for service in ("api", "worker", "app_runtime"):
+            self.assertEqual(
+                profile_services[service]["environment"]["INNER_API_KEY"],
+                "runner-test-key",
+            )
+        for service in ("api", "worker", "app_runtime"):
+            self.assertEqual(
+                profile_services[service]["environment"]["APP_RUNNER_ENDPOINT"],
+                "app_runner:50051",
+            )
         self.assertNotIn("network_mode", profile_services["app_runtime"])
         self.assertEqual(
             set(profile_services["app_runtime"]["networks"]),
             {"app_runner_network", "ssrf_proxy_network", "default"},
         )
-        self.assertEqual(profile_services["app_runtime"]["environment"]["MIGRATION_ENABLED"], "false")
-        self.assertEqual(profile_services["app_runtime"]["environment"]["DB_HOST"], "db_postgres")
+        self.assertEqual(
+            profile_services["app_runtime"]["environment"]["MIGRATION_ENABLED"], "false"
+        )
+        self.assertEqual(
+            profile_services["app_runtime"]["environment"]["DB_HOST"], "db_postgres"
+        )
         self.assertNotIn("network_mode", profile_services["app_runner"])
-        self.assertEqual(set(profile_services["app_runner"]["networks"]), {"app_runner_network"})
+        self.assertEqual(
+            set(profile_services["app_runner"]["networks"]), {"app_runner_network"}
+        )
         self.assertIn("app_runner_network", profile_services["api"]["networks"])
         self.assertIn("app_runner_network", profile_services["worker"]["networks"])
-        self.assertEqual(profile_services["app_runner"]["environment"]["INNER_API_KEY"], "runner-test-key")
+        self.assertEqual(
+            profile_services["app_runner"]["environment"]["INNER_API_KEY"],
+            "runner-test-key",
+        )
         self.assertNotIn("DB_PASSWORD", profile_services["app_runner"]["environment"])
 
-        self.copy_template("docker-compose.app-runner.yaml", "docker-compose.app-runner.yaml")
+        self.copy_template(
+            "docker-compose.app-runner.yaml", "docker-compose.app-runner.yaml"
+        )
         overlay_services = self.render(
-            "-f", "docker-compose.yaml", "-f", "docker-compose.app-runner.yaml", all_profiles=False
+            "-f",
+            "docker-compose.yaml",
+            "-f",
+            "docker-compose.app-runner.yaml",
+            all_profiles=False,
         )
         self.assertIn("app_runtime", overlay_services)
         self.assertIn("app_runner", overlay_services)
-        self.assertEqual(overlay_services["api"]["environment"]["WORKFLOW_RUNTIME_BACKEND"], "apprunner")
-        self.assertEqual(overlay_services["api"]["environment"]["APP_RUNNER_ENDPOINT"], "app_runner:50051")
-        self.assertEqual(overlay_services["api"]["environment"]["APP_RUNNER_RESUME_ENDPOINT"], "app_runner:50051")
+        for service in ("api", "worker", "app_runtime", "app_runner"):
+            self.assertEqual(overlay_services[service]["environment"]["INNER_API_KEY"], "runner-test-key")
+        self.assertNotIn(
+            "WORKFLOW_RUNTIME_BACKEND", overlay_services["api"]["environment"]
+        )
+        self.assertEqual(
+            overlay_services["api"]["environment"]["APP_RUNNER_ENDPOINT"],
+            "app_runner:50051",
+        )
+        self.assertEqual(
+            overlay_services["api"]["environment"]["APP_RUNNER_RESUME_ENDPOINT"],
+            "app_runner:50051",
+        )
         self.assertNotIn("network_mode", overlay_services["app_runner"])
-        self.assertEqual(set(overlay_services["app_runner"]["networks"]), {"app_runner_network"})
+        self.assertEqual(
+            set(overlay_services["app_runner"]["networks"]), {"app_runner_network"}
+        )
         self.assertIn("app_runtime:50052", overlay_services["app_runner"]["command"])
-        self.override_root({"APP_RUNTIME_ENDPOINT": "host.internal:6010", "APP_RUNNER_ENDPOINT": "runner.internal:6011"})
-        custom = self.render("-f", "docker-compose.yaml", "-f", "docker-compose.app-runner.yaml", all_profiles=False)
+        self.override_root(
+            {
+                "APP_RUNTIME_ENDPOINT": "host.internal:6010",
+                "APP_RUNNER_ENDPOINT": "runner.internal:6011",
+            }
+        )
+        custom = self.render(
+            "-f",
+            "docker-compose.yaml",
+            "-f",
+            "docker-compose.app-runner.yaml",
+            all_profiles=False,
+        )
         self.assertIn("host.internal:6010", custom["app_runner"]["command"])
         for service in ("api", "worker"):
-            self.assertEqual(custom[service]["environment"]["APP_RUNNER_ENDPOINT"], "runner.internal:6011")
-            self.assertEqual(custom[service]["environment"]["APP_RUNNER_RESUME_ENDPOINT"], "runner.internal:6011")
+            self.assertEqual(
+                custom[service]["environment"]["APP_RUNNER_ENDPOINT"],
+                "runner.internal:6011",
+            )
+            self.assertEqual(
+                custom[service]["environment"]["APP_RUNNER_RESUME_ENDPOINT"],
+                "runner.internal:6011",
+            )
 
     def test_generated_compose_matches_template(self):
         self.assertTrue(

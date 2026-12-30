@@ -22,9 +22,6 @@ from configs import dify_config
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.execution_coordinator import AppExecutionState
-from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
-from core.app.apps.workflow.app_runner import WorkflowAppRunner
-from core.app.apps.workflow_app_runner import PreparedWorkflowRun, WorkflowBasedAppRunner, _WorkflowGraphConfig
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
     AppQueueEvent,
@@ -47,15 +44,12 @@ from core.app.entities.queue_entities import (
     QueueWorkflowStartedEvent,
     QueueWorkflowSucceededEvent,
 )
-from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
 from core.credit_usage import CreditUsageAppType
 from core.db.session_factory import session_factory
 from core.repositories.human_input_repository import HumanInputFormRepositoryImpl, HumanInputFormSubmissionRepository
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.workflow.agent_log_events import NodeRunAgentLogEvent
-from core.workflow.node_factory import DifyNodeFactory
-from core.workflow.node_runtime import DifyFileReferenceFactory
 from core.workflow.nodes.human_input.boundary import human_input_container_selector
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import (
@@ -69,7 +63,6 @@ from core.workflow.nodes.human_input.entities import (
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.system_variables import default_system_variables
-from core.workflow.workflow_entry import WorkflowEntry, iter_dify_graph_engine_events
 from extensions.storage.storage_type import StorageType
 from graphon.engine import Engine
 from graphon.engine.command import PauseCommand
@@ -118,9 +111,16 @@ from repositories.external_agents.observability_repository import ExternalObserv
 from services.external_agents.io_contracts import JsonObject
 from services.external_agents.traceability import TraceLimits
 from services.file_adapters import build_file_service
-from services.workflow_run_agg import WorkflowRunAgg
-from services.workflow_run_index import WorkflowRunIndex
+from tests.helpers.app_queue_manager import WorkflowAppQueueManager
+from tests.helpers.node_factory import DifyNodeFactory
+from tests.helpers.node_runtime import DifyFileReferenceFactory
+from tests.helpers.pause_context import WorkflowResumptionContext
 from tests.helpers.unit.model_factories import make_workflow
+from tests.helpers.workflow_app_runner import PreparedWorkflowRun, WorkflowBasedAppRunner, _WorkflowGraphConfig
+from tests.helpers.workflow_entry import WorkflowEntry, iter_dify_graph_engine_events
+from tests.helpers.workflow_run_agg import WorkflowRunAgg
+from tests.helpers.workflow_run_index import WorkflowRunIndex
+from tests.helpers.workflow_runner import WorkflowAppRunner
 from tests.unit_tests.core.app.apps.advanced_chat.test_generate_task_pipeline import (
     _build_generate_entity,
     _build_message_pipeline,
@@ -418,10 +418,10 @@ class TestWorkflowAppRunnerCoreCases:
                 return SimpleNamespace()
 
             monkeypatch.setattr(
-                "core.app.apps.workflow_app_runner.DifyNodeFactory.from_graph_init_context",
+                "tests.helpers.workflow_app_runner.DifyNodeFactory.from_graph_init_context",
                 fake_from_graph_init_context,
             )
-            monkeypatch.setattr("core.app.apps.workflow_app_runner.Graph.init", lambda **_kwargs: SimpleNamespace())
+            monkeypatch.setattr("tests.helpers.workflow_app_runner.Graph.init", lambda **_kwargs: SimpleNamespace())
 
             runner._init_graph(
                 graph_config={"nodes": [], "edges": []},
@@ -559,16 +559,16 @@ class TestWorkflowAppRunnerCoreCases:
                 def extract_variable_selector_to_variable_mapping(graph_config, config):
                     return {}
 
-            from core.app.apps import workflow_app_runner
+            from tests.helpers import workflow_app_runner
 
-            monkeypatch.setattr("core.app.apps.workflow_app_runner.Graph.init", fake_graph_init)
+            monkeypatch.setattr("tests.helpers.workflow_app_runner.Graph.init", fake_graph_init)
             monkeypatch.setattr(workflow_app_runner, "resolve_workflow_node_class", lambda **_kwargs: _NodeCls)
             monkeypatch.setattr(
-                "core.app.apps.workflow_app_runner.load_into_variable_pool",
+                "tests.helpers.workflow_app_runner.load_into_variable_pool",
                 lambda **kwargs: kwargs["user_inputs"].update({"from_loader": "local-only"}),
             )
             monkeypatch.setattr(
-                "core.app.apps.workflow_app_runner.WorkflowEntry.mapping_user_inputs_to_variable_pool",
+                "tests.helpers.workflow_app_runner.WorkflowEntry.mapping_user_inputs_to_variable_pool",
                 lambda **kwargs: kwargs["user_inputs"].update({"from_mapping": "local-only"}),
             )
 
@@ -618,17 +618,17 @@ class TestWorkflowAppRunnerCoreCases:
                 def extract_variable_selector_to_variable_mapping(graph_config, config):
                     return {}
 
-            from core.app.apps import workflow_app_runner
+            from tests.helpers import workflow_app_runner
 
             monkeypatch.setattr(
-                "core.app.apps.workflow_app_runner.DifyNodeFactory.from_graph_init_context",
+                "tests.helpers.workflow_app_runner.DifyNodeFactory.from_graph_init_context",
                 fake_from_graph_init_context,
             )
-            monkeypatch.setattr("core.app.apps.workflow_app_runner.Graph.init", lambda **kwargs: SimpleNamespace())
+            monkeypatch.setattr("tests.helpers.workflow_app_runner.Graph.init", lambda **kwargs: SimpleNamespace())
             monkeypatch.setattr(workflow_app_runner, "resolve_workflow_node_class", lambda **_kwargs: _NodeCls)
-            monkeypatch.setattr("core.app.apps.workflow_app_runner.load_into_variable_pool", lambda **kwargs: None)
+            monkeypatch.setattr("tests.helpers.workflow_app_runner.load_into_variable_pool", lambda **kwargs: None)
             monkeypatch.setattr(
-                "core.app.apps.workflow_app_runner.WorkflowEntry.mapping_user_inputs_to_variable_pool",
+                "tests.helpers.workflow_app_runner.WorkflowEntry.mapping_user_inputs_to_variable_pool",
                 lambda **kwargs: None,
             )
 
@@ -702,19 +702,19 @@ class TestWorkflowAppRunnerCoreCases:
                 return SimpleNamespace()
 
             monkeypatch.setattr(
-                "core.app.apps.workflow_app_runner.Graph.init",
+                "tests.helpers.workflow_app_runner.Graph.init",
                 _graph_init,
             )
             monkeypatch.setattr(
-                "core.app.apps.workflow_app_runner.resolve_workflow_node_class",
+                "tests.helpers.workflow_app_runner.resolve_workflow_node_class",
                 lambda **_kwargs: _LoopNodeCls,
             )
             monkeypatch.setattr(
-                "core.app.apps.workflow_app_runner.load_into_variable_pool",
+                "tests.helpers.workflow_app_runner.load_into_variable_pool",
                 lambda **kwargs: None,
             )
             monkeypatch.setattr(
-                "core.app.apps.workflow_app_runner.WorkflowEntry.mapping_user_inputs_to_variable_pool",
+                "tests.helpers.workflow_app_runner.WorkflowEntry.mapping_user_inputs_to_variable_pool",
                 lambda **kwargs: None,
             )
 
@@ -751,7 +751,7 @@ class TestWorkflowAppRunnerCoreCases:
                     emails.append({"kwargs": kwargs, "queue": queue})
 
             monkeypatch.setattr(
-                "core.app.apps.workflow_app_runner.dispatch_human_input_form_delivery_task",
+                "tests.helpers.workflow_app_runner.dispatch_human_input_form_delivery_task",
                 _Dispatch(),
             )
             enriched_reason = HumanInputRequired(
@@ -1194,7 +1194,7 @@ class TestWorkflowAppRunnerNotificationsCases:
             node_id="node-1",
             node_title="Review",
         )
-        monkeypatch.setattr("core.app.apps.workflow_app_runner.dispatch_human_input_form_delivery_task", email_task)
+        monkeypatch.setattr("tests.helpers.workflow_app_runner.dispatch_human_input_form_delivery_task", email_task)
 
         runner.handle_event(workflow_entry, event, pause_reasons=[enriched_reason])
 
@@ -1284,9 +1284,9 @@ class TestWorkflowAppRunnerSingleNodeCases:
         mock_workflow_entry.run.return_value = iter([])
 
         with (
-            patch("core.app.apps.workflow.app_runner.RedisChannel"),
-            patch("core.app.apps.workflow.app_runner.redis_client"),
-            patch("core.app.apps.workflow.app_runner.WorkflowEntry", return_value=mock_workflow_entry) as entry_class,
+            patch("tests.helpers.workflow_runner.RedisChannel"),
+            patch("tests.helpers.workflow_runner.redis_client"),
+            patch("tests.helpers.workflow_runner.WorkflowEntry", return_value=mock_workflow_entry) as entry_class,
             patch.object(
                 runner,
                 "_prepare_single_node_execution",
@@ -1437,17 +1437,17 @@ class TestWorkflowAppRunnerSingleNodeCases:
         mock_workflow_entry.run.return_value = iter([])
 
         with (
-            patch("core.app.apps.workflow.app_runner.RedisChannel"),
-            patch("core.app.apps.workflow.app_runner.redis_client"),
-            patch("core.app.apps.workflow.app_runner.WorkflowEntry", return_value=mock_workflow_entry),
-            patch("core.app.apps.workflow.app_runner.build_system_variables", return_value={}),
-            patch("core.app.apps.workflow.app_runner.build_bootstrap_variables", return_value=[]),
-            patch("core.app.apps.workflow.app_runner.add_variables_to_pool"),
-            patch("core.app.apps.workflow.app_runner.get_default_root_node_id", return_value="root-node"),
+            patch("tests.helpers.workflow_runner.RedisChannel"),
+            patch("tests.helpers.workflow_runner.redis_client"),
+            patch("tests.helpers.workflow_runner.WorkflowEntry", return_value=mock_workflow_entry),
+            patch("tests.helpers.workflow_runner.build_system_variables", return_value={}),
+            patch("tests.helpers.workflow_runner.build_bootstrap_variables", return_value=[]),
+            patch("tests.helpers.workflow_runner.add_variables_to_pool"),
+            patch("tests.helpers.workflow_runner.get_default_root_node_id", return_value="root-node"),
             patch(
-                "core.app.apps.workflow.app_runner.get_compatible_start_aliases", return_value=("legacy-start",)
+                "tests.helpers.workflow_runner.get_compatible_start_aliases", return_value=("legacy-start",)
             ) as aliases,
-            patch("core.app.apps.workflow.app_runner.add_node_inputs_to_pool") as add_inputs,
+            patch("tests.helpers.workflow_runner.add_node_inputs_to_pool") as add_inputs,
             patch.object(runner, "_init_graph", return_value=MagicMock()) as init_graph,
         ):
             runner.prepare()

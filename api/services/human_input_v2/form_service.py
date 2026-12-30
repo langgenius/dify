@@ -25,6 +25,7 @@ from core.human_input_v2.entities import DebugChannel
 from core.human_input_v2.shared.values import AccountId, ContactId, NormalizedEmail, TenantId
 from core.workflow.human_input_adapter import EmailDeliveryConfig
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, TimeoutUnit
+from core.workflow.nodes.human_input_v2.authoring import HumanInputSchema
 from core.workflow.nodes.human_input_v2.entities import (
     AllWorkspaceContacts,
     Contact,
@@ -35,7 +36,6 @@ from core.workflow.nodes.human_input_v2.entities import (
     RecipientConfig,
 )
 from core.workflow.nodes.human_input_v2.form_compiler import MissingResolvedInputError, compile_resolved_form
-from core.workflow.nodes.human_input_v2.node import HumanInputNode
 from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError, PreparedForm
 from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import VariablePool
@@ -119,7 +119,7 @@ class HumanInputDeliveryTestFormService:
         # The message test has already populated its manual values. Resolve the
         # remaining dependencies from the draft, excluding configured recipients.
         test_node_data = node_data.model_copy(update={"recipients_spec": []})
-        variable_mapping = HumanInputNode.extract_variable_selector_to_variable_mapping(
+        variable_mapping = HumanInputSchema.extract_variable_selector_to_variable_mapping(
             graph_config={}, config={"id": node_id, "data": test_node_data}
         )
         load_into_variable_pool(
@@ -482,12 +482,10 @@ def handle_form_timeouts(
                     target = None
                 else:
                     due_ids = frozenset(form.id for form in node_timeouts)
-    if target is not None:
-        from extensions.application_services.app_runner import dispatch_approval
+    if resume:
+        from extensions.application_services.app_runner import dispatch_settled
 
-        dispatch_approval(target, due_ids, session_factory=session_factory)
-    elif resume:
-        _enqueue_resume(workflow_run_id)
+        dispatch_settled(workflow_run_id, target, due_ids, session_factory=session_factory)
 
 
 def _handle_global_expiration(
@@ -517,15 +515,6 @@ def _handle_node_timeouts(repository: SQLAlchemyFormRepository, run: WorkflowRun
         and run.status in (WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED)
         and run.stop_requested_at is None
     )
-
-
-def _enqueue_resume(workflow_run_id: str) -> None:
-    # Import at the task boundary to keep task bootstrap out of service imports.
-
-    # FIX(QuantumGhost): fix the import loop
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
-
-    resume_app_execution.apply_async(kwargs={"payload": {"workflow_run_id": workflow_run_id}})
 
 
 class _InitiatorFormToken(NamedTuple):

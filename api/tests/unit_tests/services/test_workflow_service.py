@@ -1,9 +1,7 @@
 import json
-import os
-import time
 import uuid
-from collections.abc import Callable, Generator, Iterator
-from datetime import UTC, datetime, timedelta
+from collections.abc import Callable, Iterator
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import ANY, MagicMock, patch
@@ -30,11 +28,8 @@ from core.workflow.human_input_adapter import (
     MemberRecipient,
 )
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
-from core.workflow.node_factory import DifyNodeFactory
-from core.workflow.nodes.agent_v2 import DifyAgentNode
 from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceStore
 from core.workflow.nodes.human_input.entities import HumanInputNodeData
-from core.workflow.system_variables import SystemVariableKey, get_system_text
 from enums import CloudPlan, DeploymentEdition
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.ext_database import db
@@ -42,28 +37,13 @@ from extensions.ext_redis import RedisClientWrapper
 from extensions.logstore.repositories.logstore_workflow_node_execution_repository import (
     LogstoreWorkflowNodeExecutionRepository,
 )
-from graphon.engine_events import (
-    NodeEvent,
-    NodeRunFailedEvent,
-    NodeRunPauseRequestedEvent,
-    NodeRunStartedEvent,
-    NodeRunSucceededEvent,
-)
-from graphon.entities import WorkflowNodeExecution
-from graphon.entities.pause_reason import ExternalWait
 from graphon.enums import (
     BuiltinNodeTypes,
-    ErrorStrategy,
-    WorkflowNodeExecutionMetadataKey,
     WorkflowNodeExecutionStatus,
 )
-from graphon.errors import WorkflowNodeRunFailedError
-from graphon.node_events import NodeRunResult
 from graphon.nodes.http_request import HTTP_REQUEST_CONFIG_FILTER_KEY, HttpRequestNodeConfig
-from graphon.nodes.start.entities import StartNodeData
-from graphon.nodes.start.start_node import StartNode
-from graphon.runtime import RuntimeState, VariablePool
-from graphon.variables import ObjectSegment, SecretSegment, StringVariable
+from graphon.runtime import VariablePool
+from graphon.variables import StringVariable
 from graphon.variables.input_entities import VariableEntityType
 from libs.datetime_utils import naive_utc_now
 from models import Account as _workflow_human_input_delivery_Account
@@ -89,7 +69,6 @@ from models.model import App, AppMode
 from models.tools import BuiltinToolProvider, WorkflowToolProvider
 from models.workflow import (
     Workflow,
-    WorkflowDraftVariable,
     WorkflowNodeExecutionModel,
     WorkflowNodeExecutionTriggeredFrom,
     WorkflowType,
@@ -111,13 +90,10 @@ from services.workflow_service import (
     WorkflowService,
     _rebuild_file_for_user_inputs_in_start_node,
     _rebuild_single_file,
-    _setup_variable_pool,
 )
 from tests.helpers import billing_builders as builders
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_workflow
-from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
-from tests.workflow_test_utils import build_test_graph_init_params
 
 """
 Unit tests for WorkflowService.
@@ -2541,318 +2517,6 @@ class TestWorkflowServiceCases:
             assert check_policy.call_args.kwargs["credential_id"] == "shared"
 
     # ===========================================================================
-    # TestWorkflowServiceExecutionHelpers
-    # Tests for _apply_error_strategy, _populate_execution_result, _execute_node_safely
-    # ===========================================================================
-
-    class TestWorkflowServiceExecutionHelpers:
-        """
-        Tests for the private execution-result handling methods:
-        _apply_error_strategy, _populate_execution_result, _execute_node_safely.
-        """
-
-        @pytest.fixture
-        def service(self, sqlite_engine: _workflow_service_Engine) -> WorkflowService:
-            return WorkflowService(sessionmaker(bind=sqlite_engine, expire_on_commit=False))
-
-        # --- _apply_error_strategy ---
-
-        def test_apply_error_strategy_should_return_exception_status_noderunresult(
-            self, service: WorkflowService
-        ) -> None:
-            # Arrange
-            node = MagicMock()
-            node.error_strategy = ErrorStrategy.FAIL_BRANCH
-            node.default_value_dict = {}
-            original = NodeRunResult(
-                status=WorkflowNodeExecutionStatus.FAILED,
-                error="something went wrong",
-                error_type="SomeError",
-                inputs={"x": 1},
-                outputs={},
-            )
-
-            # Act
-            result = service._apply_error_strategy(node, original)
-
-            # Assert
-            assert result.status == WorkflowNodeExecutionStatus.EXCEPTION
-            assert result.error == "something went wrong"
-            assert result.metadata[WorkflowNodeExecutionMetadataKey.ERROR_STRATEGY] == ErrorStrategy.FAIL_BRANCH
-
-        def test_apply_error_strategy_should_include_default_values_for_default_value_strategy(
-            self, service: WorkflowService
-        ) -> None:
-            # Arrange
-            node = MagicMock()
-            node.error_strategy = ErrorStrategy.DEFAULT_VALUE
-            node.default_value_dict = {"output_key": "fallback"}
-            original = NodeRunResult(
-                status=WorkflowNodeExecutionStatus.FAILED,
-                error="err",
-            )
-
-            # Act
-            result = service._apply_error_strategy(node, original)
-
-            # Assert
-            assert result.outputs.get("output_key") == "fallback"
-            assert result.status == WorkflowNodeExecutionStatus.EXCEPTION
-
-        # --- _populate_execution_result ---
-
-        def test_populate_execution_result_should_set_succeeded_fields_when_run_succeeded(
-            self, service: WorkflowService
-        ) -> None:
-            # Arrange
-            node_execution = MagicMock(error=None)
-            node_run_result = NodeRunResult(
-                status=WorkflowNodeExecutionStatus.SUCCEEDED,
-                inputs={"q": "hello"},
-                process_data={"steps": 3},
-                outputs={"answer": "hi"},
-                metadata={WorkflowNodeExecutionMetadataKey.TOTAL_TOKENS: 10},
-            )
-
-            # Act
-            with patch("services.workflow_service.WorkflowEntry.handle_special_values", side_effect=lambda x: x):
-                service._populate_execution_result(node_execution, node_run_result, True, None)
-
-            # Assert
-            assert node_execution.status == WorkflowNodeExecutionStatus.SUCCEEDED
-            assert node_execution.outputs == {"answer": "hi"}
-            assert node_execution.error is None  # SUCCEEDED status doesn't set error
-
-        def test_failed_agent_preview_keeps_input_and_truncation_diagnostics(self, service: WorkflowService) -> None:
-            note = {"selector": ["start", "text"], "original_characters": 4001, "limit": 4000, "sent_characters": 4000}
-            result = NodeRunResult(
-                status=WorkflowNodeExecutionStatus.FAILED,
-                inputs={"agent_backend_request": {"prompt": "accepted request"}},
-                error="Agent failed after accepting the request",
-                metadata={WorkflowNodeExecutionMetadataKey.AGENT_LOG: {"input_text_truncations": [note]}},
-            )
-            execution = WorkflowNodeExecution(
-                id="execution",
-                workflow_id="workflow",
-                index=1,
-                node_id="agent",
-                node_type=BuiltinNodeTypes.AGENT,
-                title="Agent",
-                created_at=naive_utc_now(),
-            )
-
-            service._populate_execution_result(execution, result, False, result.error)
-
-            assert execution.status == WorkflowNodeExecutionStatus.FAILED
-            assert execution.error == result.error
-            assert execution.inputs == result.inputs
-            assert execution.metadata == result.metadata
-
-        def test_populate_execution_result_should_set_error_field_for_exception_status(
-            self, service: WorkflowService
-        ) -> None:
-            """A succeeded=True result with EXCEPTION status should still populate the error field."""
-            # Arrange
-            node_execution = MagicMock()
-            node_run_result = NodeRunResult(
-                status=WorkflowNodeExecutionStatus.EXCEPTION,
-                error="constraint violated",
-            )
-
-            # Act
-            with patch("services.workflow_service.WorkflowEntry.handle_special_values", side_effect=lambda x: x):
-                service._populate_execution_result(node_execution, node_run_result, True, None)
-
-            # Assert
-            assert node_execution.status == WorkflowNodeExecutionStatus.EXCEPTION
-            assert node_execution.error == "constraint violated"
-
-        # --- _execute_node_safely ---
-
-        def test_execute_node_safely_should_handle_workflow_node_run_failed_error(
-            self, service: WorkflowService
-        ) -> None:
-            # Arrange
-            node = MagicMock()
-            exc = WorkflowNodeRunFailedError(node, "runtime failure")
-
-            def invoke_fn():
-                raise exc
-
-            # Act
-            out_node, out_result, run_succeeded, error = service._execute_node_safely(invoke_fn)
-
-            # Assert
-            assert out_node is node
-            assert out_result is None
-            assert run_succeeded is False
-            assert error == "runtime failure"
-
-        def test_execute_node_safely_ignores_other_external_wait_types(self, service: WorkflowService) -> None:
-            state = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0)
-            node = StartNode(
-                "start",
-                StartNodeData(title="Start", variables=[]),
-                init_params=build_test_graph_init_params(),
-                runtime_state=state,
-            )
-            reason = ExternalWait(
-                wait_type="other.approval",
-                wait_id="approval",
-                node_id=node.id,
-                node_title=node.title,
-                node_execution_id="execution",
-                frame_id="root",
-            )
-
-            def events() -> Generator[NodeEvent]:
-                yield NodeRunPauseRequestedEvent(
-                    id=reason.node_execution_id,
-                    node_id=node.id,
-                    node_type=node.node_type,
-                    reason=reason,
-                )
-
-            with pytest.raises(ValueError, match="no result returned"):
-                service._execute_node_safely(lambda: (node, events()))
-
-        # --- _apply_error_strategy with FAIL_BRANCH strategy ---
-
-        def test_execute_node_safely_should_apply_error_strategy_on_failed_status(
-            self, service: WorkflowService
-        ) -> None:
-            # Arrange
-            node = MagicMock()
-            node.error_strategy = ErrorStrategy.FAIL_BRANCH
-            node.default_value_dict = {}
-
-            original_result = NodeRunResult(
-                status=WorkflowNodeExecutionStatus.FAILED,
-                error="oops",
-                error_type="ValueError",
-                inputs={},
-            )
-            failed_event = NodeRunFailedEvent(
-                id=str(uuid.uuid4()),
-                node_id="node-1",
-                node_type=BuiltinNodeTypes.LLM,
-                node_run_result=original_result,
-                start_at=naive_utc_now(),
-                error="oops",
-            )
-
-            def invoke_fn():
-                def _gen():
-                    yield failed_event
-
-                return node, _gen()
-
-            # Act
-            _, result, run_succeeded, _ = service._execute_node_safely(invoke_fn)
-
-            # Assert — after applying error strategy status becomes EXCEPTION
-            assert result is not None
-            assert result.status == WorkflowNodeExecutionStatus.EXCEPTION
-            # run_succeeded should be True because EXCEPTION is in the succeeded set
-            assert run_succeeded is True
-
-    # ===========================================================================
-    # TestWorkflowServiceModuleLevelHelpers
-    # Tests for module-level helper functions exported from workflow_service
-    # ===========================================================================
-
-    class TestSetupVariablePool:
-        """
-        Tests for the module-level `_setup_variable_pool` function.
-        This helper initialises the VariablePool used for single-step workflow execution.
-        """
-
-        def _make_workflow(self, workflow_type: str = WorkflowType.WORKFLOW) -> Workflow:
-            return TestWorkflowAssociatedDataFactory.create_workflow(
-                workflow_id="wf-1",
-                app_id="app-1",
-                workflow_type=WorkflowType(workflow_type),
-            )
-
-        def test_setup_variable_pool_should_read_the_timestamp_from_the_epoch(
-            self, monkeypatch: pytest.MonkeyPatch
-        ) -> None:
-            """sys.timestamp is a Unix timestamp, so it must not follow the host timezone."""
-            if not hasattr(time, "tzset"):
-                pytest.skip("tzset is only available on POSIX platforms")
-
-            recorded_at = datetime(2024, 5, 1, tzinfo=UTC)
-            previous_tz = os.environ.get("TZ")
-            monkeypatch.setenv("TZ", "Asia/Shanghai")
-            time.tzset()
-            try:
-                workflow = self._make_workflow()
-                monkeypatch.setattr("services.workflow_service.naive_utc_now", lambda: recorded_at.replace(tzinfo=None))
-
-                with (
-                    patch("services.workflow_service.VariablePool"),
-                    patch("services.workflow_service.build_system_variables") as mock_build_system_variables,
-                    patch("services.workflow_service.build_bootstrap_variables"),
-                    patch("services.workflow_service.add_variables_to_pool"),
-                    patch("services.workflow_service.add_node_inputs_to_pool"),
-                ):
-                    _setup_variable_pool(
-                        query="hello",
-                        files=[],
-                        user_id="u-1",
-                        user_inputs={},
-                        workflow=workflow,
-                        node_id="start-node",
-                        node_type=BuiltinNodeTypes.START,
-                        conversation_id="conv-1",
-                        conversation_variables=[],
-                    )
-            finally:
-                if previous_tz is None:
-                    monkeypatch.delenv("TZ", raising=False)
-                else:
-                    monkeypatch.setenv("TZ", previous_tz)
-                time.tzset()
-
-            values = mock_build_system_variables.call_args.args[0]
-            assert values["timestamp"] == int(recorded_at.timestamp())
-
-        def test_setup_variable_pool_should_set_chatflow_specifics_for_non_workflow_type(
-            self,
-        ) -> None:
-            """For ADVANCED_CHAT workflows on a START node, query/conversation_id/dialogue_count should be set."""
-            from models.workflow import WorkflowType
-
-            # Arrange
-            workflow = self._make_workflow(workflow_type=WorkflowType.CHAT)
-
-            # Act
-            with (
-                patch("services.workflow_service.VariablePool") as mock_pool,
-                patch("services.workflow_service.build_system_variables") as mock_build_system_variables,
-                patch("services.workflow_service.build_bootstrap_variables"),
-                patch("services.workflow_service.add_variables_to_pool"),
-                patch("services.workflow_service.add_node_inputs_to_pool"),
-            ):
-                _setup_variable_pool(
-                    query="what is AI?",
-                    files=[],
-                    user_id="u-1",
-                    user_inputs={},
-                    workflow=workflow,
-                    node_id="start-node",
-                    node_type=BuiltinNodeTypes.START,
-                    conversation_id="conv-abc",
-                    conversation_variables=[],
-                )
-
-            # Assert — chatflow system variables should include query, conversation_id and dialogue_count.
-            mock_pool.assert_called_once_with()
-            system_variable_values = mock_build_system_variables.call_args.args[0]
-            assert system_variable_values["query"] == "what is AI?"
-            assert system_variable_values["conversation_id"] == "conv-abc"
-            assert system_variable_values["dialogue_count"] == 1
-
     class TestRebuildSingleFile:
         """
         Tests for the module-level `_rebuild_single_file` function.
@@ -3043,220 +2707,42 @@ class TestWorkflowServiceCases:
         def service(self, sqlite_engine: _workflow_service_Engine) -> WorkflowService:
             return WorkflowService(sessionmaker(bind=sqlite_engine, expire_on_commit=False))
 
-        def test_run_draft_workflow_node_should_execute_start_node_successfully(
-            self, service: WorkflowService, sqlite_engine: _workflow_service_Engine
+        @pytest.mark.parametrize("node_type", ["start", "question-classifier"])
+        @pytest.mark.parametrize("query", ["Which plan?", ""])
+        def test_debug_node_dispatches_once_and_propagates_transport_failure(
+            self, service: WorkflowService, query: str, node_type: str
         ) -> None:
-            # Arrange
-            app = TestWorkflowAssociatedDataFactory.create_app(app_id="app-1", tenant_id="tenant-1")
-            account = TestWorkflowAssociatedDataFactory.create_account(account_id="user-1")
-            node_id = "start-node"
-            draft_workflow = TestWorkflowAssociatedDataFactory.create_workflow(
-                workflow_id="wf-1",
-                tenant_id="tenant-1",
-                app_id="app-1",
+            app = make_app(mode=AppMode.WORKFLOW)
+            account = make_account()
+            workflow = make_workflow(
                 graph={
-                    "nodes": [
-                        {
-                            "id": node_id,
-                            "data": {"type": BuiltinNodeTypes.START, "title": "Start", "variables": []},
-                        }
-                    ],
+                    "nodes": [{"id": "target", "data": {"type": node_type, "title": "Target", "variables": []}}],
                     "edges": [],
-                },
+                }
             )
-
-            # Mocking complex dependencies
             with (
-                patch("services.workflow_service.db", SimpleNamespace(engine=sqlite_engine)),
-                patch("services.workflow_service.WorkflowDraftVariableService"),
-                patch("services.workflow_service.StartNodeData"),
                 patch(
-                    "services.workflow_service._rebuild_file_for_user_inputs_in_start_node",
-                    side_effect=lambda **kwargs: kwargs["user_inputs"],
-                ),
-                patch("services.workflow_service._setup_variable_pool"),
-                patch("services.workflow_service.DraftVarLoader"),
-                patch("services.workflow_service.WorkflowEntry.single_step_run") as mock_run,
-                patch.object(
-                    WorkflowRepositoryFactory,
-                    "create_workflow_node_execution_repository",
-                ) as create_node_repository,
-                patch("services.workflow_service.DraftVariableSaver") as mock_saver_cls,
-                patch("services.workflow_service.storage"),
-            ):
-                mock_node = MagicMock()
-                mock_node.node_type = BuiltinNodeTypes.START
-                mock_node.title = "Start Node"
-                mock_run_result = NodeRunResult(
-                    status=WorkflowNodeExecutionStatus.SUCCEEDED, inputs={}, outputs={"result": "ok"}
-                )
-                mock_event = NodeRunSucceededEvent(
-                    id=str(uuid.uuid4()),
-                    node_id="start-node",
-                    node_type=BuiltinNodeTypes.START,
-                    node_run_result=mock_run_result,
-                    start_at=naive_utc_now(),
-                )
-                mock_run.return_value = (mock_node, [mock_event])
-
-                mock_repo = MagicMock()
-                create_node_repository.return_value = mock_repo
-
-                service._node_execution_service_repo = MagicMock()
-                mock_execution_record = MagicMock()
-                mock_execution_record.node_type = "start"
-                mock_execution_record.node_id = "start-node"
-                mock_execution_record.load_full_outputs.return_value = {}
-                service._node_execution_service_repo.get_execution_by_id.return_value = mock_execution_record
-
-                # Act
-                result = service.run_draft_workflow_node(
-                    app_model=app,
-                    draft_workflow=draft_workflow,
-                    account=account,
-                    node_id=node_id,
-                    user_inputs={"key": "val"},
-                    query="hi",
-                    files=[],
-                    knowledge_retrieval=make_knowledge_retriever(),
-                )
-
-                # Assert
-                assert result is not None
-                mock_run.assert_called_once()
-                mock_repo.save_synchronously.assert_called_once()
-                mock_saver_cls.return_value.save.assert_called_once()
-
-        @pytest.mark.parametrize(("query", "expected"), [("Which plan?", "Which plan?"), ("", None)])
-        def test_run_draft_workflow_node_gives_the_query_to_a_non_start_node_as_sys_query(
-            self,
-            service: WorkflowService,
-            sqlite_engine: _workflow_service_Engine,
-            monkeypatch: pytest.MonkeyPatch,
-            query: str,
-            expected: str | None,
-        ) -> None:
-            app = TestWorkflowAssociatedDataFactory.create_app(app_id="app-1", tenant_id="tenant-1")
-            account = TestWorkflowAssociatedDataFactory.create_account(account_id="user-1")
-            # A question classifier reads sys.query under its own "query" key, not "#sys.query#".
-            draft_workflow = TestWorkflowAssociatedDataFactory.create_workflow(
-                workflow_id="wf-1",
-                tenant_id="tenant-1",
-                app_id="app-1",
-                graph={
-                    "nodes": [
-                        {
-                            "id": "classifier",
-                            "data": {
-                                "type": BuiltinNodeTypes.QUESTION_CLASSIFIER,
-                                "title": "Classifier",
-                                "query_variable_selector": ["sys", "query"],
-                            },
-                        }
-                    ],
-                    "edges": [],
-                },
-            )
-            draft_workflow.environment_variables = [_env("env-region", "region")]
-
-            monkeypatch.setattr(type(db), "engine", property(lambda _: sqlite_engine))
-            with (
-                patch("services.workflow_service.WorkflowDraftVariableService"),
-                patch("services.workflow_service.DraftVarLoader"),
-                patch(
-                    "services.workflow_service.WorkflowEntry.single_step_run", side_effect=RuntimeError("stop")
+                    "adapters.app_runner.remote_application.dispatch_remote", side_effect=RuntimeError("stop")
                 ) as run,
                 pytest.raises(RuntimeError, match="stop"),
             ):
                 service.run_draft_workflow_node(
                     app_model=app,
-                    draft_workflow=draft_workflow,
+                    draft_workflow=workflow,
                     account=account,
-                    node_id="classifier",
+                    node_id="target",
                     user_inputs={},
                     query=query,
-                    files=None,
-                    knowledge_retrieval=make_knowledge_retriever(),
                     reject_unread_inputs=True,
                 )
-
-            sys_query = run.call_args.kwargs["variable_pool"].get(["sys", "query"])
-            assert (sys_query.value if sys_query is not None else None) == expected
-            region = run.call_args.kwargs["variable_pool"].get(["env", "region"])
-            assert region is not None
-            assert region.value == "v"
-            assert run.call_args.kwargs["user_inputs"] == {}
-
-        @pytest.mark.parametrize("grouped", [False, True], ids=["secret-output", "secret-inside-object"])
-        def test_single_step_rerun_preserves_secret_type_for_top_level_outputs(
-            self,
-            service: WorkflowService,
-            sqlite_engine: _workflow_service_Engine,
-            sqlite_session: Session,
-            grouped: bool,
-        ) -> None:
-            app = make_app(mode=AppMode.WORKFLOW)
-            account = make_account()
-            selectors = [["loop", "credential"]]
-            aggregate = {
-                "type": BuiltinNodeTypes.VARIABLE_AGGREGATOR,
-                "title": "Credential",
-                "output_type": "string",
-                "variables": selectors,
-                "advanced_settings": {
-                    "group_enabled": grouped,
-                    "groups": [{"group_name": "output", "output_type": "string", "variables": selectors}],
-                },
-            }
-            workflow = make_workflow(graph={"nodes": [{"id": "aggregate", "data": aggregate}], "edges": []})
-            credential = SecretSegment(value="example-credential-123456")
-            source = WorkflowDraftVariable.new_node_variable(
-                app_id=app.id,
-                user_id=account.id,
-                node_id="loop",
-                name="credential",
-                value=credential,
-                node_execution_id=str(uuid4()),
-            )
-            edited = WorkflowDraftVariable.new_node_variable(
-                app_id=app.id,
-                user_id=account.id,
-                node_id="aggregate",
-                name="output",
-                value=SecretSegment(value="temporary-debug-value"),
-                node_execution_id=str(uuid4()),
-            )
-            edited.last_edited_at = naive_utc_now()
-            sqlite_session.add_all([source, edited])
-            sqlite_session.commit()
-
-            flask_app = Flask(__name__)
-            flask_app.config["SQLALCHEMY_DATABASE_URI"] = sqlite_engine.url
-            db.init_app(flask_app)
-            with (
-                flask_app.app_context(),
-                patch("services.workflow_service.enqueue_draft_node_execution_trace") as trace,
-            ):
-                execution = service.run_draft_workflow_node(
-                    app_model=app,
-                    draft_workflow=workflow,
-                    node_id="aggregate",
-                    user_inputs={},
-                    account=account,
-                    knowledge_retrieval=make_knowledge_retriever(),
-                )
-
-            sqlite_session.expunge_all()
-            saved = sqlite_session.get(WorkflowDraftVariable, edited.id)
-            assert saved is not None
-            masked_group = {"output": credential.log}
-            expected_draft = ObjectSegment(value=masked_group) if grouped else credential
-            assert saved.get_value(session=sqlite_session) == expected_draft
-            assert saved.node_execution_id == execution.id
-            assert not saved.edited
-            assert execution.outputs_dict == {"output": masked_group if grouped else credential.log}
-            assert credential.value not in json.dumps(execution.outputs_dict)
-            assert trace.call_args.kwargs["outputs"] == execution.outputs_dict
+            run.assert_called_once()
+            request = run.call_args.args[0]
+            assert request.target_node_id == "target"
+            assert request.execution_mode == "single_step"
+            assert request.query == query
+            assert request.actor.user_id == account.id
+            assert json.loads(request.extras_json)["reject_unread_inputs"]
+            assert not request.allow_pause
 
         @pytest.mark.parametrize(
             "repository_type",
@@ -3282,7 +2768,17 @@ class TestWorkflowServiceCases:
             node_id = "agent-node"
             workflow = TestWorkflowAssociatedDataFactory.create_workflow(
                 graph={
-                    "nodes": [{"id": node_id, "data": {"type": "agent", "version": "2", "title": "Agent"}}],
+                    "nodes": [
+                        {
+                            "id": node_id,
+                            "data": {
+                                "type": "agent",
+                                "version": "2",
+                                "title": "Agent",
+                                "agent_node_kind": "dify_agent",
+                            },
+                        }
+                    ],
                     "edges": [],
                 }
             )
@@ -3291,25 +2787,6 @@ class TestWorkflowServiceCases:
             workflow_binding_id = str(uuid.uuid4())
             started_at = naive_utc_now()
             config_overrides(AGENT_BACKEND_USE_FAKE=True)
-            node = DifyNodeFactory(
-                init_params=build_test_graph_init_params(
-                    workflow_id=workflow.id,
-                    graph_config=workflow.graph_dict,
-                    tenant_id=app.tenant_id,
-                    app_id=app.id,
-                    user_id=account.id,
-                ),
-                runtime_state=RuntimeState(workflow_id=workflow.id, variable_pool=VariablePool(), start_at=0),
-                knowledge_retrieval=make_knowledge_retriever(),
-                knowledge_index_files=build_file_service(
-                    session_factory=sessionmaker(bind=sqlite_engine, expire_on_commit=False)
-                ),
-            ).create_node(
-                {
-                    "id": node_id,
-                    "data": {"type": "agent", "version": "2", "title": "Agent", "agent_node_kind": "dify_agent"},
-                }
-            )
             config_overrides(LOGSTORE_DUAL_WRITE_ENABLED=False)
             logstore_records: list[dict[str, str]] = []
             logstore = MagicMock()
@@ -3346,22 +2823,19 @@ class TestWorkflowServiceCases:
                         )
                     )
 
-            def node_events(variable_pool: VariablePool) -> Generator[NodeEvent]:
-                yield NodeRunStartedEvent(
-                    id=execution_id,
-                    node_id=node_id,
-                    node_type=BuiltinNodeTypes.AGENT,
-                    node_version="2",
-                    node_title="Agent",
-                    start_at=started_at,
-                )
+            def preview(request, caller):
+                nonlocal execution_id, started_at
+                execution_id = request.run_id
+                started_at = caller.created_at
+                assert request.actor.invoke_from == "preview"
+                assert request.target_node_id == node_id
                 with Session(sqlite_engine) as session:
                     execution = WorkflowAgentWorkspaceStore._load_execution_by_identity(
                         session=session,
                         tenant_id=app.tenant_id,
                         app_id=app.id,
                         workflow_id=workflow.id,
-                        workflow_run_id=get_system_text(variable_pool, SystemVariableKey.WORKFLOW_EXECUTION_ID),
+                        workflow_run_id=None,
                         node_id=node_id,
                         node_execution_id=execution_id,
                     )
@@ -3373,32 +2847,15 @@ class TestWorkflowServiceCases:
                     execution.process_data = json.dumps({"workflow_agent_binding_id": workflow_binding_id})
                     session.commit()
 
-                result = NodeRunResult(
-                    status=status,
-                    outputs={"text": "done"} if status == WorkflowNodeExecutionStatus.SUCCEEDED else {},
-                    process_data={"step": "completed"},
-                    error="runtime failure" if status == WorkflowNodeExecutionStatus.FAILED else "",
-                )
-                event_kwargs = {
-                    "id": execution_id,
-                    "node_id": node_id,
-                    "node_type": BuiltinNodeTypes.AGENT,
-                    "node_run_result": result,
-                    "start_at": started_at,
-                }
-                if status == WorkflowNodeExecutionStatus.FAILED:
-                    yield NodeRunFailedEvent(**event_kwargs, error="runtime failure")
-                else:
-                    yield NodeRunSucceededEvent(**event_kwargs)
+                caller.status = status
+                caller.outputs = {"text": "done"} if status == WorkflowNodeExecutionStatus.SUCCEEDED else {}
+                caller.process_data = {"step": "completed"}
+                caller.error = "runtime failure" if status == WorkflowNodeExecutionStatus.FAILED else None
+                caller.finished_at = naive_utc_now()
 
             with (
                 patch("services.workflow_service.db", SimpleNamespace(engine=sqlite_engine)),
-                patch("services.workflow_service.WorkflowDraftVariableService"),
-                patch("services.workflow_service.DraftVarLoader"),
-                patch(
-                    "services.workflow_service.WorkflowEntry.single_step_run",
-                    side_effect=lambda **kwargs: (node, node_events(kwargs["variable_pool"])),
-                ),
+                patch("adapters.app_runner.preview.run_preview", side_effect=preview),
                 patch.object(
                     WorkflowRepositoryFactory,
                     "create_workflow_node_execution_repository",
@@ -3416,7 +2873,6 @@ class TestWorkflowServiceCases:
                     node_id=node_id,
                     user_inputs={},
                     account=account,
-                    knowledge_retrieval=make_knowledge_retriever(),
                 )
 
             assert result.id == execution_id
@@ -4041,25 +3497,11 @@ class TestWorkflowAgentPreviewIdentityCases:
             session.add_all(_sandbox(other_workspace_id, str(uuid4())))
         preview_workspace_ids: list[str] = []
 
-        def events(node: DifyAgentNode) -> Generator[NodeRunStartedEvent | NodeRunSucceededEvent | NodeRunFailedEvent]:
-            execution_id = node.execution_id
+        def preview(request, execution):
+            execution_id = request.run_id
             execution_ids.append(execution_id)
-            started_at = naive_utc_now()
-            # Node.run now emits its typed start before entering the node body. The
-            # service observer must commit that event before resuming this generator.
-            yield NodeRunStartedEvent(
-                id=execution_id,
-                node_id=node_id,
-                node_type="agent",
-                node_version="2",
-                node_title="Agent",
-                start_at=started_at,
-            )
-            # A separate transaction must see the committed caller before any
-            # Agent workspace or tracing request can be dispatched.
-            variable_pool = node.runtime_state.variable_pool
-            workflow_run_id = get_system_text(variable_pool, SystemVariableKey.WORKFLOW_EXECUTION_ID)
-            assert workflow_run_id is None
+            assert execution.node_execution_id == execution_id
+            workflow_run_id = None
             with sessions.begin() as session:
                 caller = WorkflowAgentWorkspaceStore._load_execution_by_identity(
                     session=session,
@@ -4089,29 +3531,17 @@ class TestWorkflowAgentPreviewIdentityCases:
             status = (
                 WorkflowNodeExecutionStatus.SUCCEEDED if outcome == "success" else WorkflowNodeExecutionStatus.FAILED
             )
-            result = NodeRunResult(
-                status=status, outputs={"answer": "done"}, error="" if outcome == "success" else "failed"
-            )
-            if outcome == "success":
-                yield NodeRunSucceededEvent(
-                    id=execution_id, node_id=node_id, node_type="agent", node_run_result=result, start_at=started_at
-                )
-            else:
-                yield NodeRunFailedEvent(
-                    id=execution_id,
-                    node_id=node_id,
-                    node_type="agent",
-                    node_run_result=result,
-                    start_at=started_at,
-                    error="failed",
-                )
+            execution.status = status
+            execution.outputs = {"answer": "done"}
+            execution.error = None if outcome == "success" else "failed"
+            execution.finished_at = naive_utc_now()
 
         service = WorkflowService(sessions)
         with (
             patch(
                 "services.workflow_service.WorkflowDraftVariableService.prefill_conversation_variable_default_values"
             ),
-            patch.object(DifyAgentNode, "run", events),
+            patch("adapters.app_runner.preview.run_preview", side_effect=preview),
             patch.object(
                 WorkflowRepositoryFactory,
                 "create_workflow_node_execution_repository",
@@ -4131,7 +3561,6 @@ class TestWorkflowAgentPreviewIdentityCases:
                         node_id,
                         {},
                         account,
-                        knowledge_retrieval=make_knowledge_retriever(),
                     )
             else:
                 response = service.run_draft_workflow_node(
@@ -4140,7 +3569,6 @@ class TestWorkflowAgentPreviewIdentityCases:
                     node_id,
                     {},
                     account,
-                    knowledge_retrieval=make_knowledge_retriever(),
                 )
                 assert response.id == response.node_execution_id == execution_ids[0]
 
@@ -4204,7 +3632,6 @@ class TestWorkflowAgentPreviewIdentityCases:
                 "agent",
                 {},
                 account,
-                knowledge_retrieval=make_knowledge_retriever(),
             )
         prefill.assert_not_called()
         with sessions() as session:

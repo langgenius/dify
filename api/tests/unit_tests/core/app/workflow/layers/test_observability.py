@@ -27,8 +27,6 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import Link, Span, SpanKind, StatusCode, get_current_span
 from opentelemetry.util.types import Attributes, AttributeValue
 
-from core.app.workflow.layers.observability import ObservabilityLayer
-from core.workflow.workflow_entry import WorkflowEntry
 from extensions.otel.semconv import DifySpanAttributes
 from graphon.engine_events import GraphRunAbortedEvent, GraphRunSucceededEvent, NodeEvent, NodeRunSucceededEvent
 from graphon.entities.base_node_data import BaseNodeData
@@ -37,7 +35,9 @@ from graphon.nodes.base.node import Node
 from graphon.nodes.start import StartNode
 from graphon.nodes.start.entities import StartNodeData
 from graphon.runtime import RuntimeState, VariablePool
+from tests.helpers.observability import ObservabilityLayer
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.workflow_entry import WorkflowEntry
 from tests.workflow_test_utils import build_test_graph_init_params
 
 

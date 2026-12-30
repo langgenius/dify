@@ -24,7 +24,6 @@ from core.human_input_v2.entities import EmailProviderType, IMProvider
 from core.human_input_v2.im_integration.adapters.entities import MessageAccepted, StaticCardIntent
 from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
 from core.human_input_v2.shared.values import AccountId, ContactId, NormalizedEmail, RecipientId, TenantId
-from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.entities import (
     Contact,
@@ -76,6 +75,7 @@ from services.human_input_v2.form_service import (
     CreatedForm,
     HumanInputFormService,
 )
+from tests.helpers.node_runtime import build_knowledge_index_files
 from tests.helpers.unit.services.human_input_v2.form_runtime import (
     ACCOUNT_ID as _ACCOUNT,
 )
@@ -178,12 +178,12 @@ def _pause_state(form_id: str, *, node_version: str = "2") -> str:
 def test_factory_runs_v2_and_reuses_persisted_approval(context: Context, monkeypatch: pytest.MonkeyPatch) -> None:
     from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, build_dify_run_context
     from core.db.session_factory import session_factory
-    from core.workflow.node_factory import DifyNodeFactory
     from core.workflow.nodes.human_input_v2.events import NodeRunHumanInputV2FormRequiredEvent
     from core.workflow.system_variables import SystemVariableKey, system_variable_selector
     from graphon.engine_events import NodeRunPauseRequestedEvent
     from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     from graphon.runtime import InitParams, RuntimeState
+    from tests.helpers.node_factory import DifyNodeFactory
 
     monkeypatch.setattr(session_factory, "create_session", context.sessions)
     for selected in (None, False, True):
@@ -836,7 +836,7 @@ def test_submission_during_delivery_is_rejected_until_workflow_pauses(
         HumanInputFormErrorCode,
         HumanInputSubmissionService,
     )
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     provider_accept = providers[1].on_send
     enqueue_calls: list[dict[str, object]] = []
@@ -844,7 +844,7 @@ def test_submission_during_delivery_is_rejected_until_workflow_pauses(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     submission_service = HumanInputSubmissionService(session_factory=context.sessions)
 
     def submit_on_acceptance(candidate: ResendCandidate, *, to: str, subject: str, html: str) -> None:
@@ -1038,7 +1038,9 @@ def test_timeout_task_reloads_changes_made_while_it_was_queued(
     def resume(run_id: str) -> None:
         resume_calls.append(run_id)
 
-    monkeypatch.setattr("services.human_input_v2.form_service._enqueue_resume", resume)
+    monkeypatch.setattr(
+        "extensions.application_services.app_runner.dispatch_settled", lambda run_id, *_a, **_kw: resume(run_id)
+    )
 
     human_input_timeout_tasks.handle_human_input_v2_timeout(**timeout_publications[-1])
 
@@ -1066,7 +1068,9 @@ def test_repeated_timeout_task_requests_only_one_resume(context: Context, monkey
     def resume(run_id: str) -> None:
         resume_calls.append(run_id)
 
-    monkeypatch.setattr("services.human_input_v2.form_service._enqueue_resume", resume)
+    monkeypatch.setattr(
+        "extensions.application_services.app_runner.dispatch_settled", lambda run_id, *_a, **_kw: resume(run_id)
+    )
 
     handle_human_input_v2_timeout(tenant_id=_TENANT, app_id=_APP, workflow_run_id=_RUN)
     handle_human_input_v2_timeout(tenant_id=_TENANT, app_id=_APP, workflow_run_id=_RUN)
@@ -1090,7 +1094,9 @@ def test_timeout_task_does_not_handle_a_run_outside_its_owner_scope(
     def resume(run_id: str) -> None:
         resume_calls.append(run_id)
 
-    monkeypatch.setattr("services.human_input_v2.form_service._enqueue_resume", resume)
+    monkeypatch.setattr(
+        "extensions.application_services.app_runner.dispatch_settled", lambda run_id, *_a, **_kw: resume(run_id)
+    )
     task_arguments = {"tenant_id": _TENANT, "app_id": _APP, "workflow_run_id": _RUN}
     task_arguments[mismatched_field] = str(uuid4())
 
@@ -1111,7 +1117,6 @@ def test_scheduled_timeouts_commit_all_due_forms_before_one_resume(
     context: Context, monkeypatch: pytest.MonkeyPatch, limit: int, dispatch_timeouts: Callable[..., None]
 ) -> None:
     from core.db.session_factory import session_factory
-    from services.human_input_v2 import form_service
 
     forms = [
         context.service.prepare_form(
@@ -1140,7 +1145,9 @@ def test_scheduled_timeouts_commit_all_due_forms_before_one_resume(
         original_enqueue(run_id)
 
     monkeypatch.setattr(session_factory, "create_session", context.sessions)
-    monkeypatch.setattr(form_service, "_enqueue_resume", enqueue_resume)
+    monkeypatch.setattr(
+        "extensions.application_services.app_runner.dispatch_settled", lambda run_id, *_a, **_kw: enqueue_resume(run_id)
+    )
     dispatch_timeouts(limit=limit)
     assert resume_calls == [_RUN]
 
@@ -1150,7 +1157,6 @@ def test_scheduled_global_expiration_wins_over_an_earlier_node_timeout(
     context: Context, monkeypatch: pytest.MonkeyPatch, limit: int, dispatch_timeouts: Callable[..., None]
 ) -> None:
     from core.db.session_factory import session_factory
-    from services.human_input_v2 import form_service
 
     node_form = context.prepare(_node(OnetimeEmail(email="person@example.com"))).form
     global_form = context.service.prepare_form(
@@ -1168,7 +1174,9 @@ def test_scheduled_global_expiration_wins_over_an_earlier_node_timeout(
         enqueue_calls.append(run_id)
 
     monkeypatch.setattr(session_factory, "create_session", context.sessions)
-    monkeypatch.setattr(form_service, "_enqueue_resume", enqueue)
+    monkeypatch.setattr(
+        "extensions.application_services.app_runner.dispatch_settled", lambda run_id, *_a, **_kw: enqueue(run_id)
+    )
     dispatch_timeouts(limit=limit)
     with context.sessions() as session:
         assert session.get_one(WorkflowRun, _RUN).status == WorkflowExecutionStatus.STOPPED
@@ -1180,8 +1188,6 @@ def test_node_timeout_batch_rolls_back_all_forms_if_a_later_write_fails(
     context: Context, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from sqlalchemy.exc import SQLAlchemyError
-
-    from services.human_input_v2 import form_service
 
     forms = [
         context.service.prepare_form(
@@ -1209,7 +1215,9 @@ def test_node_timeout_batch_rolls_back_all_forms_if_a_later_write_fails(
         enqueue_calls.append(run_id)
 
     monkeypatch.setattr(SQLAlchemyFormRepository, "timeout_form", fail_later_write)
-    monkeypatch.setattr(form_service, "_enqueue_resume", enqueue)
+    monkeypatch.setattr(
+        "extensions.application_services.app_runner.dispatch_settled", lambda run_id, *_a, **_kw: enqueue(run_id)
+    )
     with pytest.raises(SQLAlchemyError, match="Write failed"):
         context.handle_timeouts()
     with context.sessions() as session:
@@ -1221,7 +1229,6 @@ def test_node_timeout_batch_rolls_back_all_forms_if_a_later_write_fails(
 def test_node_timeout_never_resumes_a_terminal_run(
     context: Context, monkeypatch: pytest.MonkeyPatch, status: WorkflowExecutionStatus
 ) -> None:
-    from services.human_input_v2 import form_service
 
     form = context.prepare(_node(OnetimeEmail(email="person@example.com"))).form
     with context.sessions.begin() as session:
@@ -1232,7 +1239,9 @@ def test_node_timeout_never_resumes_a_terminal_run(
     def enqueue(run_id: str) -> None:
         enqueue_calls.append(run_id)
 
-    monkeypatch.setattr(form_service, "_enqueue_resume", enqueue)
+    monkeypatch.setattr(
+        "extensions.application_services.app_runner.dispatch_settled", lambda run_id, *_a, **_kw: enqueue(run_id)
+    )
     context.handle_timeouts()
     with context.sessions() as session:
         assert session.get_one(WorkflowRun, _RUN).status == status
@@ -1243,7 +1252,6 @@ def test_node_timeout_never_resumes_a_terminal_run(
 def test_global_expiration_stops_run_without_requesting_node_resume(
     context: Context, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from services.human_input_v2 import form_service
 
     result = context.prepare(_node(OnetimeEmail(email="person@example.com")))
     with context.sessions.begin() as session:
@@ -1260,7 +1268,9 @@ def test_global_expiration_stops_run_without_requesting_node_resume(
     def enqueue(run_id: str) -> None:
         enqueue_calls.append(run_id)
 
-    monkeypatch.setattr(form_service, "_enqueue_resume", enqueue)
+    monkeypatch.setattr(
+        "extensions.application_services.app_runner.dispatch_settled", lambda run_id, *_a, **_kw: enqueue(run_id)
+    )
     context.handle_timeouts()
     with context.sessions() as session:
         assert session.get_one(HumanInputForm, result.form.id).status == HumanInputFormStatus.EXPIRED
@@ -1277,7 +1287,6 @@ def test_scheduled_timeout_does_not_rescan_terminal_forms(
     from kombu.exceptions import OperationalError
 
     from core.db.session_factory import session_factory
-    from services.human_input_v2 import form_service
 
     created = context.prepare(_node(OnetimeEmail(email="person@example.com")))
     with context.sessions.begin() as session:
@@ -1300,7 +1309,9 @@ def test_scheduled_timeout_does_not_rescan_terminal_forms(
         if len(resume_calls) == 1:
             raise OperationalError("broker unavailable")
 
-    monkeypatch.setattr(form_service, "_enqueue_resume", enqueue)
+    monkeypatch.setattr(
+        "extensions.application_services.app_runner.dispatch_settled", lambda run_id, *_a, **_kw: enqueue(run_id)
+    )
     with pytest.raises(OperationalError, match="broker unavailable"):
         dispatch_timeouts()
     dispatch_timeouts()
@@ -1933,8 +1944,8 @@ def test_submission_fans_out_each_created_im_card_after_commit(
     from repositories.human_input_v2.sqlalchemy_delivery_attempt_repository import SQLAlchemyDeliveryAttemptRepository
     from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
     from services.human_input_v2.submission_service import HumanInputSubmissionService
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
     from tasks.human_input_im_card_tasks import update_human_input_im_card_task
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     form_id, token = console_approval
     expected_delivery_ids = set()
@@ -1998,7 +2009,7 @@ def test_submission_fans_out_each_created_im_card_after_commit(
             assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.SUBMITTED
         published.append((task.name, kwargs))
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", lambda **kwargs: publish(resume_app_execution, **kwargs))
+    observe_dispatch(monkeypatch, lambda **_kwargs: None)
     monkeypatch.setattr(
         update_human_input_im_card_task,
         "apply_async",
@@ -2026,8 +2037,8 @@ def created_im_cards(
     from repositories.human_input_v2.delivery_repository import IMUserTargetSnapshot
     from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
     from services.human_input_v2.delivery_service import HumanInputDeliveryService, ResolvedMessageTemplate
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
     from tasks.human_input_im_card_tasks import update_human_input_im_card_task
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     form_id, token = console_approval
     with context.sessions.begin() as session:
@@ -2069,7 +2080,7 @@ def created_im_cards(
         resumed.append(kwargs)
 
     monkeypatch.setattr(update_human_input_im_card_task, "apply_async", publish_card)
-    monkeypatch.setattr(resume_app_execution, "apply_async", publish_resume)
+    observe_dispatch(monkeypatch, publish_resume)
     return form_id, token, deliveries, adapter, published, resumed
 
 
@@ -2383,7 +2394,7 @@ def test_console_approve_http_commits_before_resuming(
     from controllers.console import console_ns
     from core.db.session_factory import session_factory
     from libs.external_api import ExternalApi
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     form_id, token = console_approval
     monkeypatch.setattr(session_factory, "create_session", context.sessions)
@@ -2397,7 +2408,7 @@ def test_console_approve_http_commits_before_resuming(
             assert record.selected_action_id == "approve"
         published.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", publish)
+    observe_dispatch(monkeypatch, publish)
     app = Flask(__name__)
     api = ExternalApi(app)
     # Exercise the registered transport and real service, isolating only Console
@@ -2436,7 +2447,7 @@ def test_console_approval_rejects_invalid_submission(
         HumanInputFormErrorCode,
         HumanInputSubmissionService,
     )
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     form_id, token = console_approval
     enqueue_calls: list[dict[str, object]] = []
@@ -2444,7 +2455,7 @@ def test_console_approval_rejects_invalid_submission(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     service = HumanInputSubmissionService(session_factory=context.sessions)
     cases: tuple[tuple[str, dict[str, JsonValue]], ...] = (
         ("reject", {"note": "Approved"}),
@@ -2469,7 +2480,7 @@ def test_console_approval_requires_the_delivery_recipient(
         HumanInputFormErrorCode,
         HumanInputSubmissionService,
     )
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     form_id, orig_token = console_approval
     enqueue_calls: list[dict[str, object]] = []
@@ -2477,7 +2488,7 @@ def test_console_approval_requires_the_delivery_recipient(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     service = HumanInputSubmissionService(session_factory=context.sessions)
     with context.sessions() as session:
         orig_delivery = session.scalar(sa.select(HumanInputDelivery))
@@ -2539,7 +2550,7 @@ def test_console_approval_rejects_expiration(
         HumanInputFormErrorCode,
         HumanInputSubmissionService,
     )
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     form_id, token = console_approval
     enqueue_calls: list[dict[str, object]] = []
@@ -2547,7 +2558,7 @@ def test_console_approval_rejects_expiration(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     service = HumanInputSubmissionService(session_factory=context.sessions)
     future = naive_utc_now() + timedelta(days=1)
     past = naive_utc_now() - timedelta(seconds=1)
@@ -2576,7 +2587,7 @@ def test_console_approval_preserves_first_submission(
         HumanInputFormErrorCode,
         HumanInputSubmissionService,
     )
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     form_id, token = console_approval
     enqueue_calls: list[dict[str, object]] = []
@@ -2584,7 +2595,7 @@ def test_console_approval_preserves_first_submission(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     service = HumanInputSubmissionService(session_factory=context.sessions)
     service.submit_console_form(account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": " First "})
     with pytest.raises(HumanInputFormError) as exc:
@@ -2608,7 +2619,7 @@ def test_console_approval_requires_paused_workflow(
         HumanInputFormError,
         HumanInputSubmissionService,
     )
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     form_id, token = console_approval
     enqueue_calls: list[dict[str, object]] = []
@@ -2616,7 +2627,7 @@ def test_console_approval_requires_paused_workflow(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     service = HumanInputSubmissionService(session_factory=context.sessions)
     for status, expected_code in (
         (WorkflowExecutionStatus.RUNNING, "workflow_not_active"),
@@ -2645,7 +2656,7 @@ def test_console_approval_requires_committed_active_pause(
         HumanInputFormErrorCode,
         HumanInputSubmissionService,
     )
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     form_id, token = console_approval
     with context.sessions.begin() as session:
@@ -2660,7 +2671,7 @@ def test_console_approval_requires_committed_active_pause(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     service = HumanInputSubmissionService(session_factory=context.sessions)
     with pytest.raises(HumanInputFormError) as exc:
         service.submit_console_form(
@@ -2696,7 +2707,7 @@ def test_console_approval_uses_frozen_select_options(
         HumanInputFormErrorCode,
         HumanInputSubmissionService,
     )
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     form_id, token = console_approval
     with context.sessions.begin() as session:
@@ -2706,7 +2717,7 @@ def test_console_approval_uses_frozen_select_options(
                 "parts": (SelectInput(output_variable_name="note", options=("Yes", "No"), resolved_default_value=None),)
             }
         )
-    monkeypatch.setattr(resume_app_execution, "apply_async", lambda **_kwargs: None)
+    observe_dispatch(monkeypatch, lambda **_kwargs: None)
     service = HumanInputSubmissionService(session_factory=context.sessions)
     for invalid_choice in ("Unknown", 1):
         with pytest.raises(HumanInputFormError) as exc:
@@ -2734,7 +2745,7 @@ def test_console_approval_validates_files_and_persists_typed_segments(
         HumanInputFormErrorCode,
         HumanInputSubmissionService,
     )
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     form_id, token = console_approval
     with context.sessions.begin() as session:
@@ -2782,7 +2793,7 @@ def test_console_approval_validates_files_and_persists_typed_segments(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     monkeypatch.setattr(session_factory, "create_session", context.sessions)
     service = HumanInputSubmissionService(session_factory=context.sessions)
     if scenario in ("foreign_file", "over_limit", "invalid_mapping"):
@@ -2829,7 +2840,6 @@ def test_initial_delivery_results_control_graph_failure_and_approval(
 ) -> None:
     from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, build_dify_run_context
     from core.db.session_factory import session_factory
-    from core.workflow.node_factory import DifyNodeFactory
     from core.workflow.system_variables import SystemVariableKey, system_variable_selector
     from graphon.engine import Engine
     from graphon.engine.command import InMemoryChannel
@@ -2848,6 +2858,7 @@ def test_initial_delivery_results_control_graph_failure_and_approval(
     from graphon.runtime import InitParams, RuntimeState
     from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
     from repositories.human_input_v2.email_channel.ports import EmailProviderOperationError
+    from tests.helpers.node_factory import DifyNodeFactory
 
     monkeypatch.setattr(session_factory, "create_session", context.sessions)
     provider_accept = providers[1].on_send
@@ -3230,7 +3241,7 @@ def test_web_app_approval_commits_before_resuming_and_preserves_first_submission
 ) -> None:
     import json
 
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     client, form_id, token, headers, _ = web_app_approval
     published = []
@@ -3244,7 +3255,7 @@ def test_web_app_approval_commits_before_resuming_and_preserves_first_submission
             assert json.loads(form.raw_submission_inputs) == {"note": " First "}
         published.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", publish)
+    observe_dispatch(monkeypatch, publish)
     response = client.post(
         f"/form/human-input/v2/{token}", headers=headers, json={"action": "approve", "inputs": {"note": " First "}}
     )
@@ -3269,7 +3280,7 @@ def test_web_app_approval_requires_passport(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from libs.passport import PassportService
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     client, form_id, token, base_headers, end_user_id = web_app_approval
     enqueue_calls: list[dict[str, object]] = []
@@ -3277,7 +3288,7 @@ def test_web_app_approval_requires_passport(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     expired_passport = PassportService().issue(
         {"app_id": _APP, "app_code": "approval-app", "end_user_id": end_user_id, "exp": 1}
     )
@@ -3306,7 +3317,7 @@ def test_web_app_approval_requires_original_app_and_recipient(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from libs.passport import PassportService
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     client, form_id, orig_token, base_headers, orig_end_user_id = web_app_approval
     enqueue_calls: list[dict[str, object]] = []
@@ -3314,7 +3325,7 @@ def test_web_app_approval_requires_original_app_and_recipient(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     with context.sessions() as session:
         dlv = session.scalar(sa.select(HumanInputDelivery))
         assert dlv is not None
@@ -3420,7 +3431,7 @@ def test_web_app_approval_rejects_expiration(
     web_app_approval: tuple[FlaskClient, str, str, dict[str, str], str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     client, form_id, token, headers, _ = web_app_approval
     enqueue_calls: list[dict[str, object]] = []
@@ -3428,7 +3439,7 @@ def test_web_app_approval_rejects_expiration(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     future = naive_utc_now() + timedelta(days=1)
     past = naive_utc_now() - timedelta(seconds=1)
     for deadline in ("expiration_time", "global_timeout_deadline"):
@@ -3457,7 +3468,7 @@ def test_web_app_approval_requires_active_pause(
     web_app_approval: tuple[FlaskClient, str, str, dict[str, str], str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     client, form_id, token, headers, _ = web_app_approval
     with context.sessions.begin() as session:
@@ -3467,7 +3478,7 @@ def test_web_app_approval_requires_active_pause(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     response = client.post(
         f"/form/human-input/v2/{token}", headers=headers, json={"action": "approve", "inputs": {"note": "Approved"}}
     )
@@ -3484,7 +3495,7 @@ def test_web_app_approval_rejects_invalid_payload(
     web_app_approval: tuple[FlaskClient, str, str, dict[str, str], str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     client, form_id, token, headers, _ = web_app_approval
     enqueue_calls: list[dict[str, object]] = []
@@ -3492,7 +3503,7 @@ def test_web_app_approval_rejects_invalid_payload(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     cases: tuple[tuple[dict[str, JsonValue], int], ...] = (
         ({"action": "reject", "inputs": {"note": "Approved"}}, 400),
         ({"action": "approve", "inputs": {"note": "Approved"}, "end_user_id": "another-user"}, 422),
@@ -3655,7 +3666,7 @@ def test_public_form_submission_commits_form_and_audit_before_resuming(
     import json
 
     from models.human_input_v2 import HumanInputAuditEvent, OtpVerificationEvent
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     approval = public_form_approval
     published = []
@@ -3682,7 +3693,7 @@ def test_public_form_submission_commits_form_and_audit_before_resuming(
         assert approval.redis.delete.called
         published.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", publish)
+    observe_dispatch(monkeypatch, publish)
     accepted = approval.submit(inputs={"note": " First "})
     assert accepted.status_code == 200, accepted.json
     assert accepted.json == {}
@@ -3696,7 +3707,7 @@ def test_public_form_submission_commits_form_and_audit_before_resuming(
 def test_reading_public_definition_does_not_authorize_or_consume_submission_proof(
     context: Context, public_form_approval: PublicFormApproval, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     approval = public_form_approval
     enqueue_calls: list[dict[str, object]] = []
@@ -3704,7 +3715,7 @@ def test_reading_public_definition_does_not_authorize_or_consume_submission_proo
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     response = approval.client.get(f"/api/form/human-input/v2/public/{approval.token}")
     assert response.status_code == 200
     approval.redis.get.assert_not_called()
@@ -3720,7 +3731,7 @@ def test_public_form_submission_requires_proof(
     context: Context, public_form_approval: PublicFormApproval, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from models.human_input_v2 import HumanInputAuditEvent, OtpVerificationEvent
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     approval = public_form_approval
     orig_code = approval.otp_code
@@ -3730,7 +3741,7 @@ def test_public_form_submission_requires_proof(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     for scenario in ("missing", "wrong_code", "unknown_challenge"):
         approval.otp_code = "wrong-code" if scenario == "wrong_code" else orig_code
         approval.challenge = (
@@ -3759,7 +3770,7 @@ def test_public_form_invalid_input_keeps_proof_for_retry(
     context: Context, public_form_approval: PublicFormApproval, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from models.human_input_v2 import HumanInputAuditEvent
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     approval = public_form_approval
     enqueue_calls: list[dict[str, object]] = []
@@ -3767,7 +3778,7 @@ def test_public_form_invalid_input_keeps_proof_for_retry(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     rejected = approval.submit(action="reject")
     assert rejected.status_code == 400
     with context.sessions() as session:
@@ -3784,7 +3795,7 @@ def test_public_form_invalid_input_keeps_proof_for_retry(
 def test_public_form_submission_rejects_expiration(
     context: Context, public_form_approval: PublicFormApproval, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     approval = public_form_approval
     enqueue_calls: list[dict[str, object]] = []
@@ -3792,7 +3803,7 @@ def test_public_form_submission_rejects_expiration(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     future = naive_utc_now() + timedelta(days=1)
     past = naive_utc_now() - timedelta(seconds=1)
     for deadline in ("expiration_time", "global_timeout_deadline"):
@@ -3816,7 +3827,7 @@ def test_public_form_submission_rejects_expiration(
 def test_public_form_submission_requires_active_pause(
     context: Context, public_form_approval: PublicFormApproval, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     with context.sessions.begin() as session:
         session.get_one(WorkflowRun, _RUN).status = WorkflowExecutionStatus.RUNNING
@@ -3825,7 +3836,7 @@ def test_public_form_submission_requires_active_pause(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     response = public_form_approval.submit()
     assert response.status_code == 409
     assert response.json is not None
@@ -3838,7 +3849,7 @@ def test_public_form_audit_failure_rolls_back_and_keeps_proof(
     context: Context, public_form_approval: PublicFormApproval, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from models.human_input_v2 import HumanInputAuditEvent
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     approval = public_form_approval
     with context.sessions() as session:
@@ -3855,7 +3866,7 @@ def test_public_form_audit_failure_rolls_back_and_keeps_proof(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     event.listen(engine, "before_cursor_execute", fail_audit)
     try:
         assert approval.submit().status_code == 500
@@ -3876,7 +3887,7 @@ def test_public_form_submission_rechecks_current_authorization(
     context: Context, public_form_approval: PublicFormApproval, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from models.human_input_v2 import HumanInputAuditEvent
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     approval = public_form_approval
     base_read = approval.redis.get.side_effect
@@ -3885,7 +3896,7 @@ def test_public_form_submission_rechecks_current_authorization(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     with context.sessions() as session:
         orig_dlv = session.scalar(sa.select(HumanInputDelivery))
         assert orig_dlv is not None

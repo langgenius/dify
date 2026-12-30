@@ -211,6 +211,8 @@ class InvokeRequest(google.protobuf.message.Message):
     FILES_JSON_FIELD_NUMBER: builtins.int
     CONNECTION_CONTEXT_JSON_FIELD_NUMBER: builtins.int
     EXTRAS_JSON_FIELD_NUMBER: builtins.int
+    EVALUATION_TASK_ID_FIELD_NUMBER: builtins.int
+    CAPTURE_AGENT_EVALUATION_TRACE_FIELD_NUMBER: builtins.int
     app_id: builtins.str
     revision_id: builtins.str
     """Supply exactly one of revision_id (published) or inline_dsl (uncached)."""
@@ -223,6 +225,7 @@ class InvokeRequest(google.protobuf.message.Message):
     root_node_id: builtins.str
     execution_mode: builtins.str
     target_node_id: builtins.str
+    """Required for single_step. No graph traversal or trigger delivery."""
     call_depth: builtins.int
     allow_pause: builtins.bool
     detail_view: builtins.bool
@@ -240,6 +243,9 @@ class InvokeRequest(google.protobuf.message.Message):
     """Secret-free serialized ConnectionExecutionContext."""
     extras_json: builtins.bytes
     """Caller options & trace correlation (auto_generate_name, external_trace_id, trace_session_id)."""
+    evaluation_task_id: builtins.str
+    """Stable across retries of a pinned evaluation row."""
+    capture_agent_evaluation_trace: builtins.bool
     @property
     def actor(self) -> global___ActorContext: ...
     @property
@@ -274,9 +280,11 @@ class InvokeRequest(google.protobuf.message.Message):
         files_json: builtins.bytes = ...,
         connection_context_json: builtins.bytes = ...,
         extras_json: builtins.bytes = ...,
+        evaluation_task_id: builtins.str = ...,
+        capture_agent_evaluation_trace: builtins.bool = ...,
     ) -> None: ...
     def HasField(self, field_name: typing.Literal["actor", b"actor"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["actor", b"actor", "allow_pause", b"allow_pause", "app_id", b"app_id", "call_depth", b"call_depth", "connection_context_json", b"connection_context_json", "conversation_id", b"conversation_id", "detail_view", b"detail_view", "execution_mode", b"execution_mode", "extras_json", b"extras_json", "files", b"files", "files_json", b"files_json", "generation", b"generation", "inline_dsl", b"inline_dsl", "inputs_json", b"inputs_json", "metadata", b"metadata", "parent_message_id", b"parent_message_id", "pause_before_start", b"pause_before_start", "query", b"query", "revision_id", b"revision_id", "root_node_id", b"root_node_id", "run_id", b"run_id", "run_token", b"run_token", "runtime_endpoint", b"runtime_endpoint", "target_node_id", b"target_node_id", "trigger_delivery_id", b"trigger_delivery_id"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["actor", b"actor", "allow_pause", b"allow_pause", "app_id", b"app_id", "call_depth", b"call_depth", "capture_agent_evaluation_trace", b"capture_agent_evaluation_trace", "connection_context_json", b"connection_context_json", "conversation_id", b"conversation_id", "detail_view", b"detail_view", "evaluation_task_id", b"evaluation_task_id", "execution_mode", b"execution_mode", "extras_json", b"extras_json", "files", b"files", "files_json", b"files_json", "generation", b"generation", "inline_dsl", b"inline_dsl", "inputs_json", b"inputs_json", "metadata", b"metadata", "parent_message_id", b"parent_message_id", "pause_before_start", b"pause_before_start", "query", b"query", "revision_id", b"revision_id", "root_node_id", b"root_node_id", "run_id", b"run_id", "run_token", b"run_token", "runtime_endpoint", b"runtime_endpoint", "target_node_id", b"target_node_id", "trigger_delivery_id", b"trigger_delivery_id"]) -> None: ...
 
 global___InvokeRequest = InvokeRequest
 

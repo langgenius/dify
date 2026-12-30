@@ -1,20 +1,18 @@
 from __future__ import annotations
 
-import sys
+import json
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from threading import Event
-from types import ModuleType
 from typing import Protocol, override, runtime_checkable
 from unittest.mock import patch
 
 import pytest
 from celery import current_app
+from dify_app_proto.application.v1.application_pb2 import InvokeRequest
 from redis.exceptions import RedisError
-from sqlalchemy import Table
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from enums.creator import CreatorUserRole
@@ -206,7 +204,24 @@ def _workflow() -> Workflow:
         app_id="app-1",
         type=WorkflowType.WORKFLOW,
         version="1",
-        graph="{}",
+        graph=json.dumps(
+            {
+                "nodes": [
+                    {
+                        "id": "root-1",
+                        "data": {
+                            "type": "trigger-schedule",
+                            "title": "Schedule",
+                            "mode": "cron",
+                            "cron_expression": "0 * * * *",
+                            "timezone": "UTC",
+                        },
+                    },
+                    {"id": "end", "data": {"type": "end", "title": "End", "outputs": []}},
+                ],
+                "edges": [{"id": "edge", "source": "root-1", "target": "end"}],
+            }
+        ),
         _features="{}",
         created_by="account-1",
     )
@@ -227,22 +242,11 @@ def _app() -> App:
 
 def _bind_task_session(monkeypatch: pytest.MonkeyPatch, session: Session) -> None:
     monkeypatch.setattr(async_workflow_tasks.session_factory, "create_session", lambda: nullcontext(session))
-    monkeypatch.setattr(async_workflow_tasks, "build_workflow_execution_identity", lambda _user: object())
     monkeypatch.setattr(
         async_workflow_tasks,
         "_hold_workflow_execution",
         lambda _trigger_log_id: nullcontext(_OwnedExecutionLease()),
     )
-
-
-def test_build_generator_args_detaches_trigger_collections() -> None:
-    trigger_data = _trigger_data()
-
-    result = async_workflow_tasks._build_generator_args(trigger_data)
-
-    assert result == {"inputs": {"name": "dify"}, "files": []}
-    assert result["inputs"] is not trigger_data.inputs
-    assert result["files"] is not trigger_data.files
 
 
 def test_execution_lease_busy_is_retryable(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -314,15 +318,13 @@ def test_missing_trigger_log_is_acknowledged_without_execution(
 ) -> None:
     _bind_task_session(monkeypatch, sqlite_session)
 
-    class UnexpectedGenerator:
-        def __init__(self, **_kwargs: object) -> None:
-            raise AssertionError("a missing trigger log must not start a workflow generator")
+    def unexpected(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Unclaimable delivery must not be dispatched")
 
-    monkeypatch.setattr(async_workflow_tasks, "WorkflowAppGenerator", UnexpectedGenerator)
+    monkeypatch.setattr("adapters.app_runner.trigger.dispatch_remote", unexpected)
 
     async_workflow_tasks._execute_workflow_common(
         WorkflowTaskData(workflow_trigger_log_id="missing"),
-        knowledge_retrieval=_UNUSED_KNOWLEDGE_RETRIEVER,
     )
 
     assert "Workflow trigger log not found: missing" in caplog.text
@@ -339,50 +341,38 @@ def test_execute_workflow_marks_running_before_generation(
     sqlite_session.add_all([trigger_log, app, workflow, user, make_tenant()])
     sqlite_session.commit()
     _bind_task_session(monkeypatch, sqlite_session)
-    generated: list[dict[str, object]] = []
+    generated: list[InvokeRequest] = []
 
-    class Generator:
-        def __init__(self, *, execution_driver: object, knowledge_retrieval: KnowledgeRetriever) -> None:
-            assert execution_driver is async_workflow_tasks.WorkflowRunAgg.run
-            assert knowledge_retrieval is retrieval
+    def capture(request: InvokeRequest, *, streaming: bool) -> None:
+        assert not streaming
+        generated.append(request)
 
-        def generate(self, **kwargs: object) -> None:
-            generated.append(kwargs)
-
-    retrieval: KnowledgeRetriever = _UnusedKnowledgeRetriever()
-    monkeypatch.setattr(async_workflow_tasks, "WorkflowAppGenerator", Generator)
+    monkeypatch.setattr("adapters.app_runner.trigger.dispatch_remote", capture)
 
     with pytest.raises(async_workflow_tasks.WorkflowExecutionPublicationError):
         async_workflow_tasks._execute_workflow_common(
             WorkflowTaskData(workflow_trigger_log_id="trigger-1"),
-            knowledge_retrieval=retrieval,
         )
 
     assert trigger_log.status == WorkflowTriggerStatus.RUNNING
     assert trigger_log.error is None
     assert trigger_log.workflow_run_id is not None
     assert len(generated) == 1
-    assert isinstance(generated[0]["app_model"], App)
-    assert generated[0]["app_model"].id == app.id
-    assert isinstance(generated[0]["workflow"], Workflow)
-    assert generated[0]["workflow"].id == workflow.id
-    assert isinstance(generated[0]["user"], EndUser)
-    assert generated[0]["user"].id == user.id
-    assert generated[0]["args"] == {"inputs": {"name": "dify"}, "files": []}
-    assert generated[0]["root_node_id"] == "root-1"
-    graph_engine_layers = generated[0]["graph_engine_layers"]
-    assert isinstance(graph_engine_layers, list)
-    assert len(graph_engine_layers) == 1
-    assert generated[0]["workflow_run_id"] == trigger_log.workflow_run_id
+    request = generated[0]
+    assert request.app_id == app.id
+    assert request.revision_id == workflow.id
+    assert request.actor.user_id == user.id
+    assert json.loads(request.inputs_json) == {"name": "dify"}
+    assert request.root_node_id == "root-1"
+    assert request.trigger_delivery_id == trigger_log.id
+    assert request.run_id == trigger_log.workflow_run_id
 
 
 @pytest.mark.parametrize("status", [WorkflowExecutionStatus.SUCCEEDED, WorkflowExecutionStatus.PAUSED])
-@pytest.mark.parametrize("failure", [RedisError, SQLAlchemyError])
 def test_publication_failure_reconciles_committed_result_without_reexecution(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
     status: WorkflowExecutionStatus,
-    failure: type[Exception],
 ) -> None:
     trigger_log = _trigger_log()
     sqlite_session.add_all([trigger_log, _app(), _workflow(), make_end_user(app_id="app-1"), make_tenant()])
@@ -390,44 +380,35 @@ def test_publication_failure_reconciles_committed_result_without_reexecution(
     _bind_task_session(monkeypatch, sqlite_session)
     generated_ids: list[str] = []
 
-    class PersistedGenerator:
-        def __init__(self, **_kwargs: object) -> None:
-            pass
-
-        def generate(self, *, workflow_run_id: str, **_kwargs: object) -> None:
-            generated_ids.append(workflow_run_id)
-            sqlite_session.add(
-                WorkflowRun(
-                    id=workflow_run_id,
-                    tenant_id="tenant-1",
-                    app_id="app-1",
-                    workflow_id="workflow-1",
-                    type=WorkflowType.WORKFLOW,
-                    triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-                    version="1",
-                    status=status,
-                    created_by_role=CreatorUserRole.ACCOUNT,
-                    created_by="account-1",
-                )
+    def persist(request: InvokeRequest, *, streaming: bool) -> None:
+        assert not streaming
+        workflow_run_id = request.run_id
+        generated_ids.append(workflow_run_id)
+        sqlite_session.add(
+            WorkflowRun(
+                id=workflow_run_id,
+                tenant_id="tenant-1",
+                app_id="app-1",
+                workflow_id="workflow-1",
+                type=WorkflowType.WORKFLOW,
+                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+                version="1",
+                status=status,
+                created_by_role=CreatorUserRole.ACCOUNT,
+                created_by="account-1",
             )
-            if status == WorkflowExecutionStatus.PAUSED:
-                sqlite_session.add(
-                    WorkflowPause(
-                        workflow_id="workflow-1", workflow_run_id=workflow_run_id, state_object_key="pause-state"
-                    )
-                )
-            sqlite_session.commit()
+        )
+        if status == WorkflowExecutionStatus.PAUSED:
+            sqlite_session.add(
+                WorkflowPause(workflow_id="workflow-1", workflow_run_id=workflow_run_id, state_object_key="pause-state")
+            )
+        sqlite_session.commit()
 
-    def fail_publication(_layer: object) -> None:
-        raise failure("temporary projection failure")
-
-    monkeypatch.setattr(async_workflow_tasks, "WorkflowAppGenerator", PersistedGenerator)
-    monkeypatch.setattr(async_workflow_tasks.TriggerPostLayer, "publish_pending_terminal", fail_publication)
+    monkeypatch.setattr("adapters.app_runner.trigger.dispatch_remote", persist)
     task_data = WorkflowTaskData(workflow_trigger_log_id=trigger_log.id)
     with pytest.raises(async_workflow_tasks.WorkflowExecutionPublicationError):
         async_workflow_tasks._execute_workflow_common(
             task_data,
-            knowledge_retrieval=_UNUSED_KNOWLEDGE_RETRIEVER,
         )
 
     sqlite_session.refresh(trigger_log)
@@ -439,7 +420,6 @@ def test_publication_failure_reconciles_committed_result_without_reexecution(
     # the result through the persisted identity and leave execution untouched.
     async_workflow_tasks._execute_workflow_common(
         task_data,
-        knowledge_retrieval=_UNUSED_KNOWLEDGE_RETRIEVER,
     )
     sqlite_session.refresh(trigger_log)
     assert trigger_log.status == (
@@ -458,18 +438,13 @@ def test_execute_workflow_persists_terminal_failure(
     sqlite_session.commit()
     _bind_task_session(monkeypatch, sqlite_session)
 
-    class FailingGenerator:
-        def __init__(self, **_kwargs: object) -> None:
-            pass
+    def dispatch(_request: InvokeRequest, **_kwargs: object) -> None:
+        raise RuntimeError("generation failed")
 
-        def generate(self, **_kwargs: object) -> None:
-            raise RuntimeError("generation failed")
-
-    monkeypatch.setattr(async_workflow_tasks, "WorkflowAppGenerator", FailingGenerator)
+    monkeypatch.setattr("adapters.app_runner.trigger.dispatch_remote", dispatch)
 
     async_workflow_tasks._execute_workflow_common(
         WorkflowTaskData(workflow_trigger_log_id="trigger-1"),
-        knowledge_retrieval=_UNUSED_KNOWLEDGE_RETRIEVER,
     )
 
     assert trigger_log.status == WorkflowTriggerStatus.FAILED
@@ -505,15 +480,13 @@ def test_redelivery_does_not_restart_terminal_or_paused_trigger(
     sqlite_session.commit()
     _bind_task_session(monkeypatch, sqlite_session)
 
-    class UnexpectedGenerator:
-        def __init__(self, **_kwargs: object) -> None:
-            raise AssertionError("terminal trigger-log redelivery must not construct a generator")
+    def unexpected(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Unclaimable delivery must not be dispatched")
 
-    monkeypatch.setattr(async_workflow_tasks, "WorkflowAppGenerator", UnexpectedGenerator)
+    monkeypatch.setattr("adapters.app_runner.trigger.dispatch_remote", unexpected)
 
     async_workflow_tasks._execute_workflow_common(
         WorkflowTaskData(workflow_trigger_log_id=trigger_log.id),
-        knowledge_retrieval=_UNUSED_KNOWLEDGE_RETRIEVER,
     )
 
     sqlite_session.refresh(trigger_log)
@@ -530,15 +503,13 @@ def test_running_trigger_with_unknown_result_is_not_replayed(
     sqlite_session.commit()
     _bind_task_session(monkeypatch, sqlite_session)
 
-    class UnexpectedGenerator:
-        def __init__(self, **_kwargs: object) -> None:
-            raise AssertionError("a RUNNING trigger with unknown effects must not be replayed")
+    def unexpected(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Unclaimable delivery must not be dispatched")
 
-    monkeypatch.setattr(async_workflow_tasks, "WorkflowAppGenerator", UnexpectedGenerator)
+    monkeypatch.setattr("adapters.app_runner.trigger.dispatch_remote", unexpected)
 
     async_workflow_tasks._execute_workflow_common(
         WorkflowTaskData(workflow_trigger_log_id=trigger_log.id),
-        knowledge_retrieval=_UNUSED_KNOWLEDGE_RETRIEVER,
     )
 
     sqlite_session.refresh(trigger_log)
@@ -549,7 +520,7 @@ def test_running_trigger_with_unknown_result_is_not_replayed(
     assert trigger_log.finished_at is not None
 
 
-def test_concurrent_redelivery_does_not_start_a_second_generator(
+def test_concurrent_redelivery_does_not_dispatch_twice(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ) -> None:
@@ -577,30 +548,24 @@ def test_concurrent_redelivery_does_not_start_a_second_generator(
 
     monkeypatch.setattr(async_workflow_tasks.session_factory, "create_session", create_session)
     monkeypatch.setattr(async_workflow_tasks, "_hold_workflow_execution", hold_execution)
-    monkeypatch.setattr(async_workflow_tasks, "build_workflow_execution_identity", lambda _user: object())
     generator_calls: list[str] = []
-    retrieval: KnowledgeRetriever = _UnusedKnowledgeRetriever()
 
-    class GeneratorImpl:
-        def __init__(self, **_kwargs: object) -> None:
-            pass
+    def dispatch(request: InvokeRequest, *, streaming: bool) -> None:
+        assert request.trigger_delivery_id == trigger_log.id
+        assert not streaming
+        generator_calls.append("started")
+        with pytest.raises(async_workflow_tasks.WorkflowExecutionBusyError):
+            async_workflow_tasks._execute_workflow_common(
+                WorkflowTaskData(workflow_trigger_log_id=trigger_log.id),
+            )
 
-        def generate(self, **_kwargs: object) -> None:
-            generator_calls.append("started")
-            with pytest.raises(async_workflow_tasks.WorkflowExecutionBusyError):
-                async_workflow_tasks._execute_workflow_common(
-                    WorkflowTaskData(workflow_trigger_log_id=trigger_log.id),
-                    knowledge_retrieval=retrieval,
-                )
-
-    monkeypatch.setattr(async_workflow_tasks, "WorkflowAppGenerator", GeneratorImpl)
+    monkeypatch.setattr("adapters.app_runner.trigger.dispatch_remote", dispatch)
 
     # This probe's generator only exercises concurrent delivery; it does not
     # publish a terminal result, so the owner must request reconciliation.
     with pytest.raises(async_workflow_tasks.WorkflowExecutionPublicationError):
         async_workflow_tasks._execute_workflow_common(
             WorkflowTaskData(workflow_trigger_log_id=trigger_log.id),
-            knowledge_retrieval=retrieval,
         )
 
     assert generator_calls == ["started"]
@@ -616,23 +581,20 @@ def test_failure_does_not_overwrite_terminal_state_published_by_another_worker(
     engine = sqlite_session.get_bind()
     _bind_task_session(monkeypatch, sqlite_session)
 
-    class LosingGenerator:
-        def __init__(self, **_kwargs: object) -> None:
-            pass
+    def dispatch(request: InvokeRequest, *, streaming: bool) -> None:
+        assert request.trigger_delivery_id == trigger_log.id
+        assert not streaming
+        with Session(engine) as winner:
+            current = winner.get_one(WorkflowTriggerLog, trigger_log.id)
+            current.status = WorkflowTriggerStatus.SUCCEEDED
+            current.outputs = '{"answer":"winner"}'
+            winner.commit()
+        raise RuntimeError("late worker failure")
 
-        def generate(self, **_kwargs: object) -> None:
-            with Session(engine) as winner:
-                current = winner.get_one(WorkflowTriggerLog, trigger_log.id)
-                current.status = WorkflowTriggerStatus.SUCCEEDED
-                current.outputs = '{"answer":"winner"}'
-                winner.commit()
-            raise RuntimeError("late worker failure")
-
-    monkeypatch.setattr(async_workflow_tasks, "WorkflowAppGenerator", LosingGenerator)
+    monkeypatch.setattr("adapters.app_runner.trigger.dispatch_remote", dispatch)
 
     async_workflow_tasks._execute_workflow_common(
         WorkflowTaskData(workflow_trigger_log_id=trigger_log.id),
-        knowledge_retrieval=_UNUSED_KNOWLEDGE_RETRIEVER,
     )
 
     sqlite_session.expire_all()
@@ -650,146 +612,24 @@ def test_failure_does_not_overwrite_terminal_state_published_by_another_worker(
         async_workflow_tasks.execute_workflow_sandbox,
     ],
 )
-def test_queue_entrypoints_resolve_retrieval_service_and_validate_payload(
+def test_queue_entrypoints_validate_payload(
     monkeypatch: pytest.MonkeyPatch,
     task: object,
 ) -> None:
-    retrieval: KnowledgeRetriever = _UnusedKnowledgeRetriever()
-
-    def application_services() -> _ApplicationServices:
-        return _ApplicationServices(knowledge=_KnowledgeServices(retrieval=retrieval))
-
-    application_services_module = ModuleType("extensions.ext_application_services")
-    application_services_module.application_services = application_services  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "extensions.ext_application_services", application_services_module)
-    calls: list[tuple[WorkflowTaskData, KnowledgeRetriever]] = []
-    monkeypatch.setattr(
-        async_workflow_tasks,
-        "_execute_workflow_common",
-        lambda task_data, *, knowledge_retrieval: calls.append((task_data, knowledge_retrieval)),
-    )
+    calls: list[WorkflowTaskData] = []
+    monkeypatch.setattr(async_workflow_tasks, "_execute_workflow_common", calls.append)
 
     assert isinstance(task, _RunnableTask)
     task.run({"workflow_trigger_log_id": "trigger-1"})
 
-    assert calls == [(WorkflowTaskData(workflow_trigger_log_id="trigger-1"), retrieval)]
+    assert calls == [WorkflowTaskData(workflow_trigger_log_id="trigger-1")]
     assert task.acks_late is True
     assert task.reject_on_worker_lost is True
 
 
-@pytest.fixture
-def resume_retrieval(monkeypatch: pytest.MonkeyPatch) -> KnowledgeRetriever:
-    retrieval: KnowledgeRetriever = _UnusedKnowledgeRetriever()
-    monkeypatch.setattr(
-        "extensions.ext_application_services.application_services",
-        lambda: _ApplicationServices(_KnowledgeServices(retrieval)),
-    )
-    return retrieval
-
-
-def test_legacy_resume_task_keeps_name_and_delegates_to_shared_execution(
-    monkeypatch: pytest.MonkeyPatch,
-    resume_retrieval: KnowledgeRetriever,
-) -> None:
-    calls: list[tuple[dict[str, str], KnowledgeRetriever, bool]] = []
-
-    def resume(payload: dict[str, str], *, knowledge_retrieval: KnowledgeRetriever, reconcile_only: bool) -> None:
-        calls.append((payload, knowledge_retrieval, reconcile_only))
-
-    monkeypatch.setattr(async_workflow_tasks, "_resume_app_execution", resume)
-    payload = {"workflow_run_id": "workflow-run-id"}
-    registered_task = current_app.tasks["resume_workflow_execution"]
-
-    registered_task.run(payload)
-
-    assert registered_task.name == "resume_workflow_execution"
-    assert calls == [(payload, resume_retrieval, False)]
-
-
-@pytest.mark.usefixtures("resume_retrieval")
-def test_legacy_resume_task_propagates_execution_failure(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def unavailable(_payload: dict[str, str], **_kwargs: object) -> None:
-        raise OSError("pause storage unavailable")
-
-    monkeypatch.setattr(async_workflow_tasks, "_resume_app_execution", unavailable)
-
-    with pytest.raises(OSError, match="pause storage unavailable"):
-        async_workflow_tasks.resume_workflow_execution.run({"workflow_run_id": "workflow-run-id"})
-
-
-def test_legacy_resume_retries_publication_with_its_own_request_context(
-    monkeypatch: pytest.MonkeyPatch,
-    resume_retrieval: KnowledgeRetriever,
-) -> None:
-    registered_task = current_app.tasks["resume_workflow_execution"]
-    calls: list[tuple[int, bool]] = []
-    payload = {"workflow_run_id": "workflow-run-id"}
-
-    def resume(value: dict[str, str], *, knowledge_retrieval: KnowledgeRetriever, reconcile_only: bool) -> None:
-        assert value == payload
-        assert knowledge_retrieval is resume_retrieval
-        assert registered_task.request.called_directly is False
-        calls.append((registered_task.request.retries, reconcile_only))
-        if not reconcile_only:
-            raise async_workflow_tasks.WorkflowTriggerPublicationError("temporary projection failure")
-
-    monkeypatch.setattr(async_workflow_tasks, "_resume_app_execution", resume)
-
-    result = registered_task.apply(args=[payload], throw=False)
-
-    assert result.state == "SUCCESS"
-    assert calls == [(0, False), (1, True)]
-
-
-def test_canonical_resume_owner_is_noop_when_pause_is_missing(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-) -> None:
-    from tasks.app_generate import workflow_execute_task
-
-    workflow_run_table = WorkflowRun.__table__
-    assert isinstance(workflow_run_table, Table)
-    WorkflowRun.metadata.create_all(sqlite_session.get_bind(), tables=[workflow_run_table])
-    sqlite_session.add(
-        WorkflowRun(
-            id="missing-pause-run",
-            tenant_id="tenant-1",
-            app_id="app-1",
-            workflow_id="workflow-1",
-            type=WorkflowType.CHAT,
-            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-            version="1",
-            status=WorkflowExecutionStatus.PAUSED,
-            created_by_role=CreatorUserRole.ACCOUNT,
-            created_by="account-1",
-        )
-    )
-    sqlite_session.commit()
-
-    queried_run_ids: list[str] = []
-
-    class MissingPauseRepository:
-        def get_workflow_pause(self, workflow_run_id: str) -> None:
-            queried_run_ids.append(workflow_run_id)
-
-    class DatabaseStub:
-        engine = sqlite_session.get_bind()
-
-    monkeypatch.setattr(workflow_execute_task, "db", DatabaseStub())
-    monkeypatch.setattr(
-        workflow_execute_task.WorkflowRepositoryFactory,
-        "create_api_workflow_run_repository",
-        lambda **_kwargs: MissingPauseRepository(),
-    )
-
-    workflow_execute_task._resume_app_execution(
-        {"workflow_run_id": "missing-pause-run"},
-        knowledge_retrieval=_UNUSED_KNOWLEDGE_RETRIEVER,
-    )
-
-    assert queried_run_ids == ["missing-pause-run"]
+def test_no_local_resume_task() -> None:
+    assert "resume_workflow_execution" not in current_app.tasks
+    assert "resume_app_execution" not in current_app.tasks
 
 
 def test_membership_removed_after_enqueue_fails_before_generation(
@@ -805,10 +645,8 @@ def test_membership_removed_after_enqueue_fails_before_generation(
     sqlite_session.commit()
     _bind_task_session(monkeypatch, sqlite_session)
 
-    with patch.object(async_workflow_tasks, "WorkflowAppGenerator") as generator:
-        async_workflow_tasks._execute_workflow_common(
-            WorkflowTaskData(workflow_trigger_log_id=trigger.id), knowledge_retrieval=_UnusedKnowledgeRetriever()
-        )
+    with patch("adapters.app_runner.trigger.dispatch_remote") as generator:
+        async_workflow_tasks._execute_workflow_common(WorkflowTaskData(workflow_trigger_log_id=trigger.id))
 
     generator.assert_not_called()
     assert trigger.status == WorkflowTriggerStatus.FAILED

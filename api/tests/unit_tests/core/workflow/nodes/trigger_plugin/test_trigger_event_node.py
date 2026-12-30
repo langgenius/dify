@@ -1,8 +1,8 @@
 from collections.abc import Mapping
 
+from dify_runner_core.nodes.trigger_plugin import TriggerEventNode, TriggerEventNodeData
+
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE
-from core.workflow.nodes.trigger_plugin.entities import TriggerEventNodeData
-from core.workflow.nodes.trigger_plugin.trigger_event_node import TriggerEventNode
 from core.workflow.system_variables import build_system_variables
 from graphon.enums import WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.runtime import InitParams, RuntimeState

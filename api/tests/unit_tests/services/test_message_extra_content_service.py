@@ -10,11 +10,9 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfig
-from core.app.apps.advanced_chat.app_runner import AdvancedChatAppRunner
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
 from core.app.entities.queue_entities import QueueWorkflowPausedEvent
-from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.entities.execution_extra_content import HumanInputContent as HumanInputContentDomainModel
 from core.helper import encrypter
 from core.human_input_v2.shared.values import AccountId
@@ -40,11 +38,13 @@ from repositories.sqlalchemy_execution_extra_content_repository import SQLAlchem
 from services.file_adapters import build_file_service
 from services.human_input_v2.submission_service import HumanInputSubmissionService
 from services.message_extra_content_service import load_message_extra_contents
-from services.workflow_run_agg import WorkflowRunAgg
-from tasks.app_generate.workflow_execute_task import resume_app_execution
 from tasks.human_input_im_card_tasks import update_human_input_im_card_task
+from tests.helpers.advanced_chat_runner import AdvancedChatAppRunner
+from tests.helpers.approval_dispatch import observe_dispatch
+from tests.helpers.pause_context import PauseStateLayerConfig
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_conversation, make_message
+from tests.helpers.workflow_run_agg import WorkflowRunAgg
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
@@ -107,7 +107,7 @@ def test_chatflow_message_history_restores_workflow_tool_v2_forms(
     monkeypatch.setattr(encrypter, "encrypt_token", lambda _tenant, token: cipher.encrypt(token.encode()).decode())
     monkeypatch.setattr(encrypter, "decrypt_token", lambda _tenant, token: cipher.decrypt(token.encode()).decode())
     monkeypatch.setattr(update_human_input_im_card_task, "apply_async", lambda **_kwargs: None)
-    monkeypatch.setattr(resume_app_execution, "apply_async", lambda **_kwargs: None)
+    observe_dispatch(monkeypatch, lambda **_kwargs: None)
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
 
     tenant_id = str(uuid4())

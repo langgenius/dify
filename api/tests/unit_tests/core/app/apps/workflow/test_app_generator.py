@@ -19,18 +19,14 @@ from sqlalchemy import inspect
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import InstanceState, Session, sessionmaker
 
-import core.app.apps.workflow.app_generator as _workflow_app_generator
-import core.app.apps.workflow.app_generator as app_generator_module
+import tests.helpers.workflow_generator as _workflow_app_generator
+import tests.helpers.workflow_generator as app_generator_module
 from controllers.console.app.workflow import LoopNodeRunPayload
 from controllers.inner_api.plugin.wraps import get_user
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
 from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.apps.draft_variable_saver import DraftVariableSaverFactory, NoopDraftVariableSaver
 from core.app.apps.exc import GenerateTaskStoppedError
-from core.app.apps.workflow import app_generator as _app_generator_extra_app_generator_module
-from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
-from core.app.apps.workflow_app_runner import WorkflowBasedAppRunner, WorkflowRunDriver
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import QueueErrorEvent, QueueWorkflowSucceededEvent
 from core.app.entities.task_entities import WorkflowAppBlockingResponse
@@ -41,18 +37,12 @@ from core.app.file_access import (
     get_current_file_access_scope,
 )
 from core.app.file_access.scope import publish_workflow_tool_file_access, workflow_tool_file_owner
-from core.app.layers.pause_state_persist_layer import (
-    PauseStateLayerConfig,
-    WorkflowResumptionContext,
-    _WorkflowGenerateEntityWrapper,
-)
 from core.app.workflow.file_runtime import DifyWorkflowFileRuntime
 from core.human_input_v2.resolved_form import ResolvedForm
 from core.human_input_v2.shared.values import RecipientId, TenantId
 from core.repositories import SQLAlchemyWorkflowExecutionRepository, SQLAlchemyWorkflowNodeExecutionRepository
 from core.tools.tool_file_manager import ToolFileManager
 from core.workflow.file_reference import build_file_reference
-from core.workflow.node_runtime import resolve_dify_run_context
 from core.workflow.system_variables import SystemVariableKey, get_system_text
 from enums.creator import CreatorUserRole
 from extensions.tracing import ExecutionTraceScopes, bind_tracing, create_trace_scope
@@ -81,8 +71,18 @@ from services.file_request_service import FileRequestService
 from services.human_input_v2.submission_service import HumanInputSubmissionService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
-from services.workflow_run_agg import WorkflowRunAgg
+from tests.helpers import workflow_generator as _app_generator_extra_app_generator_module
+from tests.helpers.app_queue_manager import WorkflowAppQueueManager
+from tests.helpers.node_runtime import resolve_dify_run_context
+from tests.helpers.pause_context import (
+    PauseStateLayerConfig,
+    WorkflowResumptionContext,
+    _WorkflowGenerateEntityWrapper,
+)
 from tests.helpers.unit.model_factories import make_account, make_upload_file, make_workflow
+from tests.helpers.workflow_app_runner import WorkflowBasedAppRunner, WorkflowRunDriver
+from tests.helpers.workflow_generator import WorkflowAppGenerator
+from tests.helpers.workflow_run_agg import WorkflowRunAgg
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 """SQLite-backed tests for workflow app generation and worker reload behavior."""
@@ -707,12 +707,12 @@ class TestWorkflowAppGeneratorCases:
 
         queue_manager = MagicMock()
         monkeypatch.setattr(
-            "core.app.apps.workflow.app_generator.WorkflowAppQueueManager",
+            "tests.helpers.workflow_generator.WorkflowAppQueueManager",
             MagicMock(return_value=queue_manager),
         )
 
         monkeypatch.setattr(
-            "core.app.apps.workflow.app_generator.WorkflowAppGenerateResponseConverter.convert",
+            "tests.helpers.workflow_generator.WorkflowAppGenerateResponseConverter.convert",
             MagicMock(return_value="converted"),
         )
         monkeypatch.setattr(WorkflowAppGenerator, "_handle_response", MagicMock(return_value="response"))
@@ -753,7 +753,7 @@ class TestWorkflowAppGeneratorCases:
             def is_alive(self) -> bool:
                 return False
 
-        monkeypatch.setattr("core.app.apps.workflow.app_generator.threading.Thread", DummyThread)
+        monkeypatch.setattr("tests.helpers.workflow_generator.threading.Thread", DummyThread)
 
         application_generate_entity = _generate_entity(app, workflow, end_user)
         graph_runtime_state = _runtime_state()
@@ -863,7 +863,7 @@ class TestWorkflowAppGeneratorCases:
         # An opaque object: a worker error that tried to publish itself would fail the test instead of being swallowed.
         expected_queue_manager = object()
         monkeypatch.setattr(
-            "core.app.apps.workflow.app_generator.WorkflowAppQueueManager",
+            "tests.helpers.workflow_generator.WorkflowAppQueueManager",
             lambda **_kwargs: expected_queue_manager,
         )
 
@@ -888,7 +888,7 @@ class TestWorkflowAppGeneratorCases:
 
         monkeypatch.setattr(generator, "_handle_response", handle_response)
         monkeypatch.setattr(
-            "core.app.apps.workflow.app_generator.WorkflowAppGenerateResponseConverter.convert",
+            "tests.helpers.workflow_generator.WorkflowAppGenerateResponseConverter.convert",
             MagicMock(side_effect=lambda response, invoke_from: response),
         )
 
@@ -930,7 +930,7 @@ class TestWorkflowAppGeneratorCases:
             return runner_instance
 
         monkeypatch.setattr(
-            "core.app.apps.workflow.app_generator.WorkflowAppRunner",
+            "tests.helpers.workflow_generator.WorkflowAppRunner",
             MagicMock(side_effect=runner_ctor),
         )
 
@@ -950,7 +950,7 @@ class TestWorkflowAppGeneratorCases:
             def is_alive(self) -> bool:
                 return False
 
-        monkeypatch.setattr("core.app.apps.workflow.app_generator.threading.Thread", ImmediateThread)
+        monkeypatch.setattr("tests.helpers.workflow_generator.threading.Thread", ImmediateThread)
 
         pause_config = PauseStateLayerConfig(
             session_factory=sqlite_session_factory,
@@ -1422,18 +1422,18 @@ class TestAppGeneratorExtraCases:
                 return worker_thread
 
             monkeypatch.setattr(
-                "core.app.apps.workflow.app_generator.WorkflowAppQueueManager",
+                "tests.helpers.workflow_generator.WorkflowAppQueueManager",
                 lambda **kwargs: SimpleNamespace(**kwargs),
             )
             monkeypatch.setattr(
-                "core.app.apps.workflow.app_generator.current_app",
+                "tests.helpers.workflow_generator.current_app",
                 SimpleNamespace(_get_current_object=lambda: SimpleNamespace(name="flask")),
             )
-            monkeypatch.setattr("core.app.apps.workflow.app_generator.threading.Thread", make_thread)
+            monkeypatch.setattr("tests.helpers.workflow_generator.threading.Thread", make_thread)
             monkeypatch.setattr(generator, "_get_draft_var_saver_factory", lambda *args, **kwargs: "draft-factory")
             monkeypatch.setattr(generator, "_handle_response", lambda **kwargs: response_stream())
             monkeypatch.setattr(
-                "core.app.apps.workflow.app_generator.WorkflowAppGenerateResponseConverter.convert",
+                "tests.helpers.workflow_generator.WorkflowAppGenerateResponseConverter.convert",
                 lambda response, invoke_from: response,
             )
 
@@ -1605,22 +1605,20 @@ class TestAppGeneratorExtraCases:
                 workflow_id=WORKFLOW_ID,
             )
             monkeypatch.setattr(
-                "core.app.apps.workflow.app_generator.WorkflowAppConfigManager.get_app_config",
+                "tests.helpers.workflow_generator.WorkflowAppConfigManager.get_app_config",
                 lambda **kwargs: app_config,
             )
             monkeypatch.setattr(
-                "core.app.apps.workflow.app_generator.WorkflowRepositoryFactory.create_workflow_execution_repository",
+                "tests.helpers.workflow_generator.WorkflowRepositoryFactory.create_workflow_execution_repository",
                 lambda **kwargs: run.repository_session_makers.append(kwargs["session_factory"]) or SimpleNamespace(),
             )
             monkeypatch.setattr(
-                "core.app.apps.workflow.app_generator.WorkflowRepositoryFactory.create_workflow_node_execution_repository",
+                "tests.helpers.workflow_generator.WorkflowRepositoryFactory.create_workflow_node_execution_repository",
                 lambda **kwargs: run.repository_session_makers.append(kwargs["session_factory"]) or SimpleNamespace(),
             )
+            monkeypatch.setattr("tests.helpers.workflow_generator.DraftVarLoader", lambda **kwargs: SimpleNamespace())
             monkeypatch.setattr(
-                "core.app.apps.workflow.app_generator.DraftVarLoader", lambda **kwargs: SimpleNamespace()
-            )
-            monkeypatch.setattr(
-                "core.app.apps.workflow.app_generator.WorkflowDraftVariableService",
+                "tests.helpers.workflow_generator.WorkflowDraftVariableService",
                 lambda session: (
                     run.draft_sessions.append(session)
                     or SimpleNamespace(prefill_conversation_variable_default_values=lambda *args, **kwargs: None)
@@ -1687,7 +1685,7 @@ class TestAppGeneratorExtraCases:
                     raise ValueError("I/O operation on closed file.")
 
             monkeypatch.setattr(
-                "core.app.apps.workflow.app_generator.WorkflowAppGenerateTaskPipeline",
+                "tests.helpers.workflow_generator.WorkflowAppGenerateTaskPipeline",
                 _Pipeline,
             )
 
@@ -1959,10 +1957,10 @@ class TestAppGeneratorExtraCases:
                     return None
 
             monkeypatch.setattr(
-                "core.app.apps.workflow.app_generator.preserve_flask_contexts",
+                "tests.helpers.workflow_generator.preserve_flask_contexts",
                 lambda flask_app, context_vars: contextlib.nullcontext(),
             )
-            monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppRunner", _Runner)
+            monkeypatch.setattr("tests.helpers.workflow_generator.WorkflowAppRunner", _Runner)
             restore_workflow_run_graph = Mock()
             monkeypatch.setattr(generator, "_restore_workflow_run_graph", restore_workflow_run_graph)
 

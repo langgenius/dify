@@ -22,7 +22,6 @@ from repositories.knowledge.metadata_repository import SQLAlchemyMetadataReposit
 from repositories.knowledge.retrieval_source_repository import SQLAlchemyRetrievalRepository
 from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
 from repositories.knowledge.upload_file_repository import SQLAlchemyKnowledgeUploadRepository
-from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.api_token_service import ApiTokenCache, get_effective_token_last_used_at
 from services.credentials.query import CredentialQuery
@@ -65,7 +64,6 @@ from services.knowledge.external.application import ExternalDatasetRetrievalServ
 from services.knowledge.hit_testing.adapters import DatasetHitTestingGateway
 from services.knowledge.hit_testing.application import HitTestingApplicationService
 from services.knowledge.indexing.adapters.estimate import IndexingEstimateAdapter, SQLAlchemyProcessRuleReader
-from services.knowledge.indexing.adapters.execution import PipelineSummaryIndexDispatcher
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.adapters.sources import (
     CompositeStoredSourceResolver,
@@ -101,7 +99,6 @@ from services.rag_pipeline.rag_pipeline_task_proxy import dispatch_pipeline_jobs
 from services.rag_pipeline.workflows import RetireWorkflowAgents
 from services.rbac.members import MemberService
 from services.tag_application_service import TagTargetQuery
-from services.workflow_run_agg import WorkflowRunAgg
 from tasks.batch_create_segment_to_index_task import batch_create_segment_to_index_task
 from tasks.delete_segment_from_index_task import delete_segment_from_index_task
 from tasks.disable_segments_from_index_task import disable_segments_from_index_task
@@ -222,16 +219,8 @@ def build_knowledge_services(
             website_pages=website_sources.pages,
         ),
         dispatch=partial(dispatch_pipeline_jobs, files=files),
-        run_writer=partial(WorkflowRepositoryFactory.create_workflow_execution_repository, database_client),
-        node_writer=partial(
-            WorkflowRepositoryFactory.create_workflow_node_execution_repository, database_client, files=files
-        ),
-        execution_driver=WorkflowRunAgg.run,
-        files=files,
         documents=documents,
         credentials=actor_credentials,
-        knowledge_retrieval=retrieval,
-        summary_index_service=PipelineSummaryIndexDispatcher(),
         file_admission=reject_dataset_upload_file,
     )
     dataset_operations = SQLAlchemyDatasetOperations(

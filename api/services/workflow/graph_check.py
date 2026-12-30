@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 
 from constants.trigger import TRIGGER_NODE_TYPES
 from core.workflow.human_input_adapter import adapt_node_config_for_graph, parse_human_input_delivery_methods
-from core.workflow.node_factory import DifyNodeFactory, resolve_workflow_node_class
 from core.workflow.variable_prefixes import ROOT_VARIABLE_NODE_IDS
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.graph_config import NodeConfigDictAdapter
@@ -22,6 +21,7 @@ from graphon.nodes.base.node import Node
 from graphon.variables import VariableBase
 from models import AppMode
 from services.workflow.node_defaults import complete_sub_models, editor_defaults, node_data_type
+from services.workflow.node_schemas import resolve_workflow_node_class, validate_node_config
 from services.workflow.tool_credential_validation import check_tool_credentials
 from services.workflow_service import WorkflowService
 from services.workflow_variable_reference_validator import SOURCE_HANDLE, branch_handles
@@ -79,7 +79,7 @@ def is_canvas_note(node: Mapping[str, Any]) -> bool:
 
 def validate_runtime_node(node: Mapping[str, Any]) -> BaseNodeData:
     """Use the execution schema without supplying editor defaults or creating a node."""
-    _, typed, _, resolved = DifyNodeFactory.validate_node_config(node)
+    _, typed, _, resolved = validate_node_config(node)
     if typed["data"].type == BuiltinNodeTypes.HUMAN_INPUT:
         parse_human_input_delivery_methods(resolved)
     return resolved

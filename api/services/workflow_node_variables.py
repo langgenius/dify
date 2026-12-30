@@ -5,6 +5,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from core.app.file_access import DatabaseFileAccessController
 from core.workflow.human_input_adapter import (
     EmailDeliveryMethod,
     adapt_human_input_node_data_for_graph,
@@ -16,6 +17,8 @@ from core.workflow.nodes.human_input._exc import InvalidConfigError as HumanInpu
 from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from core.workflow.nodes.knowledge_index.entities import KnowledgeIndexNodeData
+from core.workflow.variable_prefixes import ENVIRONMENT_VARIABLE_NODE_ID
+from factories import file_factory
 from graphon.entities.graph_config import NodeConfigDict, NodeConfigDictAdapter
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.variable_template_parser import VariableTemplateParser
@@ -24,6 +27,47 @@ from graphon.nodes.list_operator.entities import FilterOperator, ListOperatorNod
 from graphon.nodes.variable_aggregator.entities import VariableAggregatorNodeData
 from graphon.runtime import VariablePool
 from graphon.variable_loader import VariableLoader, load_into_variable_pool
+
+
+def reject_unread_inputs(variable_mapping: Mapping[str, Sequence[str]], user_inputs: Mapping[str, Any]) -> None:
+    """Reject keys outside the target's writable inputs before altering any draft values."""
+    accepted = {
+        key for key, selector in variable_mapping.items() if not selector or selector[0] != ENVIRONMENT_VARIABLE_NODE_ID
+    }
+    readable = {key.partition(".")[2] for key in accepted} - {""}
+    unread = [key for key in user_inputs if key not in accepted and key not in readable]
+    if unread:
+        raise ValueError(f"The node does not read inputs {unread}. It reads: {sorted(readable)}")
+
+
+def map_debug_inputs(
+    *,
+    variable_mapping: Mapping[str, Sequence[str]],
+    user_inputs: Mapping[str, Any],
+    variable_pool: VariablePool,
+    tenant_id: str,
+    preserve_null_inputs: bool = False,
+) -> None:
+    """Overlay editor values on a preloaded pool, validating missing selectors and file access.
+
+    Whole objects precede nested overrides. Environment values are read-only. Only Agent V2
+    treats explicit null as a writable value. Discard the pool if validation fails.
+    """
+    access = DatabaseFileAccessController()
+    for key, selector in sorted(variable_mapping.items(), key=lambda item: len(item[1])):
+        input_key = key if key in user_inputs else key.partition(".")[2]
+        supplied = input_key in user_inputs
+        if not supplied and not variable_pool.get(selector):
+            raise ValueError(f"Variable key {key} not found in user inputs.")
+        value = user_inputs.get(input_key)
+        if selector[0] != ENVIRONMENT_VARIABLE_NODE_ID and (value is not None or (preserve_null_inputs and supplied)):
+            if isinstance(value, dict) and "type" in value and "transfer_method" in value:
+                value = file_factory.build_from_mapping(mapping=value, tenant_id=tenant_id, access_controller=access)
+            elif isinstance(value, list) and all(
+                isinstance(item, dict) and "type" in item and "transfer_method" in item for item in value
+            ):
+                value = file_factory.build_from_mappings(mappings=value, tenant_id=tenant_id, access_controller=access)
+            add_node_input_to_variable_pool(variable_pool, selector, value)
 
 
 def get_human_input_form_variable_mapping(node_id: str, node_data: HumanInputNodeData) -> Mapping[str, Sequence[str]]:

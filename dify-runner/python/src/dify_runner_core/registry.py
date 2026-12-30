@@ -1,14 +1,64 @@
-"""Graphon registry utilities. The host supplies the production package list."""
+"""Runner-owned node catalog and authoring schema adapters."""
 
 import importlib
 import pkgutil
 from collections.abc import Callable, Iterator, Mapping, MutableMapping
+from functools import lru_cache
 from typing import override
 
 from graphon.enums import NodeType
 from graphon.nodes.base.node import Node
 
 type Versions = Mapping[str, type[Node]]
+
+
+@lru_cache(maxsize=1)
+def register_nodes() -> None:
+    import_node_package("graphon.nodes")
+    for name in ("trigger_webhook", "trigger_schedule", "trigger_plugin"):
+        import_node_package(f"dify_runner_core.nodes.{name}")
+
+
+class AuthoringSchema:
+    """Expose validation and selector discovery without a Graphon execution class."""
+
+    @classmethod
+    def _get_node_data_type(cls):
+        return cls.data_model
+
+    @classmethod
+    def validate_node_data(cls, data):
+        return cls.data_model.model_validate(
+            data.model_dump() if hasattr(data, "model_dump") else data
+        )
+
+    @classmethod
+    def get_default_config(cls, filters=None):
+        return {}
+
+    @classmethod
+    def extract_variable_selector_to_variable_mapping(cls, *, graph_config, config):
+        return cls._extract_variable_selector_to_variable_mapping(
+            graph_config=graph_config,
+            node_id=config["id"],
+            node_data=cls.validate_node_data(config["data"]),
+        )
+
+    @classmethod
+    def _extract_variable_selector_to_variable_mapping(cls, **kwargs):
+        return {}
+
+
+def authoring_catalog(*schemas):
+    """Overlay editor-specific schemas without mutating Graphon's execution registry."""
+    register_nodes()
+    catalog = dict(Node.get_node_type_classes_mapping())
+    for schema in schemas:
+        versions = dict(catalog.get(schema.node_type, {}))
+        versions[schema.version()] = schema
+        versions["latest"] = schema
+        catalog[schema.node_type] = versions
+    return catalog
 
 
 def import_node_package(package_name: str) -> None:

@@ -40,7 +40,6 @@ from models.human_input import RecipientType
 from models.model import App, AppMode
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.errors.human_input import FormAlreadyHandledError
-from tasks.app_generate.workflow_execute_task import resume_app_execution
 
 _file_access_controller = DatabaseFileAccessController()
 
@@ -250,7 +249,7 @@ class HumanInputService:
             return
         # Runtime Human Input forms resume their owning workflow run.
         if result.workflow_run_id is not None:
-            self.enqueue_resume(result.workflow_run_id)
+            self.enqueue_resume(result.workflow_run_id, form.id)
 
     def ensure_form_active(self, form: Form) -> None:
         if form.submitted:
@@ -285,7 +284,7 @@ class HumanInputService:
         except HumanInputSubmissionValidationError as exc:
             raise InvalidFormDataError(str(exc)) from exc
 
-    def enqueue_resume(self, workflow_run_id: str) -> None:
+    def enqueue_resume(self, workflow_run_id: str, form_id: str = "") -> None:
         workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(self._session_factory)
         workflow_run = workflow_run_repo.get_workflow_run_by_id_without_tenant(workflow_run_id)
 
@@ -303,13 +302,25 @@ class HumanInputService:
             return
 
         if app.mode in {AppMode.WORKFLOW, AppMode.ADVANCED_CHAT}:
-            payload = {"workflow_run_id": workflow_run_id}
-            try:
-                resume_app_execution.apply_async(
-                    kwargs={"payload": payload},
+            from sqlalchemy.orm import selectinload
+
+            from extensions.application_services.app_runner import dispatch_settled
+            from models.workflow import WorkflowRun
+            from services.human_input_v2.resume import StandaloneApproval
+
+            with self._session_factory.begin() as session:
+                row = session.scalar(
+                    select(WorkflowRun)
+                    .options(selectinload(WorkflowRun.pause))
+                    .where(WorkflowRun.id == workflow_run_id, WorkflowRun.app_id == app.id)
+                    .with_for_update()
                 )
-            except Exception:  # pragma: no cover
-                logger.exception("Failed to enqueue resume task for workflow run %s", workflow_run_id)
+                target = StandaloneApproval.from_locked_run(row) if row else None
+            try:
+                dispatch_settled(workflow_run_id, target, frozenset({form_id}), session_factory=self._session_factory)
+            except Exception:
+                # Submission is committed; a resubmission would fail as a duplicate.
+                logger.exception("Failed to resume settled workflow run %s", workflow_run_id)
             return
 
         logger.warning("App mode %s does not support resume for workflow run %s", app.mode, workflow_run_id)

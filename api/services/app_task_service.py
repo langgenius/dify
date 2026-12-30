@@ -1,21 +1,13 @@
-"""Service for managing application task operations.
-
-This service provides centralized logic for task control operations
-like stopping tasks, handling both legacy Redis flag mechanism and
-new Engine command channel mechanism.
-"""
+"""Durable workflow cancellation and non-workflow queue control."""
 
 import json
 import logging
-from dataclasses import dataclass
 from enum import StrEnum
 from uuid import UUID
 
-from dify_app_proto.application.v1 import application_pb2 as pb
 from sqlalchemy import CursorResult, select, update
 
 from core.app.apps.base_app_queue_manager import AppQueueManager
-from core.app.apps.execution_coordinator import send_abort_command, set_app_task_stop_flag
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
 from core.app.entities.task_entities import WorkflowFinishStreamResponse
@@ -49,39 +41,6 @@ class WorkflowStopOutcome(StrEnum):
     NOT_STOPPABLE = "not_stoppable"
 
 
-class UnknownWorkflowRunError(LookupError):
-    """Missing and unauthorized runs are indistinguishable to the caller."""
-
-
-@dataclass(frozen=True)
-class LocalWorkflowStopper:
-    """Keep tenant and owner outside the request; only Celery uses epoch zero."""
-
-    tenant_id: str
-    app_id: str
-    app_mode: AppMode
-    owner: tuple[CreatorUserRole, str] | None
-    redis: RedisClientWrapper
-
-    def stop(self, request: pb.StopRequest) -> pb.StopResponse:
-        """Check scope before durable admission. Acceptance records intent; the engine may still be running."""
-        if request.expected_runner_epoch:
-            raise ValueError("Runner epoch mismatch")
-        if request.app_id != self.app_id or not request.run_id:
-            raise UnknownWorkflowRunError
-        outcome = AppTaskService.stop_workflow_run(
-            tenant_id=self.tenant_id,
-            app_id=self.app_id,
-            run_id=request.run_id,
-            app_mode=self.app_mode,
-            owner=self.owner,
-            redis=self.redis,
-        )
-        if outcome == WorkflowStopOutcome.NOT_FOUND:
-            raise UnknownWorkflowRunError
-        return pb.StopResponse(accepted=outcome == WorkflowStopOutcome.STOPPED)
-
-
 class AppTaskControlService:
     """Service for managing application task operations."""
 
@@ -96,8 +55,8 @@ class AppTaskControlService:
     ) -> bool:
         """Stop a running non-workflow task through the Redis stop flag.
 
-        Workflow-based apps stop through ``stop_workflow_task``, which also
-        sends the Engine abort command.
+        Workflow-based apps stop through ``stop_workflow_task``, which verifies
+        durable ownership before contacting Runner.
 
         Args:
             task_id: The task ID to stop
@@ -118,21 +77,9 @@ class AppTaskControlService:
     ) -> WorkflowStopOutcome:
         """Stop a workflow run by its run ID, restricting end users to their own runs."""
         owner = (caller_role, caller_id) if caller_role == CreatorUserRole.END_USER else None
-        stopper = LocalWorkflowStopper(tenant_id, app_id, app_mode, owner, self._redis_client)
-        try:
-            result = stopper.stop(pb.StopRequest(app_id=app_id, run_id=run_id))
-        except UnknownWorkflowRunError:
-            return WorkflowStopOutcome.NOT_FOUND
-        return WorkflowStopOutcome.STOPPED if result.accepted else WorkflowStopOutcome.NOT_STOPPABLE
-
-    def stop_workflow_task_no_user_check(self, *, task_id: str) -> None:
-        """Stop a workflow after app admission, without consulting the user ownership cache.
-
-        Keep the legacy stop flag before the Engine command, including when
-        the latter fails. Callers must authorize access to the workflow app first.
-        """
-        set_app_task_stop_flag(task_id, redis=self._redis_client)
-        send_abort_command(task_id, redis=self._redis_client)
+        return AppTaskService.stop_workflow_run(
+            tenant_id=tenant_id, app_id=app_id, run_id=run_id, app_mode=app_mode, owner=owner
+        )
 
     def stop_workflow_task(
         self,
@@ -143,14 +90,13 @@ class AppTaskControlService:
         app_mode: AppMode,
         owner: tuple[CreatorUserRole, str] | None,
     ) -> bool:
-        """Apply durable workflow admission while retaining this service's Redis transport."""
+        """Apply durable workflow admission and notify Runner."""
         return AppTaskService.stop_workflow_task(
             tenant_id=tenant_id,
             app_id=app_id,
             task_id=task_id,
             app_mode=app_mode,
             owner=owner,
-            redis=self._redis_client,
         )
 
 
@@ -233,7 +179,6 @@ class AppTaskService:
         run_id: str,
         app_mode: AppMode,
         owner: tuple[CreatorUserRole, str] | None,
-        redis: RedisClientWrapper,
     ) -> WorkflowStopOutcome:
         repository = DifyAPISQLAlchemyWorkflowRunRepository(get_session_maker())
         run = repository.get_workflow_run_by_id_and_tenant_id(tenant_id, run_id)
@@ -253,7 +198,7 @@ class AppTaskService:
         except WorkflowTaskOwnerMismatchError:
             return WorkflowStopOutcome.NOT_STOPPABLE
         stopped = AppTaskService._finish_workflow_stop(
-            run=paused_run, tenant_id=tenant_id, app_id=app_id, task_id=task_id, app_mode=app_mode, redis=redis
+            run=paused_run, tenant_id=tenant_id, app_id=app_id, task_id=task_id, app_mode=app_mode
         )
         if not stopped:
             return WorkflowStopOutcome.NOT_STOPPABLE
@@ -274,13 +219,11 @@ class AppTaskService:
         task_id: str,
         app_mode: AppMode,
         owner: tuple[CreatorUserRole, str] | None,
-        redis: RedisClientWrapper | None = None,
     ) -> bool:
         """Stop a persisted pause, or signal its currently executing attempt.
 
         A paused task has no engine consuming Redis commands. Its durable
         transition and form invalidation must complete before acknowledging stop.
-        Omitted Redis uses the compatibility transport; injected callers supply theirs.
         """
         task_id = AppTaskService._parse_task_id(task_id)
         repository = DifyAPISQLAlchemyWorkflowRunRepository(get_session_maker())
@@ -296,7 +239,7 @@ class AppTaskService:
         except WorkflowTaskOwnerMismatchError:
             return False
         return AppTaskService._finish_workflow_stop(
-            run=run, tenant_id=tenant_id, app_id=app_id, task_id=task_id, app_mode=app_mode, redis=redis
+            run=run, tenant_id=tenant_id, app_id=app_id, task_id=task_id, app_mode=app_mode
         )
 
     @staticmethod
@@ -307,11 +250,10 @@ class AppTaskService:
         app_id: str,
         task_id: str,
         app_mode: AppMode,
-        redis: RedisClientWrapper | None,
     ) -> bool:
         if run is None:
             return False
-        if app_mode in (AppMode.WORKFLOW, AppMode.ADVANCED_CHAT) and run.status in (
+        if app_mode in (AppMode.WORKFLOW, AppMode.ADVANCED_CHAT, AppMode.RAG_PIPELINE) and run.status in (
             WorkflowExecutionStatus.RUNNING,
             WorkflowExecutionStatus.STOPPED,
         ):
@@ -351,6 +293,9 @@ class AppTaskService:
                             type(exc).__name__,
                         )
                     if accepted:
+                        AppTaskService._cancel_stopped_external_agents(
+                            tenant_id=tenant_id, app_id=app_id, workflow_run_id=run.id
+                        )
                         return True
                     with get_session_maker().begin() as session:
                         now = naive_utc_now()
@@ -390,7 +335,12 @@ class AppTaskService:
                                     finished_at=now,
                                 )
                             )
-                        return did_settle
+                    if not did_settle:
+                        return False
+                    run.status = WorkflowExecutionStatus.STOPPED
+                    run.error = "User requested stop"
+                    run.finished_at = now
+                    run.elapsed_time = elapsed
                 else:
                     # PAUSED standalone run was transitioned to STOPPED in SQL; settle trigger log and notify runner.
                     with get_session_maker().begin() as session:
@@ -425,11 +375,7 @@ class AppTaskService:
         if launch is not None:
             launch.close_workflow_run(tenant_id=tenant_id, app_id=app_id, workflow_run_id=run.id)
         if run.status == WorkflowExecutionStatus.RUNNING:
-            # Resume has claimed the pause, but may not have opened its queue.
-            # The repository has already checked the complete app/user owner.
-            AppTaskControlService(
-                redis_client=redis if redis is not None else redis_client
-            ).stop_workflow_task_no_user_check(task_id=task_id)
+            # Historical rows without a Runner route retain the durable stop intent.
             AppTaskService._cancel_stopped_external_agents(tenant_id=tenant_id, app_id=app_id, workflow_run_id=run.id)
             return True
         AppTaskService._persist_stopped_history(run)
@@ -572,7 +518,7 @@ class AppTaskService:
         tenant_id: str,
         app_id: str,
     ) -> None:
-        if app_mode in (AppMode.ADVANCED_CHAT, AppMode.WORKFLOW):
+        if app_mode in (AppMode.ADVANCED_CHAT, AppMode.WORKFLOW, AppMode.RAG_PIPELINE):
             role = CreatorUserRole.ACCOUNT if invoke_from.runs_as_account() else CreatorUserRole.END_USER
             AppTaskService.stop_workflow_task(
                 tenant_id=tenant_id,

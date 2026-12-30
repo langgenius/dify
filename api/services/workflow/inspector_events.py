@@ -6,10 +6,8 @@ DB polling. This module owns the redis pub/sub channel that connects the two
 sides:
 
 * :func:`publish_node_changed` / :func:`publish_workflow_completed` —
-  invoked by :class:`services.workflow_persistence.WorkflowPersistenceLayer`
-  at the very end of each handler, after the DB write has already
-  succeeded. Publish failures are swallowed so the engine never trips on a
-  flaky redis connection.
+  invoked by the Runtime Host after committing node batches and terminal
+  results. Publish failures cannot roll back a committed result.
 * :func:`subscribe` — async iterator the SSE endpoint consumes.
 
 Channel layout

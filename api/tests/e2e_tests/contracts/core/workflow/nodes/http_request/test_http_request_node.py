@@ -6,7 +6,6 @@ from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.helper.ssrf_proxy import graphon_ssrf_proxy
 from core.workflow.graph_config import WorkflowGraphConfigDict
 from core.workflow.http_request_default_config import HttpRequestDefaultBlockConfig
-from core.workflow.node_runtime import DifyFileReferenceFactory, DifyToolFileManager
 from core.workflow.system_variables import build_system_variables
 from graphon.entities.graph_config import NodeConfigDict
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionStatus
@@ -24,6 +23,7 @@ from graphon.nodes.http_request.entities import (
 from graphon.nodes.protocols import FileManagerProtocol, ToolFileManagerProtocol
 from graphon.nodes.start.entities import StartNodeData
 from graphon.runtime import RuntimeState, VariablePool
+from tests.helpers.node_runtime import DifyFileReferenceFactory, DifyToolFileManager
 from tests.workflow_test_utils import build_test_graph_init_params
 
 HTTP_REQUEST_CONFIG = HttpRequestNodeConfig(

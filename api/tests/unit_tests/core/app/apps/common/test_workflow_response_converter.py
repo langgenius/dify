@@ -10,9 +10,6 @@ from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
-from core.app.apps.common import workflow_response_converter
-from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
-from core.app.apps.workflow.app_runner import WorkflowAppRunner
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
     NodeExecutionSnapshot,
@@ -53,6 +50,9 @@ from models import Account
 from models.human_input import HumanInputForm, HumanInputFormRecipient, RecipientType
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowType
+from tests.helpers import workflow_response_converter
+from tests.helpers.workflow_response_converter import WorkflowResponseConverter
+from tests.helpers.workflow_runner import WorkflowAppRunner
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 _QUEUE_WORKFLOW_STARTED_ADAPTER: TypeAdapter[QueueWorkflowStartedEvent] = TypeAdapter(QueueWorkflowStartedEvent)
@@ -987,7 +987,7 @@ class TestWorkflowPauseEventsCases:
             node_id="node-human",
             node_title="Human Step",
         )
-        monkeypatch.setattr("core.app.apps.workflow_app_runner.dispatch_human_input_form_delivery_task", MagicMock())
+        monkeypatch.setattr("tests.helpers.workflow_app_runner.dispatch_human_input_form_delivery_task", MagicMock())
 
         runner.handle_event(workflow_entry, event, pause_reasons=[enriched_reason])
 

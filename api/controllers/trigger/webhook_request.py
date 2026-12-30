@@ -7,18 +7,18 @@ import mimetypes
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NotRequired, TypedDict
 
+from dify_runner_core.nodes.trigger_webhook.entities import (
+    ContentType,
+    WebhookBodyParameter,
+    WebhookData,
+    WebhookParameter,
+)
 from flask import Request
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.wsgi import get_input_stream
 
 from configs import dify_config
-from core.workflow.nodes.trigger_webhook.entities import (
-    ContentType,
-    WebhookBodyParameter,
-    WebhookData,
-    WebhookParameter,
-)
 from graphon.entities.graph_config import NodeConfigDict
 from graphon.file import File
 from graphon.variables.types import ArrayValidation, SegmentType

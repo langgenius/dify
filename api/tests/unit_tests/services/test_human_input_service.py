@@ -176,13 +176,12 @@ def test_enqueue_resume_dispatches_task(
     with sqlite_session_factory.begin() as arrange_session:
         arrange_session.add(_make_app(mode))
 
-    resume_task = mocker.patch("services.human_input_service.resume_app_execution")
+    resume_task = mocker.patch("extensions.application_services.app_runner.dispatch_settled")
 
     service.enqueue_resume("workflow-run-id")
 
-    resume_task.apply_async.assert_called_once()
-    call_kwargs = resume_task.apply_async.call_args.kwargs
-    assert call_kwargs["kwargs"]["payload"]["workflow_run_id"] == "workflow-run-id"
+    resume_task.assert_called_once()
+    assert resume_task.call_args.args[:2] == ("workflow-run-id", None)
 
 
 def test_ensure_form_active_respects_global_timeout(
@@ -319,7 +318,7 @@ def test_submit_form_by_token_calls_repository_and_enqueue(
     assert persisted.status == HumanInputFormStatus.SUBMITTED
     assert persisted.submitted_data == {"field": "value"}
     assert persisted.submission_end_user_id == "end-user-id"
-    enqueue_spy.assert_called_once_with(sample_form_record.workflow_run_id)
+    enqueue_spy.assert_called_once_with(sample_form_record.workflow_run_id, sample_form_record.form_id)
 
 
 def test_submit_form_by_token_passes_submission_user_id(
@@ -343,7 +342,7 @@ def test_submit_form_by_token_passes_submission_user_id(
     call_kwargs = cast(MagicMock, repo.mark_submitted).call_args.kwargs
     assert call_kwargs["submission_user_id"] == "account-id"
     assert call_kwargs["submission_end_user_id"] is None
-    enqueue_spy.assert_called_once_with(sample_form_record.workflow_run_id)
+    enqueue_spy.assert_called_once_with(sample_form_record.workflow_run_id, sample_form_record.form_id)
 
 
 def test_submit_form_by_token_invalid_action(
@@ -599,7 +598,7 @@ def test_enqueue_resume_app_not_found(
         "services.human_input_service.WorkflowRepositoryFactory.create_api_workflow_run_repository",
         return_value=workflow_run_repo,
     )
-    resume_task = mocker.patch("services.human_input_service.resume_app_execution")
+    resume_task = mocker.patch("extensions.application_services.app_runner.dispatch_settled")
 
     with caplog.at_level(logging.ERROR, logger="services.human_input_service"):
         service.enqueue_resume("workflow-run-id")
@@ -609,7 +608,7 @@ def test_enqueue_resume_app_not_found(
         logging.ERROR,
         "App not found for WorkflowRun, workflow_run_id=workflow-run-id, app_id=app-id",
     ) in caplog.record_tuples
-    resume_task.apply_async.assert_not_called()
+    resume_task.assert_not_called()
 
 
 def test_is_globally_expired_zero_timeout(
@@ -703,7 +702,7 @@ def test_submit_form_by_token_normalizes_select_and_files(
     assert submitted_data["attachment"]["transfer_method"] == "local_file"
     assert submitted_data["attachments"][0]["filename"] == "a.pdf"
     assert submitted_data["attachments"][1]["filename"] == "b.pdf"
-    enqueue_spy.assert_called_once_with(sample_form_record.workflow_run_id)
+    enqueue_spy.assert_called_once_with(sample_form_record.workflow_run_id, sample_form_record.form_id)
 
 
 def test_submit_form_by_token_invalid_select_value(

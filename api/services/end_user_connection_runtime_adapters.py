@@ -34,7 +34,6 @@ from services.workflow.tool_credential_validation import resolve_tool_credential
 from services.workflow_test_credentials import BuilderScope
 
 if TYPE_CHECKING:
-    from core.app.apps.workflow_app_runner import WorkflowRunDriver
     from core.tools.workflow_as_tool.tool import WorkflowTool
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
@@ -48,7 +47,6 @@ def get_tool_runtime(
     node_id: str,
     spec: WorkflowToolRuntimeSpec,
     variable_pool: VariablePool | None,
-    execution_driver: "WorkflowRunDriver | None" = None,
     workflow_tool_definition: "WorkflowTool | None" = None,
 ) -> Tool:
     """Prepare the fixed tool runtime, deferring Guest activity until actual dispatch."""
@@ -75,7 +73,6 @@ def get_tool_runtime(
                 invoke_from=run_context.invoke_from,
                 tool_invoke_from=ToolInvokeFrom.WORKFLOW,
                 credential_id=root.credential_id,
-                execution_driver=execution_driver,
                 knowledge_retrieval=knowledge_retrieval,
             )
         elif run_context.invoke_from == InvokeFrom.DEBUGGER and run_context.user_from == UserFrom.ACCOUNT:
@@ -229,7 +226,6 @@ def get_tool_runtime(
             run_context.invoke_from,
             variable_pool,
             tool_runtime=tool,
-            execution_driver=execution_driver,
             knowledge_retrieval=knowledge_retrieval,
             workflow_tool_definition=workflow_tool_definition,
         )

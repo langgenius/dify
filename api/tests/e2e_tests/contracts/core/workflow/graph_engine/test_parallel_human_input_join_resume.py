@@ -10,7 +10,6 @@ from core.repositories.human_input_repository import (
     HumanInputFormRecipientEntity,
     HumanInputFormRepository,
 )
-from core.workflow.node_runtime import DifyFileReferenceFactory
 from core.workflow.nodes.human_input.callback import (
     DifyHITLCallback,
 )
@@ -44,6 +43,7 @@ from graphon.nodes.start.entities import StartNodeData
 from graphon.nodes.start.start_node import StartNode
 from graphon.runtime import RuntimeState, VariablePool
 from libs.datetime_utils import naive_utc_now
+from tests.helpers.node_runtime import DifyFileReferenceFactory
 from tests.workflow_test_utils import build_test_graph_init_params
 
 

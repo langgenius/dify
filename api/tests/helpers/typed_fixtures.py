@@ -3,10 +3,10 @@
 from typing import Any, NotRequired
 
 from core.workflow.generator.types import GraphDict, GraphEdgeDict, GraphNodeDict
-from core.workflow.node_runtime import DifyToolFileManager, DifyToolNodeRuntime
 from graphon.nodes.tool.entities import ToolNodeData
 from graphon.nodes.tool.tool_node import ToolNode
 from graphon.runtime import RuntimeState, VariablePool
+from tests.helpers.node_runtime import DifyToolFileManager, DifyToolNodeRuntime
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 

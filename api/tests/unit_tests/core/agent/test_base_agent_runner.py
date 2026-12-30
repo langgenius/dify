@@ -46,7 +46,6 @@ from graphon.model_runtime.entities import LLMUsage, PromptMessageTool
 from models.enums import ConversationFromSource, MessageFileBelongsTo
 from models.model import AppMode, AppModelConfig, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
-from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.tool_fixtures import make_runtime_tool
 
@@ -251,7 +250,6 @@ def runner(
     mocker.patch.object(model_instance.model_type_instance, "get_model_schema", return_value=None)
 
     return BaseAgentRunner(
-        execution_driver=WorkflowRunAgg.run,
         knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
         session=sqlite_session,
         tenant_id="tenant",
@@ -860,7 +858,6 @@ def test_init_uses_real_session_for_count_and_dependencies(
     knowledge_retrieval = create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
 
     initialized = BaseAgentRunner(
-        execution_driver=WorkflowRunAgg.run,
         knowledge_retrieval=knowledge_retrieval,
         session=sqlite_session,
         tenant_id="tenant",

@@ -1,13 +1,12 @@
 import re
 
 import pytest
-from pydantic import ValidationError
-
-from core.workflow.nodes.trigger_webhook.entities import (
+from dify_runner_core.nodes.trigger_webhook.entities import (
     Method,
     WebhookBodyParameter,
     WebhookData,
 )
+from pydantic import ValidationError
 
 
 @pytest.mark.parametrize(

@@ -10,7 +10,7 @@ from collections.abc import Generator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, Protocol, override
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from pydantic import ValidationError
 
@@ -19,13 +19,13 @@ from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunC
 from core.app.llm.model_access import build_dify_model_access
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError
 from core.model_manager import ModelInstance, ModelManager
+from core.workflow.host_operation import HostOperation
 from graphon.enums import WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.file import File
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.entities.rerank_entities import RerankResult
 from graphon.node_events import NodeRunResult
-from graphon.nodes.base.node import Node
 from graphon.variables import ArrayFileSegment, FileSegment, StringSegment
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment
 from graphon.variables.template_resolution import convert_template
@@ -164,7 +164,7 @@ class _WorkflowRerankCandidate:
     space_index: int
 
 
-class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
+class KnowledgeSearchOperation(HostOperation):
     node_type = KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE
 
     def __init__(
@@ -182,7 +182,7 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
         query_image_issuer: QueryImageIssuer | None = None,
         failed_retrieval_dispatcher: FailedRetrievalDispatcher | None = None,
     ) -> None:
-        super().__init__(
+        self._initialize(
             node_id=node_id,
             data=data,
             init_params=init_params,
@@ -198,13 +198,7 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
         self._query_image_issuer = query_image_issuer
         self._failed_retrieval_dispatcher = failed_retrieval_dispatcher
 
-    @classmethod
-    @override
-    def version(cls) -> str:
-        return "1"
-
-    @override
-    def _run(self) -> NodeRunResult:
+    def invoke(self) -> NodeRunResult:
         """Return failed node results for moderation errors without performing unfiltered retrieval."""
         started_at = time.perf_counter()
         usage = LLMUsage.empty_usage()
@@ -946,22 +940,5 @@ class KnowledgeRetrievalV2Node(Node[KnowledgeRetrievalV2NodeData]):
             metrics["metadata_filtering"] = automatic_outcome.as_metrics()
         return metrics
 
-    @classmethod
-    @override
-    def _extract_variable_selector_to_variable_mapping(
-        cls,
-        *,
-        graph_config: Mapping[str, Any],
-        node_id: str,
-        node_data: KnowledgeRetrievalV2NodeData,
-    ) -> Mapping[str, Sequence[str]]:
-        _ = graph_config
-        mapping: dict[str, Sequence[str]] = {}
-        if node_data.query_variable_selector:
-            mapping[f"{node_id}.query"] = node_data.query_variable_selector
-        if node_data.query_attachment_selector:
-            mapping[f"{node_id}.queryAttachment"] = node_data.query_attachment_selector
-        return mapping
 
-
-__all__ = ["KnowledgeRetrievalV2Node"]
+__all__ = ["KnowledgeSearchOperation"]

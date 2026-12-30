@@ -20,6 +20,10 @@ message RunIdentity {
   string end_user_id = 2;
   // Empty for initial execution. Use the new value returned by each standalone claim.
   string attempt_id = 3;
+  string evaluation_task_id = 4;
+  bool capture_agent_evaluation_trace = 5;
+  string internal_source = 6;
+  string internal_actor_role = 7;
 }
 
 // Identifies the runner instance executing or claiming an attempt.
@@ -82,6 +86,8 @@ service KnowledgeService {
   rpc ListMetadataFields(ListMetadataRequest) returns (MetadataFieldsResponse);
   rpc IndexKnowledge(IndexKnowledgeRequest) returns (IndexKnowledgeResponse);
   rpc PreviewKnowledgeIndex(IndexKnowledgeRequest) returns (IndexPreviewResponse);
+  rpc InvokeDatasource(PipelineNodeRequest) returns (stream PipelineNodeResult);
+  rpc IndexKnowledgeNode(PipelineNodeRequest) returns (PipelineNodeResult);
   rpc LoadRetrieverAttachments(LoadAttachmentsRequest) returns (AttachmentList);
 }
 
@@ -109,6 +115,8 @@ message FetchRevisionBundleRequest {
   // Legacy Celery already has a graph. Verify its snapshot without exporting
   // nodes, secrets or requiring the standalone runner's narrower node set.
   string verify_for_end_user_id = 6;
+  string evaluation_account_id = 7;
+  string internal_source = 8;
 }
 
 // Concatenate data in stream order and decode one RevisionBundle on OK.
@@ -153,6 +161,8 @@ message StartRunRequest {
   bytes files_json = 14; // Serialized top-level sys.files mappings.
   bytes connection_context_json = 15; // Secret-free serialized ConnectionExecutionContext.
   bytes extras_json = 16; // Caller options & trace correlation.
+  string target_node_id = 17; // Only for single_step; validate against the authorized draft.
+  int32 call_depth = 18;
 }
 
 message StartRunContext {
@@ -470,6 +480,21 @@ message MetadataField {
   string id = 1;
   string name = 2;
   string type = 3;
+}
+
+// The Host resolves credentials, destination and preview privileges from the
+// authorized run and pinned node. Inputs contain resolved variable values only.
+message PipelineNodeRequest {
+  RunIdentity identity = 1;
+  string run_id = 2;
+  string node_id = 3;
+  string node_execution_id = 4;
+  bytes inputs_json = 5;
+}
+
+message PipelineNodeResult {
+  bytes outputs_json = 1;
+  RunFileContext files = 2;
 }
 
 message IndexKnowledgeRequest {

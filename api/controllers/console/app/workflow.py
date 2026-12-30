@@ -1160,7 +1160,6 @@ class DraftWorkflowNodeRunApi(Resource):
         workflow_service = WorkflowService()
 
         workflow_node_execution = workflow_service.run_draft_workflow_node(
-            knowledge_retrieval=application_services().knowledge.retrieval,
             app_model=app_model,
             draft_workflow=draft_workflow,
             node_id=node_id,
@@ -1850,7 +1849,6 @@ class DraftWorkflowTriggerNodeApi(Resource):
         files = _parse_file(draft_workflow, raw_files if isinstance(raw_files, list) else None)
         try:
             node_execution = workflow_service.run_draft_workflow_node(
-                knowledge_retrieval=application_services().knowledge.retrieval,
                 app_model=app_model,
                 draft_workflow=draft_workflow,
                 node_id=node_id,

@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator, Iterator
-from contextvars import ContextVar
+from collections.abc import Generator
 from dataclasses import dataclass
 from typing import Protocol
 
 from dify_app_proto.application.v1 import application_pb2 as app
 from dify_app_proto.routing.v1 import routing_pb2 as routing
-from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 
 from ._host_contracts import Revision, Run
 
@@ -157,18 +155,3 @@ def owns_initial_run_ids(
     """Match the deterministic generation-zero standalone task ID even after rollback."""
     revision = Revision(tenant_id, app_id, workflow_id, 0)
     return task_id == Run(revision, run_id, created_by).task_id
-
-
-class LocalRuntimePort(Protocol):
-    """In-process scoped runtime reader bound to a single workflow execution context."""
-
-    @property
-    def identity(self) -> rt.RunIdentity: ...
-    @property
-    def run_id(self) -> str: ...
-    def read_upload(self, file_id: str) -> bytes: ...
-    def invoke(self, call: rt.InvokeModelRequest) -> Iterator[rt.ModelChunk]: ...
-
-
-model_runtime: ContextVar[LocalRuntimePort | None] = ContextVar("model_runtime", default=None)
-upload_runtime: ContextVar[LocalRuntimePort | None] = ContextVar("upload_runtime", default=None)

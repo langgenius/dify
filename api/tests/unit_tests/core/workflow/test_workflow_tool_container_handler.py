@@ -27,10 +27,7 @@ from context.flask_app_context import capture_flask_context
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfig
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.file_access import FileAccessScope, bind_file_access_scope
-from core.app.layers import execution_context_layer as module
-from core.app.layers.execution_context_layer import ExecutionContextLayer
 from core.app.workflow.file_runtime import init_app
-from core.app.workflow.layers.observability import ObservabilityLayer
 from core.helper.code_executor.code_executor import CodeExecutionError
 from core.repositories.human_input_repository import (
     HumanInputFormRepositoryImpl,
@@ -46,18 +43,11 @@ from core.tools.workflow_as_tool.tool import WorkflowTool
 from core.workflow.node_execution_process_data import (
     WORKFLOW_TOOL_INVOCATION_ID_KEY,
 )
-from core.workflow.node_factory import DifyNodeFactory
-from core.workflow.node_runtime import DifyToolFileManager, DifyToolNodeRuntime
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingResolver
 from core.workflow.nodes.human_input.boundary import resolve_human_input_node_id
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import HumanInputNodeData, UserActionConfig
 from core.workflow.system_variables import SystemVariableKey, system_variable_selector
-from core.workflow.workflow_entry import WorkflowEntry
-from core.workflow.workflow_tool_container_handler import (
-    WorkflowToolContainerHandler,
-    WorkflowToolNestedContainerHandler,
-)
 from core.workflow.workflow_tool_container_types import WorkflowToolContainerPayload
 from core.workflow.workflow_tool_node import DifyWorkflowToolNode
 from dify_app import DifyApp
@@ -143,9 +133,19 @@ from models.model import AppMode
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom
 from services.file_adapters import build_file_service
 from services.file_service import UploadFileCreator
-from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
-from services.workflow_run_index import WorkflowRunIndex
+from tests.helpers import execution_context_layer as module
+from tests.helpers.execution_context_layer import ExecutionContextLayer
+from tests.helpers.node_factory import DifyNodeFactory
+from tests.helpers.node_runtime import DifyToolFileManager, DifyToolNodeRuntime
+from tests.helpers.observability import ObservabilityLayer
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.workflow_entry import WorkflowEntry
+from tests.helpers.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
+from tests.helpers.workflow_run_index import WorkflowRunIndex
+from tests.helpers.workflow_tool_container_handler import (
+    WorkflowToolContainerHandler,
+    WorkflowToolNestedContainerHandler,
+)
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params, build_test_run_context
 
@@ -998,7 +998,7 @@ class TestWorkflowToolContainerCases:
                 raise CodeExecutionError("source code failed")
             return {"output": "retried output"}
 
-        monkeypatch.setattr("core.workflow.node_factory.CodeExecutor.execute_workflow_code_template", execute)
+        monkeypatch.setattr("tests.helpers.node_factory.CodeExecutor.execute_workflow_code_template", execute)
         source = _workflow_tool_container_workflow_tool_source()
         source_graph = dict(source.graph_config)
         source_graph["nodes"].insert(
@@ -1528,7 +1528,7 @@ class TestWorkflowToolEventDeliveryCases:
             return {"id": f"{source}-{target}", "source": source, "target": target, "sourceHandle": handle}
 
         tool_node, runtime, _ = _workflow_tool_event_delivery_workflow_tool_node()
-        monkeypatch.setattr("core.workflow.node_factory.DifyToolNodeRuntime", lambda _, **_kwargs: runtime)
+        monkeypatch.setattr("tests.helpers.node_factory.DifyToolNodeRuntime", lambda _, **_kwargs: runtime)
         outer_graph = {
             "nodes": [
                 node("start", "start", variables=[]),
@@ -1786,7 +1786,7 @@ class TestWorkflowToolEventDeliveryCases:
                 pytest.fail("Binding resolution must wait for a persisted caller")
 
             monkeypatch.setattr(binding_resolver, "resolve", reject_resolution)
-            monkeypatch.setattr("core.workflow.node_factory.WorkflowAgentBindingResolver", lambda: binding_resolver)
+            monkeypatch.setattr("tests.helpers.node_factory.WorkflowAgentBindingResolver", lambda: binding_resolver)
             save = SQLAlchemyWorkflowNodeExecutionRepository.save
 
             def fail_caller_save(
@@ -1998,7 +1998,7 @@ class TestWorkflowToolFileAccessCases:
                     start_at=1,
                 )
             template_node, runtime, payload = _workflow_tool_file_access_workflow_tool_node(runtime_state)
-            monkeypatch.setattr("core.workflow.node_factory.DifyToolNodeRuntime", lambda _, _r=runtime, **_kwargs: _r)
+            monkeypatch.setattr("tests.helpers.node_factory.DifyToolNodeRuntime", lambda _, _r=runtime, **_kwargs: _r)
             tool_data = template_node.node_data.model_dump(mode="python")
             nodes = [
                 {"id": "start", "data": {"type": "start", "title": "Start", "variables": list[object]()}},

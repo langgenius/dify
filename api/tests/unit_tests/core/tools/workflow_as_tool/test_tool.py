@@ -1,6 +1,7 @@
 """Unit tests for workflow-as-tool behavior with real SQLite ORM boundaries."""
 
 import json
+import os
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -34,7 +35,6 @@ from models.model import App, AppMode, EndUser
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow, WorkflowRun, WorkflowType
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
-from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.model_factories import make_account
 
 TENANT_ID = "00000000-0000-0000-0000-000000000001"
@@ -96,7 +96,7 @@ def _stub_nested_run(monkeypatch: pytest.MonkeyPatch, tool: WorkflowTool, data: 
     monkeypatch.setattr(tool, "_get_workflow", lambda *args, **kwargs: None)
     monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
     generate, generate_calls = _record_calls(return_value={"data": data})
-    monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
+    monkeypatch.setattr("adapters.app_runner.internal.invoke_internal", generate)
     return generate_calls
 
 
@@ -207,7 +207,6 @@ def _build_tool(*, tenant_id: str = "test_tool", workflow_app_id: str = "app-1",
     )
     runtime = ToolRuntime(tenant_id=tenant_id, invoke_from=InvokeFrom.EXPLORE)
     return WorkflowTool(
-        execution_driver=WorkflowRunAgg.run,
         knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
         workflow_app_id=workflow_app_id,
         workflow_id="workflow-1",
@@ -219,9 +218,12 @@ def _build_tool(*, tenant_id: str = "test_tool", workflow_app_id: str = "app-1",
     )
 
 
-def test_legacy_workflow_tool_executes_with_the_upper_owned_driver(
-    sqlite_engine: Engine, sqlite_session: Session
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_workflow_tool_executes_on_runner(
+    sqlite_engine: Engine, sqlite_session: Session, sqlite_session_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from tests.unit_tests.core.app.runner.test_differential_parity import _standalone_runner
+
     tool_db = SqliteToolDb(caller_session=sqlite_session)
     _persist_tenant(tool_db)
     user = _persist_end_user(tool_db)
@@ -269,10 +271,10 @@ def test_legacy_workflow_tool_executes_with_the_upper_owned_driver(
             tenant_id=TENANT_ID,
             user_id=user.id,
             invoke_from=InvokeFrom.SERVICE_API,
-            execution_driver=WorkflowRunAgg.run,
             knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
         )
-        messages = list(tool.invoke(session=sqlite_session, user_id=user.id, tool_parameters={}))
+        with _standalone_runner(sqlite_session_factory, monkeypatch=monkeypatch):
+            messages = list(tool.invoke(session=sqlite_session, user_id=user.id, tool_parameters={}))
 
     assert any(
         isinstance(message.message, ToolInvokeMessage.VariableMessage)
@@ -323,8 +325,9 @@ def test_legacy_tool_disables_human_input(
     list(tool.invoke(sqlite_session, "test_user", {}))
 
     call_kwargs = generate_calls[-1]
-    assert call_kwargs["pause_state_config"] is None
-    assert call_kwargs["allow_human_input"] is False
+    assert call_kwargs["source"] == "workflow-tool"
+    assert call_kwargs["call_depth"] == tool.workflow_call_depth + 1
+    assert not call_kwargs["streaming"]
 
 
 def test_workflow_tool_passes_parent_trace_session_id(

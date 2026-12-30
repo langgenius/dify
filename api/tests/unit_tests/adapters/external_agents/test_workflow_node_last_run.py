@@ -25,7 +25,6 @@ from services.external_agents.contracts import ExternalOrigin
 from services.external_agents.traceability import ReportedCallUsage, TraceLimits
 from services.external_agents.workflow_runtime import ExternalNodeJob
 from services.file_adapters import build_file_service
-from services.workflow_service import WorkflowService
 from tests.unit_tests.adapters.external_agents.test_workflow_node_branches import node_case
 from tests.unit_tests.repositories.external_agents import test_runtime_repository as fixtures
 from tests.unit_tests.repositories.external_agents.test_runtime_repository import (
@@ -183,9 +182,32 @@ def test_resumed_node_projects_the_selected_frozen_invocation(
                     }
                 ),
             )
-            handled = WorkflowService(session_maker=sessions)._apply_error_strategy(
-                strategy_node, result[0].node_run_result
+            import json
+            from datetime import datetime
+            from types import SimpleNamespace
+
+            from dify_runner_core.graphon_events import graphon_event_to_application_event
+            from dify_runner_core.nodes.host_agent_v2 import preserve_failure_metadata
+
+            from graphon.engine.event.node_failure import NodeFailureHandler
+            from graphon.engine_events import NodeRunFailedEvent
+
+            handler = NodeFailureHandler(
+                graph=SimpleNamespace(nodes={node.id: strategy_node}),
+                graph_execution=node.runtime_state.graph_execution,
             )
+            failure = NodeRunFailedEvent(
+                id=node.execution_id,
+                node_id=node.id,
+                node_type=node.node_type,
+                start_at=datetime.now(),
+                error="failed",
+                node_run_result=preserve_failure_metadata(result[0].node_run_result),
+            )
+            event = handler.handle(frame_id="root", event=failure)
+            wire = graphon_event_to_application_event(event).node_finished
+            assert "__runner_agent_failure_metadata" not in json.loads(wire.process_data_json or "{}")
+            handled = event.node_run_result.model_copy(update={"metadata": json.loads(wire.execution_metadata_json)})
             assert handled.status == WorkflowNodeExecutionStatus.EXCEPTION
             assert handled.inputs == {"agent_task": "Run frozen value"}
             assert (

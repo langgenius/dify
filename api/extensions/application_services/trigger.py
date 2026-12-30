@@ -7,6 +7,7 @@ from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app_runner.trigger import WorkflowTriggerExecutionGateway
 from configs import dify_config
 from core.app.file_access import DatabaseFileAccessController
 from core.plugin.impl.oauth import OAuthHandler
@@ -29,7 +30,6 @@ from repositories.trigger.subscription_repository import (
     TriggerSubscriptionRepository,
 )
 from services.async_workflow_service import AsyncWorkflowService, TriggerWorkflowQuery
-from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.quota_service import QuotaService
 from services.trigger.credential_encryption import delete_cache_for_subscription
 from services.trigger.debug_service import TriggerDebugService
@@ -38,7 +38,6 @@ from services.trigger.endpoint_gateway import PluginTriggerEndpointGateway, enqu
 from services.trigger.endpoint_service import TriggerEndpointService
 from services.trigger.event_gateway import PluginTriggerEventGateway
 from services.trigger.event_service import TriggerEventService
-from services.trigger.execution_gateway import WorkflowTriggerExecutionGateway
 from services.trigger.execution_service import TriggerExecutionService
 from services.trigger.execution_store import TriggerExecutionStore
 from services.trigger.oauth_client_service import TriggerOAuthClientService
@@ -115,7 +114,6 @@ def build_trigger_services(
     subscriptions: TriggerSubscriptionRepository,
     provider_loader: PluginTriggerProviderLoader,
     workflow_queries: TriggerWorkflowQuery,
-    knowledge_retrieval: KnowledgeRetriever,
     trigger_end_users: TriggerEndUserProvisioner,
     mark_rate_limited: Callable[[str], None],
 ) -> TriggerServices:
@@ -165,12 +163,7 @@ def build_trigger_services(
         requests=trigger_requests,
     )
     execution_logs = SQLAlchemyWorkflowTriggerExecutionRepository(session_factory=database_client)
-    execution_runtime = WorkflowTriggerExecutionGateway(
-        models=execution_logs,
-        logs=execution_logs,
-        session_factory=database_client,
-        knowledge_retrieval=knowledge_retrieval,
-    )
+    execution_runtime = WorkflowTriggerExecutionGateway(models=execution_logs)
     queues = CeleryWorkflowQueuePublisher()
     workflow_dispatch = AsyncWorkflowService(
         workflows=workflow_queries, logs=execution_logs, queues=queues, reserve_quota=QuotaService.reserve

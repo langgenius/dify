@@ -214,22 +214,11 @@ unmatched_ignore_imports_alerting = error
 ignore_imports =
     # Legacy workflow composition selects the External adapter; application
     # policy/state stays in the framework-neutral external_agents slice.
-    core.workflow.node_factory -> extensions.ext_application_services
-    core.workflow.node_factory -> adapters.external_agents.workflow_node
-    core.workflow.workflow_entry -> extensions.ext_application_services
-    core.workflow.workflow_entry -> adapters.external_agents.workflow_budget
     core.workflow.nodes.agent_v2.validators -> services.external_agents.workflow_runtime
     core.workflow.nodes.agent_v2.validators -> adapters.external_agents.workflow_node
     # The Dify node factory composes the Human Input runtime for workflow execution.
-    core.workflow.node_factory -> services.human_input_v2.composition
     # Legacy generators delegate configured file defaults to the application owner during core migration.
     core.app.apps.base_app_generator -> services.app.file_input_defaults
-    core.app.apps.advanced_chat.app_generator -> services.app.file_input_defaults
-    core.app.apps.workflow.app_generator -> services.app.file_input_defaults
-    core.app.apps.advanced_chat.app_generator -> controllers.console.app.workflow
-    core.app.apps.advanced_chat.app_generator -> services.conversation_service
-    core.app.apps.advanced_chat.app_generator -> services.errors.conversation
-    core.app.apps.advanced_chat.app_generator -> services.workflow_draft_variable_service
     core.app.apps.agent_app.app_generator -> services.agent.composer_service
     core.app.apps.agent_app.app_generator -> services.conversation_service
     # KnowledgeFS agent glue lives in services; agent runners only project its config and citations.
@@ -244,14 +233,7 @@ ignore_imports =
     core.app.apps.message_based_app_generator -> services.errors.app_model_config
     core.app.apps.message_based_app_generator -> services.errors.conversation
     core.app.apps.message_based_app_generator -> services.errors.message
-    core.app.apps.pipeline.pipeline_generator -> services.workflow_draft_variable_service
-    core.app.apps.workflow.app_generator -> controllers.console.app.workflow
-    core.app.apps.workflow.app_generator -> services.snippet_generate_service
-    core.app.apps.workflow.app_generator -> services.workflow_draft_variable_service
     # Legacy debug callers delegate input hydration to the application owner during core migration.
-    core.app.apps.workflow_app_runner -> services.workflow_node_variables
-    core.workflow.workflow_entry -> services.workflow_node_variables
-    core.app.apps.workflow_app_runner -> tasks.mail_human_input_delivery_task
     core.app.features.annotation_reply.annotation_reply -> services.annotation_service
     core.app.llm.quota -> services.credit_pool_service
     core.app.task_pipeline.message_cycle_manager -> services.annotation_service
@@ -268,21 +250,16 @@ ignore_imports =
     core.repositories.sqlalchemy_workflow_node_execution_repository -> services.file_service
     core.repositories.sqlalchemy_workflow_node_execution_repository -> services.variable_truncator
     core.tools.tool_manager -> services
-    core.workflow.node_runtime -> services
     # Personal credential resolution is wired through the application composition root.
-    core.workflow.node_runtime -> extensions.application_services.end_user_connections
     # Initial selections share the new Conversation transaction through the composition root.
     core.app.apps.message_based_app_generator -> extensions.application_services.end_user_connections
     # Web workflow admission delegates to application-owned hooks.
     core.app.apps.base_app_generator -> extensions.application_services.web_execution
     # Node construction delegates datasource dependency assembly to the composition root.
-    core.workflow.node_factory -> extensions.application_services.data_sources
     # The KnowledgeFS retrieval node is owned by services.knowledge_fs and only wired in here.
-    core.workflow.node_factory -> services.knowledge_fs.knowledge_retrieval_v2.automatic_metadata_filter
-    core.workflow.node_factory -> services.knowledge_fs.knowledge_retrieval_v2.entities
     core.workflow.nodes.agent.message_transformer -> services
     core.workflow.nodes.agent_v2.agent_node -> services.agent.knowledge_citations
-    core.workflow.nodes.agent_v2.agent_node -> services.agent.prompt_mentions
+    core.workflow.nodes.agent_v2.authoring -> services.agent.prompt_mentions
     core.workflow.nodes.agent_v2.dify_tools_builder -> services
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.agent.prompt_mentions
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.agent.knowledge_runtime_config
@@ -312,8 +289,6 @@ forbidden_modules =
 allow_indirect_imports = True
 unmatched_ignore_imports_alerting = error
 ignore_imports =
-    core.app.apps.advanced_chat.app_generator -> controllers.console.app.workflow
-    core.app.apps.workflow.app_generator -> controllers.console.app.workflow
 
 [importlinter:contract:core-knowledge-implementation-boundary]
 name = Core consumes knowledge contracts rather than private service implementations
@@ -718,7 +693,7 @@ name = Pipeline core depends on its document store port
 type = forbidden
 source_modules =
     core.app.apps.pipeline.pipeline_generator
-    core.app.apps.pipeline.pipeline_runner
+    core.app.apps.pipeline.documents
 forbidden_modules =
     repositories.knowledge
 allow_indirect_imports = True
@@ -2348,7 +2323,6 @@ source_modules =
     services.trigger.schedule_service
     services.trigger.schedule_store
     services.trigger.execution_service
-    services.trigger.execution_layer
 forbidden_modules =
     controllers
     extensions
@@ -2464,8 +2438,7 @@ source_modules =
     repositories.sqlalchemy_workflow_trigger_log_repository
 forbidden_modules =
     services.trigger.execution_service
-    services.trigger.execution_gateway
-    services.trigger.execution_layer
+    adapters.app_runner.trigger
 allow_indirect_imports = True
 
 [importlinter:contract:trigger-builder-repository-boundary]

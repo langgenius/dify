@@ -18,23 +18,54 @@ def build_runner_routes(session_maker: sessionmaker[Session]) -> tuple[Router, S
     return router, LocalScheduler(router=router)
 
 
+def dispatch_settled(
+    run_id: str, target: StandaloneApproval | None, form_ids: frozenset[str], *, session_factory: sessionmaker[Session]
+) -> None:
+    """Never transfer a decision to a different checkpoint, including a later pause of the same run."""
+    if target is not None and target.run_id == run_id:
+        dispatch_approval(target, form_ids, session_factory=session_factory)
+
+
 def dispatch_approval(
     target: StandaloneApproval, form_ids: frozenset[str], *, session_factory: sessionmaker[Session]
 ) -> None:
-    """After form commit, bind the trusted checkpoint and route; retry only transient transport errors."""
+    """After a form commit, reject unrelated decisions and dispatch only a settled checkpoint."""
+    _dispatch_checkpoint(target, form_ids, session_factory=session_factory)
+
+
+def _dispatch_checkpoint(
+    target: StandaloneApproval, form_ids: frozenset[str] | None, *, session_factory: sessionmaker[Session]
+) -> None:
+    """None denotes an external wake. Read the pinned snapshot once and leave incomplete barriers paused."""
+    from dify_runner_core.constants import PauseType
     from sqlalchemy import select
 
-    from adapters.app_runner.grpc_client import _ResumeHeader, resume_approval
+    from adapters.app_runner.grpc_client import _ResumeHeader, resume_checkpoint
     from core.workflow.nodes.human_input.enums import HumanInputFormStatus
+    from graphon.runtime import RuntimeState
     from models.human_input_v2 import HumanInputForm as HumanInputV2Form
+    from repositories.app_runtime import _external_waits, external_waits_ready
+    from repositories.entities.standalone_checkpoint import StandaloneCheckpoint
 
-    checkpoint_bytes = storage.load(target.checkpoint_key)
-    header = _ResumeHeader.model_validate_json(checkpoint_bytes)
-    expected = frozenset(header.form_ids) if header.form_ids else frozenset({header.form_id})
-    if not expected or not (form_ids & expected):
+    checkpoint = StandaloneCheckpoint.model_validate_json(storage.load(target.checkpoint_key))
+    header = _ResumeHeader.model_validate(checkpoint, from_attributes=True)
+    expected = frozenset(header.form_ids or ([header.form_id] if header.form_id else []))
+    if form_ids is not None and not form_ids.intersection(expected):
         raise ValueError("Approval does not match the settled form")
-    if len(expected) > 1:
-        with session_factory() as session:
+    waits = _external_waits(RuntimeState.from_snapshot(checkpoint.serialized_graph_runtime_state))
+    if form_ids is None and not waits:
+        return
+    with session_factory() as session:
+        if not external_waits_ready(
+            session,
+            waits,
+            tenant_id=target.tenant_id,
+            app_id=target.app_id,
+            run_id=target.run_id,
+            user_id=target.end_user_id,
+        ):
+            return
+        if expected:
             settled_ids = frozenset(
                 session.scalars(
                     select(HumanInputV2Form.id).where(
@@ -46,21 +77,18 @@ def dispatch_approval(
                     )
                 ).all()
             )
-        if settled_ids != expected:
-            return
-        effective_form_ids = expected
-    else:
-        effective_form_ids = form_ids
+            if settled_ids != expected:
+                return
 
     router, scheduler = build_runner_routes(session_factory)
 
-    def send(endpoint: str, settled: frozenset[str]) -> None:
-        """Send only the matching settled form(s) to its resolved endpoint."""
-        resume_approval(
+    def send(endpoint: str, _: frozenset[str]) -> None:
+        """Request admission for this exact pause. The Host revalidates ownership before claiming."""
+        resume_checkpoint(
             endpoint=endpoint,
             key=dify_config.INNER_API_KEY or "",
-            checkpoint=checkpoint_bytes,
-            form_ids=settled,
+            header=header,
+            pause_type=PauseType.HITL_REQUIRED if expected else PauseType.SCHEDULED_PAUSE,
             tenant_id=target.tenant_id,
             app_id=target.app_id,
             revision_id=target.revision_id,
@@ -77,4 +105,25 @@ def dispatch_approval(
             grpc.StatusCode.RESOURCE_EXHAUSTED,
         )
 
-    target.dispatch(effective_form_ids, router=router, scheduler=scheduler, send=send, retryable=retryable)
+    target.dispatch(expected, router=router, scheduler=scheduler, send=send, retryable=retryable)
+
+
+def dispatch_external_wait(workflow_run_id: str, *, sessions: sessionmaker[Session]) -> None:
+    """For a paused run, route a durable wake through the same barrier as the last form submission."""
+    from sqlalchemy import select
+    from sqlalchemy.orm import selectinload
+
+    from models.workflow import WorkflowRun
+
+    with sessions.begin() as session:
+        row = session.scalar(
+            select(WorkflowRun)
+            .options(selectinload(WorkflowRun.pause))
+            .where(WorkflowRun.id == workflow_run_id)
+            .with_for_update()
+        )
+        if not row or row.status != "paused" or row.stop_requested_at:
+            return
+        target = StandaloneApproval.from_locked_run(row)
+    if target is not None:
+        _dispatch_checkpoint(target, None, session_factory=sessions)

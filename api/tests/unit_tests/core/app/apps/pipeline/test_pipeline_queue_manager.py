@@ -3,7 +3,6 @@ import pytest
 from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.execution_coordinator import AppExecutionState
-from core.app.apps.pipeline.pipeline_queue_manager import PipelineQueueManager
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.queue_entities import (
     AppQueueEvent,
@@ -19,6 +18,7 @@ from core.app.entities.queue_entities import (
 )
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
+from tests.helpers.pipeline_queue_manager import PipelineQueueManager
 
 TERMINAL_EVENTS: list[AppQueueEvent] = [
     QueueErrorEvent(error=ValueError("bad")),

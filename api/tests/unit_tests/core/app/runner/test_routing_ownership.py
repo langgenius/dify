@@ -3,7 +3,7 @@
 import json
 from collections.abc import Generator
 from contextlib import contextmanager
-from typing import Any, TypedDict, cast, override
+from typing import TypedDict, cast, override
 from uuid import uuid4
 
 import pytest
@@ -13,7 +13,6 @@ from dify_runner_core.constants import HttpApiKeyAuthType
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.app_runner.grpc_client import GrpcApplication
-from core.app.entities.app_invoke_entities import InvokeFrom
 from adapters.app_runner.local_router import LocalRouter
 from adapters.app_runner.local_scheduler import LocalScheduler
 from adapters.app_runner.remote_application import (
@@ -23,8 +22,9 @@ from adapters.app_runner.remote_application import (
     replay_remote,
     stop_remote,
 )
-from adapters.app_runner.selector import select_backend
+from adapters.app_runner.selector import RunnerInputs, select_backend
 from configs import dify_config
+from core.app.entities.app_invoke_entities import InvokeFrom
 from enums import WorkflowKind
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
@@ -173,7 +173,6 @@ def test_local_router_persisted_ownership_and_cas_sink(
     sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Router resolves persisted ownership across attempts and rollback, and enforces CAS on sink updates."""
-    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "legacy")
     monkeypatch.setattr(dify_config, "APP_RUNNER_ENDPOINT", "127.0.0.1:50099")
     monkeypatch.setattr(dify_config, "APP_RUNNER_RESUME_ENDPOINT", None)
 
@@ -482,7 +481,7 @@ def test_stop_replay_and_status_reconcile_across_replicas_and_restarts(
     assert list(replay_remote(run, scheduler=scheduler, router=router, session_factory=sqlite_session_factory)) == []
 
 
-def test_select_backend_honors_sandbox_and_http_feature_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_select_backend_honors_sandbox_and_http_feature_flags() -> None:
     """Backend selector admits Code/Template/HTTP graphs only when matching runtime flags are enabled."""
     tenant_id, app_id, workflow_id = str(uuid4()), str(uuid4()), str(uuid4())
     graph = json.dumps(
@@ -570,13 +569,11 @@ def test_select_backend_honors_sandbox_and_http_feature_flags(monkeypatch: pytes
         tenant_id=tenant_id, app_id=app_id, type=EndUserType.SERVICE_API, session_id="s-1", name="Service User"
     )
 
-    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "legacy")
     assert (
         select_backend(app=app_record, workflow=workflow, user=user, args={"inputs": {"name": "a"}})
-        == routing.BACKEND_KIND_EMBEDDED
+        == routing.BACKEND_KIND_STANDALONE
     )
 
-    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
     assert (
         select_backend(app=app_record, workflow=workflow, user=user, args={"inputs": {"name": "a"}})
         == routing.BACKEND_KIND_STANDALONE
@@ -718,14 +715,11 @@ def test_m1c_inactive_approval_error_and_out_of_range_replay_recovery(
     assert recovered[0].message_replace.answer == "final answer"
 
 
-def test_end_user_credential_source_tool_admits_builtin_plugin_and_rejects_api_mcp(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_end_user_credential_source_tool_admits_builtin_plugin_and_rejects_api_mcp() -> None:
     """Plugin/builtin tools with end_user/reuse_node credential_source route to RuntimeHost; api/mcp do not."""
     from adapters.app_runner.selector import selected_draft_request
     from context.connection_execution import ConnectionExecutionContext, ExecutionConnectionSelection
     from models.account import Account
-    from models.model import AppMode
     from models.model import AppMode
     from services.app_runtime import RuntimePolicy, UnsupportedWorkflowError, published_dsl, tool_node_spec
 
@@ -773,8 +767,6 @@ def test_end_user_credential_source_tool_admits_builtin_plugin_and_rejects_api_m
     with pytest.raises(UnsupportedWorkflowError):
         tool_node_spec(json.dumps(api_graph), "t", app_id)
 
-    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
-
     app_record = cast(
         App,
         type(
@@ -799,9 +791,7 @@ def test_end_user_credential_source_tool_admits_builtin_plugin_and_rejects_api_m
             },
         )(),
     )
-    user = EndUser(
-        tenant_id=tenant_id, app_id=app_id, type=EndUserType.BROWSER, session_id="s-1", name="Browser User"
-    )
+    user = EndUser(tenant_id=tenant_id, app_id=app_id, type=EndUserType.BROWSER, session_id="s-1", name="Browser User")
     user.id = str(uuid4())
     assert (
         select_backend(
@@ -844,7 +834,7 @@ def test_end_user_credential_source_tool_admits_builtin_plugin_and_rejects_api_m
     )
     draft_req = selected_draft_request(
         generator_factory=lambda: cast(
-            Any,
+            RunnerInputs,
             type("GenStub", (), {"_prepare_user_inputs": lambda *_a, **_k: {}})(),
         ),
         app=app_record,
@@ -873,7 +863,6 @@ def test_select_backend_admits_web_app_and_explore_with_passport_guard(monkeypat
         "edges": [{"source": "s", "target": "e"}],
     }
     graph = json.dumps(graph_dict)
-    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
     monkeypatch.setattr(dify_config, "WEBAPP_ACCOUNT_PASSPORT_ENABLED", False)
 
     app_record = cast(
@@ -917,13 +906,13 @@ def test_select_backend_admits_web_app_and_explore_with_passport_guard(monkeypat
         select_backend(
             app=app_record, workflow=pub_wf, user=service_user, args={"inputs": {}}, invoke_from=InvokeFrom.WEB_APP
         )
-        == routing.BACKEND_KIND_EMBEDDED
+        == routing.BACKEND_KIND_UNSPECIFIED
     )
     assert (
         select_backend(
             app=app_record, workflow=pub_wf, user=account, args={"inputs": {}}, invoke_from=InvokeFrom.WEB_APP
         )
-        == routing.BACKEND_KIND_EMBEDDED
+        == routing.BACKEND_KIND_UNSPECIFIED
     )
     monkeypatch.setattr(dify_config, "WEBAPP_ACCOUNT_PASSPORT_ENABLED", True)
     assert (
@@ -973,7 +962,11 @@ def test_select_backend_admits_web_app_and_explore_with_passport_guard(monkeypat
     )
     assert (
         select_backend(
-            app=app_record, workflow=pinned_wf, user=service_user, args={"inputs": {}}, invoke_from=InvokeFrom.SERVICE_API
+            app=app_record,
+            workflow=pinned_wf,
+            user=service_user,
+            args={"inputs": {}},
+            invoke_from=InvokeFrom.SERVICE_API,
         )
         == routing.BACKEND_KIND_STANDALONE
     )
@@ -982,7 +975,7 @@ def test_select_backend_admits_web_app_and_explore_with_passport_guard(monkeypat
         select_backend(
             app=app_record, workflow=pinned_wf, user=browser_user, args={"inputs": {}}, invoke_from=InvokeFrom.WEB_APP
         )
-        == routing.BACKEND_KIND_EMBEDDED
+        == routing.BACKEND_KIND_UNSPECIFIED
     )
 
     # EXPLORE admits Account (not EndUser).
@@ -996,7 +989,7 @@ def test_select_backend_admits_web_app_and_explore_with_passport_guard(monkeypat
         select_backend(
             app=app_record, workflow=pub_wf, user=browser_user, args={"inputs": {}}, invoke_from=InvokeFrom.EXPLORE
         )
-        == routing.BACKEND_KIND_EMBEDDED
+        == routing.BACKEND_KIND_UNSPECIFIED
     )
 
     # Top-level files payloads are admitted when file_upload feature + uploads policy are enabled.
@@ -1031,7 +1024,9 @@ def test_select_backend_admits_web_app_and_explore_with_passport_guard(monkeypat
     )
     from services.app_runtime import RuntimePolicy
 
-    monkeypatch.setattr("adapters.app_runner.selector.runtime_policy_from_config", lambda: RuntimePolicy(allow_uploads=False))
+    monkeypatch.setattr(
+        "adapters.app_runner.selector.runtime_policy_from_config", lambda: RuntimePolicy(allow_uploads=False)
+    )
     assert (
         select_backend(
             app=app_record,
@@ -1040,7 +1035,7 @@ def test_select_backend_admits_web_app_and_explore_with_passport_guard(monkeypat
             args={"inputs": {}, "files": valid_file_payload},
             invoke_from=InvokeFrom.WEB_APP,
         )
-        == routing.BACKEND_KIND_EMBEDDED
+        == routing.BACKEND_KIND_UNSPECIFIED
     )
 
 
@@ -1113,8 +1108,6 @@ def test_selected_trigger_request_admits_trigger_nodes_and_sanitizes_webhook_id(
     wh_node = next(n for n in projected["graph"]["nodes"] if n["id"] == "trig_wh")
     assert "webhook_id" not in wh_node["data"]
     assert wh_node["data"]["method"] == "POST"
-
-    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
 
     app_record = cast(
         App,
@@ -1193,20 +1186,28 @@ def test_selected_trigger_request_admits_trigger_nodes_and_sanitizes_webhook_id(
         app=app_record,
         workflow=pub_wf,
         user=trig_user,
-        args={"inputs": {}, "files": [{"type": "image", "transfer_method": "remote_url", "url": "https://a.test/1.png"}]},
+        args={
+            "inputs": {},
+            "files": [{"type": "image", "transfer_method": "remote_url", "url": "https://a.test/1.png"}],
+        },
         run_id=str(uuid4()),
         root_node_id="trig_wh",
         trigger_delivery_id=delivery_id,
     )
     assert req_with_files is not None
     assert b"https://a.test/1.png" in req_with_files.files_json
-    monkeypatch.setattr("adapters.app_runner.selector.runtime_policy_from_config", lambda: RuntimePolicy(allow_uploads=False))
+    monkeypatch.setattr(
+        "adapters.app_runner.selector.runtime_policy_from_config", lambda: RuntimePolicy(allow_uploads=False)
+    )
     assert (
         selected_trigger_request(
             app=app_record,
             workflow=pub_wf,
             user=trig_user,
-            args={"inputs": {}, "files": [{"type": "image", "transfer_method": "remote_url", "url": "https://a.test/1.png"}]},
+            args={
+                "inputs": {},
+                "files": [{"type": "image", "transfer_method": "remote_url", "url": "https://a.test/1.png"}],
+            },
             run_id=str(uuid4()),
             root_node_id="trig_wh",
             trigger_delivery_id=delivery_id,
@@ -1216,7 +1217,7 @@ def test_selected_trigger_request_admits_trigger_nodes_and_sanitizes_webhook_id(
 
 
 def test_llm_env_secret_handles_http_auth_and_mixed_tools_admission(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     """Verify zero-plaintext secret handles, Host HTTP auth stripping/resolution, llm env vars, and mixed tools."""
     from models.model import AppMode
@@ -1390,7 +1391,6 @@ def test_llm_env_secret_handles_http_auth_and_mixed_tools_admission(
 
     # 4. Selector admits the full mixed graph, but falls back to embedded if secret is compared in local if-else.
     tenant_id, app_id, workflow_id = str(uuid4()), str(uuid4()), str(uuid4())
-    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
 
     app_record = cast(
         App,
@@ -1417,7 +1417,7 @@ def test_llm_env_secret_handles_http_auth_and_mixed_tools_admission(
     # A publication created before rollout has no verified workflow tool pins.
     assert select_backend(
         app=app_record, workflow=pub_wf, user=svc_user, args={"inputs": {}}, session_factory=sqlite_session_factory
-    ) == (routing.BACKEND_KIND_EMBEDDED)
+    ) == (routing.BACKEND_KIND_UNSPECIFIED)
 
     local_secret_graph: dict[str, object] = {
         "nodes": [
@@ -1457,18 +1457,15 @@ def test_llm_env_secret_handles_http_auth_and_mixed_tools_admission(
         )(),
     )
     assert select_backend(app=app_record, workflow=local_secret_wf, user=svc_user, args={"inputs": {}}) == (
-        routing.BACKEND_KIND_EMBEDDED
+        routing.BACKEND_KIND_UNSPECIFIED
     )
 
 
-def test_agent_v1_strictly_rejected_while_agent_v2_knowledge_v2_and_legacy_aggregator_admitted(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Agent V1 (including historical version='2' without agent_node_kind) is strictly rejected; Agent V2 & Knowledge V2 are admitted."""
+def test_agent_v1_and_agent_v2_knowledge_v2_and_legacy_aggregator_admitted() -> None:
+    """Admit historical plugin strategies without permitting unknown Agent kinds."""
     from models.model import AppMode
     from services.app_runtime import RuntimePolicy, UnsupportedWorkflowError, published_dsl
 
-    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
     tenant_id, app_id, wf_id = str(uuid4()), str(uuid4()), str(uuid4())
     app_record = App(
         tenant_id=tenant_id,
@@ -1487,7 +1484,7 @@ def test_agent_v1_strictly_rejected_while_agent_v2_knowledge_v2_and_legacy_aggre
         allow_human_input=True,
         allow_sandbox=True,
         allow_http=True,
-        allow_agent_v2=True,
+        allow_agents=True,
     )
 
     def _make_wf(middle_node_data: dict[str, object]) -> Workflow:
@@ -1517,18 +1514,42 @@ def test_agent_v1_strictly_rejected_while_agent_v2_knowledge_v2_and_legacy_aggre
             )(),
         )
 
-    # 1. All Agent V1 variants MUST be rejected in both select_backend and published_dsl
-    for v1_data in (
-        {"type": "agent", "title": "V1", "version": "1", "agent_strategy_name": "function_calling"},
-        {"type": "agent", "title": "HistV1", "version": "2", "agent_strategy_name": "react"},
-        {"type": "agent", "title": "BadKind", "version": "2", "agent_node_kind": "legacy_plugin"},
-    ):
-        wf_v1 = _make_wf(v1_data)
-        assert select_backend(app=app_record, workflow=wf_v1, user=svc_user, args={"inputs": {}}) == (
-            routing.BACKEND_KIND_EMBEDDED
+    for version in ({}, {"version": "1"}, {"version": "2"}):
+        wf_v1 = _make_wf(
+            {
+                "type": "agent",
+                "title": "Plugin",
+                **version,
+                "agent_strategy_name": "react",
+                "agent_parameters": {
+                    "tools": {
+                        "type": "constant",
+                        "value": [{"credential_id": "private", "arg": {"type": "variable", "value": ["s", "query"]}}],
+                    }
+                },
+            }
         )
-        with pytest.raises(UnsupportedWorkflowError, match="Agent V1 nodes are not supported"):
-            published_dsl(wf_v1.graph, policy=full_policy)
+        assert (
+            select_backend(app=app_record, workflow=wf_v1, user=svc_user, args={"inputs": {}})
+            == routing.BACKEND_KIND_STANDALONE
+        )
+        dsl = published_dsl(wf_v1.graph, policy=full_policy)
+        assert "private" not in str(dsl)
+        projected = json.loads(dsl)["graph"]["nodes"][1]["data"]
+        assert projected["version"] == "1"
+        assert projected["variable_selectors"] == [["s", "query"]]
+    for invalid in (
+        {"version": "2", "agent_node_kind": "legacy_plugin"},
+        {"version": "3"},
+        {"version": "1", "agent_node_kind": "external_a2a"},
+    ):
+        wf = _make_wf({"type": "agent", "title": "Bad", "agent_strategy_name": "react", **invalid})
+        assert (
+            select_backend(app=app_record, workflow=wf, user=svc_user, args={"inputs": {}})
+            == routing.BACKEND_KIND_UNSPECIFIED
+        )
+        with pytest.raises(UnsupportedWorkflowError, match="Unsupported Agent configuration"):
+            published_dsl(wf.graph, policy=full_policy)
 
     # 2. Agent V2 (dify_agent, editor 'agent-v2', and external_a2a) ARE admitted
     for v2_data in (

@@ -4,16 +4,14 @@ from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.llm.entities import ModelConfig as LLMModelConfig
 from graphon.nodes.parameter_extractor.entities import ParameterConfig, ParameterExtractorNodeData
 from graphon.nodes.question_classifier.entities import ClassConfig, QuestionClassifierNodeData
-from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow_service import WorkflowService
 
 
 class PluginNodeInvocationService:
-    """Invoke nodes with workflow and retrieval dependencies bound at construction."""
+    """Submit plugin node callbacks through the workflow service to Runner."""
 
-    def __init__(self, *, workflow: WorkflowService, knowledge_retrieval: KnowledgeRetriever) -> None:
+    def __init__(self, *, workflow: WorkflowService) -> None:
         self._workflow = workflow
-        self._knowledge_retrieval = knowledge_retrieval
 
     def invoke_parameter_extractor(
         self,
@@ -42,7 +40,6 @@ class PluginNodeInvocationService:
             user_id=user_id,
             node_id=node_id,
             user_inputs={f"{node_id}.query": query},
-            knowledge_retrieval=self._knowledge_retrieval,
         )
         return {
             "inputs": execution.inputs,
@@ -74,7 +71,6 @@ class PluginNodeInvocationService:
             user_id=user_id,
             node_id=node_id,
             user_inputs={f"{node_id}.query": query},
-            knowledge_retrieval=self._knowledge_retrieval,
         )
         return {
             "inputs": execution.inputs,

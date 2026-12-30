@@ -72,10 +72,10 @@ from repositories.entities.workflow_execution import WorkflowExecution
 from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
-from services import workflow_persistence as persistence_mod
 from services.file_adapters import build_file_service
-from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
+from tests.helpers import workflow_persistence as persistence_mod
 from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
+from tests.helpers.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
 from tests.workflow_test_utils import build_test_graph_init_params
 
 
@@ -833,7 +833,7 @@ class TestPersistenceLayerCases:
             layer, _, _, _ = _make_layer()
 
             monkeypatch.setattr(
-                "core.workflow.workflow_entry.WorkflowEntry.handle_special_values",
+                "tests.helpers.workflow_entry.WorkflowEntry.handle_special_values",
                 lambda inputs: inputs,
             )
 

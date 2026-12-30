@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 import grpc
 import httpx
 from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
+from flask import Flask
 from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -76,25 +77,28 @@ def build_runtime_server(
     load_attachments: LoadAttachmentsFn | None = None,
     write_tool_file: WriteToolFileFn | None = None,
     read_remote_url: ReadRemoteUrlFn | None = None,
-    query_annotation_reply: Callable[[Session, str, Message, str, str, str], dict[str, JsonValue] | None]
-    | None = None,
+    query_annotation_reply: Callable[[Session, str, Message, str, str, str], dict[str, JsonValue] | None] | None = None,
     on_new_conversation: OnNewConversationFn | None = None,
     on_run_finished: OnRunFinishedFn | None = None,
     retrieve_v2: RetrieveKnowledgeV2Fn | None = None,
     stream_agent_node: StreamAgentNodeFn | None = None,
+    evaluation_cancelled: Callable[[str], bool] | None = None,
+    pipeline_app: Flask | None = None,
 ) -> grpc.Server:
     """Wire scoped persistence and transport. Missing adapters or an empty allowlist disable tool dispatch."""
+    from adapters.app_runner.pipeline_host import build_pipeline_handler
+
     policy = runtime_policy_from_config(
         has_stream_tool=stream_tool is not None,
         has_retrieve=retrieve is not None or retrieve_v2 is not None,
         has_sandbox=execute_code is not None or render_template is not None,
         has_http=http_proxy is not None,
-        has_agent_v2=stream_agent_node is not None,
+        has_agents=stream_agent_node is not None,
     )
     allowed = policy.read_only_tools
     search = retrieve if policy.allow_knowledge else None
     search_v2 = retrieve_v2 if policy.allow_knowledge else None
-    agent_v2_fn = stream_agent_node if policy.allow_agent_v2 else None
+    agent_fn = stream_agent_node if policy.allow_agents else None
     code_fn = execute_code if policy.allow_sandbox else None
     template_fn = render_template if policy.allow_sandbox else None
     http_fn = http_proxy if policy.allow_http else None
@@ -234,7 +238,9 @@ def build_runtime_server(
         on_new_conversation=on_new_conversation,
         on_run_finished=on_run_finished,
         retrieve_v2=search_v2,
-        stream_agent_node=agent_v2_fn,
+        stream_agent_node=agent_fn,
+        evaluation_cancelled=evaluation_cancelled,
+        pipeline_handler=build_pipeline_handler(sessions, pipeline_app),
     )
     server = grpc.server(ThreadPoolExecutor(max_workers=8), maximum_concurrent_rpcs=32)
     rpc.add_RuntimeDiscoveryServiceServicer_to_server(host, server)

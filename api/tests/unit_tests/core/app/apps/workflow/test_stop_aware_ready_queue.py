@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from unittest.mock import Mock
 
-from core.app.apps.workflow.stop_aware_ready_queue import (
-    StopAwareReadyQueue,
-    attach_stop_aware_ready_queue,
-)
 from graphon.engine.ready_queue import StartTask
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.runtime.execution import GraphExecution
+from tests.helpers.stop_aware_ready_queue import (
+    StopAwareReadyQueue,
+    attach_stop_aware_ready_queue,
+)
 
 
 def _start_task(node_id: str = "next-node") -> StartTask:

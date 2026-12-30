@@ -10,7 +10,6 @@ import pytest
 import redis
 from celery import Celery
 from celery.contrib.testing.app import TestApp, setup_default_app
-from kombu.simple import SimpleQueue
 
 from adapters.external_agents.secret_codec import WorkspaceExternalSecretCodec
 from configs import dify_config
@@ -28,7 +27,7 @@ from extensions import (
     ext_timezone,
     ext_warnings,
 )
-from extensions.application_services.external_agents import _resume_from_worker, _TaskObservationAccess
+from extensions.application_services.external_agents import _TaskObservationAccess
 from extensions.ext_database import db
 from extensions.ext_storage import storage
 from extensions.otel import runtime as otel_runtime
@@ -191,15 +190,7 @@ def test_external_agent_worker_in_process_initialization(
                 assert codec.matches(tenant.id, encrypted, "synthetic-test-token")
                 assert not codec.matches(tenant.id, encrypted, "different-token")
 
-            with (
-                celery.connection_for_write() as connection,
-                SimpleQueue(connection, "workflow_based_app_execution") as inbox,
-            ):
-                _resume_from_worker("local-run")
-                message = inbox.get(block=False)
-                assert message.headers["task"] == "resume_app_execution"
-                assert message.payload[1] == {"payload": {"workflow_run_id": "local-run"}}
-                message.ack()
+            assert "resume_app_execution" not in celery.tasks
         finally:
             if "sqlalchemy" in app.extensions:
                 with app.app_context():
@@ -269,7 +260,7 @@ assert not celery.conf.beat_schedule
 assert set(app.extensions) == {"external_agent_worker", "celery"}
 assert not app.blueprints
 assert "extensions.ext_application_services" not in sys.modules
-assert "core.workflow.node_factory" not in sys.modules
+assert "tests.helpers.node_factory" not in sys.modules
 assert "extensions.ext_storage" not in sys.modules
 assert "extensions.workflow_warm_shutdown" not in sys.modules
 
@@ -281,7 +272,7 @@ assert "external_agent_task_services" not in app.extensions
 assert process_local_celery(-1) is celery
 assert os.environ["FORKED_BY_MULTIPROCESSING"] == "1"
 assert "extensions.ext_application_services" not in sys.modules
-assert "core.workflow.node_factory" not in sys.modules
+assert "tests.helpers.node_factory" not in sys.modules
 assert "adapters.external_agents.workflow_node" not in sys.modules
 assert "tasks.app_generate" not in sys.modules
 assert "extensions.workflow_warm_shutdown" not in sys.modules
@@ -302,7 +293,6 @@ from core.db.session_factory import get_session_maker
 from services.external_agents.contracts import ExternalOrigin
 from services.external_agents.runtime_contracts import RuntimeScope, InvocationDraft, ExecutionIdentity, WaitPolicy
 from external_agent_worker_app import external_agent_task_services
-from extensions.application_services.external_agents import _resume_from_worker
 
 with app.app_context():
     tables = (
@@ -362,12 +352,7 @@ result = services.repository.get(scope, value.id)
 assert result.local_state in {"failed", "ended", "stopped"}
 assert result.dispatched_at is None and result.remote_task_id is None
 
-_resume_from_worker("test-run")
-with celery.connection_for_write() as connection, SimpleQueue(connection, "workflow_based_app_execution") as inbox:
-    message = inbox.get(block=False)
-    assert message.headers["task"] == "resume_app_execution"
-    assert message.payload[1] == {"payload": {"workflow_run_id": "test-run"}}
-    message.ack()
+assert "resume_app_execution" not in celery.tasks
 assert "tasks.app_generate" not in sys.modules
 """
     result = subprocess.run(

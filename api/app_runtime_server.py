@@ -85,7 +85,7 @@ from services.app_runtime import (
     ToolOutputEvent,
     UnsupportedWorkflowError,
     WriteToolFileFn,
-    is_supported_agent_v2_node,
+    is_supported_agent_node,
 )
 from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.retrieval import KnowledgeRetrievalRequest, RetrievalMode
@@ -218,6 +218,8 @@ def main() -> None:
             )
             return int(instance.get_llm_num_tokens(_to_prompt_messages(messages)))
 
+    from core.app.apps.execution_coordinator import is_app_task_stop_flag_set
+
     server = build_runtime_server(
         sessions,
         dify_config.INNER_API_KEY or "",
@@ -237,6 +239,8 @@ def main() -> None:
         on_run_finished=build_trace_finisher(app, sessions),
         retrieve_v2=build_retrieve_knowledge_v2(app, sessions),
         stream_agent_node=build_agent_node_stream(app, sessions),
+        evaluation_cancelled=is_app_task_stop_flag_set,
+        pipeline_app=app,
     )
     bind_host = f"[{args.listen}]" if ":" in args.listen and not args.listen.startswith("[") else args.listen
     bind_addr = f"{bind_host}:{args.port}"
@@ -555,6 +559,19 @@ def build_trace_finisher(app: Flask, sessions: sessionmaker[Session]):
         total_tokens: int,
         extras: dict[str, JsonValue],
     ) -> None:
+        from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+        from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
+
+        with app.app_context():
+            try:
+                with AgentWorkspaceRepository.begin(sessions) as workspaces:
+                    retired = workspaces.retire_workflow_run(
+                        tenant_id=run.revision.tenant_id, app_id=run.revision.app_id, workflow_run_id=run.run_id
+                    )
+                if retired:
+                    enqueue_agent_resource_collection(tenant_id=run.revision.tenant_id, workspace_ids=retired)
+            except Exception:
+                logging.getLogger(__name__).exception("Failed to retire Agent workspaces for run %s", run.run_id)
         with suppress(Exception), app.app_context():
             with sessions() as session:
                 app_row = session.get(App, run.revision.app_id)
@@ -676,9 +693,7 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
                     if wf_run.connection_context:
                         conn_ctx = ConnectionExecutionContext.model_validate_json(wf_run.connection_context)
                     u_from = (
-                        UserFrom.ACCOUNT
-                        if wf_run.created_by_role == CreatorUserRole.ACCOUNT
-                        else UserFrom.END_USER
+                        UserFrom.ACCOUNT if wf_run.created_by_role == CreatorUserRole.ACCOUNT else UserFrom.END_USER
                     )
                     msg = meta_session.scalar(
                         select(Message).where(Message.workflow_run_id == run.run_id, Message.app_id == wf_run.app_id)
@@ -696,7 +711,6 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
 
             if credential_source in ("end_user", "reuse_node") and graph_dict:
                 from extensions.application_services.end_user_connections import get_tool_runtime
-                from services.workflow_run_agg import WorkflowRunAgg
 
                 dify_ctx_map = build_dify_run_context(
                     tenant_id=run.revision.tenant_id,
@@ -719,7 +733,6 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
                         credential_id=spec.credential_id,
                     ),
                     variable_pool=None,
-                    execution_driver=WorkflowRunAgg.run,
                     workflow_tool_definition=None,
                     knowledge_retrieval=application_services().knowledge.retrieval,
                 )
@@ -921,9 +934,7 @@ def _tool_output_events(
         elif message.type == ToolInvokeMessage.MessageType.FILE:
             file_payload = _extract_tool_file_payload(message.meta, session) or {}
             marker = (
-                message.message.file_marker
-                if isinstance(message.message, ToolInvokeMessage.FileMessage)
-                else "file"
+                message.message.file_marker if isinstance(message.message, ToolInvokeMessage.FileMessage) else "file"
             )
             file_payload["file_marker"] = marker
             yield ToolOutputEvent(event_type="file", payload=file_payload)
@@ -1042,6 +1053,19 @@ def _resolve_host_node_owner(
     from repositories.workflow.runtime_pins import workflow_sources_for_root
     from services.app_runtime import RuntimePolicy
 
+    if run.internal_source == "preview":
+        from repositories.preview_runtime import preview_owner
+
+        with sessions() as session:
+            workflow, _ = preview_owner(session, run)
+            ctx = build_dify_run_context(
+                tenant_id=workflow.tenant_id,
+                app_id=workflow.app_id,
+                user_id=run.end_user_id,
+                user_from=UserFrom.ACCOUNT,
+                invoke_from=InvokeFrom.DEBUGGER,
+            )
+            return workflow.app_id, workflow.id, workflow.graph_dict, ctx
     with sessions() as session:
         wf_run = session.get(WorkflowRun, run.run_id)
         if wf_run is None or not wf_run.graph:
@@ -1065,7 +1089,7 @@ def _resolve_host_node_owner(
             inv_from = InvokeFrom.DEBUGGER
         elif conn_ctx is not None:
             inv_from = InvokeFrom.EXPLORE if conn_ctx.workspace is not None else InvokeFrom.WEB_APP
-        elif u_from == UserFrom.ACCOUNT:
+        elif u_from == UserFrom.ACCOUNT and not run.evaluation_task_id:
             inv_from = InvokeFrom.EXPLORE
 
         source_app_id = wf_run.app_id
@@ -1079,7 +1103,7 @@ def _resolve_host_node_owner(
                 allow_human_input=True,
                 allow_sandbox=True,
                 allow_http=True,
-                allow_agent_v2=True,
+                allow_agents=True,
             )
             sources = workflow_sources_for_root(
                 session, wf_run.tenant_id, wf_run.workflow_id, wf_run.graph, policy=all_policy
@@ -1109,6 +1133,7 @@ def _resolve_host_node_owner(
         user_id=run.end_user_id,
         user_from=u_from,
         invoke_from=inv_from,
+        capture_agent_evaluation_trace=run.capture_agent_evaluation_trace,
         connection_context=conn_ctx,
     )
     if path:
@@ -1145,13 +1170,10 @@ def _hydrate_host_value(val: object, tenant_id: str) -> object:
 def build_retrieve_knowledge_v2(app: Flask, sessions: sessionmaker[Session]) -> RetrieveKnowledgeV2Fn:
     """Delegate Knowledge Retrieval V2 (KnowledgeFS) execution to KnowledgeRetrievalV2Node in the API host."""
     from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
-    from core.app.file_access import bind_file_access_scope
-    from core.workflow.node_factory import DifyGraphInitContext, DifyNodeFactory
-    from core.workflow.node_runtime import build_knowledge_index_files
+    from core.app.file_access import FileAccessScope, bind_file_access_scope
     from graphon.enums import WorkflowNodeExecutionStatus
-    from graphon.runtime import RuntimeState, VariablePool
+    from graphon.runtime import InitParams, RuntimeState, VariablePool
     from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
-    from services.workflow_run_agg import WorkflowRunAgg
 
     def retrieve_v2(
         run: Run,
@@ -1200,27 +1222,23 @@ def build_retrieve_knowledge_v2(app: Flask, sessions: sessionmaker[Session]) -> 
                     pool.add((parts[0], parts[1]), _hydrate_host_value(raw_val, run.revision.tenant_id))
 
             runtime_state = RuntimeState(variable_pool=pool, start_at=0, workflow_id=source_workflow_id)
-            init_ctx = DifyGraphInitContext(
+            params = InitParams(
                 workflow_id=source_workflow_id,
                 graph_config=graph_dict,
                 run_context=dify_ctx_map,
                 call_depth=len(path),
-                knowledge_retrieval=application_services().knowledge.retrieval,
-                knowledge_index_files=build_knowledge_index_files(dify_ctx),
-                execution_driver=WorkflowRunAgg.run,
             )
             with bind_file_access_scope(
-                tenant_id=dify_ctx.tenant_id,
-                user_id=dify_ctx.user_id,
-                user_from=dify_ctx.user_from,
-                invoke_from=dify_ctx.invoke_from,
-            ):
-                factory = DifyNodeFactory.from_graph_init_context(
-                    graph_init_context=init_ctx,
-                    runtime_state=runtime_state,
+                FileAccessScope(
+                    tenant_id=dify_ctx.tenant_id,
+                    user_id=dify_ctx.user_id,
+                    user_from=dify_ctx.user_from,
+                    invoke_from=dify_ctx.invoke_from,
                 )
-                node = factory.create_node(node_cfg)
-                result = node._run()
+            ):
+                from adapters.app_runner.host_capabilities import retrieve_knowledge
+
+                result = retrieve_knowledge(node_id, raw_data, params, runtime_state)
 
             if result.status != WorkflowNodeExecutionStatus.SUCCEEDED:
                 raise RuntimeExecutionError(result.error or "Knowledge Retrieval V2 failed")
@@ -1262,23 +1280,22 @@ def build_retrieve_knowledge_v2(app: Flask, sessions: sessionmaker[Session]) -> 
 
 
 def build_agent_node_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamAgentNodeFn:
-    """Delegate Agent V2 (dify_agent & external_a2a) node execution to DifyNodeFactory; strictly reject Agent V1."""
+    """Delegate Agent calls to the authorized backend."""
     from typing import cast
 
+    from dify_runner_core.constants import AGENT_V2_EDITOR_NODE_TYPE
+
     from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
-    from core.app.file_access import bind_file_access_scope, grant_ToolFile_ids, grant_UploadFile_ids
+    from core.app.file_access import FileAccessScope, bind_file_access_scope
     from core.tools.signature import bind_file_uri, sign_tool_file_uri
     from core.tools.tool_file_manager import resolve_extension
-    from core.workflow.node_events import AgentLogEvent
-    from core.workflow.node_factory import DifyGraphInitContext, DifyNodeFactory
-    from core.workflow.node_runtime import build_knowledge_index_files
-    from dify_runner_core.constants import AGENT_V2_EDITOR_NODE_TYPE
+    from core.workflow.agent_log_events import AgentLogEvent
     from graphon.enums import BuiltinNodeTypes, ErrorHandleMode
     from graphon.file import File, FileTransferMethod
     from graphon.model_runtime.entities.llm_entities import LLMUsage
     from graphon.node_events import RunRetrieverResourceEvent, StreamChunkEvent, StreamCompletedEvent
     from graphon.node_events.node import PauseRequestedEvent
-    from graphon.runtime import RuntimeState, VariablePool
+    from graphon.runtime import InitParams, RuntimeState, VariablePool
     from graphon.runtime.container_state import (
         CustomContainerFrameState,
         CustomContainerRunState,
@@ -1291,7 +1308,6 @@ def build_agent_node_stream(app: Flask, sessions: sessionmaker[Session]) -> Stre
     from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
     from libs.datetime_utils import naive_utc_now
     from repositories.app_runtime import SQLRuntimeStore
-    from services.workflow_run_agg import WorkflowRunAgg
 
     def _serialize_agent_output(
         val: object,
@@ -1299,13 +1315,9 @@ def build_agent_node_stream(app: Flask, sessions: sessionmaker[Session]) -> Stre
         converter: WorkflowRuntimeTypeConverter,
     ) -> JsonValue:
         if hasattr(val, "value") and not isinstance(val, File):
-            val = getattr(val, "value")
+            val = val.value
         if isinstance(val, File):
-            tm = (
-                val.transfer_method.value
-                if hasattr(val.transfer_method, "value")
-                else str(val.transfer_method)
-            )
+            tm = val.transfer_method.value if hasattr(val.transfer_method, "value") else str(val.transfer_method)
             ftype = val.type.value if hasattr(val.type, "value") else str(val.type)
             rel_id = val.related_id or ""
             ext = val.extension or ""
@@ -1386,10 +1398,10 @@ def build_agent_node_stream(app: Flask, sessions: sessionmaker[Session]) -> Stre
                 None,
             )
             if node_cfg is None:
-                raise MissingPublicationError("Agent V2 node unavailable")
+                raise MissingPublicationError("Agent node unavailable")
             raw_data = dict(node_cfg["data"])
-            if not is_supported_agent_v2_node(raw_data):
-                raise UnsupportedWorkflowError("Agent V1 nodes are not supported")
+            if not is_supported_agent_node(raw_data):
+                raise UnsupportedWorkflowError("Unsupported Agent configuration")
             if raw_data.get("type") == AGENT_V2_EDITOR_NODE_TYPE:
                 raw_data["type"] = BuiltinNodeTypes.AGENT
                 node_cfg = {**node_cfg, "data": raw_data}
@@ -1409,17 +1421,30 @@ def build_agent_node_stream(app: Flask, sessions: sessionmaker[Session]) -> Stre
             if isinstance(conv_id, str) and conv_id:
                 pool.add(("sys", "conversation_id"), conv_id)
 
-            for item in resolved_entries:
-                if not isinstance(item, list) or len(item) < 2 or not isinstance(item[0], list) or len(item[0]) < 2:
-                    continue
-                sel = (str(item[0][0]), str(item[0][1]))
-                is_secret = len(item) >= 3 and bool(item[2])
-                raw_val = _hydrate_host_value(item[1], run.revision.tenant_id)
-                if is_secret and isinstance(raw_val, str):
-                    pool.add(sel, SecretVariable(name=sel[1], value=raw_val, selector=list(sel)))
-                else:
-                    pool.add(sel, raw_val)
+            file_scope = FileAccessScope(
+                tenant_id=dify_ctx.tenant_id,
+                user_id=dify_ctx.user_id,
+                user_from=dify_ctx.user_from,
+                invoke_from=dify_ctx.invoke_from,
+                granted_upload_file_ids=frozenset(granted_upload_file_ids),
+                granted_tool_file_ids=frozenset(granted_tool_file_ids),
+            )
+            with bind_file_access_scope(file_scope):
+                for item in resolved_entries:
+                    if not isinstance(item, list) or len(item) < 2 or not isinstance(item[0], list) or len(item[0]) < 2:
+                        raise ValueError("Invalid agent variable")
+                    sel = (str(item[0][0]), str(item[0][1]))
+                    is_secret = len(item) >= 3 and bool(item[2])
+                    raw_val = _hydrate_host_value(item[1], run.revision.tenant_id)
+                    if is_secret and isinstance(raw_val, str):
+                        pool.add(sel, SecretVariable(name=sel[1], value=raw_val, selector=list(sel)))
+                    else:
+                        pool.add(sel, raw_val)
 
+            transport_execution_id = node_execution_id
+            if run.internal_source == "preview":
+                pool.remove(("sys", "workflow_run_id"))
+                node_execution_id = run.run_id
             eff_frame_id = frame_id or ROOT_FRAME_ID
             runtime_state = RuntimeState(variable_pool=pool, start_at=0, workflow_id=source_workflow_id)
             if eff_frame_id != ROOT_FRAME_ID:
@@ -1488,34 +1513,20 @@ def build_agent_node_stream(app: Flask, sessions: sessionmaker[Session]) -> Stre
                 frame_id=eff_frame_id, node_id=node_id
             ).execution_id = node_execution_id
 
-            init_ctx = DifyGraphInitContext(
+            params = InitParams(
                 workflow_id=source_workflow_id,
                 graph_config=graph_dict,
                 run_context=dify_ctx_map,
                 call_depth=len(path),
-                knowledge_retrieval=application_services().knowledge.retrieval,
-                knowledge_index_files=build_knowledge_index_files(dify_ctx),
-                execution_driver=WorkflowRunAgg.run,
             )
             converter = WorkflowRuntimeTypeConverter()
-            with bind_file_access_scope(
-                tenant_id=dify_ctx.tenant_id,
-                user_id=dify_ctx.user_id,
-                user_from=dify_ctx.user_from,
-                invoke_from=dify_ctx.invoke_from,
-            ):
-                if granted_upload_file_ids:
-                    grant_UploadFile_ids(granted_upload_file_ids)
-                if granted_tool_file_ids:
-                    grant_ToolFile_ids(granted_tool_file_ids)
-                factory = DifyNodeFactory.from_graph_init_context(
-                    graph_init_context=init_ctx,
-                    runtime_state=runtime_state,
-                )
-                node = factory.create_node(node_cfg)
-                node.bind_execution_id(node_execution_id)
+            with bind_file_access_scope(file_scope):
+                from adapters.app_runner.host_capabilities import bind_agent
 
-                for ev in node._run():
+                node = bind_agent(node_id, raw_data, params, runtime_state, run.revision.app_id, sessions)
+                node.execution_id = node_execution_id
+
+                for ev in node.invoke():
                     if isinstance(ev, StreamChunkEvent):
                         yield AgentNodeEventData(
                             event_type="text_chunk",
@@ -1549,7 +1560,7 @@ def build_agent_node_stream(app: Flask, sessions: sessionmaker[Session]) -> Stre
                     elif isinstance(ev, PauseRequestedEvent):
                         yield AgentNodeEventData(
                             event_type="pause_requested",
-                            payload={"reason": str(getattr(ev.reason, "message", "external_agent_wait"))},
+                            payload={**ev.reason.model_dump(mode="json"), "node_execution_id": transport_execution_id},
                         )
                     elif isinstance(ev, StreamCompletedEvent):
                         res = ev.node_run_result
@@ -1560,9 +1571,7 @@ def build_agent_node_stream(app: Flask, sessions: sessionmaker[Session]) -> Stre
                         }
                         enc_in = converter.to_json_encodable(dict(res.inputs or {}))
                         enc_pd = converter.to_json_encodable(dict(res.process_data or {}))
-                        enc_md = converter.to_json_encodable(
-                            {str(k): v for k, v in (res.metadata or {}).items()}
-                        )
+                        enc_md = converter.to_json_encodable({str(k): v for k, v in (res.metadata or {}).items()})
                         usage_payload: dict[str, JsonValue] | None = None
                         if res.llm_usage and res.llm_usage.total_tokens > 0:
                             u = res.llm_usage

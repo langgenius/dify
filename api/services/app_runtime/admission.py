@@ -21,7 +21,7 @@ from ._host_contracts import (
     RuntimePolicy,
     UnsupportedWorkflowError,
     is_standalone_pausable_graph,
-    is_supported_agent_v2_node,
+    is_supported_agent_node,
     parse_llm_env_vars,
     published_dsl,
     text_tool,
@@ -136,7 +136,7 @@ def is_admitted_graph(
     for n in nodes:
         ndata = n.get("data")
         if isinstance(ndata, dict) and ndata.get("type") in (BuiltinNodeTypes.AGENT, AGENT_V2_EDITOR_NODE_TYPE):
-            if not is_supported_agent_v2_node(ndata) or not policy.allow_agent_v2:
+            if not is_supported_agent_node(ndata) or not policy.allow_agents:
                 return False
     if BuiltinNodeTypes.HUMAN_INPUT in node_types:
         if (

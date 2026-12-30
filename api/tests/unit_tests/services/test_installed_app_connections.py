@@ -51,7 +51,6 @@ from services.workflow_test_credentials import TestCredentialStatus as Credentia
 from services.workflow_test_credentials import TestCredentialUnavailableError as Unavailable
 from tests.helpers.end_user_api_key import PLUGIN_UNIQUE_IDENTIFIER, plugin_provider
 from tests.helpers.workflow_test_credentials import tool_node
-from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 @dataclass
@@ -682,26 +681,6 @@ def test_store_save_rejects_cross_provider_and_stale_graph(harness: _Harness) ->
             replace(graph, workflow_id=str(uuid4())),
             InstalledConnectionConfiguration(harness.revision, {}),
             None,
-        )
-
-
-def test_worker_rejects_installed_end_user_run_without_execution_context(harness: _Harness) -> None:
-    from core.app.entities.app_invoke_entities import InvokeFrom
-    from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-    from tasks.app_generate.workflow_execute_task import AppExecutionParams, _AppRunner
-
-    payload = AppExecutionParams.new(
-        app_model=harness.app,
-        workflow=harness.workflow,
-        user=harness.account,
-        args={"inputs": {}},
-        invoke_from=InvokeFrom.EXPLORE,
-    )
-    runner = _AppRunner(harness.sessions, payload, knowledge_retrieval=make_knowledge_retriever())
-    pause = PauseStateLayerConfig(harness.sessions, harness.account.id)
-    with harness.sessions() as session, pytest.raises(ConnectionRequiredError):
-        runner._run_app(
-            app=harness.app, workflow=harness.workflow, user=harness.account, pause_state_config=pause, session=session
         )
 
 

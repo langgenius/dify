@@ -28,7 +28,7 @@ def tracer_provider_with_memory_exporter(
     provider = TracerProvider()
     processor = SimpleSpanProcessor(memory_span_exporter)
     provider.add_span_processor(processor)
-    monkeypatch.setattr("core.app.workflow.layers.observability.get_tracer", provider.get_tracer)
+    monkeypatch.setattr("tests.helpers.observability.get_tracer", provider.get_tracer)
 
     yield provider
 
@@ -88,14 +88,14 @@ def mock_tool_node() -> MagicMock:
 @pytest.fixture
 def mock_is_instrument_flag_enabled_false() -> Iterator[None]:
     """Mock is_instrument_flag_enabled to return False."""
-    with patch("core.app.workflow.layers.observability.is_instrument_flag_enabled", return_value=False, autospec=True):
+    with patch("tests.helpers.observability.is_instrument_flag_enabled", return_value=False, autospec=True):
         yield
 
 
 @pytest.fixture
 def mock_is_instrument_flag_enabled_true() -> Iterator[None]:
     """Mock is_instrument_flag_enabled to return True."""
-    with patch("core.app.workflow.layers.observability.is_instrument_flag_enabled", return_value=True, autospec=True):
+    with patch("tests.helpers.observability.is_instrument_flag_enabled", return_value=True, autospec=True):
         yield
 
 

@@ -27,8 +27,6 @@ from dify_runner_core.file_runtime import (
 from dify_runner_core.graphon_events import graphon_event_to_application_event
 from dify_runner_core.triggers import TRIGGER_NODE_TYPES
 from graphon import dsl
-from graphon.file import File
-from graphon.file.runtime import use_workflow_file_runtime
 from graphon.engine.filter import ResponseStreamFilter
 from graphon.engine.filter.chain import filter_engine_events
 from graphon.engine.filter.protocol import EngineEventFilterContext
@@ -46,6 +44,8 @@ from graphon.engine_events import (
     NodeRunVariableUpdatedEvent,
 )
 from graphon.enums import BuiltinNodeTypes
+from graphon.file import File
+from graphon.file.runtime import use_workflow_file_runtime
 from graphon.runtime.execution import ROOT_FRAME_ID
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 
@@ -116,7 +116,9 @@ def _restore_raw_model_providers(source: str, graph: dict[str, object]) -> None:
             model["provider"] = raw_provider
 
 
-def _extract_retriever_resources(raw_items: object, start_position: int) -> list[dict[str, object]]:
+def _extract_retriever_resources(
+    raw_items: object, start_position: int
+) -> list[dict[str, object]]:
     """Normalize citation dicts from HostKnowledgeNode outputs or NodeRunRetrieverResourceEvent."""
     if not isinstance(raw_items, list):
         return []
@@ -143,12 +145,18 @@ def _extract_retriever_resources(raw_items: object, start_position: int) -> list
             "segment_id": meta.get("segment_id") or "",
             "retriever_from": meta.get("retriever_from") or "workflow",
             "score": meta.get("score") if meta.get("score") is not None else 0.0,
-            "content": item.get("content") if "content" in item else meta.get("content", ""),
+            "content": item.get("content")
+            if "content" in item
+            else meta.get("content", ""),
         }
         if item.get("title") or meta.get("title"):
             entry["title"] = item.get("title") or meta.get("title")
         if item.get("summary") is not None or meta.get("summary") is not None:
-            entry["summary"] = item.get("summary") if item.get("summary") is not None else meta.get("summary")
+            entry["summary"] = (
+                item.get("summary")
+                if item.get("summary") is not None
+                else meta.get("summary")
+            )
         if meta.get("doc_metadata") is not None:
             entry["doc_metadata"] = meta.get("doc_metadata")
         extracted.append(entry)
@@ -195,6 +203,16 @@ def _execute_with_file_runtime(
     previous_answer: str = "",
     response_stream_filter_state: str = "",
 ) -> None:
+    single_step = request.execution_mode == RuntimeExecutionMode.SINGLE_STEP
+    if single_step and (
+        not request.target_node_id
+        or request.root_node_id
+        or checkpoint
+        or request.trigger_delivery_id
+        or request.pause_before_start
+        or context.short_circuit_response_json
+    ):
+        raise ValueError("Invalid single_step request")
     if context.short_circuit_response_json:
         short = json.loads(context.short_circuit_response_json)
         if isinstance(short, dict) and short.get("kind") == "annotation_reply":
@@ -207,8 +225,15 @@ def _execute_with_file_runtime(
                     message=MessageEvent(id=context.message_id, answer=ans),
                 ),
             )
-            chat_meta = short.get("chat_metadata") if isinstance(short.get("chat_metadata"), dict) else {}
-            finish_kw: dict[str, object] = {"outputs": {"answer": ans}, "total_steps": 0}
+            chat_meta = (
+                short.get("chat_metadata")
+                if isinstance(short.get("chat_metadata"), dict)
+                else {}
+            )
+            finish_kw: dict[str, object] = {
+                "outputs": {"answer": ans},
+                "total_steps": 0,
+            }
             if chat_meta:
                 finish_kw["chat_metadata"] = chat_meta
             emit("workflow_finished", **finish_kw)
@@ -256,7 +281,7 @@ def _execute_with_file_runtime(
             else None
         )
         try:
-            if checkpoint:
+            if checkpoint or single_step:
                 raise ValueError("Resumed workflow tool run requires chat_engine")
             stream_text = True
             engine = bundle_engine(
@@ -280,7 +305,12 @@ def _execute_with_file_runtime(
             if not 1 <= limit <= 32 or len(bundle.workflow_tools) > 128:
                 raise
             root_doc = json.loads(bundle.dsl)
-            root_graph = root_doc["graph"] if isinstance(root_doc, dict) and isinstance(root_doc.get("graph"), dict) else {}
+            root_graph = (
+                root_doc["graph"]
+                if isinstance(root_doc, dict)
+                and isinstance(root_doc.get("graph"), dict)
+                else {}
+            )
             providers = {
                 key: Source.parse(
                     t.app_id, t.workflow_id, t.version, t.dsl, strict=False
@@ -311,6 +341,10 @@ def _execute_with_file_runtime(
         if not graph:
             raise ValueError("invalid workflow")
         _restore_raw_model_providers(source, graph)
+        if single_step:
+            from dify_runner_core.node_factory import single_step_graph
+
+            graph = single_step_graph(graph, request.target_node_id)
         kinds = {node["data"]["type"] for node in graph["nodes"]}
         if request.pause_before_start and kinds - LOCAL_NODES:
             raise ValueError("Scheduling requires a self-contained graph")
@@ -319,7 +353,7 @@ def _execute_with_file_runtime(
             BuiltinNodeTypes.HUMAN_INPUT in kinds
             and bool(request.revision_id)
             and bool(context.bundle_sha256)
-            and (bool(caps.approvals or caps.approval is not None) if checkpoint else request.allow_pause)
+            and (bool(checkpoint) or request.allow_pause)
         )
         hosted = caps.hosted_node_types(
             has_revision=bool(request.revision_id),
@@ -329,29 +363,41 @@ def _execute_with_file_runtime(
         if caps.workflow_tools:
             hosted.add(BuiltinNodeTypes.TOOL)
         has_trigger = bool(kinds & TRIGGER_NODE_TYPES)
-        if not plan.loadable and not form_graph and not (kinds & hosted) and not has_trigger:
+        if (
+            not plan.loadable
+            and not single_step
+            and not form_graph
+            and not (kinds & hosted)
+            and not has_trigger
+        ):
             raise ValueError("invalid workflow")
         if kinds - LOCAL_NODES - hosted:
             emit(WorkflowEventName.WORKFLOW_FAILED, error="unsupported node type")
             return
         stream_text = bool(kinds & {BuiltinNodeTypes.LLM, BuiltinNodeTypes.AGENT})
         is_single_container = request.execution_mode in SINGLE_CONTAINER_EXECUTION_MODES
-        is_draft = request.execution_mode == RuntimeExecutionMode.DRAFT or is_single_container
+        is_draft = (
+            request.execution_mode == RuntimeExecutionMode.DRAFT or is_single_container
+        )
         root_container_id: str | None = None
         if is_single_container:
             from dify_runner_core.node_factory import prune_single_container_graph
 
             if not request.root_node_id:
                 raise ValueError("Single container execution requires root_node_id")
-            graph, root_container_id = prune_single_container_graph(graph, request.root_node_id)
+            graph, root_container_id = prune_single_container_graph(
+                graph, request.root_node_id
+            )
             kinds = {node["data"]["type"] for node in graph["nodes"]}
             stream_text = BuiltinNodeTypes.LLM in kinds
         draft_vars: dict[str, dict[str, object]] = {}
         if (
-            request.execution_mode == RuntimeExecutionMode.DRAFT
-            and request.root_node_id
-            and caps.load_draft_vars is not None
-        ):
+            single_step
+            or (
+                request.execution_mode == RuntimeExecutionMode.DRAFT
+                and request.root_node_id
+            )
+        ) and caps.load_draft_vars is not None:
             loaded_draft = caps.load_draft_vars(rt.LoadDraftVarsRequest())
             for nid, raw_bytes in loaded_draft.variables_json_by_node.items():
                 parsed_node_vars = json.loads(raw_bytes or b"{}")
@@ -385,6 +431,7 @@ def _execute_with_file_runtime(
         elif (
             (kinds & hosted)
             or has_trigger
+            or single_step
             or bool(caps.file_grants)
             or bool(request.files_json)
             or bool(request.root_node_id)
@@ -399,7 +446,9 @@ def _execute_with_file_runtime(
                 request.revision_id or request.app_id,
                 {} if is_single_container else inputs,
                 caps,
-                root_node_id=request.root_node_id or None,
+                root_node_id=request.target_node_id
+                if single_step
+                else request.root_node_id or None,
                 container_id=root_container_id,
                 draft_vars=draft_vars or None,
                 prepopulated_entries=prepopulated_entries or None,
@@ -448,7 +497,9 @@ def _execute_with_file_runtime(
     if request.files_json:
         raw_req_files = json.loads(request.files_json)
         if isinstance(raw_req_files, list) and raw_req_files:
-            pool.add(("sys", "files"), hydrate_runtime_value(raw_req_files, file_ref_factory))
+            pool.add(
+                ("sys", "files"), hydrate_runtime_value(raw_req_files, file_ref_factory)
+            )
     if pool.get(("sys", "files")) is None:
         pool.add(("sys", "files"), [])
     if context.conversation_id:
@@ -459,7 +510,9 @@ def _execute_with_file_runtime(
     for name, value in sys_overrides.items():
         pool.add(
             ("sys", name),
-            hydrate_runtime_value(value, file_ref_factory) if name == "files" else value,
+            hydrate_runtime_value(value, file_ref_factory)
+            if name == "files"
+            else value,
         )
     if request.pause_before_start:
         from graphon.entities.pause_reason import SchedulingPause
@@ -483,11 +536,18 @@ def _execute_with_file_runtime(
         previous_steps = max(0, previous_steps - 1)
     is_chatflow = (
         "answer" in kinds
+        and not single_step
         and request.execution_mode not in SINGLE_CONTAINER_EXECUTION_MODES
     )
     mod_policy = json.loads(context.moderation_policy_json or b"{}")
-    mod_buffer_enabled = isinstance(mod_policy, dict) and bool(mod_policy.get("enabled"))
-    mod_buffer_size = max(1, int(mod_policy.get("buffer_size") or 300)) if isinstance(mod_policy, dict) else 300
+    mod_buffer_enabled = isinstance(mod_policy, dict) and bool(
+        mod_policy.get("enabled")
+    )
+    mod_buffer_size = (
+        max(1, int(mod_policy.get("buffer_size") or 300))
+        if isinstance(mod_policy, dict)
+        else 300
+    )
     effective_query = request.query
     if (
         is_chatflow
@@ -718,10 +778,12 @@ def _execute_with_file_runtime(
         else raw_stream
     )
     paused_node = None
+    external_wait = False
     paused_node_ids: list[str] = []
     draft_outputs_by_node: dict[str, dict[str, object]] = {}
     is_draft_run = (
-        request.execution_mode == RuntimeExecutionMode.DRAFT
+        single_step
+        or request.execution_mode == RuntimeExecutionMode.DRAFT
         or request.execution_mode in SINGLE_CONTAINER_EXECUTION_MODES
     )
     converter = WorkflowRuntimeTypeConverter()
@@ -751,7 +813,19 @@ def _execute_with_file_runtime(
                 retriever_resources.extend(
                     _extract_retriever_resources(raw_res, len(retriever_resources))
                 )
-            elif isinstance(event, GraphRunPausedEvent) and (request.allow_pause or bool(checkpoint)):
+            elif isinstance(event, GraphRunPausedEvent) and (
+                request.allow_pause
+                or bool(checkpoint)
+                or request.actor.invoke_from == "preview"
+            ):
+                from graphon.entities.pause_reason import ExternalWait
+
+                reasons = engine.runtime_state.graph_execution.pause_reasons
+                if reasons and all(
+                    isinstance(reason, ExternalWait) for reason in reasons
+                ):
+                    external_wait = True
+                    continue
                 hi_ids = {
                     n["id"]
                     for n in graph["nodes"]
@@ -768,8 +842,15 @@ def _execute_with_file_runtime(
                             if fnid in hi_ids:
                                 candidate_ids.append(fnid)
                     if not candidate_ids:
-                        for (_, nid), exec_state in engine.runtime_state.graph_execution.node_executions.items():
-                            if nid in hi_ids and not getattr(exec_state, "completed", False):
+                        for (
+                            (_, nid),
+                            exec_state,
+                        ) in (
+                            engine.runtime_state.graph_execution.node_executions.items()
+                        ):
+                            if nid in hi_ids and not getattr(
+                                exec_state, "completed", False
+                            ):
                                 candidate_ids.append(nid)
                 deduped = list(dict.fromkeys(candidate_ids))
                 if deduped:
@@ -820,6 +901,10 @@ def _execute_with_file_runtime(
                 _save_draft_outputs()
                 _finalize_chat_answer()
                 encoded_outputs = converter.to_json_encodable(event.outputs or {})
+                if single_step:
+                    encoded_outputs = draft_outputs_by_node.get(
+                        request.target_node_id, {}
+                    )
                 finish_kwargs: dict[str, object] = {
                     "outputs": encoded_outputs,
                     "total_steps": engine.runtime_state.node_run_steps,
@@ -907,7 +992,11 @@ def _execute_with_file_runtime(
                                 if hasattr(f.transfer_method, "value")
                                 else str(f.transfer_method)
                             )
-                            msg_fid = f.id or f.related_id or f"file-{len(assistant_files) + 1}"
+                            msg_fid = (
+                                f.id
+                                or f.related_id
+                                or f"file-{len(assistant_files) + 1}"
+                            )
                             assistant_files.append(
                                 {
                                     "id": msg_fid,
@@ -945,14 +1034,26 @@ def _execute_with_file_runtime(
         if event_stream is not raw_stream and hasattr(event_stream, "close"):
             event_stream.close()
         raw_stream.close()
-    if paused_node:
+    if external_wait and request.actor.invoke_from == "preview":
+        # Standalone A2A previews are completed by the invocation wake handler, without a run checkpoint.
+        emit(
+            "workflow_finished",
+            outputs={
+                "external_wait": True,
+                "invocation_id": reasons[0].wait_id,
+                "frame_id": reasons[0].frame_id,
+            },
+            total_steps=engine.runtime_state.node_run_steps,
+        )
+        return
+    if paused_node or external_wait:
         if is_chatflow and mod_buffer_enabled:
             _flush_pending_mod_chunks(force=True)
         # Graphon releases its snapshot lock only after the engine iterator drains.
         emit(
             "workflow_paused",
-            node_id=paused_node,
-            paused_node_ids=paused_node_ids or [paused_node],
+            node_id=paused_node or "",
+            paused_node_ids=paused_node_ids,
             checkpoint=engine.runtime_state.dumps().encode(),
             response_stream_filter_state=response_filter.dumps() if is_chatflow else "",
         )

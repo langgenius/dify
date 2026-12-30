@@ -2,13 +2,13 @@ import pytest
 
 import extensions.ext_application_services as application_module
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
-from core.workflow.nodes.agent_v2 import workspace_retirement_layer as layer_module
 from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceStore
-from core.workflow.nodes.agent_v2.workspace_retirement_layer import WorkflowAgentWorkspaceRetirementLayer
 from core.workflow.system_variables import build_system_variables
 from graphon.engine.command import InMemoryChannel
 from graphon.engine_events import GraphRunSucceededEvent
 from graphon.runtime import ReadOnlyRuntimeStateWrapper, RuntimeState, VariablePool
+from tests.helpers import workspace_retirement_layer as layer_module
+from tests.helpers.workspace_retirement_layer import WorkflowAgentWorkspaceRetirementLayer
 
 
 def _run_context() -> DifyRunContext:

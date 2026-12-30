@@ -18,11 +18,8 @@ from core.app.entities.app_invoke_entities import (
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
 from core.plugin.plugin_service import PluginService
-from core.workflow import node_factory
 from core.workflow import template_rendering as workflow_template_rendering
 from core.workflow.llm_node import DifyLLMNode
-from core.workflow.node_factory import DifyNodeFactory
-from core.workflow.node_runtime import DifyPreparedLLM, DifyToolFileManager
 from core.workflow.node_validation_error import NodeConfigValidationError
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from graphon.entities.base_node_data import BaseNodeData
@@ -43,6 +40,9 @@ from graphon.variables.segments import ArrayObjectSegment, ObjectSegment, String
 from models.base import TypeBase
 from models.model import AppMode, Conversation, ConversationFromSource
 from services.file_service import UploadFileCreator
+from tests.helpers import node_factory
+from tests.helpers.node_factory import DifyNodeFactory
+from tests.helpers.node_runtime import DifyPreparedLLM, DifyToolFileManager
 from tests.helpers.unit.core.model_fixtures import make_model_instance
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
@@ -98,6 +98,16 @@ def _build_node_factory(
     )
 
 
+def test_trigger_execution_classes_are_owned_by_runner() -> None:
+    from dify_runner_core.nodes.trigger_plugin import TriggerEventNode
+    from dify_runner_core.nodes.trigger_schedule import TriggerScheduleNode
+    from dify_runner_core.nodes.trigger_webhook import TriggerWebhookNode
+
+    registry = node_factory.get_node_type_classes_mapping()
+    for implementation in (TriggerEventNode, TriggerScheduleNode, TriggerWebhookNode):
+        assert registry[implementation.node_type][implementation.version()] is implementation
+
+
 def test_registry_overrides_are_local_to_one_host() -> None:
     first = NodeRegistryView(node_factory.register_nodes)
     second = NodeRegistryView(node_factory.register_nodes)
@@ -134,7 +144,7 @@ class TestNodeFactoryCases:
         @staticmethod
         def _stub_node_resolution(monkeypatch: pytest.MonkeyPatch, node_class):
             monkeypatch.setattr(
-                "core.workflow.node_factory.resolve_workflow_node_class",
+                "tests.helpers.node_factory.resolve_workflow_node_class",
                 lambda **_kwargs: node_class,
             )
 
@@ -174,10 +184,10 @@ class TestNodeFactoryCases:
         def test_create_node_missing_latest_class(self, monkeypatch: pytest.MonkeyPatch):
             factory = self._factory()
             monkeypatch.setattr(
-                "core.workflow.node_factory.get_node_type_classes_mapping",
+                "tests.helpers.node_factory.get_node_type_classes_mapping",
                 lambda: {BuiltinNodeTypes.START: {"1": None}},
             )
-            monkeypatch.setattr("core.workflow.node_factory.LATEST_VERSION", "latest")
+            monkeypatch.setattr("tests.helpers.node_factory.LATEST_VERSION", "latest")
 
             with pytest.raises(ValueError, match="No latest version class found for node type: start"):
                 factory.create_node({"id": "node-1", "data": {"type": BuiltinNodeTypes.START}})
@@ -193,7 +203,7 @@ class TestNodeFactoryCases:
                 selected_versions.append(("snapshot", "called"))
                 return {BuiltinNodeTypes.START: {"1": DummyNode, "2": DummyNodeV2}}
 
-            monkeypatch.setattr("core.workflow.node_factory.get_node_type_classes_mapping", _get_mapping)
+            monkeypatch.setattr("tests.helpers.node_factory.get_node_type_classes_mapping", _get_mapping)
 
             node = factory.create_node({"id": "node-1", "data": {"type": BuiltinNodeTypes.START, "version": "2"}})
 
@@ -1381,7 +1391,7 @@ def test_native_agent_call_ports_survive_loop_frame_without_flask_context(
 
     from flask import Flask, has_app_context
 
-    from core.workflow.nodes.agent_v2.agent_node import DifyAgentNode
+    from tests.helpers.dify_agent_node import DifyAgentNode
 
     config_overrides(AGENT_BACKEND_USE_FAKE=False, AGENT_BACKEND_BASE_URL="http://agent.invalid")
     agent = {
@@ -1433,10 +1443,10 @@ def test_real_scoped_child_graph_keeps_root_agent_parallel_session_lineage(
     from datetime import datetime
     from uuid import uuid4
 
-    from core.workflow.nodes.agent_v2.agent_node import DifyAgentNode
     from graphon.engine.frame import FrameRegistry
     from graphon.enums import ErrorHandleMode
     from graphon.runtime.container_state import IterationFrameState, IterationRunState
+    from tests.helpers.dify_agent_node import DifyAgentNode
 
     config_overrides(AGENT_BACKEND_USE_FAKE=True)
     variables: list[dict[str, object]] = []

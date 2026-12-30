@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 
-from core.workflow.node_runtime import DifyPreparedLLM, DifyPromptMessageSerializer
 from factories.variable_factory import build_segment_with_type
 from graphon.model_runtime.entities import LLMMode
 from graphon.nodes.llm import ModelConfig, VisionConfig
@@ -21,6 +20,7 @@ from graphon.nodes.parameter_extractor.exc import (
 from graphon.nodes.parameter_extractor.parameter_extractor_node import ParameterExtractorNode
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables.types import SegmentType
+from tests.helpers.node_runtime import DifyPreparedLLM, DifyPromptMessageSerializer
 from tests.helpers.unit.core.model_fixtures import make_model_instance
 from tests.workflow_test_utils import build_test_graph_init_params
 

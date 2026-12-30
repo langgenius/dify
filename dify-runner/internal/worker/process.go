@@ -30,6 +30,10 @@ func (p *Pool) Run(ctx context.Context, req *app.InvokeRequest, bundle []byte, e
 		DetailView: req.DetailView,
 	}
 	if p.Hosted() {
+		job.TargetNodeId = req.TargetNodeId
+		job.CallDepth = req.CallDepth
+		job.EvaluationTaskId = req.EvaluationTaskId
+		job.CaptureAgentEvaluationTrace = req.CaptureAgentEvaluationTrace
 		job.ExecutionMode, job.TriggerDeliveryId = req.ExecutionMode, req.TriggerDeliveryId
 		job.ConversationId, job.ParentMessageId, job.Query = req.ConversationId, req.ParentMessageId, req.Query
 		job.FilesJson = req.FilesJson

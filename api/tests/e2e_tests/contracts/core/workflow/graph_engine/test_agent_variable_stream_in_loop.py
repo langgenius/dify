@@ -8,7 +8,6 @@ from core.app.app_config.workflow_ui_based_app.variables.manager import Workflow
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.tools.entities.tool_entities import ToolInvokeMessage
 from core.workflow.nodes.agent.message_transformer import AgentMessageTransformer
-from core.workflow.workflow_entry import iter_dify_graph_engine_events
 from graphon.engine import Engine
 from graphon.engine.command import InMemoryChannel
 from graphon.engine_events import EngineEvent, GraphRunSucceededEvent, NodeRunStreamChunkEvent, NodeRunSucceededEvent
@@ -18,6 +17,7 @@ from models.workflow import WorkflowType
 from tests.helpers.unit.model_factories import make_workflow
 from tests.helpers.workflow.mock_nodes import MockAgentNode
 from tests.helpers.workflow.table_runner import TableTestRunner
+from tests.helpers.workflow_entry import iter_dify_graph_engine_events
 
 _AGENT_ID = "agent"
 _CONTAINER_ID = "container"

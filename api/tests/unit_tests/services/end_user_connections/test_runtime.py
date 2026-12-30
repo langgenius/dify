@@ -19,7 +19,6 @@ from core.plugin.plugin_service import PluginService
 from core.tools.entities.tool_entities import ToolParameter
 from core.tools.tool_manager import ToolManager
 from core.tools.utils.system_encryption import encrypt_system_params
-from core.workflow.node_runtime import DifyToolNodeRuntime
 from extensions import ext_application_services
 from extensions.ext_application_services import ApplicationServices
 from graphon.nodes.tool.entities import ToolNodeData
@@ -37,6 +36,7 @@ from services.end_user_connections.runtime import ConnectionRuntimeService
 from services.file_service import UploadFileCreator
 from tests.helpers.end_user_api_key import PROVIDER
 from tests.helpers.end_user_oauth import OAuthHarness, make_oauth_harness
+from tests.helpers.node_runtime import DifyToolNodeRuntime
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
@@ -509,9 +509,9 @@ def test_actual_tool_cannot_differ_from_the_pinned_graph(harness: OAuthHarness, 
 
 
 def test_deleted_connection_uses_normal_tool_node_failure(harness: OAuthHarness) -> None:
-    from core.workflow.node_factory import DifyGraphInitContext, DifyNodeFactory
     from graphon.node_events import StreamCompletedEvent
     from graphon.runtime import RuntimeState
+    from tests.helpers.node_factory import DifyGraphInitContext, DifyNodeFactory
 
     selected = harness.base.service.create_api_key(harness.base.context, harness.base.command())
     graph = {"nodes": [{"id": "tool-1", "data": node_data()}]}

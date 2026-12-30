@@ -1,4 +1,3 @@
-import contextvars
 import logging
 import time
 import uuid
@@ -9,7 +8,7 @@ from typing import Any, Protocol
 
 import click
 from celery import shared_task
-from flask import Flask, current_app, g
+from flask import current_app
 from pydantic import TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -22,11 +21,7 @@ from core.rag.pipeline.queue import TenantIsolatedTaskQueue
 from extensions.ext_application_services import application_services
 from models import Account, Tenant
 from models.dataset import Pipeline
-from models.enums import WorkflowRunTriggeredFrom
-from models.workflow import Workflow, WorkflowNodeExecutionTriggeredFrom
-from repositories.workflow.factory import WorkflowRepositoryFactory
-from services.file_service import UploadFileCreator
-from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
+from models.workflow import Workflow
 
 logger = logging.getLogger(__name__)
 
@@ -39,50 +34,13 @@ class _RagPipelineRunner(Protocol):
         self,
         *,
         session: Session,
-        flask_app: Flask,
-        context: contextvars.Context,
         pipeline: Pipeline,
         workflow_id: str,
         user: Account,
         application_generate_entity: RagPipelineGenerateEntity,
         invoke_from: InvokeFrom,
-        workflow_execution_repository: WorkflowExecutionRepository,
-        workflow_node_execution_repository: WorkflowNodeExecutionRepository,
         streaming: bool = True,
-        workflow_thread_pool_id: str | None = None,
     ) -> None: ...
-
-
-def _run_pipeline_generator(
-    *,
-    session: Session,
-    flask_app: Flask,
-    context: contextvars.Context,
-    pipeline: Pipeline,
-    workflow_id: str,
-    user: Account,
-    application_generate_entity: RagPipelineGenerateEntity,
-    invoke_from: InvokeFrom,
-    workflow_execution_repository: WorkflowExecutionRepository,
-    workflow_node_execution_repository: WorkflowNodeExecutionRepository,
-    streaming: bool = True,
-    workflow_thread_pool_id: str | None = None,
-) -> None:
-    # Using protected method intentionally for async execution
-    application_services().knowledge.pipeline_generator._generate(
-        session=session,
-        flask_app=flask_app,
-        context=context,
-        pipeline=pipeline,
-        workflow_id=workflow_id,
-        user=user,
-        application_generate_entity=application_generate_entity,
-        invoke_from=invoke_from,
-        workflow_execution_repository=workflow_execution_repository,
-        workflow_node_execution_repository=workflow_node_execution_repository,
-        streaming=streaming,
-        workflow_thread_pool_id=workflow_thread_pool_id,
-    )
 
 
 def chunked(iterable: Sequence, size: int):
@@ -185,19 +143,16 @@ def rag_pipeline_run_task(
 
 def _execute_single_rag_pipeline(
     rag_pipeline_invoke_entity_model: RagPipelineInvokeEntity,
-    flask_app: Flask,
     *,
     session_maker: sessionmaker[Session],
-    pipeline_runner: _RagPipelineRunner = _run_pipeline_generator,
-    files: UploadFileCreator | None = None,
+    pipeline_runner: _RagPipelineRunner | None = None,
 ) -> None:
+    """Revalidate a queued delivery against its current pipeline before submitting it to Runner."""
     user_id = rag_pipeline_invoke_entity_model.user_id
     tenant_id = rag_pipeline_invoke_entity_model.tenant_id
     pipeline_id = rag_pipeline_invoke_entity_model.pipeline_id
     workflow_id = rag_pipeline_invoke_entity_model.workflow_id
-    streaming = rag_pipeline_invoke_entity_model.streaming
     workflow_execution_id = rag_pipeline_invoke_entity_model.workflow_execution_id
-    workflow_thread_pool_id = rag_pipeline_invoke_entity_model.workflow_thread_pool_id
     application_generate_entity = rag_pipeline_invoke_entity_model.application_generate_entity
 
     with session_maker(expire_on_commit=False) as session, session.begin():
@@ -225,46 +180,22 @@ def _execute_single_rag_pipeline(
         # Create application generate entity from dict
         entity = RagPipelineGenerateEntity.model_validate(application_generate_entity)
 
-        # Create workflow repositories
-        file_creator = application_services().files if files is None else files
-        workflow_execution_repository = WorkflowRepositoryFactory.create_workflow_execution_repository(
-            session_factory=session_maker,
-            tenant_id=pipeline.tenant_id,
-            user=account,
-            app_id=entity.app_config.app_id,
-            triggered_from=WorkflowRunTriggeredFrom.RAG_PIPELINE_RUN,
-        )
+        if pipeline.tenant_id != tenant_id or workflow.id != workflow_id or entity.user_id != user_id:
+            raise ValueError("Invalid pipeline delivery scope")
+        entity.workflow_execution_id = workflow_execution_id
 
-        workflow_node_execution_repository = WorkflowRepositoryFactory.create_workflow_node_execution_repository(
-            session_factory=session_maker,
-            tenant_id=pipeline.tenant_id,
-            user=account,
-            app_id=entity.app_config.app_id,
-            triggered_from=WorkflowNodeExecutionTriggeredFrom.RAG_PIPELINE_RUN,
-            files=file_creator,
-        )
-
-        # Set the user directly in g for preserve_flask_contexts
-        g._login_user = account
-
-        # Copy context for passing to pipeline generator
-        context = contextvars.copy_context()
-
-        # Direct execution without creating another thread
-        # Since we're already in a thread pool, no need for nested threading
-        pipeline_runner(
+    # Both queues submit one blocking request per document. Release the
+    # authorization transaction before the Runtime Host starts writing.
+    submit = pipeline_runner or application_services().knowledge.pipeline_generator.execute
+    with session_maker(expire_on_commit=False) as session:
+        submit(
             session=session,
-            flask_app=flask_app,
-            context=context,
             pipeline=pipeline,
             workflow_id=workflow_id,
             user=account,
             application_generate_entity=entity,
             invoke_from=InvokeFrom.PUBLISHED_PIPELINE,
-            workflow_execution_repository=workflow_execution_repository,
-            workflow_node_execution_repository=workflow_node_execution_repository,
-            streaming=streaming,
-            workflow_thread_pool_id=workflow_thread_pool_id,
+            streaming=False,
         )
 
 
@@ -276,7 +207,6 @@ def run_single_rag_pipeline_task(rag_pipeline_invoke_entity: Mapping[str, Any], 
             rag_pipeline_invoke_entity_model = RagPipelineInvokeEntity.model_validate(rag_pipeline_invoke_entity)
             _execute_single_rag_pipeline(
                 rag_pipeline_invoke_entity_model,
-                flask_app,
                 session_maker=session_factory.get_session_maker(),
             )
         except Exception:

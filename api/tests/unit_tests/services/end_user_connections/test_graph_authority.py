@@ -5,10 +5,10 @@ from unittest.mock import create_autospec, patch
 import pytest
 
 from core.tools.tool_manager import ToolManager
-from core.workflow.node_runtime import DifyToolNodeRuntime
 from graphon.nodes.tool.entities import ToolNodeData, ToolProviderType
 from graphon.nodes.tool.exc import ToolRuntimeResolutionError
 from services.file_service import UploadFileCreator
+from tests.helpers.node_runtime import DifyToolNodeRuntime
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params, build_test_variable_pool
 
@@ -49,8 +49,8 @@ def test_missing_execution_graph_cannot_fall_back_to_workspace_credentials(sourc
 
 
 def test_node_factory_keeps_dify_credential_source_from_the_execution_graph() -> None:
-    from core.workflow.node_factory import DifyNodeFactory
     from graphon.runtime import RuntimeState
+    from tests.helpers.node_factory import DifyNodeFactory
 
     data = _build_tool_node_data().model_dump(mode="json")
     data["credential_source"] = "end_user"

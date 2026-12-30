@@ -50,7 +50,6 @@ from libs.datetime_utils import naive_utc_now
 from models.enums import ConversationFromSource, MessageStatus
 from models.model import AppMode, Conversation, Message, StorageType, UploadFile
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
-from services.workflow_run_agg import WorkflowRunAgg
 from tests.tool_fixtures import make_runtime_tool
 
 # ==============================
@@ -187,7 +186,6 @@ def real_runner(
     assert app_config.agent is not None
     app_config.agent.strategy = AgentEntity.Strategy.FUNCTION_CALLING
     return FunctionCallAgentRunner(
-        execution_driver=WorkflowRunAgg.run,
         knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
         session=sqlite_session,
         tenant_id=app_config.tenant_id,
@@ -243,7 +241,6 @@ def runner(mocker: MockerFixture, sqlite_session: Session) -> Iterator[_RunnerUn
     conversation = _make_conversation()
 
     runner = _RunnerUnderTest(
-        execution_driver=WorkflowRunAgg.run,
         knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
         session=sqlite_session,
         tenant_id="tenant",
@@ -640,7 +637,6 @@ class TestRunMethod:
         assert records is not None
         assert [record["output"] for record in records] == [None, None]
         cot = CotChatAgentRunner(
-            execution_driver=WorkflowRunAgg.run,
             knowledge_retrieval=real_runner._knowledge_retrieval,
             session=sqlite_session,
             tenant_id=real_runner.tenant_id,

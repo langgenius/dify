@@ -16,20 +16,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
-from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-from core.app.entities.app_invoke_entities import InvokeFrom
-from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db.session_factory import get_session_maker
 from core.workflow.human_input_policy import resolve_human_input_pause_reason_inputs
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired, serialize_workflow_pause_reason
 from graphon.enums import WorkflowExecutionStatus
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
-from models.account import Account
-from models.enums import EndUserType
-from models.model import App, EndUser, Message
-from models.workflow import Workflow, WorkflowRun
+from models.model import Message
+from models.workflow import WorkflowRun
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.app_runtime.events import (
     generate,
@@ -46,10 +40,8 @@ from services.app_runtime.ports import (
     StaleRunnerEpochError,
     Stopper,
 )
-from services.workflow_execution_identity import build_workflow_execution_identity
 from services.workflow_pause_service import load_workflow_pause_snapshot
 
-from .embedded_application import EmbeddedApplication
 from .grpc_client import GrpcApplication, runner_application
 from .local_router import LocalRouter, resolve_endpoint
 from .local_scheduler import LocalScheduler
@@ -143,6 +135,7 @@ class RemoteApplication(Application, Stopper, Replay, Resumer):
         scheduler: Scheduler | None = None,
         router: Router | None = None,
         tenant_id: str = "",
+        job_wait: float | None = None,
         key: str | Callable[[], str] | None = None,
         session_factory: sessionmaker[Session] | Callable[[], sessionmaker[Session]] | None = None,
         application_factory: Callable[[str, str], AbstractContextManager[GrpcApplication]] | None = None,
@@ -156,6 +149,7 @@ class RemoteApplication(Application, Stopper, Replay, Resumer):
             else LocalScheduler(router=self._router, key=self._key, probe_factory=self._application_factory)
         )
         self._tenant_id = tenant_id
+        self._job_wait = job_wait
         self._session_factory = session_factory
 
     def _shared_key(self) -> str:
@@ -208,12 +202,10 @@ class RemoteApplication(Application, Stopper, Replay, Resumer):
     def _enrich_stream_events(
         self, events: Generator[pb.ApplicationEvent], *, emit_human_input_event: bool = True
     ) -> Generator[pb.ApplicationEvent]:
+        """Enrich a form pause using its first form ID; pass external-only pauses through and close the stream."""
         try:
             for event in events:
-                if event.WhichOneof("event") == "workflow_paused" and (
-                    (event.workflow_paused.HasField("form_id") and bool(event.workflow_paused.form_id))
-                    or bool(event.workflow_paused.form_ids)
-                ):
+                if event.WhichOneof("event") == "workflow_paused" and event.workflow_paused.form_id:
                     enriched = _build_api_pause_enrichment(self._sessions(), run_id=event.run_id, task_id=event.task_id)
                     if enriched is not None:
                         hi_events, reasons, outputs = enriched
@@ -259,12 +251,21 @@ class RemoteApplication(Application, Stopper, Replay, Resumer):
             )
         )
         key = self._shared_key()
+        wait = self._job_wait
+        if wait is not None:
+            with self._application_factory(target.endpoint, key) as application:
+                admitted = application.start(request)
+                if not admitted.accepted or admitted.run_id != request.run_id:
+                    raise ValueError("Runner rejected workflow job")
         # Keep existing protobuf-level invoke_stream sequence invariants intact for direct Application callers;
         # emit_human_input_event is enabled on HTTP/SSE rendering via dispatch/replay.
 
         def stream() -> Generator[pb.ApplicationEvent]:
             with self._application_factory(target.endpoint, key) as application:
-                yield from application.invoke_stream(request)
+                if wait is None:
+                    yield from application.invoke_stream(request)
+                else:
+                    yield from application.observe_job(request, wait)
 
         return stream()
 
@@ -779,7 +780,7 @@ def dispatch_application(
     chat: bool = False,
     features_dict: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | Generator[dict[str, Any] | str]:
-    """Run one embedded or remote Application invocation once with visibility filtering."""
+    """Render one Application invocation with visibility filtering."""
     if streaming and isinstance(application, RemoteApplication):
         event_stream = application.invoke_enriched_stream(request)
         tts_cfg = (features_dict or {}).get("text_to_speech")
@@ -806,67 +807,18 @@ def dispatch_remote(
     features_dict: Mapping[str, Any] | None = None,
     scheduler: Scheduler | None = None,
     router: Router | None = None,
+    job_wait: float | None = None,
 ) -> dict[str, Any] | Generator[dict[str, Any] | str]:
     """Dispatch a backend-selected standalone request through the unified Application boundary."""
-    application = RemoteApplication(scheduler=scheduler, router=router, tenant_id=request.actor.tenant_id)
+    application = RemoteApplication(
+        scheduler=scheduler, router=router, tenant_id=request.actor.tenant_id, job_wait=job_wait
+    )
     return dispatch_application(
         application,
         request,
         streaming=streaming,
         chat=chat,
         features_dict=features_dict,
-    )
-
-
-def generate_workflow(
-    generator: WorkflowAppGenerator,
-    *,
-    app_model: App,
-    workflow: Workflow,
-    user: Account | EndUser,
-    args: Mapping[str, Any],
-    connection_context: ConnectionExecutionContext | None,
-    invoke_from: InvokeFrom,
-    streaming: bool,
-    call_depth: int,
-    root_node_id: str | None,
-    workflow_run_id: str,
-    pause_state_config: PauseStateLayerConfig,
-) -> Mapping[str, Any] | Generator[Mapping[str, Any] | str]:
-    """Use the shared contract for published Service API workflows; never retry a failed invocation."""
-    if (
-        invoke_from == InvokeFrom.SERVICE_API
-        and isinstance(user, EndUser)
-        and user.type == EndUserType.SERVICE_API
-        and workflow.version != Workflow.VERSION_DRAFT
-        and connection_context is None
-        and not args.get("files")
-    ):
-        application = EmbeddedApplication(
-            generator=generator,
-            app=app_model,
-            workflow=workflow,
-            user=user,
-            pause=pause_state_config,
-            args=args,
-            run_id=workflow_run_id,
-            root_node_id=root_node_id,
-            call_depth=call_depth,
-        )
-        return dispatch_application(application, application.request(), streaming=streaming)
-    return generator.generate(
-        app_model=app_model,
-        workflow=workflow,
-        user=user,
-        execution_identity=build_workflow_execution_identity(user),
-        args=args,
-        connection_context=connection_context,
-        invoke_from=invoke_from,
-        streaming=streaming,
-        call_depth=call_depth,
-        root_node_id=root_node_id,
-        workflow_run_id=workflow_run_id,
-        pause_state_config=pause_state_config,
     )
 
 

@@ -29,7 +29,6 @@ from core.workflow.generator.tool_catalogue import (
     format_tool_builder_context,
     score_tool_relevance,
 )
-from core.workflow.node_factory import LATEST_VERSION, get_node_type_classes_mapping
 from graphon.enums import BuiltinNodeTypes
 from graphon.model_runtime.entities.llm_entities import LLMResultChunk
 from graphon.model_runtime.entities.message_entities import (
@@ -44,6 +43,7 @@ from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelPr
 from graphon.model_runtime.model_providers.base.large_language_model import LLMResultAccumulator
 from services.model_provider.service import ModelProviderService
 from services.workflow.node_defaults import complete_sub_models, node_data_type
+from services.workflow.node_schemas import LATEST_VERSION, get_node_type_classes_mapping
 from services.workflow_generation.editor import DraftEditor, DraftGraph, EditError, GraphChanges
 from services.workflow_generation.vocabulary import (
     ASSIGNER_NATIVE_OVERWRITE,

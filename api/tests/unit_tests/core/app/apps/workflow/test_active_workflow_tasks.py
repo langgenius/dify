@@ -4,7 +4,7 @@ from collections.abc import Generator
 import pytest
 
 from core.app.apps.base_app_generator import BaseAppGenerator
-from core.app.apps.workflow.active_workflow_tasks import (
+from tests.helpers.active_workflow_tasks import (
     active_workflow_task,
     get_active_workflow_task_count,
     reset_active_workflow_tasks,

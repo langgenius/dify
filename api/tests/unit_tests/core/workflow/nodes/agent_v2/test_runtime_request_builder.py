@@ -37,7 +37,6 @@ from core.app.llm.model_access import ModelRuntimeProfile
 from core.tools.entities.common_entities import I18nObject, I18nObjectDict
 from core.tools.entities.tool_entities import EmojiIconDict
 from core.workflow.file_reference import build_file_reference
-from core.workflow.nodes.agent.agent_node import AgentNode as LegacyAgentNode
 from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentDifyToolsBuilder, WorkflowAgentToolLayers
 from core.workflow.nodes.agent_v2.output_failure_orchestrator import FailedOutput, OutputFailureKind
 from core.workflow.nodes.agent_v2.runtime_request_builder import (
@@ -46,7 +45,6 @@ from core.workflow.nodes.agent_v2.runtime_request_builder import (
     WorkflowAgentRuntimeRequestBuildError,
     build_shell_layer_config,
 )
-from core.workflow.workflow_entry import WorkflowEntry
 from extensions.tracing import bind_tracing
 from graphon.file import File, FileTransferMethod, FileType, file_manager
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
@@ -74,10 +72,12 @@ from models.workflow import Workflow
 from services.agent_calls.contracts import ParentScope, ParentSurface, PrincipalKind
 from services.agent_calls.service import AgentCallService
 from services.tracing.adapters import CeleryTraceEmitter
+from tests.helpers.agent_node import AgentNode as LegacyAgentNode
 from tests.helpers.unit.agent_model_factories import add_bound_workspace_skill
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.knowledge_fs_core_fakes import RecordingModelFactory, llm_schema
 from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
+from tests.helpers.workflow_entry import WorkflowEntry
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
@@ -482,7 +482,7 @@ def test_single_step_legacy_agent_v2_does_not_resolve_new_agent_binding(monkeypa
     def reject_new_agent_binding(*_args, **_kwargs):
         raise AssertionError("Legacy Agent must not resolve an Agent v2 binding")
 
-    monkeypatch.setattr("core.workflow.workflow_entry.WorkflowAgentBindingResolver.resolve", reject_new_agent_binding)
+    monkeypatch.setattr("tests.helpers.workflow_entry.WorkflowAgentBindingResolver.resolve", reject_new_agent_binding)
     workflow = Workflow(
         id="workflow-id",
         tenant_id="tenant-id",

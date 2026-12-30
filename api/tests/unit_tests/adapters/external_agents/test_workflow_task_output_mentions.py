@@ -3,9 +3,8 @@
 import pytest
 from sqlalchemy import select
 
-from adapters.external_agents.workflow_node import ExternalAgentNode, ExternalAgentNodeDependencies, task_parts
+from adapters.external_agents.workflow_node import ExternalAgentNodeDependencies, task_parts
 from core.app.entities.app_invoke_entities import InvokeFrom
-from core.workflow.node_factory import DifyNodeFactory
 from extensions.ext_application_services import ApplicationServices
 from graphon.node_events.node import PauseRequestedEvent
 from graphon.runtime import RuntimeState, VariablePool
@@ -14,6 +13,8 @@ from repositories.external_agents.observability_repository import ExternalObserv
 from services.external_agents.io_contracts import OutputField, OutputFieldKind
 from services.external_agents.traceability import TraceLimits
 from services.external_agents.workflow_runtime import ExternalNodeJob, ExternalOutputDeclaration
+from tests.helpers.external_agent_node import ExternalAgentNode
+from tests.helpers.node_factory import DifyNodeFactory
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.unit_tests.repositories.external_agents import test_runtime_repository as runtime_fixtures
 from tests.unit_tests.repositories.external_agents.test_runtime_repository import (

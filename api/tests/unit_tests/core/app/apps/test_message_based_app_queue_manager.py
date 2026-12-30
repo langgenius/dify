@@ -137,7 +137,6 @@ class TestMessageBasedAppQueueManager:
         manager = chatflow_manager
         with (
             patch("core.app.apps.execution_coordinator.redis_client") as execution_redis,
-            patch("core.app.apps.execution_coordinator.send_abort_command") as send_abort_command,
         ):
             manager.publish(QueueWorkflowStartedEvent(), PublishFrom.APPLICATION_MANAGER)
             listener = manager.listen()
@@ -161,4 +160,3 @@ class TestMessageBasedAppQueueManager:
             watchdog.join(timeout=1)
             assert not watchdog.is_alive()
             execution_redis.setex.assert_not_called()
-            send_abort_command.assert_not_called()

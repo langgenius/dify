@@ -1,10 +1,8 @@
 import json
-import threading
 import uuid
-from collections import defaultdict
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Callable, Generator
 from datetime import timedelta
-from typing import Any, override
+from typing import override
 from unittest.mock import MagicMock, create_autospec
 
 import pytest
@@ -13,16 +11,12 @@ from pytest_mock import MockerFixture
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-import services.app_generate_service as ags_module
-from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
-from core.app.apps.message_generator import MessageGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import rate_limit as rate_limit_module
 from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
 from core.errors.error import AppInvokeQuotaExceededError
 from enums import CloudPlan, DeploymentEdition, QuotaType
 from extensions.ext_database import db
-from libs.broadcast_channel.redis.streams_channel import StreamsBroadcastChannel
 from models.account import Account
 from models.enums import AppStatus
 from models.model import App, AppMode
@@ -39,14 +33,11 @@ from services.errors.app import (
 from services.feature_service import FeatureService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.quota_service import QuotaService
-from tasks.app_generate.workflow_execute_task import AppExecutionParams
-from tests.helpers.unit.config_override import apply_config_overrides
 
 """
 Comprehensive unit tests for services.app_generate_service.AppGenerateService.
 
 Covers:
-  - _build_streaming_task_on_subscribe  (streams / pubsub / exception / idempotency)
   - generate                           (COMPLETION / AGENT_CHAT / CHAT / ADVANCED_CHAT / WORKFLOW / invalid mode,
                                          streaming & blocking, billing, quota-refund-on-error, rate_limit.exit)
   - _get_max_active_requests            (all limit combos)
@@ -60,26 +51,6 @@ Covers:
 # ---------------------------------------------------------------------------
 # Helpers / Fakes
 # ---------------------------------------------------------------------------
-# What a run job passes for a streamed graph run: the run id it chose and its wait as the stream's idle timeout.
-CHOSEN_RUN: dict[str, Any] = {"streamed_run_id": "chosen-run", "stream_idle_timeout": 7}
-
-
-def _assert_run_id_and_idle_timeout(
-    new_spy: MagicMock, retrieve_spy: MagicMock, mode: AppMode, run_id: str, given: Mapping[str, Any]
-) -> None:
-    """Without the run job's arguments the calls are the ones made before them: a fresh uuid4 for the run and core's
-    own idle timeout. With them, the run takes the chosen id and the stream the given idle timeout."""
-    chosen = new_spy.call_args.kwargs["workflow_run_id"]
-    retrieved = retrieve_spy.call_args
-    if not given:
-        assert uuid.UUID(chosen).version == 4
-        assert retrieved.args == (mode, run_id)
-        assert set(retrieved.kwargs) == {"on_subscribe"}
-        return
-    assert chosen == given["streamed_run_id"]
-    assert retrieved.kwargs["idle_timeout"] == given["stream_idle_timeout"]
-
-
 class _DummyRateLimit:
     """Minimal stand-in for RateLimit that never touches Redis.
 
@@ -244,134 +215,7 @@ class _RateLimitRedis:
 
 
 # ---------------------------------------------------------------------------
-# _build_streaming_task_on_subscribe
-# ---------------------------------------------------------------------------
-class _FakeTimer:
-    def __init__(self, interval: float, function: Callable[[], bool]) -> None:
-        self.interval = interval
-        self.function = function
-        self.daemon = False
-        self.started = False
-        self.cancelled = False
-
-    def start(self) -> None:
-        self.started = True
-
-    def cancel(self) -> None:
-        self.cancelled = True
-
-
-def _unexpected_timer(interval: float, function: Callable[[], bool]) -> _FakeTimer:
-    raise AssertionError("streams must not create a fallback timer")
-
-
 class TestAppGenerateServiceCases:
-    class TestBuildStreamingTaskOnSubscribe:
-        def test_streams_starts_only_when_hook_is_invoked_without_creating_timer(
-            self, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
-        ) -> None:
-            config_overrides(PUBSUB_REDIS_CHANNEL_TYPE="streams")
-
-            monkeypatch.setattr(ags_module.threading, "Timer", _unexpected_timer)
-            called: list[int] = []
-
-            on_subscribe = AppGenerateService._build_streaming_task_on_subscribe(lambda: called.append(1))
-
-            assert called == []
-            on_subscribe()
-            on_subscribe()
-            assert called == [1]
-
-        @pytest.mark.parametrize("channel_type", ["pubsub", "sharded"])
-        def test_pubsub_transports_keep_subscribe_hook_and_fallback_timer(
-            self,
-            monkeypatch: pytest.MonkeyPatch,
-            channel_type: str,
-            config_overrides: Callable[..., None],
-        ) -> None:
-            config_overrides(PUBSUB_REDIS_CHANNEL_TYPE=channel_type)
-            timers: list[_FakeTimer] = []
-
-            def build_timer(interval: float, function: Callable[[], bool]) -> _FakeTimer:
-                timer = _FakeTimer(interval, function)
-                timers.append(timer)
-                return timer
-
-            monkeypatch.setattr(ags_module.threading, "Timer", build_timer)
-            called: list[int] = []
-
-            on_subscribe = AppGenerateService._build_streaming_task_on_subscribe(lambda: called.append(1))
-
-            assert called == []
-            assert len(timers) == 1
-            assert timers[0].interval == ags_module.SSE_TASK_START_FALLBACK_MS / 1000.0
-            assert timers[0].started is True
-
-            on_subscribe()
-
-            assert called == [1]
-            assert timers[0].cancelled is True
-
-        def test_pubsub_fallback_starts_task_if_hook_is_never_invoked(
-            self, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
-        ) -> None:
-            config_overrides(PUBSUB_REDIS_CHANNEL_TYPE="pubsub")
-            timers: list[_FakeTimer] = []
-
-            def build_timer(interval: float, function: Callable[[], bool]) -> _FakeTimer:
-                timer = _FakeTimer(interval, function)
-                timers.append(timer)
-                return timer
-
-            monkeypatch.setattr(ags_module.threading, "Timer", build_timer)
-            called: list[int] = []
-            on_subscribe = AppGenerateService._build_streaming_task_on_subscribe(lambda: called.append(1))
-
-            assert timers[0].function() is True
-            on_subscribe()
-            assert called == [1]
-
-        def test_streams_retries_after_enqueue_failure(
-            self, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
-        ) -> None:
-            config_overrides(PUBSUB_REDIS_CHANNEL_TYPE="streams")
-            monkeypatch.setattr(ags_module.threading, "Timer", _unexpected_timer)
-            call_count = 0
-
-            def _bad() -> None:
-                nonlocal call_count
-                call_count += 1
-                if call_count == 1:
-                    raise RuntimeError("boom")
-
-            on_subscribe = AppGenerateService._build_streaming_task_on_subscribe(_bad)
-            on_subscribe()
-            assert call_count == 1
-            on_subscribe()
-            assert call_count == 2
-
-        def test_concurrent_subscribe_only_starts_once(
-            self, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
-        ) -> None:
-            config_overrides(PUBSUB_REDIS_CHANNEL_TYPE="streams")
-            monkeypatch.setattr(ags_module.threading, "Timer", _unexpected_timer)
-            call_count = 0
-
-            def _inc() -> None:
-                nonlocal call_count
-                call_count += 1
-
-            cb = AppGenerateService._build_streaming_task_on_subscribe(_inc)
-            threads = [threading.Thread(target=cb) for _ in range(10)]
-            for t in threads:
-                t.start()
-            for t in threads:
-                t.join()
-            assert call_count == 1
-
-    # ---------------------------------------------------------------------------
-    # _get_max_active_requests
-    # ---------------------------------------------------------------------------
     class TestGetMaxActiveRequests:
         def test_both_zero_returns_zero(self, config_overrides: Callable[..., None]) -> None:
             config_overrides(APP_MAX_ACTIVE_REQUESTS=0, APP_DEFAULT_ACTIVE_REQUESTS=0)
@@ -532,108 +376,31 @@ class TestAppGenerateServiceCases:
             gen_spy.assert_called_once()
             assert constructor.call_args.kwargs["knowledge_retrieval"] is self.knowledge_retrieval
 
-        # -- ADVANCED_CHAT blocking ---------------------------------------------
-        def test_advanced_chat_blocking(self, mocker: MockerFixture) -> None:
-            constructor = mocker.patch(
-                "services.app_generate_service.AdvancedChatAppGenerator.__init__",
-                return_value=None,
-            )
+        @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+        @pytest.mark.parametrize("streaming", [True, False])
+        def test_runner_dispatch(self, mode: AppMode, streaming: bool, mocker: MockerFixture) -> None:
             workflow = _make_workflow()
             mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-
-            retrieve_spy = mocker.patch("services.app_generate_service.AdvancedChatAppGenerator.retrieve_events")
-            gen_spy = mocker.patch(
-                "services.app_generate_service.AdvancedChatAppGenerator.generate",
-                return_value={"result": "advanced-blocking"},
+            build = mocker.patch(
+                "services.app_generate_service."
+                + ("selected_request" if mode == AppMode.WORKFLOW else "selected_chatflow_request")
             )
-            mocker.patch(
-                "services.app_generate_service.AdvancedChatAppGenerator.convert_to_event_stream",
-                side_effect=lambda x: x,
-            )
-
-            session = self.session
+            dispatch = mocker.patch("services.app_generate_service.dispatch_remote", return_value={"result": "ok"})
             result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
-                app_model=_make_app(AppMode.ADVANCED_CHAT),
+                app_model=_make_app(mode),
                 user=_make_user(),
-                args={"workflow_id": None, "query": "hi", "inputs": {}},
+                args={"inputs": {}, "query": "hi"},
                 invoke_from=InvokeFrom.SERVICE_API,
-                streaming=False,
-                session=session,
-            )
-            assert result == {"result": "advanced-blocking"}
-            call_kwargs = gen_spy.call_args.kwargs
-            assert call_kwargs.get("streaming") is False
-            assert call_kwargs["session"] is session
-            retrieve_spy.assert_not_called()
-            assert constructor.call_args.kwargs["knowledge_retrieval"] is self.knowledge_retrieval
-
-        # -- ADVANCED_CHAT streaming --------------------------------------------
-        @pytest.mark.parametrize("given", [{}, CHOSEN_RUN], ids=["as before", "run id and idle timeout given"])
-        def test_advanced_chat_streaming(
-            self, mocker: MockerFixture, config_overrides: Callable[..., None], given: dict[str, Any]
-        ) -> None:
-            config_overrides(PUBSUB_REDIS_CHANNEL_TYPE="streams")
-            workflow = _make_workflow()
-            mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-            new_spy = mocker.patch(
-                "services.app_generate_service.AppExecutionParams.new",
-                return_value=MagicMock(workflow_run_id="wfr-1", model_dump_json=MagicMock(return_value="{}")),
-            )
-            delay_spy = mocker.patch("services.app_generate_service.workflow_based_app_execution_task.delay")
-            retrieve_spy = mocker.patch(
-                "services.app_generate_service.AdvancedChatAppGenerator.retrieve_events",
-                return_value=iter([]),
-            )
-
-            AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
-                app_model=_make_app(AppMode.ADVANCED_CHAT),
-                user=_make_user(),
-                args={"workflow_id": None, "query": "hi", "inputs": {}},
-                invoke_from=InvokeFrom.SERVICE_API,
-                streaming=True,
+                streaming=streaming,
                 session=self.session,
-                **given,
+                streamed_run_id="chosen-run",
             )
-            # In streaming mode it should go through retrieve_events, not generate
-            retrieve_spy.assert_called_once()
-            _assert_run_id_and_idle_timeout(new_spy, retrieve_spy, AppMode.ADVANCED_CHAT, "wfr-1", given)
-            # Dispatch is gated on subscribe; simulate the SSE layer entering the
-            # subscription, which is what actually invokes on_subscribe.
-            on_subscribe = retrieve_spy.call_args.kwargs["on_subscribe"]
-            on_subscribe()
-            delay_spy.assert_called_once()
-
-        # -- WORKFLOW blocking --------------------------------------------------
-        def test_workflow_blocking(self, mocker: MockerFixture) -> None:
-            constructor = mocker.patch(
-                "services.app_generate_service.WorkflowAppGenerator.__init__",
-                return_value=None,
-            )
-            workflow = _make_workflow()
-            mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-            gen_spy = mocker.patch(
-                "services.app_generate_service.WorkflowAppGenerator.generate",
-                return_value={"result": "workflow-blocking"},
-            )
-            mocker.patch(
-                "services.app_generate_service.WorkflowAppGenerator.convert_to_event_stream",
-                side_effect=lambda x: x,
-            )
-
-            session = self.session
-            result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
-                app_model=_make_app(AppMode.WORKFLOW),
-                user=_make_user(),
-                args={"inputs": {}},
-                invoke_from=InvokeFrom.SERVICE_API,
-                streaming=False,
-                session=session,
-            )
-            assert result == {"result": "workflow-blocking"}
-            call_kwargs = gen_spy.call_args.kwargs
-            assert call_kwargs.get("pause_state_config") is not None
-            assert call_kwargs["pause_state_config"].state_owner_user_id == "owner-id"
-            assert constructor.call_args.kwargs["knowledge_retrieval"] is self.knowledge_retrieval
+            assert result == {"result": "ok"}
+            run_id = build.call_args.kwargs["run_id"]
+            assert run_id == "chosen-run" if streaming else uuid.UUID(run_id).version == 4
+            assert dispatch.call_args.args == (build.return_value,)
+            assert dispatch.call_args.kwargs["chat"] == (mode == AppMode.ADVANCED_CHAT)
+            assert dispatch.call_args.kwargs["streaming"] == streaming
 
         def test_workflow_blocking_releases_caller_session_before_the_run(
             self, mocker: MockerFixture, sqlite_session: Session
@@ -653,15 +420,16 @@ class TestAppGenerateServiceCases:
                 assert workflow is not None
                 return workflow
 
-            def run_workflow(*_args: object, workflow: Workflow, **_kwargs: object) -> dict[str, str]:
+            def run_workflow(workflow: Workflow, **_kwargs: object) -> dict[str, str]:
                 in_transaction_during_run.append(sqlite_session.in_transaction())
                 workflows_seen.append(workflow)
                 return {"result": workflow.created_by}
 
             mocker.patch.object(AppGenerateService, "_get_workflow", side_effect=load_workflow)
-            mocker.patch("services.app_generate_service.WorkflowAppGenerator.generate", side_effect=run_workflow)
+            mocker.patch("services.app_generate_service.selected_request", side_effect=lambda **kw: kw["workflow"])
+            mocker.patch("services.app_generate_service.dispatch_remote", side_effect=run_workflow)
             mocker.patch(
-                "services.app_generate_service.WorkflowAppGenerator.convert_to_event_stream",
+                "services.app_generate_service.RunnerInputs.convert_to_event_stream",
                 side_effect=lambda x: x,
             )
             expire_on_commit = sqlite_session.expire_on_commit
@@ -696,7 +464,7 @@ class TestAppGenerateServiceCases:
         ) -> None:
             workflow = _make_workflow(node_types=(node_type,))
             mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-            generate = mocker.patch("services.app_generate_service.WorkflowAppGenerator.generate")
+            generate = mocker.patch("services.app_generate_service.dispatch_remote")
 
             with pytest.raises(TriggerWorkflowServiceModeUnavailableError):
                 AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
@@ -710,7 +478,7 @@ class TestAppGenerateServiceCases:
 
             generate.assert_not_called()
 
-        @pytest.mark.parametrize("invoke_from", [InvokeFrom.TRIGGER, InvokeFrom.DEBUGGER])
+        @pytest.mark.parametrize("invoke_from", [InvokeFrom.DEBUGGER])
         @pytest.mark.parametrize("node_type", ["trigger-plugin", "trigger-schedule", "trigger-webhook"])
         def test_trigger_workflow_allows_trigger_execution_and_draft_tests(
             self,
@@ -720,12 +488,13 @@ class TestAppGenerateServiceCases:
         ) -> None:
             workflow = _make_workflow(node_types=(node_type,))
             mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
+            mocker.patch("services.app_generate_service.selected_draft_request")
             generate = mocker.patch(
-                "services.app_generate_service.WorkflowAppGenerator.generate",
+                "services.app_generate_service.dispatch_remote",
                 return_value={"result": "trigger"},
             )
             mocker.patch(
-                "services.app_generate_service.WorkflowAppGenerator.convert_to_event_stream",
+                "services.app_generate_service.RunnerInputs.convert_to_event_stream",
                 side_effect=lambda value: value,
             )
 
@@ -745,12 +514,13 @@ class TestAppGenerateServiceCases:
             workflow_id = str(uuid.uuid4())
             workflow = _make_workflow(workflow_id=workflow_id, node_types=("start",))
             get_workflow = mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
+            mocker.patch("services.app_generate_service.selected_request")
             mocker.patch(
-                "services.app_generate_service.WorkflowAppGenerator.generate",
+                "services.app_generate_service.dispatch_remote",
                 return_value={"result": "version"},
             )
             mocker.patch(
-                "services.app_generate_service.WorkflowAppGenerator.convert_to_event_stream",
+                "services.app_generate_service.RunnerInputs.convert_to_event_stream",
                 side_effect=lambda value: value,
             )
             app = _make_app(AppMode.WORKFLOW)
@@ -767,45 +537,6 @@ class TestAppGenerateServiceCases:
 
             assert result == {"result": "version"}
             get_workflow.assert_called_once_with(app, InvokeFrom.SERVICE_API, workflow_id, session=session)
-
-        # -- WORKFLOW streaming -------------------------------------------------
-        @pytest.mark.parametrize("given", [{}, CHOSEN_RUN], ids=["as before", "run id and idle timeout given"])
-        def test_workflow_streaming(
-            self, mocker: MockerFixture, config_overrides: Callable[..., None], given: dict[str, Any]
-        ) -> None:
-            config_overrides(PUBSUB_REDIS_CHANNEL_TYPE="streams")
-            workflow = _make_workflow()
-            mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-            new_spy = mocker.patch(
-                "services.app_generate_service.AppExecutionParams.new",
-                return_value=MagicMock(workflow_run_id="wfr-2", model_dump_json=MagicMock(return_value="{}")),
-            )
-            delay_spy = mocker.patch("services.app_generate_service.workflow_based_app_execution_task.delay")
-            retrieve_spy = mocker.patch(
-                "services.app_generate_service.MessageBasedAppGenerator.retrieve_events",
-                return_value=iter([]),
-            )
-            mocker.patch(
-                "services.app_generate_service.WorkflowAppGenerator.convert_to_event_stream",
-                side_effect=lambda x: x,
-            )
-
-            AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
-                app_model=_make_app(AppMode.WORKFLOW),
-                user=_make_user(),
-                args={"inputs": {}},
-                invoke_from=InvokeFrom.SERVICE_API,
-                streaming=True,
-                session=self.session,
-                **given,
-            )
-            retrieve_spy.assert_called_once()
-            _assert_run_id_and_idle_timeout(new_spy, retrieve_spy, AppMode.WORKFLOW, "wfr-2", given)
-            # Dispatch is gated on subscribe; simulate the SSE layer entering the
-            # subscription, which is what actually invokes on_subscribe.
-            on_subscribe = retrieve_spy.call_args.kwargs["on_subscribe"]
-            on_subscribe()
-            delay_spy.assert_called_once()
 
         # -- Invalid mode -------------------------------------------------------
         def test_invalid_mode_raises(self, mocker: MockerFixture) -> None:
@@ -829,16 +560,11 @@ class TestAppGenerateServiceCases:
             workflow = _make_workflow()
             get_workflow = mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
             prepare = mocker.patch("services.app_generate_service.prepare_web_connection_execution", return_value=None)
-            generator_name = "WorkflowAppGenerator" if mode == AppMode.WORKFLOW else "AdvancedChatAppGenerator"
-            generate = mocker.patch(f"services.app_generate_service.{generator_name}.generate", return_value={})
-            mocker.patch(
-                "services.app_generate_service.MessageBasedAppGenerator.retrieve_events", return_value=iter(())
+            generate = mocker.patch(
+                "services.app_generate_service."
+                + ("selected_request" if mode == AppMode.WORKFLOW else "selected_chatflow_request")
             )
-            mocker.patch(
-                f"services.app_generate_service.{generator_name}.convert_to_event_stream",
-                side_effect=lambda value: value,
-            )
-            params = mocker.spy(AppExecutionParams, "new")
+            mocker.patch("services.app_generate_service.dispatch_remote", return_value={})
             app = _make_app(mode)
             requested_id = str(uuid.uuid4())
             AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
@@ -852,7 +578,7 @@ class TestAppGenerateServiceCases:
             get_workflow.assert_called_once_with(app, InvokeFrom.WEB_APP, None, session=self.session)
             assert prepare.call_args.kwargs["workflow"] is workflow
             assert prepare.call_args.kwargs["args"]["connection_revision"] == requested_id
-            forwarded = params.call_args.kwargs if streaming else generate.call_args.kwargs
+            forwarded = generate.call_args.kwargs
             assert forwarded["workflow"] is workflow
             assert "workflow_id" not in forwarded["args"]
             assert "connection_revision" not in forwarded["args"]
@@ -886,7 +612,8 @@ class TestAppGenerateServiceCases:
                 if termination == "error":
                     raise RuntimeError("stream failed")
 
-            monkeypatch.setattr(MessageBasedAppGenerator, "retrieve_events", retrieve_events)
+            monkeypatch.setattr("services.app_generate_service.selected_draft_request", lambda **_kw: object())
+            monkeypatch.setattr("services.app_generate_service.dispatch_remote", retrieve_events)
             app = _make_app(app_mode, max_active_requests=1)
 
             def generate() -> RateLimitGenerator:
@@ -1216,255 +943,21 @@ class TestAppGenerateServiceCases:
     # ---------------------------------------------------------------------------
     # generate_single_iteration
     # ---------------------------------------------------------------------------
-    class TestGenerateSingleIteration(_RealSessionTest):
-        def test_advanced_chat_mode(self, mocker: MockerFixture) -> None:
-            constructor = mocker.patch(
-                "services.app_generate_service.AdvancedChatAppGenerator.__init__",
-                return_value=None,
-            )
-            workflow = _make_workflow()
-            mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-            mocker.patch(
-                "services.app_generate_service.AdvancedChatAppGenerator.convert_to_event_stream",
-                side_effect=lambda x: x,
-            )
-            iter_spy = mocker.patch(
-                "services.app_generate_service.AdvancedChatAppGenerator.single_iteration_generate",
-                return_value={"event": "iteration"},
-            )
-            app = _make_app(AppMode.ADVANCED_CHAT)
-            session = self.session
-            result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate_single_iteration(
-                app_model=app,
-                user=_make_user(),
-                node_id="n1",
-                args={"k": "v"},
-                session=session,
-            )
-            iter_spy.assert_called_once()
-            assert iter_spy.call_args.kwargs["session"] is session
-            assert result == {"event": "iteration"}
-            assert constructor.call_args.kwargs["knowledge_retrieval"] is self.knowledge_retrieval
-
-        def test_workflow_mode(self, mocker: MockerFixture) -> None:
-            constructor = mocker.patch(
-                "services.app_generate_service.WorkflowAppGenerator.__init__",
-                return_value=None,
-            )
-            workflow = _make_workflow()
-            mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-            mocker.patch(
-                "services.app_generate_service.AdvancedChatAppGenerator.convert_to_event_stream",
-                side_effect=lambda x: x,
-            )
-            iter_spy = mocker.patch(
-                "services.app_generate_service.WorkflowAppGenerator.single_iteration_generate",
-                return_value={"event": "wf-iteration"},
-            )
-            app = _make_app(AppMode.WORKFLOW)
-            session = self.session
-            result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate_single_iteration(
-                app_model=app,
-                user=_make_user(),
-                node_id="n1",
-                args={"k": "v"},
-                session=session,
-            )
-            iter_spy.assert_called_once()
-            assert iter_spy.call_args.kwargs["session"] is session
-            assert result == {"event": "wf-iteration"}
-            assert constructor.call_args.kwargs["knowledge_retrieval"] is self.knowledge_retrieval
-
-        def test_invalid_mode_raises(self, mocker: MockerFixture) -> None:
-            app = _make_app(AppMode.CHAT)
-            with pytest.raises(ValueError, match="Invalid app mode"):
-                AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate_single_iteration(
-                    app_model=app, user=_make_user(), node_id="n1", args={}, session=self.session
-                )
-
-    # ---------------------------------------------------------------------------
-    # generate_single_loop
-    # ---------------------------------------------------------------------------
-    class TestGenerateSingleLoop(_RealSessionTest):
-        def test_advanced_chat_mode(self, mocker: MockerFixture) -> None:
-            constructor = mocker.patch(
-                "services.app_generate_service.AdvancedChatAppGenerator.__init__",
-                return_value=None,
-            )
-            workflow = _make_workflow()
-            mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-            mocker.patch(
-                "services.app_generate_service.AdvancedChatAppGenerator.convert_to_event_stream",
-                side_effect=lambda x: x,
-            )
-            loop_spy = mocker.patch(
-                "services.app_generate_service.AdvancedChatAppGenerator.single_loop_generate",
-                return_value={"event": "loop"},
-            )
-            app = _make_app(AppMode.ADVANCED_CHAT)
-            session = self.session
-            result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate_single_loop(
-                app_model=app,
-                user=_make_user(),
-                node_id="n1",
-                args=MagicMock(),
-                session=session,
-            )
-            loop_spy.assert_called_once()
-            assert loop_spy.call_args.kwargs["session"] is session
-            assert result == {"event": "loop"}
-            assert constructor.call_args.kwargs["knowledge_retrieval"] is self.knowledge_retrieval
-
-        def test_workflow_mode(self, mocker: MockerFixture) -> None:
-            constructor = mocker.patch(
-                "services.app_generate_service.WorkflowAppGenerator.__init__",
-                return_value=None,
-            )
-            workflow = _make_workflow()
-            mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-            mocker.patch(
-                "services.app_generate_service.AdvancedChatAppGenerator.convert_to_event_stream",
-                side_effect=lambda x: x,
-            )
-            loop_spy = mocker.patch(
-                "services.app_generate_service.WorkflowAppGenerator.single_loop_generate",
-                return_value={"event": "wf-loop"},
-            )
-            app = _make_app(AppMode.WORKFLOW)
-            session = self.session
-            result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate_single_loop(
-                app_model=app,
-                user=_make_user(),
-                node_id="n1",
-                args=MagicMock(),
-                session=session,
-            )
-            loop_spy.assert_called_once()
-            assert loop_spy.call_args.kwargs["session"] is session
-            assert result == {"event": "wf-loop"}
-            assert constructor.call_args.kwargs["knowledge_retrieval"] is self.knowledge_retrieval
-
-        def test_invalid_mode_raises(self, mocker: MockerFixture) -> None:
-            app = _make_app(AppMode.COMPLETION)
-            with pytest.raises(ValueError, match="Invalid app mode"):
-                AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate_single_loop(
-                    app_model=app, user=_make_user(), node_id="n1", args=MagicMock(), session=self.session
-                )
-
-    # ---------------------------------------------------------------------------
-    # generate_more_like_this
-    # ---------------------------------------------------------------------------
-
-
-# ------------------------------------
-# Fakes for Redis Streams (XADD/XREAD)
-# ------------------------------------
-class _FakeStreams:
-    def __init__(self) -> None:
-        # key -> list[(id, {field: value})]
-        self._data: dict[str, list[tuple[str, dict[object, object]]]] = defaultdict(list)
-        self._seq: dict[str, int] = defaultdict(int)
-        # Mirrors real Redis: "$" resolves once, to the tail of the stream at the moment
-        # the first xread naming it is issued -- entries added earlier are never seen.
-        self._dollar_snapshots: dict[str, int] = {}
-
-    def xadd(self, key: str, fields: dict[object, object], *, maxlen: int | None = None) -> str:
-        # maxlen is accepted for API compatibility with redis-py; ignored in this test double
-        self._seq[key] += 1
-        eid = f"{self._seq[key]}-0"
-        self._data[key].append((eid, fields))
-        return eid
-
-    def expire(self, key: str, seconds: int) -> None:
-        # no-op for tests
-        return None
-
-    def xrevrange(self, key: str, count: int | None = None) -> list[tuple[str, dict[object, object]]]:
-        entries = list(reversed(self._data.get(key, [])))
-        if count is not None:
-            entries = entries[:count]
-        return entries
-
-    def xread(
-        self, streams: dict[str, bytes | str], block: int | None = None, count: int | None = None
-    ) -> list[tuple[str, list[tuple[str, dict[object, object]]]]]:
-        assert len(streams) == 1
-        key, last_id = next(iter(streams.items()))
-        entries = self._data.get(key, [])
-        start = 0
-        if last_id == "$":
-            start = self._dollar_snapshots.setdefault(key, len(entries))
-        elif last_id != "0-0":
-            for i, (eid, _f) in enumerate(entries):
-                if eid == last_id:
-                    start = i + 1
-                    break
-        if start >= len(entries):
-            return []
-        end = len(entries) if count is None else min(len(entries), start + count)
-        return [(key, entries[start:end])]
-
-
-type JsonValue = str | int | float | bool | None | list[JsonValue] | dict[str, JsonValue]
-
-
-def _publish_events(app_mode: AppMode, run_id: str, events: Sequence[Mapping[str, JsonValue]]) -> None:
-    # Publish events to the same topic used by MessageGenerator
-    topic = MessageGenerator.get_response_topic(app_mode, run_id)
-    for ev in events:
-        topic.publish(json.dumps(ev).encode())
-
-
-class TestAppGenerateServiceStreamingIntegrationCases:
-    @staticmethod
-    @pytest.fixture
-    def _patch_get_channel_streams(monkeypatch: pytest.MonkeyPatch) -> None:
-
-        fake = _FakeStreams()
-        # _FakeStreams implements only the Redis commands the channel uses.
-        chan = StreamsBroadcastChannel(fake, retention_seconds=60)  # pyrefly: ignore[bad-argument-type]
-
-        def _get_channel() -> StreamsBroadcastChannel:
-            return chan
-
-        # Patch the source and the imported aliases used by MessageGenerator / MessageBasedAppGenerator
-        monkeypatch.setattr("extensions.ext_redis.get_pubsub_broadcast_channel", lambda: chan)
-        monkeypatch.setattr("core.app.apps.message_generator.get_pubsub_broadcast_channel", lambda: chan)
-        monkeypatch.setattr("core.app.apps.message_based_app_generator.get_pubsub_broadcast_channel", lambda: chan)
-        apply_config_overrides(monkeypatch, PUBSUB_REDIS_CHANNEL_TYPE="streams")
-
-    @staticmethod
-    @pytest.mark.usefixtures("_patch_get_channel_streams")
-    def test_streams_full_flow_prepublish_and_replay() -> None:
-        """Regression test for dify#40948: `workflow_started` dropped for concurrent streaming
-        runs on the streams transport.
-
-        `start_task` is invoked via `on_subscribe` after entering the subscription and publishes
-        both events synchronously, before the listener thread necessarily gets a chance to run its
-        first `xread`. `_StreamsSubscription` fixes its read boundary synchronously before spawning
-        that thread, so neither event is dropped.
-        """
-        app_mode = AppMode.WORKFLOW
-        run_id = str(uuid.uuid4())
-
-        events = [{"event": "workflow_started"}, {"event": "workflow_finished"}]
-
-        def start_task() -> None:
-            _publish_events(app_mode, run_id, events)
-
-        # MessageBasedAppGenerator is what AppGenerateService actually dispatches WORKFLOW /
-        # ADVANCED_CHAT streaming runs through in production.
-        on_subscribe = AppGenerateService._build_streaming_task_on_subscribe(start_task)
-
-        gen = MessageBasedAppGenerator.retrieve_events(app_mode, run_id, idle_timeout=2.0, on_subscribe=on_subscribe)
-
-        received = []
-        for msg in gen:
-            if isinstance(msg, str):
-                # skip ping events
-                continue
-            received.append(msg)
-            if msg.get("event") == "workflow_finished":
-                break
-
-        assert [m.get("event") for m in received] == ["workflow_started", "workflow_finished"]
+    class TestContainer(_RealSessionTest):
+        @pytest.mark.parametrize("mode", [AppMode.ADVANCED_CHAT, AppMode.WORKFLOW, AppMode.CHAT])
+        @pytest.mark.parametrize("kind", ["single_loop", "single_iteration"])
+        def test_run(self, mocker: MockerFixture, mode: AppMode, kind: str) -> None:
+            mocker.patch.object(AppGenerateService, "_get_workflow", return_value=_make_workflow())
+            build = mocker.patch("services.app_generate_service.selected_single_container_request")
+            dispatch = mocker.patch("services.app_generate_service.dispatch_remote", return_value={"ok": True})
+            service = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval)
+            run = service.generate_single_loop if kind == "single_loop" else service.generate_single_iteration
+            if mode == AppMode.CHAT:
+                with pytest.raises(ValueError, match="Invalid app mode"):
+                    run(_make_app(mode), _make_user(), "node", MagicMock(), session=self.session)
+                dispatch.assert_not_called()
+            else:
+                assert run(_make_app(mode), _make_user(), "node", MagicMock(), session=self.session) == {"ok": True}
+                assert build.call_args.kwargs["execution_mode"] == kind
+                assert build.call_args.kwargs["node_id"] == "node"
+                assert dispatch.call_args.args == (build.return_value,)

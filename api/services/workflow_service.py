@@ -2,11 +2,11 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 
 from pydantic import ValidationError
 from sqlalchemy import and_, exists, inspect, or_, select
@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from constants.trigger import is_trigger_node_type
-from constants.workflow_agent import WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
 from core.app.file_access import DatabaseFileAccessController
@@ -33,12 +32,6 @@ from core.workflow.llm_environment_variable import (
     should_resolve_llm_model_selector,
     validate_llm_environment_model_references,
 )
-from core.workflow.node_execution_process_data import recover_agent_input_text_truncations
-from core.workflow.node_factory import (
-    LATEST_VERSION,
-    get_node_type_classes_mapping,
-    is_start_node_type,
-)
 from core.workflow.node_runtime import (
     apply_dify_debug_email_recipient,
 )
@@ -54,14 +47,10 @@ from core.workflow.nodes.human_input.entities import FormInputConfig, HumanInput
 from core.workflow.nodes.human_input.enums import HumanInputFormKind
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.system_variables import (
-    SystemVariableKey,
     build_bootstrap_variables,
-    build_system_variables,
     default_system_variables,
-    system_variable_selector,
 )
-from core.workflow.variable_pool_initializer import add_node_inputs_to_pool, add_variables_to_pool
-from core.workflow.workflow_entry import WorkflowEntry
+from core.workflow.variable_pool_initializer import add_variables_to_pool
 from domain.workflow.agent_node import is_dify_agent_node_data
 from enterprise.telemetry.draft_trace import enqueue_draft_node_execution_trace
 from enums import CloudPlan, DeploymentEdition
@@ -70,28 +59,14 @@ from extensions.application_services.agent_retirement import retire_unowned_work
 from extensions.ext_database import db
 from extensions.ext_storage import storage
 from factories.file_factory import build_from_mapping, build_from_mappings
-from graphon.engine_events import (
-    NodeEvent,
-    NodeRunFailedEvent,
-    NodeRunPauseRequestedEvent,
-    NodeRunStartedEvent,
-    NodeRunSucceededEvent,
-)
 from graphon.entities import WorkflowNodeExecution
 from graphon.entities.graph_config import NodeConfigDict
-from graphon.entities.pause_reason import ExternalWait
 from graphon.enums import (
-    ErrorStrategy,
     NodeType,
-    WorkflowNodeExecutionMetadataKey,
     WorkflowNodeExecutionStatus,
 )
-from graphon.errors import WorkflowNodeRunFailedError
 from graphon.file import File
-from graphon.node_events import NodeRunResult
 from graphon.nodes import BuiltinNodeTypes
-from graphon.nodes.base.node import Node
-from graphon.nodes.container_effects import ContainerAwaitRequest
 from graphon.nodes.http_request import HTTP_REQUEST_CONFIG_FILTER_KEY, build_http_request_config
 from graphon.nodes.llm.entities import ModelConfig
 from graphon.nodes.start.entities import StartNodeData
@@ -99,8 +74,7 @@ from graphon.runtime import VariablePool
 from graphon.variable_loader import load_into_variable_pool
 from graphon.variables import SecretSegment, VariableBase
 from graphon.variables.input_entities import VariableEntityType
-from graphon.variables.variables import Variable
-from libs.datetime_utils import naive_utc_now, to_utc_timestamp
+from libs.datetime_utils import naive_utc_now
 from libs.helper import escape_like_pattern
 from machinery.context import RequestContext
 from models import Account
@@ -141,7 +115,6 @@ from services.errors.evaluation import (
     EvaluationPlanRequiredError,
 )
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
-from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 from services.external_agents.workflow_runtime import is_external_node
 from services.feature_service import FeatureService
 from services.file_adapters import build_file_service
@@ -149,6 +122,10 @@ from services.human_input_service import HumanInputService
 from services.system_feature_service import SystemFeatureService
 from services.workflow.draft_creation_lock import lock_draft_creation
 from services.workflow.environment_variable_patch import merge_environment_variable_patch
+from services.workflow.node_schemas import (
+    LATEST_VERSION,
+    get_node_type_classes_mapping,
+)
 from services.workflow.tool_credential_validation import check_tool_credentials
 from services.workflow.tool_credentials import (
     ToolCredentialConfig,
@@ -158,8 +135,7 @@ from services.workflow.tool_credentials import (
 )
 from services.workflow.tree_depth import validate_workflow_tree_depth
 from services.workflow.workflow_converter import WorkflowConverter
-from services.workflow_node_variables import get_human_input_form_variable_mapping
-from services.workflow_run_agg import WorkflowRunAgg
+from services.workflow_node_variables import get_human_input_form_variable_mapping, map_debug_inputs
 from services.workflow_version_number_service import allocate_version_number
 
 from .human_input_delivery_test_service import (
@@ -171,9 +147,6 @@ from .human_input_delivery_test_service import (
 )
 from .workflow_draft_variable_service import DraftVariableSaver, DraftVarLoader, WorkflowDraftVariableService
 from .workflow_restore import apply_published_workflow_snapshot_to_draft
-
-if TYPE_CHECKING:
-    from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 
 @dataclass(frozen=True)
@@ -235,6 +208,7 @@ class WorkflowService:
         """Initialize WorkflowService with repository dependencies."""
         if session_maker is None:
             session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
+        self._debug_sessions = session_maker
         self._node_execution_service_repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
             session_maker
         )
@@ -1548,7 +1522,6 @@ class WorkflowService:
         query: str = "",
         files: Sequence[File] | None = None,
         *,
-        knowledge_retrieval: "KnowledgeRetriever",
         reject_unread_inputs: bool = False,
     ) -> WorkflowNodeExecutionModel:
         """Run a node of the app's draft workflow with the supplied debug inputs.
@@ -1573,82 +1546,78 @@ class WorkflowService:
         node_data = node_config["data"]
         is_external_preview = is_external_node(node_data if isinstance(node_data, Mapping) else node_data.model_dump())
         is_agent_preview = is_dify_agent_node_data(node_data) or is_external_preview
+        from dify_runner_core.constants import RuntimeExecutionMode
+
+        if not is_agent_preview:
+            from adapters.app_runner.remote_application import dispatch_remote
+            from adapters.app_runner.requests import draft_workflow_request
+
+            if node_type == BuiltinNodeTypes.START:
+                try:
+                    start_data = StartNodeData.model_validate(node_data, from_attributes=True)
+                except ValidationError as exc:
+                    raw_data = node_data if isinstance(node_data, Mapping) else node_data.model_dump(mode="python")
+                    raise format_node_validation_error(node_id=node_id, raw_data=raw_data, error=exc) from exc
+                user_inputs = _rebuild_file_for_user_inputs_in_start_node(
+                    tenant_id=draft_workflow.tenant_id, start_node_data=start_data, user_inputs=user_inputs
+                )
+            request = draft_workflow_request(
+                app=app_model,
+                workflow=draft_workflow,
+                account=account,
+                args={"inputs": user_inputs, "files": files, "query": query},
+                run_id=str(uuid.uuid4()),
+                execution_mode=RuntimeExecutionMode.SINGLE_STEP,
+                target_node_id=node_id,
+                allow_pause=False,
+                extras_json=json.dumps({"reject_unread_inputs": reject_unread_inputs}).encode(),
+            )
+            response = dispatch_remote(request, streaming=False)
+            with self._debug_sessions() as session:
+                stmt = WorkflowNodeExecutionModel.preload_offload_data(select(WorkflowNodeExecutionModel))
+                stmt = stmt.where(
+                    WorkflowNodeExecutionModel.tenant_id == app_model.tenant_id,
+                    WorkflowNodeExecutionModel.app_id == app_model.id,
+                    WorkflowNodeExecutionModel.workflow_id == draft_workflow.id,
+                    WorkflowNodeExecutionModel.workflow_run_id == request.run_id,
+                    WorkflowNodeExecutionModel.node_id == node_id,
+                    WorkflowNodeExecutionModel.created_by == account.id,
+                    WorkflowNodeExecutionModel.triggered_from == WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
+                )
+                result = session.scalars(stmt).unique().one_or_none()
+                outputs = result.load_full_outputs(session, storage) if result else None
+            if result is None:
+                if isinstance(response, dict) and response.get("data", {}).get("error"):
+                    raise ValueError(response["data"]["error"])
+                raise ValueError("Runner did not persist the requested node execution")
+            enqueue_draft_node_execution_trace(
+                execution=result, outputs=outputs, workflow_execution_id=None, user_id=account.id
+            )
+            return result
         if is_agent_preview and (
             draft_workflow.tenant_id != app_model.tenant_id or draft_workflow.app_id != app_model.id
         ):
             raise ValueError("Workflow does not belong to the application")
 
-        with Session(bind=db.engine, expire_on_commit=False) as session, session.begin():
-            draft_var_srv = WorkflowDraftVariableService(session)
-            draft_var_srv.prefill_conversation_variable_default_values(draft_workflow, user_id=account.id)
+        from dify_runner_core.constants import RunnerInvokeFrom
 
-        if is_start_node_type(node_type):
-            with Session(bind=db.engine) as session, session.begin():
-                draft_var_srv = WorkflowDraftVariableService(session)
-                conversation_id = draft_var_srv.get_or_create_conversation(
-                    account_id=account.id,
-                    app=app_model,
-                    workflow=draft_workflow,
-                )
-                if node_type == BuiltinNodeTypes.START:
-                    try:
-                        start_data = StartNodeData.model_validate(node_data, from_attributes=True)
-                    except ValidationError as exc:
-                        raw_data = node_data if isinstance(node_data, Mapping) else node_data.model_dump(mode="python")
-                        raise format_node_validation_error(node_id=node_id, raw_data=raw_data, error=exc) from exc
-                    user_inputs = _rebuild_file_for_user_inputs_in_start_node(
-                        tenant_id=draft_workflow.tenant_id, start_node_data=start_data, user_inputs=user_inputs
-                    )
-                # init variable pool
-                variable_pool = _setup_variable_pool(
-                    query=query,
-                    files=files or [],
-                    user_id=account.id,
-                    user_inputs=user_inputs,
-                    workflow=draft_workflow,
-                    node_id=node_id,
-                    # NOTE(QuantumGhost): We rely on `DraftVarLoader` to load conversation variables.
-                    conversation_variables=[],
-                    node_type=node_type,
-                    conversation_id=conversation_id,
-                )
+        from adapters.app_runner.preview import run_preview
+        from adapters.app_runner.requests import draft_workflow_request
 
-        else:
-            variable_pool = VariablePool()
-            add_variables_to_pool(
-                variable_pool,
-                build_bootstrap_variables(
-                    # Any node reading sys.query gets the caller's query, whatever its input key.
-                    system_variables=build_system_variables(query=query or None),
-                    environment_variables=draft_workflow.environment_variables,
-                ),
-            )
-
-        variable_loader = DraftVarLoader(
-            engine=db.engine,
-            app_id=app_model.id,
-            tenant_id=app_model.tenant_id,
-            user_id=account.id,
-        )
-
-        enclosing_node_type_and_id = draft_workflow.get_enclosing_node_type_and_id(node_config)
-        if enclosing_node_type_and_id:
-            _, enclosing_node_id = enclosing_node_type_and_id
-        else:
-            enclosing_node_id = None
-
-        run = WorkflowEntry.single_step_run(
-            knowledge_retrieval=knowledge_retrieval,
-            execution_driver=WorkflowRunAgg.run,
+        enclosing = draft_workflow.get_enclosing_node_type_and_id(node_config)
+        enclosing_node_id = enclosing[1] if enclosing else None
+        request = draft_workflow_request(
+            app=app_model,
             workflow=draft_workflow,
-            node_id=node_id,
-            user_inputs=user_inputs,
-            user_id=account.id,
-            variable_pool=variable_pool,
-            variable_loader=variable_loader,
-            reject_unread_inputs=reject_unread_inputs,
+            account=account,
+            args={"inputs": user_inputs, "files": files, "query": query},
+            run_id=str(uuid.uuid4()),
+            execution_mode=RuntimeExecutionMode.SINGLE_STEP,
+            target_node_id=node_id,
+            allow_pause=False,
+            extras_json=json.dumps({"reject_unread_inputs": reject_unread_inputs}).encode(),
         )
-
+        request.actor.invoke_from = RunnerInvokeFrom.PREVIEW
         draft_variable_sessions = sessionmaker(bind=db.engine, expire_on_commit=False)
         file_creator = build_file_service(session_factory=draft_variable_sessions)
         repository = WorkflowRepositoryFactory.create_workflow_node_execution_repository(
@@ -1659,77 +1628,36 @@ class WorkflowService:
             triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
             files=file_creator,
         )
-        node, node_events = run
-        if is_agent_preview:
-            # Standalone previews have no WorkflowRun. The general debug bootstrap
-            # inserts a synthetic run ID; do not use it as this caller's owner.
-            variable_pool.remove(system_variable_selector(SystemVariableKey.WORKFLOW_EXECUTION_ID))
-
-        started_event: NodeRunStartedEvent | None = None
-        started_execution: WorkflowNodeExecution | None = None
-
-        def persist_node_start() -> Generator[NodeEvent | ContainerAwaitRequest]:
-            nonlocal started_event, started_execution
-            for event in node_events:
-                if isinstance(event, NodeRunStartedEvent) and event.node_id == node_id:
-                    started_event = event
-                    # Agent workspace allocation requires this caller row before the node body runs.
-                    started_execution = WorkflowNodeExecution(
-                        id=event.id,
-                        node_execution_id=event.id,
-                        workflow_id=draft_workflow.id,
-                        index=1,
-                        predecessor_node_id=event.predecessor_node_id,
-                        node_id=event.node_id,
-                        node_type=event.node_type,
-                        title=event.node_title,
-                        process_data=event.node_run_result.process_data or None,
-                        metadata=event.node_run_result.metadata,
-                        created_at=event.start_at,
-                    )
-                    repository.save_synchronously(started_execution)
-                yield event
-
+        node_execution = WorkflowNodeExecution(
+            id=request.run_id,
+            node_execution_id=request.run_id,
+            workflow_id=draft_workflow.id,
+            index=1,
+            node_id=node_id,
+            node_type=node_type,
+            title=node_data.get("title", "") if isinstance(node_data, Mapping) else node_data.title,
+            created_at=naive_utc_now(),
+        )
+        # The backend allocates workspaces against this committed caller, without a WorkflowRun.
+        repository.save_synchronously(node_execution)
         start_at = time.perf_counter()
         try:
-            node_execution = self._handle_single_step_result(
-                invoke_node_fn=lambda: (node, persist_node_start()),
-                start_at=start_at,
-                node_id=node_id,
-            )
+            run_preview(request, node_execution)
         except BaseException:
-            if is_agent_preview and started_execution is not None:
-                started_execution.status = WorkflowNodeExecutionStatus.FAILED
-                started_execution.error = "Agent preview execution interrupted"
-                started_execution.elapsed_time = time.perf_counter() - start_at
-                started_execution.finished_at = naive_utc_now()
-                try:
-                    repository.save_synchronously(started_execution)
-                    # Keep the terminal append for LogStore and other async repositories.
-                    repository.save(started_execution)
-                except Exception as persistence_error:
-                    logging.getLogger(__name__).warning(
-                        "Agent preview terminal persistence failed (%s)", type(persistence_error).__name__
-                    )
+            node_execution.status = WorkflowNodeExecutionStatus.FAILED
+            node_execution.error = "Agent preview execution interrupted"
+            node_execution.elapsed_time = time.perf_counter() - start_at
+            node_execution.finished_at = naive_utc_now()
+            repository.save_synchronously(node_execution)
+            repository.save(node_execution)
             raise
         finally:
-            if is_agent_preview and started_event is not None:
-                # Single-step previews bypass the Workflow Run retirement layer and
-                # cannot pause, so the sandbox is retired as soon as the node ends.
-                retire_standalone_node_execution_workspaces(
-                    tenant_id=app_model.tenant_id,
-                    app_id=app_model.id,
-                    node_execution_id=started_event.id,
-                )
-
-        node_execution.workflow_id = draft_workflow.id
-        if started_event is not None:
-            node_execution.id = (
-                started_execution.id if is_external_preview and started_execution is not None else started_event.id
+            retire_standalone_node_execution_workspaces(
+                tenant_id=app_model.tenant_id,
+                app_id=app_model.id,
+                node_execution_id=request.run_id,
             )
-            node_execution.node_execution_id = started_event.id
-            node_execution.created_at = started_event.start_at
-            node_execution.predecessor_node_id = started_event.predecessor_node_id
+
         repository.save_synchronously(node_execution)
         # LogStore needs its terminal append in addition to the synchronous SQL caller row.
         if not (is_external_preview and node_execution.status == WorkflowNodeExecutionStatus.PAUSED):
@@ -2112,7 +2040,7 @@ class WorkflowService:
             variable_mapping=variable_mapping,
             user_inputs=normalized_user_inputs,
         )
-        WorkflowEntry.mapping_user_inputs_to_variable_pool(
+        map_debug_inputs(
             variable_mapping=variable_mapping,
             user_inputs=normalized_user_inputs,
             variable_pool=variable_pool,
@@ -2128,209 +2056,11 @@ class WorkflowService:
         user_id: str,
         node_id: str,
         user_inputs: dict[str, Any],
-        *,
-        knowledge_retrieval: "KnowledgeRetriever",
     ) -> WorkflowNodeExecution:
-        """
-        Run free workflow node
-        """
-        # run free workflow node
-        start_at = time.perf_counter()
+        """Submit a classifier or extractor to Runner; reject other node types before dispatch."""
+        from adapters.app_runner.preview import run_free_node
 
-        node_execution = self._handle_single_step_result(
-            invoke_node_fn=lambda: WorkflowEntry.run_free_node(
-                node_id=node_id,
-                node_data=node_data,
-                tenant_id=tenant_id,
-                user_id=user_id,
-                user_inputs=user_inputs,
-                knowledge_retrieval=knowledge_retrieval,
-            ),
-            start_at=start_at,
-            node_id=node_id,
-        )
-
-        return node_execution
-
-    def _handle_single_step_result(
-        self,
-        invoke_node_fn: Callable[
-            [],
-            tuple[Node, Generator[NodeEvent | ContainerAwaitRequest]],
-        ],
-        start_at: float,
-        node_id: str,
-    ) -> WorkflowNodeExecution:
-        """
-        Handle single step execution and return WorkflowNodeExecution.
-
-        Args:
-            invoke_node_fn: Function to invoke node execution
-            start_at: Execution start time
-            node_id: ID of the node being executed
-
-        Returns:
-            WorkflowNodeExecution: The execution result
-        """
-        node, node_run_result, run_succeeded, error = self._execute_node_safely(invoke_node_fn)
-
-        # Create base node execution
-        node_execution = WorkflowNodeExecution(
-            id=str(uuid.uuid4()),
-            workflow_id="",  # Single-step execution has no workflow ID
-            index=1,
-            node_id=node_id,
-            node_type=node.node_type,
-            title=node.title,
-            elapsed_time=time.perf_counter() - start_at,
-            created_at=naive_utc_now(),
-            finished_at=naive_utc_now(),
-        )
-        # Populate execution result data
-        self._populate_execution_result(node_execution, node_run_result, run_succeeded, error)
-
-        return node_execution
-
-    def _execute_node_safely(
-        self,
-        invoke_node_fn: Callable[
-            [],
-            tuple[Node, Generator[NodeEvent | ContainerAwaitRequest]],
-        ],
-    ) -> tuple[Node, NodeRunResult | None, bool, str | None]:
-        """
-        Execute a single node and apply its configured error strategy.
-
-        Precondition: invoke_node_fn returns the node and its execution events.
-        Postcondition: a BYOA wait projects its invocation and frame into a paused
-        result. Other waits do not count as single-step results.
-        """
-        try:
-            node, node_events = invoke_node_fn()
-            outcome = next(
-                (
-                    event
-                    for event in node_events
-                    if isinstance(event, (NodeRunSucceededEvent, NodeRunFailedEvent))
-                    or (
-                        isinstance(event, NodeRunPauseRequestedEvent)
-                        and isinstance(event.reason, ExternalWait)
-                        and event.reason.wait_type == EXTERNAL_AGENT_WAIT_TYPE
-                    )
-                ),
-                None,
-            )
-            if isinstance(outcome, NodeRunPauseRequestedEvent) and isinstance(outcome.reason, ExternalWait):
-                node_run_result = NodeRunResult(
-                    status=WorkflowNodeExecutionStatus.PAUSED,
-                    outputs={},
-                    process_data={"external_invocation_id": outcome.reason.wait_id},
-                    metadata={
-                        WorkflowNodeExecutionMetadataKey.AGENT_LOG: {
-                            "invocation_id": outcome.reason.wait_id,
-                            "external_wait": True,
-                            "frame_id": outcome.reason.frame_id,
-                        }
-                    },
-                )
-            else:
-                node_run_result = outcome.node_run_result if outcome is not None else None
-
-            if not node_run_result:
-                raise ValueError("Node execution failed - no result returned")
-
-            # Apply error strategy if node failed
-            if node_run_result.status == WorkflowNodeExecutionStatus.FAILED and node.error_strategy:
-                node_run_result = self._apply_error_strategy(node, node_run_result)
-
-            run_succeeded = node_run_result.status in (
-                WorkflowNodeExecutionStatus.SUCCEEDED,
-                WorkflowNodeExecutionStatus.EXCEPTION,
-                WorkflowNodeExecutionStatus.PAUSED,
-            )
-            error = node_run_result.error if not run_succeeded else None
-            return node, node_run_result, run_succeeded, error
-        except WorkflowNodeRunFailedError as e:
-            node = e.node
-            run_succeeded = False
-            node_run_result = None
-            error = e.error
-            return node, node_run_result, run_succeeded, error
-
-    def _apply_error_strategy(self, node: Node, node_run_result: NodeRunResult) -> NodeRunResult:
-        """Apply configured failure outputs, retaining Agent input diagnostics.
-
-        Preconditions: node_run_result is the failed result of this node.
-        Postconditions: explicit External nodes retain their frozen inputs and
-        reported-usage metadata. Dify Agent input diagnostics survive a failure
-        after request acceptance. No execution is retried.
-        """
-        # TODO(Novice): Maybe we should apply error strategy to node level?
-        error_outputs = {
-            "error_message": node_run_result.error,
-            "error_type": node_run_result.error_type,
-        }
-
-        # Add default values if strategy is DEFAULT_VALUE
-        if node.error_strategy is ErrorStrategy.DEFAULT_VALUE:
-            error_outputs.update(node.default_value_dict)
-
-        metadata = {WorkflowNodeExecutionMetadataKey.ERROR_STRATEGY: node.error_strategy}
-        if is_external_node(node.node_data.model_dump()):
-            metadata = {**node_run_result.metadata, **metadata}
-        elif self._has_agent_input_text_truncations(node_run_result):
-            metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG] = node_run_result.metadata[
-                WorkflowNodeExecutionMetadataKey.AGENT_LOG
-            ]
-        return NodeRunResult(
-            status=WorkflowNodeExecutionStatus.EXCEPTION,
-            error=node_run_result.error,
-            inputs=node_run_result.inputs,
-            metadata=metadata,
-            outputs=error_outputs,
-        )
-
-    def _populate_execution_result(
-        self,
-        node_execution: WorkflowNodeExecution,
-        node_run_result: NodeRunResult | None,
-        run_succeeded: bool,
-        error: str | None,
-    ) -> None:
-        """Save completed preview data, including Agent Input after an accepted request fails.
-
-        A missing result or a failure without input diagnostics keeps the usual
-        error-only record. A result with diagnostics retains the Input it describes.
-        """
-        if node_run_result is not None:
-            node_run_result = recover_agent_input_text_truncations(node_run_result)
-        if node_run_result and (run_succeeded or self._has_agent_input_text_truncations(node_run_result)):
-            node_execution.inputs = (
-                WorkflowEntry.handle_special_values(node_run_result.inputs) if node_run_result.inputs else None
-            )
-            node_execution.process_data = (
-                WorkflowEntry.handle_special_values(node_run_result.process_data)
-                if node_run_result.process_data
-                else None
-            )
-            node_execution.outputs = node_run_result.outputs
-            node_execution.metadata = node_run_result.metadata
-
-            # Set status and error based on result
-            node_execution.status = node_run_result.status
-            if node_run_result.status == WorkflowNodeExecutionStatus.PAUSED:
-                node_execution.finished_at = None
-            if node_run_result.status in {WorkflowNodeExecutionStatus.EXCEPTION, WorkflowNodeExecutionStatus.FAILED}:
-                node_execution.error = error or node_run_result.error
-        else:
-            node_execution.status = WorkflowNodeExecutionStatus.FAILED
-            node_execution.error = error
-
-    @staticmethod
-    def _has_agent_input_text_truncations(node_run_result: NodeRunResult) -> bool:
-        """Return whether the node result contains diagnostics for an accepted Agent request."""
-        agent_log = node_run_result.metadata.get(WorkflowNodeExecutionMetadataKey.AGENT_LOG)
-        return isinstance(agent_log, Mapping) and bool(agent_log.get(WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY))
+        return run_free_node(tenant_id, user_id, node_id, node_data, user_inputs)
 
     def convert_to_workflow(self, app_model: App, account: Account, args: dict[str, Any], *, session: Session) -> App:
         """
@@ -2467,58 +2197,6 @@ class WorkflowService:
 
     update_workflow = staticmethod(update_workflow)
     delete_workflow = staticmethod(delete_workflow)
-
-
-def _setup_variable_pool(
-    query: str,
-    files: Sequence[File],
-    user_id: str,
-    user_inputs: Mapping[str, Any],
-    workflow: Workflow,
-    node_id: str,
-    node_type: NodeType,
-    conversation_id: str,
-    conversation_variables: list[VariableBase],
-):
-    # Only inject system variables for START node type.
-    if is_start_node_type(node_type):
-        system_variable_values: dict[str, Any] = {
-            "user_id": user_id,
-            "app_id": workflow.app_id,
-            "timestamp": to_utc_timestamp(naive_utc_now()),
-            "workflow_id": workflow.id,
-            "files": files or [],
-            "workflow_execution_id": str(uuid.uuid4()),
-        }
-
-        # Only add chatflow-specific variables for non-workflow types.
-        if workflow.type != WorkflowType.WORKFLOW:
-            system_variable_values.update(
-                {
-                    "query": query,
-                    "conversation_id": conversation_id,
-                    "dialogue_count": 1,
-                }
-            )
-
-        system_variable = build_system_variables(system_variable_values)
-    else:
-        system_variable = default_system_variables()
-
-    # init variable pool
-    variable_pool = VariablePool()
-    add_variables_to_pool(
-        variable_pool,
-        build_bootstrap_variables(
-            system_variables=system_variable,
-            environment_variables=workflow.environment_variables,
-            conversation_variables=cast(list[Variable], conversation_variables),
-        ),
-    )
-    if is_start_node_type(node_type):
-        add_node_inputs_to_pool(variable_pool, node_id=node_id, inputs=user_inputs)
-
-    return variable_pool
 
 
 def _rebuild_file_for_user_inputs_in_start_node(

@@ -1701,7 +1701,7 @@ class EvaluationService:
         session.commit()
 
         if target_type in {EvaluationTargetType.APPS.value, EvaluationTargetType.SNIPPETS.value}:
-            cls._stop_workflow_tasks(run.id, run.total_items)
+            cls._stop_workflow_tasks(run.id, run.total_items, tenant_id=tenant_id)
         elif target_type == EvaluationTargetType.AGENTS.value:
             cls._stop_agent_evaluation_tasks(
                 tenant_id=tenant_id,
@@ -1728,31 +1728,37 @@ class EvaluationService:
         return str(uuid.uuid5(uuid.NAMESPACE_URL, f"dify:evaluation:{evaluation_run_id}:{phase}:{position}"))
 
     @classmethod
-    def _stop_workflow_tasks(cls, evaluation_run_id: str, total_items: int) -> None:
-        cls._stop_workflow_task_positions(evaluation_run_id, range(total_items))
+    def _stop_workflow_tasks(cls, evaluation_run_id: str, total_items: int, *, tenant_id: str) -> None:
+        """Cancel all target and evaluator rows in the owning workspace."""
+        cls._stop_workflow_task_positions(evaluation_run_id, range(total_items), tenant_id=tenant_id)
 
     @classmethod
     def _stop_workflow_task_positions(
         cls,
         evaluation_run_id: str,
         positions: Sequence[int],
+        *,
+        tenant_id: str,
         phases: Sequence[str] = ("target", "evaluator"),
     ) -> None:
         """Stop selected workflow phases for the selected original row positions."""
+        from adapters.app_runner.evaluation import stop_evaluation_tasks
         from core.app.apps.base_app_queue_manager import AppQueueManager
-        from core.app.apps.execution_coordinator import send_abort_command
 
+        task_ids = []
         for position in positions:
             for phase in phases:
                 task_id = cls.workflow_task_id(evaluation_run_id, phase, position)
+                task_ids.append(task_id)
                 try:
                     AppQueueManager.set_stop_flag_no_user_check(task_id)
                 except Exception:
                     logger.exception("Failed to set stop flag for evaluation workflow task %s", task_id)
-                try:
-                    send_abort_command(task_id)
-                except Exception:
-                    logger.exception("Failed to send stop command for evaluation workflow task %s", task_id)
+        for offset in range(0, len(task_ids), 500):
+            try:
+                stop_evaluation_tasks(tenant_id, task_ids[offset : offset + 500])
+            except Exception:
+                logger.exception("Failed to resolve active workflow tasks for evaluation %s", evaluation_run_id)
 
     @classmethod
     def _stop_agent_evaluation_tasks(
@@ -1768,6 +1774,7 @@ class EvaluationService:
         cls._stop_workflow_task_positions(
             evaluation_run_id,
             range(total_items),
+            tenant_id=tenant_id,
             phases=("evaluator",),
         )
 
@@ -1948,11 +1955,12 @@ class EvaluationService:
 
             for run_id, celery_task_id, run_target_type, total_items in tasks_to_stop:
                 if run_target_type in {EvaluationTargetType.APPS.value, EvaluationTargetType.SNIPPETS.value}:
-                    cls._stop_workflow_tasks(run_id, total_items)
+                    cls._stop_workflow_tasks(run_id, total_items, tenant_id=tenant_id)
                 elif run_target_type == EvaluationTargetType.AGENTS.value:
                     cls._stop_workflow_task_positions(
                         run_id,
                         range(total_items),
+                        tenant_id=tenant_id,
                         phases=("evaluator",),
                     )
                 if celery_task_id:
@@ -2745,7 +2753,7 @@ class EvaluationService:
             abort_event.set()
             for future in pending:
                 future.cancel()
-            cls._stop_workflow_task_positions(evaluation_run_id, resolved_task_positions)
+            cls._stop_workflow_task_positions(evaluation_run_id, resolved_task_positions, tenant_id=tenant_id)
             executor.shutdown(wait=True, cancel_futures=True)
             raise
         else:
@@ -2771,7 +2779,7 @@ class EvaluationService:
         ``target_type``:
 
         * ``"snippets"`` → :meth:`SnippetGenerateService.run_published`
-        * ``"apps"`` → :meth:`WorkflowAppGenerator.generate` (blocking mode)
+        * ``"apps"`` → blocking Runner invocation of the pinned workflow
 
         :returns: The blocking response mapping from the workflow engine.
         :raises ValueError: If the target itself is invalid or missing.
@@ -2782,12 +2790,10 @@ class EvaluationService:
         Postcondition: App target executions obey App concurrency and workflow
         quota guards; every acquired App slot is released on success or failure.
         """
-        from core.app.apps.workflow.app_generator import WorkflowAppGenerator
+        from adapters.app_runner.evaluation import invoke_evaluation
         from core.app.entities.app_invoke_entities import InvokeFrom
         from core.evaluation.runners import get_service_account_for_app, get_service_account_for_snippet
         from extensions.ext_application_services import application_services
-        from services.workflow_execution_identity import build_workflow_execution_identity
-        from services.workflow_run_agg import WorkflowRunAgg
 
         if target_type == EvaluationTargetType.SNIPPETS.value:
             snippet = session.scalar(
@@ -2853,25 +2859,16 @@ class EvaluationService:
                     f"Pinned workflow version {target_workflow_version_id} no longer exists for app {target_id}."
                 )
 
-            generator = WorkflowAppGenerator(
-                execution_driver=WorkflowRunAgg.run,
-                knowledge_retrieval=application_services().knowledge.retrieval,
-            )
             response = cls.run_app_for_evaluation(
                 app=app,
                 cancellation_check=cancellation_check,
-                action=lambda: generator.generate(
-                    execution_identity=build_workflow_execution_identity(service_account),
+                action=lambda: invoke_evaluation(
                     app_model=app,
                     workflow=workflow,
                     user=service_account,
                     args={"inputs": item.inputs},
-                    invoke_from=InvokeFrom.SERVICE_API,
-                    streaming=False,
-                    call_depth=0,
                     task_id=task_id,
                     capture_agent_evaluation_trace=True,
-                    allow_human_input=False,
                 ),
             )
             return response

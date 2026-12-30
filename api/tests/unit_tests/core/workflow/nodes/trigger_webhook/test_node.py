@@ -2,24 +2,24 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from sqlalchemy.orm import Session
-
-from core.app.entities.app_invoke_entities import InvokeFrom
-from core.workflow.file_reference import build_file_reference
-from core.workflow.nodes.trigger_webhook.entities import (
+from dify_runner_core.nodes.trigger_webhook.entities import (
     ContentType,
     Method,
     WebhookBodyParameter,
     WebhookData,
     WebhookParameter,
 )
-from core.workflow.nodes.trigger_webhook.node import (
+from dify_runner_core.nodes.trigger_webhook.node import (
     TriggerWebhookNode,
     WebhookFileDict,
     WebhookFilePayload,
     _webhook_file_record_id,
     parse_webhook_file,
 )
+from sqlalchemy.orm import Session
+
+from core.app.entities.app_invoke_entities import InvokeFrom
+from core.workflow.file_reference import build_file_reference
 from core.workflow.system_variables import default_system_variables
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
@@ -30,6 +30,7 @@ from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables import FileVariable, StringVariable
 from models import UploadFile
 from services.trigger.webhook_service import RawWebhookDataDict
+from tests.helpers.node_runtime import DifyFileReferenceFactory
 from tests.workflow_test_utils import build_test_graph_init_params, build_test_variable_pool
 
 NODE_ID = "webhook-node-1"
@@ -45,10 +46,12 @@ def _create_webhook_node(
     variable_pool: VariablePool,
     node_id: str = NODE_ID,
 ) -> TriggerWebhookNode:
+    params = build_test_graph_init_params(tenant_id=TENANT_ID, invoke_from=InvokeFrom.SERVICE_API)
     return TriggerWebhookNode(
         node_id=node_id,
         data=webhook_data,
-        init_params=build_test_graph_init_params(tenant_id=TENANT_ID, invoke_from=InvokeFrom.SERVICE_API),
+        init_params=params,
+        file_reference_factory=DifyFileReferenceFactory(params.run_context),
         runtime_state=RuntimeState(workflow_id="test-workflow", variable_pool=variable_pool, start_at=0),
     )
 

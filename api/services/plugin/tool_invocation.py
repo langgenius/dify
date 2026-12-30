@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Generator
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -14,9 +14,6 @@ from core.tools.tool_manager import ToolManager
 from core.tools.utils.message_transformer import ToolFileMessageTransformer
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
-if TYPE_CHECKING:
-    from core.app.apps.workflow_app_runner import WorkflowRunDriver
-
 
 class PluginToolInvocationService:
     """Invoke tools with execution dependencies bound by the composition root."""
@@ -24,10 +21,8 @@ class PluginToolInvocationService:
     def __init__(
         self,
         *,
-        execution_driver: WorkflowRunDriver,
         knowledge_retrieval: KnowledgeRetriever,
     ) -> None:
-        self._execution_driver = execution_driver
         self._knowledge_retrieval = knowledge_retrieval
 
     def invoke_tool(
@@ -50,7 +45,6 @@ class PluginToolInvocationService:
             tool_parameters,
             user_id=user_id,
             credential_id=credential_id,
-            execution_driver=self._execution_driver,
             knowledge_retrieval=self._knowledge_retrieval,
         )
         response = ToolEngine.generic_invoke(

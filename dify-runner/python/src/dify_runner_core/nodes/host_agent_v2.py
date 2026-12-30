@@ -1,4 +1,4 @@
-"""Host-delegated Agent V2 (dify_agent & external_a2a) Graphon node. Agent V1 is never admitted."""
+"""Runner execution for plugin strategies, native agents and external A2A."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any, Literal, override
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from graphon.engine_events import NodeEvent
 from graphon.entities.base_node_data import BaseNodeData
-from graphon.entities.pause_reason import SchedulingPause
+from graphon.entities.pause_reason import ExternalWait
 from graphon.enums import (
     BuiltinNodeTypes,
     NodeExecutionType,
@@ -46,7 +46,7 @@ AgentNodeStreamRpc = Callable[[rt.InvokeAgentNodeRequest], Iterable[rt.AgentNode
 
 
 class HostAgentLogPayload(NodeEventPayload):
-    """Node-level payload carrying one Agent V2 activity log event."""
+    """Node-level payload carrying one Agent activity log event."""
 
     message_id: str
     label: str
@@ -58,7 +58,7 @@ class HostAgentLogPayload(NodeEventPayload):
 
 
 class HostAgentLogEngineEvent(NodeEvent):
-    """Graphon engine event emitted for Agent V2 tool/activity logs."""
+    """Graphon engine event emitted for Agent tool/activity logs."""
 
     message_id: str
     label: str
@@ -70,20 +70,20 @@ class HostAgentLogEngineEvent(NodeEvent):
     metadata: Mapping[str, Any] = Field(default_factory=dict)
 
 
-class AgentV2Data(BaseNodeData):
+class HostedAgentData(BaseNodeData):
     type: NodeType = BuiltinNodeTypes.AGENT
     version: str = "2"
-    agent_node_kind: Literal["dify_agent", "external_a2a"]
+    agent_node_kind: Literal["plugin", "dify_agent", "external_a2a"]
     branch_mode: bool = False
     variable_selectors: list[list[str]] = Field(default_factory=list)
 
     @model_validator(mode="after")
-    def _require_v2(self) -> AgentV2Data:
-        if str(self.version) != "2" or self.agent_node_kind not in (
-            "dify_agent",
-            "external_a2a",
+    def _validate_kind(self) -> HostedAgentData:
+        expected = "1" if self.agent_node_kind == "plugin" else "2"
+        if self.version != expected or (
+            self.branch_mode and self.agent_node_kind != "dify_agent"
         ):
-            raise ValueError("Only Agent V2 (dify_agent / external_a2a) is supported")
+            raise ValueError("Invalid hosted Agent version or branch mode")
         return self
 
 
@@ -106,8 +106,25 @@ def _collect_file_grants_from_value(
             _collect_file_grants_from_value(v, upload_ids, tool_ids)
 
 
-class HostAgentV2Node(Node[AgentV2Data]):
-    """Proxy DifyAgentNode / ExternalAgentNode execution through RuntimeHost.InvokeAgentNode."""
+FAILURE_METADATA = "__runner_agent_failure_metadata"
+
+
+def preserve_failure_metadata(result: NodeRunResult) -> NodeRunResult:
+    """Graphon retains process data but replaces metadata when routing a handled failure."""
+    if result.status == WorkflowNodeExecutionStatus.FAILED and result.metadata:
+        return result.model_copy(
+            update={
+                "process_data": {
+                    **(result.process_data or {}),
+                    FAILURE_METADATA: dict(result.metadata),
+                }
+            }
+        )
+    return result
+
+
+class HostAgentNode(Node[HostedAgentData]):
+    """Stream authenticated Agent operations through RuntimeHost.InvokeAgentNode."""
 
     node_type = BuiltinNodeTypes.AGENT
 
@@ -138,7 +155,7 @@ class HostAgentV2Node(Node[AgentV2Data]):
     @override
     def populate_start_event(self, event: Any) -> None:
         event.extras["agent_node"] = {
-            "version": "2",
+            "version": self.node_data.version,
             "agent_node_kind": self.node_data.agent_node_kind,
         }
 
@@ -148,7 +165,9 @@ class HostAgentV2Node(Node[AgentV2Data]):
         return super()._dispatch(event)
 
     @_dispatch.register
-    def _dispatch_agent_log(self, event: HostAgentLogPayload) -> HostAgentLogEngineEvent:
+    def _dispatch_agent_log(
+        self, event: HostAgentLogPayload
+    ) -> HostAgentLogEngineEvent:
         return HostAgentLogEngineEvent(
             id=self.execution_id,
             node_id=self.id,
@@ -216,9 +235,7 @@ class HostAgentV2Node(Node[AgentV2Data]):
             raw_val = seg.value
             _collect_file_grants_from_value(raw_val, upload_ids, tool_ids)
             is_secret = isinstance(seg, SecretVariable)
-            entries.append(
-                [list(base), _encode_tool_param_value(raw_val), is_secret]
-            )
+            entries.append([list(base), _encode_tool_param_value(raw_val), is_secret])
 
         for sys_key in (
             "query",
@@ -292,7 +309,9 @@ class HostAgentV2Node(Node[AgentV2Data]):
                     )
                 elif ev.event_type == "agent_log":
                     yield HostAgentLogPayload(
-                        message_id=str(payload.get("message_id") or payload.get("id") or ""),
+                        message_id=str(
+                            payload.get("message_id") or payload.get("id") or ""
+                        ),
                         label=str(payload.get("label") or ""),
                         parent_id=payload.get("parent_id")
                         if isinstance(payload.get("parent_id"), str)
@@ -311,15 +330,21 @@ class HostAgentV2Node(Node[AgentV2Data]):
                 elif ev.event_type == "retriever_resources":
                     resources = payload.get("retriever_resources")
                     yield RunRetrieverResourceEvent(
-                        retriever_resources=resources if isinstance(resources, list) else [],
+                        retriever_resources=resources
+                        if isinstance(resources, list)
+                        else [],
                         context=str(payload.get("context") or ""),
                     )
                 elif ev.event_type == "pause_requested":
-                    yield PauseRequestedEvent(
-                        reason=SchedulingPause(
-                            message=str(payload.get("reason") or "external_agent_wait")
+                    reason = ExternalWait.model_validate(payload)
+                    if (
+                        reason.node_id != self.id
+                        or reason.node_execution_id != self.execution_id
+                    ):
+                        raise ValueError(
+                            "External wait does not belong to this execution"
                         )
-                    )
+                    yield PauseRequestedEvent(reason=reason)
                     return
                 elif ev.event_type == "completed":
                     completed_seen = True
@@ -340,7 +365,9 @@ class HostAgentV2Node(Node[AgentV2Data]):
                                     mime_type=str(fg.get("mime_type") or ""),
                                     extension=str(fg.get("extension") or ""),
                                     signed_url=str(fg.get("signed_url") or ""),
-                                    transfer_method=str(fg.get("transfer_method") or "tool_file"),
+                                    transfer_method=str(
+                                        fg.get("transfer_method") or "tool_file"
+                                    ),
                                     file_type=str(fg.get("file_type") or ""),
                                 )
                             )
@@ -364,24 +391,26 @@ class HostAgentV2Node(Node[AgentV2Data]):
                     )
                     edge_handle = payload.get("edge_source_handle")
                     yield StreamCompletedEvent(
-                        node_run_result=NodeRunResult(
-                            status=status,
-                            inputs=payload.get("inputs")
-                            if isinstance(payload.get("inputs"), dict)
-                            else {},
-                            process_data=payload.get("process_data")
-                            if isinstance(payload.get("process_data"), dict)
-                            else {},
-                            outputs=outputs,
-                            metadata=payload.get("metadata")
-                            if isinstance(payload.get("metadata"), dict)
-                            else {},
-                            edge_source_handle=str(edge_handle)
-                            if isinstance(edge_handle, str) and edge_handle
-                            else "source",
-                            error=str(payload.get("error") or ""),
-                            error_type=str(payload.get("error_type") or ""),
-                            llm_usage=usage,
+                        node_run_result=preserve_failure_metadata(
+                            NodeRunResult(
+                                status=status,
+                                inputs=payload.get("inputs")
+                                if isinstance(payload.get("inputs"), dict)
+                                else {},
+                                process_data=payload.get("process_data")
+                                if isinstance(payload.get("process_data"), dict)
+                                else {},
+                                outputs=outputs,
+                                metadata=payload.get("metadata")
+                                if isinstance(payload.get("metadata"), dict)
+                                else {},
+                                edge_source_handle=str(edge_handle)
+                                if isinstance(edge_handle, str) and edge_handle
+                                else "source",
+                                error=str(payload.get("error") or ""),
+                                error_type=str(payload.get("error_type") or ""),
+                                llm_usage=usage,
+                            )
                         )
                     )
         except Exception as exc:  # noqa: BLE001
@@ -390,7 +419,7 @@ class HostAgentV2Node(Node[AgentV2Data]):
                     status=WorkflowNodeExecutionStatus.FAILED,
                     inputs={},
                     outputs={},
-                    error=str(exc) or "Hosted Agent V2 node failed",
+                    error=str(exc) or "Hosted Agent node failed",
                     error_type="agent_workflow_node_runtime_error",
                 )
             )
@@ -402,7 +431,14 @@ class HostAgentV2Node(Node[AgentV2Data]):
                     status=WorkflowNodeExecutionStatus.FAILED,
                     inputs={},
                     outputs={},
-                    error="Hosted Agent V2 stream ended without completion",
+                    error="Hosted Agent stream ended without completion",
                     error_type="agent_workflow_node_runtime_error",
                 )
             )
+
+
+class HostPluginAgentNode(HostAgentNode):
+    @classmethod
+    @override
+    def version(cls) -> str:
+        return "1"

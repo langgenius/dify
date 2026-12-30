@@ -457,7 +457,6 @@ def run_draft_node(
     user_inputs = merge_files(inputs, files, actor=actor, tenant_id=tenant_id)
     try:
         execution = workflow_service.run_draft_workflow_node(
-            knowledge_retrieval=application_services().knowledge.retrieval,
             app_model=ctx.app,
             draft_workflow=draft,
             node_id=node_id,

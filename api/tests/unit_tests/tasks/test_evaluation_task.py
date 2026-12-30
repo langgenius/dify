@@ -45,7 +45,6 @@ from core.evaluation.runners.agent_evaluation_runner import AgentEvaluationRunne
 from core.evaluation.runners.llm_evaluation_runner import LLMEvaluationRunner
 from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
 from core.model_context import get_credit_usage_metadata
-from extensions.ext_application_services import ApplicationServices
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.node_events import NodeRunResult
 from libs.datetime_utils import naive_utc_now
@@ -267,9 +266,8 @@ def test_delete_stored_result_file_ignores_storage_failure(monkeypatch: pytest.M
 
 
 def test_customized_workflow_uses_pinned_version_and_keeps_row_errors(
-    account_application_services: ApplicationServices, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from core.app.apps.workflow.app_generator import WorkflowAppGenerator
     from models.model import AppMode
     from services.workflow_service import WorkflowService
 
@@ -299,18 +297,14 @@ def test_customized_workflow_uses_pinned_version_and_keeps_row_errors(
         "services.workflow_service.WorkflowService",
         partial(WorkflowService, session_maker=sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)),
     )
-    monkeypatch.setattr(
-        "tasks.evaluation_task.application_services",
-        lambda: account_application_services,
-    )
     generated: list[dict[str, object]] = []
 
-    def generate(_self: WorkflowAppGenerator, **kwargs: object) -> dict[str, object]:
+    def generate(**kwargs: object) -> dict[str, object]:
         generated.append(kwargs)
         outputs = {"score": 0.8} if kwargs["task_id"] == "task-0" else {}
         return {"data": {"outputs": outputs}}
 
-    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
+    monkeypatch.setattr("adapters.app_runner.evaluation.invoke_evaluation", generate)
     cancellation_checks: list[int] = []
     metrics = CustomizedMetrics(
         evaluation_workflow_id=app.id,
@@ -335,7 +329,7 @@ def test_customized_workflow_uses_pinned_version_and_keeps_row_errors(
     assert generated[0]["workflow"] is workflow
     assert generated[0]["args"] == {"inputs": {"prompt": "first"}}
     assert generated[1]["args"] == {"inputs": {"prompt": "second"}}
-    assert all(call["allow_human_input"] is False for call in generated)
+    assert all(call["capture_agent_evaluation_trace"] is False for call in generated)
     assert results[0].metrics[0].name == "score"
     assert results[0].metrics[0].value == 0.8
     _assert_public_error(results[1].error, EvaluationErrorCode.CUSTOM_EVALUATOR_FAILED)
@@ -343,12 +337,11 @@ def test_customized_workflow_uses_pinned_version_and_keeps_row_errors(
 
 
 def test_customized_workflow_propagates_concurrency_timeout(
-    account_application_services: ApplicationServices, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from models.model import AppMode
     from services.workflow_service import WorkflowService
 
-    monkeypatch.setattr("tasks.evaluation_task.application_services", lambda: account_application_services)
     account = make_account()
     tenant = make_tenant()
     workflow = make_workflow(
@@ -2853,7 +2846,8 @@ def test_reconcile_stale_evaluation_runs_uses_running_heartbeat_lease(
     monkeypatch.setattr("tasks.evaluation_task.dify_config.EVALUATION_RUN_LEASE_TIMEOUT", 60)
     stopped_tasks: list[tuple[str, int]] = []
 
-    def stop_tasks(run_id: str, total_items: int) -> None:
+    def stop_tasks(run_id: str, total_items: int, *, tenant_id: str) -> None:
+        assert tenant_id
         stopped_tasks.append((run_id, total_items))
 
     monkeypatch.setattr(EvaluationService, "_stop_workflow_tasks", stop_tasks)

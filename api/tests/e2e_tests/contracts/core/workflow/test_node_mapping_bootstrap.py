@@ -20,21 +20,21 @@ def test_moved_core_nodes_resolve_after_importing_production_entrypoints() -> No
     env["PYTHONSAFEPATH"] = "1"
     script = textwrap.dedent(
         """
-        from core.app.apps import workflow_app_runner
-        from core.workflow import workflow_entry
+        import sys
         from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
-        from core.workflow.node_factory import (
-            DifyNodeFactory,
-            NODE_TYPE_CLASSES_MAPPING,
+        from services.workflow.node_schemas import (
+            get_node_type_classes_mapping,
             resolve_workflow_node_class,
         )
-        from core.workflow.nodes.agent import AgentNode
-        from core.workflow.nodes.agent_v2 import DifyAgentNode
+        from core.workflow.nodes.agent.authoring import AgentSchema
+        from core.workflow.nodes.agent_v2.authoring import DifyAgentSchema
         from graphon.enums import BuiltinNodeTypes
+        from graphon.nodes.base.node import Node
         from services import workflow_service
         from services.rag_pipeline import rag_pipeline
 
-        _ = workflow_entry, workflow_app_runner, workflow_service, rag_pipeline
+        catalog = get_node_type_classes_mapping()
+        assert "tests.helpers.node_factory" not in sys.modules
 
         expected = (
             BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL,
@@ -43,24 +43,24 @@ def test_moved_core_nodes_resolve_after_importing_production_entrypoints() -> No
         )
 
         for node_type in expected:
-            assert node_type in NODE_TYPE_CLASSES_MAPPING, node_type
-            resolved = DifyNodeFactory._resolve_node_class(node_type=node_type, node_version="1")
-            assert resolved.__module__.startswith("core.workflow.nodes."), resolved.__module__
+            assert node_type in catalog, node_type
+            resolved = resolve_workflow_node_class(node_type=node_type, node_version="1")
+            assert not issubclass(resolved, Node)
 
-        assert DifyNodeFactory._resolve_node_class(
+        assert resolve_workflow_node_class(
             node_type=BuiltinNodeTypes.AGENT,
             node_version="2",
-        ) is DifyAgentNode
+        ) is DifyAgentSchema
         assert resolve_workflow_node_class(
             node_type=BuiltinNodeTypes.AGENT,
             node_version="2",
             node_data={"type": "agent", "version": "2"},
-        ) is AgentNode
+        ) is AgentSchema
         assert resolve_workflow_node_class(
             node_type=BuiltinNodeTypes.AGENT,
             node_version="2",
             node_data={"type": "agent", "version": "2", "agent_node_kind": "dify_agent"},
-        ) is DifyAgentNode
+        ) is DifyAgentSchema
         """
     )
     completed = subprocess.run(

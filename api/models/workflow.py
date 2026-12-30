@@ -1869,16 +1869,7 @@ class WorkflowDraftVariable(TypeBase):
         return self.build_segment_from_serialized_value(self.value_type, value, session=session)
 
     def _rebuild_file_types(self, value: Any, *, session: Session):
-        # NOTE(QuantumGhost): Temporary workaround for structured data handling.
-        # By this point, `output` has been converted to dict by
-        # `WorkflowEntry.handle_special_values`, so we need to
-        # reconstruct File objects from their serialized form
-        # to maintain proper variable saving behavior.
-        #
-        # Ideally, we should work with structured data objects directly
-        # rather than their serialized forms.
-        # However, multiple components in the codebase depend on
-        # `WorkflowEntry.handle_special_values`, making a comprehensive migration challenging.
+        # Draft outputs cross the Runner boundary as JSON. Restore files before saving variables.
         match value:
             case dict():
                 if not maybe_file_object(value):

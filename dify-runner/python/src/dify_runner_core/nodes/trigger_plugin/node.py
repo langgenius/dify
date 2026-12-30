@@ -43,6 +43,11 @@ class TriggerEventNode(Node[TriggerEventNodeData]):
         }
 
     @override
+    def populate_start_event(self, event) -> None:
+        """Attach the configured provider to the trigger start event."""
+        event.provider_id = self.node_data.provider_id
+
+    @override
     def _run(self) -> NodeRunResult:
         metadata: dict[WorkflowNodeExecutionMetadataKey, Any] = {
             WorkflowNodeExecutionMetadataKey.TRIGGER_INFO: {

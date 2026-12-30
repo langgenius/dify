@@ -10,7 +10,6 @@ from urllib.parse import urlsplit
 import grpc
 from dify_app_proto.application.v1 import application_pb2 as app
 from dify_app_proto.application.v1.application_pb2_grpc import ApplicationServiceStub
-from dify_app_proto.runtime.client import GrpcRuntimeClient
 from dify_runner_core.constants import (
     DEFAULT_ENVIRONMENT_ID,
     EVENT_FORMAT_HEADER,
@@ -62,16 +61,6 @@ def runner_channel(endpoint: str) -> Generator[grpc.Channel]:
     yield channel
 
 
-def runtime_client(endpoint: str, key: str) -> GrpcRuntimeClient:
-    """Open an authenticated channel to the configured host. Non-loopback connections require TLS or opt-in."""
-    address = urlsplit("//" + endpoint)
-    if not address.hostname or not address.port or address.netloc != endpoint or "@" in endpoint:
-        raise ValueError("Invalid runtime endpoint")
-    if address.hostname != "127.0.0.1" and dify_config.APP_RUNNER_ALLOW_INSECURE_CHANNEL:
-        return GrpcRuntimeClient(endpoint, None, key)
-    return GrpcRuntimeClient(endpoint, runtime_credentials(endpoint), key)
-
-
 class GrpcApplication:
     """gRPC adapter implementing Application, Starter, Stopper, Resumer, Replay, and WarmupProbe."""
 
@@ -92,6 +81,23 @@ class GrpcApplication:
 
     def start(self, request: app.InvokeRequest) -> app.StartResponse:
         return self._stub.Start(request, metadata=self._metadata, timeout=self._timeout)
+
+    def observe_job(self, request: app.InvokeRequest, wait: float) -> Generator[app.ApplicationEvent]:
+        """Bound OpenAPI's observation window. The admitted job outlives this RPC."""
+        if wait <= 0:
+            return
+        stream = self._stub.AttachEventStream(
+            app.AttachStreamRequest(app_id=request.app_id, run_id=request.run_id, tenant_id=request.actor.tenant_id),
+            metadata=self._typed,
+            timeout=wait,
+        )
+        try:
+            yield from stream
+        except grpc.RpcError as exc:
+            if exc.code() != grpc.StatusCode.DEADLINE_EXCEEDED:
+                raise
+        finally:
+            stream.cancel()
 
     def stop(self, request: app.StopRequest) -> app.StopResponse:
         return self._stub.Stop(request, metadata=self._metadata, timeout=5)
@@ -140,31 +146,26 @@ class _ResumeHeader(BaseModel):
     attempt_id: str = ""
 
 
-def resume_approval(
+def resume_checkpoint(
     *,
     endpoint: str,
     key: str,
-    checkpoint: bytes,
-    form_ids: frozenset[str],
+    header: _ResumeHeader,
     tenant_id: str,
     app_id: str,
-    revision_id: str,
     run_id: str,
+    revision_id: str,
     pause_id: str,
     end_user_id: str,
+    pause_type: PauseType,
 ) -> None:
-    """Dispatch an existing standalone approval to the configured runner without claiming locally."""
-    header = _ResumeHeader.model_validate_json(checkpoint)
-    expected = frozenset(header.form_ids) if header.form_ids else frozenset({header.form_id})
-    if not expected or not expected <= form_ids:
-        raise ValueError("Approval does not match the settled form")
     request = app.ResumeRunRequest(
         app_id=app_id,
         run_id=run_id,
         revision_id=revision_id,
         generation=header.generation,
         pause_id=pause_id,
-        pause_type=PauseType.HITL_REQUIRED,
+        pause_type=pause_type,
         attempt_id=header.attempt_id,
         actor=app.ActorContext(
             tenant_id=tenant_id,
@@ -178,4 +179,4 @@ def resume_approval(
         application = GrpcApplication(channel, key=key, timeout=5)
         with closing(application.resume_run(request)) as events:
             if next(events).WhichOneof("event") != WorkflowEventName.WORKFLOW_STARTED:
-                raise RuntimeError("Runner did not confirm approval resume")
+                raise RuntimeError("Runner did not confirm checkpoint resume")

@@ -63,7 +63,6 @@ from services.tools.mcp_tools_manage_service import MCPToolManageService
 from services.tools.tools_transform_service import ToolTransformService
 
 if TYPE_CHECKING:
-    from core.app.apps.workflow_app_runner import WorkflowRunDriver
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
@@ -232,7 +231,6 @@ class ToolManager:
         invoke_from: InvokeFrom = InvokeFrom.DEBUGGER,
         tool_invoke_from: ToolInvokeFrom = ToolInvokeFrom.AGENT,
         credential_id: str | None = None,
-        execution_driver: "WorkflowRunDriver | None" = None,
         knowledge_retrieval: "KnowledgeRetriever | None" = None,
     ) -> BuiltinTool | PluginTool | ApiTool | WorkflowTool | MCPTool:
         """
@@ -336,11 +334,8 @@ class ToolManager:
                 )
                 if knowledge_retrieval is not None:
                     workflow_tool.bind_execution_dependencies(
-                        execution_driver=execution_driver,
                         knowledge_retrieval=knowledge_retrieval,
                     )
-                elif execution_driver is not None:
-                    raise ValueError("knowledge_retrieval is required to bind a workflow tool for execution")
                 return workflow_tool
             case ToolProviderType.APP:
                 raise NotImplementedError("app provider not implemented")
@@ -376,7 +371,6 @@ class ToolManager:
         variable_pool: "VariablePool | None" = None,
         allow_file_parameters: bool = False,
         use_default_for_missing_form_parameters: bool = False,
-        execution_driver: "WorkflowRunDriver | None" = None,
         knowledge_retrieval: "KnowledgeRetriever | None" = None,
     ) -> Tool:
         """
@@ -391,7 +385,6 @@ class ToolManager:
             invoke_from=invoke_from,
             tool_invoke_from=ToolInvokeFrom.AGENT,
             credential_id=agent_tool.credential_id,
-            execution_driver=execution_driver,
             knowledge_retrieval=knowledge_retrieval,
         )
         if (
@@ -434,7 +427,6 @@ class ToolManager:
         user_id: str | None = None,
         invoke_from: InvokeFrom = InvokeFrom.DEBUGGER,
         variable_pool: "VariablePool | None" = None,
-        execution_driver: "WorkflowRunDriver | None" = None,
         workflow_tool_definition: WorkflowTool | None = None,
         *,
         knowledge_retrieval: "KnowledgeRetriever",
@@ -455,7 +447,6 @@ class ToolManager:
                     invoke_from=invoke_from,
                     tool_invoke_from=ToolInvokeFrom.WORKFLOW,
                     credential_id=workflow_tool.credential_id,
-                    execution_driver=execution_driver,
                     knowledge_retrieval=knowledge_retrieval,
                 )
             else:
@@ -469,7 +460,6 @@ class ToolManager:
                     )
                 )
                 tool_runtime.bind_execution_dependencies(
-                    execution_driver=execution_driver,
                     knowledge_retrieval=knowledge_retrieval,
                 )
 
@@ -502,7 +492,6 @@ class ToolManager:
         tool_parameters: dict[str, Any],
         user_id: str | None = None,
         credential_id: str | None = None,
-        execution_driver: "WorkflowRunDriver | None" = None,
         *,
         knowledge_retrieval: "KnowledgeRetriever",
     ) -> Tool:
@@ -518,7 +507,6 @@ class ToolManager:
             invoke_from=InvokeFrom.SERVICE_API,
             tool_invoke_from=ToolInvokeFrom.PLUGIN,
             credential_id=credential_id,
-            execution_driver=execution_driver,
             knowledge_retrieval=knowledge_retrieval,
         )
         runtime_parameters: dict[str, Any] = {}

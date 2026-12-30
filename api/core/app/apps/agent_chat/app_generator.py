@@ -32,7 +32,6 @@ from models.model import load_annotation_reply_config
 from services.conversation_service import ConversationService
 
 if TYPE_CHECKING:
-    from core.app.apps.workflow_app_runner import WorkflowRunDriver
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
@@ -42,10 +41,8 @@ class AgentChatAppGenerator(MessageBasedAppGenerator):
     def __init__(
         self,
         *,
-        execution_driver: "WorkflowRunDriver",
         knowledge_retrieval: "KnowledgeRetriever",
     ) -> None:
-        self._execution_driver = execution_driver
         self._knowledge_retrieval = knowledge_retrieval
 
     @overload
@@ -290,7 +287,6 @@ class AgentChatAppGenerator(MessageBasedAppGenerator):
 
                 # chatbot app
                 runner = AgentChatAppRunner(
-                    execution_driver=self._execution_driver,
                     knowledge_retrieval=self._knowledge_retrieval,
                 )
                 with session_factory.create_session() as session:

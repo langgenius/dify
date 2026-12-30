@@ -20,6 +20,8 @@ import (
 type Key struct {
 	Tenant, Environment, App, Revision string
 	Generation                         int64
+	EvaluationAccount                  string
+	InternalSource                     string
 }
 
 func (k Key) Valid() bool {
@@ -121,6 +123,8 @@ func (s *Store) fetch(ctx context.Context, k Key) ([]byte, int, error) {
 	ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("x-inner-api-key", s.innerKey))
 	stream, err := s.client.FetchRevisionBundle(ctx, &rt.FetchRevisionBundleRequest{
 		TenantId: k.Tenant, EnvironmentId: k.Environment, AppId: k.App, RevisionId: k.Revision, Generation: k.Generation,
+		EvaluationAccountId: k.EvaluationAccount,
+		InternalSource:      k.InternalSource,
 	})
 	if err != nil {
 		return nil, 0, errors.New("revision fetch failed")

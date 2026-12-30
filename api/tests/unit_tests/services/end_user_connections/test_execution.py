@@ -9,6 +9,8 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app_runner.requests import chatflow_request, workflow_request
+from adapters.app_runner.selector import _encode_connection_context_json
 from clients.plugin.auth_entities import CredentialCheckResult
 from constants.end_user_connections import ConnectionCredentialStatus
 from context.connection_execution import ConnectionExecutionContext
@@ -51,7 +53,6 @@ from services.end_user_connections.execution import (
 from services.end_user_connections.preflight import ConnectionPreflightInput, ConnectionPreflightService
 from services.end_user_connections.revision import ConnectionContractSnapshot
 from services.errors.conversation import ConversationNotExistsError
-from tasks.app_generate.workflow_execute_task import AppExecutionParams
 from tests.helpers.end_user_api_key import make_harness
 from tests.helpers.end_user_conversation import make_selection_service
 from tests.helpers.end_user_oauth import OAuthHarness, make_oauth_harness
@@ -300,19 +301,20 @@ def test_queue_pause_and_runtime_context_preserve_the_same_selection(
         workflow = session.get(Workflow, harness.base.workflow_id)
         assert workflow is not None
     conversation_id = str(uuid4()) if chatflow else None
-    params = AppExecutionParams.new(
-        app,
-        workflow,
-        user,
-        {"inputs": {}, "conversation_id": conversation_id},
-        InvokeFrom.WEB_APP,
-        connection_context=context,
-    )
-    restored = AppExecutionParams.model_validate_json(params.model_dump_json())
-    assert restored.connection_context == context
-    assert restored.connection_context is not None
-    assert "conversation_id" not in restored.connection_context.model_dump()
-    assert restored.args["conversation_id"] == conversation_id
+    kwargs = {
+        "app": app,
+        "workflow": workflow,
+        "user": user,
+        "run_id": str(uuid4()),
+        "invoke_from": InvokeFrom.WEB_APP,
+        "args": {"inputs": {}, "conversation_id": conversation_id, "query": "hello"},
+        "connection_context_json": _encode_connection_context_json(context),
+    }
+    params = chatflow_request(**kwargs) if chatflow else workflow_request(**kwargs, root_node_id=None, call_depth=0)
+    restored = ConnectionExecutionContext.model_validate_json(params.connection_context_json)
+    assert restored == context
+    assert "conversation_id" not in restored.model_dump()
+    assert params.conversation_id == (conversation_id or "")
     entity_args: dict[str, object] = {
         "app_config": WorkflowUIBasedAppConfig(
             tenant_id=app.tenant_id,
@@ -327,7 +329,7 @@ def test_queue_pause_and_runtime_context_preserve_the_same_selection(
         "user_from": "end-user",
         "stream": True,
         "invoke_from": InvokeFrom.WEB_APP,
-        "connection_context": restored.connection_context,
+        "connection_context": restored,
     }
 
     entity = (
@@ -335,7 +337,7 @@ def test_queue_pause_and_runtime_context_preserve_the_same_selection(
             {**entity_args, "query": "hello", "conversation_id": conversation_id}
         )
         if chatflow
-        else WorkflowAppGenerateEntity.model_validate({**entity_args, "workflow_execution_id": params.workflow_run_id})
+        else WorkflowAppGenerateEntity.model_validate({**entity_args, "workflow_execution_id": params.run_id})
     )
     paused = WorkflowResumptionContext.model_validate(
         {

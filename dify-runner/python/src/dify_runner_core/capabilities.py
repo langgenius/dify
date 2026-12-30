@@ -72,6 +72,9 @@ class HostCapabilities:
     moderate_output: ModerateContent | None = None
     tool_stream: ToolStream | None = None
     retrieve: KnowledgeRetrieve | None = None
+    pipeline: (
+        Callable[[rt.PipelineNodeRequest, bool], Iterable[rt.PipelineNodeResult]] | None
+    ) = None
     retrieve_v2: KnowledgeRetrieveV2 | None = None
     stream_agent_node: AgentNodeStream | None = None
     execute_code: ExecuteCodeCallback | None = None
@@ -100,6 +103,8 @@ class HostCapabilities:
     ) -> set[str]:
         """Return node types backed by installed host callbacks for the current run."""
         hosted: set[str] = set()
+        if self.pipeline is not None and has_revision and has_bundle:
+            hosted.update({BuiltinNodeTypes.DATASOURCE, "knowledge-index"})
         if self.invoke is not None and has_revision:
             hosted.update(MODEL_NODE_TYPES)
         if allow_form:

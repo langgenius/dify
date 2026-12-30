@@ -8,12 +8,12 @@ from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, Us
 from core.tools.__base.tool import Tool
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.tool_manager import ToolManager
-from core.workflow.node_runtime import _WorkflowToolRuntimeSpec
 from extensions import ext_application_services
 from extensions.ext_application_services import ApplicationServices
 from graphon.nodes.tool.exc import ToolRuntimeResolutionError
 from services.end_user_connection_runtime_adapters import get_tool_runtime
 from tests.helpers.end_user_api_key import plugin_provider
+from tests.helpers.node_runtime import _WorkflowToolRuntimeSpec
 from tests.helpers.workflow_test_credentials import SCOPE, BuilderCredentialHarness, tool_node
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 

@@ -70,7 +70,7 @@ from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchem
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
-from tasks.app_generate.workflow_execute_task import resume_app_execution
+from tests.helpers.approval_dispatch import observe_dispatch
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant
 
 _NOW = naive_utc_now().replace(microsecond=0)
@@ -325,7 +325,7 @@ def approval(
             assert model.status == HumanInputFormStatus.SUBMITTED
         published.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", publish)
+    observe_dispatch(monkeypatch, publish)
     monkeypatch.setitem(database._app_engines, service_app, {None: sqlite_engine})
     yield Approval(
         service_app.test_client(),
@@ -524,10 +524,10 @@ def test_paragraph_submission_resumes_the_node(approval: Approval, note: JsonVal
     if approval.version == "2":
         from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
         from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData as V2NodeData
-        from core.workflow.nodes.human_input_v2.node import HumanInputNode as V2Node
         from core.workflow.system_variables import SystemVariableKey, system_variable_selector
         from graphon.variables.segments import StringSegment
         from services.human_input_v2.composition import WorkflowHumanInputRuntime
+        from tests.helpers.human_input_node import HumanInputNode as V2Node
 
         with approval.sessions() as session:
             form = session.get(V2Form, approval.form_id)
@@ -652,7 +652,7 @@ def test_accepted_submission_stays_successful_when_the_resume_broker_is_unavaila
     def reject_enqueue(**_kwargs: object) -> NoReturn:
         raise OperationalError("Broker unavailable")
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", reject_enqueue)
+    observe_dispatch(monkeypatch, reject_enqueue)
     response = approval.submit(inputs=_INPUTS)
     assert response.status_code == 200, response.json
     assert response.json == {}

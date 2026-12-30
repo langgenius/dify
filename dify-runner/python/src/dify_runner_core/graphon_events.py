@@ -29,14 +29,18 @@ from graphon.runtime.execution import ROOT_FRAME_ID
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 
 from .constants import WorkflowEventName
-from .nodes.host_agent_v2 import HostAgentLogEngineEvent
+from .nodes.host_agent_v2 import FAILURE_METADATA, HostAgentLogEngineEvent
 
 _CONVERTER = WorkflowRuntimeTypeConverter()
 
 
 def _safe_json_value(value: object) -> object:
     if isinstance(value, File):
-        url = value.generate_url() if peek_workflow_file_runtime() is not None else value.remote_url
+        url = (
+            value.generate_url()
+            if peek_workflow_file_runtime() is not None
+            else value.remote_url
+        )
         return {
             "dify_model_identity": "__dify__file__",
             "type": value.type.value
@@ -134,36 +138,30 @@ def graphon_event_to_application_event(
                 elapsed_time=_elapsed_seconds(event),
             ),
         )
-    if isinstance(event, NodeRunExceptionEvent):
+    if isinstance(event, (NodeRunExceptionEvent, NodeRunFailedEvent)):
         res = event.node_run_result
+        process = dict(res.process_data or {})
+        metadata = dict(res.metadata or {})
+        if event.node_type == BuiltinNodeTypes.AGENT:
+            original = process.pop(FAILURE_METADATA, None)
+            if isinstance(original, dict):
+                metadata = {**original, **metadata}
+        handled = isinstance(event, NodeRunExceptionEvent)
         return app_pb.ApplicationEvent(
-            event_type=WorkflowEventName.NODE_FINISHED,
+            event_type=WorkflowEventName.NODE_FINISHED
+            if handled
+            else WorkflowEventName.NODE_FAILED,
             node_finished=app_pb.NodeEvent(
                 id=event.id,
                 node_id=event.node_id,
                 node_type=str(event.node_type),
-                status=WorkflowNodeExecutionStatus.EXCEPTION,
+                status=WorkflowNodeExecutionStatus.EXCEPTION
+                if handled
+                else WorkflowNodeExecutionStatus.FAILED,
                 inputs_json=_encode_mapping(res.inputs),
                 outputs_json=_encode_mapping(res.outputs),
-                process_data_json=_encode_mapping(res.process_data),
-                execution_metadata_json=_encode_mapping(res.metadata),
-                elapsed_time=_elapsed_seconds(event),
-                error=event.error or "",
-            ),
-        )
-    if isinstance(event, NodeRunFailedEvent):
-        res = event.node_run_result
-        return app_pb.ApplicationEvent(
-            event_type=WorkflowEventName.NODE_FAILED,
-            node_finished=app_pb.NodeEvent(
-                id=event.id,
-                node_id=event.node_id,
-                node_type=str(event.node_type),
-                status=WorkflowNodeExecutionStatus.FAILED,
-                inputs_json=_encode_mapping(res.inputs),
-                outputs_json=_encode_mapping(res.outputs),
-                process_data_json=_encode_mapping(res.process_data),
-                execution_metadata_json=_encode_mapping(res.metadata),
+                process_data_json=_encode_mapping(process),
+                execution_metadata_json=_encode_mapping(metadata),
                 elapsed_time=_elapsed_seconds(event),
                 error=event.error or "",
             ),

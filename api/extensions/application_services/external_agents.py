@@ -79,21 +79,10 @@ class _Ids:
         return str(uuidv7())
 
 
-def _resume(workflow_run_id: str) -> None:
-    from tasks.app_generate import resume_app_execution
+def _resume(workflow_run_id: str, sessions: sessionmaker[Session]) -> None:
+    from extensions.application_services.app_runner import dispatch_external_wait
 
-    resume_app_execution.apply_async(kwargs={"payload": {"workflow_run_id": workflow_run_id}})
-
-
-def _resume_from_worker(workflow_run_id: str) -> None:
-    """Publish the existing resume contract without importing the workflow executor."""
-    from tasks.workflow_execution_contract import RESUME_APP_EXECUTION_TASK, WORKFLOW_BASED_APP_EXECUTION_QUEUE
-
-    celery_app.send_task(
-        RESUME_APP_EXECUTION_TASK,
-        kwargs={"payload": {"workflow_run_id": workflow_run_id}},
-        queue=WORKFLOW_BASED_APP_EXECUTION_QUEUE,
-    )
+    dispatch_external_wait(workflow_run_id, sessions=sessions)
 
 
 @dataclass(frozen=True, slots=True)
@@ -362,7 +351,10 @@ def build_external_agent_task_services(
 ) -> ExternalAgentTaskServices:
     """Build only the durable runtime; all native dependencies belong to this process."""
     return _build_runtime(
-        sessions=sessions, files=files, observation_access=_TaskObservationAccess(), enqueue_resume=_resume_from_worker
+        sessions=sessions,
+        files=files,
+        observation_access=_TaskObservationAccess(),
+        enqueue_resume=lambda run_id: _resume(run_id, sessions),
     ).tasks
 
 
@@ -399,7 +391,7 @@ def build_external_agent_services(
         sessions=sessions,
         files=files,
         observation_access=observation_access,
-        enqueue_resume=_resume,
+        enqueue_resume=lambda run_id: _resume(run_id, sessions),
     )
     clock, ids, codec, assets = components.clock, components.ids, components.codec, components.assets
     limits, file_limits, settings = components.limits, components.file_limits, components.settings

@@ -78,7 +78,7 @@ class StandaloneApproval:
 
     @classmethod
     def from_locked_run(cls, run: LockedRun) -> "StandaloneApproval | None":
-        """Return the locked standalone target, or None for the embedded path. Reject stale standalone waits."""
+        """Return the locked Runner checkpoint, or None when there is no resumable owner."""
         pause = run.pause
         if pause is None or not is_standalone_pause_key(pause.state_object_key):
             return None

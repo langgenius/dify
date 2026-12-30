@@ -21,7 +21,6 @@ from pydantic import JsonValue
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from adapters.app_runner.embedded_application import EmbeddedApplication
 from adapters.app_runner.grpc_client import GrpcApplication
 from adapters.app_runner.local_router import LocalRouter, owns_initial_run
 from adapters.app_runner.local_scheduler import LocalScheduler
@@ -29,15 +28,8 @@ from adapters.app_runner.remote_application import get_run_status, replay_remote
 from adapters.app_runner.selector import selected_request
 from app_runtime_server import build_search, build_tool_stream
 from configs import dify_config
-from core.app.app_config.entities import WorkflowUIBasedAppConfig
-from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import RateLimit
-from core.app.layers.pause_state_persist_layer import (
-    PauseStateLayerConfig,
-    WorkflowResumptionContext,
-    _WorkflowGenerateEntityWrapper,
-)
 from core.helper import encrypter
 from core.human_input_v2.shared.values import TenantId
 from core.workflow.human_input_policy import HumanInputSurface
@@ -96,10 +88,15 @@ from services.human_input_v2.submission_service import (
 from services.knowledge.entities.retrieval import Source, SourceMetadata
 from services.workflow_event_snapshot_service import build_workflow_event_stream
 from services.workflow_pause_service import load_workflow_pause_snapshot
-from services.workflow_run_agg import WorkflowRunAgg
-from tasks.app_generate import workflow_execute_task as execution
-from tasks.app_generate.workflow_execute_task import AppExecutionParams, _AppRunner
+from tests.helpers import resume_reference as execution
+from tests.helpers.pause_context import (
+    PauseStateLayerConfig,
+    WorkflowResumptionContext,
+)
 from tests.helpers.unit.model_factories import make_dataset, make_upload_file
+from tests.helpers.workflow_generator import WorkflowAppGenerator
+from tests.helpers.workflow_reference import EmbeddedApplication
+from tests.helpers.workflow_run_agg import WorkflowRunAgg
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import (
     RecordingKnowledgeRetriever,
     make_knowledge_retriever,
@@ -239,138 +236,23 @@ def _identity(tenant: str = _TENANT, user: str = _USER) -> rt.RunIdentity:
     )
 
 
-def test_local_resume_verifies_original_pause_before_claim(
-    sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _seed(sqlite_session_factory)
-    run_id, task_id = str(uuid4()), str(uuid4())
-    entity = WorkflowAppGenerateEntity(
-        app_config=WorkflowUIBasedAppConfig(
-            tenant_id=_TENANT, app_id=_APP, app_mode=AppMode.WORKFLOW, workflow_id=_REV
-        ),
-        user_from=UserFrom.END_USER,
-        user_id=_USER,
-        task_id=task_id,
-        inputs={},
-        files=[],
-        stream=True,
-        invoke_from=InvokeFrom.SERVICE_API,
-        workflow_execution_id=run_id,
-        root_node_id="s",
-    )
-    checkpoint = (
-        WorkflowResumptionContext(
-            generate_entity=_WorkflowGenerateEntityWrapper(entity=entity),
-            serialized_graph_runtime_state=RuntimeState(
-                workflow_id=_REV, variable_pool=VariablePool(), start_at=0
-            ).dumps(),
-        )
-        .dumps()
-        .encode()
-    )
-    pause = WorkflowPause(workflow_id=_REV, workflow_run_id=run_id, state_object_key="private-state")
-    pause_id = pause.id
-    with sqlite_session_factory.begin() as db:
-        workflow = db.get_one(Workflow, _REV)
-        db.add(
-            WorkflowRun(
-                id=run_id,
-                task_id=task_id,
-                tenant_id=_TENANT,
-                app_id=_APP,
-                workflow_id=_REV,
-                type=WorkflowType.WORKFLOW,
-                version=workflow.version,
-                graph=workflow.graph,
-                inputs="{}",
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-                created_by_role=CreatorUserRole.END_USER,
-                created_by=_USER,
-                status=WorkflowExecutionStatus.PAUSED,
-            )
-        )
-        db.add(pause)
-        db.get_one(App, _APP).workflow_id = str(uuid4())
-
-    reads: list[str] = []
-    stored = b"changed checkpoint"
-
-    def read(key: str) -> Iterator[bytes]:
-        reads.append(key)
-        yield stored[:5]
-        yield stored[5:]
-
-    monkeypatch.setattr(storage, "load_stream", read)
-    monkeypatch.setattr(storage, "load", lambda _: checkpoint)
-    monkeypatch.setattr(type(execution.db), "engine", property(lambda _: sqlite_engine))
-    repo = DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory)
-    monkeypatch.setattr(
-        execution.WorkflowRepositoryFactory, "create_api_workflow_run_repository", lambda **_kwargs: repo
-    )
-    claimed: list[str] = []
-    monkeypatch.setattr(execution, "clear_app_task_cancellation_signals", claimed.append)
-    monkeypatch.setattr(execution, "_resume_workflow", lambda **kwargs: claimed.append(kwargs["workflow_run_id"]))
+def test_runtime_rejects_local_resume(sqlite_session_factory: sessionmaker[Session]) -> None:
     server = build_runtime_server(sqlite_session_factory, _KEY, _chat)
     port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
     server.start()
-    address = f"127.0.0.1:{port}"
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_API_ENDPOINT", address)
-    monkeypatch.setattr(dify_config, "INNER_API_KEY", _KEY)
-
-    def resume() -> None:
-        execution._resume_app_execution({"workflow_run_id": run_id}, knowledge_retrieval=make_knowledge_retriever())
-
     try:
-        with grpc.secure_channel(address, grpc.local_channel_credentials()) as channel:
+        with grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as channel:
             stub = rpc.PauseServiceStub(channel)
             request = rt.LoadResumeRequest(
-                run_id=run_id, local_task_id=task_id, pause_id=pause_id, identity=_identity()
+                run_id=str(uuid4()), local_task_id=str(uuid4()), pause_id=str(uuid4()), identity=_identity()
             )
-            with pytest.raises(grpc.RpcError) as standalone:
-                stub.LoadResumeContext(request, metadata=_HEADERS, timeout=5)
-            assert standalone.value.code() == grpc.StatusCode.FAILED_PRECONDITION
-            request.identity.scope.generation = 0
-            with pytest.raises(grpc.RpcError) as unauthorized:
-                stub.LoadResumeContext(request, timeout=5)
-            assert unauthorized.value.code() == grpc.StatusCode.UNAUTHENTICATED
-            request.identity.end_user_id = str(uuid4())
-            with pytest.raises(grpc.RpcError) as foreign:
-                stub.LoadResumeContext(request, metadata=_HEADERS, timeout=5)
-            assert foreign.value.code() == grpc.StatusCode.NOT_FOUND
-            request.identity.end_user_id = _USER
-            for field in ("pause_id", "local_task_id", "run_id"):
-                forged = rt.LoadResumeRequest()
-                forged.CopyFrom(request)
-                setattr(forged, field, str(uuid4()))
+            for metadata, status in [
+                ([], grpc.StatusCode.UNAUTHENTICATED),
+                (_HEADERS, grpc.StatusCode.FAILED_PRECONDITION),
+            ]:
                 with pytest.raises(grpc.RpcError) as denied:
-                    stub.LoadResumeContext(forged, metadata=_HEADERS, timeout=5)
-                assert denied.value.code() == grpc.StatusCode.NOT_FOUND
-            assert not reads
-            with sqlite_session_factory.begin() as db:
-                run = db.get_one(WorkflowRun, run_id)
-                run.stop_requested_at = run.created_at
-            resume()
-            assert not reads
-            assert not claimed
-            with sqlite_session_factory.begin() as db:
-                db.get_one(WorkflowRun, run_id).stop_requested_at = None
-            with pytest.raises(ValueError, match="pause snapshot mismatch"):
-                resume()
-            assert not claimed
-            with sqlite_session_factory() as db:
-                assert db.get_one(WorkflowPause, pause_id).resumed_at is None
-                assert db.get_one(WorkflowRun, run_id).status == WorkflowExecutionStatus.PAUSED
-            stored = checkpoint
-            result = stub.LoadResumeContext(request, metadata=_HEADERS, timeout=5)
-            assert not result.checkpoint
-            assert not result.HasField("context")
-            resume()
-            resume()
-            assert claimed == [task_id, run_id]
-            assert reads == ["private-state"] * 3
-            with sqlite_session_factory() as db:
-                assert db.get_one(WorkflowPause, pause_id).resumed_at is not None
-                assert db.get_one(WorkflowRun, run_id).status == WorkflowExecutionStatus.RUNNING
+                    stub.LoadResumeContext(request, metadata=metadata, timeout=5)
+                assert denied.value.code() == status
     finally:
         server.stop(0).wait()
 
@@ -572,61 +454,6 @@ def test_runtime_auth_and_terminal_fence(sqlite_session_factory: sessionmaker[Se
         server.stop(0).wait()
 
 
-def test_celery_checks_publication_before_local_execution(
-    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _seed(sqlite_session_factory)
-    server = build_runtime_server(sqlite_session_factory, _KEY, _chat)
-    port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
-    server.start()
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_API_ENDPOINT", f"127.0.0.1:{port}")
-    monkeypatch.setattr(dify_config, "INNER_API_KEY", _KEY)
-    calls: list[str] = []
-
-    def generate(
-        _generator: WorkflowAppGenerator, *, workflow_run_id: str, typed: bool, **_kwargs: object
-    ) -> app.InvokeResponse:
-        assert typed
-        calls.append(workflow_run_id)
-        return app.InvokeResponse(
-            run_id=workflow_run_id,
-            workflow_id=_REV,
-            status="SUCCEEDED",
-            state=app.RUN_STATE_SUCCEEDED,
-            outputs_json=b'{"ok":true}',
-        )
-
-    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
-    try:
-        with sqlite_session_factory() as db:
-            params = AppExecutionParams.new(
-                db.get_one(App, _APP),
-                db.get_one(Workflow, _REV),
-                db.get_one(EndUser, _USER),
-                {"inputs": {}},
-                InvokeFrom.SERVICE_API,
-                streaming=False,
-            )
-        runner = _AppRunner(sqlite_session_factory, params, knowledge_retrieval=make_knowledge_retriever())
-        monkeypatch.setattr(dify_config, "INNER_API_KEY", "wrong")
-        with pytest.raises(grpc.RpcError) as invalid:
-            runner.run()
-        assert invalid.value.code() == grpc.StatusCode.UNAUTHENTICATED
-        monkeypatch.setattr(dify_config, "INNER_API_KEY", _KEY)
-        result = runner.run()
-        assert isinstance(result, dict)
-        assert result["data"]["outputs"] == {"ok": True}
-        with sqlite_session_factory.begin() as db:
-            assert db.scalar(select(WorkflowRun.id)) is None
-            db.get_one(App, _APP).workflow_id = None
-        with pytest.raises(grpc.RpcError) as denied:
-            runner.run()
-        assert denied.value.code() == grpc.StatusCode.NOT_FOUND
-        assert calls == [params.workflow_run_id]
-    finally:
-        server.stop(0).wait()
-
-
 def _local(sessions: sessionmaker[Session], run_id: str, name: str) -> EmbeddedApplication:
     with sessions() as db:
         workflow = db.get_one(Workflow, _REV)
@@ -700,24 +527,30 @@ def test_runtime_access_cannot_settle_a_local_task(
             identity = _identity()
             identity.scope.generation = 0
             files = rpc.ToolAndComputeServiceStub(channel)
-            grant = files.AuthorizeFiles(
-                rt.AuthorizeFilesRequest(identity=identity, run_id=run_id, local_task_id=task_id, file_ids=[file_id]),
-                metadata=_HEADERS,
-                timeout=5,
-            )
-            assert grant.grants[0].size_bytes == 70000
-            assert not grant.grants[0].signed_url
-            read_request = rt.ReadFileRequest(identity=identity, run_id=run_id, local_task_id=task_id, file_id=file_id)
-            assert [len(c.data) for c in files.ReadFileStream(read_request, metadata=_HEADERS, timeout=5)] == [
-                65536,
-                4464,
-            ]
-            for task, upload in [(str(uuid4()), file_id), (task_id, other_id), (task_id, foreign_id)]:
-                read_request.local_task_id = task
-                read_request.file_id = upload
-                with pytest.raises(grpc.RpcError) as outside:
-                    list(files.ReadFileStream(read_request, metadata=_HEADERS, timeout=5))
-                assert outside.value.code() == grpc.StatusCode.NOT_FOUND
+            for upload in (file_id, other_id, foreign_id):
+                with pytest.raises(grpc.RpcError) as denied:
+                    files.AuthorizeFiles(
+                        rt.AuthorizeFilesRequest(
+                            identity=identity, run_id=run_id, local_task_id=task_id, file_ids=[upload]
+                        ),
+                        metadata=_HEADERS,
+                        timeout=5,
+                    )
+                assert denied.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+                with pytest.raises(grpc.RpcError) as denied:
+                    list(
+                        files.ReadFileStream(
+                            rt.ReadFileRequest(
+                                identity=identity,
+                                run_id=run_id,
+                                local_task_id=task_id,
+                                file_id=upload,
+                            ),
+                            metadata=_HEADERS,
+                            timeout=5,
+                        )
+                    )
+                assert denied.value.code() == grpc.StatusCode.INVALID_ARGUMENT
             call = rt.InvokeModelRequest(
                 run_id=run_id,
                 node_id="m",
@@ -725,18 +558,13 @@ def test_runtime_access_cannot_settle_a_local_task(
                 model=rt.ModelRef(provider="test", model="demo", model_type="llm"),
                 input_json=b'[{"role":"user","content":"local"}]',
             )
-            for invalid in ("", str(uuid4())):
-                call.local_task_id = invalid
+            for task in ("", str(uuid4()), task_id):
+                call.local_task_id = task
                 with pytest.raises(grpc.RpcError) as foreign:
                     list(models.InvokeModelStream(call, metadata=_HEADERS, timeout=5))
-                assert foreign.value.code() == grpc.StatusCode.NOT_FOUND
-            call.local_task_id = task_id
-            chunks = models.InvokeModelStream(call, metadata=_HEADERS, timeout=5)
-            assert [json.loads(chunk.delta_json)["text"] for chunk in chunks] == ["Hello ", "local"]
-            call.workflow_tool_path.append("t")
-            with pytest.raises(grpc.RpcError) as unsupported_child:
-                list(models.InvokeModelStream(call, metadata=_HEADERS, timeout=5))
-            assert unsupported_child.value.code() == grpc.StatusCode.NOT_FOUND
+                assert foreign.value.code() == (
+                    grpc.StatusCode.FAILED_PRECONDITION if task else grpc.StatusCode.NOT_FOUND
+                )
             with pytest.raises(grpc.RpcError) as rejected:
                 rpc.ExecutionStateServiceStub(channel).FinishRun(
                     rt.FinishRunRequest(run_id=run_id, identity=identity, status="SUCCEEDED"),
@@ -746,48 +574,6 @@ def test_runtime_access_cannot_settle_a_local_task(
             assert rejected.value.code() == grpc.StatusCode.NOT_FOUND
             with sqlite_session_factory() as db:
                 assert db.get_one(WorkflowRun, run_id).status == WorkflowExecutionStatus.RUNNING
-    finally:
-        server.stop(0).wait()
-
-
-def test_local_text_model_uses_runtime_without_restarting_run(
-    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
-    _seed(sqlite_session_factory, chat=True)
-    calls: list[str] = []
-
-    def chat(run: Run, model: ChatModel, messages: list[Message]) -> Iterator[str]:
-        calls.append(run.run_id)
-        yield from _chat(run, model, messages)
-
-    server = build_runtime_server(sqlite_session_factory, _KEY, chat)
-    port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
-    server.start()
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_API_ENDPOINT", f"127.0.0.1:{port}")
-    monkeypatch.setattr(dify_config, "INNER_API_KEY", _KEY)
-    monkeypatch.setattr(dify_config, "APP_RUNTIME_MODEL_ENABLED", True)
-    try:
-        run_id = str(uuid4())
-        local = _local(sqlite_session_factory, run_id, "local")
-        result = local.invoke(local.request())
-        assert result.state == app.RUN_STATE_SUCCEEDED, result.error
-        assert json.loads(result.outputs_json) == {"answer": "Hello local"}
-        assert calls == [run_id]
-        with sqlite_session_factory() as db:
-            record = db.get_one(WorkflowRun, run_id)
-            assert result.task_id == record.task_id
-            assert record.status == WorkflowExecutionStatus.SUCCEEDED
-        streaming = _local(sqlite_session_factory, str(uuid4()), "stream")
-        events = list(streaming.invoke_stream(streaming.request()))
-        assert json.loads(events[-1].workflow_finished.outputs_json) == {"answer": "Hello stream"}
-        assert calls == [run_id, streaming.request().run_id]
-        monkeypatch.setattr(dify_config, "INNER_API_KEY", "wrong")
-        denied = _local(sqlite_session_factory, str(uuid4()), "denied")
-        rejected = denied.invoke(denied.request())
-        assert rejected.state == app.RUN_STATE_FAILED
-        assert "Runtime model invocation failed" in rejected.error
-        assert len(calls) == 2
     finally:
         server.stop(0).wait()
 
@@ -892,7 +678,6 @@ def test_runner_approval(
     monkeypatch.setattr(storage, "load", objects.__getitem__)
     monkeypatch.setattr(encrypter, "encrypt_token", lambda _tenant_id, token: token)
     monkeypatch.setattr(encrypter, "decrypt_token", lambda _tenant_id, token: token)
-    monkeypatch.setattr(execution.resume_app_execution, "apply_async", lambda **_kwargs: pytest.fail("Celery dispatch"))
     run_id = str(uuid4())
     request = _local(sessions, run_id, "").request()
     request.inputs_json = b"{}"
@@ -1094,7 +879,6 @@ def test_cross_replica_resume_reconciles_stale_status_and_enforces_epoch_fence(
     monkeypatch.setattr(storage, "save", objects.__setitem__)
     monkeypatch.setattr(storage, "load", objects.__getitem__)
     monkeypatch.setattr(dify_config, "INNER_API_KEY", _KEY)
-    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "legacy")
     monkeypatch.setattr(dify_config, "APP_RUNNER_ENDPOINT", None)
 
     runner_dir = Path(__file__).resolve().parents[4] / "dify-runner"
@@ -1214,7 +998,6 @@ def test_rollback_keeps_running_attempt_on_runner(
             yield "late"
 
     monkeypatch.setattr(app_task_service, "get_session_maker", lambda: sessions)
-    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "legacy")
     run_id = str(uuid4())
     with _runner(sessions, resume_config=monkeypatch, stream_model=wait_for_stop) as (channel, _):
         try:
@@ -1268,9 +1051,9 @@ def test_rollback_keeps_running_attempt_on_runner(
 
 
 def test_route_requires_exact_publication(
-    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    """An unlisted owner, changed revision, moderation or attached file must stay on the embedded path."""
+    """Reject unavailable publications, malformed moderation policies and invalid files before dispatch."""
     _seed(sqlite_session_factory)
     with sqlite_session_factory() as db:
         model = db.get_one(App, _APP)
@@ -1290,14 +1073,14 @@ def test_route_requires_exact_publication(
                 generator_factory=lambda: generator,
             )
 
-        monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "legacy")
-        assert select_route({"inputs": {"name": "local"}}) is None
-        monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
+        assert select_route({"inputs": {"name": "local"}}) is not None
         assert select_route({"inputs": {"name": "remote"}}) is not None
         assert select_route({"inputs": {}, "files": [{"id": "file"}]}) is None
         workflow._features = '{"sensitive_word_avoidance":{"enabled":true}}'
         assert select_route({"inputs": {"name": "malformed-mod"}}) is None
-        workflow._features = '{"sensitive_word_avoidance":{"enabled":true,"type":"keywords","config":{"keywords":"bad"}}}'
+        workflow._features = json.dumps(
+            {"sensitive_word_avoidance": {"enabled": True, "type": "keywords", "config": {"keywords": "bad"}}}
+        )
         assert select_route({"inputs": {"name": "moderated"}}) is not None
         model.workflow_id = None
         assert select_route({"inputs": {"name": "unpublished"}}) is None
@@ -1311,14 +1094,10 @@ def test_service_api_standalone_dispatch(
     sessions = sqlite_session_factory
     _seed(sessions)
     monkeypatch.setattr(type(execution.db), "engine", property(lambda _: sqlite_engine))
-    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
     monkeypatch.setattr(AppGenerateService, "get_max_active_requests", staticmethod(lambda _app: 0))
     monkeypatch.setattr(RateLimit, "enter", lambda _self, key: key)
     monkeypatch.setattr(RateLimit, "flush_cache", lambda _self, **_kwargs: None)
     monkeypatch.setattr(RateLimit, "exit", lambda _self, _key: None)
-    monkeypatch.setattr(
-        execution.workflow_based_app_execution_task, "delay", lambda *_args: pytest.fail("Unexpected Celery task")
-    )
     service = AppGenerateService(knowledge_retrieval=make_knowledge_retriever())
     with _runner(sessions, resume_config=monkeypatch) as (_, _port), sessions() as db:
         model = db.get_one(App, _APP)
@@ -1340,12 +1119,39 @@ def test_service_api_standalone_dispatch(
         events = [json.loads(frame.removeprefix("data: ")) for frame in cast(Iterator[str], invoke(True))]
         assert events[0]["event"] == "workflow_started"
         assert events[-1]["data"]["outputs"] == {"answer": "routed"}
-        monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "legacy")
+        job_id = str(uuid4())
+        job = service.generate(
+            app_model=model,
+            user=user,
+            args={"inputs": {"name": "job"}},
+            invoke_from=InvokeFrom.SERVICE_API,
+            streaming=True,
+            session=db,
+            streamed_run_id=job_id,
+            stream_idle_timeout=5,
+        )
+        job_events = [json.loads(frame.removeprefix("data: ")) for frame in cast(Iterator[str], job)]
+        assert job_events[-1]["workflow_run_id"] == job_id
+        assert job_events[-1]["data"]["outputs"] == {"answer": "job"}
+        from dify_runner_core.constants import RunnerInvokeFrom
+
+        from adapters.app_runner.internal import invoke_internal
+
+        plugin = invoke_internal(
+            app=model,
+            workflow=db.get_one(Workflow, _REV),
+            user=user,
+            args={"inputs": {"name": "reverse"}},
+            streaming=False,
+            call_depth=1,
+            source=RunnerInvokeFrom.PLUGIN,
+        )
+        assert isinstance(plugin, dict)
+        assert plugin["data"]["outputs"] == {"answer": "reverse"}
         for run_id in [result["workflow_run_id"], events[-1]["workflow_run_id"]]:
             record = db.get_one(WorkflowRun, run_id)
             assert owns_initial_run(record)
             assert json.loads(record.inputs or "{}") == {"name": "routed"}
-        monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
         monkeypatch.setattr(dify_config, "INNER_API_KEY", "bad-key")
         with pytest.raises(grpc.RpcError) as denied:
             invoke(False)

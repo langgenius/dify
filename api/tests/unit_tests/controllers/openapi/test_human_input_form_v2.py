@@ -120,7 +120,7 @@ def approval(admitted_bearer: AdmittedWorld, sqlite_session_factory: sessionmake
 
 @pytest.fixture
 def resumed(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     runs: list[str] = []
 
@@ -131,7 +131,7 @@ def resumed(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.M
             assert form.status == HumanInputFormStatus.SUBMITTED
         runs.append(run_id)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     return runs
 
 

@@ -39,8 +39,8 @@ from models.model import App, AppMode, IconType
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
 from services.file_adapters import build_file_service
-from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
-from services.workflow_run_index import WorkflowRunIndex
+from tests.helpers.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
+from tests.helpers.workflow_run_index import WorkflowRunIndex
 from tests.workflow_test_utils import build_test_graph_init_params
 
 

@@ -85,7 +85,6 @@ class PipelineExecutionGateway:
                     credential_actor_id=credential_actor_id,
                     streaming=streaming,
                     call_depth=0,
-                    workflow_thread_pool_id=None,
                 )
             )
 
@@ -213,6 +212,7 @@ class PipelineExecutionGateway:
         """Execute an owned draft node and materialize its terminal record."""
         with self._sessions() as session:
             row = self._node_engine(session).run_draft_workflow_node(
+                dataset_id=scope.dataset_id,
                 pipeline=require_pipeline(session, scope),
                 node_id=node_id,
                 user_inputs=inputs,
@@ -226,6 +226,7 @@ class PipelineExecutionGateway:
         """Persist the datasource inspector's execution and return its detached projection."""
         with self._sessions() as session:
             row = self._node_engine(session).set_datasource_variables(
+                dataset_id=scope.dataset_id,
                 pipeline=require_pipeline(session, scope),
                 args=args,
                 current_user=require_pipeline_actor(session, scope.context),

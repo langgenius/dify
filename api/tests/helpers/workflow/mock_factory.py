@@ -18,7 +18,6 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, override
 
 from core.workflow.human_input_adapter import adapt_node_config_for_graph
-from core.workflow.node_factory import DifyNodeFactory
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.graph_config import NodeConfigDict, NodeConfigDictAdapter
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType, NodeType
@@ -26,6 +25,7 @@ from graphon.graph import NodeFactory
 from graphon.nodes.base.node import Node
 from services.file_service import UploadFileCreator
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+from tests.helpers.node_factory import DifyNodeFactory
 from tests.helpers.workflow.mock_nodes import (
     MockAgentNode,
     MockCodeNode,

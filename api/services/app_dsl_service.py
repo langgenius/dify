@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 from uuid import uuid4
 
 import yaml
+from dify_runner_core.nodes.trigger_schedule import TriggerScheduleNode
 from packaging.version import parse as parse_version
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -33,7 +34,6 @@ from core.workflow.llm_environment_variable import (
     should_resolve_llm_model_selector,
 )
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
-from core.workflow.nodes.trigger_schedule.trigger_schedule_node import TriggerScheduleNode
 from enums import DeploymentEdition
 from events.app_event import app_model_config_was_updated, app_was_created
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents

@@ -1,13 +1,13 @@
 import pytest
 
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
-from core.app.apps.common.graph_runtime_state_support import GraphRuntimeStateSupport
 from core.app.entities.app_invoke_entities import ChatAppGenerateEntity
 from core.app.entities.queue_entities import AppQueueEvent
 from core.app.task_pipeline.based_generate_task_pipeline import BasedGenerateTaskPipeline
 from core.workflow.system_variables import build_system_variables
 from core.workflow.variable_pool_initializer import add_variables_to_pool
 from graphon.runtime import RuntimeState, VariablePool
+from tests.helpers.common_graph_runtime_state_support import GraphRuntimeStateSupport
 
 
 def _make_state(workflow_run_id: str | None) -> RuntimeState:

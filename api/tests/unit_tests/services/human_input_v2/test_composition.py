@@ -12,8 +12,6 @@ from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, build_di
 from core.db.session_factory import session_factory
 from core.helper import encrypter
 from core.human_input_v2.shared.values import AccountId, TenantId
-from core.workflow.node_factory import DifyNodeFactory
-from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.events import NodeRunHumanInputV2FormRequiredEvent
 from core.workflow.system_variables import SystemVariableKey, system_variable_selector
@@ -30,8 +28,10 @@ from models.enums import WorkflowRunTriggeredFrom
 from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity, HumanInputForm
 from models.workflow import WorkflowPause, WorkflowRun, WorkflowType
 from services.human_input_v2.submission_service import HumanInputSubmissionService
-from tasks.app_generate.workflow_execute_task import resume_app_execution
 from tasks.human_input_im_card_tasks import update_human_input_im_card_task
+from tests.helpers.approval_dispatch import observe_dispatch
+from tests.helpers.node_factory import DifyNodeFactory
+from tests.helpers.node_runtime import build_knowledge_index_files
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
@@ -181,7 +181,7 @@ def test_container_approvals_resume_from_checkpoints_with_independent_forms(
     def enqueue(*, kwargs: dict[str, object]) -> None:
         enqueue_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
+    observe_dispatch(monkeypatch, enqueue)
     graph_config = _container_graph_config(kind)
     params = InitParams(
         workflow_id="workflow",

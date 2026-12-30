@@ -400,14 +400,14 @@ def test_email_preserves_markdown_headings_and_approval_link(context: _Context) 
 def test_test_link_submits_only_its_frozen_form_without_resuming_a_workflow(
     context: _Context, monkeypatch: pytest.MonkeyPatch, channel: DebugChannel
 ) -> None:
-    from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.approval_dispatch import observe_dispatch
 
     resumed_calls: list[dict[str, object]] = []
 
     def resumed(*, kwargs: dict[str, object]) -> None:
         resumed_calls.append(kwargs)
 
-    monkeypatch.setattr(resume_app_execution, "apply_async", resumed)
+    observe_dispatch(monkeypatch, resumed)
     context.send(channel, **{"#start.name#": "Alice"})
     token = urlsplit(context.request_url(channel)).path.rsplit("/", 1)[1]
     submissions = HumanInputSubmissionService(session_factory=context.sessions)

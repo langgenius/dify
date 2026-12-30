@@ -112,9 +112,13 @@ type RunIdentity struct {
 	Scope     *RuntimeScope          `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
 	EndUserId string                 `protobuf:"bytes,2,opt,name=end_user_id,json=endUserId,proto3" json:"end_user_id,omitempty"`
 	// Empty for initial execution. Use the new value returned by each standalone claim.
-	AttemptId     string `protobuf:"bytes,3,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	AttemptId                   string `protobuf:"bytes,3,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
+	EvaluationTaskId            string `protobuf:"bytes,4,opt,name=evaluation_task_id,json=evaluationTaskId,proto3" json:"evaluation_task_id,omitempty"`
+	CaptureAgentEvaluationTrace bool   `protobuf:"varint,5,opt,name=capture_agent_evaluation_trace,json=captureAgentEvaluationTrace,proto3" json:"capture_agent_evaluation_trace,omitempty"`
+	InternalSource              string `protobuf:"bytes,6,opt,name=internal_source,json=internalSource,proto3" json:"internal_source,omitempty"`
+	InternalActorRole           string `protobuf:"bytes,7,opt,name=internal_actor_role,json=internalActorRole,proto3" json:"internal_actor_role,omitempty"`
+	unknownFields               protoimpl.UnknownFields
+	sizeCache                   protoimpl.SizeCache
 }
 
 func (x *RunIdentity) Reset() {
@@ -164,6 +168,34 @@ func (x *RunIdentity) GetEndUserId() string {
 func (x *RunIdentity) GetAttemptId() string {
 	if x != nil {
 		return x.AttemptId
+	}
+	return ""
+}
+
+func (x *RunIdentity) GetEvaluationTaskId() string {
+	if x != nil {
+		return x.EvaluationTaskId
+	}
+	return ""
+}
+
+func (x *RunIdentity) GetCaptureAgentEvaluationTrace() bool {
+	if x != nil {
+		return x.CaptureAgentEvaluationTrace
+	}
+	return false
+}
+
+func (x *RunIdentity) GetInternalSource() string {
+	if x != nil {
+		return x.InternalSource
+	}
+	return ""
+}
+
+func (x *RunIdentity) GetInternalActorRole() string {
+	if x != nil {
+		return x.InternalActorRole
 	}
 	return ""
 }
@@ -387,9 +419,11 @@ type FetchRevisionBundleRequest struct {
 	TenantId      string                 `protobuf:"bytes,5,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
 	// Legacy Celery already has a graph. Verify its snapshot without exporting
 	// nodes, secrets or requiring the standalone runner's narrower node set.
-	VerifyForEndUserId string `protobuf:"bytes,6,opt,name=verify_for_end_user_id,json=verifyForEndUserId,proto3" json:"verify_for_end_user_id,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	VerifyForEndUserId  string `protobuf:"bytes,6,opt,name=verify_for_end_user_id,json=verifyForEndUserId,proto3" json:"verify_for_end_user_id,omitempty"`
+	EvaluationAccountId string `protobuf:"bytes,7,opt,name=evaluation_account_id,json=evaluationAccountId,proto3" json:"evaluation_account_id,omitempty"`
+	InternalSource      string `protobuf:"bytes,8,opt,name=internal_source,json=internalSource,proto3" json:"internal_source,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *FetchRevisionBundleRequest) Reset() {
@@ -460,6 +494,20 @@ func (x *FetchRevisionBundleRequest) GetTenantId() string {
 func (x *FetchRevisionBundleRequest) GetVerifyForEndUserId() string {
 	if x != nil {
 		return x.VerifyForEndUserId
+	}
+	return ""
+}
+
+func (x *FetchRevisionBundleRequest) GetEvaluationAccountId() string {
+	if x != nil {
+		return x.EvaluationAccountId
+	}
+	return ""
+}
+
+func (x *FetchRevisionBundleRequest) GetInternalSource() string {
+	if x != nil {
+		return x.InternalSource
 	}
 	return ""
 }
@@ -683,6 +731,8 @@ type StartRunRequest struct {
 	FilesJson             []byte                 `protobuf:"bytes,14,opt,name=files_json,json=filesJson,proto3" json:"files_json,omitempty"`                                       // Serialized top-level sys.files mappings.
 	ConnectionContextJson []byte                 `protobuf:"bytes,15,opt,name=connection_context_json,json=connectionContextJson,proto3" json:"connection_context_json,omitempty"` // Secret-free serialized ConnectionExecutionContext.
 	ExtrasJson            []byte                 `protobuf:"bytes,16,opt,name=extras_json,json=extrasJson,proto3" json:"extras_json,omitempty"`                                    // Caller options & trace correlation.
+	TargetNodeId          string                 `protobuf:"bytes,17,opt,name=target_node_id,json=targetNodeId,proto3" json:"target_node_id,omitempty"`                            // Only for single_step; validate against the authorized draft.
+	CallDepth             int32                  `protobuf:"varint,18,opt,name=call_depth,json=callDepth,proto3" json:"call_depth,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -827,6 +877,20 @@ func (x *StartRunRequest) GetExtrasJson() []byte {
 		return x.ExtrasJson
 	}
 	return nil
+}
+
+func (x *StartRunRequest) GetTargetNodeId() string {
+	if x != nil {
+		return x.TargetNodeId
+	}
+	return ""
+}
+
+func (x *StartRunRequest) GetCallDepth() int32 {
+	if x != nil {
+		return x.CallDepth
+	}
+	return 0
 }
 
 type StartRunContext struct {
@@ -3766,6 +3830,136 @@ func (x *MetadataField) GetType() string {
 	return ""
 }
 
+// The Host resolves credentials, destination and preview privileges from the
+// authorized run and pinned node. Inputs contain resolved variable values only.
+type PipelineNodeRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Identity        *RunIdentity           `protobuf:"bytes,1,opt,name=identity,proto3" json:"identity,omitempty"`
+	RunId           string                 `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	NodeId          string                 `protobuf:"bytes,3,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	NodeExecutionId string                 `protobuf:"bytes,4,opt,name=node_execution_id,json=nodeExecutionId,proto3" json:"node_execution_id,omitempty"`
+	InputsJson      []byte                 `protobuf:"bytes,5,opt,name=inputs_json,json=inputsJson,proto3" json:"inputs_json,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *PipelineNodeRequest) Reset() {
+	*x = PipelineNodeRequest{}
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[52]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PipelineNodeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PipelineNodeRequest) ProtoMessage() {}
+
+func (x *PipelineNodeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[52]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PipelineNodeRequest.ProtoReflect.Descriptor instead.
+func (*PipelineNodeRequest) Descriptor() ([]byte, []int) {
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{52}
+}
+
+func (x *PipelineNodeRequest) GetIdentity() *RunIdentity {
+	if x != nil {
+		return x.Identity
+	}
+	return nil
+}
+
+func (x *PipelineNodeRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *PipelineNodeRequest) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *PipelineNodeRequest) GetNodeExecutionId() string {
+	if x != nil {
+		return x.NodeExecutionId
+	}
+	return ""
+}
+
+func (x *PipelineNodeRequest) GetInputsJson() []byte {
+	if x != nil {
+		return x.InputsJson
+	}
+	return nil
+}
+
+type PipelineNodeResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	OutputsJson   []byte                 `protobuf:"bytes,1,opt,name=outputs_json,json=outputsJson,proto3" json:"outputs_json,omitempty"`
+	Files         *RunFileContext        `protobuf:"bytes,2,opt,name=files,proto3" json:"files,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PipelineNodeResult) Reset() {
+	*x = PipelineNodeResult{}
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PipelineNodeResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PipelineNodeResult) ProtoMessage() {}
+
+func (x *PipelineNodeResult) ProtoReflect() protoreflect.Message {
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PipelineNodeResult.ProtoReflect.Descriptor instead.
+func (*PipelineNodeResult) Descriptor() ([]byte, []int) {
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{53}
+}
+
+func (x *PipelineNodeResult) GetOutputsJson() []byte {
+	if x != nil {
+		return x.OutputsJson
+	}
+	return nil
+}
+
+func (x *PipelineNodeResult) GetFiles() *RunFileContext {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
 type IndexKnowledgeRequest struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	DatasetId       string                 `protobuf:"bytes,1,opt,name=dataset_id,json=datasetId,proto3" json:"dataset_id,omitempty"`
@@ -3777,7 +3971,7 @@ type IndexKnowledgeRequest struct {
 
 func (x *IndexKnowledgeRequest) Reset() {
 	*x = IndexKnowledgeRequest{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[52]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3789,7 +3983,7 @@ func (x *IndexKnowledgeRequest) String() string {
 func (*IndexKnowledgeRequest) ProtoMessage() {}
 
 func (x *IndexKnowledgeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[52]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3802,7 +3996,7 @@ func (x *IndexKnowledgeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndexKnowledgeRequest.ProtoReflect.Descriptor instead.
 func (*IndexKnowledgeRequest) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{52}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *IndexKnowledgeRequest) GetDatasetId() string {
@@ -3835,7 +4029,7 @@ type IndexKnowledgeResponse struct {
 
 func (x *IndexKnowledgeResponse) Reset() {
 	*x = IndexKnowledgeResponse{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[53]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3847,7 +4041,7 @@ func (x *IndexKnowledgeResponse) String() string {
 func (*IndexKnowledgeResponse) ProtoMessage() {}
 
 func (x *IndexKnowledgeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[53]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3860,7 +4054,7 @@ func (x *IndexKnowledgeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndexKnowledgeResponse.ProtoReflect.Descriptor instead.
 func (*IndexKnowledgeResponse) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{53}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *IndexKnowledgeResponse) GetDocumentIds() []string {
@@ -3879,7 +4073,7 @@ type IndexPreviewResponse struct {
 
 func (x *IndexPreviewResponse) Reset() {
 	*x = IndexPreviewResponse{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[54]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3891,7 +4085,7 @@ func (x *IndexPreviewResponse) String() string {
 func (*IndexPreviewResponse) ProtoMessage() {}
 
 func (x *IndexPreviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[54]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3904,7 +4098,7 @@ func (x *IndexPreviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndexPreviewResponse.ProtoReflect.Descriptor instead.
 func (*IndexPreviewResponse) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{54}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *IndexPreviewResponse) GetPreviewJson() []byte {
@@ -3925,7 +4119,7 @@ type LoadAttachmentsRequest struct {
 
 func (x *LoadAttachmentsRequest) Reset() {
 	*x = LoadAttachmentsRequest{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[55]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3937,7 +4131,7 @@ func (x *LoadAttachmentsRequest) String() string {
 func (*LoadAttachmentsRequest) ProtoMessage() {}
 
 func (x *LoadAttachmentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[55]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3950,7 +4144,7 @@ func (x *LoadAttachmentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoadAttachmentsRequest.ProtoReflect.Descriptor instead.
 func (*LoadAttachmentsRequest) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{55}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *LoadAttachmentsRequest) GetSegmentIds() []string {
@@ -3983,7 +4177,7 @@ type AttachmentList struct {
 
 func (x *AttachmentList) Reset() {
 	*x = AttachmentList{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[56]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3995,7 +4189,7 @@ func (x *AttachmentList) String() string {
 func (*AttachmentList) ProtoMessage() {}
 
 func (x *AttachmentList) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[56]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4008,7 +4202,7 @@ func (x *AttachmentList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachmentList.ProtoReflect.Descriptor instead.
 func (*AttachmentList) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{56}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *AttachmentList) GetFiles() []*StoredFile {
@@ -4033,7 +4227,7 @@ type RetrieveKnowledgeV2Request struct {
 
 func (x *RetrieveKnowledgeV2Request) Reset() {
 	*x = RetrieveKnowledgeV2Request{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[57]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4045,7 +4239,7 @@ func (x *RetrieveKnowledgeV2Request) String() string {
 func (*RetrieveKnowledgeV2Request) ProtoMessage() {}
 
 func (x *RetrieveKnowledgeV2Request) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[57]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4058,7 +4252,7 @@ func (x *RetrieveKnowledgeV2Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetrieveKnowledgeV2Request.ProtoReflect.Descriptor instead.
 func (*RetrieveKnowledgeV2Request) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{57}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *RetrieveKnowledgeV2Request) GetRunId() string {
@@ -4122,7 +4316,7 @@ type RetrieveKnowledgeV2Response struct {
 
 func (x *RetrieveKnowledgeV2Response) Reset() {
 	*x = RetrieveKnowledgeV2Response{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[58]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4134,7 +4328,7 @@ func (x *RetrieveKnowledgeV2Response) String() string {
 func (*RetrieveKnowledgeV2Response) ProtoMessage() {}
 
 func (x *RetrieveKnowledgeV2Response) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[58]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4147,7 +4341,7 @@ func (x *RetrieveKnowledgeV2Response) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetrieveKnowledgeV2Response.ProtoReflect.Descriptor instead.
 func (*RetrieveKnowledgeV2Response) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{58}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *RetrieveKnowledgeV2Response) GetInputsJson() []byte {
@@ -4196,7 +4390,7 @@ type InvokeAgentNodeRequest struct {
 
 func (x *InvokeAgentNodeRequest) Reset() {
 	*x = InvokeAgentNodeRequest{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[59]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4208,7 +4402,7 @@ func (x *InvokeAgentNodeRequest) String() string {
 func (*InvokeAgentNodeRequest) ProtoMessage() {}
 
 func (x *InvokeAgentNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[59]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4221,7 +4415,7 @@ func (x *InvokeAgentNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokeAgentNodeRequest.ProtoReflect.Descriptor instead.
 func (*InvokeAgentNodeRequest) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{59}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *InvokeAgentNodeRequest) GetRunId() string {
@@ -4305,7 +4499,7 @@ type AgentNodeEvent struct {
 
 func (x *AgentNodeEvent) Reset() {
 	*x = AgentNodeEvent{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[60]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4317,7 +4511,7 @@ func (x *AgentNodeEvent) String() string {
 func (*AgentNodeEvent) ProtoMessage() {}
 
 func (x *AgentNodeEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[60]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4330,7 +4524,7 @@ func (x *AgentNodeEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentNodeEvent.ProtoReflect.Descriptor instead.
 func (*AgentNodeEvent) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{60}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *AgentNodeEvent) GetEventType() string {
@@ -4370,7 +4564,7 @@ type InvokeToolRequest struct {
 
 func (x *InvokeToolRequest) Reset() {
 	*x = InvokeToolRequest{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[61]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4382,7 +4576,7 @@ func (x *InvokeToolRequest) String() string {
 func (*InvokeToolRequest) ProtoMessage() {}
 
 func (x *InvokeToolRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[61]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4395,7 +4589,7 @@ func (x *InvokeToolRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokeToolRequest.ProtoReflect.Descriptor instead.
 func (*InvokeToolRequest) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{61}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *InvokeToolRequest) GetProvider() string {
@@ -4465,7 +4659,7 @@ type ToolEvent struct {
 
 func (x *ToolEvent) Reset() {
 	*x = ToolEvent{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[62]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4477,7 +4671,7 @@ func (x *ToolEvent) String() string {
 func (*ToolEvent) ProtoMessage() {}
 
 func (x *ToolEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[62]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4490,7 +4684,7 @@ func (x *ToolEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolEvent.ProtoReflect.Descriptor instead.
 func (*ToolEvent) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{62}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *ToolEvent) GetEventType() string {
@@ -4529,7 +4723,7 @@ type AuthorizeFilesRequest struct {
 
 func (x *AuthorizeFilesRequest) Reset() {
 	*x = AuthorizeFilesRequest{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[63]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4541,7 +4735,7 @@ func (x *AuthorizeFilesRequest) String() string {
 func (*AuthorizeFilesRequest) ProtoMessage() {}
 
 func (x *AuthorizeFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[63]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4554,7 +4748,7 @@ func (x *AuthorizeFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthorizeFilesRequest.ProtoReflect.Descriptor instead.
 func (*AuthorizeFilesRequest) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{63}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *AuthorizeFilesRequest) GetFileIds() []string {
@@ -4608,7 +4802,7 @@ type RunFileContext struct {
 
 func (x *RunFileContext) Reset() {
 	*x = RunFileContext{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[64]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4620,7 +4814,7 @@ func (x *RunFileContext) String() string {
 func (*RunFileContext) ProtoMessage() {}
 
 func (x *RunFileContext) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[64]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4633,7 +4827,7 @@ func (x *RunFileContext) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunFileContext.ProtoReflect.Descriptor instead.
 func (*RunFileContext) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{64}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *RunFileContext) GetGrants() []*FileGrant {
@@ -4661,7 +4855,7 @@ type FileGrant struct {
 
 func (x *FileGrant) Reset() {
 	*x = FileGrant{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[65]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4673,7 +4867,7 @@ func (x *FileGrant) String() string {
 func (*FileGrant) ProtoMessage() {}
 
 func (x *FileGrant) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[65]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4686,7 +4880,7 @@ func (x *FileGrant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileGrant.ProtoReflect.Descriptor instead.
 func (*FileGrant) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{65}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *FileGrant) GetFileId() string {
@@ -4775,7 +4969,7 @@ type ReadFileRequest struct {
 
 func (x *ReadFileRequest) Reset() {
 	*x = ReadFileRequest{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[66]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4787,7 +4981,7 @@ func (x *ReadFileRequest) String() string {
 func (*ReadFileRequest) ProtoMessage() {}
 
 func (x *ReadFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[66]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4800,7 +4994,7 @@ func (x *ReadFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadFileRequest.ProtoReflect.Descriptor instead.
 func (*ReadFileRequest) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{66}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *ReadFileRequest) GetFileId() string {
@@ -4868,7 +5062,7 @@ type FileChunk struct {
 
 func (x *FileChunk) Reset() {
 	*x = FileChunk{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[67]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4880,7 +5074,7 @@ func (x *FileChunk) String() string {
 func (*FileChunk) ProtoMessage() {}
 
 func (x *FileChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[67]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4893,7 +5087,7 @@ func (x *FileChunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileChunk.ProtoReflect.Descriptor instead.
 func (*FileChunk) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{67}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *FileChunk) GetData() []byte {
@@ -4917,7 +5111,7 @@ type WriteToolFileChunk struct {
 
 func (x *WriteToolFileChunk) Reset() {
 	*x = WriteToolFileChunk{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[68]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4929,7 +5123,7 @@ func (x *WriteToolFileChunk) String() string {
 func (*WriteToolFileChunk) ProtoMessage() {}
 
 func (x *WriteToolFileChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[68]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4942,7 +5136,7 @@ func (x *WriteToolFileChunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteToolFileChunk.ProtoReflect.Descriptor instead.
 func (*WriteToolFileChunk) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{68}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *WriteToolFileChunk) GetPart() isWriteToolFileChunk_Part {
@@ -4999,7 +5193,7 @@ type ToolFileHeader struct {
 
 func (x *ToolFileHeader) Reset() {
 	*x = ToolFileHeader{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[69]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5011,7 +5205,7 @@ func (x *ToolFileHeader) String() string {
 func (*ToolFileHeader) ProtoMessage() {}
 
 func (x *ToolFileHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[69]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5024,7 +5218,7 @@ func (x *ToolFileHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolFileHeader.ProtoReflect.Descriptor instead.
 func (*ToolFileHeader) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{69}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *ToolFileHeader) GetName() string {
@@ -5078,7 +5272,7 @@ type StoredFile struct {
 
 func (x *StoredFile) Reset() {
 	*x = StoredFile{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[70]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5090,7 +5284,7 @@ func (x *StoredFile) String() string {
 func (*StoredFile) ProtoMessage() {}
 
 func (x *StoredFile) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[70]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5103,7 +5297,7 @@ func (x *StoredFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoredFile.ProtoReflect.Descriptor instead.
 func (*StoredFile) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{70}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *StoredFile) GetFileId() string {
@@ -5176,7 +5370,7 @@ type ExecuteCodeRequest struct {
 
 func (x *ExecuteCodeRequest) Reset() {
 	*x = ExecuteCodeRequest{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[71]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5188,7 +5382,7 @@ func (x *ExecuteCodeRequest) String() string {
 func (*ExecuteCodeRequest) ProtoMessage() {}
 
 func (x *ExecuteCodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[71]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5201,7 +5395,7 @@ func (x *ExecuteCodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecuteCodeRequest.ProtoReflect.Descriptor instead.
 func (*ExecuteCodeRequest) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{71}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *ExecuteCodeRequest) GetLanguage() string {
@@ -5255,7 +5449,7 @@ type ExecuteCodeResponse struct {
 
 func (x *ExecuteCodeResponse) Reset() {
 	*x = ExecuteCodeResponse{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[72]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5267,7 +5461,7 @@ func (x *ExecuteCodeResponse) String() string {
 func (*ExecuteCodeResponse) ProtoMessage() {}
 
 func (x *ExecuteCodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[72]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5280,7 +5474,7 @@ func (x *ExecuteCodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecuteCodeResponse.ProtoReflect.Descriptor instead.
 func (*ExecuteCodeResponse) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{72}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *ExecuteCodeResponse) GetOutputsJson() []byte {
@@ -5303,7 +5497,7 @@ type RenderTemplateRequest struct {
 
 func (x *RenderTemplateRequest) Reset() {
 	*x = RenderTemplateRequest{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[73]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5315,7 +5509,7 @@ func (x *RenderTemplateRequest) String() string {
 func (*RenderTemplateRequest) ProtoMessage() {}
 
 func (x *RenderTemplateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[73]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5328,7 +5522,7 @@ func (x *RenderTemplateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenderTemplateRequest.ProtoReflect.Descriptor instead.
 func (*RenderTemplateRequest) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{73}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *RenderTemplateRequest) GetTemplate() string {
@@ -5375,7 +5569,7 @@ type RenderTemplateResponse struct {
 
 func (x *RenderTemplateResponse) Reset() {
 	*x = RenderTemplateResponse{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[74]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5387,7 +5581,7 @@ func (x *RenderTemplateResponse) String() string {
 func (*RenderTemplateResponse) ProtoMessage() {}
 
 func (x *RenderTemplateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[74]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5400,7 +5594,7 @@ func (x *RenderTemplateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenderTemplateResponse.ProtoReflect.Descriptor instead.
 func (*RenderTemplateResponse) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{74}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *RenderTemplateResponse) GetOutput() string {
@@ -5420,7 +5614,7 @@ type HttpHeader struct {
 
 func (x *HttpHeader) Reset() {
 	*x = HttpHeader{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[75]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5432,7 +5626,7 @@ func (x *HttpHeader) String() string {
 func (*HttpHeader) ProtoMessage() {}
 
 func (x *HttpHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[75]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5445,7 +5639,7 @@ func (x *HttpHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HttpHeader.ProtoReflect.Descriptor instead.
 func (*HttpHeader) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{75}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *HttpHeader) GetName() string {
@@ -5483,7 +5677,7 @@ type HttpProxyReq struct {
 
 func (x *HttpProxyReq) Reset() {
 	*x = HttpProxyReq{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[76]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5495,7 +5689,7 @@ func (x *HttpProxyReq) String() string {
 func (*HttpProxyReq) ProtoMessage() {}
 
 func (x *HttpProxyReq) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[76]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5508,7 +5702,7 @@ func (x *HttpProxyReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HttpProxyReq.ProtoReflect.Descriptor instead.
 func (*HttpProxyReq) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{76}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *HttpProxyReq) GetMethod() string {
@@ -5606,7 +5800,7 @@ type HttpProxyResp struct {
 
 func (x *HttpProxyResp) Reset() {
 	*x = HttpProxyResp{}
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[77]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5618,7 +5812,7 @@ func (x *HttpProxyResp) String() string {
 func (*HttpProxyResp) ProtoMessage() {}
 
 func (x *HttpProxyResp) ProtoReflect() protoreflect.Message {
-	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[77]
+	mi := &file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5631,7 +5825,7 @@ func (x *HttpProxyResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HttpProxyResp.ProtoReflect.Descriptor instead.
 func (*HttpProxyResp) Descriptor() ([]byte, []int) {
-	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{77}
+	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *HttpProxyResp) GetStatusCode() uint32 {
@@ -5669,12 +5863,16 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	"revisionId\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x06 \x01(\x03R\n" +
-	"generation\"\x81\x01\n" +
+	"generation\"\xcd\x02\n" +
 	"\vRunIdentity\x123\n" +
 	"\x05scope\x18\x01 \x01(\v2\x1d.dify.runtime.v1.RuntimeScopeR\x05scope\x12\x1e\n" +
 	"\vend_user_id\x18\x02 \x01(\tR\tendUserId\x12\x1d\n" +
 	"\n" +
-	"attempt_id\x18\x03 \x01(\tR\tattemptId\"i\n" +
+	"attempt_id\x18\x03 \x01(\tR\tattemptId\x12,\n" +
+	"\x12evaluation_task_id\x18\x04 \x01(\tR\x10evaluationTaskId\x12C\n" +
+	"\x1ecapture_agent_evaluation_trace\x18\x05 \x01(\bR\x1bcaptureAgentEvaluationTrace\x12'\n" +
+	"\x0finternal_source\x18\x06 \x01(\tR\x0einternalSource\x12.\n" +
+	"\x13internal_actor_role\x18\a \x01(\tR\x11internalActorRole\"i\n" +
 	"\vRunnerOwner\x12\x1b\n" +
 	"\trunner_id\x18\x01 \x01(\tR\brunnerId\x12\x1a\n" +
 	"\bendpoint\x18\x02 \x01(\tR\bendpoint\x12!\n" +
@@ -5692,7 +5890,7 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\a\n" +
 	"\x05Empty\"\x18\n" +
-	"\x16DescribeRuntimeRequest\"\xec\x01\n" +
+	"\x16DescribeRuntimeRequest\"\xc9\x02\n" +
 	"\x1aFetchRevisionBundleRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1f\n" +
 	"\vrevision_id\x18\x02 \x01(\tR\n" +
@@ -5702,7 +5900,9 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	"generation\x12%\n" +
 	"\x0eenvironment_id\x18\x04 \x01(\tR\renvironmentId\x12\x1b\n" +
 	"\ttenant_id\x18\x05 \x01(\tR\btenantId\x122\n" +
-	"\x16verify_for_end_user_id\x18\x06 \x01(\tR\x12verifyForEndUserId\"!\n" +
+	"\x16verify_for_end_user_id\x18\x06 \x01(\tR\x12verifyForEndUserId\x122\n" +
+	"\x15evaluation_account_id\x18\a \x01(\tR\x13evaluationAccountId\x12'\n" +
+	"\x0finternal_source\x18\b \x01(\tR\x0einternalSource\"!\n" +
 	"\vBundleChunk\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\"\xfd\x03\n" +
 	"\x0eRevisionBundle\x12\x1f\n" +
@@ -5724,7 +5924,7 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	"\vworkflow_id\x18\x02 \x01(\tR\n" +
 	"workflowId\x12\x18\n" +
 	"\aversion\x18\x03 \x01(\tR\aversion\x12\x10\n" +
-	"\x03dsl\x18\x04 \x01(\fR\x03dsl\"\xf2\x04\n" +
+	"\x03dsl\x18\x04 \x01(\fR\x03dsl\"\xb7\x05\n" +
 	"\x0fStartRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12'\n" +
 	"\x0fconversation_id\x18\x02 \x01(\tR\x0econversationId\x12*\n" +
@@ -5748,7 +5948,10 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	"files_json\x18\x0e \x01(\fR\tfilesJson\x126\n" +
 	"\x17connection_context_json\x18\x0f \x01(\fR\x15connectionContextJson\x12\x1f\n" +
 	"\vextras_json\x18\x10 \x01(\fR\n" +
-	"extrasJson\"\xed\x06\n" +
+	"extrasJson\x12$\n" +
+	"\x0etarget_node_id\x18\x11 \x01(\tR\ftargetNodeId\x12\x1d\n" +
+	"\n" +
+	"call_depth\x18\x12 \x01(\x05R\tcallDepth\"\xed\x06\n" +
 	"\x0fStartRunContext\x12'\n" +
 	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12\x1d\n" +
 	"\n" +
@@ -6018,7 +6221,17 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	"\rMetadataField\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
-	"\x04type\x18\x03 \x01(\tR\x04type\"\x89\x01\n" +
+	"\x04type\x18\x03 \x01(\tR\x04type\"\xcc\x01\n" +
+	"\x13PipelineNodeRequest\x128\n" +
+	"\bidentity\x18\x01 \x01(\v2\x1c.dify.runtime.v1.RunIdentityR\bidentity\x12\x15\n" +
+	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x17\n" +
+	"\anode_id\x18\x03 \x01(\tR\x06nodeId\x12*\n" +
+	"\x11node_execution_id\x18\x04 \x01(\tR\x0fnodeExecutionId\x12\x1f\n" +
+	"\vinputs_json\x18\x05 \x01(\fR\n" +
+	"inputsJson\"n\n" +
+	"\x12PipelineNodeResult\x12!\n" +
+	"\foutputs_json\x18\x01 \x01(\fR\voutputsJson\x125\n" +
+	"\x05files\x18\x02 \x01(\v2\x1f.dify.runtime.v1.RunFileContextR\x05files\"\x89\x01\n" +
 	"\x15IndexKnowledgeRequest\x12\x1d\n" +
 	"\n" +
 	"dataset_id\x18\x01 \x01(\tR\tdatasetId\x12%\n" +
@@ -6210,13 +6423,15 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	"\x11CheckModelPolling\x12$.dify.runtime.v1.CheckPollingRequest\x1a%.dify.runtime.v1.CheckPollingResponse\x12X\n" +
 	"\vCountTokens\x12#.dify.runtime.v1.CountTokensRequest\x1a$.dify.runtime.v1.CountTokensResponse\x12T\n" +
 	"\rModerateInput\x12 .dify.runtime.v1.ModerateRequest\x1a!.dify.runtime.v1.ModerateResponse\x12U\n" +
-	"\x0eModerateOutput\x12 .dify.runtime.v1.ModerateRequest\x1a!.dify.runtime.v1.ModerateResponse2\xf2\x04\n" +
+	"\x0eModerateOutput\x12 .dify.runtime.v1.ModerateRequest\x1a!.dify.runtime.v1.ModerateResponse2\xb4\x06\n" +
 	"\x10KnowledgeService\x12V\n" +
 	"\x11RetrieveKnowledge\x12\x1f.dify.runtime.v1.KnowledgeQuery\x1a .dify.runtime.v1.KnowledgeResult\x12p\n" +
 	"\x13RetrieveKnowledgeV2\x12+.dify.runtime.v1.RetrieveKnowledgeV2Request\x1a,.dify.runtime.v1.RetrieveKnowledgeV2Response\x12c\n" +
 	"\x12ListMetadataFields\x12$.dify.runtime.v1.ListMetadataRequest\x1a'.dify.runtime.v1.MetadataFieldsResponse\x12a\n" +
 	"\x0eIndexKnowledge\x12&.dify.runtime.v1.IndexKnowledgeRequest\x1a'.dify.runtime.v1.IndexKnowledgeResponse\x12f\n" +
-	"\x15PreviewKnowledgeIndex\x12&.dify.runtime.v1.IndexKnowledgeRequest\x1a%.dify.runtime.v1.IndexPreviewResponse\x12d\n" +
+	"\x15PreviewKnowledgeIndex\x12&.dify.runtime.v1.IndexKnowledgeRequest\x1a%.dify.runtime.v1.IndexPreviewResponse\x12_\n" +
+	"\x10InvokeDatasource\x12$.dify.runtime.v1.PipelineNodeRequest\x1a#.dify.runtime.v1.PipelineNodeResult0\x01\x12_\n" +
+	"\x12IndexKnowledgeNode\x12$.dify.runtime.v1.PipelineNodeRequest\x1a#.dify.runtime.v1.PipelineNodeResult\x12d\n" +
 	"\x18LoadRetrieverAttachments\x12'.dify.runtime.v1.LoadAttachmentsRequest\x1a\x1f.dify.runtime.v1.AttachmentList2\xec\x05\n" +
 	"\x15ToolAndComputeService\x12N\n" +
 	"\n" +
@@ -6241,7 +6456,7 @@ func file_dify_app_proto_runtime_v1_runtime_proto_rawDescGZIP() []byte {
 	return file_dify_app_proto_runtime_v1_runtime_proto_rawDescData
 }
 
-var file_dify_app_proto_runtime_v1_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 83)
+var file_dify_app_proto_runtime_v1_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 85)
 var file_dify_app_proto_runtime_v1_runtime_proto_goTypes = []any{
 	(*RuntimeScope)(nil),                   // 0: dify.runtime.v1.RuntimeScope
 	(*RunIdentity)(nil),                    // 1: dify.runtime.v1.RunIdentity
@@ -6295,47 +6510,49 @@ var file_dify_app_proto_runtime_v1_runtime_proto_goTypes = []any{
 	(*ListMetadataRequest)(nil),            // 49: dify.runtime.v1.ListMetadataRequest
 	(*MetadataFieldsResponse)(nil),         // 50: dify.runtime.v1.MetadataFieldsResponse
 	(*MetadataField)(nil),                  // 51: dify.runtime.v1.MetadataField
-	(*IndexKnowledgeRequest)(nil),          // 52: dify.runtime.v1.IndexKnowledgeRequest
-	(*IndexKnowledgeResponse)(nil),         // 53: dify.runtime.v1.IndexKnowledgeResponse
-	(*IndexPreviewResponse)(nil),           // 54: dify.runtime.v1.IndexPreviewResponse
-	(*LoadAttachmentsRequest)(nil),         // 55: dify.runtime.v1.LoadAttachmentsRequest
-	(*AttachmentList)(nil),                 // 56: dify.runtime.v1.AttachmentList
-	(*RetrieveKnowledgeV2Request)(nil),     // 57: dify.runtime.v1.RetrieveKnowledgeV2Request
-	(*RetrieveKnowledgeV2Response)(nil),    // 58: dify.runtime.v1.RetrieveKnowledgeV2Response
-	(*InvokeAgentNodeRequest)(nil),         // 59: dify.runtime.v1.InvokeAgentNodeRequest
-	(*AgentNodeEvent)(nil),                 // 60: dify.runtime.v1.AgentNodeEvent
-	(*InvokeToolRequest)(nil),              // 61: dify.runtime.v1.InvokeToolRequest
-	(*ToolEvent)(nil),                      // 62: dify.runtime.v1.ToolEvent
-	(*AuthorizeFilesRequest)(nil),          // 63: dify.runtime.v1.AuthorizeFilesRequest
-	(*RunFileContext)(nil),                 // 64: dify.runtime.v1.RunFileContext
-	(*FileGrant)(nil),                      // 65: dify.runtime.v1.FileGrant
-	(*ReadFileRequest)(nil),                // 66: dify.runtime.v1.ReadFileRequest
-	(*FileChunk)(nil),                      // 67: dify.runtime.v1.FileChunk
-	(*WriteToolFileChunk)(nil),             // 68: dify.runtime.v1.WriteToolFileChunk
-	(*ToolFileHeader)(nil),                 // 69: dify.runtime.v1.ToolFileHeader
-	(*StoredFile)(nil),                     // 70: dify.runtime.v1.StoredFile
-	(*ExecuteCodeRequest)(nil),             // 71: dify.runtime.v1.ExecuteCodeRequest
-	(*ExecuteCodeResponse)(nil),            // 72: dify.runtime.v1.ExecuteCodeResponse
-	(*RenderTemplateRequest)(nil),          // 73: dify.runtime.v1.RenderTemplateRequest
-	(*RenderTemplateResponse)(nil),         // 74: dify.runtime.v1.RenderTemplateResponse
-	(*HttpHeader)(nil),                     // 75: dify.runtime.v1.HttpHeader
-	(*HttpProxyReq)(nil),                   // 76: dify.runtime.v1.HttpProxyReq
-	(*HttpProxyResp)(nil),                  // 77: dify.runtime.v1.HttpProxyResp
-	nil,                                    // 78: dify.runtime.v1.RuntimeDescriptor.FeaturesEntry
-	nil,                                    // 79: dify.runtime.v1.RuntimeDescriptor.LimitsEntry
-	nil,                                    // 80: dify.runtime.v1.RevisionBundle.WorkflowTemplatesEntry
-	nil,                                    // 81: dify.runtime.v1.RevisionBundle.WorkflowToolsEntry
-	nil,                                    // 82: dify.runtime.v1.DraftVariables.VariablesJsonByNodeEntry
+	(*PipelineNodeRequest)(nil),            // 52: dify.runtime.v1.PipelineNodeRequest
+	(*PipelineNodeResult)(nil),             // 53: dify.runtime.v1.PipelineNodeResult
+	(*IndexKnowledgeRequest)(nil),          // 54: dify.runtime.v1.IndexKnowledgeRequest
+	(*IndexKnowledgeResponse)(nil),         // 55: dify.runtime.v1.IndexKnowledgeResponse
+	(*IndexPreviewResponse)(nil),           // 56: dify.runtime.v1.IndexPreviewResponse
+	(*LoadAttachmentsRequest)(nil),         // 57: dify.runtime.v1.LoadAttachmentsRequest
+	(*AttachmentList)(nil),                 // 58: dify.runtime.v1.AttachmentList
+	(*RetrieveKnowledgeV2Request)(nil),     // 59: dify.runtime.v1.RetrieveKnowledgeV2Request
+	(*RetrieveKnowledgeV2Response)(nil),    // 60: dify.runtime.v1.RetrieveKnowledgeV2Response
+	(*InvokeAgentNodeRequest)(nil),         // 61: dify.runtime.v1.InvokeAgentNodeRequest
+	(*AgentNodeEvent)(nil),                 // 62: dify.runtime.v1.AgentNodeEvent
+	(*InvokeToolRequest)(nil),              // 63: dify.runtime.v1.InvokeToolRequest
+	(*ToolEvent)(nil),                      // 64: dify.runtime.v1.ToolEvent
+	(*AuthorizeFilesRequest)(nil),          // 65: dify.runtime.v1.AuthorizeFilesRequest
+	(*RunFileContext)(nil),                 // 66: dify.runtime.v1.RunFileContext
+	(*FileGrant)(nil),                      // 67: dify.runtime.v1.FileGrant
+	(*ReadFileRequest)(nil),                // 68: dify.runtime.v1.ReadFileRequest
+	(*FileChunk)(nil),                      // 69: dify.runtime.v1.FileChunk
+	(*WriteToolFileChunk)(nil),             // 70: dify.runtime.v1.WriteToolFileChunk
+	(*ToolFileHeader)(nil),                 // 71: dify.runtime.v1.ToolFileHeader
+	(*StoredFile)(nil),                     // 72: dify.runtime.v1.StoredFile
+	(*ExecuteCodeRequest)(nil),             // 73: dify.runtime.v1.ExecuteCodeRequest
+	(*ExecuteCodeResponse)(nil),            // 74: dify.runtime.v1.ExecuteCodeResponse
+	(*RenderTemplateRequest)(nil),          // 75: dify.runtime.v1.RenderTemplateRequest
+	(*RenderTemplateResponse)(nil),         // 76: dify.runtime.v1.RenderTemplateResponse
+	(*HttpHeader)(nil),                     // 77: dify.runtime.v1.HttpHeader
+	(*HttpProxyReq)(nil),                   // 78: dify.runtime.v1.HttpProxyReq
+	(*HttpProxyResp)(nil),                  // 79: dify.runtime.v1.HttpProxyResp
+	nil,                                    // 80: dify.runtime.v1.RuntimeDescriptor.FeaturesEntry
+	nil,                                    // 81: dify.runtime.v1.RuntimeDescriptor.LimitsEntry
+	nil,                                    // 82: dify.runtime.v1.RevisionBundle.WorkflowTemplatesEntry
+	nil,                                    // 83: dify.runtime.v1.RevisionBundle.WorkflowToolsEntry
+	nil,                                    // 84: dify.runtime.v1.DraftVariables.VariablesJsonByNodeEntry
 }
 var file_dify_app_proto_runtime_v1_runtime_proto_depIdxs = []int32{
 	0,   // 0: dify.runtime.v1.RunIdentity.scope:type_name -> dify.runtime.v1.RuntimeScope
-	78,  // 1: dify.runtime.v1.RuntimeDescriptor.features:type_name -> dify.runtime.v1.RuntimeDescriptor.FeaturesEntry
-	79,  // 2: dify.runtime.v1.RuntimeDescriptor.limits:type_name -> dify.runtime.v1.RuntimeDescriptor.LimitsEntry
-	80,  // 3: dify.runtime.v1.RevisionBundle.workflow_templates:type_name -> dify.runtime.v1.RevisionBundle.WorkflowTemplatesEntry
-	81,  // 4: dify.runtime.v1.RevisionBundle.workflow_tools:type_name -> dify.runtime.v1.RevisionBundle.WorkflowToolsEntry
+	80,  // 1: dify.runtime.v1.RuntimeDescriptor.features:type_name -> dify.runtime.v1.RuntimeDescriptor.FeaturesEntry
+	81,  // 2: dify.runtime.v1.RuntimeDescriptor.limits:type_name -> dify.runtime.v1.RuntimeDescriptor.LimitsEntry
+	82,  // 3: dify.runtime.v1.RevisionBundle.workflow_templates:type_name -> dify.runtime.v1.RevisionBundle.WorkflowTemplatesEntry
+	83,  // 4: dify.runtime.v1.RevisionBundle.workflow_tools:type_name -> dify.runtime.v1.RevisionBundle.WorkflowToolsEntry
 	1,   // 5: dify.runtime.v1.StartRunRequest.identity:type_name -> dify.runtime.v1.RunIdentity
 	2,   // 6: dify.runtime.v1.StartRunRequest.runner:type_name -> dify.runtime.v1.RunnerOwner
-	64,  // 7: dify.runtime.v1.StartRunContext.files:type_name -> dify.runtime.v1.RunFileContext
+	66,  // 7: dify.runtime.v1.StartRunContext.files:type_name -> dify.runtime.v1.RunFileContext
 	19,  // 8: dify.runtime.v1.StartRunContext.history:type_name -> dify.runtime.v1.ConversationHistory
 	0,   // 9: dify.runtime.v1.StartRunContext.authorized_scope:type_name -> dify.runtime.v1.RuntimeScope
 	1,   // 10: dify.runtime.v1.FinishRunRequest.identity:type_name -> dify.runtime.v1.RunIdentity
@@ -6352,7 +6569,7 @@ var file_dify_app_proto_runtime_v1_runtime_proto_depIdxs = []int32{
 	20,  // 21: dify.runtime.v1.SaveChatMessageRequest.message:type_name -> dify.runtime.v1.ChatMessage
 	1,   // 22: dify.runtime.v1.SaveChatMessageRequest.identity:type_name -> dify.runtime.v1.RunIdentity
 	1,   // 23: dify.runtime.v1.LoadDraftVarsRequest.identity:type_name -> dify.runtime.v1.RunIdentity
-	82,  // 24: dify.runtime.v1.DraftVariables.variables_json_by_node:type_name -> dify.runtime.v1.DraftVariables.VariablesJsonByNodeEntry
+	84,  // 24: dify.runtime.v1.DraftVariables.variables_json_by_node:type_name -> dify.runtime.v1.DraftVariables.VariablesJsonByNodeEntry
 	25,  // 25: dify.runtime.v1.SaveDraftVarsRequest.variables:type_name -> dify.runtime.v1.DraftVariables
 	1,   // 26: dify.runtime.v1.SaveDraftVarsRequest.identity:type_name -> dify.runtime.v1.RunIdentity
 	1,   // 27: dify.runtime.v1.SaveAppLogRequest.identity:type_name -> dify.runtime.v1.RunIdentity
@@ -6375,103 +6592,109 @@ var file_dify_app_proto_runtime_v1_runtime_proto_depIdxs = []int32{
 	48,  // 44: dify.runtime.v1.KnowledgeResult.records:type_name -> dify.runtime.v1.KnowledgeRecord
 	1,   // 45: dify.runtime.v1.ListMetadataRequest.identity:type_name -> dify.runtime.v1.RunIdentity
 	51,  // 46: dify.runtime.v1.MetadataFieldsResponse.fields:type_name -> dify.runtime.v1.MetadataField
-	1,   // 47: dify.runtime.v1.LoadAttachmentsRequest.identity:type_name -> dify.runtime.v1.RunIdentity
-	70,  // 48: dify.runtime.v1.AttachmentList.files:type_name -> dify.runtime.v1.StoredFile
-	1,   // 49: dify.runtime.v1.RetrieveKnowledgeV2Request.identity:type_name -> dify.runtime.v1.RunIdentity
-	1,   // 50: dify.runtime.v1.InvokeAgentNodeRequest.identity:type_name -> dify.runtime.v1.RunIdentity
-	1,   // 51: dify.runtime.v1.InvokeToolRequest.identity:type_name -> dify.runtime.v1.RunIdentity
-	1,   // 52: dify.runtime.v1.AuthorizeFilesRequest.identity:type_name -> dify.runtime.v1.RunIdentity
-	65,  // 53: dify.runtime.v1.RunFileContext.grants:type_name -> dify.runtime.v1.FileGrant
-	1,   // 54: dify.runtime.v1.ReadFileRequest.identity:type_name -> dify.runtime.v1.RunIdentity
-	69,  // 55: dify.runtime.v1.WriteToolFileChunk.header:type_name -> dify.runtime.v1.ToolFileHeader
-	1,   // 56: dify.runtime.v1.ToolFileHeader.identity:type_name -> dify.runtime.v1.RunIdentity
-	1,   // 57: dify.runtime.v1.ExecuteCodeRequest.identity:type_name -> dify.runtime.v1.RunIdentity
-	1,   // 58: dify.runtime.v1.RenderTemplateRequest.identity:type_name -> dify.runtime.v1.RunIdentity
-	75,  // 59: dify.runtime.v1.HttpProxyReq.headers:type_name -> dify.runtime.v1.HttpHeader
-	1,   // 60: dify.runtime.v1.HttpProxyReq.identity:type_name -> dify.runtime.v1.RunIdentity
-	75,  // 61: dify.runtime.v1.HttpProxyResp.headers:type_name -> dify.runtime.v1.HttpHeader
-	9,   // 62: dify.runtime.v1.RevisionBundle.WorkflowToolsEntry.value:type_name -> dify.runtime.v1.WorkflowTemplate
-	5,   // 63: dify.runtime.v1.RuntimeDiscoveryService.Describe:input_type -> dify.runtime.v1.DescribeRuntimeRequest
-	6,   // 64: dify.runtime.v1.RevisionService.FetchRevisionBundle:input_type -> dify.runtime.v1.FetchRevisionBundleRequest
-	10,  // 65: dify.runtime.v1.ExecutionStateService.StartRun:input_type -> dify.runtime.v1.StartRunRequest
-	12,  // 66: dify.runtime.v1.ExecutionStateService.FinishRun:input_type -> dify.runtime.v1.FinishRunRequest
-	14,  // 67: dify.runtime.v1.ExecutionStateService.SaveNodeExecution:input_type -> dify.runtime.v1.SaveNodeExecutionRequest
-	15,  // 68: dify.runtime.v1.ExecutionStateService.BatchSaveNodeExecutions:input_type -> dify.runtime.v1.BatchSaveNodeExecutionsRequest
-	16,  // 69: dify.runtime.v1.ExecutionStateService.LoadNodeExecutions:input_type -> dify.runtime.v1.LoadNodeExecutionsRequest
-	18,  // 70: dify.runtime.v1.ExecutionStateService.LoadConversationHistory:input_type -> dify.runtime.v1.LoadHistoryRequest
-	21,  // 71: dify.runtime.v1.ExecutionStateService.InitConversationVariables:input_type -> dify.runtime.v1.InitConvVarsRequest
-	22,  // 72: dify.runtime.v1.ExecutionStateService.UpdateConversationVariable:input_type -> dify.runtime.v1.UpdateConvVarRequest
-	23,  // 73: dify.runtime.v1.ExecutionStateService.SaveChatMessage:input_type -> dify.runtime.v1.SaveChatMessageRequest
-	24,  // 74: dify.runtime.v1.ExecutionStateService.LoadDraftVariables:input_type -> dify.runtime.v1.LoadDraftVarsRequest
-	26,  // 75: dify.runtime.v1.ExecutionStateService.SaveDraftVariables:input_type -> dify.runtime.v1.SaveDraftVarsRequest
-	27,  // 76: dify.runtime.v1.ExecutionStateService.SaveAppLog:input_type -> dify.runtime.v1.SaveAppLogRequest
-	28,  // 77: dify.runtime.v1.PauseService.PauseRun:input_type -> dify.runtime.v1.PauseRunRequest
-	30,  // 78: dify.runtime.v1.PauseService.LoadResumeContext:input_type -> dify.runtime.v1.LoadResumeRequest
-	33,  // 79: dify.runtime.v1.PauseService.CancelPause:input_type -> dify.runtime.v1.CancelPauseRequest
-	35,  // 80: dify.runtime.v1.ModelService.InvokeModel:input_type -> dify.runtime.v1.InvokeModelRequest
-	35,  // 81: dify.runtime.v1.ModelService.InvokeModelStream:input_type -> dify.runtime.v1.InvokeModelRequest
-	38,  // 82: dify.runtime.v1.ModelService.StartModelPolling:input_type -> dify.runtime.v1.StartPollingRequest
-	40,  // 83: dify.runtime.v1.ModelService.CheckModelPolling:input_type -> dify.runtime.v1.CheckPollingRequest
-	42,  // 84: dify.runtime.v1.ModelService.CountTokens:input_type -> dify.runtime.v1.CountTokensRequest
-	44,  // 85: dify.runtime.v1.ModelService.ModerateInput:input_type -> dify.runtime.v1.ModerateRequest
-	44,  // 86: dify.runtime.v1.ModelService.ModerateOutput:input_type -> dify.runtime.v1.ModerateRequest
-	46,  // 87: dify.runtime.v1.KnowledgeService.RetrieveKnowledge:input_type -> dify.runtime.v1.KnowledgeQuery
-	57,  // 88: dify.runtime.v1.KnowledgeService.RetrieveKnowledgeV2:input_type -> dify.runtime.v1.RetrieveKnowledgeV2Request
-	49,  // 89: dify.runtime.v1.KnowledgeService.ListMetadataFields:input_type -> dify.runtime.v1.ListMetadataRequest
-	52,  // 90: dify.runtime.v1.KnowledgeService.IndexKnowledge:input_type -> dify.runtime.v1.IndexKnowledgeRequest
-	52,  // 91: dify.runtime.v1.KnowledgeService.PreviewKnowledgeIndex:input_type -> dify.runtime.v1.IndexKnowledgeRequest
-	55,  // 92: dify.runtime.v1.KnowledgeService.LoadRetrieverAttachments:input_type -> dify.runtime.v1.LoadAttachmentsRequest
-	61,  // 93: dify.runtime.v1.ToolAndComputeService.InvokeTool:input_type -> dify.runtime.v1.InvokeToolRequest
-	59,  // 94: dify.runtime.v1.ToolAndComputeService.InvokeAgentNode:input_type -> dify.runtime.v1.InvokeAgentNodeRequest
-	63,  // 95: dify.runtime.v1.ToolAndComputeService.AuthorizeFiles:input_type -> dify.runtime.v1.AuthorizeFilesRequest
-	66,  // 96: dify.runtime.v1.ToolAndComputeService.ReadFileStream:input_type -> dify.runtime.v1.ReadFileRequest
-	68,  // 97: dify.runtime.v1.ToolAndComputeService.WriteToolFileStream:input_type -> dify.runtime.v1.WriteToolFileChunk
-	71,  // 98: dify.runtime.v1.ToolAndComputeService.ExecuteSandboxCode:input_type -> dify.runtime.v1.ExecuteCodeRequest
-	73,  // 99: dify.runtime.v1.ToolAndComputeService.RenderSandboxTemplate:input_type -> dify.runtime.v1.RenderTemplateRequest
-	76,  // 100: dify.runtime.v1.ToolAndComputeService.HttpProxyRequest:input_type -> dify.runtime.v1.HttpProxyReq
-	3,   // 101: dify.runtime.v1.RuntimeDiscoveryService.Describe:output_type -> dify.runtime.v1.RuntimeDescriptor
-	7,   // 102: dify.runtime.v1.RevisionService.FetchRevisionBundle:output_type -> dify.runtime.v1.BundleChunk
-	11,  // 103: dify.runtime.v1.ExecutionStateService.StartRun:output_type -> dify.runtime.v1.StartRunContext
-	4,   // 104: dify.runtime.v1.ExecutionStateService.FinishRun:output_type -> dify.runtime.v1.Empty
-	4,   // 105: dify.runtime.v1.ExecutionStateService.SaveNodeExecution:output_type -> dify.runtime.v1.Empty
-	4,   // 106: dify.runtime.v1.ExecutionStateService.BatchSaveNodeExecutions:output_type -> dify.runtime.v1.Empty
-	17,  // 107: dify.runtime.v1.ExecutionStateService.LoadNodeExecutions:output_type -> dify.runtime.v1.NodeExecutionList
-	19,  // 108: dify.runtime.v1.ExecutionStateService.LoadConversationHistory:output_type -> dify.runtime.v1.ConversationHistory
-	4,   // 109: dify.runtime.v1.ExecutionStateService.InitConversationVariables:output_type -> dify.runtime.v1.Empty
-	4,   // 110: dify.runtime.v1.ExecutionStateService.UpdateConversationVariable:output_type -> dify.runtime.v1.Empty
-	4,   // 111: dify.runtime.v1.ExecutionStateService.SaveChatMessage:output_type -> dify.runtime.v1.Empty
-	25,  // 112: dify.runtime.v1.ExecutionStateService.LoadDraftVariables:output_type -> dify.runtime.v1.DraftVariables
-	4,   // 113: dify.runtime.v1.ExecutionStateService.SaveDraftVariables:output_type -> dify.runtime.v1.Empty
-	4,   // 114: dify.runtime.v1.ExecutionStateService.SaveAppLog:output_type -> dify.runtime.v1.Empty
-	29,  // 115: dify.runtime.v1.PauseService.PauseRun:output_type -> dify.runtime.v1.PauseRunResponse
-	31,  // 116: dify.runtime.v1.PauseService.LoadResumeContext:output_type -> dify.runtime.v1.ResumeContext
-	4,   // 117: dify.runtime.v1.PauseService.CancelPause:output_type -> dify.runtime.v1.Empty
-	36,  // 118: dify.runtime.v1.ModelService.InvokeModel:output_type -> dify.runtime.v1.InvokeModelResponse
-	37,  // 119: dify.runtime.v1.ModelService.InvokeModelStream:output_type -> dify.runtime.v1.ModelChunk
-	39,  // 120: dify.runtime.v1.ModelService.StartModelPolling:output_type -> dify.runtime.v1.StartPollingResponse
-	41,  // 121: dify.runtime.v1.ModelService.CheckModelPolling:output_type -> dify.runtime.v1.CheckPollingResponse
-	43,  // 122: dify.runtime.v1.ModelService.CountTokens:output_type -> dify.runtime.v1.CountTokensResponse
-	45,  // 123: dify.runtime.v1.ModelService.ModerateInput:output_type -> dify.runtime.v1.ModerateResponse
-	45,  // 124: dify.runtime.v1.ModelService.ModerateOutput:output_type -> dify.runtime.v1.ModerateResponse
-	47,  // 125: dify.runtime.v1.KnowledgeService.RetrieveKnowledge:output_type -> dify.runtime.v1.KnowledgeResult
-	58,  // 126: dify.runtime.v1.KnowledgeService.RetrieveKnowledgeV2:output_type -> dify.runtime.v1.RetrieveKnowledgeV2Response
-	50,  // 127: dify.runtime.v1.KnowledgeService.ListMetadataFields:output_type -> dify.runtime.v1.MetadataFieldsResponse
-	53,  // 128: dify.runtime.v1.KnowledgeService.IndexKnowledge:output_type -> dify.runtime.v1.IndexKnowledgeResponse
-	54,  // 129: dify.runtime.v1.KnowledgeService.PreviewKnowledgeIndex:output_type -> dify.runtime.v1.IndexPreviewResponse
-	56,  // 130: dify.runtime.v1.KnowledgeService.LoadRetrieverAttachments:output_type -> dify.runtime.v1.AttachmentList
-	62,  // 131: dify.runtime.v1.ToolAndComputeService.InvokeTool:output_type -> dify.runtime.v1.ToolEvent
-	60,  // 132: dify.runtime.v1.ToolAndComputeService.InvokeAgentNode:output_type -> dify.runtime.v1.AgentNodeEvent
-	64,  // 133: dify.runtime.v1.ToolAndComputeService.AuthorizeFiles:output_type -> dify.runtime.v1.RunFileContext
-	67,  // 134: dify.runtime.v1.ToolAndComputeService.ReadFileStream:output_type -> dify.runtime.v1.FileChunk
-	70,  // 135: dify.runtime.v1.ToolAndComputeService.WriteToolFileStream:output_type -> dify.runtime.v1.StoredFile
-	72,  // 136: dify.runtime.v1.ToolAndComputeService.ExecuteSandboxCode:output_type -> dify.runtime.v1.ExecuteCodeResponse
-	74,  // 137: dify.runtime.v1.ToolAndComputeService.RenderSandboxTemplate:output_type -> dify.runtime.v1.RenderTemplateResponse
-	77,  // 138: dify.runtime.v1.ToolAndComputeService.HttpProxyRequest:output_type -> dify.runtime.v1.HttpProxyResp
-	101, // [101:139] is the sub-list for method output_type
-	63,  // [63:101] is the sub-list for method input_type
-	63,  // [63:63] is the sub-list for extension type_name
-	63,  // [63:63] is the sub-list for extension extendee
-	0,   // [0:63] is the sub-list for field type_name
+	1,   // 47: dify.runtime.v1.PipelineNodeRequest.identity:type_name -> dify.runtime.v1.RunIdentity
+	66,  // 48: dify.runtime.v1.PipelineNodeResult.files:type_name -> dify.runtime.v1.RunFileContext
+	1,   // 49: dify.runtime.v1.LoadAttachmentsRequest.identity:type_name -> dify.runtime.v1.RunIdentity
+	72,  // 50: dify.runtime.v1.AttachmentList.files:type_name -> dify.runtime.v1.StoredFile
+	1,   // 51: dify.runtime.v1.RetrieveKnowledgeV2Request.identity:type_name -> dify.runtime.v1.RunIdentity
+	1,   // 52: dify.runtime.v1.InvokeAgentNodeRequest.identity:type_name -> dify.runtime.v1.RunIdentity
+	1,   // 53: dify.runtime.v1.InvokeToolRequest.identity:type_name -> dify.runtime.v1.RunIdentity
+	1,   // 54: dify.runtime.v1.AuthorizeFilesRequest.identity:type_name -> dify.runtime.v1.RunIdentity
+	67,  // 55: dify.runtime.v1.RunFileContext.grants:type_name -> dify.runtime.v1.FileGrant
+	1,   // 56: dify.runtime.v1.ReadFileRequest.identity:type_name -> dify.runtime.v1.RunIdentity
+	71,  // 57: dify.runtime.v1.WriteToolFileChunk.header:type_name -> dify.runtime.v1.ToolFileHeader
+	1,   // 58: dify.runtime.v1.ToolFileHeader.identity:type_name -> dify.runtime.v1.RunIdentity
+	1,   // 59: dify.runtime.v1.ExecuteCodeRequest.identity:type_name -> dify.runtime.v1.RunIdentity
+	1,   // 60: dify.runtime.v1.RenderTemplateRequest.identity:type_name -> dify.runtime.v1.RunIdentity
+	77,  // 61: dify.runtime.v1.HttpProxyReq.headers:type_name -> dify.runtime.v1.HttpHeader
+	1,   // 62: dify.runtime.v1.HttpProxyReq.identity:type_name -> dify.runtime.v1.RunIdentity
+	77,  // 63: dify.runtime.v1.HttpProxyResp.headers:type_name -> dify.runtime.v1.HttpHeader
+	9,   // 64: dify.runtime.v1.RevisionBundle.WorkflowToolsEntry.value:type_name -> dify.runtime.v1.WorkflowTemplate
+	5,   // 65: dify.runtime.v1.RuntimeDiscoveryService.Describe:input_type -> dify.runtime.v1.DescribeRuntimeRequest
+	6,   // 66: dify.runtime.v1.RevisionService.FetchRevisionBundle:input_type -> dify.runtime.v1.FetchRevisionBundleRequest
+	10,  // 67: dify.runtime.v1.ExecutionStateService.StartRun:input_type -> dify.runtime.v1.StartRunRequest
+	12,  // 68: dify.runtime.v1.ExecutionStateService.FinishRun:input_type -> dify.runtime.v1.FinishRunRequest
+	14,  // 69: dify.runtime.v1.ExecutionStateService.SaveNodeExecution:input_type -> dify.runtime.v1.SaveNodeExecutionRequest
+	15,  // 70: dify.runtime.v1.ExecutionStateService.BatchSaveNodeExecutions:input_type -> dify.runtime.v1.BatchSaveNodeExecutionsRequest
+	16,  // 71: dify.runtime.v1.ExecutionStateService.LoadNodeExecutions:input_type -> dify.runtime.v1.LoadNodeExecutionsRequest
+	18,  // 72: dify.runtime.v1.ExecutionStateService.LoadConversationHistory:input_type -> dify.runtime.v1.LoadHistoryRequest
+	21,  // 73: dify.runtime.v1.ExecutionStateService.InitConversationVariables:input_type -> dify.runtime.v1.InitConvVarsRequest
+	22,  // 74: dify.runtime.v1.ExecutionStateService.UpdateConversationVariable:input_type -> dify.runtime.v1.UpdateConvVarRequest
+	23,  // 75: dify.runtime.v1.ExecutionStateService.SaveChatMessage:input_type -> dify.runtime.v1.SaveChatMessageRequest
+	24,  // 76: dify.runtime.v1.ExecutionStateService.LoadDraftVariables:input_type -> dify.runtime.v1.LoadDraftVarsRequest
+	26,  // 77: dify.runtime.v1.ExecutionStateService.SaveDraftVariables:input_type -> dify.runtime.v1.SaveDraftVarsRequest
+	27,  // 78: dify.runtime.v1.ExecutionStateService.SaveAppLog:input_type -> dify.runtime.v1.SaveAppLogRequest
+	28,  // 79: dify.runtime.v1.PauseService.PauseRun:input_type -> dify.runtime.v1.PauseRunRequest
+	30,  // 80: dify.runtime.v1.PauseService.LoadResumeContext:input_type -> dify.runtime.v1.LoadResumeRequest
+	33,  // 81: dify.runtime.v1.PauseService.CancelPause:input_type -> dify.runtime.v1.CancelPauseRequest
+	35,  // 82: dify.runtime.v1.ModelService.InvokeModel:input_type -> dify.runtime.v1.InvokeModelRequest
+	35,  // 83: dify.runtime.v1.ModelService.InvokeModelStream:input_type -> dify.runtime.v1.InvokeModelRequest
+	38,  // 84: dify.runtime.v1.ModelService.StartModelPolling:input_type -> dify.runtime.v1.StartPollingRequest
+	40,  // 85: dify.runtime.v1.ModelService.CheckModelPolling:input_type -> dify.runtime.v1.CheckPollingRequest
+	42,  // 86: dify.runtime.v1.ModelService.CountTokens:input_type -> dify.runtime.v1.CountTokensRequest
+	44,  // 87: dify.runtime.v1.ModelService.ModerateInput:input_type -> dify.runtime.v1.ModerateRequest
+	44,  // 88: dify.runtime.v1.ModelService.ModerateOutput:input_type -> dify.runtime.v1.ModerateRequest
+	46,  // 89: dify.runtime.v1.KnowledgeService.RetrieveKnowledge:input_type -> dify.runtime.v1.KnowledgeQuery
+	59,  // 90: dify.runtime.v1.KnowledgeService.RetrieveKnowledgeV2:input_type -> dify.runtime.v1.RetrieveKnowledgeV2Request
+	49,  // 91: dify.runtime.v1.KnowledgeService.ListMetadataFields:input_type -> dify.runtime.v1.ListMetadataRequest
+	54,  // 92: dify.runtime.v1.KnowledgeService.IndexKnowledge:input_type -> dify.runtime.v1.IndexKnowledgeRequest
+	54,  // 93: dify.runtime.v1.KnowledgeService.PreviewKnowledgeIndex:input_type -> dify.runtime.v1.IndexKnowledgeRequest
+	52,  // 94: dify.runtime.v1.KnowledgeService.InvokeDatasource:input_type -> dify.runtime.v1.PipelineNodeRequest
+	52,  // 95: dify.runtime.v1.KnowledgeService.IndexKnowledgeNode:input_type -> dify.runtime.v1.PipelineNodeRequest
+	57,  // 96: dify.runtime.v1.KnowledgeService.LoadRetrieverAttachments:input_type -> dify.runtime.v1.LoadAttachmentsRequest
+	63,  // 97: dify.runtime.v1.ToolAndComputeService.InvokeTool:input_type -> dify.runtime.v1.InvokeToolRequest
+	61,  // 98: dify.runtime.v1.ToolAndComputeService.InvokeAgentNode:input_type -> dify.runtime.v1.InvokeAgentNodeRequest
+	65,  // 99: dify.runtime.v1.ToolAndComputeService.AuthorizeFiles:input_type -> dify.runtime.v1.AuthorizeFilesRequest
+	68,  // 100: dify.runtime.v1.ToolAndComputeService.ReadFileStream:input_type -> dify.runtime.v1.ReadFileRequest
+	70,  // 101: dify.runtime.v1.ToolAndComputeService.WriteToolFileStream:input_type -> dify.runtime.v1.WriteToolFileChunk
+	73,  // 102: dify.runtime.v1.ToolAndComputeService.ExecuteSandboxCode:input_type -> dify.runtime.v1.ExecuteCodeRequest
+	75,  // 103: dify.runtime.v1.ToolAndComputeService.RenderSandboxTemplate:input_type -> dify.runtime.v1.RenderTemplateRequest
+	78,  // 104: dify.runtime.v1.ToolAndComputeService.HttpProxyRequest:input_type -> dify.runtime.v1.HttpProxyReq
+	3,   // 105: dify.runtime.v1.RuntimeDiscoveryService.Describe:output_type -> dify.runtime.v1.RuntimeDescriptor
+	7,   // 106: dify.runtime.v1.RevisionService.FetchRevisionBundle:output_type -> dify.runtime.v1.BundleChunk
+	11,  // 107: dify.runtime.v1.ExecutionStateService.StartRun:output_type -> dify.runtime.v1.StartRunContext
+	4,   // 108: dify.runtime.v1.ExecutionStateService.FinishRun:output_type -> dify.runtime.v1.Empty
+	4,   // 109: dify.runtime.v1.ExecutionStateService.SaveNodeExecution:output_type -> dify.runtime.v1.Empty
+	4,   // 110: dify.runtime.v1.ExecutionStateService.BatchSaveNodeExecutions:output_type -> dify.runtime.v1.Empty
+	17,  // 111: dify.runtime.v1.ExecutionStateService.LoadNodeExecutions:output_type -> dify.runtime.v1.NodeExecutionList
+	19,  // 112: dify.runtime.v1.ExecutionStateService.LoadConversationHistory:output_type -> dify.runtime.v1.ConversationHistory
+	4,   // 113: dify.runtime.v1.ExecutionStateService.InitConversationVariables:output_type -> dify.runtime.v1.Empty
+	4,   // 114: dify.runtime.v1.ExecutionStateService.UpdateConversationVariable:output_type -> dify.runtime.v1.Empty
+	4,   // 115: dify.runtime.v1.ExecutionStateService.SaveChatMessage:output_type -> dify.runtime.v1.Empty
+	25,  // 116: dify.runtime.v1.ExecutionStateService.LoadDraftVariables:output_type -> dify.runtime.v1.DraftVariables
+	4,   // 117: dify.runtime.v1.ExecutionStateService.SaveDraftVariables:output_type -> dify.runtime.v1.Empty
+	4,   // 118: dify.runtime.v1.ExecutionStateService.SaveAppLog:output_type -> dify.runtime.v1.Empty
+	29,  // 119: dify.runtime.v1.PauseService.PauseRun:output_type -> dify.runtime.v1.PauseRunResponse
+	31,  // 120: dify.runtime.v1.PauseService.LoadResumeContext:output_type -> dify.runtime.v1.ResumeContext
+	4,   // 121: dify.runtime.v1.PauseService.CancelPause:output_type -> dify.runtime.v1.Empty
+	36,  // 122: dify.runtime.v1.ModelService.InvokeModel:output_type -> dify.runtime.v1.InvokeModelResponse
+	37,  // 123: dify.runtime.v1.ModelService.InvokeModelStream:output_type -> dify.runtime.v1.ModelChunk
+	39,  // 124: dify.runtime.v1.ModelService.StartModelPolling:output_type -> dify.runtime.v1.StartPollingResponse
+	41,  // 125: dify.runtime.v1.ModelService.CheckModelPolling:output_type -> dify.runtime.v1.CheckPollingResponse
+	43,  // 126: dify.runtime.v1.ModelService.CountTokens:output_type -> dify.runtime.v1.CountTokensResponse
+	45,  // 127: dify.runtime.v1.ModelService.ModerateInput:output_type -> dify.runtime.v1.ModerateResponse
+	45,  // 128: dify.runtime.v1.ModelService.ModerateOutput:output_type -> dify.runtime.v1.ModerateResponse
+	47,  // 129: dify.runtime.v1.KnowledgeService.RetrieveKnowledge:output_type -> dify.runtime.v1.KnowledgeResult
+	60,  // 130: dify.runtime.v1.KnowledgeService.RetrieveKnowledgeV2:output_type -> dify.runtime.v1.RetrieveKnowledgeV2Response
+	50,  // 131: dify.runtime.v1.KnowledgeService.ListMetadataFields:output_type -> dify.runtime.v1.MetadataFieldsResponse
+	55,  // 132: dify.runtime.v1.KnowledgeService.IndexKnowledge:output_type -> dify.runtime.v1.IndexKnowledgeResponse
+	56,  // 133: dify.runtime.v1.KnowledgeService.PreviewKnowledgeIndex:output_type -> dify.runtime.v1.IndexPreviewResponse
+	53,  // 134: dify.runtime.v1.KnowledgeService.InvokeDatasource:output_type -> dify.runtime.v1.PipelineNodeResult
+	53,  // 135: dify.runtime.v1.KnowledgeService.IndexKnowledgeNode:output_type -> dify.runtime.v1.PipelineNodeResult
+	58,  // 136: dify.runtime.v1.KnowledgeService.LoadRetrieverAttachments:output_type -> dify.runtime.v1.AttachmentList
+	64,  // 137: dify.runtime.v1.ToolAndComputeService.InvokeTool:output_type -> dify.runtime.v1.ToolEvent
+	62,  // 138: dify.runtime.v1.ToolAndComputeService.InvokeAgentNode:output_type -> dify.runtime.v1.AgentNodeEvent
+	66,  // 139: dify.runtime.v1.ToolAndComputeService.AuthorizeFiles:output_type -> dify.runtime.v1.RunFileContext
+	69,  // 140: dify.runtime.v1.ToolAndComputeService.ReadFileStream:output_type -> dify.runtime.v1.FileChunk
+	72,  // 141: dify.runtime.v1.ToolAndComputeService.WriteToolFileStream:output_type -> dify.runtime.v1.StoredFile
+	74,  // 142: dify.runtime.v1.ToolAndComputeService.ExecuteSandboxCode:output_type -> dify.runtime.v1.ExecuteCodeResponse
+	76,  // 143: dify.runtime.v1.ToolAndComputeService.RenderSandboxTemplate:output_type -> dify.runtime.v1.RenderTemplateResponse
+	79,  // 144: dify.runtime.v1.ToolAndComputeService.HttpProxyRequest:output_type -> dify.runtime.v1.HttpProxyResp
+	105, // [105:145] is the sub-list for method output_type
+	65,  // [65:105] is the sub-list for method input_type
+	65,  // [65:65] is the sub-list for extension type_name
+	65,  // [65:65] is the sub-list for extension extendee
+	0,   // [0:65] is the sub-list for field type_name
 }
 
 func init() { file_dify_app_proto_runtime_v1_runtime_proto_init() }
@@ -6482,7 +6705,7 @@ func file_dify_app_proto_runtime_v1_runtime_proto_init() {
 	file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[32].OneofWrappers = []any{}
 	file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[45].OneofWrappers = []any{}
 	file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[48].OneofWrappers = []any{}
-	file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[68].OneofWrappers = []any{
+	file_dify_app_proto_runtime_v1_runtime_proto_msgTypes[70].OneofWrappers = []any{
 		(*WriteToolFileChunk_Header)(nil),
 		(*WriteToolFileChunk_Data)(nil),
 	}
@@ -6492,7 +6715,7 @@ func file_dify_app_proto_runtime_v1_runtime_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dify_app_proto_runtime_v1_runtime_proto_rawDesc), len(file_dify_app_proto_runtime_v1_runtime_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   83,
+			NumMessages:   85,
 			NumExtensions: 0,
 			NumServices:   7,
 		},

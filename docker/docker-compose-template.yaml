@@ -249,6 +249,10 @@ services:
     image: langgenius/dify-api:1.21.1
     environment:
       MODE: api
+      INNER_API_KEY: ${INNER_API_KEY:-}
+      APP_RUNNER_ENDPOINT: ${APP_RUNNER_ENDPOINT:-app_runner:${APP_RUNNER_PORT:-50051}}
+      APP_RUNNER_RESUME_ENDPOINT: ${APP_RUNNER_RESUME_ENDPOINT:-${APP_RUNNER_ENDPOINT:-app_runner:${APP_RUNNER_PORT:-50051}}}
+      APP_RUNNER_ALLOW_INSECURE_CHANNEL: ${APP_RUNNER_ALLOW_INSECURE_CHANNEL:-true}
     depends_on:
       init_permissions:
         condition: service_completed_successfully
@@ -324,6 +328,10 @@ services:
     image: langgenius/dify-api:1.21.1
     environment:
       MODE: worker
+      INNER_API_KEY: ${INNER_API_KEY:-}
+      APP_RUNNER_ENDPOINT: ${APP_RUNNER_ENDPOINT:-app_runner:${APP_RUNNER_PORT:-50051}}
+      APP_RUNNER_RESUME_ENDPOINT: ${APP_RUNNER_RESUME_ENDPOINT:-${APP_RUNNER_ENDPOINT:-app_runner:${APP_RUNNER_PORT:-50051}}}
+      APP_RUNNER_ALLOW_INSECURE_CHANNEL: ${APP_RUNNER_ALLOW_INSECURE_CHANNEL:-true}
     depends_on:
       init_permissions:
         condition: service_completed_successfully
@@ -423,17 +431,19 @@ services:
       - ssrf_proxy_network
       - default
 
-  # Opt-in App Runtime Host gRPC service bridging the isolated app_runner_network
+  # App Runtime Host gRPC service bridging the isolated app_runner_network
   # to database, Redis, sandbox, and SSRF proxy without sharing api's network namespace.
   app_runtime:
     image: langgenius/dify-api:1.21.1
-    profiles:
-      - app-runner
     restart: always
     env_file: *shared-api-env-files
     environment:
+      INNER_API_KEY: ${INNER_API_KEY:-}
       MIGRATION_ENABLED: "false"
       APP_RUNTIME_PORT: ${APP_RUNTIME_PORT:-50052}
+      APP_RUNNER_ENDPOINT: ${APP_RUNNER_ENDPOINT:-app_runner:${APP_RUNNER_PORT:-50051}}
+      APP_RUNNER_RESUME_ENDPOINT: ${APP_RUNNER_RESUME_ENDPOINT:-${APP_RUNNER_ENDPOINT:-app_runner:${APP_RUNNER_PORT:-50051}}}
+      APP_RUNNER_ALLOW_INSECURE_CHANNEL: ${APP_RUNNER_ALLOW_INSECURE_CHANNEL:-true}
     entrypoint:
       - python
       - app_runtime_server.py
@@ -464,12 +474,10 @@ services:
       - ssrf_proxy_network
       - default
 
-  # Opt-in Dedicated App Runner (Go gRPC endpoint + Graphon Python worker pool).
+  # Dedicated App Runner (Go gRPC endpoint + Graphon Python worker pool).
   # Attached exclusively to internal app_runner_network; receives only INNER_API_KEY.
   app_runner:
     image: langgenius/dify-app-runner:1.21.1
-    profiles:
-      - app-runner
     restart: always
     environment:
       INNER_API_KEY: ${INNER_API_KEY:-}

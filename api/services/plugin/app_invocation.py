@@ -2,21 +2,17 @@
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Generator, Mapping
-from typing import TYPE_CHECKING, Any, Protocol, cast
+from typing import Any, Protocol, cast
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
-from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.agent_chat.app_generator import AgentChatAppGenerator
 from core.app.apps.chat.app_generator import ChatAppGenerator
 from core.app.apps.completion.app_generator import CompletionAppGenerator
-from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
-from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from models import Account, TenantAccountJoin
 from models.model import (
     App,
@@ -28,10 +24,6 @@ from models.model import (
 )
 from models.workflow import Workflow
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
-from services.workflow_execution_identity import build_workflow_execution_identity
-
-if TYPE_CHECKING:
-    from core.app.apps.workflow_app_runner import WorkflowRunDriver
 
 
 class AppScopedEndUserProvisioner(Protocol):
@@ -50,12 +42,10 @@ class PluginAppInvocationService:
         self,
         *,
         session_factory: sessionmaker[Session],
-        execution_driver: WorkflowRunDriver,
         end_users: AppScopedEndUserProvisioner,
         knowledge_retrieval: KnowledgeRetriever,
     ) -> None:
         self._sessions = session_factory
-        self._execution_driver = execution_driver
         self._end_users = end_users
         self._knowledge_retrieval = knowledge_retrieval
 
@@ -165,15 +155,12 @@ class PluginAppInvocationService:
                 if not workflow:
                     raise ValueError("unexpected app type")
 
-                pause_config = PauseStateLayerConfig(
-                    session_factory=self._sessions,
-                    state_owner_user_id=workflow.created_by,
-                )
+                from dify_runner_core.constants import RunnerInvokeFrom
 
-                return AdvancedChatAppGenerator(
-                    execution_driver=self._execution_driver, knowledge_retrieval=self._knowledge_retrieval
-                ).generate(
-                    app_model=app,
+                from adapters.app_runner.internal import invoke_internal
+
+                return invoke_internal(
+                    app=app,
                     workflow=workflow,
                     user=user,
                     args={
@@ -182,16 +169,12 @@ class PluginAppInvocationService:
                         "files": files,
                         "conversation_id": conversation_id,
                     },
-                    invoke_from=InvokeFrom.SERVICE_API,
-                    workflow_run_id=str(uuid.uuid4()),
+                    source=RunnerInvokeFrom.PLUGIN,
                     streaming=stream,
-                    pause_state_config=pause_config,
-                    session=session,
+                    call_depth=0,
                 )
             case AppMode.AGENT_CHAT:
-                return AgentChatAppGenerator(
-                    execution_driver=self._execution_driver, knowledge_retrieval=self._knowledge_retrieval
-                ).generate(
+                return AgentChatAppGenerator(knowledge_retrieval=self._knowledge_retrieval).generate(
                     app_model=app,
                     user=user,
                     args={
@@ -233,23 +216,18 @@ class PluginAppInvocationService:
         """
         invoke workflow app
         """
-        pause_config = PauseStateLayerConfig(
-            session_factory=self._sessions,
-            state_owner_user_id=workflow.created_by,
-        )
+        from dify_runner_core.constants import RunnerInvokeFrom
 
-        return WorkflowAppGenerator(
-            execution_driver=self._execution_driver, knowledge_retrieval=self._knowledge_retrieval
-        ).generate(
-            app_model=app,
+        from adapters.app_runner.internal import invoke_internal
+
+        return invoke_internal(
+            app=app,
             workflow=workflow,
             user=user,
-            execution_identity=build_workflow_execution_identity(user),
             args={"inputs": inputs, "files": files},
-            invoke_from=InvokeFrom.SERVICE_API,
+            source=RunnerInvokeFrom.PLUGIN,
             streaming=stream,
             call_depth=1,
-            pause_state_config=pause_config,
         )
 
     def invoke_completion_app(

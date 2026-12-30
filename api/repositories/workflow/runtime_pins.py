@@ -225,8 +225,7 @@ def resolve_active_workflow_sources(
             .join_from(
                 WorkflowToolProvider,
                 Workflow,
-                (WorkflowToolProvider.app_id == Workflow.app_id)
-                & (WorkflowToolProvider.version == Workflow.version),
+                (WorkflowToolProvider.app_id == Workflow.app_id) & (WorkflowToolProvider.version == Workflow.version),
             )
             .join(App, App.id == Workflow.app_id)
             .where(
@@ -384,7 +383,15 @@ def _tool_edges(
         revision.tenant_id,
         revision.revision_id,
         graph,
-        policy=RuntimePolicy(allow_tools=True, allow_uploads=True, allow_knowledge=True, allow_sandbox=True, allow_http=True, allow_human_input=True, allow_agent_v2=True),
+        policy=RuntimePolicy(
+            allow_tools=True,
+            allow_uploads=True,
+            allow_knowledge=True,
+            allow_sandbox=True,
+            allow_http=True,
+            allow_human_input=True,
+            allow_agents=True,
+        ),
     )
     for node_id in path:
         matches = [n["data"] for n in json.loads(graph)["nodes"] if n["id"] == node_id]
@@ -477,7 +484,12 @@ def load_publication(
         except (ValueError, UnsupportedWorkflowError):
             root_llm_vars = parse_llm_env_vars(root._environment_variables)
             return Publication(
-                published_dsl(root.graph, policy=effective, llm_env_vars=root_llm_vars),
+                published_dsl(
+                    root.graph,
+                    policy=effective,
+                    llm_env_vars=root_llm_vars,
+                    pipeline=root.type == WorkflowType.RAG_PIPELINE,
+                ),
                 {
                     provider: ToolTemplate(
                         child.app_id,

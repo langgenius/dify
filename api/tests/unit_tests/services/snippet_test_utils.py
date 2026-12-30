@@ -7,7 +7,6 @@ from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchem
 from services.snippet_generate_service import SnippetGenerateService
 from services.snippet_service import SnippetService
 from services.workflow_service import WorkflowService
-from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 def make_snippet_service(session_factory: sessionmaker[Session]) -> SnippetService:
@@ -29,6 +28,4 @@ def make_snippet_generation_service(
     return SnippetGenerateService(
         snippets=snippets,
         workflows=WorkflowService(session_maker=session_factory),
-        session_factory=session_factory,
-        knowledge_retrieval=make_knowledge_retriever(),
     )

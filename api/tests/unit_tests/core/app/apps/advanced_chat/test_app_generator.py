@@ -23,21 +23,14 @@ from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy.engine import Engine as _advanced_chat_app_generator_Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-import core.app.apps.advanced_chat.app_generator as app_generator_module
 import core.workflow.nodes.human_input.entities  # noqa: F401
+import tests.helpers.advanced_chat_generator as app_generator_module
 from constants import UUID_NIL
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
-from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
-from core.app.apps.advanced_chat.generate_task_pipeline import (
-    ConversationSnapshot,
-    MessageSnapshot,
-    WorkflowSnapshot,
-)
 from core.app.apps.base_app_generator import noop_restore_file_access
 from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.apps.workflow import app_generator as wf_app_gen_module
 from core.app.entities.app_invoke_entities import (
     AdvancedChatAppGenerateEntity,
     InvokeFrom,
@@ -51,9 +44,7 @@ from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
 from core.app.workflow.file_runtime import DifyWorkflowFileRuntime
 from core.human_input_v2.resolved_form import ResolvedForm
 from core.human_input_v2.shared.values import RecipientId, TenantId
-from core.workflow import node_factory as node_factory_module
 from core.workflow.file_reference import build_file_reference
-from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.system_variables import build_system_variables
 from graphon.engine import Engine as _pause_resume_Engine
 from graphon.engine.command import InMemoryChannel
@@ -94,9 +85,18 @@ from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFor
 from services.errors.conversation import ConversationNotExistsError
 from services.file_service import UploadFileCreator
 from services.human_input_v2.submission_service import HumanInputSubmissionService
-from services.workflow_run_agg import WorkflowRunAgg
+from tests.helpers import node_factory as node_factory_module
+from tests.helpers import workflow_generator as wf_app_gen_module
+from tests.helpers.advanced_chat_generate_task_pipeline import (
+    ConversationSnapshot,
+    MessageSnapshot,
+    WorkflowSnapshot,
+)
+from tests.helpers.advanced_chat_generator import AdvancedChatAppGenerator
+from tests.helpers.node_factory import DifyNodeFactory
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_upload_file
+from tests.helpers.workflow_run_agg import WorkflowRunAgg
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 
@@ -128,7 +128,7 @@ def _record_trace_scope_requests(monkeypatch: pytest.MonkeyPatch, trace_scope: T
         requests.append(kwargs)
         return trace_scope
 
-    monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.create_trace_scope", create_trace_scope)
+    monkeypatch.setattr("tests.helpers.advanced_chat_generator.create_trace_scope", create_trace_scope)
     return requests
 
 
@@ -265,20 +265,18 @@ def _stub_advanced_chat_generate_pipeline(
     sqlite_engine: _app_generator_Engine,
 ) -> None:
     """Stub everything in ``_generate`` past conversation initialization."""
+    monkeypatch.setattr("tests.helpers.advanced_chat_generator.get_thread_messages_length", lambda *args, **kwargs: 0)
+    monkeypatch.setattr("tests.helpers.advanced_chat_generator.MessageBasedAppQueueManager", _StubQueueManager)
+    monkeypatch.setattr("tests.helpers.advanced_chat_generator.current_app", _StubCurrentApp())
+    monkeypatch.setattr("tests.helpers.advanced_chat_generator.contextvars.copy_context", lambda: "ctx")
+    monkeypatch.setattr("tests.helpers.advanced_chat_generator.threading.Thread", _StubWorkerThread)
     monkeypatch.setattr(
-        "core.app.apps.advanced_chat.app_generator.get_thread_messages_length", lambda *args, **kwargs: 0
-    )
-    monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.MessageBasedAppQueueManager", _StubQueueManager)
-    monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.current_app", _StubCurrentApp())
-    monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.contextvars.copy_context", lambda: "ctx")
-    monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.threading.Thread", _StubWorkerThread)
-    monkeypatch.setattr(
-        "core.app.apps.advanced_chat.app_generator.db", _StubDb(engine=sqlite_engine, session=sqlite_session)
+        "tests.helpers.advanced_chat_generator.db", _StubDb(engine=sqlite_engine, session=sqlite_session)
     )
     monkeypatch.setattr(generator, "_get_draft_var_saver_factory", lambda *args, **kwargs: "draft-factory")
     monkeypatch.setattr(generator, "_handle_advanced_chat_response", lambda **kwargs: {"raw": True})
     monkeypatch.setattr(
-        "core.app.apps.advanced_chat.app_generator.AdvancedChatAppGenerateResponseConverter.convert",
+        "tests.helpers.advanced_chat_generator.AdvancedChatAppGenerateResponseConverter.convert",
         lambda response, invoke_from: response,
     )
 
@@ -709,17 +707,17 @@ class TestAdvancedChatAppGeneratorInternals:
 
         monkeypatch.setattr(generator, "_init_generate_records", init_records)
         monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.get_thread_messages_length", get_thread_messages_length
+            "tests.helpers.advanced_chat_generator.get_thread_messages_length", get_thread_messages_length
         )
         monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.MessageBasedAppQueueManager",
+            "tests.helpers.advanced_chat_generator.MessageBasedAppQueueManager",
             lambda **kwargs: SimpleNamespace(**kwargs),
         )
         monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.current_app",
+            "tests.helpers.advanced_chat_generator.current_app",
             SimpleNamespace(_get_current_object=lambda: SimpleNamespace(name="flask")),
         )
-        monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.contextvars.copy_context", lambda: "ctx")
+        monkeypatch.setattr("tests.helpers.advanced_chat_generator.contextvars.copy_context", lambda: "ctx")
 
         class _Thread:
             def __init__(self, *, target, kwargs):
@@ -736,9 +734,9 @@ class TestAdvancedChatAppGeneratorInternals:
             def is_alive(self):
                 return False
 
-        monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.threading.Thread", _Thread)
+        monkeypatch.setattr("tests.helpers.advanced_chat_generator.threading.Thread", _Thread)
         monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.db",
+            "tests.helpers.advanced_chat_generator.db",
             SimpleNamespace(engine=sqlite_engine, session=sqlite_session),
         )
         monkeypatch.setattr(generator, "_get_draft_var_saver_factory", lambda *args, **kwargs: "draft-factory")
@@ -748,7 +746,7 @@ class TestAdvancedChatAppGeneratorInternals:
             lambda **kwargs: captured.update(kwargs) or {"raw": True},
         )
         monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.AdvancedChatAppGenerateResponseConverter.convert",
+            "tests.helpers.advanced_chat_generator.AdvancedChatAppGenerateResponseConverter.convert",
             lambda response, invoke_from: {"response": response, "invoke_from": invoke_from},
         )
 
@@ -827,7 +825,7 @@ class TestAdvancedChatAppGeneratorInternals:
             monkeypatch, generator, sqlite_session=sqlite_session, sqlite_engine=sqlite_engine
         )
         monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.ConversationService.retire_superseded_debug_conversations",
+            "tests.helpers.advanced_chat_generator.ConversationService.retire_superseded_debug_conversations",
             retire_recorder,
         )
 
@@ -885,7 +883,7 @@ class TestAdvancedChatAppGeneratorInternals:
             monkeypatch, generator, sqlite_session=sqlite_session, sqlite_engine=sqlite_engine
         )
         monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.ConversationService.retire_superseded_debug_conversations",
+            "tests.helpers.advanced_chat_generator.ConversationService.retire_superseded_debug_conversations",
             retire_recorder,
         )
 
@@ -992,14 +990,14 @@ class TestAdvancedChatAppGeneratorInternals:
 
         monkeypatch.setattr(generator, "_init_generate_records", init_records)
         monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.get_thread_messages_length", get_thread_messages_length
+            "tests.helpers.advanced_chat_generator.get_thread_messages_length", get_thread_messages_length
         )
         monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.MessageBasedAppQueueManager",
+            "tests.helpers.advanced_chat_generator.MessageBasedAppQueueManager",
             lambda **kwargs: SimpleNamespace(**kwargs),
         )
         monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.current_app",
+            "tests.helpers.advanced_chat_generator.current_app",
             SimpleNamespace(_get_current_object=lambda: SimpleNamespace(name="flask")),
         )
 
@@ -1018,9 +1016,9 @@ class TestAdvancedChatAppGeneratorInternals:
             def is_alive(self):
                 return False
 
-        monkeypatch.setattr("core.app.apps.advanced_chat.app_generator.threading.Thread", _Thread)
+        monkeypatch.setattr("tests.helpers.advanced_chat_generator.threading.Thread", _Thread)
         monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.db",
+            "tests.helpers.advanced_chat_generator.db",
             SimpleNamespace(engine=sqlite_engine, session=sqlite_session),
         )
         monkeypatch.setattr(generator, "_get_draft_var_saver_factory", lambda *args, **kwargs: "draft-factory")
@@ -1033,7 +1031,7 @@ class TestAdvancedChatAppGeneratorInternals:
 
         monkeypatch.setattr(generator, "_handle_advanced_chat_response", handle_response)
         monkeypatch.setattr(
-            "core.app.apps.advanced_chat.app_generator.AdvancedChatAppGenerateResponseConverter.convert",
+            "tests.helpers.advanced_chat_generator.AdvancedChatAppGenerateResponseConverter.convert",
             lambda response, invoke_from: response,
         )
 
@@ -1203,7 +1201,7 @@ class TestAdvancedChatAppGeneratorInternals:
     def test_handle_response_re_raises_value_error(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
-        with caplog.at_level(logging.ERROR, logger="core.app.apps.advanced_chat.app_generator"):
+        with caplog.at_level(logging.ERROR, logger="tests.helpers.advanced_chat_generator"):
             with pytest.raises(ValueError, match="other error"):
                 _handle_response_with_pipeline_error(monkeypatch, ValueError("other error"))
 

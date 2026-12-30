@@ -342,7 +342,7 @@ def _substitute_placeholders(value: _JSONValue) -> _JSONValue:
 
 def _node_config_for_snippet(node_type: str) -> dict[str, _JSONValue]:
     """Wrap one ``_NODE_SNIPPETS`` example as a node config, matching the shape
-    ``core.workflow.node_factory.validate_node_config`` (``Graph.init``'s
+    ``tests.helpers.node_factory.validate_node_config`` (``Graph.init``'s
     node-data validation) takes."""
     example = {
         key: _substitute_placeholders(value) for key, value in _extract_example_json(_NODE_SNIPPETS[node_type]).items()

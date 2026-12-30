@@ -58,7 +58,6 @@ from models.workflow import (
     WorkflowNodeExecutionTriggeredFrom,
 )
 from repositories.agent.agent_evaluation_target_repository import AgentEvaluationTargetRepository
-from repositories.entities.workflow_execution import WorkflowExecutionIdentity
 from services.agent.evaluation_target_service import ResolvedAgentEvaluationTarget
 from services.agent.evaluation_target_store import AgentEvaluationTargetStore
 from services.errors.base import NoPermissionError
@@ -66,7 +65,6 @@ from services.errors.evaluation import EvaluationDatasetInvalidError
 from services.evaluation_service import EvaluationService
 from services.knowledge.hit_testing.application import HitTestingApplicationService
 from services.variable_truncator import VariableTruncator
-from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_service import WorkflowService
 from tests.helpers.unit.core.evaluation.capturing_evaluation_instance import CapturingEvaluationInstance
 from tests.helpers.unit.model_factories import (
@@ -1603,7 +1601,8 @@ def test_cancel_run_stops_each_possible_workflow_task(monkeypatch: pytest.Monkey
     run = _running_run(sqlite_session, EvaluationTargetType.APPS, "app-1")
     stopped_workflow_tasks: list[tuple[str, int]] = []
 
-    def stop_workflow_tasks(run_id: str, total_items: int) -> None:
+    def stop_workflow_tasks(run_id: str, total_items: int, *, tenant_id: str) -> None:
+        assert tenant_id
         stopped_workflow_tasks.append((run_id, total_items))
 
     monkeypatch.setattr(EvaluationService, "_stop_workflow_tasks", stop_workflow_tasks)
@@ -1636,7 +1635,8 @@ def test_cancel_agent_run_stops_backend_and_customized_evaluator_tasks(
     def stop_agent_evaluation_tasks(*, tenant_id: str, evaluation_run_id: str, total_items: int) -> None:
         stopped_agent_tasks.append((tenant_id, evaluation_run_id, total_items))
 
-    def stop_workflow_tasks(run_id: str, total_items: int) -> None:
+    def stop_workflow_tasks(run_id: str, total_items: int, *, tenant_id: str) -> None:
+        assert tenant_id
         stopped_workflow_tasks.append((run_id, total_items))
 
     monkeypatch.setattr(EvaluationService, "_stop_agent_evaluation_tasks", stop_agent_evaluation_tasks)
@@ -1659,7 +1659,7 @@ def test_cancel_agent_run_stops_backend_and_customized_evaluator_tasks(
     assert run.heartbeat_at is None
 
 
-def test_stop_workflow_tasks_sends_graph_commands_when_queue_stop_flags_fail(
+def test_stop_workflow_tasks_stops_runner_when_queue_stop_flags_fail(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stop_flags: list[str] = []
@@ -1669,16 +1669,17 @@ def test_stop_workflow_tasks_sends_graph_commands_when_queue_stop_flags_fail(
         stop_flags.append(task_id)
         raise RuntimeError("redis flag failed")
 
-    def send_abort(task_id: str) -> None:
-        aborted_tasks.append(task_id)
+    def send_abort(tenant_id: str, task_ids: list[str]) -> None:
+        assert tenant_id == "tenant-1"
+        aborted_tasks.extend(task_ids)
 
     monkeypatch.setattr(
         "core.app.apps.base_app_queue_manager.AppQueueManager.set_stop_flag_no_user_check",
         stop_flag,
     )
-    monkeypatch.setattr("core.app.apps.execution_coordinator.send_abort_command", send_abort)
+    monkeypatch.setattr("adapters.app_runner.evaluation.stop_evaluation_tasks", send_abort)
 
-    EvaluationService._stop_workflow_tasks("run-1", 1)
+    EvaluationService._stop_workflow_tasks("run-1", 1, tenant_id="tenant-1")
 
     assert len(stop_flags) == 2
     assert aborted_tasks == stop_flags
@@ -1932,7 +1933,8 @@ def test_stage_target_cleanup_does_not_stop_tasks_after_rollback(
     sqlite_session.commit()
     stopped_workflow_tasks: list[tuple[str, int]] = []
 
-    def stop_workflow_tasks(run_id: str, total_items: int) -> None:
+    def stop_workflow_tasks(run_id: str, total_items: int, *, tenant_id: str) -> None:
+        assert tenant_id
         stopped_workflow_tasks.append((run_id, total_items))
 
     monkeypatch.setattr(EvaluationService, "_stop_workflow_tasks", stop_workflow_tasks)
@@ -2392,8 +2394,6 @@ def test_start_agent_run_persists_and_dispatches_agent_snapshot(
 def test_run_single_app_target_loads_pinned_workflow_version(
     monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
-    from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-
     app, account = _persist_service_app(sqlite_session)
     workflow = make_workflow(workflow_id="workflow-version-7")
     workflow_requests: list[tuple[App, str, Session]] = []
@@ -2407,14 +2407,12 @@ def test_run_single_app_target_loads_pinned_workflow_version(
     monkeypatch.setattr(WorkflowService, "__init__", lambda _self: None)
     monkeypatch.setattr(WorkflowService, "get_published_workflow_by_id", get_published_workflow_by_id)
     generated_requests: list[dict[str, object]] = []
-    execution_drivers: list[object] = []
 
-    def generate(self: WorkflowAppGenerator, **kwargs: object) -> dict[str, str]:
-        execution_drivers.append(self._execution_driver)
+    def generate(**kwargs: object) -> dict[str, str]:
         generated_requests.append(kwargs)
         return {"workflow_run_id": "workflow-run-1"}
 
-    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
+    monkeypatch.setattr("adapters.app_runner.evaluation.invoke_evaluation", generate)
 
     result = EvaluationService._run_single_target(
         session=sqlite_session,
@@ -2431,11 +2429,7 @@ def test_run_single_app_target_loads_pinned_workflow_version(
     assert generated_requests[0]["workflow"] is workflow
     assert generated_requests[0]["task_id"] == EvaluationService.workflow_task_id("run-1", "target", 0)
     assert generated_requests[0]["capture_agent_evaluation_trace"] is True
-    assert generated_requests[0]["allow_human_input"] is False
-    assert execution_drivers == [WorkflowRunAgg.run]
-    identity = generated_requests[0]["execution_identity"]
-    assert isinstance(identity, WorkflowExecutionIdentity)
-    assert identity.user_id == account.id
+    assert generated_requests[0]["user"] is account
 
 
 def test_run_app_for_evaluation_waits_reserves_quota_and_releases_slot(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2533,18 +2527,16 @@ def test_run_single_app_target_fails_when_pinned_workflow_was_deleted(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ) -> None:
-    from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-
     _persist_service_app(sqlite_session)
     monkeypatch.setattr(WorkflowService, "__init__", lambda _self: None)
     monkeypatch.setattr(WorkflowService, "get_published_workflow_by_id", lambda *_args, **_kwargs: None)
     generated_requests: list[dict[str, object]] = []
 
-    def generate(_self: WorkflowAppGenerator, **kwargs: object) -> dict[str, str]:
+    def generate(**kwargs: object) -> dict[str, str]:
         generated_requests.append(kwargs)
         return {"workflow_run_id": "unexpected"}
 
-    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
+    monkeypatch.setattr("adapters.app_runner.evaluation.invoke_evaluation", generate)
 
     with pytest.raises(EvaluationWorkflowVersionNotFoundError, match="workflow-version-7"):
         EvaluationService._run_single_target(
@@ -2669,7 +2661,7 @@ def test_execute_targets_notifies_started_workers_after_fatal_failure(monkeypatc
     monkeypatch.setattr(
         EvaluationService,
         "_stop_workflow_task_positions",
-        lambda run_id, positions: stopped.append((run_id, list(positions))),
+        lambda run_id, positions, **_kwargs: stopped.append((run_id, list(positions))),
     )
 
     with pytest.raises(EvaluationWorkflowVersionNotFoundError):

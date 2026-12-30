@@ -27,11 +27,9 @@ from controllers.console.wraps import (
     with_current_tenant_id,
     with_current_user,
 )
-from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
 from core.app.apps.message_generator import MessageGenerator
-from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.db.session_factory import session_factory
 from core.workflow.human_input_policy import HumanInputSurface, is_recipient_type_allowed_for_surface
 from core.workflow.nodes.human_input.entities import FormInputConfig
@@ -220,14 +218,8 @@ class ConsoleWorkflowEventsApi(Resource):
 
         else:
             msg_generator = MessageGenerator()
-            generator: type[BaseAppGenerator]
-            match app.mode:
-                case AppMode.ADVANCED_CHAT:
-                    generator = AdvancedChatAppGenerator
-                case AppMode.WORKFLOW:
-                    generator = WorkflowAppGenerator
-                case _:
-                    raise InvalidArgumentError(f"cannot subscribe to workflow run, workflow_run_id={workflow_run.id}")
+            if app.mode not in (AppMode.WORKFLOW, AppMode.ADVANCED_CHAT):
+                raise InvalidArgumentError(f"cannot subscribe to workflow run, workflow_run_id={workflow_run.id}")
 
             include_state_snapshot = request.args.get("include_state_snapshot", "false").lower() == "true"
             continue_on_pause = request.args.get("continue_on_pause", "false").lower() == "true"
@@ -248,7 +240,7 @@ class ConsoleWorkflowEventsApi(Resource):
 
             def _generate_stream_events():
                 if standalone or include_state_snapshot:
-                    return generator.convert_to_event_stream(
+                    return BaseAppGenerator.convert_to_event_stream(
                         build_workflow_event_stream(
                             app_mode=AppMode(app.mode),
                             workflow_run=workflow_run,
@@ -260,7 +252,7 @@ class ConsoleWorkflowEventsApi(Resource):
                             close_on_pause=not continue_on_pause,
                         )
                     )
-                return generator.convert_to_event_stream(
+                return BaseAppGenerator.convert_to_event_stream(
                     msg_generator.retrieve_events(AppMode(app.mode), workflow_run.id),
                 )
 

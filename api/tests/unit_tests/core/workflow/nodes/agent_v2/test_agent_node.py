@@ -63,14 +63,13 @@ from configs import dify_config
 from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
-from core.app.layers.execution_context_layer import ExecutionContextLayer
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
 from core.workflow.agent_log_events import AgentLogEvent, NodeRunAgentLogEvent
 from core.workflow.file_reference import build_file_reference
 from core.workflow.node_execution_process_data import AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY
-from core.workflow.nodes.agent_v2 import DifyAgentNode, tool_activity
 from core.workflow.nodes.agent_v2 import session_store as session_module
+from core.workflow.nodes.agent_v2 import tool_activity
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingBundle, WorkflowAgentBindingResolver
 from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
 from core.workflow.nodes.agent_v2.file_tenant_validator import AgentOutputFileTenantValidator
@@ -89,7 +88,6 @@ from core.workflow.nodes.agent_v2.session_store import (
     WorkflowAgentWorkspaceStore,
     resolve_workflow_agent_workspace_owner_scope,
 )
-from core.workflow.nodes.agent_v2.workspace_retirement_layer import WorkflowAgentWorkspaceRetirementLayer
 from core.workflow.system_variables import build_system_variables
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
@@ -160,6 +158,9 @@ from services.agent_calls.files import RunFileOwner
 from services.agent_calls.logs import AgentCallLogs, CallLogDetail
 from services.agent_calls.service import AgentCallService
 from tasks.collect_agent_resources_task import collect_agent_resources
+from tests.helpers.dify_agent_node import DifyAgentNode
+from tests.helpers.execution_context_layer import ExecutionContextLayer
+from tests.helpers.workspace_retirement_layer import WorkflowAgentWorkspaceRetirementLayer
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
@@ -2262,8 +2263,8 @@ def test_agent_node_selects_the_configured_success_exit(enabled, count, output, 
 def test_agent_routes_initialize_through_workflow_node_factory(
     enabled, error_strategy, expected_execution_type, config_overrides
 ):
-    from core.workflow.node_factory import DifyNodeFactory
-    from core.workflow.node_runtime import build_knowledge_index_files
+    from tests.helpers.node_factory import DifyNodeFactory
+    from tests.helpers.node_runtime import build_knowledge_index_files
 
     config_overrides(AGENT_BACKEND_USE_FAKE=True)
     template = _node()
