@@ -4,10 +4,11 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Literal, Protocol
 
 from constants import HIDDEN_VALUE
+from core.helper.provider_cache import ToolProviderCredentialsCache
 from core.plugin.entities.parameters import PluginParameterOption
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.plugin_tool.provider import PluginToolProviderController
-from core.tools.utils.encryption import create_tool_provider_encrypter
+from core.tools.utils.encryption import create_provider_encrypter
 from models.provider_ids import TriggerProviderID
 from services.credentials.query import ToolCredentialSnapshot
 from services.trigger.credential_encryption import create_trigger_provider_encrypter
@@ -97,7 +98,19 @@ class PluginParameterService:
                 )
                 if record is None:
                     raise ValueError(f"Builtin provider {provider} not found when fetching credentials")
-                encrypter, _ = create_tool_provider_encrypter(tenant_id=tenant_id, controller=tool)
+                # Use the per-credential cache that credential updates and deletions invalidate.
+                encrypter, _ = create_provider_encrypter(
+                    tenant_id=tenant_id,
+                    config=[
+                        x.to_basic_provider_config()
+                        for x in tool.get_credentials_schema_by_type(record.credential_type)
+                    ],
+                    cache=ToolProviderCredentialsCache(
+                        tenant_id=tenant_id,
+                        provider=tool.entity.identity.name,
+                        credential_id=record.id,
+                    ),
+                )
                 credentials = encrypter.decrypt(record.credentials)
                 credential_type = record.credential_type
         else:

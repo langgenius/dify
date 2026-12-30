@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from constants import HIDDEN_VALUE
 from core.helper.encrypter import encrypt_token
-from core.helper.provider_cache import SingletonProviderCredentialsCache
+from core.helper.provider_cache import ToolProviderCredentialsCache
 from core.plugin.entities.plugin_daemon import CredentialType
 from extensions.ext_redis import redis_client
 from models.tools import BuiltinToolProvider
@@ -43,13 +43,19 @@ runtime = test_trigger_builder_callers.runtime
 def credential_cache_cleanup(harness: _Harness) -> Iterator[None]:
     yield
     with harness.session_factory() as session:
+        tool_credential_ids = session.scalars(
+            select(BuiltinToolProvider.id).where(BuiltinToolProvider.tenant_id == harness.tenant_id)
+        ).all()
         subscription_ids = session.scalars(
             select(TriggerSubscription.id).where(TriggerSubscription.tenant_id == harness.tenant_id)
         ).all()
     keys = [
-        SingletonProviderCredentialsCache(
-            tenant_id=harness.tenant_id, provider_type="plugin", provider_identity=_PROVIDER
-        ).cache_key,
+        *[
+            ToolProviderCredentialsCache(
+                tenant_id=harness.tenant_id, provider=_PROVIDER, credential_id=tool_credential_id
+            ).cache_key
+            for tool_credential_id in tool_credential_ids
+        ],
         *[
             TriggerProviderCredentialsCache(
                 tenant_id=harness.tenant_id, provider_id=_PROVIDER, credential_id=subscription_id
@@ -57,7 +63,8 @@ def credential_cache_cleanup(harness: _Harness) -> Iterator[None]:
             for subscription_id in subscription_ids
         ],
     ]
-    redis_client.delete(*keys)
+    if keys:
+        redis_client.delete(*keys)
 
 
 def _add_tool_credentials(
@@ -158,6 +165,45 @@ def test_tool_explicit_credential_cannot_fall_back_to_an_owned_record(
     assert response.status_code == HTTPStatus.BAD_REQUEST
     assert response.get_json()["code"] == "invalid_param"
     assert [request.method for request in daemon.requests] == ["GET"]
+
+
+def test_tool_uses_selected_credential_when_provider_has_several(harness: _Harness, daemon: _Daemon) -> None:
+    daemon.provider = _tool_provider(credentials=True)
+    _options_response(daemon)
+    first = _add_tool_credentials(harness, token="first-secret", is_default=True)
+    second = _add_tool_credentials(harness, token="second-secret")
+
+    first_response = Context().run(harness.call, "GET", url=_get_url("tool", first.id))
+    assert first_response.status_code == HTTPStatus.OK
+    _assert_dispatch(daemon, harness, {"token": "first-secret"})
+
+    daemon.requests.clear()
+    second_response = Context().run(harness.call, "GET", url=_get_url("tool", second.id))
+    assert second_response.status_code == HTTPStatus.OK
+    _assert_dispatch(daemon, harness, {"token": "second-secret"})
+
+
+def test_tool_picks_up_updated_credential_after_cache_invalidation(harness: _Harness, daemon: _Daemon) -> None:
+    daemon.provider = _tool_provider(credentials=True)
+    _options_response(daemon)
+    credential = _add_tool_credentials(harness, token="first-secret", is_default=True)
+
+    before = Context().run(harness.call, "GET", url=_get_url("tool", credential.id))
+    assert before.status_code == HTTPStatus.OK
+    _assert_dispatch(daemon, harness, {"token": "first-secret"})
+
+    with harness.app.app_context():
+        updated_ciphertext = encrypt_token(harness.tenant_id, "updated-secret")
+    with harness.session_factory.begin() as session:
+        saved = session.get(BuiltinToolProvider, credential.id)
+        assert saved is not None
+        saved.encrypted_credentials = json.dumps({"token": updated_ciphertext})
+    ToolProviderCredentialsCache(tenant_id=harness.tenant_id, provider=_PROVIDER, credential_id=credential.id).delete()
+
+    daemon.requests.clear()
+    after = Context().run(harness.call, "GET", url=_get_url("tool", credential.id))
+    assert after.status_code == HTTPStatus.OK
+    _assert_dispatch(daemon, harness, {"token": "updated-secret"})
 
 
 @pytest.mark.usefixtures("runtime")
