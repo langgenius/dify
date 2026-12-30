@@ -372,6 +372,10 @@ AGENT_CALL_RECOVERY_INTERVAL_SECONDS=${AGENT_CALL_RECOVERY_INTERVAL_SECONDS-5}
 # HTTP_REQUEST_MAX_WRITE_TIMEOUT=600
 # DSL_EXPORT_ENCRYPT_DATASET_ID=true
 # DATASET_MAX_SEGMENTS_PER_REQUEST=0
+# Concurrent embedding threads per document (default 10; lower to 1-2 for strict rate limits)
+# INDEXING_MAX_WORKERS_NUMBER=10
+# Seconds to wait between embedding HTTP requests (default 0 disables)
+# EMBEDDING_BATCH_DELAY=0
 # Set WORKFLOW_POINT_AND_TALK_ENABLED=false to disable Point and Talk canvas editing.
 # WORKFLOW_POINT_AND_TALK_ENABLED=true
 

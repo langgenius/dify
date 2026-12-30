@@ -548,6 +548,36 @@ def test_hash_groups_load_worker_owned_inputs_before_completion(
     assert segments.resume_indexing(job) == ([], 15)
 
 
+@pytest.mark.parametrize("max_workers", [2, 10])
+def test_load_uses_configured_indexing_max_workers(
+    backend: BackendFixture,
+    sqlite_session_factory: sessionmaker[Session],
+    config_overrides: Callable[..., None],
+    max_workers: int,
+) -> None:
+    config_overrides(INDEXING_MAX_WORKERS_NUMBER=max_workers)
+    adapter, _, segments, _, job, _ = backend
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Dataset, "dataset-1").indexing_technique = IndexTechniqueType.HIGH_QUALITY
+    chunks = [
+        IndexDocument(page_content=f"Chunk {i + 1}", metadata={"doc_id": f"node-{i}", "doc_hash": f"hash-{i}"})
+        for i in range(3)
+    ]
+    segments.save_for_indexing(job, chunks, [3, 5, 7])
+    mock_future = MagicMock()
+    mock_future.result.return_value = None
+    mock_executor = MagicMock()
+    mock_executor.__enter__.return_value = mock_executor
+    mock_executor.__exit__.return_value = None
+    mock_executor.submit.return_value = mock_future
+
+    with Flask(__name__).app_context(), patch(f"{MODULE}.ThreadPoolExecutor", return_value=mock_executor) as executor:
+        adapter.load(job, chunks)
+
+    executor.assert_called_once_with(max_workers=max_workers)
+    assert 1 <= mock_executor.submit.call_count <= max_workers
+
+
 @pytest.mark.parametrize("technique", [IndexTechniqueType.ECONOMY, IndexTechniqueType.HIGH_QUALITY])
 def test_worker_failure_marks_document_error_and_keeps_retryable_segments(
     backend: BackendFixture,

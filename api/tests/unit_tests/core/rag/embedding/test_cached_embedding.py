@@ -272,6 +272,49 @@ class TestEmbedDocuments:
             _text_key(text): vector for text, vector in zip(texts, vectors, strict=True)
         }
 
+    def test_embed_documents_pauses_between_batches_when_delay_configured(
+        self,
+        sqlite_session: Session,
+        model_instance: Mock,
+        config_overrides: Callable[..., None],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        config_overrides(EMBEDDING_BATCH_DELAY=0.25)
+        model_instance.model_type_instance.get_model_schema.return_value = Mock(
+            model_properties={ModelPropertyKey.MAX_CHUNKS: 1}
+        )
+        _serve_texts(model_instance, {"first": [3.0, 4.0], "second": [4.0, 3.0]})
+        sleep_calls: list[float] = []
+        monkeypatch.setattr("core.rag.embedding.cached_embedding.time.sleep", sleep_calls.append)
+
+        result = CacheEmbedding(model_instance).embed_documents(["first", "second"])
+
+        assert result == [[0.6, 0.8], [0.8, 0.6]]
+        assert model_instance.invoke_text_embedding.call_count == 2
+        assert sleep_calls == [0.25]
+        assert _saved_rows(sqlite_session) == {_text_key("first"): [0.6, 0.8], _text_key("second"): [0.8, 0.6]}
+
+    def test_embed_documents_skips_pause_when_delay_disabled(
+        self,
+        sqlite_session: Session,
+        model_instance: Mock,
+        config_overrides: Callable[..., None],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        config_overrides(EMBEDDING_BATCH_DELAY=0)
+        model_instance.model_type_instance.get_model_schema.return_value = Mock(
+            model_properties={ModelPropertyKey.MAX_CHUNKS: 1}
+        )
+        _serve_texts(model_instance, {"first": [3.0, 4.0], "second": [4.0, 3.0]})
+        sleep_calls: list[float] = []
+        monkeypatch.setattr("core.rag.embedding.cached_embedding.time.sleep", sleep_calls.append)
+
+        result = CacheEmbedding(model_instance).embed_documents(["first", "second"])
+
+        assert result == [[0.6, 0.8], [0.8, 0.6]]
+        assert sleep_calls == []
+        assert _saved_rows(sqlite_session) == {_text_key("first"): [0.6, 0.8], _text_key("second"): [0.8, 0.6]}
+
     @pytest.mark.parametrize(
         "provider_error",
         [InvokeConnectionError("offline"), InvokeRateLimitError("limited"), InvokeAuthorizationError("denied")],

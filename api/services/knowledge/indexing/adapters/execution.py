@@ -284,10 +284,11 @@ class IndexingExecutionAdapter:
         dataset, _ = self._documents.get_indexing_models(document.ref)
         app = cast(LocalProxy[Flask], current_app)._get_current_object()
         if dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
-            groups: list[list[Document]] = [[] for _ in range(10)]
+            max_workers = dify_config.INDEXING_MAX_WORKERS_NUMBER
+            groups: list[list[Document]] = [[] for _ in range(max_workers)]
             for chunk in chunks:
-                groups[int(helper.generate_text_hash(chunk.page_content), 16) % 10].append(chunk)
-            with ThreadPoolExecutor(max_workers=10) as executor:
+                groups[int(helper.generate_text_hash(chunk.page_content), 16) % max_workers].append(chunk)
+            with ThreadPoolExecutor(max_workers=max_workers) as executor:
                 futures = [
                     executor.submit(propagate_context(self._process_chunk), app, document.ref, group, False)
                     for group in groups
