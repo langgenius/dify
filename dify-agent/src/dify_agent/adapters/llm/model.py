@@ -222,6 +222,8 @@ class DifyLLMAdapterModel(Model[DifyLLMClient]):
                 tools=_map_tool_definitions_to_prompt_tools(prepared_params),
                 stop=_get_stop_sequences(prepared_settings),
                 stream=stream,
+                timeout=prepared_settings.get("timeout") if prepared_settings else None,
+                extra_headers=prepared_settings.get("extra_headers") if prepared_settings else None,
             )
 
         started_at = time.perf_counter()
@@ -1016,7 +1018,7 @@ def _map_model_settings_to_parameters(model_settings: ModelSettings | None) -> d
     parameters: dict[str, object] = {
         key: value
         for key, value in model_settings.items()
-        if value is not None and key not in {"extra_body", "stop_sequences"}
+        if value is not None and key not in {"extra_body", "stop_sequences", "timeout", "extra_headers"}
     }
 
     extra_body = model_settings.get("extra_body")
