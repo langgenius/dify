@@ -576,7 +576,7 @@ def test_retrieval_document_batches_validate_owners_and_current_state(
     assert repository.get_retrieval_documents(ref, []) == {}
 
 
-def test_metadata_empty_filters_use_extracted_scalar_null_semantics(
+def test_metadata_empty_filters_treat_null_and_blank_as_empty(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     metadata_by_document: dict[str, dict[str, object]] = {
@@ -606,8 +606,8 @@ def test_metadata_empty_filters_use_extracted_scalar_null_semantics(
             )
         )
 
-    assert matching("empty") == {"missing", "json-null"}
-    assert matching("not empty") == {"text", "zero", "false", "empty-string"}
+    assert matching("empty") == {"missing", "json-null", "empty-string"}
+    assert matching("not empty") == {"text", "zero", "false"}
 
 
 def test_document_store_owns_sessions_and_scopes_writes(

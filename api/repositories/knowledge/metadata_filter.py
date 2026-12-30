@@ -105,10 +105,11 @@ def process_metadata_filter_func(
                     filters.append(or_(json_field.is_(None), numeric_field != numeric_comparison_value))
 
         case "empty":
-            filters.append(json_field.is_(None))
+            # Compare the text value so stored JSON null or blank strings count as empty.
+            filters.append(or_(json_field.is_(None), json_field == ""))
 
         case "not empty":
-            filters.append(json_field.isnot(None))
+            filters.append(and_(json_field.isnot(None), json_field != ""))
 
         case "before" | "<":
             filters.append(numeric_field < numeric_comparison_value)

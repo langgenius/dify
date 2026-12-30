@@ -3,6 +3,7 @@
 import re
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.dialects import mysql, postgresql
 from sqlalchemy.orm import Session, sessionmaker
@@ -92,3 +93,44 @@ def test_mysql_numeric_filter_guards_json_type_before_coercing() -> None:
     assert "CASE WHEN (json_type(" in normalized_sql
     assert " IN ('INTEGER', 'DOUBLE')" in normalized_sql
     assert normalized_sql.index("json_type") < normalized_sql.index("+0.")
+
+
+@pytest.mark.parametrize(
+    ("condition", "expected_ids"),
+    [
+        ("empty", {"missing", "json-null", "blank"}),
+        ("not empty", {"set"}),
+    ],
+)
+def test_empty_conditions_treat_json_null_and_blank_as_empty(
+    sqlite_session_factory: sessionmaker[Session],
+    condition: str,
+    expected_ids: set[str],
+) -> None:
+    metadata_by_document: dict[str, dict[str, object]] = {
+        "missing": {},
+        "json-null": {"author": None},
+        "blank": {"author": ""},
+        "set": {"author": "bob"},
+    }
+    with sqlite_session_factory.begin() as session:
+        session.add(make_dataset(dataset_id=DATASET_ID, tenant_id=TENANT_ID))
+        for position, (document_id, metadata) in enumerate(metadata_by_document.items(), start=1):
+            document = make_document(
+                document_id=document_id,
+                tenant_id=TENANT_ID,
+                dataset_id=DATASET_ID,
+                position=position,
+                doc_metadata=metadata,
+            )
+            document.enabled = True
+            document.archived = False
+            document.indexing_status = IndexingStatus.COMPLETED
+            session.add(document)
+
+    filters = process_metadata_filter_func(0, condition, "author", None, [], dialect_name="sqlite")
+
+    with sqlite_session_factory() as session:
+        matched_ids = set(session.scalars(select(Document.id).where(*filters)))
+
+    assert matched_ids == expected_ids
