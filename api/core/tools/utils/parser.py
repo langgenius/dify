@@ -13,6 +13,7 @@ from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import ApiProviderSchemaType, ToolParameter
 from core.tools.errors import ToolApiSchemaError, ToolNotSupportedError, ToolProviderNotFoundError
+from libs.http_headers import content_type_media_type
 
 
 class InterfaceDict(TypedDict):
@@ -364,23 +365,116 @@ class ApiBasedToolSchemaParser:
                     if warning is not None:
                         warning["missing_summary"] = f"No summary or description found in operation {method} {path}."
 
+                consumes = operation["consumes"] if operation.get("consumes") is not None else swagger.get("consumes")
+                parameters, request_body = ApiBasedToolSchemaParser._convert_swagger_payload_parameters(
+                    operation.get("parameters") or [], consumes or [], swagger.get("definitions") or {}
+                )
                 converted_openapi["paths"][path][method] = {
                     "operationId": operation["operationId"],
                     "summary": operation.get("summary") or "",
                     "description": operation.get("description") or "",
-                    "parameters": operation.get("parameters", []),
+                    "parameters": parameters,
                     "responses": operation.get("responses", {}),
                 }
 
                 if "requestBody" in operation:
-                    converted_openapi["paths"][path][method]["requestBody"] = operation["requestBody"]
+                    request_body = operation["requestBody"]
+                if request_body is not None:
+                    converted_openapi["paths"][path][method]["requestBody"] = request_body
 
         # convert definitions
         if "definitions" in swagger:
             for name, definition in swagger["definitions"].items():
                 converted_openapi["components"]["schemas"][name] = definition
 
+        # definitions now live under components/schemas, so references must point there
+        converted_openapi["paths"] = ApiBasedToolSchemaParser._swagger_refs_to_openapi(converted_openapi["paths"])
+        converted_openapi["components"] = ApiBasedToolSchemaParser._swagger_refs_to_openapi(
+            converted_openapi["components"]
+        )
+
         return converted_openapi
+
+    @staticmethod
+    def _convert_swagger_payload_parameters(
+        parameters: list[dict[str, Any]], consumes: list[str], definitions: Mapping[str, Any]
+    ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+        """Turn Swagger 2.0 ``in: body`` and ``in: formData`` parameters into an OpenAPI 3 request body.
+
+        OpenAPI 3 has no such parameter locations, so custom tools would otherwise drop the payload.
+        Like OpenAPI 3 request bodies, only the properties of an object schema become tool parameters.
+        """
+        other_parameters: list[dict[str, Any]] = []
+        body_parameter: dict[str, Any] | None = None
+        form_properties: dict[str, Any] = {}
+        form_required: list[str] = []
+        for parameter in parameters:
+            if parameter.get("in") == "body":
+                body_parameter = parameter
+            elif parameter.get("in") == "formData":
+                name = parameter["name"]
+                schema = {
+                    key: value
+                    for key, value in parameter.items()
+                    if key not in {"name", "in", "required", "collectionFormat", "allowEmptyValue"}
+                }
+                if schema.get("type") == "file":
+                    schema.update(type="string", format="binary")
+                form_properties[name] = schema
+                if parameter.get("required"):
+                    form_required.append(name)
+            else:
+                other_parameters.append(parameter)
+
+        media_types = [content_type_media_type(content_type) for content_type in consumes]
+        if body_parameter is not None:
+            body_schema = body_parameter.get("schema") or {}
+            ref = body_schema.get("$ref") if isinstance(body_schema, dict) else None
+            resolvable = ref is None or (
+                isinstance(ref, str)
+                and ref.startswith("#/definitions/")
+                and ref[len("#/definitions/") :] in definitions
+            )
+            if not isinstance(body_schema, dict) or not resolvable:
+                # Keep a body schema the converter cannot resolve where it was, so the import still succeeds.
+                return parameters, None
+            json_allowed = not media_types or "application/json" in media_types or "*/*" in media_types
+            content_type = "application/json" if json_allowed else consumes[0]
+            request_body: dict[str, Any] = {
+                "required": bool(body_parameter.get("required")),
+                "content": {content_type: {"schema": body_schema}},
+            }
+            if body_parameter.get("description"):
+                request_body["description"] = body_parameter["description"]
+            return other_parameters, request_body
+
+        if not form_properties:
+            return other_parameters, None
+        form_media_types = ("application/x-www-form-urlencoded", "multipart/form-data")
+        if any(schema.get("format") == "binary" for schema in form_properties.values()):
+            content_type = "multipart/form-data"
+        else:
+            content_type = next((m for m in media_types if m in form_media_types), form_media_types[0])
+        form_schema: dict[str, Any] = {"type": "object", "properties": form_properties}
+        if form_required:
+            form_schema["required"] = form_required
+        return other_parameters, {"required": bool(form_required), "content": {content_type: {"schema": form_schema}}}
+
+    @staticmethod
+    def _swagger_refs_to_openapi(value: Any) -> Any:
+        """Point Swagger 2.0 ``#/definitions/`` references at ``#/components/schemas/``."""
+        if isinstance(value, dict):
+            return {
+                key: (
+                    "#/components/schemas/" + item[len("#/definitions/") :]
+                    if key == "$ref" and isinstance(item, str) and item.startswith("#/definitions/")
+                    else ApiBasedToolSchemaParser._swagger_refs_to_openapi(item)
+                )
+                for key, item in value.items()
+            }
+        if isinstance(value, list):
+            return [ApiBasedToolSchemaParser._swagger_refs_to_openapi(item) for item in value]
+        return value
 
     @staticmethod
     def parse_openai_plugin_json_to_tool_bundle(
