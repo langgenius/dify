@@ -8,7 +8,6 @@ import pytest
 import tenacity
 
 from services.billing_client import billing, saas, transport
-from services.billing_client.transport import BillingModel, Upstream
 from services.errors.billing import (
     BillingUpstreamError,
     BillingUpstreamInvalidResponseError,
@@ -17,10 +16,6 @@ from services.errors.billing import (
     UpstreamErrorBody,
 )
 from tests.unit_tests.services.billing_client.conftest import RespondWith
-
-
-class _Reply(BillingModel):
-    ok: bool
 
 
 class _VirtualClock:
@@ -38,16 +33,15 @@ class _VirtualClock:
         self.elapsed += seconds
 
 
-def _get(upstream: Upstream) -> _Reply:
-    return transport.request(  # noqa: TID251 - Testing the transport directly.
-        upstream,
-        "GET",
-        "/probe",
-        response_model=_Reply,
-        errors=saas.SAAS_NETWORK_ACCESS_POLICY_ERRORS,
-        path_params={},
-        params={},
-        body=None,
+def _list_groups() -> saas.ListNetworkAccessGroupsReply:
+    """Use the configured test transport and return the groups or propagate the network access error."""
+    return saas.network_access_policy_list_network_access_groups(tenant_id="t", actor_account_id="a")
+
+
+def _release_quota() -> billing.QuotaReleaseReply:
+    """Release a sample reservation through the test transport and propagate any quota error."""
+    return billing.quota_release(
+        body=billing.QuotaReleaseReq(tenant_id="t", feature_key="app_runs", reservation_id="r", bucket="")
     )
 
 
@@ -66,7 +60,7 @@ def test_non_ok_status_maps_to_upstream_errors(respond_with: RespondWith, status
     )
 
     with pytest.raises(error) as exc_info:
-        _get(Upstream.BILLING)
+        _list_groups()
 
     assert isinstance(exc_info.value, BillingUpstreamError)
     assert exc_info.value.status_code == status
@@ -96,7 +90,7 @@ def test_error_body_keeps_well_typed_fields(
     respond_with(httpx.Response(409, content=content))
 
     with pytest.raises(saas.SaasNetworkAccessPolicyUpstreamInvalidResponseError) as exc_info:
-        _get(Upstream.BILLING)
+        _list_groups()
 
     assert exc_info.value.body == body
     assert exc_info.value.reason == reason
@@ -111,7 +105,7 @@ def test_unknown_reason_is_kept_apart_and_reported(
     respond_with(httpx.Response(status, json={"code": status, "reason": "SHIPPED_LATER", "message": "new"}))
 
     with caplog.at_level(logging.ERROR, logger=transport.__name__), pytest.raises(error) as exc_info:
-        _get(Upstream.SAAS)
+        _list_groups()
 
     assert isinstance(exc_info.value, saas.SaasNetworkAccessPolicyUpstreamError)
     assert exc_info.value.reason == UnknownErrorReason("SHIPPED_LATER")
@@ -120,8 +114,8 @@ def test_unknown_reason_is_kept_apart_and_reported(
     assert record.levelno == logging.ERROR
     assert (
         record.getMessage()
-        == "Unknown saas error reason SHIPPED_LATER from GET /probe: regenerate the billing client, "
-        "or the billing service returned a reason outside this service's declared set"
+        == "Unknown network_access error reason SHIPPED_LATER from GET /tenants/{tenant_id}/network-access-groups: "
+        "regenerate the billing client, or the billing service returned a reason outside this service's declared set"
     )
 
 
@@ -135,11 +129,11 @@ def test_unknown_reason_is_logged_without_foreign_characters(
         caplog.at_level(logging.ERROR, logger=transport.__name__),
         pytest.raises(saas.SaasNetworkAccessPolicyUpstreamError) as exc_info,
     ):
-        _get(Upstream.SAAS)
+        _list_groups()
 
     assert exc_info.value.reason == UnknownErrorReason(reason)
     [record] = caplog.records
-    logged = record.getMessage().removeprefix("Unknown saas error reason ").partition(" ")[0]
+    logged = record.getMessage().removeprefix("Unknown network_access error reason ").partition(" ")[0]
     assert logged == ("SHIPPED_LATERERROR" + "X" * 100)[:64]
 
 
@@ -228,7 +222,7 @@ def test_unreachable_upstream_has_no_status(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(transport, "_http_client", httpx.Client(transport=httpx.MockTransport(handler)))
 
     with pytest.raises(BillingUpstreamUnavailableError) as exc_info:
-        _get(Upstream.BILLING)
+        _list_groups()
 
     assert exc_info.value.status_code is None
     assert exc_info.value.body is None
@@ -248,7 +242,7 @@ def test_request_error_is_retried_then_unavailable(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(transport, "_http_client", httpx.Client(transport=httpx.MockTransport(handler)))
 
     with pytest.raises(BillingUpstreamUnavailableError):
-        _get(Upstream.BILLING)
+        _list_groups()
 
     # The next two-second wait would reach the ten-second stop boundary.
     assert len(attempts) == 5
@@ -256,49 +250,74 @@ def test_request_error_is_retried_then_unavailable(monkeypatch: pytest.MonkeyPat
 
 
 @pytest.mark.parametrize(
-    ("upstream", "quota_url", "expected"),
+    ("call", "payload", "quota_url", "expected"),
     [
-        (Upstream.BILLING, "http://quota/v1", "http://billing/v1/probe"),
-        (Upstream.SAAS, "http://quota/v1", "http://billing/v1/probe"),
-        (Upstream.BILLING_QUOTA, "http://quota/v1", "http://quota/v1/probe"),
-        (Upstream.BILLING_QUOTA, "", "http://billing/v1/probe"),
+        (
+            lambda: billing.invoice_get_invoices(prefilled_email="a", tenant_id="t"),
+            {"url": "invoice"},
+            "http://quota/v1",
+            "http://billing/v1/invoices?prefilled_email=a&tenant_id=t",
+        ),
+        (
+            lambda: saas.account_check_account_in_freeze(email="a"),
+            {"data": False, "freezeType": ""},
+            "http://quota/v1",
+            "http://billing/v1/account/in-freeze?email=a",
+        ),
+        (
+            _release_quota,
+            {"available": 1, "reserved": 0, "released": 1},
+            "http://quota/v1",
+            "http://quota/v1/quota/release",
+        ),
+        (
+            _release_quota,
+            {"available": 1, "reserved": 0, "released": 1},
+            "",
+            "http://billing/v1/quota/release",
+        ),
     ],
 )
 def test_upstream_selects_base_url(
     config_overrides: Callable[..., None],
     respond_with: RespondWith,
-    upstream: Upstream,
+    call: Callable[[], transport.BillingModel],
+    payload: dict[str, object],
     quota_url: str,
     expected: str,
 ) -> None:
     config_overrides(BILLING_QUOTA_API_URL=quota_url)
-    requests = respond_with(httpx.Response(200, json={"ok": True}))
+    requests = respond_with(httpx.Response(200, json=payload))
 
-    assert _get(upstream).ok is True
+    assert call().model_dump(by_alias=True) == payload
     assert str(requests[0].url) == expected
 
 
 @pytest.mark.parametrize(
     ("configured", "expected"),
     [
-        ("http://network-access/v1/", "http://network-access/v1/probe"),
-        ("", "http://billing/v1/probe"),
+        ("http://network-access/v1/", "http://network-access/v1/tenants/t/network-access-groups?actorAccountId=a"),
+        ("", "http://billing/v1/tenants/t/network-access-groups?actorAccountId=a"),
     ],
 )
 def test_network_access_upstream_falls_back_to_billing_url(
     respond_with: RespondWith, config_overrides: Callable[..., None], configured: str, expected: str
 ) -> None:
     config_overrides(NETWORK_ACCESS_API_URL=configured)
-    requests = respond_with(httpx.Response(200, json={"ok": True}))
+    requests = respond_with(httpx.Response(200, json={"tenantId": "t", "entitled": True, "groups": []}))
 
-    _get(Upstream.NETWORK_ACCESS)
+    assert _list_groups().entitled is True
 
     assert str(requests[0].url) == expected
 
 
 def test_invalid_body_is_reported_and_kept_raw_while_observed(
-    respond_with: RespondWith, caplog: pytest.LogCaptureFixture
+    respond_with: RespondWith, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # This operation is now enforced in production. Exercise its observation phase here.
+    monkeypatch.setattr(
+        transport, "ENFORCED_RESPONSE_PATHS", transport.ENFORCED_RESPONSE_PATHS - {"/subscription/info"}
+    )
     respond_with(
         httpx.Response(
             200,
@@ -313,18 +332,9 @@ def test_invalid_body_is_reported_and_kept_raw_while_observed(
     )
 
     with caplog.at_level(logging.ERROR, logger=transport.__name__):
-        info = transport.request(  # noqa: TID251 - Testing the transport directly.
-            Upstream.BILLING,
-            "GET",
-            "/probe",
-            response_model=billing.GetSubscriptionInfoReply,
-            errors=billing.BILLING_SUBSCRIPTION_ERRORS,
-            path_params={},
-            params={},
-            body=None,
-        )
+        info = billing.subscription_get_subscription_info(tenant_id="t", exclude_vector_space=False)
 
-    assert "GET /probe" in caplog.text
+    assert "GET /subscription/info" in caplog.text
     assert caplog.records[0].exc_info is not None
     assert info.subscription is not None
     assert info.subscription.plan == "enterprise"
@@ -338,72 +348,73 @@ def test_invalid_body_is_reported_and_kept_raw_while_observed(
 
 
 @pytest.mark.parametrize(
-    ("path", "response_model"),
+    "call",
     [
-        ("/subscription/info", billing.GetSubscriptionInfoReply),
-        ("/subscription/vector-space", billing.VectorSpaceQuota),
-        ("/subscription/knowledge-rate-limit", billing.GetKnowledgeRateLimitReply),
-        ("/subscription/payment-link", billing.GetSubscriptionPaymentLinkReply),
-        ("/subscription/cleanup/whitelist", billing.ListSubscriptionCleanupWhitelistReply),
-        ("/model-provider/payment-link", billing.GetModelProviderPaymentLinkReply),
-        ("/invoices", billing.GetInvoicesReply),
+        lambda: billing.subscription_get_subscription_info(tenant_id="t", exclude_vector_space=False),
+        lambda: billing.subscription_get_subscription_vector_space(tenant_id="t", bypass_cache=False),
+        lambda: billing.subscription_get_knowledge_rate_limit(tenant_id="t"),
+        lambda: billing.subscription_get_subscription_payment_link(
+            plan="team", interval="month", prefilled_email="a", tenant_id="t"
+        ),
+        billing.subscription_list_subscription_cleanup_whitelist,
+        lambda: billing.model_provider_get_model_provider_payment_link(
+            provider_name="p", tenant_id="t", account_id="a", prefilled_email="a"
+        ),
+        lambda: billing.invoice_get_invoices(prefilled_email="a", tenant_id="t"),
+    ],
+    ids=[
+        "subscription-info",
+        "vector-space",
+        "knowledge-rate-limit",
+        "subscription-payment-link",
+        "cleanup-whitelist",
+        "model-provider-payment-link",
+        "invoices",
     ],
 )
-def test_migrated_reads_reject_missing_required_fields(
-    respond_with: RespondWith, path: str, response_model: type[BillingModel]
-) -> None:
+def test_migrated_reads_reject_missing_required_fields(respond_with: RespondWith, call: Callable[[], object]) -> None:
     respond_with(httpx.Response(200, json={}))
 
     with pytest.raises(BillingUpstreamInvalidResponseError):
-        transport.request(  # noqa: TID251 - Testing the transport directly.
-            Upstream.BILLING,
-            "GET",
-            path,
-            response_model=response_model,
-            errors=billing.BILLING_SUBSCRIPTION_ERRORS,
-            path_params={},
-            params={},
-            body=None,
-        )
+        call()
 
 
 @pytest.mark.parametrize(
-    ("method", "path", "response_model"),
+    "call",
     [
-        ("GET", "/quota/info", billing.QuotaGetInfoReply),
-        ("POST", "/quota/reserve", billing.QuotaReserveReply),
-        ("POST", "/quota/commit", billing.QuotaCommitReply),
-        ("POST", "/quota/release", billing.QuotaReleaseReply),
-        ("GET", "/quota/balance", billing.QuotaGetBalanceReply),
-        ("POST", "/quota/consume-capped", billing.QuotaConsumeCappedReply),
+        lambda: billing.quota_get_quota_info(tenant_id="t"),
+        lambda: billing.quota_reserve(
+            body=billing.QuotaReserveReq(
+                tenant_id="t", feature_key="app_runs", request_id="q", amount=1, meta={}, bucket=""
+            )
+        ),
+        lambda: billing.quota_commit(
+            body=billing.QuotaCommitReq(
+                tenant_id="t", feature_key="app_runs", reservation_id="r", actual_amount=1, meta={}, bucket=""
+            )
+        ),
+        _release_quota,
+        lambda: billing.quota_get_balance(tenant_id="t", feature_key="app_runs", bucket=""),
+        lambda: billing.quota_consume_capped(
+            body=billing.QuotaConsumeCappedReq(
+                tenant_id="t", feature_key="app_runs", request_id="q", amount=1, meta={}, bucket=""
+            )
+        ),
     ],
+    ids=["info", "reserve", "commit", "release", "balance", "consume-capped"],
 )
-def test_quota_responses_reject_missing_required_fields(
-    respond_with: RespondWith, method: transport.HTTPMethod, path: str, response_model: type[BillingModel]
-) -> None:
+def test_quota_responses_reject_missing_required_fields(respond_with: RespondWith, call: Callable[[], object]) -> None:
     respond_with(httpx.Response(200, json={}))
 
     with pytest.raises(BillingUpstreamInvalidResponseError):
-        transport.request(  # noqa: TID251 - Testing the transport directly.
-            Upstream.BILLING_QUOTA,
-            method,
-            path,
-            response_model=response_model,
-            errors=billing.BILLING_QUOTA_ERRORS,
-            path_params={},
-            params={},
-            body=None,
-        )
+        call()
 
 
-def test_invalid_body_is_an_invalid_response_once_enforced(
-    respond_with: RespondWith, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(transport, "ENFORCED_RESPONSE_PATHS", frozenset({"/probe"}))
-    respond_with(httpx.Response(200, json={"ok": "maybe"}))
+def test_invalid_body_is_an_invalid_response_once_enforced(respond_with: RespondWith) -> None:
+    respond_with(httpx.Response(200, json={"tenantId": "t", "entitled": "maybe", "groups": []}))
 
     with pytest.raises(BillingUpstreamInvalidResponseError):
-        _get(Upstream.BILLING)
+        _list_groups()
 
 
 @pytest.mark.parametrize("content", [b"not json", b"[]"])
@@ -411,7 +422,7 @@ def test_non_object_body_is_an_invalid_response(respond_with: RespondWith, conte
     respond_with(httpx.Response(200, content=content))
 
     with pytest.raises(BillingUpstreamInvalidResponseError):
-        _get(Upstream.BILLING)
+        saas.account_check_account_in_freeze(email="a")
 
 
 def test_pooled_billing_client_carries_bounded_timeout() -> None:
