@@ -1554,11 +1554,6 @@
       "count": 6
     }
   },
-  "web/app/components/datasets/documents/create-from-pipeline/hooks/use-datasource-actions.ts": {
-    "typescript/no-floating-promises": {
-      "count": 2
-    }
-  },
   "web/app/components/datasets/documents/create-from-pipeline/index.tsx": {
     "eslint-react/use-state": {
       "count": 1

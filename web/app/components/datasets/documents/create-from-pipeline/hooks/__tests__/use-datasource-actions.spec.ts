@@ -169,6 +169,48 @@ it('previews only the selected drive file with its credential and forwards the e
   expect(params.handleNextStep).not.toHaveBeenCalled()
 })
 
+it('allows retrying a failed preview without advancing the form', async () => {
+  const { result, params, queryClient } = setup(DatasourceType.onlineDrive)
+  result.current.formRef.current = { submit: () => result.current.handleSubmit({}) }
+  const preview = () =>
+    result.current.handlePreviewOnlineDriveFileChange({ id: 'f1', name: 'a.pdf', type: 'file' })
+
+  runPipeline.mockRejectedValueOnce(new Error('Preview failed'))
+  act(preview)
+  await waitFor(() => expect(runPipeline).toHaveBeenCalledOnce())
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+  expect(params.setEstimateData).not.toHaveBeenCalled()
+
+  act(preview)
+  await waitFor(() =>
+    expect(params.setEstimateData).toHaveBeenCalledWith({ total_segments: 1, preview: [] }),
+  )
+  expect(params.handleNextStep).not.toHaveBeenCalled()
+})
+
+it('advances only after retrying a failed document import successfully', async () => {
+  const { result, store, params, queryClient } = setup(DatasourceType.onlineDrive)
+  store.getState().setOnlineDriveFileList([{ id: 'f1', name: 'a.pdf', type: 'file' }])
+  store.getState().setSelectedFileIds(['f1'])
+  result.current.formRef.current = { submit: () => result.current.handleSubmit({}) }
+  runPipeline.mockRejectedValueOnce(new Error('Import failed')).mockResolvedValueOnce({
+    batch: 'batch-1',
+    dataset: { id: 'dataset-1', name: 'Documents', chunk_structure: 'text_model' },
+    documents: [],
+  })
+
+  act(() => result.current.onClickProcess())
+  await waitFor(() => expect(runPipeline).toHaveBeenCalledOnce())
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+  expect(params.setBatchId).not.toHaveBeenCalled()
+  expect(params.setDocuments).not.toHaveBeenCalled()
+  expect(params.handleNextStep).not.toHaveBeenCalled()
+
+  act(() => result.current.onClickProcess())
+  await waitFor(() => expect(params.handleNextStep).toHaveBeenCalledOnce())
+  expect(params.setBatchId).toHaveBeenCalledWith('batch-1')
+})
+
 it('blocks both the process trigger and form submission without permission', () => {
   const { result, params } = setup(DatasourceType.localFile, false)
   const submit = vi.fn()

@@ -62,7 +62,7 @@ export const useDatasourceActions = ({
   const formRef = useRef<{ submit: () => void } | null>(null)
 
   const {
-    mutateAsync: runPublishedPipeline,
+    mutate: runPublishedPipeline,
     isIdle,
     isPending,
   } = useMutation(
@@ -157,11 +157,11 @@ export const useDatasourceActions = ({
   }
 
   // Handle chunk preview
-  const handlePreviewChunks = async (data: Record<string, unknown>) => {
+  const handlePreviewChunks = (data: Record<string, unknown>) => {
     if (!datasource || !pipelineId) return
 
     const datasourceInfoList = buildPreviewDatasourceInfo()
-    await runPublishedPipeline(
+    runPublishedPipeline(
       {
         params: { pipeline_id: pipelineId },
         body: {
@@ -182,13 +182,13 @@ export const useDatasourceActions = ({
   }
 
   // Handle document processing
-  const handleProcess = async (data: Record<string, unknown>) => {
+  const handleProcess = (data: Record<string, unknown>) => {
     if (!canProcess) return
 
     if (!datasource || !pipelineId) return
 
     const datasourceInfoList = buildProcessDatasourceInfo()
-    await runPublishedPipeline(
+    runPublishedPipeline(
       {
         params: { pipeline_id: pipelineId },
         body: {
