@@ -25,6 +25,7 @@ export type PlanLimitDialogControlProps =
 type PlanLimitDialogProps = {
   title: string
   description: ReactNode
+  children?: ReactNode
   dismissLabel?: string
   finalFocus?: DialogContentProps['finalFocus']
   upgradeLabelKey?: I18nKeysWithPrefix<'billing', 'upgradeBtn.'> | null
@@ -33,6 +34,7 @@ type PlanLimitDialogProps = {
 export function PlanLimitDialog({
   title,
   description,
+  children,
   open,
   onClose,
   handle,
@@ -57,6 +59,7 @@ export function PlanLimitDialog({
           <p id={descriptionId} className="system-md-regular text-text-secondary">
             {description}
           </p>
+          {children}
         </DialogHeader>
         <DialogFooter>
           <DialogClose render={<Button variant="secondary" />}>

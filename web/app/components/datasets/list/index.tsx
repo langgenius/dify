@@ -9,7 +9,7 @@ import { useQueryState } from 'nuqs'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import FilterEmptyState from '@/app/components/base/filter-empty-state'
-import { KnowledgeStorageLimitDialog } from '@/app/components/billing/plan-limit/knowledge-storage'
+import { KnowledgeLimitDialog } from '@/app/components/billing/plan-limit/knowledge-storage'
 import { useKnowledgeStorageLimit } from '@/app/components/billing/plan-limit/use-knowledge-storage-limit'
 import {
   activeStepByStepTourGuideGroupAtom,
@@ -188,8 +188,8 @@ function LegacyList() {
         />
       )}
       {storageLimit !== null && (
-        <KnowledgeStorageLimitDialog
-          limit={storageLimit}
+        <KnowledgeLimitDialog
+          storageLimit={storageLimit}
           canUpgrade={canUpgrade}
           handle={storageLimitDialog}
         />

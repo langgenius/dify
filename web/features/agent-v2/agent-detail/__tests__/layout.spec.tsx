@@ -64,7 +64,7 @@ describe('AgentDetailLayout', () => {
     render(content, { wrapper })
 
     expect(
-      await screen.findByRole('heading', { name: 'app.studio.planLocked.title' }),
+      await screen.findByRole('heading', { name: 'app.studio.planLocked.agentTitle' }),
     ).toBeVisible()
     expect(screen.getByText('Locked Research Agent')).toBeVisible()
     expect(screen.getByText('🧪')).toBeVisible()
@@ -72,10 +72,9 @@ describe('AgentDetailLayout', () => {
     expect(
       screen.queryByRole('button', { name: 'common.operation.export' }),
     ).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'agentRoster.roster.title' })).toHaveAttribute(
-      'href',
-      '/agents',
-    )
+    expect(
+      screen.getByRole('link', { name: 'app.studio.planLocked.backToAgents' }),
+    ).toHaveAttribute('href', '/agents')
     expect(screen.queryByText('Agent detail content')).not.toBeInTheDocument()
     expect(router.replace).not.toHaveBeenCalled()
   })

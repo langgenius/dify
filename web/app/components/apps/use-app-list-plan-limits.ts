@@ -24,6 +24,6 @@ export function useAppListPlanLimits() {
     canUpgrade: isCloud === true && isWorkspaceManager,
     exceededLimit:
       isCloud && quota && finiteLimit !== null && quota.usage > finiteLimit ? finiteLimit : null,
-    showCreationLimit: isCloud === true && !!quota && isQuotaReached(quota),
+    creationLimit: isCloud && quota && isQuotaReached(quota) ? finiteLimit : null,
   }
 }

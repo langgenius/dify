@@ -27,7 +27,7 @@ export function useKnowledgeStorageLimit(enabled: boolean) {
     canCheckQuota,
     storageLimit:
       canCheckQuota && quota && typeof quota.limit === 'number' && isQuotaReached(quota)
-        ? quota.limit
+        ? { usage: quota.usage, limit: quota.limit }
         : null,
   }
 }
@@ -42,6 +42,7 @@ export function useKnowledgeUploadLimit(enabled: boolean) {
   )
   return {
     canUpgrade,
+    storageLimit,
     uploadsRestricted: storageLimit !== null || (canCheckQuota && documentsAtLimit === true),
   }
 }

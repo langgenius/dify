@@ -107,6 +107,8 @@ const AppDetailLayout = (props: IAppDetailLayoutProps) => {
   const { data: appDetail, error: appDetailError } = useQuery(
     consoleQuery.apps.byAppId.get.queryOptions({
       input: { params: { app_id: appId } },
+      // A search navigation can start the request before the target route owns the denial.
+      meta: { errorToast: false },
       staleTime: 0,
       retry: retryConsoleResourceDetail,
     }),

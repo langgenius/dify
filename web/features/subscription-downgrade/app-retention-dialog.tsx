@@ -15,7 +15,7 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { getAppModeLabel } from '@/app/components/app-sidebar/app-info/app-mode-labels'
@@ -39,6 +39,7 @@ type AppRetentionDialogProps = Readonly<{
     title: string
     description: string
     warning: string
+    replaceHint: string
     deadline: string
     close: string
     confirm: string
@@ -67,6 +68,7 @@ function AppRetentionForm({
 }: AppRetentionDialogProps) {
   const { t } = useTranslation(['app'])
   const locale = useLocale()
+  const warningId = useId()
   const [selectedIds, setSelectedIds] = useState(() => {
     const appIds = new Set(defaultSelection.selected_app_ids)
     const agentIds = new Set(defaultSelection.selected_agent_ids)
@@ -144,10 +146,7 @@ function AppRetentionForm({
             className="pointer-events-none absolute inset-0 -z-1 bg-linear-130 from-components-badge-status-light-normal-halo from-13% to-background-gradient-mask-transparent opacity-40 rtl:bg-linear-230"
           />
           <span aria-hidden className="i-ri-information-fill size-4 shrink-0 text-text-accent" />
-          <div>
-            <p className="system-xs-medium text-text-primary">{labels.warning}</p>
-            <p className="system-xs-regular text-text-secondary">{labels.deadline}</p>
-          </div>
+          <p className="system-xs-regular text-text-secondary">{labels.deadline}</p>
         </div>
         {errorMessage && (
           <Alert type="error" className="mb-4">
@@ -253,12 +252,28 @@ function AppRetentionForm({
         </ul>
       </div>
       <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-divider-subtle px-6 py-4">
-        <p role="status" className="ps-3 system-sm-medium text-text-primary">
-          {labels.selection(selectedIds.size, limit)}
-        </p>
-        <Button type="submit" variant="primary" disabled={!canConfirm} loading={isPending}>
-          {labels.confirm}
-        </Button>
+        <div role="status" className="min-w-0 ps-3">
+          <p className="system-sm-medium text-text-primary">
+            {labels.selection(selectedIds.size, limit)}
+          </p>
+          {isAtLimit && (
+            <p className="system-xs-regular text-text-secondary">{labels.replaceHint}</p>
+          )}
+        </div>
+        <div className="flex max-w-1/2 flex-col items-end gap-1">
+          <p id={warningId} className="text-end system-xs-medium text-text-secondary">
+            {labels.warning}
+          </p>
+          <Button
+            type="submit"
+            aria-describedby={warningId}
+            variant="primary"
+            disabled={!canConfirm}
+            loading={isPending}
+          >
+            {labels.confirm}
+          </Button>
+        </div>
       </footer>
     </form>
   )

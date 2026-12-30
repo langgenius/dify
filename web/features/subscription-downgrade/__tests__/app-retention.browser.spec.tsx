@@ -2,6 +2,7 @@ import type {
   AppRetentionAdjustmentResponse,
   AppRetentionCandidateResponse,
 } from '@dify/contracts/api/console/billing/types.gen'
+import { focusManager } from '@tanstack/react-query'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { userEvent } from 'vite-plus/test/browser'
@@ -121,9 +122,10 @@ const fake = setupFakeApi(() => {
 async function renderRetention(
   role: 'owner' | 'admin' | null = 'owner',
   cachedAdjustment?: AppRetentionAdjustmentResponse,
+  plan: 'sandbox' | 'team' = 'sandbox',
 ) {
   const { queryClient, wrapper } = createConsoleQueryWrapper({
-    currentWorkspace: role ? { role } : null,
+    currentWorkspace: role ? { role, plan } : null,
     systemFeatures: { deployment_edition: 'CLOUD' },
   })
   if (cachedAdjustment)
@@ -208,6 +210,73 @@ it('keeps the existing quota notice after the window closes', async () => {
     .not.toBeInTheDocument()
 })
 
+// spec: app-availability/resolve-app-retention-before-showing-the-quota-notice
+it('removes a cached open selection when the owner loses permission', async () => {
+  const check = hold(fake.console.billing.appRetentionAdjustment.get)
+  const screen = await renderRetention('owner', openAdjustment)
+  await check.arrived
+  const action = screen.getByRole('button', { name: 'Choose apps to keep' })
+  await expect.element(action).toBeDisabled()
+  check.reject(
+    apiError({
+      status: 403,
+      code: 'app_retention_selection_forbidden',
+      message: 'Selection is no longer allowed.',
+    }),
+  )
+  await expect.element(screen.getByText('App limit reached')).toBeVisible()
+  await expect.element(action).not.toBeInTheDocument()
+})
+
+// spec: app-availability/show-the-last-day-to-change-a-downgrade-selection
+it.each([
+  { plan: 'sandbox', deadlineAt: '2027-01-05T15:00:00Z', expected: 'January 4' },
+  { plan: 'sandbox', deadlineAt: '2027-01-04T23:59:59Z', expected: 'January 4' },
+  { plan: 'team', deadlineAt: '2027-01-05T15:00:00Z', expected: 'January 5' },
+] as const)(
+  'shows $expected for $plan with a $deadlineAt cutoff',
+  async ({ plan, deadlineAt, expected }) => {
+    vi.setSystemTime(new Date('2026-12-29T16:00:00Z'))
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    fake.use({
+      console: {
+        billing: {
+          appRetentionAdjustment: {
+            get: () => ({
+              ...openAdjustment,
+              window_started_at: '2026-12-29T15:00:00Z',
+              deadline_at: deadlineAt,
+            }),
+          },
+        },
+      },
+    })
+    const screen = await renderRetention('owner', undefined, plan)
+    await expect
+      .element(screen.getByText(`change this selection once by ${expected}.`, { exact: false }))
+      .toBeVisible()
+    await screen.getByRole('button', { name: 'Choose apps to keep' }).click()
+    const dialog = screen.getByRole('dialog', { name: 'Choose apps to keep' })
+    await expect
+      .element(dialog.getByText(`If you don’t confirm by ${expected}`, { exact: false }))
+      .toBeVisible()
+    const deadlineText =
+      plan === 'sandbox'
+        ? 'All other apps and agents remain disabled.'
+        : 'All other apps will be disabled.'
+    const warning =
+      plan === 'sandbox'
+        ? explore['appRetention.downgradeWarning']
+        : explore['appRetention.warning']
+    await expect.element(dialog.getByText(deadlineText, { exact: false })).toBeVisible()
+    await expect
+      .element(dialog.getByRole('button', { name: 'Confirm selection' }))
+      .toHaveAccessibleDescription(warning)
+  },
+)
+
 // spec: app-availability/filter-a-retention-selection-without-losing-choices
 it('uses the service defaults and preserves selections through type filtering and search', async () => {
   const screen = await renderRetention()
@@ -216,7 +285,10 @@ it('uses the service defaults and preserves selections through type filtering an
   const dialog = screen.getByRole('dialog', { name: 'Choose apps to keep' })
   await expect.element(dialog.getByRole('checkbox', { name: /Sales Workflow/ })).toBeChecked()
   await expect.element(dialog.getByRole('checkbox', { name: /Research Agent/ })).toBeDisabled()
+  const hint = dialog.getByText(explore['appRetention.replaceHint'])
+  await expect.element(hint).toBeVisible()
   await dialog.getByRole('checkbox', { name: /Support Assistant/ }).click()
+  await expect.element(hint).not.toBeInTheDocument()
   await dialog.getByRole('combobox', { name: 'Types' }).click()
   await screen.getByRole('option', { name: 'Agent' }).click()
   await dialog.getByRole('searchbox', { name: 'Search apps' }).fill('research')
@@ -280,6 +352,24 @@ it('submits app and agent IDs to the current adjustment and removes the notice o
   expect(fake.console.billing.appRetentionAdjustment.confirm.post).toHaveBeenCalledExactlyOnceWith({
     body: { adjustment_id: adjustmentId, app_ids: [workflowId], agent_ids: [agentId] },
   })
+})
+
+// spec: app-availability/reject-a-changed-retention-window-without-resubmitting-an-earlier-draft
+it('blocks an old draft on tab return while checking for confirmation in another tab', async () => {
+  onTestFinished(() => focusManager.setFocused(undefined))
+  const screen = await renderRetention()
+  await screen.getByRole('button', { name: 'Choose apps to keep' }).click()
+  const confirm = screen.getByRole('button', { name: 'Confirm selection' })
+  await expect.element(confirm).toBeEnabled()
+  const refresh = hold(fake.console.billing.appRetentionAdjustment.get)
+  focusManager.setFocused(false)
+  focusManager.setFocused(true)
+  await refresh.arrived
+  await expect.element(confirm).toBeDisabled()
+  refresh.resolve({ ...openAdjustment, status: 'confirmed', can_confirm: false })
+  await expect.element(screen.getByText('App limit reached')).toBeVisible()
+  await expect.element(confirm).not.toBeInTheDocument()
+  expect(fake.console.billing.appRetentionAdjustment.confirm.post).not.toHaveBeenCalled()
 })
 
 // spec: app-availability/reject-a-changed-retention-window-without-resubmitting-an-earlier-draft

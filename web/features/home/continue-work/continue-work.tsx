@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { AppPlanLockDialog } from '@/features/subscription-downgrade/app-plan-lock-dialog'
+import { AppRetention } from '@/features/subscription-downgrade/app-retention'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import Link from '@/next/link'
 import { ContinueWorkItem, ContinueWorkItemSkeleton } from './item'
@@ -45,7 +46,9 @@ function RecentAppPlanLockDialog({ handle }: { handle: DialogHandle }) {
   const isWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const edition = useAtomValue(deploymentEditionAtom)
   return (
-    <AppPlanLockDialog canUpgrade={edition === 'CLOUD' && isWorkspaceManager} handle={handle} />
+    <AppPlanLockDialog canUpgrade={edition === 'CLOUD' && isWorkspaceManager} handle={handle}>
+      <AppRetention placement="recent" onConfirmed={() => handle.close()} />
+    </AppPlanLockDialog>
   )
 }
 

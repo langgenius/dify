@@ -1,8 +1,10 @@
 import type { consoleClient } from '@/service/console'
 import { ORPCError } from '@orpc/client'
-import { render, screen } from '@testing-library/react'
+import { render, renderHook, screen } from '@testing-library/react'
+import { useRememberWebAppLanguage } from '@/features/app-access-error/locale'
 import enLogin from '@/i18n/locales/en-US/login.json'
 import enShare from '@/i18n/locales/en-US/share.json'
+import jaShare from '@/i18n/locales/ja-JP/share.json'
 import UnavailableWebAppDocument from '../page'
 
 const mocks = vi.hoisted(() => ({
@@ -29,6 +31,8 @@ beforeEach(() => {
 
 afterEach(() => {
   delete document.documentElement.dataset.appUnavailableIp
+  delete document.documentElement.dataset.appUnavailableStatus
+  localStorage.clear()
   vi.restoreAllMocks()
 })
 
@@ -135,4 +139,37 @@ it('shows the IP address supplied by the server document dataset', async () => {
   render(<UnavailableWebAppDocument />)
 
   expect(await screen.findByText(clientIp, { selector: 'code' })).toBeInTheDocument()
+})
+
+// spec: webapp-auth-and-passport/public-visits-show-a-quota-disabled-web-app-as-unavailable
+it('keeps the published language on a fresh unavailable document without revealing private details', async () => {
+  window.history.replaceState({}, '', '/agent/scout')
+  const previousVisit = renderHook(() =>
+    useRememberWebAppLanguage({ kind: 'default', code: 'scout' }, 'ja-JP'),
+  )
+  previousVisit.unmount()
+  document.documentElement.dataset.appUnavailableStatus = '403'
+  document.documentElement.dataset.appUnavailableIp = '192.0.2.13'
+
+  render(<UnavailableWebAppDocument />)
+
+  expect(
+    await screen.findByRole('heading', { name: jaShare['common.appUnavailable'] }),
+  ).toBeVisible()
+  expect(document.documentElement.lang).toBe('ja-JP')
+  expect(document.body.textContent).not.toMatch(/192\.0\.2\.13|quota|workspace|subscription/i)
+})
+
+it('uses the browser language on a disabled app when storage is blocked', async () => {
+  window.history.replaceState({}, '', '/agent/scout')
+  document.documentElement.dataset.appUnavailableStatus = '403'
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    throw new Error('blocked')
+  })
+
+  render(<UnavailableWebAppDocument />)
+
+  expect(
+    await screen.findByRole('heading', { name: enShare['common.appUnavailable'] }),
+  ).toBeVisible()
 })

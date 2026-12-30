@@ -17,6 +17,11 @@ The Console SHALL use the workspace App's availability to prevent users from ope
 - **AND** the editor and its navigation are unavailable while the App is locked
 - **AND** the view shows the App name and icon when the Console receives its authorized display identity
 
+#### Scenario: Open a quota-locked App from global search
+
+- **WHEN** a user opens a quota-locked App from global search
+- **THEN** the locked view explains the restriction once without an additional error notification
+
 #### Scenario: Export a quota-locked App from a direct link
 
 - **GIVEN** a user opens a direct link to a quota-locked App before viewing its editor
@@ -42,6 +47,18 @@ When the subscription applies a plan change with an open retention window, the C
 - **AND** the Console shows the retention prompt directly when the check confirms an eligible open window
 - **AND** the quota notice is available once the check completes without an eligible open window
 
+#### Scenario: Review retention from a disabled recent App
+
+- **WHEN** a member opens a disabled App from Home Recents
+- **THEN** the quota dialog offers the last selection date and a way to review the selection only to an owner with an eligible open window
+
+#### Scenario: Show the last day to change a downgrade selection
+
+- **WHEN** an owner reviews a seven-day downgrade window
+- **THEN** the notice and selection dialog count the downgrade date as day one and display the seventh UTC date
+- **AND** a renewal window retains its supplied date and the service controls when submission closes
+- **AND** the dialog explains that the current list stays active without confirmation, all other Apps and Agents stay disabled, and confirmation takes effect immediately and cannot be undone
+
 #### Scenario: Confirm a shared retention selection once
 
 - **GIVEN** an open retention window with a service-provided mix of Apps and Roster Agents
@@ -54,9 +71,11 @@ When the subscription applies a plan change with an open retention window, the C
 - **WHEN** the owner searches, changes supported filters, or sorts candidates while choosing resources to retain
 - **THEN** resources already selected remain selected, including those hidden by the current filter
 - **AND** the workspace limit applies to the complete selection
+- **AND** at the limit the dialog explains how to deselect an App or Agent before choosing another
 
 #### Scenario: Reject a changed retention window without resubmitting an earlier draft
 
 - **WHEN** the current adjustment becomes stale, expires, or is confirmed in another session
 - **THEN** the Console refreshes the current adjustment and prevents submitting the earlier selection again
+- **AND** returning to the tab pauses confirmation until the current window is checked
 - **AND** retryable failures keep the owner's draft available

@@ -15,6 +15,7 @@ export function AppDetailSidebar() {
     consoleQuery.apps.byAppId.get.queryOptions({
       input: appId ? { params: { app_id: appId } } : skipToken,
       enabled: false,
+      meta: { errorToast: false },
     }),
   )
   if (!appDetail || isQuotaLockedConsoleResource(error)) return null

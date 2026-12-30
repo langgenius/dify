@@ -31,7 +31,7 @@ import { memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Translation, useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { SearchInput } from '@/app/components/base/search-input'
-import { PlanLimitDialog } from '@/app/components/billing/plan-limit/dialog'
+import { KnowledgeLimitDialog } from '@/app/components/billing/plan-limit/knowledge-storage'
 import { useKnowledgeUploadLimit } from '@/app/components/billing/plan-limit/use-knowledge-storage-limit'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
@@ -373,7 +373,7 @@ export function DocumentsEmpty() {
 }
 
 export function DocumentsToolbar() {
-  const { t } = useTranslation(['knowledgeSpace', 'knowledgeDocuments', 'billing'])
+  const { t } = useTranslation(['knowledgeSpace', 'knowledgeDocuments'])
   const filter = useAtomValueRawSync(documentFilterAtom)
   const setFilter = useSetAtom(documentFilterAtom)
   const search = useAtomValueRawSync(documentSearchAtom)
@@ -389,7 +389,7 @@ export function DocumentsToolbar() {
     canWrite,
     uploadAvailable,
   )
-  const { canUpgrade, uploadsRestricted } = useKnowledgeUploadLimit(canUpload)
+  const { canUpgrade, storageLimit, uploadsRestricted } = useKnowledgeUploadLimit(canUpload)
   const addDocumentButton = (
     <Button
       className="gap-1 ps-3"
@@ -461,19 +461,10 @@ export function DocumentsToolbar() {
         addDocumentButton
       )}
       {uploadsRestricted && (
-        <PlanLimitDialog
+        <KnowledgeLimitDialog
           handle={uploadLimitDialog}
-          title={t(($) => $['vectorSpace.documentLimitTitle'], { ns: 'billing' })}
-          description={t(
-            ($) =>
-              $[
-                canUpgrade
-                  ? 'vectorSpace.documentLimitDescription'
-                  : 'planLimit.contactWorkspaceAdmin'
-              ],
-            { ns: 'billing' },
-          )}
-          upgradeLabelKey={canUpgrade ? 'upgradeBtn.plan' : null}
+          storageLimit={storageLimit}
+          canUpgrade={canUpgrade}
         />
       )}
     </div>

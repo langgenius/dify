@@ -70,7 +70,7 @@ async function renderPendingWorkflow() {
   )
 
   await detail.arrived
-  const loading = screen.getByRole('main').getByRole('progressbar', { name: 'common.loading' })
+  const loading = screen.getByRole('main').getByRole('status', { name: 'common.loading' })
   const sidebarToggle = screen.getByRole('button', {
     name: /^layout\.sidebar\.(collapse|expand)Sidebar$/,
   })

@@ -8,8 +8,6 @@ import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { throttle, useQueryStates } from 'nuqs'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
-import { PlanLimitDialog } from '@/app/components/billing/plan-limit/dialog'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { AppImportFileDrop } from '@/features/app-creation/app-import-file-drop'
 import { useDifyBuilderAvailability } from '@/features/dify-builder/use-enabled'
@@ -19,7 +17,7 @@ import { hasPermission } from '@/utils/permission'
 import { AppListCatalog } from './app-list-catalog'
 import { AppListCreationModals } from './app-list-creation-modals'
 import { AppListHeader } from './app-list-header'
-import { AppListPlanNotice } from './app-list-plan-notice'
+import { AppCreationLimitDialog, AppListPlanNotice } from './app-list-plan-notice'
 import { supportsPublishStatusFilter } from './app-type'
 import { APP_LIST_SEARCH_DEBOUNCE_MS } from './constants'
 import { StudioListNavigation } from './list-navigation'
@@ -52,7 +50,6 @@ type Props = {
 }
 
 export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
-  const { t } = useTranslation(['app', 'billing'])
   const plan = useAppListPlanLimits()
   const [showCreationLimitDialog, setShowCreationLimitDialog] = useState(false)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
@@ -75,7 +72,8 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     ? { type: 'dsl', ...dslImport }
     : creationQuery.create && { type: creationQuery.create }
   const canCreateApp = hasPermission(workspacePermissionKeys, 'app.create_and_management')
-  const creationRestricted = canCreateApp && plan.showCreationLimit
+  const creationLimit = canCreateApp ? plan.creationLimit : null
+  const creationRestricted = creationLimit !== null
   const hasActiveFilters =
     category !== 'all' ||
     tagIDs.length > 0 ||
@@ -261,14 +259,9 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
         onOpenTemplate={openCreateTemplateDialog}
       />
       {creationRestricted && (
-        <PlanLimitDialog
-          title={t(($) => $['studio.activeAppLimit.dialogTitle'])}
-          description={
-            plan.canUpgrade
-              ? t(($) => $['studio.activeAppLimit.dialogDescription'])
-              : t(($) => $['planLimit.contactWorkspaceAdmin'], { ns: 'billing' })
-          }
-          upgradeLabelKey={plan.canUpgrade ? undefined : null}
+        <AppCreationLimitDialog
+          limit={creationLimit}
+          canUpgrade={plan.canUpgrade}
           open={showCreationLimitDialog || !!creationDialog}
           onClose={() => {
             setShowCreationLimitDialog(false)

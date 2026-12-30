@@ -23,7 +23,7 @@ import { useTranslation } from 'react-i18next'
 import { ResourceCardGrid } from '@/app/components/base/resource-card'
 import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
 import { SearchInput } from '@/app/components/base/search-input'
-import { KnowledgeStorageLimitDialog } from '@/app/components/billing/plan-limit/knowledge-storage'
+import { KnowledgeLimitDialog } from '@/app/components/billing/plan-limit/knowledge-storage'
 import { useKnowledgeStorageLimit } from '@/app/components/billing/plan-limit/use-knowledge-storage-limit'
 import { CreatorFilter } from '@/app/components/datasets/creator-filter'
 import { creatorIdsParser } from '@/app/components/datasets/creator-filter-query'
@@ -308,8 +308,8 @@ export function NewKnowledgeList() {
         </div>
       </header>
       {storageLimit !== null && (
-        <KnowledgeStorageLimitDialog
-          limit={storageLimit}
+        <KnowledgeLimitDialog
+          storageLimit={storageLimit}
           canUpgrade={canUpgrade}
           open={showStorageLimit}
           onClose={() => setShowStorageLimit(false)}

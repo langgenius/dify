@@ -23,7 +23,7 @@ export function AppPlanLockedDetails({
   exportableApp,
   returnToAgents,
 }: AppPlanLockedDetailsProps) {
-  const { t } = useTranslation(['app', 'common', 'agentRoster'])
+  const { t } = useTranslation(['app', 'common', 'billing'])
   const { exportAppDsl, isExporting } = useExportAppDsl()
   const isWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
@@ -70,18 +70,25 @@ export function AppPlanLockedDetails({
           <span className="i-ri-lock-line size-6 text-text-tertiary" />
         </span>
         <h1 className="text-2xl/7 font-semibold text-text-primary">
-          {t(($) => $['studio.planLocked.title'], { ns: 'app' })}
-        </h1>
-        <p className="max-w-115 text-sm/5.5 text-text-tertiary">
           {t(
-            ($) =>
-              $[
-                canUpgrade
-                  ? 'studio.planLocked.detailsDescription'
-                  : 'studio.planLocked.contactDescription'
-              ],
+            ($) => $[returnToAgents ? 'studio.planLocked.agentTitle' : 'studio.planLocked.title'],
             { ns: 'app' },
           )}
+        </h1>
+        <p className="max-w-115 text-sm/5.5 text-text-tertiary">
+          {returnToAgents
+            ? canUpgrade
+              ? t(($) => $['studio.planLocked.agentDescription'], { ns: 'app' })
+              : t(($) => $['planLimit.contactWorkspaceAdmin'], { ns: 'billing' })
+            : t(
+                ($) =>
+                  $[
+                    canUpgrade
+                      ? 'studio.planLocked.detailsDescription'
+                      : 'studio.planLocked.contactDescription'
+                  ],
+                { ns: 'app' },
+              )}
         </p>
         <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
           <Link
@@ -89,7 +96,7 @@ export function AppPlanLockedDetails({
             className={buttonVariants({ variant: 'secondary' })}
           >
             {returnToAgents
-              ? t(($) => $['roster.title'], { ns: 'agentRoster' })
+              ? t(($) => $['studio.planLocked.backToAgents'], { ns: 'app' })
               : t(($) => $['studio.planLocked.backToStudio'], { ns: 'app' })}
           </Link>
           {canUpgrade && <UpgradeBtn size="custom" isShort className="h-8 rounded-lg px-2" />}

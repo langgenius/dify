@@ -6,11 +6,12 @@ import type { ReactNode } from 'react'
 import type { AppData, AppMeta } from '@/models/share'
 import type { WebAppAddress } from '@/service/webapp-address'
 import { QueryClient, QueryClientProvider, skipToken } from '@tanstack/react-query'
-import { render as renderView, screen } from '@testing-library/react'
+import { renderHook, render as renderView, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import SignIn from '@/app/components/share/sign-in'
 import { useWebAppEntry } from '@/app/components/share/webapp-entry'
 import { useWebAppStore } from '@/context/web-app-context'
+import { usePreviousWebAppLanguage } from '@/features/app-access-error/locale'
 import { expireWebAppAccountSession, getWebAppLoginMode, webAppLogout } from '@/service/webapp-auth'
 import { seedSystemFeatures } from '@/test/console/query-data'
 import AuthenticatedLayout from '../authenticated-layout'
@@ -236,6 +237,24 @@ describe('AuthenticatedLayout', () => {
     useWebAppStore.setState({ shareCode: 'share-code' })
   })
   afterEach(() => queryClient.clear())
+
+  it('remembers the published language for a later visit to the same app', () => {
+    onTestFinished(() => localStorage.clear())
+    appInfoQueryState.data = {
+      app_id: 'app-id',
+      custom_config: null,
+      site: { title: 'Market Scout', default_language: 'ja-JP' },
+    }
+
+    renderLayout()
+
+    const { result } = renderHook(() => ({
+      current: usePreviousWebAppLanguage(webAppAddress),
+      other: usePreviousWebAppLanguage({ kind: 'default', code: 'another-code' }),
+      environment: usePreviousWebAppLanguage({ kind: 'environment', code: 'share-code' }),
+    }))
+    expect(result.current).toEqual({ current: 'ja-JP', other: undefined, environment: undefined })
+  })
 
   describe('Loading State', () => {
     it('should preserve the draft while App, access, and account data refetch in the background', async () => {

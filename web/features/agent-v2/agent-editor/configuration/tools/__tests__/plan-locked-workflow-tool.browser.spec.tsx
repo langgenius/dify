@@ -92,7 +92,7 @@ it('shows why an existing Workflow tool is locked and still lets the editor remo
 
   const workflow = page.getByRole('button', { name: workflowName })
   const message =
-    'This node is unavailable due to plan limits. Contact workspace owner or an admin to upgrade plan'
+    'This node is unavailable due to plan limits. Ask the workspace owner or an admin to upgrade the plan.'
   await expect.element(workflow).toHaveAttribute('aria-disabled', 'true')
   await workflow.hover()
   await expect.element(page.getByText(message)).toBeVisible()

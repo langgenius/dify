@@ -53,7 +53,7 @@ type AppCreationFlowProps = {
 }
 
 export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppCreationFlowProps) {
-  const { t } = useTranslation(['app', 'billing', 'common'])
+  const { t } = useTranslation(['app', 'common'])
   const { push } = useRouter()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const isCloud = systemFeatures.deployment_edition === 'CLOUD'
@@ -184,7 +184,7 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
       <Dialog handle={quotaDialog}>
         <DialogContent>
           <DialogTitle className="sr-only">
-            {t(($) => $['apps.fullTip1'], { ns: 'billing' })}
+            {t(($) => $['studio.activeAppLimit.title'], { ns: 'app' })}
           </DialogTitle>
           <div className="pt-12">
             <AppsFull loc="app-create" />

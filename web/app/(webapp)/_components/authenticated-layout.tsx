@@ -11,6 +11,7 @@ import { getWebAppEntryState, WebAppEntryContext } from '@/app/components/share/
 import WebAppSignInHandoff from '@/app/components/share/webapp-sign-in-handoff'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
+import { useRememberWebAppLanguage } from '@/features/app-access-error/locale'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { usePathname, useRouter, useSearchParams } from '@/next/navigation'
 import {
@@ -100,6 +101,8 @@ const AuthenticatedApp = ({
     if (appParams) updateAppParams(appParams)
     if (appMeta) updateWebAppMeta(appMeta)
   }, [appInfo, appMeta, appParams, updateAppInfo, updateAppParams, updateWebAppMeta])
+
+  useRememberWebAppLanguage(address, canAccessApp ? appInfo?.site.default_language : undefined)
 
   const router = useRouter()
   const pathname = usePathname()
