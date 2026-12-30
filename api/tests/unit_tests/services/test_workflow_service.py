@@ -1469,7 +1469,7 @@ class TestWorkflowServiceCases:
             sqlite_session.add(draft)
             sqlite_session.commit()
 
-            with patch("services.workflow_service.app_published_workflow_was_updated"):
+            with patch("services.workflow_service.app_published_workflow_was_updated") as publish_event:
                 result = workflow_service.publish_workflow(
                     session=sqlite_session,
                     app_model=app,
@@ -1483,6 +1483,7 @@ class TestWorkflowServiceCases:
             assert result.version != Workflow.VERSION_DRAFT
             assert result.marked_name == "Version 1"
             assert result.marked_comment == "Initial release"
+            publish_event.send.assert_called_once_with(app, published_workflow=result, session=sqlite_session)
 
         def test_publish_workflow_does_not_reuse_a_deleted_version_number(
             self, workflow_service: WorkflowService, sqlite_session: Session
