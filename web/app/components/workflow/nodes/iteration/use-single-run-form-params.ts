@@ -1,5 +1,5 @@
 import type { IterationNodeType } from './types'
-import type { InputVar, ValueSelector, Variable } from '@/app/components/workflow/types'
+import type { BlockEnum, InputVar, ValueSelector, Variable } from '@/app/components/workflow/types'
 import type { NodeTracing } from '@/types/workflow'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -11,7 +11,7 @@ import {
   getNodeInfoById,
   getNodeUsedVarPassToServerKey,
   getNodeUsedVars,
-} from '../_base/components/variable/utils'
+} from '../_base/components/variable/node-used-vars'
 import { isSystemVar } from '../_base/components/variable/var-prefix'
 
 const i18nPrefix = 'nodes.iteration'
@@ -96,8 +96,8 @@ const useSingleRunFormParams = ({
         const varInfo = getNodeInfoById(canChooseVarNodes, item[0]!)
         return {
           label: {
-            nodeType: varInfo?.data.type,
-            nodeName: varInfo?.data.title || canChooseVarNodes[0]?.data.title, // default start node title
+            nodeType: varInfo?.data.type as BlockEnum,
+            nodeName: varInfo?.data.title || canChooseVarNodes[0]?.data.title || '', // default start node title
             variable: isSystemVar(item) ? item.join('.') : item[item.length - 1]!,
           },
           variable: `${item.join('.')}`,

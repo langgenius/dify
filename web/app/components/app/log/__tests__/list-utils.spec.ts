@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { MessageDetailResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'

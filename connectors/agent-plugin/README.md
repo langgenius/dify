@@ -163,4 +163,4 @@ Added by the build: `skills/difyctl/` (from `difyctl install skills`), `scripts/
 
 ## License
 
-Part of [langgenius/dify](https://github.com/langgenius/dify), under the [Dify Open Source License](https://github.com/langgenius/dify/blob/main/LICENSE).
+Part of [langgenius/dify](https://github.com/langgenius/dify), under the [Apache License, Version 2.0](https://github.com/langgenius/dify/blob/main/LICENSE).

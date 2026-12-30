@@ -22,13 +22,16 @@ const fake = setupFakeApi(() => ({
 }))
 const servedImage = () => fake.route('GET', 'origin', imagePath())
 
-beforeEach(async () => {
+beforeAll(async () => {
   png = await createImageFile()
   dataImage = await new Promise<string>((resolve) => {
     const reader = new FileReader()
     reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
     reader.readAsDataURL(png)
   })
+})
+
+beforeEach(() => {
   copied = undefined
   // boundary: the system clipboard is shared by spec files running in parallel; ClipboardItem, decoding and conversion stay real.
   clipboardWrite = vi.spyOn(navigator.clipboard, 'write').mockImplementation(async (items) => {
@@ -184,7 +187,9 @@ it.each(['absolute', 'relative', 'inline'])(
       new Uint8Array(await png.arrayBuffer()),
     )
     expect(revokeObjectURL).toHaveBeenCalledWith(downloads[0]!.href)
-    await expect.element(page.getByRole('dialog')).toBeVisible()
+    await expect
+      .element(page.getByRole('dialog', { name: name || 'common.lightbox.title' }))
+      .toBeVisible()
   },
 )
 

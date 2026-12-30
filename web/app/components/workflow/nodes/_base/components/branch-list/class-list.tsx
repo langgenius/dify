@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { v4 as uuid4 } from 'uuid'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
+import { useStorageValue } from '@/utils/storage'
 import { useEdgesInteractions } from '../../../../hooks/use-edges-interactions'
 import AddButton from '../add-button'
 import {
@@ -23,7 +24,7 @@ import {
 } from '../collapse'
 import Item from './class-item'
 import { getDefaultClassLabel, isDefaultClassLabel } from './class-label-utils'
-import { useInlineLabelHintDismissed } from './storage'
+import { inlineLabelHintDismissedStorage } from './storage'
 
 const i18nPrefix = 'nodes.questionClassifiers'
 type Props = {
@@ -64,8 +65,7 @@ const ClassList = ({
   const { t } = useTranslation(['workflow', 'workflowModels'])
   const { handleEdgeDeleteByDeleteBranch } = useEdgesInteractions()
   const [collapsed, setCollapsed] = useState(false)
-  const [storedRenameHintDismissed, setIsRenameHintDismissed] = useInlineLabelHintDismissed()
-  const isRenameHintDismissed = storedRenameHintDismissed ?? false
+  const isRenameHintDismissed = useStorageValue(inlineLabelHintDismissedStorage)
 
   const handleClassChange = (index: number) => {
     return (value: Topic) => {
@@ -112,11 +112,7 @@ const ClassList = ({
 
   const topicCount = list.length
 
-  const dismissRenameHint = () => {
-    if (isRenameHintDismissed) return
-
-    setIsRenameHintDismissed(true)
-  }
+  const dismissRenameHint = () => inlineLabelHintDismissedStorage.set(true)
 
   const shouldShowRenameHint =
     !readonly &&

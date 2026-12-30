@@ -199,6 +199,7 @@ def test_missing_sources_are_dropped(delivery: _Delivery) -> None:
     assert len(delivery.records.events) == 1
 
 
+# spec: tracing-delivery/unready-source-record-is-redelivered-up-to-the-redelivery-limit
 def test_sources_not_ready_are_redelivered_and_keep_their_payload(
     monkeypatch: pytest.MonkeyPatch, delivery: _Delivery, storage: _Storage
 ) -> None:
@@ -215,6 +216,7 @@ def test_sources_not_ready_are_redelivered_and_keep_their_payload(
     assert key in storage.files
 
 
+# spec: tracing-delivery/ee-enterprise-telemetry-receives-all-trace-records-independently
 @pytest.mark.usefixtures("storage")
 def test_collector_outages_redeliver_without_repeating_enterprise_telemetry(
     monkeypatch: pytest.MonkeyPatch, app: Flask, sqlite_session_factory: sessionmaker[Session]
@@ -262,6 +264,7 @@ def test_unreadable_export_jobs_are_dropped(delivery: _Delivery, storage: _Stora
     assert storage.files == {}
 
 
+# spec: tracing-delivery/expired-payload-cleanup-preserves-legacy-payloads-and-retired-tasks-drop-cleanly
 def test_sweep_preserves_legacy_payloads_while_old_workers_drain(storage: _Storage) -> None:
     today = datetime.now(UTC)
     fresh = payload_key(today, "events", "fresh")

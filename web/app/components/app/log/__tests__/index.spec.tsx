@@ -1,10 +1,10 @@
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, waitFor as rtlWaitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import dayjs from 'dayjs'
 import { useState } from 'react'
 import { APP_PAGE_LIMIT } from '@/config'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { runDebouncedUserInteraction } from '@/test/debounce'
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture } from '@/test/fixtures/app'
@@ -19,6 +19,9 @@ const render = (ui: React.ReactElement, searchParams = '') => {
   })
   return { ...renderWithConsoleQuery(<UrlState>{ui}</UrlState>), onUrlUpdate }
 }
+
+const waitFor: typeof rtlWaitFor = (callback, options) =>
+  rtlWaitFor(callback, vi.isFakeTimers() ? options : { interval: 1, ...options })
 
 vi.mock('react-i18next', () => {
   const mock = createReactI18nextMock()
@@ -61,6 +64,10 @@ describe('Logs', () => {
     getCompletionConversations.mockReturnValue(new Promise(() => {}))
   })
 
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('should request chat conversations and show a loading state before data arrives', () => {
     render(<Logs appDetail={createAppDetailFixture({ id: 'app-1', mode: 'chat' })} />)
 
@@ -99,7 +106,7 @@ describe('Logs', () => {
   })
 
   it('syncs the page with the URL and resets it when the page size changes', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     getChatConversations.mockResolvedValue({
       total: 40,
       data: [],
@@ -164,7 +171,12 @@ describe('Logs', () => {
   })
 
   it('should query the last 30 days when a Sandbox user selects the longest period', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
     mockPlanState.value = 'sandbox'
     getChatConversations.mockResolvedValue({
       total: 0,
@@ -187,6 +199,7 @@ describe('Logs', () => {
       await screen.findByRole('combobox', { name: /appLog\.filter\.period\.last7days/ }),
     )
     await user.click(await screen.findByText(/appLog\.filter\.period\.last30days/))
+    await act(async () => vi.advanceTimersByTimeAsync(500))
 
     expect(
       await screen.findByRole('combobox', { name: /appLog\.filter\.period\.last30days/ }),
@@ -204,9 +217,13 @@ describe('Logs', () => {
   })
 
   it('should start each period on the current date after the page stays open past midnight', async () => {
-    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
     try {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       getChatConversations.mockResolvedValue({
         total: 0,
         data: [],
@@ -226,6 +243,7 @@ describe('Logs', () => {
           }),
         )
         await user.click(await screen.findByText(new RegExp(`appLog\\.filter\\.period\\.${next}`)))
+        await act(async () => vi.advanceTimersByTimeAsync(500))
       }
       const expectStart = (start: string) =>
         waitFor(() =>
@@ -257,7 +275,12 @@ describe('Logs', () => {
   })
 
   it('should use today when a cached period is unavailable to a Sandbox workspace', async () => {
-    const user = userEvent.setup()
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
     const appDetail = createAppDetailFixture({
       id: 'app-period-transition',
       mode: 'chat' as const,
@@ -276,6 +299,7 @@ describe('Logs', () => {
       await screen.findByRole('combobox', { name: /appLog\.filter\.period\.last7days/ }),
     )
     await user.click(await screen.findByText(/appLog\.filter\.period\.allTime/))
+    await act(async () => vi.advanceTimersByTimeAsync(500))
     await waitFor(() =>
       expect(getChatConversations.mock.calls.at(-1)?.[0]).toEqual(
         expect.objectContaining({
@@ -305,7 +329,7 @@ describe('Logs', () => {
   })
 
   it('keeps page 1 chat logs in the DOM without skeleton flash while page 2 is pending', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const makeConversation = (id: string, name: string) => ({
       from_source: 'api',
       status: 'normal',
@@ -495,7 +519,7 @@ describe('Logs', () => {
   })
 
   it('does not retain previous app logs when switching to another appId', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     getChatConversations.mockImplementation((input?: { params?: { app_id?: string } }) => {
       if (input?.params?.app_id === 'app-two') return new Promise(() => {})
       return Promise.resolve({

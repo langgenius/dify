@@ -212,7 +212,7 @@ const StatusPanel = ({
           </div>
           <div className="flex items-center gap-1 system-sm-medium text-text-secondary">
             {showPendingMetrics ? (
-              <SkeletonText className="w-16 system-sm-medium" />
+              <SkeletonText className="w-16" />
             ) : (
               <span>
                 {time && (displayStatus !== 'paused' || staticExternalWait)
@@ -228,7 +228,7 @@ const StatusPanel = ({
           </div>
           <div className="flex items-center gap-1 system-sm-medium text-text-secondary">
             {showPendingMetrics ? (
-              <SkeletonText className="w-20 system-sm-medium" />
+              <SkeletonText className="w-20" />
             ) : displayStatus === 'paused' ? (
               <span>-</span>
             ) : (
@@ -280,7 +280,7 @@ const StatusPanel = ({
                 {t(($) => $['nodes.humanInput.log.reason'], { ns: 'workflowHumanInput' })}
               </div>
               {isLoadingPausedDetails ? (
-                <SkeletonText className="w-20 system-xs-medium" />
+                <SkeletonText className="w-20" />
               ) : pausedReasons.length > 0 ? (
                 pausedReasons.map((reason) => (
                   <div className="truncate system-xs-medium text-text-secondary" key={reason}>

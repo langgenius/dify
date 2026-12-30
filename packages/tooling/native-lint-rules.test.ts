@@ -385,3 +385,54 @@ it('restricts @langgenius/dify-ui/drawer imports in web/ while allowing sheet an
     test.close()
   }
 })
+
+it('blocks es-toolkit and es-toolkit/compat root barrel imports in web/ while allowing subpath imports', () => {
+  const test = fixture()
+  try {
+    const blockedSource = [
+      "import { noop } from 'es-toolkit'",
+      "import { debounce } from 'es-toolkit/compat'",
+      "import type { DebouncedFunc } from 'es-toolkit/compat'",
+      'export type Fn = DebouncedFunc<typeof noop>',
+      'export const run = debounce(noop, 100)',
+    ].join('\n')
+
+    const allowedSource = [
+      "import { uniqBy } from 'es-toolkit/array'",
+      "import { noop } from 'es-toolkit/function'",
+      "import { cloneDeep } from 'es-toolkit/object'",
+      "import { isEqual } from 'es-toolkit/predicate'",
+      "import debounce from 'es-toolkit/compat/debounce'",
+      "import get from 'es-toolkit/compat/get'",
+      'export const helpers = { uniqBy, noop, cloneDeep, isEqual, debounce, get }',
+    ].join('\n')
+
+    const expectedRootMessage =
+      'Import from an es-toolkit category subpath (for example, `es-toolkit/array`, `es-toolkit/function`, `es-toolkit/object`, `es-toolkit/predicate`, `es-toolkit/string`) instead of the `es-toolkit` root barrel.'
+    const expectedCompatMessage =
+      'Import individual functions from `es-toolkit/compat/<fn>` (for example, `es-toolkit/compat/debounce` or `es-toolkit/compat/get`) instead of the `es-toolkit/compat` root barrel.'
+
+    for (const file of [
+      'web/components/example.tsx',
+      'web/service/client.ts',
+      'web/features/theme/provider.tsx',
+      'web/components/example.spec.tsx',
+      'web/components/__tests__/example.test.tsx',
+    ]) {
+      const blocked = test.lint(blockedSource, file)
+      expect(
+        blocked
+          .map((d) => [d.code, d.labels[0]!.span.line, d.help] as const)
+          .sort((a, b) => a[1] - b[1]),
+      ).toEqual([
+        ['eslint(no-restricted-imports)', 1, expectedRootMessage],
+        ['eslint(no-restricted-imports)', 2, expectedCompatMessage],
+        ['eslint(no-restricted-imports)', 3, expectedCompatMessage],
+      ])
+
+      expect(test.lint(allowedSource, file)).toEqual([])
+    }
+  } finally {
+    test.close()
+  }
+})

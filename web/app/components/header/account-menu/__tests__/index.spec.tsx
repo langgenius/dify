@@ -10,7 +10,7 @@ import AccountAvatar from '@/app/routes/standalone/account/avatar'
 import EducationUserInfo from '@/app/routes/standalone/education/user-info'
 import * as webAppPortal from '@/service/webapp/portal-login'
 import { createAccountProfileQueryClient } from '@/test/console/account-profile'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutUrlStateWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutUrlStateWithoutRouter } from '@/test/console/render'
 import { installFakeApi, route } from '@/test/fake-api'
 import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
@@ -45,10 +45,6 @@ function seedSession() {
   )
   window.sessionStorage.setItem(OAUTH_REGISTRATION_SIGNAL_KEY, 'true')
 }
-
-vi.mock('next-themes', () => ({
-  useTheme: () => ({ theme: 'system', setTheme: vi.fn() }),
-}))
 
 const userProfile = {
   id: 'current-user',

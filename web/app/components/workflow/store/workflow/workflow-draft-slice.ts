@@ -2,7 +2,7 @@ import type { Viewport } from 'reactflow'
 import type { StateCreator } from 'zustand'
 import type { Edge, EnvironmentVariable, Node } from '@/app/components/workflow/types'
 import type { RAGPipelineVariables } from '@/models/pipeline'
-import { debounce } from 'es-toolkit/compat'
+import debounce from 'es-toolkit/compat/debounce'
 import { isAgentV2NodeData } from '../../nodes/agent-v2/types'
 import { isGraphNode } from '../../utils/published-workflow'
 

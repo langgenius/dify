@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { loadI18nResource } from '../load-resource'
 
 vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))

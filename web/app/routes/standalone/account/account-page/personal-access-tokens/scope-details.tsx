@@ -87,9 +87,7 @@ export default function ScopeDetails({
                 {t(($) => $['personalAccessToken.expiredDate'], { date: expiration })}
               </p>
             )}
-            {!detail && token.unavailable_count > 0 && (
-              <SkeletonText className="mt-1 w-60 system-xs-regular" />
-            )}
+            {!detail && token.unavailable_count > 0 && <SkeletonText className="mt-1 w-60" />}
             {unavailableCount > 0 && (
               <p className="mt-1 text-text-warning">
                 {unavailableResourceCount > 0 && unavailableWorkspaceCount > 0
@@ -133,14 +131,14 @@ export default function ScopeDetails({
                             <tr key={index} className="border-t border-components-panel-border">
                               <td className="p-3">
                                 <SkeletonText className="w-28 system-sm-medium" />
-                                <SkeletonText className="mt-0.5 system-xs-regular" />
-                                <SkeletonText className="w-32 system-xs-regular" />
+                                <SkeletonText className="mt-0.5" />
+                                <SkeletonText className="w-32" />
                               </td>
                               <td className="p-3">
-                                <SkeletonText className="w-24 system-xs-regular" />
+                                <SkeletonText className="w-24" />
                               </td>
                               <td className="p-3">
-                                <SkeletonText className="w-14 system-xs-regular" />
+                                <SkeletonText className="w-14" />
                               </td>
                             </tr>
                           ),
@@ -231,10 +229,10 @@ export default function ScopeDetails({
                                 <SkeletonText className="w-28 system-sm-medium" />
                               </td>
                               <td className="p-3">
-                                <SkeletonText className="w-16 system-xs-regular" />
+                                <SkeletonText className="w-16" />
                               </td>
                               <td className="p-3">
-                                <SkeletonText className="w-14 system-xs-regular" />
+                                <SkeletonText className="w-14" />
                               </td>
                             </tr>
                           ),

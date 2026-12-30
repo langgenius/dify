@@ -19,7 +19,7 @@ import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { useWorkflowVariableType } from '../../../hooks/use-workflow-variables'
 import { BlockEnum } from '../../../types'
-import { matchNotSystemVars } from '../../_base/components/variable/utils'
+import { matchNotSystemVars } from '../../_base/components/variable/node-used-vars'
 import useAvailableVarList from '../../_base/hooks/use-available-var-list'
 import { getAgentTaskVariableError, isAgentTaskOutput } from '../task-variables'
 

@@ -62,7 +62,6 @@ export const StarredAppCard = ({
   }
   const intentHandlers = usePrefetchOnIntent({
     href,
-    enabled: !isPreviewOnly && Boolean(app.id),
     getQueries: () => [
       consoleQuery.apps.byAppId.get.queryOptions({
         input: { params: { app_id: app.id } },

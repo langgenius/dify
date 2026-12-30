@@ -140,13 +140,6 @@ const searchParser = parseAsString.withDefault('')
 const kindParser = parseAsStringLiteral(contactKindFilters).withDefault('all')
 const contactIdParser = parseAsString
 
-function ContactTypeLabel({ type }: { type: ContactView['type'] }) {
-  const { t } = useTranslation(['contacts'])
-  return (
-    <span className="system-sm-regular text-text-secondary">{t(($) => $[`type.${type}`])}</span>
-  )
-}
-
 function ContactRowLayout({
   channels,
   className,
@@ -174,7 +167,7 @@ function ContactRowLayout({
     >
       {selectionEnabled && <td className="relative z-10 w-8 px-2 py-2">{selection}</td>}
       <td className="p-0">{identity}</td>
-      <td className="px-3 py-2">{type}</td>
+      <td className="px-3 py-2 system-sm-regular text-text-secondary">{type}</td>
       <td className="px-3 py-2">
         <span className="flex items-center gap-2 text-text-tertiary">{channels}</span>
       </td>
@@ -197,7 +190,7 @@ function ContactRowSkeleton({ selectionEnabled }: { selectionEnabled: boolean })
           </div>
         </div>
       }
-      type={<SkeletonText className="w-16 system-sm-regular" />}
+      type={<SkeletonText className="w-16" />}
       channels={<Skeleton className="size-6 rounded-md" />}
       joined={<SkeletonText className="w-20" />}
     />
@@ -254,7 +247,7 @@ function ContactRow({
           </span>
         </button>
       }
-      type={<ContactTypeLabel type={contact.type} />}
+      type={t(($) => $[`type.${contact.type}`])}
       channels={
         <>
           <span

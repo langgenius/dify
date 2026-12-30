@@ -1,30 +1,23 @@
 import type { ReactFlowInstance } from 'reactflow'
 import type { SnippetWorkflow } from '@/types/snippet'
 import { act, screen, waitFor } from '@testing-library/react'
-import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { createRef, useImperativeHandle } from 'react'
-import { useReactFlow } from 'reactflow'
-import WorkflowWithDefaultContext, { Workflow } from '@/app/components/workflow'
+import ReactFlow, { ReactFlowProvider, useEdgesState, useNodesState, useReactFlow } from 'reactflow'
 import { createStartNode } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWorkflowComponent as renderWorkflowComponentWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { CUSTOM_NODE } from '@/app/components/workflow/constants'
+import { useWorkflowDataUpdateSubscription } from '@/app/components/workflow/hooks/use-workflow-data-update-subscription'
 import { toast } from '@/app/notifications'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { PipelineInputVarType } from '@/models/pipeline'
-import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
-import { seedModelProviderQueries } from '@/test/console/model-provider'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDeferred } from '@/test/deferred'
-import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { useSnippetDraftStore } from '../../draft-store'
 import { useSnippetRefreshDraft } from '../use-snippet-refresh-draft'
 
-const navigation = createTestNavigation({ url: '/snippets/snippet-1' })
-const renderWorkflowComponent = createRouterTestRenderer(
-  renderWorkflowComponentWithoutRouter,
-  navigation,
-)
+const nodeTypes = {
+  [CUSTOM_NODE]: ({ data }: { data: { title?: string } }) => <div>{data.title}</div>,
+}
 
 const { fetchDraft } = vi.hoisted(() => ({
   fetchDraft: vi.fn<() => Promise<SnippetWorkflow | undefined>>(),
@@ -54,41 +47,35 @@ const localNodes = [
 const localViewport = { x: 80, y: 60, zoom: 0.8 }
 
 function setup() {
-  const { queryClient } = createConsoleQueryWrapper({
-    appDslVersion: '0.6.0',
-  })
-  seedModelProviderQueries(queryClient)
-  seedToolProviders(queryClient, {
-    builtInTools: [],
-    customTools: [],
-    workflowTools: [],
-    mcpTools: [],
-  })
-  queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
-  queryClient.setQueryData(consoleQuery.workspaces.current.agentProviders.get.queryKey(), [])
-  queryClient.setQueryData(consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }), [])
   const refresh = createRef<ReturnType<typeof useSnippetRefreshDraft>>()
   const flow = createRef<ReactFlowInstance>()
   function Refresh() {
+    const [nodes, setNodes] = useNodesState(localNodes)
+    const [edges, setEdges] = useEdgesState([])
+    useWorkflowDataUpdateSubscription({ setNodes, setEdges })
     const hook = useSnippetRefreshDraft('snippet-1')
     const canvas = useReactFlow()
     useImperativeHandle(refresh, () => hook, [hook])
     useImperativeHandle(flow, () => canvas, [canvas])
-    return null
+    return (
+      <div style={{ width: 800, height: 600 }}>
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          defaultViewport={localViewport}
+        />
+      </div>
+    )
   }
   // Mount the production event subscriber: emitting an update must replace the displayed graph.
   const view = renderWorkflowComponent(
-    <NuqsTestingAdapter>
-      <EventEmitterContextProvider>
-        <WorkflowWithDefaultContext nodes={localNodes} edges={[]}>
-          <Workflow nodes={localNodes} edges={[]} viewport={localViewport}>
-            <Refresh />
-          </Workflow>
-        </WorkflowWithDefaultContext>
-      </EventEmitterContextProvider>
-    </NuqsTestingAdapter>,
+    <EventEmitterContextProvider>
+      <ReactFlowProvider>
+        <Refresh />
+      </ReactFlowProvider>
+    </EventEmitterContextProvider>,
     {
-      queryClient,
       resource: { kind: 'snippet', snippetId: 'snippet-1' },
       initialStoreState: { syncWorkflowDraftHash: 'existing-hash', draftUpdatedAt: 1000 },
     },

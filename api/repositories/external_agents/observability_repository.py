@@ -128,6 +128,9 @@ from services.tracing.errors import (
 )
 from services.tracing.providers import ProviderConfigCodec, TraceProviderCatalog
 
+_INVOCATION_ADAPTER: TypeAdapter[Invocation] = TypeAdapter(Invocation)
+_JSON_OBJECT_ADAPTER: TypeAdapter[JsonObject] = TypeAdapter(JsonObject)
+
 
 def _db_time(value: datetime) -> datetime:
     return aware_utc(value).replace(tzinfo=None)
@@ -399,7 +402,7 @@ class ExternalObservabilityRepository:
         indexed columns; missing or conflicting evidence remains unknown.
         Invalid snapshot schemas raise ValidationError for the caller to handle.
         """
-        value = TypeAdapter(Invocation).validate_python(row.runtime_snapshot)
+        value = _INVOCATION_ADAPTER.validate_python(row.runtime_snapshot)
         identity = value.identity
         execution_key = hashlib.sha256(
             json.dumps((identity.execution_id, identity.frame_id), separators=(",", ":")).encode()
@@ -1081,7 +1084,9 @@ class ExternalObservabilityRepository:
                     "byoa_duration",
                     2,
                     lambda start, end: (
-                        (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()
+                        (
+                            aware_utc(datetime.fromisoformat(end)) - aware_utc(datetime.fromisoformat(start))
+                        ).total_seconds()
                         if start and end
                         else None
                     ),
@@ -1440,7 +1445,7 @@ class ExternalObservabilityRepository:
                 )
                 if row.local_state == "succeeded" and row.outputs is not None:
                     try:
-                        outputs = TypeAdapter(JsonObject).validate_python(row.outputs)
+                        outputs = _JSON_OBJECT_ADAPTER.validate_python(row.outputs)
                     except ValidationError:
                         outputs = None
                 revision = session.execute(

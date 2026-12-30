@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { KnowledgeFsPublicFailureResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { createInstance } from 'i18next'
 import enErrors from '@/i18n/locales/en-US/knowledge-errors.json'
@@ -126,6 +128,7 @@ describe('KnowledgeFS task error presentation', () => {
     ).toBeUndefined()
   })
 
+  // spec: knowledge-documents/the-embedding-model-changed-during-processing
   it('offers a retry instead of settings when the embedding model changed during processing', () => {
     const changed = failure({
       action: 'retry',

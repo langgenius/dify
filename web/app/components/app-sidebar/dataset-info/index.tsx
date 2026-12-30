@@ -64,8 +64,8 @@ export function DatasetInfoSkeleton({ expand }: { expand: boolean }) {
     <DatasetInfoLayout
       expand={expand}
       icon={<Skeleton className="size-9 rounded-[10px]" />}
-      name={<SkeletonText className="w-28 system-md-semibold" />}
-      detail={<SkeletonText className="w-20 system-2xs-medium-uppercase" />}
+      name={<SkeletonText className="w-28" />}
+      detail={<SkeletonText className="w-20" />}
     />
   )
 }

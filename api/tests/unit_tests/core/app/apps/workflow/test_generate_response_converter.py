@@ -33,6 +33,7 @@ class TestWorkflowGenerateResponseConverter:
             (InvokeFrom.OPENAPI, True),
         ],
     )
+    # spec: workflow-execution/node-retry-details-follow-stream-visibility
     def test_retry_details_follow_response_visibility(self, invoke_from: InvokeFrom, redacted: bool) -> None:
         """Given a retry with private data, redact public streams without mutating the event."""
         retry = NodeRetryStreamResponse(

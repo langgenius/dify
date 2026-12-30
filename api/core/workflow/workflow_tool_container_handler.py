@@ -4,7 +4,7 @@ import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from typing import TYPE_CHECKING, Any, Protocol, final, runtime_checkable
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, final, runtime_checkable
 
 from configs import dify_config
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
@@ -67,6 +67,16 @@ if TYPE_CHECKING:
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
+
+
+class WorkflowToolCaller(NamedTuple):
+    """Engine-owned source lineage, retained through nested loops and iterations."""
+
+    workflow_id: str
+    node_execution_id: str
+
+
+WORKFLOW_TOOL_CALLER = "_dify_workflow_tool_caller"
 
 _file_access_controller = DatabaseFileAccessController()
 _RESERVED_TOOL_OUTPUTS = frozenset(("text", "json", "files"))
@@ -367,6 +377,11 @@ class WorkflowToolContainerHandler:
             runtime_data=runtime_data,
         )
         source_run_context = dict(parent_node.run_context)
+        parent_execution_id = parent_frame.state.graph_execution.get_or_create_node_execution(
+            frame_id=run_state.frame_id,
+            node_id=run_state.node_id,
+        ).execution_id
+        source_run_context[WORKFLOW_TOOL_CALLER] = WorkflowToolCaller(parent_node.workflow_id, parent_execution_id)
         source_run_context[DIFY_RUN_CONTEXT_KEY] = run_context.model_copy(
             update={"app_id": source.app_id, "workflow_tool_invocation_id": run_state.invocation_id}
         )
@@ -404,10 +419,6 @@ class WorkflowToolContainerHandler:
             root_node_id=root_node_id,
         )
         if self._event_listener_factory is not None:
-            parent_execution_id = parent_frame.state.graph_execution.get_or_create_node_execution(
-                frame_id=run_state.frame_id,
-                node_id=run_state.node_id,
-            ).execution_id
             listener = self._event_listener_factory(source, parent_node.workflow_id, parent_execution_id)
 
             def save_child_event(event: NodeEvent) -> None:

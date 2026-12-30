@@ -221,6 +221,7 @@ export function WebAppAccessCard({
             <SettingsDialog
               key={appId}
               isChat
+              enableAgentFaces
               appInfo={canManageWebApp && settingsAppInfo ? settingsAppInfo : undefined}
               onSave={handleSaveSettings}
               triggerLabel={t(($) => $['agentDetail.access.webApp.actions.settings'])}

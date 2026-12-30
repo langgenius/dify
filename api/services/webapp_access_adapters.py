@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Protocol, override
 
 import httpx
-from pydantic import AwareDatetime, BaseModel, Field, StrictBool, TypeAdapter, ValidationError
+from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter, ValidationError
 
 from enums import WebAppAccessMode
 from services.app.webapp_access_settings import (
@@ -21,7 +21,6 @@ from services.errors.enterprise import EnterpriseServiceError
 from services.webapp_access_query_service import WebAppAccessPolicyGateway, WebAppAccessUnavailableError
 
 _POLICY_ERRORS = (EnterpriseServiceError, httpx.RequestError, json.JSONDecodeError, UnicodeDecodeError, ValidationError)
-_permission = TypeAdapter(StrictBool)
 _sso_time = TypeAdapter(AwareDatetime)
 
 
@@ -115,6 +114,8 @@ class EnterpriseWebAppAccessPolicyGateway(WebAppAccessPolicyGateway, WebAppAcces
         """Accept only a boolean decision for this user and app, never a truthy substitute."""
         try:
             decision = self._webapp_auth.is_user_allowed_to_access_webapp(user_id, app_id)
-            return _permission.validate_python(decision)
         except _POLICY_ERRORS as error:
             raise WebAppAccessUnavailableError from error
+        if not isinstance(decision, bool):
+            raise WebAppAccessUnavailableError
+        return decision

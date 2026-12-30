@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { Snapshot } from '../react-compiler-report'
 import * as compiler from 'oxc-transform-react'
 import { compare, diff, readFunctions } from '../react-compiler-report'

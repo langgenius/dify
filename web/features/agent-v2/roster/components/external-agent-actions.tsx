@@ -151,9 +151,10 @@ function EditAgentInfo({
             }
           >
             <IconPickerTrigger
+              size="3xl"
+              shape="circle"
               disabled={pending}
               aria-label={t(($) => $['roster.createForm.changeIcon'])}
-              className="group/icon relative size-16 shrink-0 cursor-pointer overflow-hidden rounded-full"
             >
               <AppIcon
                 icon={icon}
@@ -165,12 +166,6 @@ function EditAgentInfo({
                   background: 'var(--color-components-icon-bg-midnight-soft)',
                 }}
               />
-              <span
-                aria-hidden
-                className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background-overlay-alt opacity-0 transition-opacity group-hover/icon:opacity-100 group-focus-visible/icon:opacity-100 motion-reduce:transition-none"
-              >
-                <span className="i-ri-edit-line size-5 text-text-primary-on-surface" />
-              </span>
             </IconPickerTrigger>
             <IconPickerContent />
           </IconPicker>

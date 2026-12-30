@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useNodes, useReactFlow, useStoreApi } from 'reactflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { isExceptionVariable } from '@/app/components/workflow/utils/variable'
-import { getNodeInfoById } from './variable/utils'
+import { getNodeInfoById } from './variable/node-used-vars'
 import {
   isConversationVar,
   isENV,
@@ -48,6 +48,7 @@ const VariableTag = ({ valueSelector, varType, isShort, availableNodes }: Variab
   const store = useStoreApi()
 
   const handleVariableJump = () => {
+    if (!node) return
     const workflowContainer = document.getElementById('workflow-container')
     const { clientWidth, clientHeight } = workflowContainer!
 

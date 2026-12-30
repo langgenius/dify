@@ -9,7 +9,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { ChunkingMode } from '@/models/datasets'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { DocumentContext } from '../../../context'
 import SegmentCard from '../index'
 
@@ -166,10 +166,12 @@ describe('SegmentCard', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('cancels deletion without submitting, then confirms the exact chunk', async () => {
+  it('cancels or confirms deletion without opening the chunk editor', async () => {
     const user = userEvent.setup()
+    const onClick = vi.fn()
     const onDelete = vi.fn().mockResolvedValue(undefined)
     renderCard({
+      onClick,
       onDelete,
       embeddingAvailable: true,
       detail: createMockSegmentDetail({ id: 'delete-me' }),
@@ -184,6 +186,7 @@ describe('SegmentCard', () => {
     dialog = await screen.findByRole('alertdialog')
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.sure' }))
     expect(onDelete).toHaveBeenCalledExactlyOnceWith('delete-me')
+    expect(onClick).not.toHaveBeenCalled()
   })
 
   it('opens details with the keyboard and keeps edit and switch actions separate', async () => {

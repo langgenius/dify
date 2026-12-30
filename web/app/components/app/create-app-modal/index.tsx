@@ -19,12 +19,7 @@ import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
-import {
-  IconPicker,
-  IconPickerContent,
-  IconPickerIcon,
-  IconPickerTrigger,
-} from '@/app/components/base/icon-picker'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { toast } from '@/app/notifications'
@@ -344,11 +339,9 @@ function CreateApp({
                 </div>
                 <IconPicker value={appIcon} onValueChange={setAppIcon}>
                   <IconPickerTrigger
+                    size="2xl"
                     aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
-                    className="shrink-0 rounded-2xl"
-                  >
-                    <IconPickerIcon size="xxl" className="rounded-2xl" />
-                  </IconPickerTrigger>
+                  />
                   <IconPickerContent />
                 </IconPicker>
               </Fieldset>

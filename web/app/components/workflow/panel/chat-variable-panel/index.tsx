@@ -13,7 +13,7 @@ import RemoveEffectVarConfirm from '@/app/components/workflow/nodes/_base/compon
 import {
   findUsedVarNodes,
   updateNodeVars,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
+} from '@/app/components/workflow/nodes/_base/components/variable/node-used-vars'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { reportRequestError } from '@/app/query-error-toast'

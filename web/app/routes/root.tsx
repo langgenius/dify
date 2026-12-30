@@ -1,3 +1,4 @@
+import { CSPProvider } from '@langgenius/dify-ui/csp-provider'
 import { TooltipProvider } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
 import { Provider as JotaiProvider } from 'jotai/react'
@@ -30,7 +31,7 @@ import { HotkeysProvider } from '../hotkeys-provider'
 import { AppToaster } from '../notifications/app-toaster'
 import { TanStackQueryProvider } from '../query-provider'
 import { QueryStateProvider } from '../query-state-provider'
-import { useSetStartupMark } from '../startup-mark-storage'
+import { startupMarkStorage } from '../startup-mark-storage'
 import { RouteAnnouncer } from './announcer'
 import { getMatchedRouteTitle } from './handle'
 import { RootHydrateFallback } from './helpers'
@@ -119,10 +120,9 @@ function DocumentBrandingSync() {
   }, [])
 
   const brandingEnabled = systemFeatures?.branding.enabled
-  const setStartupMark = useSetStartupMark()
   useEffect(() => {
-    if (brandingEnabled !== undefined) setStartupMark(brandingEnabled ? 'none' : 'dify')
-  }, [brandingEnabled, setStartupMark])
+    if (brandingEnabled !== undefined) startupMarkStorage.set(brandingEnabled ? 'none' : 'dify')
+  }, [brandingEnabled])
 
   useEffect(() => {
     if (iconHref) syncFaviconLinks(iconHref, includeAppleIcon)
@@ -151,36 +151,38 @@ export function RootLayout() {
       {!isErrorDocument && <ReactScanLoader />}
       <div className="isolate">
         <JotaiProvider>
-          <ThemeProvider nonce={nonce}>
-            <NuqsAdapter>
-              {isErrorDocument ? (
-                content
-              ) : (
-                <QueryStateProvider>
-                  <TanStackQueryProvider>
-                    <CloudAnalytics />
-                    <I18nProvider i18n={getRootI18n()}>
-                      <Suspense fallback={<RootHydrateFallback />}>
-                        <DocumentBrandingSync />
-                        <AppToaster timeout={5000} limit={3} />
-                        <SystemFeaturesBootstrapBoundary>
-                          <HotkeysProvider platform={hotkeyPlatform}>
-                            <TooltipProvider>
-                              <AppAccessBoundary>{content}</AppAccessBoundary>
-                              {/* After the content, which must have its height to restore a position. */}
-                              <ScrollRestoration />
-                            </TooltipProvider>
-                          </HotkeysProvider>
-                        </SystemFeaturesBootstrapBoundary>
-                        <NavigationProgress />
-                        <RouteAnnouncer />
-                      </Suspense>
-                    </I18nProvider>
-                  </TanStackQueryProvider>
-                </QueryStateProvider>
-              )}
-            </NuqsAdapter>
-          </ThemeProvider>
+          <CSPProvider nonce={nonce}>
+            <ThemeProvider nonce={nonce}>
+              <NuqsAdapter>
+                {isErrorDocument ? (
+                  content
+                ) : (
+                  <QueryStateProvider>
+                    <TanStackQueryProvider>
+                      <CloudAnalytics />
+                      <I18nProvider i18n={getRootI18n()}>
+                        <Suspense fallback={<RootHydrateFallback />}>
+                          <DocumentBrandingSync />
+                          <AppToaster timeout={5000} limit={3} />
+                          <SystemFeaturesBootstrapBoundary>
+                            <HotkeysProvider platform={hotkeyPlatform}>
+                              <TooltipProvider>
+                                <AppAccessBoundary>{content}</AppAccessBoundary>
+                                {/* After the content, which must have its height to restore a position. */}
+                                <ScrollRestoration />
+                              </TooltipProvider>
+                            </HotkeysProvider>
+                          </SystemFeaturesBootstrapBoundary>
+                          <NavigationProgress />
+                          <RouteAnnouncer />
+                        </Suspense>
+                      </I18nProvider>
+                    </TanStackQueryProvider>
+                  </QueryStateProvider>
+                )}
+              </NuqsAdapter>
+            </ThemeProvider>
+          </CSPProvider>
         </JotaiProvider>
         {!isErrorDocument && <AgentationLoader />}
       </div>

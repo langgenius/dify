@@ -1,5 +1,5 @@
 import type { KeyValue } from '../types'
-import { uniqueId } from 'es-toolkit/compat'
+import uniqueId from 'es-toolkit/compat/uniqueId'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 const UNIQUE_ID_PREFIX = 'key-value-'

@@ -1,28 +1,50 @@
 import type { GenRes } from '@/service/debug'
-import { useSessionStorage } from 'foxact/use-session-storage'
+import { isPlainObject } from 'es-toolkit/predicate'
+import { createSessionStorageItem, createStorageItemFamily, useStorageValue } from '@/utils/storage'
 
 type Params = {
   storageKey: string
 }
-const keyPrefix = 'gen-data-'
-const EMPTY_VERSIONS: GenRes[] = []
+
+type GenDataHistory = {
+  versions: GenRes[]
+  index: number
+}
+
+const isGenDataHistory = (stored: unknown): stored is GenDataHistory =>
+  isPlainObject(stored) &&
+  Array.isArray(stored.versions) &&
+  stored.versions.every(
+    (version) => isPlainObject(version) && typeof version.modified === 'string',
+  ) &&
+  typeof stored.index === 'number' &&
+  Number.isInteger(stored.index) &&
+  stored.index >= 0
+
+const historyStorage = createStorageItemFamily((storageKey: string) =>
+  createSessionStorageItem(`gen-data-${storageKey}-history`, {
+    is: isGenDataHistory,
+    defaultValue: { versions: [], index: 0 },
+  }),
+)
 
 const useGenData = ({ storageKey }: Params) => {
-  const [versions, setVersions] = useSessionStorage<GenRes[]>(
-    `${keyPrefix}${storageKey}-versions`,
-    EMPTY_VERSIONS,
-  )
-
-  const [currentVersionIndex, setCurrentVersionIndex] = useSessionStorage<number>(
-    `${keyPrefix}${storageKey}-version-index`,
-    0,
-  )
-
-  const current = versions[currentVersionIndex || 0]
+  const historyItem = historyStorage(storageKey)
+  const { versions, index } = useStorageValue(historyItem)
+  const currentVersionIndex = Math.min(index, Math.max(versions.length - 1, 0))
 
   const addVersion = (version: GenRes) => {
-    setCurrentVersionIndex(() => versions.length)
-    setVersions((prev) => [...(prev ?? []), version])
+    historyItem.set((current) => {
+      const nextVersions = [...current.versions, version]
+      return { versions: nextVersions, index: nextVersions.length - 1 }
+    })
+  }
+
+  const setCurrentVersionIndex = (next: number | ((current: number) => number)) => {
+    historyItem.set((current) => ({
+      ...current,
+      index: typeof next === 'function' ? next(current.index) : next,
+    }))
   }
 
   return {
@@ -30,7 +52,7 @@ const useGenData = ({ storageKey }: Params) => {
     addVersion,
     currentVersionIndex,
     setCurrentVersionIndex,
-    current,
+    current: versions[currentVersionIndex],
   }
 }
 
