@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import type { DetailSidebarMode } from '../cookie'
 import type { TestNavigation } from '@/test/navigation'
 import { HotkeysProvider } from '@tanstack/react-hotkeys'
-import { useSetAtom } from 'jotai'
 import { useHydrateAtoms } from 'jotai/utils'
 import Cookies from 'js-cookie'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
@@ -19,7 +18,7 @@ import { createTestNavigation } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { DetailSidebarFrame } from '..'
 import { DETAIL_SIDEBAR_COOKIE_NAME } from '../cookie'
-import { detailSidebarCollapsedOnAtom, detailSidebarModeAtom } from '../state'
+import { detailSidebarModeAtom } from '../state'
 
 const boundary = vi.hoisted(() => ({ openZendesk: vi.fn() }))
 
@@ -47,23 +46,16 @@ function InitialDetailSidebarMode({
   return children
 }
 
-function MakeRoomButton() {
-  const setCollapsedOn = useSetAtom(detailSidebarCollapsedOnAtom)
-  return (
-    <button type="button" onClick={() => setCollapsedOn('/app/app-1/overview')}>
-      Make room
-    </button>
-  )
-}
-
 async function renderSidebar({
   currentEnv = null,
   mode = 'expand',
+  pageNeedsRoom,
   width = 1024,
   plan,
 }: {
   currentEnv?: string | null
   mode?: DetailSidebarMode
+  pageNeedsRoom?: boolean
   width?: number
   plan?: 'team' | 'sandbox'
 } = {}) {
@@ -86,6 +78,7 @@ async function renderSidebar({
             <HotkeysProvider defaultOptions={{ hotkey: { platform: 'mac' } }}>
               <div className="flex h-[720px]">
                 <DetailSidebarFrame
+                  pageNeedsRoom={pageNeedsRoom}
                   renderTop={({ expand, onToggle }) => (
                     <header aria-label="Detail sidebar">
                       <span>{expand ? 'Expanded detail' : 'Collapsed detail'}</span>
@@ -103,7 +96,6 @@ async function renderSidebar({
                 <main className="flex flex-1 flex-col items-start gap-2 p-4">
                   <input aria-label="Name" />
                   <button type="button">Outside sidebar</button>
-                  <MakeRoomButton />
                 </main>
               </div>
             </HotkeysProvider>
@@ -170,21 +162,15 @@ it('uses the real compact viewport without overwriting the desktop preference', 
   expect(Cookies.get(DETAIL_SIDEBAR_COOKIE_NAME)).toBeUndefined()
 })
 
-it('collapses for the page that needs room without changing the preference', async () => {
-  const screen = await renderSidebar()
-  const makeRoom = screen.getByRole('button', { name: 'Make room' })
-
-  await userEvent.click(makeRoom)
+it('starts collapsed when the page needs room and keeps the preference', async () => {
+  const screen = await renderSidebar({ pageNeedsRoom: true })
   await expect.element(screen.getByText('Collapsed content')).toBeVisible()
-  expect(Cookies.get(DETAIL_SIDEBAR_COOKIE_NAME)).toBeUndefined()
 
-  navigation.navigate('/app/app-1/logs')
-  await expect.element(screen.getByText('Expanded content')).toBeVisible()
-
-  navigation.navigate('/app/app-1/overview')
-  await expect.element(screen.getByText('Collapsed content')).toBeVisible()
   await userEvent.keyboard('{Meta>}b{/Meta}')
   await expect.element(screen.getByText('Expanded content')).toBeVisible()
+  await userEvent.keyboard('{Meta>}b{/Meta}')
+  await expect.element(screen.getByText('Collapsed content')).toBeVisible()
+  expect(Cookies.get(DETAIL_SIDEBAR_COOKIE_NAME)).toBeUndefined()
 })
 
 // TODO(https://github.com/langgenius/dify/issues/45933): the following main content wins native hit testing.

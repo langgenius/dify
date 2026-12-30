@@ -376,23 +376,20 @@ export const reconcileDocumentTaskAtom = atom(
       invalidateDocumentUsage(get)
       await invalidateDocumentWorkflow(get)
     }
-    // Cleared after the refetch, so the document already knows this task. A newer submission stays.
-    if (
-      latestTask &&
-      !documentTaskIsActive(latestTask.state) &&
-      latestTask.id === get(submittedReindexAtom)?.taskId
-    )
-      set(clearSubmittedReindexAtom)
+    // Cleared after the refetch, so the document already knows this task.
+    if (latestTask && !documentTaskIsActive(latestTask.state))
+      set(clearSubmittedReindexAtom, latestTask.id)
   },
 )
 
 export const reconcileSubmittedDocumentJobAtom = atom(null, async (get, set) => {
-  if (!get(submittedReindexAtom)) return
+  const submittedReindex = get(submittedReindexAtom)
+  if (!submittedReindex) return
   const job = get(submittedJobDataAtom)
   const terminal = Boolean(job && compilationJobIsTerminal(job))
   const missing = getHttpErrorStatus(get(submittedJobErrorAtom)) === 404
   if (!terminal && !missing) return
-  set(clearSubmittedReindexAtom)
+  set(clearSubmittedReindexAtom, submittedReindex.taskId)
   if (terminal) {
     invalidateDocumentUsage(get)
     await invalidateDocumentWorkflow(get)
@@ -492,7 +489,7 @@ export const cancelDocumentReindexAtom = atom(
           task_kind: task?.id === taskId ? (task.taskKind ?? 'document') : 'document',
         },
       })
-      set(clearSubmittedReindexAtom)
+      set(clearSubmittedReindexAtom, taskId)
       await invalidateDocumentWorkflow(get)
       return { status: 'canceled' as const }
     } catch (error) {

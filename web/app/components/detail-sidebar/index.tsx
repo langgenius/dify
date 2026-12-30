@@ -11,11 +11,7 @@ import ContactSupport from '@/app/components/main-nav/components/contact-support
 import { EnvironmentBadge } from '@/app/components/main-nav/components/environment-badge'
 import HelpMenu from '@/app/components/main-nav/components/help-menu'
 import { DETAIL_SIDEBAR_TOGGLE_HOTKEY } from './hotkeys'
-import {
-  detailSidebarCollapsedOnAtom,
-  detailSidebarModeAtom,
-  setDetailSidebarModeAtom,
-} from './state'
+import { detailSidebarModeAtom, setDetailSidebarModeAtom } from './state'
 
 type DetailSidebarRenderProps = {
   expand: boolean
@@ -24,6 +20,8 @@ type DetailSidebarRenderProps = {
 
 type DetailSidebarFrameProps = {
   className?: string
+  /** The page needs the width. The sidebar starts collapsed there and the preference is kept. */
+  pageNeedsRoom?: boolean
   renderTop: (props: DetailSidebarRenderProps) => ReactNode
   renderSection: (props: Pick<DetailSidebarRenderProps, 'expand'>) => ReactNode
 }
@@ -46,20 +44,20 @@ function SecondarySidebarHelpMenu({ triggerClassName }: { triggerClassName?: str
 
 export function DetailSidebarFrame({
   className,
+  pageNeedsRoom = false,
   renderTop,
   renderSection,
 }: DetailSidebarFrameProps) {
   const compact = useMediaQuery('(width < 48rem)', {})
   const storedMode = useAtomValue(detailSidebarModeAtom)
-  const collapsedOn = useAtomValue(detailSidebarCollapsedOnAtom)
   const setStoredMode = useSetAtom(setDetailSidebarModeAtom)
   const { pathname } = useLocation()
-  const [compactExpandedOn, setCompactExpandedOn] = useState<{ pathname: string } | null>(null)
-  const compactExpanded = compactExpandedOn?.pathname === pathname
+  const collapsedByDefault = compact || pageNeedsRoom
+  const [expandedOn, setExpandedOn] = useState<{ pathname: string } | null>(null)
   const [hoverPreviewOpen, setHoverPreviewOpen] = useState(false)
   const closePreviewTimeout = useTimeout()
   if (compact && hoverPreviewOpen) setHoverPreviewOpen(false)
-  const expanded = compact ? compactExpanded : storedMode === 'expand' && collapsedOn !== pathname
+  const expanded = collapsedByDefault ? expandedOn?.pathname === pathname : storedMode === 'expand'
   const sidebarView: SidebarView = expanded
     ? 'expanded'
     : !compact && hoverPreviewOpen
@@ -69,19 +67,9 @@ export function DetailSidebarFrame({
   const overlayExpanded = sidebarView === 'preview' || (compact && expanded)
 
   function handleToggleDetailNavigation() {
-    if (compact) {
-      setCompactExpandedOn(compactExpanded ? null : { pathname })
-      return
-    }
-
-    if (sidebarView === 'preview') {
-      setHoverPreviewOpen(false)
-      setStoredMode('expand')
-      return
-    }
-
     setHoverPreviewOpen(false)
-    setStoredMode(expanded ? 'collapse' : 'expand')
+    if (collapsedByDefault) setExpandedOn(expanded ? null : { pathname })
+    else setStoredMode(expanded ? 'collapse' : 'expand')
   }
 
   function cancelClosePreview() {

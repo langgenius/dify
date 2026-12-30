@@ -37,6 +37,8 @@ export const recordSubmittedReindexAtom = atom(null, (get, _set, taskId: string)
   get(currentSubmittedReindexAtom).storage.set({ taskId }),
 )
 
-export const clearSubmittedReindexAtom = atom(null, (get) =>
-  get(currentSubmittedReindexAtom).storage.reset(),
-)
+/** Clears this task's record and keeps a newer submission. */
+export const clearSubmittedReindexAtom = atom(null, (get, _set, taskId: string) => {
+  const { storage } = get(currentSubmittedReindexAtom)
+  if (storage.get()?.taskId === taskId) storage.reset()
+})
