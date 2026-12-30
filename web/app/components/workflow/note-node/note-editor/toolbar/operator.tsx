@@ -13,7 +13,7 @@ import {
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStoreApi } from 'reactflow'
-import { useWorkflowMenuKeyDown } from '@/app/components/workflow/shortcuts/handle-workflow-menu-key-down'
+import { handleWorkflowMenuKeyDown } from '@/app/components/workflow/shortcuts/handle-workflow-menu-key-down'
 import { ShortcutKbd } from '@/app/components/workflow/shortcuts/shortcut-kbd'
 
 export type OperatorProps = {
@@ -34,7 +34,6 @@ const Operator = ({
   const [open, setOpen] = useState(false)
   const deletingRef = useRef(false)
   const flowStore = useStoreApi()
-  const handleMenuKeyDown = useWorkflowMenuKeyDown()
 
   function handleOpenChange(nextOpen: boolean) {
     if (nextOpen) deletingRef.current = false
@@ -80,11 +79,11 @@ const Operator = ({
           <MenuPopup
             finalFocus={() => (deletingRef.current ? (flowStore.getState().domNode ?? true) : true)}
             onKeyDown={(event) =>
-              handleMenuKeyDown(event, {
-                'workflow.copy': handleCopy,
-                'workflow.duplicate': handleDuplicate,
-                'workflow.delete': handleDelete,
-              })
+              handleWorkflowMenuKeyDown(event, [
+                ['workflow.copy', handleCopy],
+                ['workflow.duplicate', handleDuplicate],
+                ['workflow.delete', handleDelete],
+              ])
             }
           >
             <div className="min-w-48 rounded-md border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-xl">
