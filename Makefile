@@ -61,6 +61,7 @@ dev-clean:
 	@rm -rf docker/volumes/plugin_daemon
 	@rm -rf docker/volumes/weaviate
 	@rm -rf docker/volumes/sandbox/dependencies
+	@mkdir -p docker/volumes/sandbox/dependencies && touch docker/volumes/sandbox/dependencies/python-requirements.txt
 	@rm -rf api/storage
 	@echo "✅ Cleanup complete"
 
