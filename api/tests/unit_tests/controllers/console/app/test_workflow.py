@@ -1495,7 +1495,6 @@ def test_workflow_features_post_updates_draft_features_using_request_session(
     with app.test_request_context(
         "/apps/app/workflows/draft/features",
         method="POST",
-        json={"features": {"file_upload": {"enabled": True, "number_limits": 3}}},
     ):
         payload = workflow_module.WorkflowFeaturesPayload.model_validate(
             {"features": {"file_upload": {"enabled": True, "number_limits": 3}}}
@@ -1536,7 +1535,6 @@ def test_workflow_features_post_raises_without_draft_workflow(
     with app.test_request_context(
         "/apps/app/workflows/draft/features",
         method="POST",
-        json={"features": {"file_upload": {"enabled": True}}},
     ):
         payload = workflow_module.WorkflowFeaturesPayload.model_validate(
             {"features": {"file_upload": {"enabled": True}}}
