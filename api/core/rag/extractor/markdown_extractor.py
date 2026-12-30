@@ -91,11 +91,56 @@ class MarkdownExtractor(BaseExtractor):
         markdown_tups.append((current_header, current_text))
 
         markdown_tups = [
-            (re.sub(r"#", "", key).strip() if key else None, re.sub(r"<.*?>", "", value))
-            for key, value in markdown_tups
+            (self._clean_header(key) if key else None, self._strip_html_tags(value)) for key, value in markdown_tups
         ]
 
         return markdown_tups
+
+    @staticmethod
+    def _clean_header(header: str) -> str:
+        # Strip only the leading ATX markers (and an optional closing
+        # sequence), preserving '#' inside the heading text (e.g. "C#").
+        cleaned = re.sub(r"^#+\s+", "", header.strip())
+        return re.sub(r"\s+#+\s*$", "", cleaned).strip()
+
+    @classmethod
+    def _strip_html_tags(cls, value: str) -> str:
+        # Strip HTML tags from prose only. Fenced code blocks and inline
+        # code spans keep angle-bracket content (e.g. `vector<int>`,
+        # `a < b`), which is code, not markup.
+        lines = value.split("\n")
+        result: list[str] = []
+        fence_marker = None
+        fence_length = 0
+        for line in lines:
+            fence_match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+            if fence_marker is not None:
+                if (
+                    fence_match
+                    and fence_match.group(1)[0] == fence_marker
+                    and len(fence_match.group(1)) >= fence_length
+                    and re.fullmatch(r"[ \t]*", fence_match.group(2))
+                ):
+                    fence_marker = None
+                    fence_length = 0
+                result.append(line)
+                continue
+            if fence_match:
+                marker = fence_match.group(1)
+                info = fence_match.group(2)
+                if marker[0] == "~" or "`" not in info:
+                    fence_marker = marker[0]
+                    fence_length = len(marker)
+                    result.append(line)
+                    continue
+            result.append(cls._strip_html_tags_outside_inline_code(line))
+        return "\n".join(result)
+
+    @staticmethod
+    def _strip_html_tags_outside_inline_code(line: str) -> str:
+        tag_pattern = re.compile(r"<!--.*?-->|</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>")
+        parts = re.split(r"(`+[^`]*?`+)", line)
+        return "".join(part if part.startswith("`") else tag_pattern.sub("", part) for part in parts)
 
     def remove_images(self, content: str) -> str:
         """Get a dictionary of a markdown file from its path."""
