@@ -95,7 +95,7 @@ export function CreatorFilter({ value, onChange }: CreatorFilterProps) {
           <SelectTrigger
             ref={triggerRef}
             aria-label={triggerLabel}
-            className="w-auto gap-0 border-[0.5px] border-transparent px-2 py-0 whitespace-nowrap text-text-tertiary transition-colors not-data-placeholder:border-components-button-secondary-border not-data-placeholder:bg-components-button-secondary-bg not-data-placeholder:pe-7 not-data-placeholder:shadow-xs hover:bg-components-input-bg-hover not-data-placeholder:hover:bg-state-base-hover focus-visible:bg-components-input-bg-hover not-data-placeholder:focus-visible:bg-state-base-hover data-placeholder:text-text-tertiary data-popup-open:bg-components-input-bg-hover not-data-placeholder:data-popup-open:bg-state-base-hover motion-reduce:transition-none"
+            className="w-auto gap-0 border-[0.5px] border-transparent px-2 py-0 whitespace-nowrap text-text-secondary transition-colors not-data-placeholder:border-components-button-secondary-border not-data-placeholder:bg-components-button-secondary-bg not-data-placeholder:pe-7 not-data-placeholder:shadow-xs hover:bg-components-input-bg-hover not-data-placeholder:hover:bg-state-base-hover focus-visible:bg-components-input-bg-hover not-data-placeholder:focus-visible:bg-state-base-hover data-placeholder:text-text-secondary data-popup-open:bg-components-input-bg-hover not-data-placeholder:data-popup-open:bg-state-base-hover motion-reduce:transition-none"
           >
             <SelectValue<string, true> className="flex grow-0 items-center">
               {(selected) => {
@@ -108,7 +108,7 @@ export function CreatorFilter({ value, onChange }: CreatorFilterProps) {
                   : []
                 return (
                   <>
-                    <span className="px-1 system-sm-regular text-text-tertiary">{label}</span>
+                    <span className="px-1 system-sm-regular text-text-secondary">{label}</span>
                     {visibleCreators.length > 0 ? (
                       <AvatarGroup size="xs">
                         {visibleCreators.slice(0, 3).map((creator) => (
@@ -120,7 +120,7 @@ export function CreatorFilter({ value, onChange }: CreatorFilterProps) {
                       </AvatarGroup>
                     ) : null}
                     {count > 0 ? (
-                      <span className="px-1 text-xs font-medium text-text-tertiary">+{count}</span>
+                      <span className="px-1 text-xs font-medium text-text-secondary">+{count}</span>
                     ) : null}
                   </>
                 )

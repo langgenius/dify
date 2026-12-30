@@ -11,7 +11,7 @@ export function FilterCheckbox({ children, ...props }: FilterCheckboxProps) {
   return (
     <label className="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-components-input-bg-normal px-2 py-1 whitespace-nowrap">
       <Checkbox {...props} />
-      <span className="p-1 system-sm-regular text-text-tertiary">{children}</span>
+      <span className="p-1 system-sm-regular text-text-secondary">{children}</span>
     </label>
   )
 }

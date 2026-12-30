@@ -97,7 +97,7 @@ const CreatorsFilter = ({ value, onChange }: CreatorsFilterProps) => {
             ref={triggerRef}
             aria-label={creatorFilterLabel}
             aria-describedby={selectedCount > 0 ? selectedCountId : undefined}
-            className="w-auto gap-0 border-[0.5px] border-transparent px-2 py-0 whitespace-nowrap text-text-tertiary transition-colors not-data-placeholder:border-components-button-secondary-border not-data-placeholder:bg-components-button-secondary-bg not-data-placeholder:pe-7 not-data-placeholder:shadow-xs hover:bg-components-input-bg-hover not-data-placeholder:hover:bg-state-base-hover focus-visible:bg-components-input-bg-hover not-data-placeholder:focus-visible:bg-state-base-hover data-placeholder:text-text-tertiary data-popup-open:bg-components-input-bg-hover not-data-placeholder:data-popup-open:bg-state-base-hover motion-reduce:transition-none"
+            className="w-auto gap-0 border-[0.5px] border-transparent px-2 py-0 whitespace-nowrap text-text-secondary transition-colors not-data-placeholder:border-components-button-secondary-border not-data-placeholder:bg-components-button-secondary-bg not-data-placeholder:pe-7 not-data-placeholder:shadow-xs hover:bg-components-input-bg-hover not-data-placeholder:hover:bg-state-base-hover focus-visible:bg-components-input-bg-hover not-data-placeholder:focus-visible:bg-state-base-hover data-placeholder:text-text-secondary data-popup-open:bg-components-input-bg-hover not-data-placeholder:data-popup-open:bg-state-base-hover motion-reduce:transition-none"
           >
             <SelectValue<string, true> className="flex grow-0 items-center">
               {(selected) => {
@@ -114,7 +114,7 @@ const CreatorsFilter = ({ value, onChange }: CreatorsFilterProps) => {
                 return (
                   <>
                     <span aria-hidden="true" className="flex min-w-0 items-center">
-                      <span className="px-1 system-sm-regular text-text-tertiary">
+                      <span className="px-1 system-sm-regular text-text-secondary">
                         {creatorFilterLabel}
                       </span>
                       {count > 0 ? (
