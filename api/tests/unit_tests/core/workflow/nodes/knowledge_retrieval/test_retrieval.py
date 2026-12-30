@@ -29,6 +29,7 @@ from services.knowledge.retrieval.records import RetrievalFinalizer
 from services.knowledge.retrieval.retrieval import (
     ExternalDatasetRetriever,
     RetrievalDatasetSnapshot,
+    RetrievalMetadataField,
 )
 from services.knowledge.retrieval.routing_model import RoutingModelConfig
 from services.moderation_service import ModerationPhase
@@ -76,7 +77,7 @@ class EmptyRetrievalRepository:
         del tenant_id, dataset_id
         return None
 
-    def list_metadata_field_names(self, *, tenant_id: str, dataset_ids: Sequence[str]) -> list[str]:
+    def list_metadata_fields(self, *, tenant_id: str, dataset_ids: Sequence[str]) -> list[RetrievalMetadataField]:
         del tenant_id, dataset_ids
         return []
 

@@ -19,7 +19,7 @@ from models.model import UploadFile
 from repositories.knowledge.dataset_read_repository import stage_dataset_queries
 from repositories.knowledge.metadata_filter import query_metadata_filter_document_ids
 from services.knowledge.entities.metadata import Condition
-from services.knowledge.retrieval.retrieval import RetrievalDatasetSnapshot
+from services.knowledge.retrieval.retrieval import RetrievalDatasetSnapshot, RetrievalMetadataField
 
 logger = logging.getLogger(__name__)
 
@@ -147,18 +147,17 @@ class SQLAlchemyRetrievalRepository:
         datasets = self.list_available_datasets(tenant_id=tenant_id, dataset_ids=(dataset_id,))
         return datasets[0] if datasets else None
 
-    def list_metadata_field_names(self, *, tenant_id: str, dataset_ids: Sequence[str]) -> list[str]:
+    def list_metadata_fields(self, *, tenant_id: str, dataset_ids: Sequence[str]) -> list[RetrievalMetadataField]:
         if not dataset_ids:
             return []
         with self._sessions() as session:
-            return list(
-                session.scalars(
-                    select(DatasetMetadata.name).where(
-                        DatasetMetadata.tenant_id == tenant_id,
-                        DatasetMetadata.dataset_id.in_(tuple(dataset_ids)),
-                    )
+            rows = session.execute(
+                select(DatasetMetadata.name, DatasetMetadata.type).where(
+                    DatasetMetadata.tenant_id == tenant_id,
+                    DatasetMetadata.dataset_id.in_(tuple(dataset_ids)),
                 )
-            )
+            ).tuples()
+            return [RetrievalMetadataField(name=name, type=field_type) for name, field_type in rows]
 
     def filter_document_ids(
         self,

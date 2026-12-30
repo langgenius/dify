@@ -7,6 +7,8 @@ from collections.abc import Generator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+import dateutil.parser
+
 from core.app.apps.exc import ModerationInvocationError
 from core.entities.model_entities import ModelStatus
 from core.model_manager import ModelInstance, ModelManager
@@ -19,6 +21,7 @@ from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from graphon.nodes.llm.entities import ModelConfig
 from libs.json_in_md_parser import parse_and_check_json_markdown
+from models.enums import DatasetMetadataType
 from services.errors.knowledge_retrieval import (
     InvalidModelTypeError,
     ModelCredentialsNotInitializedError,
@@ -147,12 +150,14 @@ class MetadataFilterPlanner:
         repository. Postconditions: return only filters for known fields plus measured usage; provider, parsing, or
         result-shape failures are logged and return ``None`` without publishing a partial filter.
         """
-        fields = self._repository.list_metadata_field_names(tenant_id=tenant_id, dataset_ids=dataset_ids)
+        fields = self._repository.list_metadata_fields(tenant_id=tenant_id, dataset_ids=dataset_ids)
+        metadata_fields = [{"name": field.name, "type": field.type} for field in fields]
+        metadata_field_types = {field.name: field.type for field in fields}
         model_instance, model_config = self._fetch_model_config(tenant_id, model, user_id=user_id)
         prompt_messages, stop = self._prompt(
             model_config=model_config,
             mode=model_config.mode,
-            metadata_fields=fields,
+            metadata_fields=metadata_fields,
             query=query,
         )
         usage = LLMUsage.empty_usage()
@@ -167,21 +172,54 @@ class MetadataFilterPlanner:
                 raise InvalidModelTypeError("Streaming metadata filtering expected an LLM result generator.")
             text, usage = self._invoke_result(result)
             value = parse_and_check_json_markdown(text, [])
-            filters = [
-                {
-                    "metadata_name": item.get("metadata_field_name"),
-                    "value": item.get("metadata_field_value"),
-                    "condition": item.get("comparison_operator"),
-                }
-                for item in value.get("metadata_map", [])
-                if item.get("metadata_field_name") in fields
-            ]
+            filters: list[dict[str, Any]] = []
+            for item in value.get("metadata_map", []):
+                metadata_name = item.get("metadata_field_name")
+                if metadata_name not in metadata_field_types:
+                    continue
+                condition = item.get("comparison_operator")
+                normalized_value = self._normalize_metadata_filter_value(
+                    metadata_field_types[metadata_name], item.get("metadata_field_value")
+                )
+                if normalized_value is None and condition not in ("empty", "not empty"):
+                    # A value the model could not express in the stored representation would
+                    # otherwise be compared against a column of another type and fail the query.
+                    continue
+                filters.append(
+                    {
+                        "metadata_name": metadata_name,
+                        "value": normalized_value,
+                        "condition": condition,
+                    }
+                )
             return filters, usage
         except ModerationInvocationError:
             raise
         except Exception as error:
             logger.warning(error, exc_info=True)
             return None, usage
+
+    @staticmethod
+    def _normalize_metadata_filter_value(metadata_type: str, value: Any) -> Any:
+        """Convert a model-produced filter value into the representation stored in ``doc_metadata``.
+
+        ``time`` metadata is persisted as a Unix timestamp, but models answer date questions with a
+        human-readable date such as ``2024-01-01``. Comparing that string against the numeric value
+        makes the query fail, so parse it back into a timestamp. Values that cannot be parsed return
+        ``None`` so the caller can drop the filter instead of building a comparison that errors out.
+        """
+        if metadata_type != DatasetMetadataType.TIME or value is None:
+            return value
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, int | float):
+            return value
+
+        try:
+            return dateutil.parser.parse(str(value)).timestamp()
+        except (ValueError, OverflowError):
+            logger.warning("Cannot interpret %r as a time metadata value, ignoring the filter", value)
+            return None
 
     @staticmethod
     def _fetch_model_config(
@@ -231,7 +269,7 @@ class MetadataFilterPlanner:
 
     @staticmethod
     def _prompt(
-        *, model_config: RoutingModelConfig, mode: str, metadata_fields: list[str], query: str
+        *, model_config: RoutingModelConfig, mode: str, metadata_fields: list[dict[str, str]], query: str
     ) -> tuple[list[PromptMessage], list[str]]:
         try:
             model_mode = ModelMode(mode)

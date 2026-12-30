@@ -48,6 +48,14 @@ class RetrievalDatasetSnapshot:
     embedding_model: str | None
 
 
+@dataclass(frozen=True, slots=True)
+class RetrievalMetadataField:
+    """Dataset metadata field descriptor used for automatic metadata filtering."""
+
+    name: str
+    type: str
+
+
 class RetrievalRepository(Protocol):
     """Persisted retrieval state and side effects, each in its own short session."""
 
@@ -57,7 +65,7 @@ class RetrievalRepository(Protocol):
 
     def get_available_dataset(self, *, tenant_id: str, dataset_id: str) -> RetrievalDatasetSnapshot | None: ...
 
-    def list_metadata_field_names(self, *, tenant_id: str, dataset_ids: Sequence[str]) -> list[str]: ...
+    def list_metadata_fields(self, *, tenant_id: str, dataset_ids: Sequence[str]) -> list[RetrievalMetadataField]: ...
 
     def filter_document_ids(
         self,
