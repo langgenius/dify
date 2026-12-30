@@ -269,6 +269,9 @@ function AgentWorkingDirectoryContent({ source }: { source: AgentWorkingDirector
   const [pendingOpenFolderPaths, setPendingOpenFolderPaths] = useState<string[]>([])
   const [downloadActionLoadingTarget, setDownloadActionLoadingTarget] =
     useState<AgentSkillDetailDownloadAction | null>(null)
+  const [pendingDownloadFileIds, setPendingDownloadFileIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  )
   const directoryPath = selectedDirectoryPath
   const selectedRootPath = getSandboxRootPath(directoryPath)
   const getFileListQueryOptions = (path: string) =>
@@ -414,8 +417,6 @@ function AgentWorkingDirectoryContent({ source }: { source: AgentWorkingDirector
   const { mutateAsync: downloadAgentSandboxFile } = agentSandboxDownloadMutation
   const selectedWorkingDirectoryFilePath = selectedWorkingDirectoryFile?.id
   const { mutateAsync: downloadWorkflowSandboxFile } = workflowSandboxDownloadMutation
-  const isFileDownloadPending =
-    agentSandboxDownloadMutation.isPending || workflowSandboxDownloadMutation.isPending
   const isFileReadLoading = shouldReadFile && fileReadQuery.isPending
   const fileUrlQuery = useQuery(
     queryOptions({
@@ -466,12 +467,17 @@ function AgentWorkingDirectoryContent({ source }: { source: AgentWorkingDirector
       retry: false,
     }),
   )
-  const handleDownloadFile = async (action: AgentSkillDetailDownloadAction) => {
-    if (!selectedWorkingDirectoryFile || isFileDownloadPending) return
+  const handleDownloadFile = async (
+    action: AgentSkillDetailDownloadAction,
+    targetFile = selectedWorkingDirectoryFile,
+  ) => {
+    if (!targetFile || pendingDownloadFileIds.has(targetFile.id)) return
 
-    if (source.type === 'agent') {
-      setDownloadActionLoadingTarget(action)
-      try {
+    const targetFileId = targetFile.id
+    setPendingDownloadFileIds((ids) => new Set(ids).add(targetFileId))
+    setDownloadActionLoadingTarget(action)
+    try {
+      if (source.type === 'agent') {
         const result = await downloadAgentSandboxFile({
           params: {
             agent_id: source.agentId,
@@ -479,21 +485,14 @@ function AgentWorkingDirectoryContent({ source }: { source: AgentWorkingDirector
           body: {
             caller_type: source.callerType,
             caller_id: source.callerId,
-            path: toSandboxApiPath(selectedWorkingDirectoryFile.id),
+            path: toSandboxApiPath(targetFile.id),
           },
         })
-        downloadUrl({ url: result.url, fileName: selectedWorkingDirectoryFile.name })
+        downloadUrl({ url: result.url, fileName: targetFile.name })
         toast.success(tCommon(($) => $['operation.downloadSuccess']))
-      } catch {
-        // The request failure is already reported.
-      } finally {
-        setDownloadActionLoadingTarget(null)
+        return
       }
-      return
-    }
 
-    setDownloadActionLoadingTarget(action)
-    try {
       const result = await downloadWorkflowSandboxFile({
         params: {
           app_id: source.appId,
@@ -502,16 +501,28 @@ function AgentWorkingDirectoryContent({ source }: { source: AgentWorkingDirector
         },
         body: {
           node_execution_id: source.nodeExecutionId,
-          path: toSandboxApiPath(selectedWorkingDirectoryFile.id),
+          path: toSandboxApiPath(targetFile.id),
         },
       })
-      downloadUrl({ url: result.url, fileName: selectedWorkingDirectoryFile.name })
+      downloadUrl({ url: result.url, fileName: targetFile.name })
       toast.success(tCommon(($) => $['operation.downloadSuccess']))
     } catch {
       // The request failure is already reported.
     } finally {
       setDownloadActionLoadingTarget(null)
+      setPendingDownloadFileIds((ids) => {
+        if (!ids.has(targetFileId)) return ids
+        const nextIds = new Set(ids)
+        nextIds.delete(targetFileId)
+        return nextIds
+      })
     }
+  }
+  const handleSelectFile = (selectedFile: AgentFileNode) => {
+    setSelectedFileId(selectedFile.id)
+    if (hasFileDataPreview(selectedFile.icon)) return
+
+    void handleDownloadFile('header', selectedFile)
   }
 
   return (
@@ -637,7 +648,7 @@ function AgentWorkingDirectoryContent({ source }: { source: AgentWorkingDirector
           )
         },
         onFolderEnter: ({ file }) => handleDirectoryPathChange(file.id),
-        onSelectFile: (selectedFile) => setSelectedFileId(selectedFile.id),
+        onSelectFile: handleSelectFile,
         renderFolderSuffix: ({ file }) =>
           loadingFolderPaths.has(file.id) ? (
             <span className="ms-auto i-ri-loader-4-line size-4 shrink-0 animate-spin text-text-tertiary">
