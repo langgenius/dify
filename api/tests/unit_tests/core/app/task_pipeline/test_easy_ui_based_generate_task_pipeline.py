@@ -36,7 +36,12 @@ from core.app.app_config.entities import (
 from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.execution_coordinator import AppExecutionState
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, CompletionAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import (
+    AgentChatAppGenerateEntity,
+    ChatAppGenerateEntity,
+    CompletionAppGenerateEntity,
+    InvokeFrom,
+)
 from core.app.entities.queue_entities import (
     AppQueueEvent,
     MessageQueueMessage,
@@ -131,7 +136,7 @@ _USAGE = LLMUsage(
 )
 
 
-def _make_entity[EntityT: (ChatAppGenerateEntity, CompletionAppGenerateEntity)](
+def _make_entity[EntityT: (ChatAppGenerateEntity, CompletionAppGenerateEntity, AgentChatAppGenerateEntity)](
     entity_cls: type[EntityT],
     app_mode: AppMode,
     *,
@@ -162,7 +167,7 @@ def _make_entity[EntityT: (ChatAppGenerateEntity, CompletionAppGenerateEntity)](
 
 
 def _make_pipeline(
-    entity: ChatAppGenerateEntity | CompletionAppGenerateEntity | None = None, *, stream: bool = True
+    entity: EasyUIAppGenerateEntity | None = None, *, stream: bool = True
 ) -> EasyUIBasedGenerateTaskPipeline:
     entity = entity or _make_entity(ChatAppGenerateEntity, AppMode.CHAT)
     app_mode = entity.app_config.app_mode
@@ -1669,3 +1674,117 @@ class TestMessageEndFiles:
         sqlite_session.commit()
 
         assert _make_pipeline()._message_end_to_stream_response().files == []
+
+
+class _PlatformModeration:
+    """Stub platform moderation that returns a fixed replacement verdict."""
+
+    def evaluate_input(
+        self, app_config: object, inputs: Mapping[str, object], query: str, *, platform_owned: bool
+    ) -> None:
+        return None
+
+    def output_evaluator(self, app_config: object, *, platform_owned: bool) -> None:
+        return None
+
+    def replacement(self, app_config: object, error: Exception) -> tuple[str, str] | None:
+        return ("[blocked]", "output")
+
+
+class TestAgentChatOutputModeration:
+    """Check legacy Agent Chat streams with output moderation at message end."""
+
+    @pytest.fixture(autouse=True)
+    def init_moderation_extensions(self) -> None:
+        code_based_extension.init()
+
+    @staticmethod
+    def _agent_pipeline(
+        stored_message: _StoreMessage,
+        *,
+        keywords: str = "secret",
+        preset_response: str = "[blocked]",
+    ) -> EasyUIBasedGenerateTaskPipeline:
+        stored_message()
+        rule = SensitiveWordAvoidanceEntity(
+            type="keywords",
+            config={
+                "keywords": keywords,
+                "inputs_config": {"enabled": False},
+                "outputs_config": {"enabled": True, "preset_response": preset_response},
+            },
+        )
+        return _make_pipeline(
+            _make_entity(AgentChatAppGenerateEntity, AppMode.AGENT_CHAT, sensitive_word_avoidance=rule)
+        )
+
+    def test_unflagged_answer_is_not_sent_again(
+        self, sqlite_session: Session, stored_message: _StoreMessage
+    ) -> None:
+        pipeline = self._agent_pipeline(stored_message)
+
+        responses = _stream(
+            pipeline,
+            QueueAgentMessageEvent(chunk=_chunk("The sky ")),
+            QueueAgentMessageEvent(chunk=_chunk("is blue")),
+            _end("The sky is blue"),
+        )
+
+        assert "".join(r.answer for r in responses if isinstance(r, AgentMessageStreamResponse)) == "The sky is blue"
+        assert not any(isinstance(r, MessageStreamResponse | MessageReplaceStreamResponse) for r in responses)
+        assert isinstance(responses[-1], MessageEndStreamResponse)
+        assert _saved(sqlite_session).answer == "The sky is blue"
+
+    def test_flagged_answer_replaces_the_streamed_text(
+        self, sqlite_session: Session, stored_message: _StoreMessage
+    ) -> None:
+        pipeline = self._agent_pipeline(stored_message)
+
+        responses = _stream(
+            pipeline,
+            QueueAgentMessageEvent(chunk=_chunk("The secret ")),
+            QueueAgentMessageEvent(chunk=_chunk("is 42")),
+            _end("The secret is 42"),
+        )
+
+        assert not any(isinstance(r, MessageStreamResponse) for r in responses)
+        replace = next(r for r in responses if isinstance(r, MessageReplaceStreamResponse))
+        assert replace.answer == "[blocked]"
+        # The replacement must reach the client before the message ends.
+        assert responses.index(replace) < len(responses) - 1
+        assert isinstance(responses[-1], MessageEndStreamResponse)
+        assert _saved(sqlite_session).answer == "[blocked]"
+
+    def test_flagged_answer_is_replaced_when_the_preset_extends_the_streamed_text(
+        self, sqlite_session: Session, stored_message: _StoreMessage
+    ) -> None:
+        # A prefix check alone would append ", but I can't share that." to the visible text.
+        pipeline = self._agent_pipeline(
+            stored_message, keywords="Sorry", preset_response="Sorry, but I can't share that."
+        )
+
+        responses = _stream(pipeline, QueueAgentMessageEvent(chunk=_chunk("Sorry")), _end("Sorry"))
+
+        assert not any(isinstance(r, MessageStreamResponse) for r in responses)
+        assert [r.answer for r in responses if isinstance(r, MessageReplaceStreamResponse)] == [
+            "Sorry, but I can't share that."
+        ]
+        assert _saved(sqlite_session).answer == "Sorry, but I can't share that."
+
+    def test_platform_verdict_replaces_the_streamed_text(
+        self, sqlite_session: Session, stored_message: _StoreMessage, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pipeline = self._agent_pipeline(stored_message)
+        monkeypatch.setattr(pipeline, "_moderation", _PlatformModeration())
+
+        responses = _stream(
+            pipeline,
+            QueueAgentMessageEvent(chunk=_chunk("The secret ")),
+            QueueAgentMessageEvent(chunk=_chunk("is 42")),
+            QueueErrorEvent(error=ValueError("flagged by the platform")),
+        )
+
+        assert not any(isinstance(r, MessageStreamResponse) for r in responses)
+        assert [r.answer for r in responses if isinstance(r, MessageReplaceStreamResponse)] == ["[blocked]"]
+        assert isinstance(responses[-1], MessageEndStreamResponse)
+        assert _saved(sqlite_session).answer == "[blocked]"
