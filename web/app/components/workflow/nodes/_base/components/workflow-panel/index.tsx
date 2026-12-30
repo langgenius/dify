@@ -569,7 +569,7 @@ const createBasePanel = (useLastRun: UseLastRun) =>
           tabIndex={-1}
           value={tabType}
           onValueChange={(selectedValue) => setTabType(selectedValue)}
-          className="relative flex h-full flex-col overflow-hidden rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg transition-[width] ease-linear focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+          className="relative flex h-full flex-col overflow-hidden rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           style={panelStyle}
         >
           <NodePanelEditingFrame editor={latestEditor} />

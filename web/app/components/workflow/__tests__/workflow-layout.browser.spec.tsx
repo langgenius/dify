@@ -401,11 +401,17 @@ it('resizes the node panel and moves its form preview during a drag, then stores
     { keys: '[MouseLeft>]', coords: { x, y } },
     { coords: { x: x - 60, y } },
   ])
-  await expect.poll(() => panel.element().getBoundingClientRect().width).toBe(460)
+  await expect.element(handle).toHaveAttribute('aria-valuenow', '460')
+  // The panel follows the pointer without easing behind it.
+  expect(panel.element().getBoundingClientRect().width).toBe(460)
   expect(previewAction.element().getBoundingClientRect().left).toBe(previewLeft - 60)
   expect(nodePanelWidthStorage.get()).toBe(400)
 
   await userEvent.pointer({ keys: '[/MouseLeft]' })
   await expect.poll(() => nodePanelWidthStorage.get()).toBe(460)
   expect(panel.element().getBoundingClientRect().width).toBe(460)
+
+  // The preference is in charge again once the drag ends.
+  nodePanelWidthStorage.set(500)
+  await expect.element(handle).toHaveAttribute('aria-valuenow', '500')
 })
