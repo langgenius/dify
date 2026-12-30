@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable, Iterator
 from inspect import unwrap
 from unittest.mock import MagicMock, patch
@@ -12,7 +13,7 @@ import pytest
 from flask import Flask, Response
 from flask.testing import FlaskClient
 from pydantic import ValidationError
-from sqlalchemy import inspect, select
+from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -654,6 +655,133 @@ class TestMCPProtocolVersionNegotiationApi:
         result = response.get_json()["result"]
         assert "structuredContent" not in result
         assert result["content"][0]["text"] == "test answer"
+
+
+class TestMCPToolCallKeepAlive:
+    """tools/call streams SSE keep-alives when the client accepts event-stream."""
+
+    @pytest.fixture
+    def thread_safe_session_maker(self, sqlite_engine: Engine) -> Iterator[sessionmaker[Session]]:
+        engine = create_engine(sqlite_engine.url, connect_args={"check_same_thread": False})
+        try:
+            yield sessionmaker(bind=engine, expire_on_commit=False)
+        finally:
+            engine.dispose()
+
+    def _persist_chat_app(self) -> None:
+        app_model = _app(module.AppMode.CHAT, with_model_config=True)
+        server = _server(module.AppMCPServerStatus.ACTIVE)
+        end_user = _end_user()
+        db.session.add_all([app_model, server, end_user])
+        db.session.commit()
+
+    def _post_stream(
+        self,
+        flask_app: Flask,
+        headers: dict[str, str],
+        session_maker: sessionmaker[Session],
+    ) -> tuple[Response, str]:
+        fake_payload(_tools_call_payload())
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace, session_maker=session_maker)
+        post_fn = unwrap(api.post)
+        with flask_app.test_request_context(headers=headers):
+            response = post_fn("server-1")
+            body = response.get_data(as_text=True)
+        return response, body
+
+    @patch("extensions.ext_application_services.application_services")
+    def test_tools_call_streams_keepalive_then_result(
+        self,
+        application_services: MagicMock,
+        app: Flask,
+        thread_safe_session_maker: sessionmaker[Session],
+    ) -> None:
+        self._persist_chat_app()
+
+        def _slow_generate(**_kwargs: object) -> dict[str, str]:
+            time.sleep(0.12)
+            return {"answer": "test answer"}
+
+        application_services.return_value.app_generation.generate.side_effect = _slow_generate
+        original_interval = module.TOOL_CALL_SSE_KEEPALIVE_SECONDS
+        module.TOOL_CALL_SSE_KEEPALIVE_SECONDS = 0.04
+        try:
+            response, body = self._post_stream(
+                app,
+                headers={
+                    "Accept": "application/json, text/event-stream",
+                    "MCP-Protocol-Version": "2025-06-18",
+                },
+                session_maker=thread_safe_session_maker,
+            )
+        finally:
+            module.TOOL_CALL_SSE_KEEPALIVE_SECONDS = original_interval
+
+        assert response.status_code == 200
+        assert response.mimetype == "text/event-stream"
+        assert response.headers["Cache-Control"] == "no-cache, no-transform"
+        assert response.headers["X-Accel-Buffering"] == "no"
+        assert body.count(": keep-alive") >= 2
+        message = body.split("event: message\ndata: ", 1)[1].strip()
+        payload = json.loads(message)
+        assert payload["id"] == 1
+        assert payload["result"]["content"][0]["text"] == "test answer"
+        assert payload["result"]["structuredContent"] == {"answer": "test answer"}
+
+    @patch("extensions.ext_application_services.application_services")
+    def test_tools_call_without_sse_accept_stays_json(
+        self,
+        application_services: MagicMock,
+        app: Flask,
+        thread_safe_session_maker: sessionmaker[Session],
+    ) -> None:
+        self._persist_chat_app()
+        api = module.MCPAppApi(request_namespace=_fake_mcp_namespace, session_maker=thread_safe_session_maker)
+        application_services.return_value.app_generation.generate.return_value = {"answer": "test answer"}
+        fake_payload(_tools_call_payload())
+        post_fn = unwrap(api.post)
+        with app.test_request_context(headers={"MCP-Protocol-Version": "2025-06-18"}):
+            response = post_fn("server-1")
+
+        assert response.mimetype == "application/json"
+        assert response.get_json()["result"]["content"][0]["text"] == "test answer"
+
+    def test_dead_worker_ends_the_stream_with_jsonrpc_error(
+        self,
+        app: Flask,
+        thread_safe_session_maker: sessionmaker[Session],
+    ) -> None:
+        self._persist_chat_app()
+
+        class _DeadThread:
+            def __init__(self, *args: object, **kwargs: object) -> None:
+                pass
+
+            def start(self) -> None:
+                return None
+
+            def is_alive(self) -> bool:
+                return False
+
+        original_interval = module.TOOL_CALL_SSE_KEEPALIVE_SECONDS
+        module.TOOL_CALL_SSE_KEEPALIVE_SECONDS = 0.01
+        try:
+            with patch.object(module.threading, "Thread", _DeadThread):
+                response, body = self._post_stream(
+                    app,
+                    headers={"Accept": "application/json, text/event-stream"},
+                    session_maker=thread_safe_session_maker,
+                )
+        finally:
+            module.TOOL_CALL_SSE_KEEPALIVE_SECONDS = original_interval
+
+        assert response.mimetype == "text/event-stream"
+        assert ": keep-alive" in body
+        message = body.split("event: message\ndata: ", 1)[1].strip()
+        payload = json.loads(message)
+        assert payload["id"] == 1
+        assert payload["error"]["code"] == module.mcp_types.INTERNAL_ERROR
+        assert "stopped before producing a result" in payload["error"]["message"]
 
 
 class TestForwardedMCPIdentity:

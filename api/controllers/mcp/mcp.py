@@ -1,9 +1,10 @@
 import json
 import logging
-from collections.abc import Callable, Mapping
+import threading
+from collections.abc import Callable, Iterator, Mapping
 from typing import Any, Literal, NotRequired, Protocol, TypedDict, cast, get_args
 
-from flask import Response, request
+from flask import Response, copy_current_request_context, request, stream_with_context
 from flask_restx import Api, Resource
 from pydantic import BaseModel, Field, RootModel, ValidationError
 from sqlalchemy import select
@@ -30,6 +31,14 @@ from services.enterprise.base import MCPTokenError
 from services.enterprise.enterprise_service import EnterpriseService
 from services.errors.app import TriggerWorkflowServiceModeUnavailableError
 from services.feature_service import FeatureService
+
+logger = logging.getLogger(__name__)
+
+# Proxies in front of the API (Cloudflare's ~100s read timeout, common load
+# balancers at 60–120s) drop a tools/call that stays silent until the app
+# finishes. SSE comments reset those idle timers while the run is in progress.
+TOOL_CALL_SSE_KEEPALIVE_SECONDS = 15.0
+_SSE_MEDIA_TYPE = "text/event-stream"
 
 _MCP_METHODS = frozenset(
     method
@@ -297,6 +306,11 @@ class MCPAppApi(Resource):
         if request_id is None:
             raise MCPRequestError(mcp_types.INVALID_REQUEST, "Request ID is required")
 
+        if isinstance(mcp_request.root, mcp_types.CallToolRequest) and _client_accepts_sse():
+            return self._stream_tool_call(
+                app, mcp_server, mcp_request, user_input_form, session, request_id, protocol_version
+            )
+
         result = self._handle_mcp_request(
             app, mcp_server, mcp_request, user_input_form, session, request_id, protocol_version
         )
@@ -305,6 +319,70 @@ class MCPAppApi(Resource):
             raise MCPRequestError(mcp_types.INTERNAL_ERROR, "No response generated for request")
 
         return helper.compact_generate_response(result.model_dump(by_alias=True, mode="json", exclude_none=True))
+
+    def _stream_tool_call(
+        self,
+        app: App,
+        mcp_server: AppMCPServer,
+        mcp_request: mcp_types.ClientRequest,
+        user_input_form: list[VariableEntity],
+        session: Session,
+        request_id: int | str,
+        protocol_version: str,
+    ) -> Response:
+        """Answer tools/call with SSE keep-alives so proxies do not time out the run.
+
+        The app still runs to completion. The response opens immediately and emits
+        ``: keep-alive`` comments until the JSON-RPC result is ready, then one
+        ``event: message`` frame. The worker uses its own database session because
+        the request session is closed before the response body is consumed.
+        """
+        end_user, identity_error = self._resolve_end_user(app, mcp_server, mcp_request, session, request_id)
+        if identity_error is not None:
+            return helper.compact_generate_response(
+                identity_error.model_dump(by_alias=True, mode="json", exclude_none=True)
+            )
+
+        app_id = app.id
+        mcp_server_id = mcp_server.id
+        end_user_id = end_user.id if end_user is not None else None
+        worker_sessions = self._session_maker if self._session_maker is not None else sessionmaker_for(session)
+
+        @copy_current_request_context
+        def _execute_tool_call() -> mcp_types.JSONRPCResponse | mcp_types.JSONRPCError | None:
+            with worker_sessions(expire_on_commit=False) as worker_session:
+                worker_app = worker_session.get(App, app_id)
+                worker_server = worker_session.get(AppMCPServer, mcp_server_id)
+                worker_user = worker_session.get(EndUser, end_user_id) if end_user_id is not None else None
+                if worker_app is None or worker_server is None:
+                    return _jsonrpc_internal_error(request_id, "App or MCP server no longer exists")
+                result = self._request_handler(
+                    worker_session,
+                    worker_app,
+                    mcp_request,
+                    user_input_form,
+                    worker_server,
+                    worker_user,
+                    request_id,
+                    protocol_version,
+                )
+                worker_session.commit()
+                return result
+
+        return Response(
+            stream_with_context(
+                _iter_tool_call_sse(
+                    request_id=request_id,
+                    execute_tool_call=_execute_tool_call,
+                )
+            ),
+            status=200,
+            mimetype=_SSE_MEDIA_TYPE,
+            headers={
+                "Cache-Control": "no-cache, no-transform",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     def _get_user_input_form(self, app: App, *, session: Session) -> list[VariableEntity]:
         """Get and convert user input form"""
@@ -389,6 +467,45 @@ class MCPAppApi(Resource):
         session.refresh(end_user)
         return end_user
 
+    def _resolve_end_user(
+        self,
+        app: App,
+        mcp_server: AppMCPServer,
+        mcp_request: mcp_types.ClientRequest,
+        session: Session,
+        request_id: int | str,
+    ) -> tuple[EndUser | None, mcp_types.JSONRPCError | None]:
+        """Resolve the EndUser for an MCP request, returning an error if forwarded identity fails."""
+        forwarded_identity_token = request.headers.get(FORWARDED_IDENTITY_HEADER)
+        if (
+            forwarded_identity_token
+            and FeatureService.is_mcp_identity_forwarding_enabled()
+            and isinstance(mcp_request.root, mcp_types.CallToolRequest)
+        ):
+            try:
+                email = EnterpriseService.verify_mcp_identity_token(forwarded_identity_token, app.id)
+            except MCPTokenError as e:
+                return None, mcp_types.JSONRPCError(
+                    jsonrpc="2.0",
+                    id=request_id,
+                    error=mcp_types.ErrorData(
+                        code=mcp_types.INVALID_REQUEST, message=f"Forwarded identity rejected: {e}"
+                    ),
+                )
+            end_user = AppScopedEndUserRepo(session_factory=sessionmaker_for(session)).get_or_create_forwarded_mcp_user(
+                server_id=mcp_server.id, tenant_id=app.tenant_id, app_id=app.id, email=email
+            )
+            return end_user, None
+
+        end_user = self._retrieve_end_user(mcp_server.tenant_id, app.id, mcp_server.id, session)
+
+        if not end_user and isinstance(mcp_request.root, mcp_types.InitializeRequest):
+            client_info = mcp_request.root.params.clientInfo
+            client_name = f"{client_info.name}@{client_info.version}"
+            end_user = self._create_end_user(client_name, app.tenant_id, app.id, mcp_server.id, session)
+
+        return end_user, None
+
     def _handle_mcp_request(
         self,
         app: App,
@@ -400,39 +517,93 @@ class MCPAppApi(Resource):
         protocol_version: str,
     ) -> mcp_types.JSONRPCResponse | mcp_types.JSONRPCError | None:
         """Handle MCP request and return response"""
-        forwarded_identity_token = request.headers.get(FORWARDED_IDENTITY_HEADER)
-        if (
-            forwarded_identity_token
-            and FeatureService.is_mcp_identity_forwarding_enabled()
-            and isinstance(mcp_request.root, mcp_types.CallToolRequest)
-        ):
-            try:
-                email = EnterpriseService.verify_mcp_identity_token(forwarded_identity_token, app.id)
-            except MCPTokenError as e:
-                return mcp_types.JSONRPCError(
-                    jsonrpc="2.0",
-                    id=request_id,
-                    error=mcp_types.ErrorData(
-                        code=mcp_types.INVALID_REQUEST, message=f"Forwarded identity rejected: {e}"
-                    ),
-                )
-            end_user = AppScopedEndUserRepo(session_factory=sessionmaker_for(session)).get_or_create_forwarded_mcp_user(
-                server_id=mcp_server.id, tenant_id=app.tenant_id, app_id=app.id, email=email
-            )
-        else:
-            end_user = self._retrieve_end_user(mcp_server.tenant_id, app.id, mcp_server.id, session)
-
-            if not end_user and isinstance(mcp_request.root, mcp_types.InitializeRequest):
-                client_info = mcp_request.root.params.clientInfo
-                client_name = f"{client_info.name}@{client_info.version}"
-                end_user = self._create_end_user(client_name, app.tenant_id, app.id, mcp_server.id, session)
+        end_user, identity_error = self._resolve_end_user(app, mcp_server, mcp_request, session, request_id)
+        if identity_error is not None:
+            return identity_error
 
         return self._request_handler(
             session, app, mcp_request, user_input_form, mcp_server, end_user, request_id, protocol_version
         )
 
 
-logger = logging.getLogger(__name__)
+def _client_accepts_sse() -> bool:
+    """True when the client asked for the MCP Streamable HTTP SSE response."""
+    accept = request.headers.get("Accept", "")
+    return _SSE_MEDIA_TYPE in accept.lower()
+
+
+def _jsonrpc_internal_error(request_id: int | str, message: str) -> mcp_types.JSONRPCError:
+    return mcp_types.JSONRPCError(
+        jsonrpc="2.0",
+        id=request_id,
+        error=mcp_types.ErrorData(code=mcp_types.INTERNAL_ERROR, message=message),
+    )
+
+
+def _format_sse_message(payload: dict[str, Any]) -> str:
+    data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return f"event: message\ndata: {data}\n\n"
+
+
+def _iter_tool_call_sse(
+    *,
+    request_id: int | str,
+    execute_tool_call: Callable[[], mcp_types.JSONRPCResponse | mcp_types.JSONRPCError | None],
+) -> Iterator[str]:
+    """Yield SSE keep-alives until ``execute_tool_call`` finishes, then one JSON-RPC message.
+
+    The first comment is sent immediately so a proxy sees response bytes before the
+    app run finishes. If the worker dies without publishing a result, the stream
+    still ends with a JSON-RPC error instead of keeping the connection open.
+    """
+    done = threading.Event()
+    outcome: dict[str, mcp_types.JSONRPCResponse | mcp_types.JSONRPCError | BaseException | None] = {}
+
+    def _worker() -> None:
+        try:
+            outcome["response"] = execute_tool_call()
+        except BaseException as exc:
+            logger.exception("MCP tools/call worker failed")
+            outcome["error"] = exc
+        finally:
+            done.set()
+
+    worker = threading.Thread(target=_worker, name="mcp-tool-call", daemon=True)
+    worker.start()
+    try:
+        yield ": keep-alive\n\n"
+        while not done.wait(TOOL_CALL_SSE_KEEPALIVE_SECONDS):
+            if not worker.is_alive():
+                logger.error("MCP tools/call worker stopped before producing a result")
+                yield _format_sse_message(
+                    _jsonrpc_internal_error(request_id, "Tool call stopped before producing a result").model_dump(
+                        by_alias=True, mode="json", exclude_none=True
+                    )
+                )
+                return
+            yield ": keep-alive\n\n"
+    except GeneratorExit:
+        return
+
+    error = outcome.get("error")
+    if isinstance(error, BaseException):
+        yield _format_sse_message(
+            _jsonrpc_internal_error(request_id, "Internal server error").model_dump(
+                by_alias=True, mode="json", exclude_none=True
+            )
+        )
+        return
+
+    response = outcome.get("response")
+    if not isinstance(response, mcp_types.JSONRPCResponse | mcp_types.JSONRPCError):
+        yield _format_sse_message(
+            _jsonrpc_internal_error(request_id, "No response generated for request").model_dump(
+                by_alias=True, mode="json", exclude_none=True
+            )
+        )
+        return
+
+    yield _format_sse_message(response.model_dump(by_alias=True, mode="json", exclude_none=True))
 
 # Structured tool output (outputSchema + structuredContent) was introduced in MCP 2025-06-18.
 STRUCTURED_OUTPUT_MIN_VERSION = "2025-06-18"
