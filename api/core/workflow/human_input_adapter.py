@@ -343,13 +343,16 @@ def adapt_node_config_for_graph(node_config: Mapping[str, Any] | BaseModel) -> d
 def _adapt_tool_node_data_for_graph(node_data: Mapping[str, Any]) -> dict[str, Any]:
     normalized = dict(node_data)
 
-    # The editor saves an input left in variable mode with no variable picked as "" or [].
-    # That input is unset, so drop it here like the graph drops inputs whose value is None.
+    # The editor saves an input left in variable mode with no variable picked as "" or [],
+    # and an unset configuration as an explicit null (e.g. "generate_summary": null).
+    # Both are unset, so drop them here; graph validation rejects a null configuration value.
     for key in ("tool_parameters", "tool_configurations"):
         tool_inputs = normalized.get(key)
         if isinstance(tool_inputs, Mapping):
             normalized[key] = {
-                name: value for name, value in tool_inputs.items() if not _is_unset_variable_tool_input(value)
+                name: value
+                for name, value in tool_inputs.items()
+                if value is not None and not _is_unset_variable_tool_input(value)
             }
 
     raw_tool_configurations = normalized.get("tool_configurations")
