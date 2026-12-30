@@ -20,8 +20,6 @@ type DetailSidebarRenderProps = {
 
 type DetailSidebarFrameProps = {
   className?: string
-  /** The page needs the width. The sidebar starts collapsed there and the preference is kept. */
-  pageNeedsRoom?: boolean
   renderTop: (props: DetailSidebarRenderProps) => ReactNode
   renderSection: (props: Pick<DetailSidebarRenderProps, 'expand'>) => ReactNode
 }
@@ -44,7 +42,6 @@ function SecondarySidebarHelpMenu({ triggerClassName }: { triggerClassName?: str
 
 export function DetailSidebarFrame({
   className,
-  pageNeedsRoom = false,
   renderTop,
   renderSection,
 }: DetailSidebarFrameProps) {
@@ -52,15 +49,12 @@ export function DetailSidebarFrame({
   const storedMode = useAtomValue(detailSidebarModeAtom)
   const setStoredMode = useSetAtom(setDetailSidebarModeAtom)
   const { pathname } = useLocation()
-  const collapsedByDefault = compact || pageNeedsRoom
-  const [expandedOn, setExpandedOn] = useState<{ pathname: string; compact: boolean } | null>(null)
-  if (!collapsedByDefault && expandedOn) setExpandedOn(null)
+  const [compactExpandedOn, setCompactExpandedOn] = useState<{ pathname: string } | null>(null)
+  const compactExpanded = compactExpandedOn?.pathname === pathname
   const [hoverPreviewOpen, setHoverPreviewOpen] = useState(false)
   const closePreviewTimeout = useTimeout()
   if (compact && hoverPreviewOpen) setHoverPreviewOpen(false)
-  const expanded = collapsedByDefault
-    ? expandedOn?.pathname === pathname && expandedOn.compact === compact
-    : storedMode === 'expand'
+  const expanded = compact ? compactExpanded : storedMode === 'expand'
   const sidebarView: SidebarView = expanded
     ? 'expanded'
     : !compact && hoverPreviewOpen
@@ -70,9 +64,19 @@ export function DetailSidebarFrame({
   const overlayExpanded = sidebarView === 'preview' || (compact && expanded)
 
   function handleToggleDetailNavigation() {
+    if (compact) {
+      setCompactExpandedOn(compactExpanded ? null : { pathname })
+      return
+    }
+
+    if (sidebarView === 'preview') {
+      setHoverPreviewOpen(false)
+      setStoredMode('expand')
+      return
+    }
+
     setHoverPreviewOpen(false)
-    if (collapsedByDefault) setExpandedOn(expanded ? null : { pathname, compact })
-    else setStoredMode(expanded ? 'collapse' : 'expand')
+    setStoredMode(expanded ? 'collapse' : 'expand')
   }
 
   function cancelClosePreview() {

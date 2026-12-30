@@ -49,13 +49,11 @@ function InitialDetailSidebarMode({
 async function renderSidebar({
   currentEnv = null,
   mode = 'expand',
-  pageNeedsRoom,
   width = 1024,
   plan,
 }: {
   currentEnv?: string | null
   mode?: DetailSidebarMode
-  pageNeedsRoom?: boolean
   width?: number
   plan?: 'team' | 'sandbox'
 } = {}) {
@@ -78,7 +76,6 @@ async function renderSidebar({
             <HotkeysProvider defaultOptions={{ hotkey: { platform: 'mac' } }}>
               <div className="flex h-[720px]">
                 <DetailSidebarFrame
-                  pageNeedsRoom={pageNeedsRoom}
                   renderTop={({ expand, onToggle }) => (
                     <header aria-label="Detail sidebar">
                       <span>{expand ? 'Expanded detail' : 'Collapsed detail'}</span>
@@ -158,22 +155,6 @@ it('uses the real compact viewport without overwriting the desktop preference', 
   expect(Cookies.get(DETAIL_SIDEBAR_COOKIE_NAME)).toBeUndefined()
 
   navigation.navigate('/app/app-1/logs')
-  await expect.element(screen.getByText('Collapsed content')).toBeVisible()
-  expect(Cookies.get(DETAIL_SIDEBAR_COOKIE_NAME)).toBeUndefined()
-})
-
-it('starts collapsed when the page needs room and keeps the preference', async () => {
-  const screen = await renderSidebar({ pageNeedsRoom: true })
-  await expect.element(screen.getByText('Collapsed content')).toBeVisible()
-
-  await userEvent.keyboard('{Meta>}b{/Meta}')
-  await expect.element(screen.getByText('Expanded content')).toBeVisible()
-  await userEvent.keyboard('{Meta>}b{/Meta}')
-  await expect.element(screen.getByText('Collapsed content')).toBeVisible()
-
-  await userEvent.keyboard('{Meta>}b{/Meta}')
-  await expect.element(screen.getByText('Expanded content')).toBeVisible()
-  await page.viewport(640, 720)
   await expect.element(screen.getByText('Collapsed content')).toBeVisible()
   expect(Cookies.get(DETAIL_SIDEBAR_COOKIE_NAME)).toBeUndefined()
 })
