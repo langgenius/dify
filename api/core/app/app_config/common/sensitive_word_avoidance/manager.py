@@ -62,13 +62,11 @@ _sensitive_word_avoidance_adapter: TypeAdapter[SensitiveWordAvoidanceConfig] = T
 def _normalize_raw(raw: Any) -> Any:
     if isinstance(raw, dict):
         enabled = raw.get("enabled")
-        if enabled is None:
-            raw = {**raw, "enabled": False}
-        elif enabled is True:
+        if enabled is True:
             if raw.get("config") is None:
                 raw = {**raw, "config": {}}
-        else:
-            # enabled is False or any falsy value —
+        elif not enabled:
+            # enabled is None, False, or any falsy value —
             # drop extra fields (type, config) so they don't
             # violate SensitiveWordAvoidanceDisabledConfig.extra="forbid"
             raw = {"enabled": False}
