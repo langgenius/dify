@@ -2,6 +2,7 @@ import type { Getter, Setter } from 'jotai'
 import type { DocumentProcessingTask } from '../../models'
 import type { RefreshDocumentWritePermission } from '../write-permission'
 import { skipToken } from '@tanstack/react-query'
+import { isPlainObject } from 'es-toolkit/predicate'
 import { atom } from 'jotai'
 import {
   atomWithInfiniteQuery,
@@ -14,6 +15,7 @@ import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus, getRequestErrorMessage } from '@/service/http-error'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { createSessionStorageItem, createStorageItemFamily } from '@/utils/storage'
 import {
   knowledgeFsRequestFailureMessageKey,
   knowledgeFsTaskFailureMessageKey,
@@ -104,6 +106,13 @@ function updateWorkflowState(
   )
 }
 
+const isSubmittedReindex = (stored: unknown): stored is SubmittedReindex =>
+  isPlainObject(stored) && typeof stored.taskId === 'string'
+
+const submittedReindexStorage = createStorageItemFamily((storageKey: string) =>
+  createSessionStorageItem(storageKey, { is: isSubmittedReindex }),
+)
+
 function submittedReindexStorageKey(get: Getter) {
   return `${REINDEX_STORAGE_PREFIX}:${get(documentDetailKnowledgeSpaceIdAtom)}:${get(
     documentDetailDocumentIdAtom,
@@ -111,13 +120,8 @@ function submittedReindexStorageKey(get: Getter) {
 }
 
 function readSubmittedReindex(storageKey: string): SubmittedReindex | undefined {
-  try {
-    const value = JSON.parse(globalThis.sessionStorage.getItem(storageKey) ?? 'null')
-    if (!value || typeof value !== 'object' || typeof value.taskId !== 'string') return
-    return { taskId: value.taskId }
-  } catch {
-    return undefined
-  }
+  const value = submittedReindexStorage(storageKey).get()
+  return value ? { taskId: value.taskId } : undefined
 }
 
 function compilationJobIsTerminal(job: { run_state?: string | null; stage?: string | null }) {
@@ -394,17 +398,10 @@ export const documentRecoverableReindexAtom = atom((get) => {
 export const persistDocumentWorkflowAtom = atom(
   null,
   (get, _set, recoverableReindex: SubmittedReindex | undefined) => {
-    if (!workflowState(get).initialized) return
-    try {
-      if (recoverableReindex)
-        globalThis.sessionStorage.setItem(
-          submittedReindexStorageKey(get),
-          JSON.stringify(recoverableReindex),
-        )
-      else globalThis.sessionStorage.removeItem(submittedReindexStorageKey(get))
-    } catch {
-      // Recovery remains available in memory when browser storage is unavailable.
-    }
+    if (!workflowState(get).initialized || typeof window === 'undefined') return
+    const item = submittedReindexStorage(submittedReindexStorageKey(get))
+    if (recoverableReindex) item.set(recoverableReindex)
+    else item.reset()
   },
 )
 
@@ -450,11 +447,8 @@ export const reconcileSubmittedDocumentJobAtom = atom(null, async (get, set) => 
   const missing = getHttpErrorStatus(get(submittedJobErrorAtom)) === 404
   if (!terminal && !missing) return
   updateWorkflowState(get, set, (state) => ({ ...state, submittedReindex: undefined }))
-  try {
-    globalThis.sessionStorage.removeItem(submittedReindexStorageKey(get))
-  } catch {
-    // Browser storage recovery is optional.
-  }
+  if (typeof window !== 'undefined')
+    submittedReindexStorage(submittedReindexStorageKey(get)).reset()
   if (terminal) {
     invalidateDocumentUsage(get)
     await invalidateDocumentWorkflow(get)

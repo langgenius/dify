@@ -1,12 +1,22 @@
 import type { ZodType } from 'zod'
 import type { LogExportKind } from './types'
 import { z } from 'zod'
+import { createSessionStorageItem, createStorageItemFamily } from '@/utils/storage'
 
 const submissionSchema = z.object({
   taskId: z.string(),
   timezone: z.string().optional(),
   body: z.unknown(),
 })
+
+type LogExportSubmissionSnapshot = z.infer<typeof submissionSchema>
+
+const isSubmissionSnapshot = (stored: unknown): stored is LogExportSubmissionSnapshot =>
+  submissionSchema.safeParse(stored).success
+
+const submissionStorageItems = createStorageItemFamily((key: string) =>
+  createSessionStorageItem(key, { is: isSubmissionSnapshot }),
+)
 
 export function logExportSubmissionStorageKey(
   workspaceId: string | undefined,
@@ -16,15 +26,9 @@ export function logExportSubmissionStorageKey(
   if (workspaceId) return `dify-log-export-submission:${workspaceId}:${kind}:${targetId}`
 }
 
-export function writeLogExportSubmission(
-  key: string,
-  submission: z.infer<typeof submissionSchema>,
-) {
-  try {
-    globalThis.sessionStorage.setItem(key, JSON.stringify(submission))
-  } catch {
-    // The current page can still retry using its in-memory submission.
-  }
+export function writeLogExportSubmission(key: string, submission: LogExportSubmissionSnapshot) {
+  if (typeof window === 'undefined') return
+  submissionStorageItems(key).set(submission)
 }
 
 export function readLogExportSubmissionBody<TBody>(
@@ -33,20 +37,9 @@ export function readLogExportSubmissionBody<TBody>(
   timezone: string | undefined,
   bodySchema: ZodType<TBody>,
 ) {
-  try {
-    const raw = globalThis.sessionStorage.getItem(key)
-    if (!raw) return
-    const submission = submissionSchema.safeParse(JSON.parse(raw))
-    if (
-      !submission.success ||
-      submission.data.taskId !== taskId ||
-      submission.data.timezone !== timezone
-    )
-      return
+  const submission = submissionStorageItems(key).get()
+  if (!submission || submission.taskId !== taskId || submission.timezone !== timezone) return
 
-    const body = bodySchema.safeParse(submission.data.body)
-    if (body.success) return body.data
-  } catch {
-    // Ignore unavailable storage and invalid snapshots.
-  }
+  const body = bodySchema.safeParse(submission.body)
+  if (body.success) return body.data
 }

@@ -13,12 +13,12 @@ import {
   ATTRIBUTION_KEYS,
   clearRegistrationFlushRetry,
   getRegistrationDeliveryGeneration,
-  getRegistrationSessionStorage,
   invalidateRegistrationDeliveryState,
+  readStoredRegistrationMarker,
   REGISTRATION_METHODS,
-  REGISTRATION_SUCCESS_STORAGE_KEY,
   removeStoredRegistrationMarker,
   scheduleRegistrationFlushRetry,
+  writeStoredRegistrationMarker,
 } from './registration-session-state'
 import { flushEvents, trackEvent } from './utils'
 
@@ -92,9 +92,6 @@ const createRegistrationIntent = (
 })
 
 const storeRegistrationIntent = (intent: RegistrationIntent) => {
-  const storage = getRegistrationSessionStorage()
-  if (!storage) return false
-
   const pending: PendingRegistrationSuccessEvent = {
     ...intent,
     version: REGISTRATION_MARKER_VERSION,
@@ -104,14 +101,10 @@ const storeRegistrationIntent = (intent: RegistrationIntent) => {
       : 'user_registration_success',
   }
 
-  try {
-    storage.setItem(REGISTRATION_SUCCESS_STORAGE_KEY, JSON.stringify(pending))
-    clearRegistrationFlushRetry()
-    notifyRegistrationMarkerStored()
-    return true
-  } catch {
-    return false
-  }
+  if (!writeStoredRegistrationMarker(JSON.stringify(pending))) return false
+  clearRegistrationFlushRetry()
+  notifyRegistrationMarkerStored()
+  return true
 }
 
 export const rememberRegistrationSuccess = ({
@@ -184,9 +177,6 @@ const runRegistrationFlush = async (generation: number) => {
   const consent = getAnalyticsConsent()
   if (consent === 'unknown') return
 
-  const storage = getRegistrationSessionStorage()
-  if (!storage) return
-
   if (consent === 'denied' || consent === 'disabled') {
     invalidateRegistrationDeliveryState()
     return
@@ -196,12 +186,7 @@ const runRegistrationFlush = async (generation: number) => {
   while (true) {
     if (isStale()) return
 
-    let raw: string | null
-    try {
-      raw = storage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)
-    } catch {
-      return
-    }
+    const raw = readStoredRegistrationMarker()
     if (!raw) return
 
     const pending = parsePendingRegistration(raw)
@@ -211,7 +196,7 @@ const runRegistrationFlush = async (generation: number) => {
       pending.expiresAt <= now ||
       pending.occurredAt > now + REGISTRATION_FUTURE_CLOCK_SKEW_ALLOWANCE_MS
     ) {
-      removeStoredRegistrationMarker(storage)
+      removeStoredRegistrationMarker()
       return
     }
 
@@ -255,12 +240,7 @@ const runRegistrationFlush = async (generation: number) => {
     } catch {}
     if (isStale()) return
 
-    let currentRaw: string | null
-    try {
-      currentRaw = storage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)
-    } catch {
-      return
-    }
+    const currentRaw = readStoredRegistrationMarker()
     if (currentRaw !== raw) continue
     if (!acknowledged) {
       scheduleRegistrationFlushRetry(() => {
@@ -270,7 +250,7 @@ const runRegistrationFlush = async (generation: number) => {
     }
 
     clearRegistrationFlushRetry()
-    removeStoredRegistrationMarker(storage)
+    removeStoredRegistrationMarker()
     return
   }
 }
