@@ -14,10 +14,9 @@ from sqlalchemy.orm import Session
 from core.human_input_v2.entities import DebugChannel
 from core.human_input_v2.im_integration.adapters.entities import MessageSendingError, ProviderUserId
 from core.human_input_v2.im_integration.adapters.protocols import IMProviderAdapter
-from core.human_input_v2.shared.values import AccountId, DeploymentScope, IMBindingId, TenantId
+from core.human_input_v2.shared.values import AccountId, IMBindingId, TenantId
 from core.workflow.human_input_adapter import EmailDeliveryConfig
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData, MessageTemplateConfig
-from extensions.ext_mail import mail
 from graphon.runtime import VariablePool
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from graphon.variables.template_resolution import VARIABLE_PATTERN, convert_template
@@ -32,7 +31,6 @@ from repositories.human_input_v2.im_channel_repository import IMChannel
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
 from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
-from services.feature_service import FeatureService
 from services.human_input_v2.email_client import EmailClient, build_email_client
 from services.human_input_v2.form_service import HumanInputDeliveryTestFormService, HumanInputTestFormError
 from services.human_input_v2.im_channel_runtime import read_current_im_channel, workspace_runtime_im_scope
@@ -76,6 +74,8 @@ class MessageTemplateTestService:
         account_email: str,
         email_repository_factory: Callable[[Session], EmailChannelRepository],
         im_adapter_factory: Callable[[IMChannel], IMProviderAdapter],
+        discovery_im_reader: Callable[[Session], IMChannel | None],
+        discovery_email_available: Callable[[Session], bool],
         form_service: HumanInputDeliveryTestFormService,
     ) -> None:
         self._sessions = session_factory
@@ -84,25 +84,20 @@ class MessageTemplateTestService:
         self._account_email = account_email
         self._email_repositories = email_repository_factory
         self._im_adapter_factory = im_adapter_factory
+        self._discovery_im_reader = discovery_im_reader
+        self._discovery_email_available = discovery_email_available
         self._forms = form_service
 
     def list_channels(self) -> tuple[DebugChannel, ...]:
-        """Read the admitted workspace's test channels using the deployment's channel ownership.
+        """Return identifiers from the admitted editor's injected discovery capabilities.
 
-        Enterprise uses its deployment IM channel and initialized global mail client;
-        Cloud uses workspace IM and tenant Email, and Community uses workspace IM.
-        Return identifiers only. No credentials are decrypted, providers contacted,
-        or configuration changed; storage failures propagate to the caller.
+        Requires owner-scoped readers selected by composition. Discovery does not
+        decrypt credentials, contact providers, or write state. Reader failures
+        propagate and no channel identifiers are returned on failure.
         """
-        owner_scope = workspace_runtime_im_scope(self._tenant_id)
         with self._sessions() as session:
-            im_channel = read_current_im_channel(session, owner_scope)
-            email_available = (
-                mail.is_inited()
-                if isinstance(owner_scope, DeploymentScope)
-                else FeatureService.use_tenant_scoped_email_config()
-                and self._email_repositories(session).load(self._tenant_id) is not None
-            )
+            im_channel = self._discovery_im_reader(session)
+            email_available = self._discovery_email_available(session)
         channels: list[DebugChannel] = []
         if email_available:
             channels.append(DebugChannel.EMAIL)
