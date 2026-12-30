@@ -15,7 +15,7 @@ import ScrollToSelectedNodeButton from '../header/scroll-to-selected-node-button
 import codeNode from '../nodes/code/default'
 import llmNode from '../nodes/llm/default'
 import Panel from '../panel'
-import { BlockEnum, ControlMode, PromptRole } from '../types'
+import { BlockEnum, PromptRole } from '../types'
 import { CanvasNodesCatalogProbe } from './canvas-nodes-catalog-probe'
 import { createNode, createStartNode } from './fixtures'
 import { renderWorkflowBrowserComponent } from './workflow-browser-test-env'
@@ -101,7 +101,7 @@ async function renderEditor({
         collaborationEnabled: !nodes.length,
       },
       initialStoreState: {
-        controlMode: nodes.length ? ControlMode.Pointer : ControlMode.Comment,
+        isCommentMode: !nodes.length,
         environmentVariables: [
           {
             id: 'layout-variable',

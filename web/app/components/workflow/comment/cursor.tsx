@@ -1,12 +1,11 @@
 import { useStore } from '../store/workflow'
-import { ControlMode } from '../types'
 
 export const CommentCursor = () => {
-  const controlMode = useStore((s) => s.controlMode)
+  const isCommentMode = useStore((s) => s.isCommentMode)
   const mousePosition = useStore((s) => s.mousePosition)
   const isCommentPlacing = useStore((s) => s.isCommentPlacing)
 
-  if (controlMode !== ControlMode.Comment || isCommentPlacing) return null
+  if (!isCommentMode || isCommentPlacing) return null
 
   return (
     <div

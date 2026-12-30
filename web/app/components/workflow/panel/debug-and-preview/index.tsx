@@ -9,12 +9,11 @@ import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes } from 'reactflow'
 import ResizeHandle from '@/app/components/base/resize-handle'
-import { useStore } from '@/app/components/workflow/store/workflow'
 import { useWorkflowInteractions } from '../../hooks/use-workflow-panel-interactions'
 import { useResizePanel } from '../../nodes/_base/hooks/use-resize-panel'
 import { previewPanelWidthStorage } from '../../persistence/local-storage-options'
 import { BlockEnum } from '../../types'
-import { getPreviewPanelMaxWidth } from '../panel-width'
+import { usePreviewPanelWidth } from '../panel-width'
 import TestConnections from '../test-connections'
 import { useTestConnections } from '../test-connections/use-test-connections'
 import ChatWrapper from './chat-wrapper'
@@ -34,7 +33,6 @@ const DebugAndPreview = () => {
   const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
   const [expanded, setExpanded] = useState(true)
   const nodes = useNodes<StartNodeType>()
-  const selectedNode = nodes.find((node) => node.data.selected)
   const startNode = nodes.find((node) => node.data.type === BlockEnum.Start)
   const variables = startNode?.data.variables || []
   const visibleVariables = variables
@@ -49,22 +47,13 @@ const DebugAndPreview = () => {
     chatRef.current.handleRestart()
   }
 
-  const workflowCanvasWidth = useStore((s) => s.workflowCanvasWidth)
-  const panelWidth = useStore((s) => s.previewPanelWidth)
-  const setPanelWidth = useStore((s) => s.setPreviewPanelWidth)
-  const handleResize = (width: number, source: 'user' | 'system' = 'user') => {
-    if (source === 'user') previewPanelWidthStorage.set(width)
-    setPanelWidth(width)
-  }
-  const maxPanelWidth = getPreviewPanelMaxWidth(workflowCanvasWidth, !!selectedNode, 720)
+  const { width: panelWidth, minWidth, maxWidth } = usePreviewPanelWidth()
   const { triggerRef, containerRef } = useResizePanel({
     direction: 'horizontal',
     triggerDirection: 'left',
-    minWidth: 400,
-    maxWidth: maxPanelWidth,
-    onResize: debounce((width: number) => {
-      handleResize(width, 'user')
-    }),
+    minWidth,
+    maxWidth,
+    onResize: debounce((width: number) => previewPanelWidthStorage.set(width)),
   })
 
   return (
@@ -73,11 +62,11 @@ const DebugAndPreview = () => {
         ref={triggerRef}
         side="left"
         value={panelWidth}
-        min={400}
-        max={maxPanelWidth}
+        min={minWidth}
+        max={maxWidth}
         controls={panelId}
         label={t(($) => $['common.debugAndPreview'], { ns: 'workflow' })}
-        onResize={(width) => handleResize(width, 'user')}
+        onResize={previewPanelWidthStorage.set}
         className="absolute -inset-s-1 top-0 flex h-full w-1 cursor-col-resize items-center justify-center"
       >
         <div className="h-10 w-0.5 rounded-xs bg-state-base-handle group-focus-visible/resize:h-full group-focus-visible/resize:bg-state-accent-solid hover:h-full hover:bg-state-accent-solid active:h-full active:bg-state-accent-solid"></div>

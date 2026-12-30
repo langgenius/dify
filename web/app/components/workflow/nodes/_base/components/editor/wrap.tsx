@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { useStore } from '@/app/components/workflow/store/workflow'
+import { useNodePanelWidth } from '@/app/components/workflow/nodes/_base/hooks/use-node-panel-width'
 
 type Props = {
   isInNode?: boolean
@@ -29,7 +29,7 @@ const WrapInWebApp = ({ className, style, children }: Props) => {
 }
 
 const Wrap = ({ className, style, isExpand, children }: Props) => {
-  const panelWidth = useStore((state) => state.panelWidth)
+  const { width: panelWidth } = useNodePanelWidth()
   const wrapRef = useRef<HTMLDivElement>(null)
   const [areaRect, setAreaRect] = useState<ExpandedAreaRect | null>(null)
 

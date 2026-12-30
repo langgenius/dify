@@ -14,7 +14,7 @@ import { workflowRunHistoryQueryOptions } from '@/service/workflow-queries'
 import { useNodesInteractions } from '../hooks/use-nodes-interactions'
 import { useWorkflowInteractions } from '../hooks/use-workflow-panel-interactions'
 import { useWorkflowRun } from '../hooks/use-workflow-run'
-import { ControlMode, WorkflowRunningStatus } from '../types'
+import { WorkflowRunningStatus } from '../types'
 import { formatWorkflowRunIdentifier } from '../utils/common'
 
 // Only chatflow runs carry a conversation id.
@@ -35,7 +35,7 @@ const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) 
   const { handleNodesCancelSelected } = useNodesInteractions()
   const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
   const workflowStore = useWorkflowStore()
-  const setControlMode = useStore((s) => s.setControlMode)
+  const setCommentMode = useStore((s) => s.setCommentMode)
   const historyWorkflowData = useStore((s) => s.historyWorkflowData)
   const { handleBackupDraft } = useWorkflowRun()
   const { closeAllInputFieldPanels } = useInputFieldPanel()
@@ -160,7 +160,7 @@ const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) 
                       setOpen(false)
                       handleNodesCancelSelected()
                       if (!isApp) handleCancelDebugAndPreviewPanel()
-                      setControlMode(ControlMode.Hand)
+                      setCommentMode(false)
                     }}
                   >
                     {!isChatflow && isInterrupted && (

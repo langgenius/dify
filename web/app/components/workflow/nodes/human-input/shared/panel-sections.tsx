@@ -7,7 +7,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import OutputVars, { VarItem } from '@/app/components/workflow/nodes/_base/components/output-vars'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
-import { useStore } from '@/app/components/workflow/store/workflow'
+import { useNodePanelWidth } from '@/app/components/workflow/nodes/_base/hooks/use-node-panel-width'
 import { VarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { isHumanInputV2NodeData } from '../../human-input-v2/types'
@@ -169,7 +169,7 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
     setStructuredOutputCollapsed,
   } = config
   const [isExpandFormContent, setIsExpandFormContent] = useState(false)
-  const nodePanelWidth = useStore((state) => state.nodePanelWidth)
+  const { width: nodePanelWidth } = useNodePanelWidth()
 
   const addActionRef = useRef<HTMLButtonElement>(null)
   const actionsRef = useRef<HTMLDivElement>(null)

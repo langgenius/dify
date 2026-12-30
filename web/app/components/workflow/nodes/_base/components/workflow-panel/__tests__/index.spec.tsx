@@ -258,7 +258,6 @@ function renderPanel({
       resource,
       initialStoreState: {
         workflowCanvasWidth: 1200,
-        nodePanelWidth: 480,
         otherPanelWidth: 200,
         ...initialStoreState,
       },
@@ -526,6 +525,7 @@ it.each(['button', 'queued action'])(
 )
 
 it('resizes through the keyboard and persists the chosen width', async () => {
+  localStorage.setItem('workflow-node-panel-width', '480')
   const user = userEvent.setup()
   renderPanel()
   const handle = screen.getByRole('separator', { name: 'workflow.panel.nodePanel' })
@@ -565,16 +565,18 @@ it('clamps keyboard resizing to the available width and preserves unrelated keys
   }
 })
 
-it('compresses the panel when preview space grows without overwriting the preferred width', async () => {
+it('compresses the panel while preview space grows and restores the preferred width after', async () => {
   localStorage.setItem('workflow-node-panel-width', '600')
   const { store } = renderPanel({
-    initialStoreState: { workflowCanvasWidth: 1400, nodePanelWidth: 600, otherPanelWidth: 400 },
+    initialStoreState: { workflowCanvasWidth: 1400, otherPanelWidth: 400 },
   })
   const handle = screen.getByRole('separator', { name: 'workflow.panel.nodePanel' })
   expect(handle).toHaveAttribute('aria-valuenow', '600')
   act(() => store.getState().setOtherPanelWidth(600))
-  await waitFor(() => expect(handle).toHaveAttribute('aria-valuenow', '400'))
+  expect(handle).toHaveAttribute('aria-valuenow', '400')
   expect(localStorage.getItem('workflow-node-panel-width')).toBe('600')
+  act(() => store.getState().setOtherPanelWidth(400))
+  expect(handle).toHaveAttribute('aria-valuenow', '600')
 })
 
 it.each([true, false])(

@@ -16,7 +16,7 @@ import { Markdown, MarkdownSkeleton } from '@/app/components/base/markdown'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import useInspectVarsCrud from '@/app/components/workflow/hooks/use-inspect-vars-crud'
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
-import { useStore } from '@/app/components/workflow/store/workflow'
+import { useNodePanelWidth } from '@/app/components/workflow/nodes/_base/hooks/use-node-panel-width'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -46,7 +46,7 @@ type FormContentPreviewProps = {
 
 function PreviewSurface({ children, onClose }: { children: ReactNode; onClose: () => void }) {
   const { t } = useTranslation(['common', 'workflowHumanInput'])
-  const panelWidth = useStore((state) => state.panelWidth)
+  const { width: panelWidth } = useNodePanelWidth()
 
   return (
     <div
@@ -173,7 +173,7 @@ const ServerPreviewTrigger = ({
   const resource = useAtomValue(editorResourceAtom)
   const { doSyncWorkflowDraft } = useNodesSyncDraft()
   const { hasSetInspectVar, systemVars, conversationVars } = useInspectVarsCrud()
-  const panelWidth = useStore((state) => state.panelWidth)
+  const { width: panelWidth } = useNodePanelWidth()
   const [open, setOpen] = useState(false)
   const [inputVars, setInputVars] = useState<InputVar[]>([])
   const [inputValues, setInputValues] = useState<Record<string, string>>({})

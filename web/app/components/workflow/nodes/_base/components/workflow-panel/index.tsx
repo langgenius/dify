@@ -12,7 +12,7 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import debounce from 'es-toolkit/compat/debounce'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
-import { memo, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { memo, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import ResizeHandle from '@/app/components/base/resize-handle'
@@ -71,6 +71,7 @@ import { useNodesMetaData } from '../../../../hooks/use-nodes-meta-data'
 import { useToolIconSources } from '../../../../hooks/use-tool-icon'
 import { useNodesReadOnly } from '../../../../hooks/use-workflow'
 import { useWorkflowHistory, WorkflowHistoryEvent } from '../../../../hooks/use-workflow-history'
+import { useNodePanelWidth } from '../../hooks/use-node-panel-width'
 import { useResizePanel } from '../../hooks/use-resize-panel'
 import BeforeRunForm from '../before-run-form'
 import PanelWrap from '../before-run-form/panel-wrap'
@@ -81,13 +82,10 @@ import RetryOnPanel from '../retry/retry-on-panel'
 import SingleRunButton from '../single-run-button'
 import { DescriptionInput, TitleInput } from '../title-description-input'
 import {
-  clampNodePanelWidth,
-  getCompressedNodePanelWidth,
   getCurrentDataSource,
   getCurrentToolCollection,
   getCurrentTriggerPlugin,
   getCustomRunForm,
-  getMaxNodePanelWidth,
 } from './helpers'
 import LastRun from './last-run'
 import { defaultUseLastRun, lastRunHooks } from './last-run/use-last-run'
@@ -160,60 +158,21 @@ const createBasePanel = (useLastRun: UseLastRun) =>
     )
 
     const showSingleRunPanel = useStore((s) => s.showSingleRunPanel)
-    const workflowCanvasWidth = useStore((s) => s.workflowCanvasWidth)
-    const nodePanelWidth = useStore((s) => s.nodePanelWidth)
     const otherPanelWidth = useStore((s) => s.otherPanelWidth)
-    const setNodePanelWidth = useStore((s) => s.setNodePanelWidth)
     const pendingSingleRun = useStore((s) => s.pendingSingleRun)
     const setPendingSingleRun = useStore((s) => s.setPendingSingleRun)
     const pendingNodePanelFocusId = useStore((s) => s.pendingNodePanelFocusId)
     const setPendingNodePanelFocusId = useStore((s) => s.setPendingNodePanelFocusId)
     const descriptionInputRef = useRef<HTMLTextAreaElement>(null)
 
-    const reservedCanvasWidth = 400 // Reserve the minimum visible width for the canvas
-
-    const maxNodePanelWidth = getMaxNodePanelWidth(
-      workflowCanvasWidth,
-      otherPanelWidth,
-      reservedCanvasWidth,
-    )
-
-    const updateNodePanelWidth = useCallback(
-      (width: number, source: 'user' | 'system' = 'user') => {
-        const newValue = clampNodePanelWidth(width, maxNodePanelWidth)
-
-        if (source === 'user') nodePanelWidthStorage.set(newValue)
-
-        setNodePanelWidth(newValue)
-      },
-      [maxNodePanelWidth, setNodePanelWidth],
-    )
-
-    const handleResize = (width: number) => {
-      updateNodePanelWidth(width, 'user')
-    }
-
+    const { width: nodePanelWidth, minWidth, maxWidth } = useNodePanelWidth()
     const { triggerRef, containerRef } = useResizePanel({
       direction: 'horizontal',
       triggerDirection: 'left',
-      minWidth: 400,
-      maxWidth: maxNodePanelWidth,
-      onResize: debounce(handleResize),
+      minWidth,
+      maxWidth,
+      onResize: debounce((width: number) => nodePanelWidthStorage.set(width)),
     })
-
-    const debounceUpdate = debounce((width: number) => {
-      updateNodePanelWidth(width, 'system')
-    })
-
-    useEffect(() => {
-      const compressedWidth = getCompressedNodePanelWidth(
-        nodePanelWidth,
-        workflowCanvasWidth,
-        otherPanelWidth,
-        reservedCanvasWidth,
-      )
-      if (compressedWidth !== undefined) debounceUpdate(compressedWidth)
-    }, [nodePanelWidth, otherPanelWidth, workflowCanvasWidth, debounceUpdate])
 
     const { handleNodeSelect } = useNodesInteractions()
     const handlePanelKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -595,11 +554,11 @@ const createBasePanel = (useLastRun: UseLastRun) =>
           ref={triggerRef}
           side="left"
           value={nodePanelWidth}
-          min={400}
-          max={maxNodePanelWidth}
+          min={minWidth}
+          max={maxWidth}
           label={t(($) => $['panel.nodePanel'], { ns: 'workflow' })}
           controls={panelId}
-          onResize={handleResize}
+          onResize={nodePanelWidthStorage.set}
           className="absolute -inset-s-1 top-0 flex h-full w-1 cursor-col-resize items-center justify-center"
         >
           <div className="h-10 w-0.5 rounded-xs bg-state-base-handle group-focus-visible/resize:h-full group-focus-visible/resize:bg-state-accent-solid hover:h-full hover:bg-state-accent-solid active:h-full active:bg-state-accent-solid"></div>
