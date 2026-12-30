@@ -210,7 +210,7 @@ catalog:
   vfile: 6.0.3
   vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
   vite-plugin-inspect: 12.1.0
-  vite-plus: 1.11.1
+  vite-plus: 1.12.0
   vitest: 5.1.2
   vitest-browser-react: 2.3.0
   wrangler: 4.176.0
