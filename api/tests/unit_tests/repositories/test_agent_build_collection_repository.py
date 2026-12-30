@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 from threading import Barrier
-from typing import cast, override
+from typing import override
 from uuid import uuid4
 
 import pytest
@@ -351,7 +351,7 @@ def test_invalid_retry_bounds_and_empty_pending_are_explicit(harness: Harness) -
     with pytest.raises(ValueError, match="batch size"):
         reconcile_agent_build_collections(batch_size=101)
     with pytest.raises(ValueError, match="valid integer"):
-        reconcile_agent_build_collections(batch_size=cast(int, 1.5))
+        reconcile_agent_build_collections(batch_size=1.5)  # pyrefly: ignore[bad-argument-type]
 
 
 @pytest.mark.usefixtures("collection_services")
