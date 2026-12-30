@@ -1,4 +1,7 @@
-import type { DocumentWithSegmentsListResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type {
+  DocumentDetailResponse,
+  DocumentWithSegmentsListResponse,
+} from '@dify/contracts/api/console/datasets/types.gen'
 import type { UrlUpdateEvent } from 'nuqs/adapters/testing'
 import type { consoleClient } from '@/service/console'
 import { zDocumentWithSegmentsListResponse } from '@dify/contracts/api/console/datasets/zod.gen'
@@ -26,6 +29,7 @@ const renderWithConsoleQuery = createRouterTestRenderer(
 
 const api = vi.hoisted(() => ({
   documents: vi.fn<typeof consoleClient.datasets.byDatasetId.documents.get>(),
+  documentDetail: vi.fn<typeof consoleClient.datasets.byDatasetId.documents.byDocumentId.get>(),
   rename: vi.fn<typeof consoleClient.datasets.byDatasetId.documents.byDocumentId.rename.post>(),
   status: vi.fn<typeof consoleClient.datasets.byDatasetId.documents.status.byAction.batch.patch>(),
 }))
@@ -36,6 +40,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'datasets.byDatasetId.documents.get': api.documents,
+      'datasets.byDatasetId.documents.byDocumentId.get': api.documentDetail,
       'datasets.byDatasetId.metadata.get': async () => ({
         doc_metadata: [],
         built_in_field_enabled: false,
@@ -130,6 +135,7 @@ const lastURL = (onUrlUpdate: Awaited<ReturnType<typeof setup>>['onUrlUpdate']) 
 
 beforeEach(() => {
   api.documents.mockReset().mockResolvedValue(documentList())
+  api.documentDetail.mockReset().mockResolvedValue({ id: 'doc-0', doc_metadata: [] })
   api.rename
     .mockReset()
     .mockImplementation(async ({ body }) => ({ ...documentList().data[1]!, name: body.name }))
@@ -690,4 +696,53 @@ it('lets a newer batch enable supersede a still-pending row disable on both row 
   })
   expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'true')
   expect(within(guideRow).getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
+})
+
+it('cancels pending cross-page metadata loading when clearing selection from the batch bar', async () => {
+  const page1 = documentList({ total: 20, has_more: true })
+  const page2 = documentList({
+    page: 2,
+    total: 20,
+    data: [
+      {
+        ...page1.data[0]!,
+        id: 'doc-page-2',
+        name: 'Page Two Guide',
+      },
+    ],
+  })
+  api.documents.mockImplementation(async ({ query }) => (query?.page === 2 ? page2 : page1))
+  const pendingDetail = createDeferred<DocumentDetailResponse>()
+  api.documentDetail.mockReturnValueOnce(pendingDetail.promise)
+
+  const { user } = await setup()
+  await user.click(screen.getByRole('checkbox', { name: 'Guide' }))
+  await user.click(screen.getByRole('button', { name: 'Go to page 2' }))
+  expect(await screen.findByText('Page Two Guide')).toBeInTheDocument()
+
+  const batchBar = screen.getByRole('button', { name: 'dataset.batchAction.cancel' }).parentElement!
+  const editMetadataButton = within(batchBar).getByRole('button', {
+    name: 'dataset.metadata.metadata',
+  })
+  await user.click(editMetadataButton)
+
+  await waitFor(() =>
+    expect(api.documentDetail).toHaveBeenCalledExactlyOnceWith({
+      params: { dataset_id: 'dataset-1', document_id: 'doc-0' },
+      query: { metadata: 'only' },
+    }),
+  )
+  expect(editMetadataButton).toBeDisabled()
+
+  await user.click(within(batchBar).getByRole('button', { name: 'dataset.batchAction.cancel' }))
+  expect(
+    screen.queryByRole('button', { name: 'dataset.batchAction.cancel' }),
+  ).not.toBeInTheDocument()
+
+  await act(async () => {
+    pendingDetail.resolve({ id: 'doc-0', doc_metadata: [] })
+  })
+  expect(
+    screen.queryByRole('dialog', { name: 'dataset.metadata.batchEditMetadata.editMetadata' }),
+  ).not.toBeInTheDocument()
 })

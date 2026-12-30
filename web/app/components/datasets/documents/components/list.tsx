@@ -102,23 +102,40 @@ const DocumentList = ({
     })
   const documentIds = documents.map((doc) => doc.id)
 
+  // Batch edit metadata
+  const {
+    isShowEditModal,
+    isLoadingMetadata,
+    documentCount,
+    showEditModal,
+    hideEditModal,
+    originalList,
+    handleSave,
+  } = useBatchEditDocumentMetadata({
+    datasetId,
+    docList: documents.filter((doc) => selectedIds.includes(doc.id)),
+    selectedDocumentIds: selectedIds,
+    onUpdate,
+  })
+
+  const handleCancelSelection = () => {
+    hideEditModal()
+    clearSelection()
+  }
+
+  const handleSelectionChange = (nextSelectedIds: string[]) => {
+    hideEditModal()
+    onSelectedIdChange(nextSelectedIds)
+  }
+
   // Actions
   const { handleAction, handleBatchReIndex, handleBatchDownload } = useDocumentActions({
     datasetId,
     selectedIds,
     downloadableSelectedIds,
     onUpdate,
-    onClearSelection: clearSelection,
+    onClearSelection: handleCancelSelection,
   })
-
-  // Batch edit metadata
-  const { isShowEditModal, showEditModal, hideEditModal, originalList, handleSave } =
-    useBatchEditDocumentMetadata({
-      datasetId,
-      docList: documents.filter((doc) => selectedIds.includes(doc.id)),
-      selectedDocumentIds: selectedIds,
-      onUpdate,
-    })
 
   const [renameDialog] = useState(() => createDialogHandle<DocumentToRename>())
   const queryClient = useQueryClient()
@@ -133,7 +150,7 @@ const DocumentList = ({
       </div>
       <CheckboxGroup
         value={selectedIds}
-        onValueChange={(nextSelectedIds) => onSelectedIdChange(nextSelectedIds)}
+        onValueChange={handleSelectionChange}
         allValues={documentIds}
         className="relative h-0 grow overflow-x-auto"
       >
@@ -232,6 +249,7 @@ const DocumentList = ({
         <BatchAction
           className="absolute inset-s-0 bottom-16 z-20"
           selectedIds={selectedIds}
+          disabled={isLoadingMetadata}
           onArchive={
             datasetACLCapabilities.canEdit ? handleAction(DocumentActionType.archive) : undefined
           }
@@ -260,7 +278,7 @@ const DocumentList = ({
               ? handleBatchReIndex
               : undefined
           }
-          onCancel={clearSelection}
+          onCancel={handleCancelSelection}
         />
       )}
 
@@ -318,7 +336,7 @@ const DocumentList = ({
       <EditMetadataBatchModal
         open={isShowEditModal}
         datasetId={datasetId}
-        documentNum={selectedIds.length}
+        documentNum={documentCount}
         list={originalList}
         onSave={handleSave}
         onHide={hideEditModal}
