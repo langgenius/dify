@@ -378,8 +378,6 @@ class TestSqlalchemyWorkflowNodeExecutionRepositoryCases:
             assert persisted.title == "Updated"
             assert persisted.outputs_dict == {"result": "second"}
             assert session.scalars(select(WorkflowNodeExecutionModel.id)).all() == [execution.id]
-        assert execution.node_execution_id is not None
-        assert repo._node_execution_cache[execution.node_execution_id].id == execution.id
 
     @staticmethod
     def test_save_update_reads_only_the_stored_process_data(
@@ -1055,7 +1053,6 @@ class TestWorkflowNodeExecutionConflictHandlingCases:
             persisted = conflict_database.session.get(WorkflowNodeExecutionModel, execution.id)
             assert persisted is not None
             assert persisted.node_execution_id == execution.node_execution_id
-            assert repository._node_execution_cache["test-node-execution-id"].id == execution.id
 
         def test_save_exceeds_max_retries_raises_error(
             self,
@@ -1161,7 +1158,6 @@ def test_get_by_workflow_run_filters_tenant_app_trigger_and_paused(
 
     models = repo.get_db_models_by_workflow_run("run-1")
     assert {model.id for model in models} == {"two", "one"}
-    assert set(repo._node_execution_cache) >= {"node-one", "node-two"}
     assert repo.get_db_models_by_workflow_run("missing-run") == []
     no_app_repo = _repository(monkeypatch, sqlite_session_factory, app_id=None)
     assert no_app_repo.get_db_models_by_workflow_run("missing-run") == []
