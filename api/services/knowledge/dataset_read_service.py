@@ -14,9 +14,9 @@ from core.rag.index_processor.constant.built_in_field import BuiltInField, Metad
 from core.rag.index_processor.constant.query_type import QueryType
 from core.tools.signature import sign_upload_file_preview_url
 from models.dataset import Dataset, DatasetQuery, DocMetadataDetailItem, Document
-from models.model import UploadFile
 from repositories.knowledge.dataset_read_repository import (
     DatasetDetailPrefetch,
+    DatasetIconPrefetch,
     build_dataset_detail_prefetch,
     get_query_upload_files,
 )
@@ -35,7 +35,7 @@ from services.knowledge.documents.contracts import (
 )
 from services.knowledge.entities.datasets import (
     DatasetDetailRecord,
-    DatasetIconInfo,
+    is_previewable_icon_extension,
     stored_dataset_icon_info,
 )
 
@@ -54,22 +54,24 @@ def load_dataset_details(datasets: Sequence[Dataset], *, session: Session) -> li
 
 
 def _materialize_dataset_icon_info(
-    dataset: Dataset, icon_files: Mapping[tuple[str, str], UploadFile]
-) -> Mapping[str, JsonValue] | None:
-    """Return icon metadata with a short URL only for a tenant-owned upload.
+    dataset: Dataset, icons: Mapping[tuple[str, str], DatasetIconPrefetch]
+) -> dict[str, JsonValue] | None:
+    """Return icon metadata with a short URL only for a previewable tenant-owned upload.
 
-    Precondition: ``icon_files`` was fetched in one batch using each dataset's
-    tenant and file id. Postcondition: valid file-backed images carry a fresh
-    preview URL; all other payloads, including unresolved legacy data URLs, are
-    returned unchanged. This function performs no database or storage I/O.
+    Precondition: ``icons`` carries parsed icon metadata and its batch-loaded upload.
+    Postcondition: previewable file-backed images carry a fresh preview URL; all other
+    payloads, including unresolved legacy data URLs, are returned unchanged. This
+    function performs no database or storage I/O.
     """
-    raw_icon_info = dataset.icon_info
-    icon = DatasetIconInfo.from_stored(raw_icon_info)
-    if icon is None or icon.image_file_id is None:
-        return stored_dataset_icon_info(raw_icon_info)
-    upload = icon_files.get((dataset.tenant_id, icon.image_file_id))
-    if upload is None:
-        return stored_dataset_icon_info(raw_icon_info)
+    prefetched = icons.get((dataset.id, dataset.tenant_id))
+    if prefetched is None:
+        return stored_dataset_icon_info(dataset.icon_info)
+    icon = prefetched.icon
+    if icon is None:
+        return prefetched.fallback
+    upload = prefetched.upload
+    if upload is None or not is_previewable_icon_extension(upload.extension):
+        return icon.stored()
     return icon.with_icon_url(sign_upload_file_preview_url(upload.id, upload.extension)).stored()
 
 
@@ -109,7 +111,7 @@ def _dataset_detail_values(dataset: Dataset, prefetch: DatasetDetailPrefetch) ->
         "pipeline_id": dataset.pipeline_id,
         "runtime_mode": dataset.runtime_mode,
         "chunk_structure": dataset.chunk_structure,
-        "icon_info": _materialize_dataset_icon_info(dataset, prefetch.icon_files),
+        "icon_info": _materialize_dataset_icon_info(dataset, prefetch.icons),
         "is_published": prefetch.pipeline_published.get(dataset.pipeline_id, False) if dataset.pipeline_id else False,
         "total_documents": prefetch.document_counts.get(dataset.id, 0),
         "total_available_documents": prefetch.available_document_counts.get(dataset.id, 0),

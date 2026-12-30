@@ -540,3 +540,21 @@ def test_dataset_detail_signs_valid_icons_and_preserves_legacy_fallbacks(sqlite_
     assert full_page[4]["icon_info"] == {"icon_type": "image", "icon": "", "icon_url": missing_preview}
     assert full_page[5]["icon_info"] == {"icon_type": "image", "icon": None, "icon_url": missing_preview}
     assert small_icon["icon"] == upload.id
+
+
+def test_dataset_detail_leaves_unpreviewable_icon_upload_inline(sqlite_session: Session) -> None:
+    account = Account(name="Ada", email="ada@example.com")
+    account.id = "account-1"
+    upload = make_upload_file(extension="jfif", mime_type="image/jpeg")
+    icon_info = {
+        "icon_type": "image",
+        "icon": upload.id,
+        "icon_url": "data:image/jpeg;base64,inline-preview",
+    }
+    dataset = _dataset(1, account.id, icon_info=icon_info)
+    sqlite_session.add_all([account, upload, dataset])
+    sqlite_session.flush()
+
+    detail = load_dataset_detail(dataset, session=sqlite_session)
+
+    assert detail["icon_info"] == icon_info

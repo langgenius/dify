@@ -57,6 +57,7 @@ from services.knowledge.documents.contracts import DocumentCreationDefaults
 from services.knowledge.entities.datasets import (
     DatasetCleanupRecord,
     DatasetIconInfo,
+    is_previewable_icon_extension,
     stored_dataset_icon_info,
 )
 from services.knowledge.entities.model_configuration import DatasetModelConfiguration
@@ -150,10 +151,10 @@ def _durable_icon_info_for_update(
         if stored is None:
             raise ValueError("icon_info must be a JSON object")
         return stored
-    upload_id = session.scalar(
-        select(UploadFile.id).where(UploadFile.id == icon.image_file_id, UploadFile.tenant_id == dataset.tenant_id)
+    upload = session.scalar(
+        select(UploadFile).where(UploadFile.id == icon.image_file_id, UploadFile.tenant_id == dataset.tenant_id)
     )
-    if upload_id is not None:
+    if upload is not None and is_previewable_icon_extension(upload.extension):
         return icon.with_icon_url(None).stored()
     return icon.stored()
 

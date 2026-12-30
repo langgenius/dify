@@ -2,6 +2,7 @@
 
 import copy
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, override
 from uuid import UUID, uuid4
@@ -18,6 +19,7 @@ from core.workflow.llm_environment_variable import LLM_ENVIRONMENT_VARIABLE_VALU
 from domain.rag_pipeline.dsl import PipelineIcon, PipelineWorkflowDsl, require_chunk_structure_kept
 from domain.rag_pipeline.errors import InvalidPipelineDslError, PipelineDslWorkflowError
 from enums.knowledge import ProcessRuleMode
+from extensions.ext_storage import storage
 from factories import variable_factory
 from graphon.variables.exc import VariableError
 from graphon.variables.variables import VariableBase
@@ -29,6 +31,7 @@ from repositories.file.upload_file_repository import lock_and_validate_owned_upl
 from repositories.knowledge.dataset_read_repository import (
     get_dataset_doc_form,
     get_dataset_for_tenant,
+    get_dataset_icon_upload,
     get_or_create_dataset_collection_binding,
 )
 from repositories.knowledge.dataset_repository import lock_dataset_for_child_write, next_pipeline_dataset_name
@@ -41,6 +44,7 @@ from services.errors.rag_pipeline import PipelineNotFoundError as UnboundPipelin
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.knowledge.dataset_access import DatasetNotFoundError
 from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError, RagPipelineDatasetSettings
+from services.knowledge.entities.datasets import DatasetIconUpload, portable_icon_info
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.contracts import (
     PENDING_UPLOAD_CLEANUP_IDS_KEY,
@@ -554,20 +558,38 @@ class SQLAlchemyPipelineDslRepository(PipelineDslRepository):
             workflow = session.scalar(_draft_workflow_query(workspace_id, pipeline.id))
             if workflow is None:
                 raise PipelineExportError("Missing draft workflow configuration, please check.")
-            return pipeline_export_source(
+            icon_upload = get_dataset_icon_upload(dataset, session=session)
+            source = pipeline_export_source(
                 dataset, workflow, description=pipeline.description, include_secret=include_secret
             )
+        if icon_upload is not None:
+            source = replace(source, icon=portable_icon_info(source.icon, icon_upload, load_bytes=storage.load_once))
+        return source
 
 
 def pipeline_export_source(
-    dataset: Dataset, workflow: Workflow, *, description: str, include_secret: bool
+    dataset: Dataset,
+    workflow: Workflow,
+    *,
+    description: str,
+    include_secret: bool,
+    icon_upload: DatasetIconUpload | None = None,
 ) -> PipelineExportSource:
-    """Snapshot the admitted draft or published workflow for rendering after its read transaction."""
+    """Snapshot the admitted draft or published workflow for rendering after its read transaction.
+
+    File-backed icon bytes are inlined when ``icon_upload`` was read in that transaction so
+    exported DSL stays portable without persisting preview URLs.
+    """
     content = workflow.to_dict(include_secret=include_secret)
+    icon = (
+        portable_icon_info(dataset.icon_info, icon_upload, load_bytes=storage.load_once)
+        if icon_upload is not None
+        else dataset.icon_info
+    )
     return PipelineExportSource(
         name=dataset.name,
         description=description,
-        icon=dataset.icon_info,
+        icon=icon,
         workflow=content,
         dependency_source=WorkflowDependencySource(
             graph=content["graph"],

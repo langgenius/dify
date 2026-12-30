@@ -7,11 +7,13 @@ from machinery.context import RequestContext
 from models.account import Account
 from models.dataset import Dataset, Pipeline, PipelineRecommendedPlugin
 from models.workflow import Workflow
+from repositories.knowledge.dataset_read_repository import get_dataset_icon_upload
 from services.errors.rag_pipeline import (
     PipelineNotFoundError,
     RagPipelineResourceNotFoundError,
 )
 from services.knowledge.dataset_access import DatasetAccessDeniedError
+from services.knowledge.entities.datasets import DatasetIconUpload
 from services.rag_pipeline.entity.workflow import PipelineScope
 
 
@@ -88,7 +90,7 @@ def require_pipeline_dataset(session: Session, scope: PipelineScope) -> tuple[Da
 
 def read_pipeline_export(
     scope: PipelineScope, *, published: bool, sessions: sessionmaker[Session]
-) -> tuple[Dataset, Workflow, str]:
+) -> tuple[Dataset, Workflow, str, DatasetIconUpload | None]:
     """Load the exact admitted binding and detach its inputs before contacting plugin providers."""
     with sessions() as session:
         dataset, pipeline = require_pipeline_dataset(session, scope)
@@ -97,7 +99,8 @@ def read_pipeline_export(
             raise RagPipelineResourceNotFoundError(
                 "Published workflow not found" if published else "Draft workflow not found"
             )
-        return dataset, workflow, (dataset.description or "") if published else pipeline.description
+        icon_upload = get_dataset_icon_upload(dataset, session=session)
+        return dataset, workflow, (dataset.description or "") if published else pipeline.description, icon_upload
 
 
 def get_pipeline_workflow(

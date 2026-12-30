@@ -748,6 +748,52 @@ def test_update_dataset_preserves_non_file_icon_payloads(
         assert session.get_one(Dataset, REF.dataset_id).icon_info == icon_info
 
 
+def test_update_dataset_preserves_legacy_malformed_icon_id(
+    service: DatasetApplicationService, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    legacy_icon = {
+        "icon_type": "image",
+        "icon": "missing-file",
+        "icon_url": "data:image/png;base64,legacy-only-copy",
+    }
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Dataset, REF.dataset_id).icon_info = legacy_icon
+
+    service.update_dataset(
+        CONTEXT,
+        dataset_id=REF.dataset_id,
+        values={"name": "Renamed", "icon_info": legacy_icon},
+    )
+
+    with sqlite_session_factory() as session:
+        row = session.get_one(Dataset, REF.dataset_id)
+        assert row.name == "Renamed"
+        assert row.icon_info == legacy_icon
+
+
+def test_update_dataset_preserves_inline_icon_for_unpreviewable_upload(
+    service: DatasetApplicationService, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    upload = make_upload_file(
+        tenant_id=REF.tenant_id,
+        created_by=CONTEXT.account_id,
+        extension="jfif",
+        mime_type="image/jpeg",
+    )
+    icon_info = {
+        "icon_type": "image",
+        "icon": upload.id,
+        "icon_url": "data:image/jpeg;base64,legacy-only-copy",
+    }
+    with sqlite_session_factory.begin() as session:
+        session.add(upload)
+
+    service.update_dataset(CONTEXT, dataset_id=REF.dataset_id, values={"icon_info": icon_info})
+
+    with sqlite_session_factory() as session:
+        assert session.get_one(Dataset, REF.dataset_id).icon_info == icon_info
+
+
 def test_economy_update_accepts_console_empty_embedding_configuration(
     service: DatasetApplicationService,
     model_configuration: RecordingModelConfiguration,

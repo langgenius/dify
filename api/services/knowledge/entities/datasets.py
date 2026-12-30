@@ -6,11 +6,16 @@ objects retain their stored keys; this boundary does not apply response defaults
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import base64
+import mimetypes
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import NamedTuple, NotRequired, TypedDict
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, ValidationError
+
+from constants import IMAGE_EXTENSIONS
 
 
 class DatasetIconInfo(BaseModel):
@@ -32,9 +37,12 @@ class DatasetIconInfo(BaseModel):
 
     @property
     def image_file_id(self) -> str | None:
-        if self.icon_type != "image":
+        if self.icon_type != "image" or not isinstance(self.icon, str) or not self.icon:
             return None
-        return self.icon or None
+        try:
+            return str(UUID(self.icon))
+        except ValueError:
+            return None
 
     def with_icon_url(self, icon_url: str | None) -> DatasetIconInfo:
         return self.model_copy(update={"icon_url": icon_url})
@@ -54,6 +62,48 @@ def stored_dataset_icon_info(raw: object) -> dict[str, JsonValue] | None:
         return _DATASET_ICON_MAPPING_ADAPTER.validate_python(raw)
     except ValidationError:
         return None
+
+
+class DatasetIconUpload(NamedTuple):
+    key: str
+    name: str
+    extension: str
+    mime_type: str | None
+
+
+def is_previewable_icon_extension(extension: str | None) -> bool:
+    return extension is not None and extension.lower() in IMAGE_EXTENSIONS
+
+
+def _icon_upload_mime_type(upload: DatasetIconUpload) -> str | None:
+    if isinstance(upload.mime_type, str):
+        mime_type = upload.mime_type.split(";", 1)[0].strip().lower()
+        if mime_type.startswith("image/"):
+            return mime_type
+    guessed = mimetypes.guess_type(upload.name)[0]
+    if guessed is not None and guessed.startswith("image/"):
+        return guessed
+    extension = upload.extension.lower()
+    if extension in IMAGE_EXTENSIONS:
+        return {"jpg": "image/jpeg", "jpeg": "image/jpeg", "svg": "image/svg+xml"}.get(extension, f"image/{extension}")
+    return None
+
+
+def portable_icon_info(
+    icon_info: object,
+    upload: DatasetIconUpload | None,
+    *,
+    load_bytes: Callable[[str], bytes],
+) -> dict[str, JsonValue] | None:
+    """Return icon metadata with durable image bytes inlined for DSL export."""
+    stored = stored_dataset_icon_info(icon_info)
+    if upload is None or stored is None:
+        return stored
+    mime_type = _icon_upload_mime_type(upload)
+    if mime_type is None:
+        return stored
+    encoded = base64.b64encode(load_bytes(upload.key)).decode("ascii")
+    return {**stored, "icon_url": f"data:{mime_type};base64,{encoded}"}
 
 
 class DatasetTagRecord(TypedDict):

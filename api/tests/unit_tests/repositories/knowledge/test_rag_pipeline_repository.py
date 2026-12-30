@@ -1,5 +1,6 @@
 """The pipeline DSL repository over SQLite: what an import writes and what an export reads."""
 
+import base64
 import json
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -17,6 +18,7 @@ from domain.rag_pipeline.errors import (
     InvalidPipelineDslError,
     PipelineDslWorkflowError,
 )
+from extensions.ext_storage import storage
 from models.dataset import Dataset, DatasetCollectionBinding, Pipeline
 from models.enums import DatasetRuntimeMode, DataSourceType
 from models.workflow import Workflow, WorkflowType
@@ -28,7 +30,7 @@ from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.knowledge.datasets.contracts import RagPipelineDatasetSettings
 from services.rag_pipeline.dsl.contracts import PipelineImportWrite
 from services.rag_pipeline.dsl.errors import PipelineExportError, PipelineNotFoundError
-from tests.helpers.unit.model_factories import make_dataset, make_tenant, make_workflow
+from tests.helpers.unit.model_factories import make_dataset, make_tenant, make_upload_file, make_workflow
 
 WORKSPACE_ID = "00000000-0000-0000-0000-000000000001"
 OTHER_WORKSPACE_ID = "00000000-0000-0000-0000-000000000002"
@@ -667,6 +669,55 @@ class TestExportSource:
         }
         assert source.dependency_source.graph == {"nodes": [{"id": "old"}], "edges": []}
         assert source.dependency_source.llm_environment_models == {}
+
+    def test_inlines_file_backed_icon_bytes_for_portable_export(
+        self,
+        repository: SQLAlchemyPipelineDslRepository,
+        sqlite_session: Session,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        _seed_pipeline(sqlite_session)
+        upload = make_upload_file(
+            tenant_id=WORKSPACE_ID,
+            created_by=ACCOUNT_ID,
+            key="icons/cover.png",
+            name="cover.png",
+            extension="png",
+            mime_type="image/png",
+        )
+        sqlite_session.add(upload)
+        dataset = sqlite_session.scalars(select(Dataset).where(Dataset.pipeline_id == PIPELINE_ID)).one()
+        dataset.icon_info = {"icon_type": "image", "icon": upload.id, "icon_url": None}
+        sqlite_session.commit()
+        loaded: list[str] = []
+
+        def load_once(key: str) -> bytes:
+            loaded.append(key)
+            return b"\x89PNG\r\n"
+
+        monkeypatch.setattr(storage, "load_once", load_once)
+
+        source = repository.read_export_source(WORKSPACE_ID, PIPELINE_ID, include_secret=False)
+
+        expected_url = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n").decode("ascii")
+        assert source.icon == {"icon_type": "image", "icon": upload.id, "icon_url": expected_url}
+        assert loaded == ["icons/cover.png"]
+
+    def test_malformed_icon_file_id_keeps_the_stored_icon_payload(
+        self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
+    ) -> None:
+        _seed_pipeline(sqlite_session)
+        dataset = sqlite_session.scalars(select(Dataset).where(Dataset.pipeline_id == PIPELINE_ID)).one()
+        dataset.icon_info = {
+            "icon_type": "image",
+            "icon": "missing-file",
+            "icon_url": "data:image/png;base64,legacy-only-copy",
+        }
+        sqlite_session.commit()
+
+        source = repository.read_export_source(WORKSPACE_ID, PIPELINE_ID, include_secret=False)
+
+        assert source.icon == dataset.icon_info
 
     @pytest.mark.parametrize(("include_secret", "secret_value"), [(True, "s3cret"), (False, "")])
     def test_secrets_are_read_only_on_request_and_llm_models_are_listed(
