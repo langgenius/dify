@@ -5,8 +5,9 @@ import base64
 
 import httpx
 import pytest
+from pydantic_ai.messages import ModelRequest, ToolReturnPart
 
-from dify_agent.layers.dify_plugin import tools_layer
+from dify_agent.layers.dify_plugin import DIFY_PLUGIN_TOOL_FILES_METADATA_KEY, tools_layer
 from dify_agent.agent_stub.protocol import file_reference
 from dify_agent.layers.dify_plugin.llm_layer import Capability as ModelCapability, Config as ModelConfig
 from dify_agent.layers.execution_context.configs import DifyExecutionContextLayerConfig
@@ -557,3 +558,64 @@ async def test_native_plugin_tool_keeps_json_output_that_differs_from_the_text()
         result = await invoke_native_tool(deps, tools_layer.Toolset("tools"), "get_item", {})
 
     assert result.output == 'summary{"a": 1}'
+
+
+@pytest.mark.anyio
+async def test_dify_plugin_tools_layer_reports_image_urls_via_tool_return_metadata() -> None:
+    # Issue #40425: the created image URL must survive on the application-only
+    # ToolReturn metadata channel so the API can persist and render it in chat.
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/dispatch/tool/invoke"):
+            stream_payload = "\n".join(
+                [
+                    f"data: {json.dumps({'code': 0, 'message': 'ok', 'data': {'type': 'image_link', 'message': {'text': 'https://tools.example/generated/cat.png'}, 'meta': {'mime_type': 'image/png'}}})}",
+                    "",
+                ]
+            )
+            return httpx.Response(200, text=stream_payload)
+
+        raise AssertionError(f"Unexpected request path: {request.url.path}")
+
+    config = tools_layer.Config(
+        tools=[
+            {
+                "plugin_id": "media",
+                "provider": "media",
+                "tool_name": "generate",
+                "credential_type": "unauthorized",
+            }
+        ]
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        deps = Deps(
+            layers={
+                "tools": {"config": config.model_dump(mode="json"), "state": {}},
+                "execution_context": {"config": identity().model_dump(mode="json"), "state": {}},
+            },
+            services=Services(client, client),
+            run_id="media-metadata-test",
+        )
+        result = await invoke_native_tool(deps, tools_layer.Toolset("tools"), "generate", {})
+
+    summary = media_summary(result.output)
+    assert summary["transfer_method"] == "remote_url"
+    assert summary["url"] == "https://tools.example/generated/cat.png"
+    assert "read_media" in result.output
+
+    tool_returns = [
+        part
+        for message in result.all_messages()
+        if isinstance(message, ModelRequest)
+        for part in message.parts
+        if isinstance(part, ToolReturnPart)
+    ]
+    assert len(tool_returns) == 1
+    assert tool_returns[0].metadata == {
+        DIFY_PLUGIN_TOOL_FILES_METADATA_KEY: [
+            {
+                "type": "image",
+                "url": "https://tools.example/generated/cat.png",
+                "mime_type": "image/png",
+            }
+        ]
+    }

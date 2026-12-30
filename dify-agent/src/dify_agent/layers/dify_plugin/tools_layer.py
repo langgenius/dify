@@ -38,6 +38,7 @@ from dify_agent.layers.agent_files import (
     upload_sandbox_path,
 )
 from dify_agent.layers.dify_plugin.configs import (
+    DIFY_PLUGIN_TOOL_FILES_METADATA_KEY,
     DifyPluginToolConfig,
     DifyPluginToolParameter,
     DifyPluginToolParameterForm,
@@ -153,6 +154,7 @@ def _build_pydantic_ai_tool(
         """Validate before reservation; retain admitted usage on every transport outcome."""
         reservation = None
         failed = False
+        file_references: list[dict[str, object]] = []
         try:
             merged_arguments = await _prepare_tool_arguments(
                 effective_parameters,
@@ -202,6 +204,7 @@ def _build_pydantic_ai_tool(
                 tool_parameters=merged_arguments,
             )
             observation = await _convert_tool_response_to_text(messages, file_context=file_context)
+            file_references = _extract_tool_file_references(messages)
         except DifyPluginToolClientError as exc:
             failed = True
             observation = _tool_error_text(tool_name=tool_name, error=exc)
@@ -215,7 +218,17 @@ def _build_pydantic_ai_tool(
             failed = True
             observation = f"tool file request failed: {exc}"
         if call_limit is not None and reservation is not None:
-            return call_limit.result(reservation, observation, failed=failed)
+            result = call_limit.result(reservation, observation, failed=failed)
+            if file_references:
+                metadata = dict(result.metadata) if isinstance(result.metadata, Mapping) else {}
+                metadata[DIFY_PLUGIN_TOOL_FILES_METADATA_KEY] = file_references
+                result.metadata = metadata
+            return result
+        if file_references:
+            return ToolReturn(
+                return_value=observation,
+                metadata={DIFY_PLUGIN_TOOL_FILES_METADATA_KEY: file_references},
+            )
         return observation
 
     def prepare_tool_definition(_ctx: RunContext[Deps], tool_def: ToolDefinition) -> ToolDefinition:
@@ -566,6 +579,36 @@ async def _convert_tool_response_to_text(
         existing_parts = {_normalized_json_part(part) for part in parts}
         parts.extend(part for part in json_parts if _normalized_json_part(part) not in existing_parts)
     return "".join(parts)
+
+
+def _extract_tool_file_references(
+    tool_response: Sequence[DifyPluginToolInvokeMessage],
+) -> list[dict[str, object]]:
+    """Collect URL-bearing file messages for API-side chat attachment persistence.
+
+    ``IMAGE`` / ``IMAGE_LINK`` daemon messages carry the created file's URL in
+    ``message.text``. Reporting them on ``ToolReturn.metadata`` lets the Dify
+    API persist ``MessageFile`` rows and emit ``message_file`` SSE events while
+    leaving the LLM-facing observation unchanged. Blob-type messages are not
+    collected: the daemon stream client delivers them as raw bytes, which do
+    not belong in event metadata.
+    """
+    references: list[dict[str, object]] = []
+    for response in tool_response:
+        if response.type not in {
+            DifyPluginToolInvokeMessage.MessageType.IMAGE,
+            DifyPluginToolInvokeMessage.MessageType.IMAGE_LINK,
+        }:
+            continue
+        message = response.message
+        if not isinstance(message, DifyPluginToolInvokeMessage.TextMessage) or not message.text:
+            continue
+        reference: dict[str, object] = {"type": "image", "url": message.text}
+        mime_type = (response.meta or {}).get("mime_type")
+        if isinstance(mime_type, str) and mime_type:
+            reference["mime_type"] = mime_type
+        references.append(reference)
+    return references
 
 
 async def _media_response_to_text(response: DifyPluginToolInvokeMessage, context: _PluginToolFileContext) -> str:

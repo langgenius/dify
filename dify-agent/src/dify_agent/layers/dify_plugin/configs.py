@@ -15,7 +15,7 @@ re-fetch and re-merge tool declarations at execution time.
 """
 
 from enum import StrEnum
-from typing import ClassVar, Literal, TypeAlias
+from typing import ClassVar, Final, Literal, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 from pydantic_ai.settings import ModelSettings
@@ -25,6 +25,12 @@ DifyPluginCredentialValue: TypeAlias = str | int | float | bool | None
 DifyPluginToolCredentialType: TypeAlias = Literal["api-key", "oauth2", "unauthorized"]
 DifyPluginToolValue: TypeAlias = JsonValue
 type DifyModelModality = Literal["vision", "audio", "video", "document"]
+# Key under ToolReturnPart.metadata carrying file references produced by a plugin
+# tool. The metadata channel is application-facing only and never reaches the
+# LLM; the Dify API reads this key off the tool-result stream event to persist
+# and render tool-generated files (dify issue #40425). Client-safe by design so
+# API-side consumers can import it without server-only dependencies.
+DIFY_PLUGIN_TOOL_FILES_METADATA_KEY: Final[str] = "dify_tool_files"
 
 
 def _default_parameters_json_schema() -> dict[str, JsonValue]:
@@ -191,6 +197,7 @@ class DifyPluginToolsLayerConfig(BaseModel):
 
 
 __all__ = [
+    "DIFY_PLUGIN_TOOL_FILES_METADATA_KEY",
     "DifyModelModality",
     "DifyPluginCredentialValue",
     "DifyPluginLLMLayerConfig",
