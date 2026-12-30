@@ -441,7 +441,7 @@ class HumanInputSubmissionService:
         Runtime forms require a paused run with an active checkpoint; a stopped
         run expires its pending approval. Rejected inputs or state checks must
         not save a submission, append its success audit, or resume execution.
-        Return the committed form and its locked routing decision. Only embedded forms need card fanout.
+        Return the committed form and its locked routing decision.
         """
         target = None
         with self._session_factory() as session:
@@ -502,8 +502,7 @@ class HumanInputSubmissionService:
                     form = result
             if after_submission is not None:
                 after_submission(session, form, recipient)
-        if target is None:
-            self._enqueue_card_updates(form)
+        self._enqueue_card_updates(form)
         return form, target
 
     def _enqueue_card_updates(self, form: Form) -> None:

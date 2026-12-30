@@ -65,6 +65,26 @@ def add_RevisionServiceServicer_to_server(servicer: RevisionServiceServicer, ser
 
 class ExecutionStateServiceStub:
     def __init__(self, channel: typing.Union[grpc.Channel, grpc.aio.Channel]) -> None: ...
+    PublishReplay: grpc.UnaryUnaryMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.ReplayUpdate,
+        dify_app_proto.runtime.v1.runtime_pb2.Empty,
+    ]
+
+    ReadReplay: grpc.UnaryUnaryMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.ReplayQuery,
+        dify_app_proto.runtime.v1.runtime_pb2.ReplayPage,
+    ]
+
+    RequestStop: grpc.UnaryUnaryMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.ReplayStop,
+        dify_app_proto.runtime.v1.runtime_pb2.CheckStopResponse,
+    ]
+
+    CheckStop: grpc.UnaryUnaryMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.CheckStopRequest,
+        dify_app_proto.runtime.v1.runtime_pb2.CheckStopResponse,
+    ]
+
     StartRun: grpc.UnaryUnaryMultiCallable[
         dify_app_proto.runtime.v1.runtime_pb2.StartRunRequest,
         dify_app_proto.runtime.v1.runtime_pb2.StartRunContext,
@@ -72,7 +92,7 @@ class ExecutionStateServiceStub:
 
     FinishRun: grpc.UnaryUnaryMultiCallable[
         dify_app_proto.runtime.v1.runtime_pb2.FinishRunRequest,
-        dify_app_proto.runtime.v1.runtime_pb2.Empty,
+        dify_app_proto.runtime.v1.runtime_pb2.FinishRunResponse,
     ]
 
     SaveNodeExecution: grpc.UnaryUnaryMultiCallable[
@@ -126,6 +146,26 @@ class ExecutionStateServiceStub:
     ]
 
 class ExecutionStateServiceAsyncStub:
+    PublishReplay: grpc.aio.UnaryUnaryMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.ReplayUpdate,
+        dify_app_proto.runtime.v1.runtime_pb2.Empty,
+    ]
+
+    ReadReplay: grpc.aio.UnaryUnaryMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.ReplayQuery,
+        dify_app_proto.runtime.v1.runtime_pb2.ReplayPage,
+    ]
+
+    RequestStop: grpc.aio.UnaryUnaryMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.ReplayStop,
+        dify_app_proto.runtime.v1.runtime_pb2.CheckStopResponse,
+    ]
+
+    CheckStop: grpc.aio.UnaryUnaryMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.CheckStopRequest,
+        dify_app_proto.runtime.v1.runtime_pb2.CheckStopResponse,
+    ]
+
     StartRun: grpc.aio.UnaryUnaryMultiCallable[
         dify_app_proto.runtime.v1.runtime_pb2.StartRunRequest,
         dify_app_proto.runtime.v1.runtime_pb2.StartRunContext,
@@ -133,7 +173,7 @@ class ExecutionStateServiceAsyncStub:
 
     FinishRun: grpc.aio.UnaryUnaryMultiCallable[
         dify_app_proto.runtime.v1.runtime_pb2.FinishRunRequest,
-        dify_app_proto.runtime.v1.runtime_pb2.Empty,
+        dify_app_proto.runtime.v1.runtime_pb2.FinishRunResponse,
     ]
 
     SaveNodeExecution: grpc.aio.UnaryUnaryMultiCallable[
@@ -188,6 +228,34 @@ class ExecutionStateServiceAsyncStub:
 
 class ExecutionStateServiceServicer(metaclass=abc.ABCMeta):
     @abc.abstractmethod
+    def PublishReplay(
+        self,
+        request: dify_app_proto.runtime.v1.runtime_pb2.ReplayUpdate,
+        context: _ServicerContext,
+    ) -> typing.Union[dify_app_proto.runtime.v1.runtime_pb2.Empty, collections.abc.Awaitable[dify_app_proto.runtime.v1.runtime_pb2.Empty]]: ...
+
+    @abc.abstractmethod
+    def ReadReplay(
+        self,
+        request: dify_app_proto.runtime.v1.runtime_pb2.ReplayQuery,
+        context: _ServicerContext,
+    ) -> typing.Union[dify_app_proto.runtime.v1.runtime_pb2.ReplayPage, collections.abc.Awaitable[dify_app_proto.runtime.v1.runtime_pb2.ReplayPage]]: ...
+
+    @abc.abstractmethod
+    def RequestStop(
+        self,
+        request: dify_app_proto.runtime.v1.runtime_pb2.ReplayStop,
+        context: _ServicerContext,
+    ) -> typing.Union[dify_app_proto.runtime.v1.runtime_pb2.CheckStopResponse, collections.abc.Awaitable[dify_app_proto.runtime.v1.runtime_pb2.CheckStopResponse]]: ...
+
+    @abc.abstractmethod
+    def CheckStop(
+        self,
+        request: dify_app_proto.runtime.v1.runtime_pb2.CheckStopRequest,
+        context: _ServicerContext,
+    ) -> typing.Union[dify_app_proto.runtime.v1.runtime_pb2.CheckStopResponse, collections.abc.Awaitable[dify_app_proto.runtime.v1.runtime_pb2.CheckStopResponse]]: ...
+
+    @abc.abstractmethod
     def StartRun(
         self,
         request: dify_app_proto.runtime.v1.runtime_pb2.StartRunRequest,
@@ -199,7 +267,7 @@ class ExecutionStateServiceServicer(metaclass=abc.ABCMeta):
         self,
         request: dify_app_proto.runtime.v1.runtime_pb2.FinishRunRequest,
         context: _ServicerContext,
-    ) -> typing.Union[dify_app_proto.runtime.v1.runtime_pb2.Empty, collections.abc.Awaitable[dify_app_proto.runtime.v1.runtime_pb2.Empty]]: ...
+    ) -> typing.Union[dify_app_proto.runtime.v1.runtime_pb2.FinishRunResponse, collections.abc.Awaitable[dify_app_proto.runtime.v1.runtime_pb2.FinishRunResponse]]: ...
 
     @abc.abstractmethod
     def SaveNodeExecution(

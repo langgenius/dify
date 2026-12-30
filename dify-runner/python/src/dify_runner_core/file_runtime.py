@@ -329,20 +329,6 @@ class HostFileReferenceFactory(FileReferenceFactoryProtocol):
             size = grant.size_bytes
         else:
             size = -1
-        signed_url = str(mapping.get("signed_url") or mapping.get("url") or (grant.signed_url if grant else ""))
-        if signed_url and (grant is None or not grant.signed_url):
-            self.runtime.register_grant(
-                FileGrantInfo(
-                    file_id=record_id,
-                    size_bytes=size,
-                    filename=filename,
-                    mime_type=mime_type,
-                    extension=extension,
-                    signed_url=signed_url,
-                    transfer_method=transfer_method.value,
-                    file_type=file_type.value,
-                )
-            )
         return File(
             file_id=mapping.get("id") if isinstance(mapping.get("id"), str) else None,
             file_type=file_type,
@@ -370,19 +356,15 @@ def hydrate_runtime_value(raw: object, factory: HostFileReferenceFactory) -> obj
             return factory.build_from_mapping(mapping=raw)
         except ValueError:
             return raw
-    if isinstance(raw, list) and raw:
-        if all(
-            isinstance(item, Mapping)
-            and item.get("transfer_method") in {"local_file", "remote_url", "tool_file", "datasource_file"}
-            for item in raw
-        ):
-            hydrated: list[object] = []
-            for item in raw:
-                try:
-                    hydrated.append(factory.build_from_mapping(mapping=item))
-                except ValueError:
-                    return raw
-            return hydrated
+    if isinstance(raw, list) and raw and all(
+        isinstance(item, Mapping)
+        and item.get("transfer_method") in {"local_file", "remote_url", "tool_file", "datasource_file"}
+        for item in raw
+    ):
+        try:
+            return [factory.build_from_mapping(mapping=item) for item in raw]
+        except ValueError:
+            return raw
     return raw
 
 

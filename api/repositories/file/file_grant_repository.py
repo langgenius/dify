@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from enums.creator import CreatorUserRole
 from graphon.enums import BuiltinNodeTypes
-from models.dataset import SegmentAttachmentBinding
+from models.dataset import AppDatasetJoin, SegmentAttachmentBinding
 from models.enums import EndUserType
 from models.model import App, EndUser, UploadFile
 from models.tools import ToolFile
@@ -161,7 +161,9 @@ class FileGrantRepository:
                     allowed_local |= _collect_all_local_file_ids(json.dumps(dv.get_value(session=session).to_object()))
             if file_id in allowed_local:
                 return _run_uploads(policy, session, run, {file_id}, created_by_role=record.created_by_role)[0]
-            return self._segment_upload(session, run.revision.tenant_id, file_id)
+            if not policy.allow_knowledge:
+                raise MissingPublicationError("Upload unavailable")
+            return self._segment_upload(session, run.revision.tenant_id, run.revision.app_id, file_id)
 
     @staticmethod
     def _tool_upload(session: Session, run: Run, file_id: str, role: CreatorUserRole) -> Upload:
@@ -184,14 +186,16 @@ class FileGrantRepository:
         )
 
     @staticmethod
-    def _segment_upload(session: Session, tenant_id: str, file_id: str) -> Upload:
+    def _segment_upload(session: Session, tenant_id: str, app_id: str, file_id: str) -> Upload:
         from services.app_runtime import MissingPublicationError, Upload
 
         # Check authorized retriever segment image attachment in the run's tenant.
         bound_uf = session.scalar(
             select(UploadFile)
             .join(SegmentAttachmentBinding, SegmentAttachmentBinding.attachment_id == UploadFile.id)
+            .join(AppDatasetJoin, AppDatasetJoin.dataset_id == SegmentAttachmentBinding.dataset_id)
             .where(
+                AppDatasetJoin.app_id == app_id,
                 UploadFile.id == file_id,
                 UploadFile.tenant_id == tenant_id,
                 SegmentAttachmentBinding.tenant_id == tenant_id,

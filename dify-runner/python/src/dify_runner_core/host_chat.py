@@ -72,6 +72,8 @@ def _parse_usage(raw: bytes) -> LLMUsage | None:
 
 def _extract_json_object(text: str) -> dict[str, Any]:
     stripped = text.strip()
+    while stripped.startswith("<think>") and "</think>" in stripped:
+        stripped = stripped.partition("</think>")[2].strip()
     if stripped.startswith("```"):
         lines = stripped.splitlines()
         if len(lines) >= 3 and lines[-1].strip().startswith("```"):
@@ -126,9 +128,18 @@ class HostMemory(PromptMessageMemory):
                 messages.append(UserPromptMessage(content=turn.query))
             if turn.answer:
                 messages.append(AssistantPromptMessage(content=turn.answer))
-        if max_token_limit > 0 and self._token_counter is not None and messages:
-            while len(messages) > 2 and self._token_counter(messages) > max_token_limit:
-                messages = messages[2:]
+        if max_token_limit <= 0 or self._token_counter is None or len(messages) <= 2:
+            return messages
+        if self._token_counter(messages) > max_token_limit:
+            # Drop whole pairs, keeping the last pair even when it alone is over budget.
+            lo, hi = 1, (len(messages) - 1) // 2
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if self._token_counter(messages[2 * mid :]) > max_token_limit:
+                    lo = mid + 1
+                else:
+                    hi = mid
+            messages = messages[2 * lo :]
         return messages
 
 
@@ -156,8 +167,9 @@ class HostChat:
         self.model_name = model.name
         self.mode = model.mode
         self.provider = model.provider
-        self.parameters: Mapping[str, Any] = {}
-        self.stop: Sequence[str] | None = None
+        params = dict(getattr(model, "completion_params", None) or {})
+        self.stop: Sequence[str] | None = params.pop("stop", None)
+        self.parameters: Mapping[str, Any] = params
         self.node_id = node_id
         self.invoke = invoke
         self._count_tokens = count_tokens

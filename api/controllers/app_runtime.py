@@ -148,7 +148,12 @@ def _runner_owner(raw: rt.RunnerOwner | None) -> RunnerOwner | None:
         address = urlsplit("//" + raw.endpoint)
         if not address.hostname or not address.port or address.netloc != raw.endpoint or "@" in raw.endpoint:
             raise ValueError("Invalid runner endpoint")
-    return RunnerOwner(runner_id=raw.runner_id, endpoint=raw.endpoint, runner_epoch=raw.runner_epoch)
+    return RunnerOwner(
+        runner_id=raw.runner_id,
+        endpoint=raw.endpoint,
+        runner_epoch=raw.runner_epoch,
+        timeout_seconds=raw.timeout_seconds,
+    )
 
 
 if TYPE_CHECKING:
@@ -244,7 +249,6 @@ class RuntimeHost(
         self._on_run_finished = on_run_finished
         self._read_storage = read_storage
         self._max_depth = max_depth
-        self._run_extras: dict[str, tuple[str, str, dict[str, JsonValue]]] = {}
 
     def _uploads(self, run: Run, task_id: str, ids: list[str], path: tuple[str, ...], node_id: str) -> list[Upload]:
         """Only a scoped Runner extractor may request an upload grant."""
@@ -441,6 +445,10 @@ class RuntimeHost(
                     raise UnsupportedWorkflowError("Unsupported model runtime options")
                 model = model.model_copy(update={"runtime_options": runtime_options})
             handle_to_plain, _, plaintexts = self._secret_maps(run, run_env)
+            if handle_to_plain and model.runtime_options:
+                model = model.model_copy(
+                    update={"runtime_options": expand_secret_handles_in_json(model.runtime_options, handle_to_plain)}
+                )
             raw_messages = TypeAdapter(list[JsonValue]).validate_json(request.input_json)
             if handle_to_plain:
                 raw_messages = [expand_secret_handles_in_json(m, handle_to_plain) for m in raw_messages]
@@ -454,7 +462,10 @@ class RuntimeHost(
                     safe_text = scrub_secrets(item.text, plaintexts)
                     delta: dict[str, object] = {"text": safe_text}
                     if item.tool_calls:
-                        delta["tool_calls"] = item.tool_calls
+                        delta["tool_calls"] = [
+                            redact_secrets_in_json_to_handles(call, dict.fromkeys(plaintexts, "***"))
+                            for call in item.tool_calls
+                        ]
                     yield rt.ModelChunk(
                         delta_json=json.dumps(delta, ensure_ascii=False).encode(),
                         usage_json=json.dumps(item.usage, ensure_ascii=False).encode() if item.usage else b"",
@@ -661,6 +672,11 @@ class RuntimeHost(
             )
             upload_ids = tuple(str(UUID(fid)) for fid in request.granted_upload_file_ids)
             tool_ids = tuple(str(UUID(fid)) for fid in request.granted_tool_file_ids)
+            # Worker hints are not grants. Reapply the same active-run checks as ReadFileStream.
+            for file_id in set(upload_ids):
+                self._files.runtime_file(run, file_id, "local_file", policy=self._policy)
+            for file_id in set(tool_ids):
+                self._files.runtime_file(run, file_id, "tool_file", policy=self._policy)
             remaining = 4 << 20
             try:
                 for ev in self._stream_agent_node(
@@ -909,7 +925,7 @@ class RuntimeHost(
         """Require host-pinned datasets and config; never accept dataset overrides or provider config."""
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
-            if self._retrieve is None or request.dataset_ids or request.retrieval_config_json or request.file_ids:
+            if self._retrieve is None or request.dataset_ids or request.retrieval_config_json:
                 raise UnsupportedWorkflowError("Unsupported knowledge query")
             if not request.node_id or len(request.node_id) > 255:
                 raise ValueError("Invalid knowledge node_id")
@@ -919,6 +935,13 @@ class RuntimeHost(
                 raise UnsupportedWorkflowError("Knowledge query mismatch") from None
             if request.node_id != spec.node_id:
                 raise UnsupportedWorkflowError("Knowledge query mismatch")
+            if request.file_ids:
+                if not spec.query_attachment_selector or len(request.file_ids) > 32:
+                    raise UnsupportedWorkflowError("Unsupported knowledge query attachments")
+                file_ids = tuple(str(UUID(fid)) for fid in request.file_ids)
+                for file_id in set(file_ids):
+                    self._files.runtime_file(run, file_id, "local_file", policy=self._policy)
+                spec = spec.model_copy(update={"attachment_ids": file_ids})
             if expected_query is not None:
                 if request.query != expected_query:
                     raise UnsupportedWorkflowError("Knowledge query mismatch")
@@ -1442,9 +1465,6 @@ class RuntimeHost(
                 if cancelled:
                     self._runs.finish(run, Result(Terminal.STOPPED, "{}", "Evaluation cancelled"))
                     raise RunConflictError("Evaluation cancelled")
-            if len(self._run_extras) >= 4096:
-                self._run_extras.pop(next(iter(self._run_extras)), None)
-            self._run_extras[run.run_id] = (started.conversation_id, started.message_id, started.extras)
             if (
                 self._on_new_conversation is not None
                 and started.is_new_conversation
@@ -1595,7 +1615,85 @@ class RuntimeHost(
             return rt.Empty()
 
     @override
-    def FinishRun(self, request: rt.FinishRunRequest, context: grpc.ServicerContext) -> rt.Empty:
+    def PublishReplay(self, request: rt.ReplayUpdate, context: grpc.ServicerContext) -> rt.Empty:
+        """Commit one ordered delta from the trusted runner."""
+        from adapters.app_runner.replay import publish
+
+        with _boundary(context):
+            self._authenticate(context)
+            publish(request)
+            return rt.Empty()
+
+    @override
+    def ReadReplay(self, request: rt.ReplayQuery, context: grpc.ServicerContext) -> rt.ReplayPage:
+        """Resolve the SQL owner on attachment; subsequent pages remain on the same attempt."""
+        from dify_app_proto.application.v1 import application_pb2 as application
+        from redis.exceptions import RedisError
+
+        from adapters.app_runner.replay import read
+        from services.app_runtime.events import run_state
+
+        with _boundary(context):
+            self._authenticate(context)
+            key = request.key
+            if not key.task_id or request.status_only:
+                key.task_id, durable = self._runs.replay_owner(key.tenant_id, key.app_id, key.run_id)
+                if request.status_only:
+                    try:
+                        page = read(request)
+                        if application.RunStatusResponse.FromString(page.status).status == durable:
+                            return page
+                    except (MissingPublicationError, RedisError):
+                        pass
+                    row = self._runs.durable_status(key.tenant_id, key.app_id, key.run_id, key.task_id)
+                    status = application.RunStatusResponse(
+                        run_id=row.id,
+                        task_id=key.task_id,
+                        workflow_id=row.workflow_id,
+                        state=run_state(row.status),
+                        status=row.status.name,
+                        outputs_json=(row.outputs or "").encode(),
+                        error=row.error or "",
+                    )
+                    return rt.ReplayPage(task_id=key.task_id, status=status.SerializeToString())
+            return read(request)
+
+    @override
+    def RequestStop(self, request: rt.ReplayStop, context: grpc.ServicerContext) -> rt.CheckStopResponse:
+        """Any replica can persist a stop for the matching attempt."""
+        from adapters.app_runner.coordination import signal_stop
+
+        with _boundary(context):
+            self._authenticate(context)
+            key = request.key
+            if not key.task_id:
+                key.task_id, _ = self._runs.replay_owner(key.tenant_id, key.app_id, key.run_id)
+            requested = self._runs.request_stop(
+                key.tenant_id, key.app_id, key.run_id, key.task_id, request.expected_runner_epoch
+            )
+            if requested:
+                signal_stop(key.tenant_id, key.app_id, key.run_id, key.task_id)
+            return rt.CheckStopResponse(requested=requested)
+
+    @override
+    def CheckStop(self, request: rt.CheckStopRequest, context: grpc.ServicerContext) -> rt.CheckStopResponse:
+        """Let the executing runner observe durable cancellation across service boundaries."""
+        from adapters.app_runner.coordination import check_stop
+
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            return rt.CheckStopResponse(
+                requested=check_stop(
+                    run.revision.tenant_id,
+                    run.revision.app_id,
+                    run.run_id,
+                    run.task_id,
+                    lambda: self._runs.stop_requested(run),
+                )
+            )
+
+    @override
+    def FinishRun(self, request: rt.FinishRunRequest, context: grpc.ServicerContext) -> rt.FinishRunResponse:
         """Persist a matching terminal result and optional token usage; identical deliveries are safe to repeat."""
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
@@ -1614,7 +1712,7 @@ class RuntimeHost(
                     currency=str(raw_usage.get("currency") or "USD")[:16],
                     latency=max(0.0, float(raw_usage.get("latency") or 0.0)),  # type: ignore[arg-type]
                 )
-            self._runs.finish(
+            settlement = self._runs.finish(
                 run,
                 Result(
                     terminal,
@@ -1625,13 +1723,12 @@ class RuntimeHost(
                 ),
                 trigger_delivery_id=trigger_delivery_id,
             )
-            conv_id, msg_id, extras = self._run_extras.pop(run.run_id, ("", "", {}))
-            if self._on_run_finished is not None and run.internal_source not in ("preview", "free-node"):
+            if self._on_run_finished is not None and settlement is not None and settlement.trace is not None:
                 self._on_run_finished(
                     run,
-                    conv_id,
-                    msg_id,
+                    settlement.conversation_id,
+                    settlement.message_id,
                     usage.total_tokens if usage is not None else 0,
-                    extras,
+                    settlement.trace,
                 )
-            return rt.Empty()
+            return rt.FinishRunResponse(stopped=settlement is not None and settlement.stopped)

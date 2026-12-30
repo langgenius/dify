@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"strconv"
 	"testing"
 	"time"
 
@@ -52,6 +53,11 @@ func TestAdmissionAndStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	stop.ExpectedRunnerEpoch = 42
+	stop.ExpectedTaskId = "earlier-attempt"
+	if _, err := s.Stop(ctx, stop); status.Code(err) != codes.FailedPrecondition {
+		t.Fatal(err)
+	}
+	stop.ExpectedTaskId = "one"
 	if response, err := s.Stop(ctx, stop); err != nil || !response.Accepted {
 		t.Fatal(response, err)
 	}
@@ -61,7 +67,7 @@ func TestAdmissionAndStop(t *testing.T) {
 		t.Fatal(st, err)
 	}
 	replay := &observer{ctx: ctx}
-	if err := s.runs["one"].stream(0, replay); err != nil || len(replay.events) == 0 || replay.events[len(replay.events)-1].GetWorkflowFinished().GetStatus() != "stopped" {
+	if err := s.runs[s.sessionKey("", "app", "one")].stream(0, replay); err != nil || len(replay.events) == 0 || replay.events[len(replay.events)-1].GetWorkflowFinished().GetStatus() != "stopped" {
 		t.Fatal(replay.events, err)
 	}
 	if _, err := s.GetRunStatus(ctx, &app.GetRunStatusRequest{RunId: "one", AppId: "other"}); status.Code(err) != codes.NotFound {
@@ -204,6 +210,9 @@ func TestAppEventProtobufPassthrough(t *testing.T) {
 		t.Fatal(err)
 	}
 	var payload map[string]any
+	if len(r.events[2].PayloadJson) != 0 || len(iterEv.PayloadJson) != 0 {
+		t.Fatal("legacy JSON leaked into the typed replay buffer")
+	}
 	if err := json.Unmarshal(untyped.events[2].PayloadJson, &payload); err != nil {
 		t.Fatal(err)
 	}
@@ -236,6 +245,30 @@ func (h hostedMockExecutor) Run(_ context.Context, _ *app.InvokeRequest, _ []byt
 	}
 	seal()
 	return []byte(`{"ok":1}`), nil
+}
+
+func TestPausedReplaySurvivesUnrelatedCompletions(t *testing.T) {
+	ctx := context.Background()
+	s := New("local", 1, hostedMockExecutor{healthy: true, paused: true}, 1, time.Second)
+	req := request("0")
+	req.Actor = &app.ActorContext{TenantId: "tenant-a"}
+	if _, err := s.Invoke(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	s.Wait()
+	s.executor = hostedMockExecutor{healthy: true}
+	for i := 0; i < 33; i++ {
+		other := request(strconv.Itoa(i))
+		other.Actor = &app.ActorContext{TenantId: "tenant-b"}
+		if _, err := s.Invoke(ctx, other); err != nil {
+			t.Fatal(err)
+		}
+		s.Wait()
+	}
+	st, err := s.GetRunStatus(ctx, &app.GetRunStatusRequest{RunId: "0", AppId: "app", TenantId: "tenant-a"})
+	if err != nil || st.Status != "PAUSED" {
+		t.Fatal(st, err)
+	}
 }
 
 func TestHealthCheckTenantScopeAndPausedNodes(t *testing.T) {

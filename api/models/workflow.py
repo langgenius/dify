@@ -188,6 +188,7 @@ class WorkflowRunRoute(TypeBase):
     __table_args__ = (
         PrimaryKeyConstraint("workflow_run_id", name="workflow_run_routes_pkey"),
         sa.Index("workflow_run_routes_task_idx", "tenant_id", "app_id", "task_id"),
+        sa.Index("workflow_run_routes_deadline_idx", "execution_deadline"),
     )
 
     workflow_run_id: Mapped[str] = mapped_column(StringUUID)
@@ -201,6 +202,8 @@ class WorkflowRunRoute(TypeBase):
     runner_endpoint: Mapped[str] = mapped_column(String(255), default="", server_default=sa.text("''"))
     runner_id: Mapped[str] = mapped_column(String(255), default="", server_default=sa.text("''"))
     runner_epoch: Mapped[int] = mapped_column(sa.BigInteger, default=0, server_default=sa.text("0"))
+    execution_deadline: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    trace_context: Mapped[str | None] = mapped_column(sa.Text, default=None)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, default_factory=naive_utc_now, server_default=sa.func.current_timestamp()
     )

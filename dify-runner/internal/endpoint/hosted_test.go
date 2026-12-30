@@ -188,7 +188,7 @@ func TestPublishedWorkflow(t *testing.T) {
 	}
 }
 
-func (h *stateHost) FinishRun(ctx context.Context, req *rt.FinishRunRequest) (*rt.Empty, error) {
+func (h *stateHost) FinishRun(ctx context.Context, req *rt.FinishRunRequest) (*rt.FinishRunResponse, error) {
 	if !authenticated(ctx) || req.TriggerDeliveryId != "delivery" {
 		return nil, status.Error(codes.Unauthenticated, "invalid scope")
 	}
@@ -196,7 +196,7 @@ func (h *stateHost) FinishRun(ctx context.Context, req *rt.FinishRunRequest) (*r
 	if req.RunId == "finish-error" {
 		return nil, status.Error(codes.Unavailable, "private host error")
 	}
-	return &rt.Empty{}, nil
+	return &rt.FinishRunResponse{}, nil
 }
 
 func hostedRequest(id string) *app.InvokeRequest {

@@ -56,6 +56,7 @@ from models.workflow import (
     WorkflowNodeExecutionTriggeredFrom,
     WorkflowPause,
     WorkflowRun,
+    WorkflowRunRoute,
     WorkflowType,
 )
 from models.workflow import (
@@ -89,6 +90,7 @@ from .scope import (
     _TRIGGER_RUN_SOURCES,
     _require_run_actor,
     active_snapshot,
+    attempt_route,
     run_message_scope,
     run_owner,
     upsert_route,
@@ -421,7 +423,7 @@ class SQLWorkflowPauseStore:
                 source = approval_source_graph(session, run.revision, row.graph, frame)
                 approvals.append((frame, human_input_node_data(source, nid)))
             created = session.scalar(select(WorkflowRun.created_at).where(*run_owner(run)))
-            is_trigger_run = bool(trigger_delivery_id) or row.triggered_from in _TRIGGER_RUN_SOURCES
+            is_trigger_run = row.triggered_from in _TRIGGER_RUN_SOURCES
             return _PausePlan(
                 state,
                 snapshot,
@@ -614,7 +616,7 @@ class SQLWorkflowPauseStore:
     @staticmethod
     def _stage_trigger(session: Session, run: Run, trigger_delivery_id: str) -> None:
         log_filter = (
-            WorkflowTriggerLog.id == trigger_delivery_id
+            (WorkflowTriggerLog.id == trigger_delivery_id) & (WorkflowTriggerLog.workflow_run_id == run.run_id)
             if trigger_delivery_id
             else WorkflowTriggerLog.workflow_run_id == run.run_id
         )
@@ -652,6 +654,11 @@ class SQLWorkflowPauseStore:
         )
         if not isinstance(changed, CursorResult) or changed.rowcount != 1:
             raise RunConflictError("Scheduling attempt no longer active")
+        if target != WorkflowExecutionStatus.RUNNING:
+            stmt = update(WorkflowRunRoute).where(*attempt_route(run)).values(execution_deadline=None)
+            if target == WorkflowExecutionStatus.STOPPED:
+                stmt = stmt.values(trace_context=None)
+            session.execute(stmt)
 
     def _pending(self, session: Session, run: Run, pause_id: str) -> WorkflowPause:
         """Return only the exact unclaimed standalone pause for this attempt; never resolve a Celery object."""
@@ -667,6 +674,22 @@ class SQLWorkflowPauseStore:
                 WorkflowPause.resumed_at.is_(None),
             )
         )
+        if not pause:
+            consumed = session.scalar(
+                select(WorkflowPause.id)
+                .join(WorkflowRun, WorkflowRun.id == WorkflowPause.workflow_run_id)
+                .where(
+                    WorkflowRun.id == run.run_id,
+                    WorkflowRun.tenant_id == run.revision.tenant_id,
+                    WorkflowRun.app_id == run.revision.app_id,
+                    WorkflowRun.workflow_id == run.revision.revision_id,
+                    WorkflowRun.created_by == run.end_user_id,
+                    WorkflowPause.id == pause_id,
+                    WorkflowPause.resumed_at.is_not(None),
+                )
+            )
+            if consumed:
+                raise RunConflictError("Scheduling pause already consumed")
         if not pause or not is_standalone_pause_key(pause.state_object_key):
             raise MissingPublicationError("Scheduling pause unavailable")
         return pause
@@ -716,8 +739,8 @@ class SQLWorkflowPauseStore:
         self, run: Run, pause_id: str, pause_type: str
     ) -> tuple[str, StandaloneCheckpoint, list[str], list[str]]:
         with self._sessions() as session:
-            self._publications.scheduling_graph(session, run)
             key = self._pending(session, run, pause_id).state_object_key
+            self._publications.scheduling_graph(session, run)
         data = storage.load(key)
         if key != _checkpoint_key(pause_id, data):
             raise RunConflictError("Corrupt scheduling checkpoint")

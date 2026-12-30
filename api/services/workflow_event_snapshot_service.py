@@ -171,9 +171,16 @@ def _follow_standalone_run(
         if not snapshot_sent:
             paused = False
             if checkpoint and checkpoint.form_id:
-                outcome = _approval_outcome(run, checkpoint, session_maker)
-                if outcome:
-                    yield outcome
+                for form_id, node_id in zip(
+                    checkpoint.form_ids or [checkpoint.form_id],
+                    checkpoint.node_ids or [checkpoint.node_id],
+                    strict=True,
+                ):
+                    outcome = _approval_outcome(
+                        run, checkpoint.model_copy(update={"form_id": form_id, "node_id": node_id}), session_maker
+                    )
+                    if outcome:
+                        yield outcome
             with contextlib.closing(
                 replay_remote(
                     run,
@@ -193,12 +200,15 @@ def _follow_standalone_run(
                         break
             if not paused or close_on_pause:
                 return
+            repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
+            latest = _load_resumption_context(repository.get_workflow_pause(run.id))
+            checkpoint = latest if isinstance(latest, StandaloneCheckpoint) else None
 
         snapshot_sent = False
         # Standalone attempts do not publish to Redis. Release SQL connections between reads.
         started = last_ping = time.monotonic()
         while True:
-            time.sleep(0.5)
+            time.sleep(min(5.0, ping_interval, idle_timeout))
             with session_maker() as db:
                 current = db.get(WorkflowRun, run.id)
             if current is None or current.tenant_id != run.tenant_id or current.app_id != run.app_id:

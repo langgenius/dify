@@ -1287,6 +1287,7 @@ class AttachStreamRequest(google.protobuf.message.Message):
     CONTINUE_ON_PAUSE_FIELD_NUMBER: builtins.int
     APP_ID_FIELD_NUMBER: builtins.int
     TENANT_ID_FIELD_NUMBER: builtins.int
+    EXPECTED_TASK_ID_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     after_seq: builtins.int
     """Exclusive cursor within this run."""
@@ -1296,6 +1297,8 @@ class AttachStreamRequest(google.protobuf.message.Message):
     """Required by hosted callers."""
     tenant_id: builtins.str
     """Enforces tenant isolation alongside app_id and run_id."""
+    expected_task_id: builtins.str
+    """Reject a cursor from a superseded attempt."""
     def __init__(
         self,
         *,
@@ -1305,8 +1308,9 @@ class AttachStreamRequest(google.protobuf.message.Message):
         continue_on_pause: builtins.bool = ...,
         app_id: builtins.str = ...,
         tenant_id: builtins.str = ...,
+        expected_task_id: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["after_seq", b"after_seq", "app_id", b"app_id", "continue_on_pause", b"continue_on_pause", "include_state_snapshot", b"include_state_snapshot", "run_id", b"run_id", "tenant_id", b"tenant_id"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["after_seq", b"after_seq", "app_id", b"app_id", "continue_on_pause", b"continue_on_pause", "expected_task_id", b"expected_task_id", "include_state_snapshot", b"include_state_snapshot", "run_id", b"run_id", "tenant_id", b"tenant_id"]) -> None: ...
 
 global___AttachStreamRequest = AttachStreamRequest
 
@@ -1503,11 +1507,13 @@ class StopRequest(google.protobuf.message.Message):
     EXPECTED_RUNNER_EPOCH_FIELD_NUMBER: builtins.int
     REASON_FIELD_NUMBER: builtins.int
     TENANT_ID_FIELD_NUMBER: builtins.int
+    EXPECTED_TASK_ID_FIELD_NUMBER: builtins.int
     app_id: builtins.str
     run_id: builtins.str
     expected_runner_epoch: builtins.int
     reason: builtins.str
     tenant_id: builtins.str
+    expected_task_id: builtins.str
     def __init__(
         self,
         *,
@@ -1516,8 +1522,9 @@ class StopRequest(google.protobuf.message.Message):
         expected_runner_epoch: builtins.int = ...,
         reason: builtins.str = ...,
         tenant_id: builtins.str = ...,
+        expected_task_id: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["app_id", b"app_id", "expected_runner_epoch", b"expected_runner_epoch", "reason", b"reason", "run_id", b"run_id", "tenant_id", b"tenant_id"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["app_id", b"app_id", "expected_runner_epoch", b"expected_runner_epoch", "expected_task_id", b"expected_task_id", "reason", b"reason", "run_id", b"run_id", "tenant_id", b"tenant_id"]) -> None: ...
 
 global___StopRequest = StopRequest
 

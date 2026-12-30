@@ -18,6 +18,7 @@ from .knowledge_retrieval import run_retrieval
 
 class SearchData(BaseNodeData):
     query_variable_selector: tuple[str, ...]
+    query_attachment_selector: tuple[str, ...] | None = None
 
 
 class Citation(BaseModel):
@@ -52,7 +53,11 @@ class HostKnowledgeNode(Node[SearchData]):
 
     def _search(self, variables: dict[str, Any]) -> SearchResult:
         response = self._retrieve(
-            rt.KnowledgeQuery(node_id=self.id, query=variables["query"])
+            rt.KnowledgeQuery(
+                node_id=self.id,
+                query=variables["query"],
+                file_ids=[f.related_id for f in variables.get("attachments", ()) if f.related_id],
+            )
         )
         sources = []
         for index, r in enumerate(response.records, 1):
@@ -85,6 +90,6 @@ class HostKnowledgeNode(Node[SearchData]):
         return run_retrieval(
             self.runtime_state.variable_pool,
             self.node_data.query_variable_selector,
-            None,
+            self.node_data.query_attachment_selector,
             self._search,
         )

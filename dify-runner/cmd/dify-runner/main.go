@@ -46,6 +46,7 @@ func main() {
 	tlsCert := flag.String("tls-cert", "", "optional TLS certificate file for non-loopback listeners")
 	tlsKey := flag.String("tls-key", "", "optional TLS private key file for non-loopback listeners")
 	runnerID := flag.String("runner-id", "local", "stable identifier for this runner instance")
+	shared := flag.Bool("shared-state", true, "use host-backed Redis replay and cancellation for hosted runs")
 	advertise := flag.String("advertise", "", "advertised host:port for persisted run ownership (defaults to listen address)")
 	limit := flag.Int("workers", 2, "maximum simultaneous Graphon processes")
 	workerMaxRuns := flag.Int("worker-max-runs", worker.DefaultMaxRuns, "maximum clean runs per worker before retirement (1 for single-use)")
@@ -75,7 +76,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if *limit < 1 || *workerMaxRuns < 1 || *timeout <= 0 {
+	if *limit < 1 || *workerMaxRuns < 1 || *timeout <= 0 || *timeout/time.Second > 1<<32-121 {
 		log.Fatal("workers, worker-max-runs, and timeout must be positive")
 	}
 	if *runtimePort < 0 || *runtimePort > 65535 {
@@ -134,6 +135,10 @@ func main() {
 	runner.Endpoint = listener.Addr().String()
 	if *advertise != "" {
 		runner.Endpoint = *advertise
+	}
+	if target != "" && *shared {
+		runner.WithSharedState()
+		runner.RunnerID = "shared"
 	}
 	pool.SetOwner(runner.RunnerID, runner.Endpoint, runner.Epoch)
 	if revisions != nil {

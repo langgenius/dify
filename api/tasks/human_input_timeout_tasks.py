@@ -6,7 +6,7 @@ from typing import NamedTuple
 from celery import shared_task
 from kombu.exceptions import OperationalError as BrokerOperationalError
 from sqlalchemy import String, and_, cast, or_, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from configs import dify_config
 from core.db.session_factory import session_factory
@@ -50,6 +50,23 @@ def _reconcile_standalone_v2_pauses(limit: int, *, session_maker: sessionmaker[S
     from services.app_runtime import STANDALONE_PAUSE_KEY_PREFIX
     from services.human_input_v2.resume import StandaloneApproval
 
+    # The active checkpoint is the authority for exact membership. A form
+    # settled before this pause was committed belongs to an older attempt.
+    waiting = aliased(HumanInputV2Form)
+    candidate = (
+        select(HumanInputV2Form.id)
+        .where(
+            HumanInputV2Form.workflow_run_id == WorkflowRun.id,
+            HumanInputV2Form.tenant_id == WorkflowRun.tenant_id,
+            HumanInputV2Form.app_id == WorkflowRun.app_id,
+            HumanInputV2Form.updated_at >= WorkflowPause.created_at,
+            HumanInputV2Form.status.in_((HumanInputFormStatus.SUBMITTED, HumanInputFormStatus.TIMEOUT)),
+        )
+        .order_by(HumanInputV2Form.updated_at.desc(), HumanInputV2Form.id.desc())
+        .limit(1)
+        .correlate(WorkflowRun, WorkflowPause)
+        .scalar_subquery()
+    )
     with session_maker() as session:
         rows = session.execute(
             select(
@@ -60,19 +77,24 @@ def _reconcile_standalone_v2_pauses(limit: int, *, session_maker: sessionmaker[S
                 WorkflowPause.id,
                 WorkflowRun.created_by,
                 WorkflowPause.state_object_key,
-                HumanInputV2Form.id,
+                candidate,
             )
             .join(WorkflowPause, WorkflowPause.workflow_run_id == WorkflowRun.id)
-            .join(HumanInputV2Form, HumanInputV2Form.workflow_run_id == WorkflowRun.id)
             .where(
                 WorkflowRun.status == WorkflowExecutionStatus.PAUSED,
                 WorkflowRun.stop_requested_at.is_(None),
                 WorkflowPause.workflow_id == WorkflowRun.workflow_id,
                 WorkflowPause.resumed_at.is_(None),
                 WorkflowPause.state_object_key.startswith(STANDALONE_PAUSE_KEY_PREFIX),
-                HumanInputV2Form.tenant_id == WorkflowRun.tenant_id,
-                HumanInputV2Form.app_id == WorkflowRun.app_id,
-                HumanInputV2Form.status.in_((HumanInputFormStatus.SUBMITTED, HumanInputFormStatus.TIMEOUT)),
+                candidate.is_not(None),
+                ~select(waiting.id)
+                .where(
+                    waiting.workflow_run_id == WorkflowRun.id,
+                    waiting.tenant_id == WorkflowRun.tenant_id,
+                    waiting.app_id == WorkflowRun.app_id,
+                    waiting.status == HumanInputFormStatus.WAITING,
+                )
+                .exists(),
             )
             .order_by(WorkflowRun.created_at.asc())
             .limit(limit)

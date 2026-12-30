@@ -91,17 +91,21 @@ class RunnerOwner(google.protobuf.message.Message):
     RUNNER_ID_FIELD_NUMBER: builtins.int
     ENDPOINT_FIELD_NUMBER: builtins.int
     RUNNER_EPOCH_FIELD_NUMBER: builtins.int
+    TIMEOUT_SECONDS_FIELD_NUMBER: builtins.int
     runner_id: builtins.str
     endpoint: builtins.str
     runner_epoch: builtins.int
+    timeout_seconds: builtins.int
+    """Upper bound on remaining execution time; zero for legacy owners."""
     def __init__(
         self,
         *,
         runner_id: builtins.str = ...,
         endpoint: builtins.str = ...,
         runner_epoch: builtins.int = ...,
+        timeout_seconds: builtins.int = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["endpoint", b"endpoint", "runner_epoch", b"runner_epoch", "runner_id", b"runner_id"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["endpoint", b"endpoint", "runner_epoch", b"runner_epoch", "runner_id", b"runner_id", "timeout_seconds", b"timeout_seconds"]) -> None: ...
 
 global___RunnerOwner = RunnerOwner
 
@@ -2344,3 +2348,201 @@ class HttpProxyResp(google.protobuf.message.Message):
     def ClearField(self, field_name: typing.Literal["body", b"body", "headers", b"headers", "status_code", b"status_code"]) -> None: ...
 
 global___HttpProxyResp = HttpProxyResp
+
+@typing.final
+class CheckStopRequest(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
+    run_id: builtins.str
+    @property
+    def identity(self) -> global___RunIdentity: ...
+    def __init__(
+        self,
+        *,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["identity", b"identity", "run_id", b"run_id"]) -> None: ...
+
+global___CheckStopRequest = CheckStopRequest
+
+@typing.final
+class CheckStopResponse(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    REQUESTED_FIELD_NUMBER: builtins.int
+    requested: builtins.bool
+    def __init__(
+        self,
+        *,
+        requested: builtins.bool = ...,
+    ) -> None: ...
+    def ClearField(self, field_name: typing.Literal["requested", b"requested"]) -> None: ...
+
+global___CheckStopResponse = CheckStopResponse
+
+@typing.final
+class ReplayKey(google.protobuf.message.Message):
+    """The host owns Redis credentials. Status and events are serialized
+    application.v1 messages; a task identifies one immutable execution attempt.
+    """
+
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    TENANT_ID_FIELD_NUMBER: builtins.int
+    APP_ID_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    TASK_ID_FIELD_NUMBER: builtins.int
+    tenant_id: builtins.str
+    app_id: builtins.str
+    run_id: builtins.str
+    task_id: builtins.str
+    def __init__(
+        self,
+        *,
+        tenant_id: builtins.str = ...,
+        app_id: builtins.str = ...,
+        run_id: builtins.str = ...,
+        task_id: builtins.str = ...,
+    ) -> None: ...
+    def ClearField(self, field_name: typing.Literal["app_id", b"app_id", "run_id", b"run_id", "task_id", b"task_id", "tenant_id", b"tenant_id"]) -> None: ...
+
+global___ReplayKey = ReplayKey
+
+@typing.final
+class ReplayUpdate(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    KEY_FIELD_NUMBER: builtins.int
+    AFTER_SEQ_FIELD_NUMBER: builtins.int
+    STATUS_FIELD_NUMBER: builtins.int
+    EVENTS_FIELD_NUMBER: builtins.int
+    ANSWER_FIELD_NUMBER: builtins.int
+    REASONING_FIELD_NUMBER: builtins.int
+    RESET_ANSWER_FIELD_NUMBER: builtins.int
+    TERMINAL_FIELD_NUMBER: builtins.int
+    TTL_SECONDS_FIELD_NUMBER: builtins.int
+    after_seq: builtins.int
+    status: builtins.bytes
+    answer: builtins.str
+    reasoning: builtins.str
+    reset_answer: builtins.bool
+    terminal: builtins.bool
+    ttl_seconds: builtins.int
+    @property
+    def key(self) -> global___ReplayKey: ...
+    @property
+    def events(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.bytes]: ...
+    def __init__(
+        self,
+        *,
+        key: global___ReplayKey | None = ...,
+        after_seq: builtins.int = ...,
+        status: builtins.bytes = ...,
+        events: collections.abc.Iterable[builtins.bytes] | None = ...,
+        answer: builtins.str = ...,
+        reasoning: builtins.str = ...,
+        reset_answer: builtins.bool = ...,
+        terminal: builtins.bool = ...,
+        ttl_seconds: builtins.int = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["key", b"key"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["after_seq", b"after_seq", "answer", b"answer", "events", b"events", "key", b"key", "reasoning", b"reasoning", "reset_answer", b"reset_answer", "status", b"status", "terminal", b"terminal", "ttl_seconds", b"ttl_seconds"]) -> None: ...
+
+global___ReplayUpdate = ReplayUpdate
+
+@typing.final
+class ReplayQuery(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    KEY_FIELD_NUMBER: builtins.int
+    AFTER_SEQ_FIELD_NUMBER: builtins.int
+    STATUS_ONLY_FIELD_NUMBER: builtins.int
+    after_seq: builtins.int
+    status_only: builtins.bool
+    @property
+    def key(self) -> global___ReplayKey: ...
+    def __init__(
+        self,
+        *,
+        key: global___ReplayKey | None = ...,
+        after_seq: builtins.int = ...,
+        status_only: builtins.bool = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["key", b"key"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["after_seq", b"after_seq", "key", b"key", "status_only", b"status_only"]) -> None: ...
+
+global___ReplayQuery = ReplayQuery
+
+@typing.final
+class ReplayPage(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    TASK_ID_FIELD_NUMBER: builtins.int
+    STATUS_FIELD_NUMBER: builtins.int
+    ANSWER_FIELD_NUMBER: builtins.int
+    REASONING_FIELD_NUMBER: builtins.int
+    EVENTS_FIELD_NUMBER: builtins.int
+    TERMINAL_FIELD_NUMBER: builtins.int
+    EXPIRED_FIELD_NUMBER: builtins.int
+    task_id: builtins.str
+    status: builtins.bytes
+    answer: builtins.str
+    reasoning: builtins.str
+    terminal: builtins.bool
+    expired: builtins.bool
+    @property
+    def events(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.bytes]: ...
+    def __init__(
+        self,
+        *,
+        task_id: builtins.str = ...,
+        status: builtins.bytes = ...,
+        answer: builtins.str = ...,
+        reasoning: builtins.str = ...,
+        events: collections.abc.Iterable[builtins.bytes] | None = ...,
+        terminal: builtins.bool = ...,
+        expired: builtins.bool = ...,
+    ) -> None: ...
+    def ClearField(self, field_name: typing.Literal["answer", b"answer", "events", b"events", "expired", b"expired", "reasoning", b"reasoning", "status", b"status", "task_id", b"task_id", "terminal", b"terminal"]) -> None: ...
+
+global___ReplayPage = ReplayPage
+
+@typing.final
+class ReplayStop(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    KEY_FIELD_NUMBER: builtins.int
+    EXPECTED_RUNNER_EPOCH_FIELD_NUMBER: builtins.int
+    expected_runner_epoch: builtins.int
+    @property
+    def key(self) -> global___ReplayKey: ...
+    def __init__(
+        self,
+        *,
+        key: global___ReplayKey | None = ...,
+        expected_runner_epoch: builtins.int = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["key", b"key"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["expected_runner_epoch", b"expected_runner_epoch", "key", b"key"]) -> None: ...
+
+global___ReplayStop = ReplayStop
+
+@typing.final
+class FinishRunResponse(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    STOPPED_FIELD_NUMBER: builtins.int
+    stopped: builtins.bool
+    """A durable Stop won the race against completion."""
+    def __init__(
+        self,
+        *,
+        stopped: builtins.bool = ...,
+    ) -> None: ...
+    def ClearField(self, field_name: typing.Literal["stopped", b"stopped"]) -> None: ...
+
+global___FinishRunResponse = FinishRunResponse

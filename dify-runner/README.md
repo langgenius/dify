@@ -98,7 +98,8 @@ inline DSL example exercises only the local subset.
 - Disconnecting an observer leaves execution running. Use `GetRunStatus` and
   `AttachEventStream(after_seq)` to resume. Each run retains up to 512 events
   or 4 MiB of payload. An expired cursor returns `OUT_OF_RANGE`. The last 32
-  completed runs remain available. `Stop` requires the epoch from `HealthCheck`.
+  completed runs remain available in local inline mode. Hosted `Stop` uses the
+  executing attempt's epoch from `Start` or the persisted SQL route.
 - `SIGTERM` stops admission and drains accepted runs. The execution deadline
   includes waiting for a replacement worker.
 
@@ -118,10 +119,20 @@ The [local scheduler](../api/adapters/app_runner/local_scheduler.py) (`LocalSche
 runner readiness, enforces epoch fencing on Stop/replay, and reconciles stale status
 after cross-process resume or restarts.
 
-Apply API migration `f4a9c2e18b7d` before routing runs so `workflow_run_routes` records
-the owning runner endpoint, runner ID, epoch and attempt identity on `StartRun` and
-rotates them atomically on `LoadResumeContext`. Pass `-runner-id` and optional `-advertise`
-to `dify-runner` when running multiple local replicas.
+Apply API migrations through `b97ca84e2931` before upgrading the Runtime Host,
+then upgrade all Runner replicas and API clients together. Drain existing runs
+before changing modes. The SQL route holds the logical endpoint, attempt ID,
+execution epoch, deadline and trace correlation. `LoadResumeContext` rotates
+the attempt and deadline in the same transaction as the pause claim.
+
+Hosted execution uses shared state by default. Set `APP_RUNNER_ENDPOINT` and
+every replica's `-advertise` to the **same service address** (for example
+`app_runner:50051`). Use the same SQL database, Redis key prefix and checkpoint
+storage on all Runtime Hosts and API workers. No sticky routing is required.
+The application client uses the Router's address throughout; `Start` returns
+only after admission and initial replay publication. Runner processes reach
+Redis through the authenticated Runtime Host and need no Redis credentials.
+`-shared-state=false` is for isolated single-process tests with no Redis.
 
 Generate a private `INNER_API_KEY` and configure the same value on the API,
 workers, Runner and Runtime Host. For a single local instance, set:
@@ -136,9 +147,11 @@ The API applies policy, quota, rate and Start input checks before dispatch.
 Unsupported requests and transport errors surface to the caller. No local
 executor retries the graph. Drain old workers and settle existing local
 pauses before upgrading; Runner cannot claim legacy checkpoints.
-Replay is bounded by the runner's in-memory window. Completed runs use database
-history. This does not provide routing across a pool of interchangeable
-runner processes.
+Hosted replay keeps the latest 512 events or 4 MiB per attempt in Redis.
+The terminal window expires after five minutes. Status falls back to SQL;
+missing historical chunks cannot be reconstructed. Stop intent is durable
+in SQL and signaled via Redis. The executing process checks every three
+seconds. A failed direct Stop RPC alone never marks the attempt stopped.
 
 ### Standalone scheduling handoff
 
@@ -230,9 +243,11 @@ prevents graph execution. After a successful start, Go chooses completion
 calls `FinishRun` before reporting a terminal result. Start and finish have
 five-second timeouts, model streams 90 seconds. Go allows twelve seconds for settlement.
 
-Failed callbacks are surfaced without retry. A lost response or process crash
-can leave durable state uncertain, including a running attempt after a
-successful claim. Automatic reconciliation remains pending.
+If a process dies after admission, the Runtime Host checks for overdue attempts
+every 15 seconds. Recovery waits for the hard execution timeout plus 60 seconds,
+then conditionally settles the same task and epoch as failed (or stopped when
+requested). This does not migrate a live Python process or repeat external
+side effects. Legacy attempts without a reported timeout have no deadline.
 The API includes a [local host](../api/app_runtime_server.py).
 The HTTP and Celery entrypoints do not start it.
 

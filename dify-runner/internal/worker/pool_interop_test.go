@@ -176,11 +176,11 @@ func (h *hostedStateStub) SaveChatMessage(_ context.Context, req *rt.SaveChatMes
 	return &rt.Empty{}, nil
 }
 
-func (h *hostedStateStub) FinishRun(_ context.Context, req *rt.FinishRunRequest) (*rt.Empty, error) {
+func (h *hostedStateStub) FinishRun(_ context.Context, req *rt.FinishRunRequest) (*rt.FinishRunResponse, error) {
 	h.mu.Lock()
 	h.finishedStatus = req.GetStatus()
 	h.mu.Unlock()
-	return &rt.Empty{}, nil
+	return &rt.FinishRunResponse{}, nil
 }
 
 func TestHostedWorkerPoolReusesPIDAcrossGRPC(t *testing.T) {
@@ -429,12 +429,12 @@ func (a *authCheckingInsecureHost) StartRun(ctx context.Context, req *rt.StartRu
 	}, nil
 }
 
-func (a *authCheckingInsecureHost) FinishRun(ctx context.Context, _ *rt.FinishRunRequest) (*rt.Empty, error) {
+func (a *authCheckingInsecureHost) FinishRun(ctx context.Context, _ *rt.FinishRunRequest) (*rt.FinishRunResponse, error) {
 	vals := metadata.ValueFromIncomingContext(ctx, "x-inner-api-key")
 	if len(vals) != 1 || vals[0] != a.wantKey {
 		return nil, status.Error(codes.Unauthenticated, "missing x-inner-api-key")
 	}
-	return &rt.Empty{}, nil
+	return &rt.FinishRunResponse{}, nil
 }
 
 func TestDecoupledInsecureRuntimeEndpoint(t *testing.T) {

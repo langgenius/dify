@@ -23,7 +23,7 @@ from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.runtime import VariablePool
 from libs.datetime_utils import ensure_naive_utc
-from models.dataset import SegmentAttachmentBinding
+from models.dataset import AppDatasetJoin, SegmentAttachmentBinding
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import UploadFile
 from models.workflow import Workflow, WorkflowRun
@@ -163,6 +163,7 @@ def build_runtime_server(
         try:
             response = make_request(
                 method="GET",
+                headers={"Accept-Encoding": "identity"},
                 url=url,
                 max_retries=2,
                 stream_response=True,
@@ -176,6 +177,8 @@ def build_runtime_server(
         try:
             if response.status_code >= 400:
                 raise RuntimeExecutionError(f"Remote file returned HTTP {response.status_code}")
+            if response.headers.get("content-encoding", "").strip().lower() not in ("", "identity"):
+                raise RuntimeExecutionError("Unsupported remote file encoding")
             yield from response.iter_bytes()
         except httpx.RequestError as exc:
             raise RuntimeExecutionError("Remote file stream failed") from exc
@@ -189,7 +192,9 @@ def build_runtime_server(
             rows = session.execute(
                 select(SegmentAttachmentBinding, UploadFile)
                 .join(UploadFile, UploadFile.id == SegmentAttachmentBinding.attachment_id)
+                .join(AppDatasetJoin, AppDatasetJoin.dataset_id == SegmentAttachmentBinding.dataset_id)
                 .where(
+                    AppDatasetJoin.app_id == run.revision.app_id,
                     SegmentAttachmentBinding.segment_id.in_(segment_ids),
                     SegmentAttachmentBinding.tenant_id == run.revision.tenant_id,
                     UploadFile.tenant_id == run.revision.tenant_id,
@@ -256,7 +261,7 @@ def build_runtime_server(
         moderate_input=moderate_input,
         moderate_output=moderate_output,
         list_metadata_fields=list_metadata_fields,
-        load_attachments=effective_load_attachments,
+        load_attachments=effective_load_attachments if policy.allow_knowledge else None,
         write_tool_file=write_tool_file,
         read_remote_url=effective_read_remote_url,
         on_new_conversation=on_new_conversation,
@@ -266,7 +271,11 @@ def build_runtime_server(
         evaluation_cancelled=evaluation_cancelled,
         pipeline_handler=build_pipeline_handler(sessions, pipeline_app),
     )
-    server = grpc.server(ThreadPoolExecutor(max_workers=8), maximum_concurrent_rpcs=32)
+    server = grpc.server(
+        ThreadPoolExecutor(max_workers=32),
+        maximum_concurrent_rpcs=32,
+        options=(("grpc.max_receive_message_length", 8 << 20),),
+    )
     rpc.add_RuntimeDiscoveryServiceServicer_to_server(host, server)
     rpc.add_RevisionServiceServicer_to_server(host, server)
     rpc.add_ExecutionStateServiceServicer_to_server(host, server)

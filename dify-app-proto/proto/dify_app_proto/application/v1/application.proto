@@ -325,6 +325,7 @@ message AttachStreamRequest {
   bool continue_on_pause = 4;
   string app_id = 5; // Required by hosted callers.
   string tenant_id = 6; // Enforces tenant isolation alongside app_id and run_id.
+  string expected_task_id = 7; // Reject a cursor from a superseded attempt.
 }
 
 message GetRunStatusRequest {
@@ -398,6 +399,7 @@ message StopRequest {
   int64 expected_runner_epoch = 3;
   string reason = 4;
   string tenant_id = 5;
+  string expected_task_id = 6;
 }
 
 message ResumeRunRequest {

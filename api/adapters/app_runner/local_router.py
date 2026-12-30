@@ -13,6 +13,7 @@ from models.workflow import WorkflowRun
 from repositories.workflow_run_route_repository import SQLAlchemyWorkflowRunRouteRepository
 from services.app_runtime import is_standalone_pause_key
 from services.app_runtime.ports import (
+    SHARED_RUNNER_ID,
     Router,
     WorkflowRunRouteStore,
     owns_initial_run_ids,
@@ -94,6 +95,8 @@ class LocalRouter(Router):
             if backend != routing.BACKEND_KIND_STANDALONE:
                 return routing.ResolveRunResponse(found=False)
             endpoint = route.runner_endpoint
+            if route.runner_id == SHARED_RUNNER_ID:
+                endpoint = dify_config.APP_RUNNER_ENDPOINT or endpoint
             if backend == routing.BACKEND_KIND_STANDALONE and not endpoint:
                 endpoint = dify_config.APP_RUNNER_ENDPOINT or ""
             return routing.ResolveRunResponse(
@@ -170,7 +173,8 @@ class LocalRouter(Router):
         )
         if standalone:
             endpoint = (
-                self._resume_endpoint_resolver()
+                (dify_config.APP_RUNNER_ENDPOINT if route is not None and route.runner_id == SHARED_RUNNER_ID else "")
+                or self._resume_endpoint_resolver()
                 or (route.runner_endpoint if route is not None else "")
                 or (dify_config.APP_RUNNER_ENDPOINT or "")
             )

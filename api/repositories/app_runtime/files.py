@@ -16,6 +16,7 @@ from configs import dify_config
 from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
 from enums.creator import CreatorUserRole
 from models.model import EndUser, UploadFile
+from models.tools import ToolFile
 from models.workflow import (
     Workflow,
 )
@@ -210,14 +211,44 @@ def run_file_grants(
 ) -> list[Upload]:
     """Bind declared and submitted uploads to the admitted actor in the start transaction."""
     top_local_file_ids: set[str] = set()
+    tool_ids: set[str] = set()
     for item in top_files:
-        if item.get("transfer_method") == "local_file":
+        method = item.get("transfer_method") or "local_file"
+        if method == "remote_url":
+            if any(item.get(key) for key in ("upload_file_id", "tool_file_id", "related_id")):
+                raise MissingPublicationError("Invalid remote file")
+            continue
+        if method == "tool_file" and not item.get("upload_file_id"):
+            fid = item.get("tool_file_id") or item.get("related_id")
+            ids = tool_ids
+        elif method == "local_file" and not item.get("tool_file_id"):
             fid = item.get("upload_file_id") or item.get("related_id") or resolve_local_file_record_id(item)
-            if isinstance(fid, str) and fid:
-                top_local_file_ids.add(fid)
+            ids = top_local_file_ids
+        else:
+            raise MissingPublicationError("Invalid file reference")
+        if not isinstance(fid, str) or not fid or (item.get("related_id") and item["related_id"] != fid):
+            raise MissingPublicationError("Invalid file reference")
+        ids.add(fid)
+    if tool_ids:
+        if not policy.allow_uploads or len(tool_ids) > 32:
+            raise UnsupportedWorkflowError("Standalone uploads unavailable")
+        owned = session.scalars(
+            select(ToolFile.id).where(
+                ToolFile.id.in_(tool_ids),
+                ToolFile.tenant_id == run.revision.tenant_id,
+                ToolFile.agent_run_id.is_(None),
+                ToolFile.user_id == run.end_user_id,
+            )
+        )
+        if set(owned) != tool_ids:
+            raise MissingPublicationError("Tool file unavailable")
     if publication.tools and not policy.allow_tools:
         uploads = _text_uploads(
-            policy, session, run, set(named_uploads(workflow.graph, inputs).values()), created_by_role=role
+            policy,
+            session,
+            run,
+            set(named_uploads(workflow.graph, inputs).values()) | top_local_file_ids,
+            created_by_role=role,
         )
     else:
         input_file_ids = (

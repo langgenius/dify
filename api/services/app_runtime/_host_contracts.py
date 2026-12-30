@@ -335,6 +335,7 @@ class RunnerOwner:
     runner_id: str = ""
     endpoint: str = ""
     runner_epoch: int = 0
+    timeout_seconds: int = 0
 
 
 @dataclass(frozen=True)
@@ -515,6 +516,8 @@ class KnowledgeSearch(BaseModel):
     model_config = ConfigDict(frozen=True)
     node_id: str = Field(min_length=1, max_length=255)
     query_variable_selector: tuple[str, ...] = Field(min_length=2, max_length=4)
+    query_attachment_selector: tuple[str, ...] = ()
+    attachment_ids: tuple[str, ...] = ()
     dataset_ids: tuple[UUID, ...] = Field(min_length=1, max_length=32)
     multiple_retrieval_config: RetrievalSettings | None = None
     single_retrieval_config: SingleRetrievalSettings | None = None
@@ -656,7 +659,15 @@ def knowledge_node_spec(graph: str, node_id: str) -> KnowledgeSearch:
         ]
         selector = tuple(data["query_variable_selector"])
         strict_start = len(nodes) == 3 and bool(starts) and selector[0] == starts[0]
-        spec = KnowledgeSearch.model_validate({**data, "node_id": node_id, "strict_start_query": strict_start})
+        spec = KnowledgeSearch.model_validate(
+            {
+                **data,
+                "node_id": node_id,
+                "strict_start_query": strict_start,
+                "query_attachment_selector": data.get("query_attachment_selector") or (),
+                "attachment_ids": (),
+            }
+        )
         if len(set(spec.dataset_ids)) != len(spec.dataset_ids):
             raise ValueError
         return spec
@@ -674,7 +685,9 @@ def knowledge_graph(graph: str) -> tuple[KnowledgeSearch, bytes]:
         (end,) = (n for n in nodes if n["data"]["type"] == BuiltinNodeTypes.END)
         s, k, e = start["id"], search["id"], end["id"]
         data = search["data"]
-        spec = KnowledgeSearch.model_validate({**data, "node_id": k, "strict_start_query": True})
+        spec = KnowledgeSearch.model_validate(
+            {**data, "node_id": k, "strict_start_query": True, "attachment_ids": (), "query_attachment_selector": ()}
+        )
         (variable,) = start["data"]["variables"]
         outputs = end["data"]["outputs"]
         if (
@@ -1086,7 +1099,7 @@ def chat_model(config: dict[str, JsonValue], *, llm_env_vars: Mapping[str, ChatM
         model = ChatModel.model_validate(config["model"])
     except (KeyError, ValidationError):
         raise UnsupportedWorkflowError("Unsupported chat model") from None
-    if not model.provider or not model.name or "{{" in json.dumps(model.completion_params):
+    if not model.provider or not model.name:
         raise UnsupportedWorkflowError("Static chat model required")
     return model
 
@@ -1224,6 +1237,21 @@ class RuntimePolicy:
     allow_agents: bool = False
 
 
+def _execution_metadata(config: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """Preserve Graphon control flow when projecting host-owned node configuration."""
+    fields = (
+        "container_id",
+        "iteration_id",
+        "loop_id",
+        "isInIteration",
+        "isInLoop",
+        "error_strategy",
+        "default_value",
+        "retry_config",
+    )
+    return {key: config[key] for key in fields if key in config}
+
+
 def published_dsl(
     graph: str,
     *,
@@ -1293,9 +1321,7 @@ def published_dsl(
                 "branch_mode": branch_mode,
                 "variable_selectors": cast(JsonValue, selectors),
             }
-            for opt_key in ("error_strategy", "default_value", "retry_config"):
-                if opt_key in config:
-                    projected_agent[opt_key] = config[opt_key]
+            projected_agent.update(_execution_metadata(config))
             exported_nodes.append(
                 {**node, "id": node_id, "data": projected_agent}
                 if isinstance(node, dict)
@@ -1306,7 +1332,17 @@ def published_dsl(
             model = chat_model(config, llm_env_vars=llm_env_vars)
             config = dict(config)
             config.pop("model_selector", None)
-            config["model"] = {"name": model.name, "provider": model.provider, "mode": model.mode}
+            projected_model: dict[str, JsonValue] = {"name": model.name, "provider": model.provider, "mode": model.mode}
+            # Graphon resolves templates against the live variable pool. Keep
+            # static parameters and stop sequences on the host.
+            templates: dict[str, JsonValue] = {
+                key: value
+                for key, value in model.completion_params.items()
+                if isinstance(value, str) and "{{#" in value
+            }
+            if templates:
+                projected_model["completion_params"] = templates
+            config["model"] = projected_model
             node = {**node, "data": config}
         elif (
             kind == BuiltinNodeTypes.CODE
@@ -1343,7 +1379,14 @@ def published_dsl(
             spec = knowledge_node_spec(graph, node_id)
             node = {
                 "id": node_id,
+                **({"parentId": node["parentId"]} if isinstance(node, dict) and "parentId" in node else {}),
                 "data": {
+                    **_execution_metadata(config),
+                    **(
+                        {"query_attachment_selector": list(spec.query_attachment_selector)}
+                        if spec.query_attachment_selector
+                        else {}
+                    ),
                     "type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL,
                     "title": config.get("title") or "Knowledge Retrieval",
                     "query_variable_selector": list(spec.query_variable_selector),
@@ -1382,9 +1425,7 @@ def published_dsl(
                 "query_attachment_selector": a_sel if valid_a else None,
                 "manual_filter_selectors": cast(JsonValue, manual_selectors),
             }
-            for opt_key in ("error_strategy", "default_value", "retry_config"):
-                if opt_key in config:
-                    projected_kr_v2[opt_key] = config[opt_key]
+            projected_kr_v2.update(_execution_metadata(config))
             node = (
                 {**node, "id": node_id, "data": projected_kr_v2}
                 if isinstance(node, dict)
@@ -1424,6 +1465,7 @@ def published_dsl(
                     "retry_config",
                 }
             }
+            projected_tool.update(_execution_metadata(config))
             projected_tool["tool_configurations"] = (
                 config.get("tool_configurations", {})
                 if config.get("provider_type") == ToolProviderKind.WORKFLOW

@@ -33,7 +33,7 @@ from dify_runner_core.file_runtime import FileGrantInfo
 
 from .execution import execute
 
-DEFAULT_MAX_RUNS = 200
+DEFAULT_MAX_RUNS = 1
 DEFAULT_MAX_RSS_BYTES = 512 << 20
 _THREAD_JOIN_TIMEOUT_S = 2.0
 
@@ -478,6 +478,7 @@ def handle(
                             runner_id=request.metadata.get("runner_id", ""),
                             endpoint=request.metadata.get("runner_endpoint", ""),
                             runner_epoch=int(request.metadata.get("runner_epoch", "0")),
+                            timeout_seconds=int(request.metadata.get("runner_timeout_seconds", "0")),
                         )
                     try:
                         context = client.state.StartRun(
@@ -1073,7 +1074,7 @@ def handle(
                         if payload.get("usage")
                         else b""
                     )
-                    client.state.FinishRun(
+                    settlement = client.state.FinishRun(
                         rt.FinishRunRequest(
                             identity=identity,
                             run_id=request.run_id,
@@ -1090,8 +1091,11 @@ def handle(
                         ),
                         timeout=5,
                     )
+                    if settlement.stopped:
+                        kind = "workflow_stopped"
+                        frame = encode(kind, {})
                     if decision:
-                        conn.sendall(encode("worker_settled", {}))
+                        conn.sendall(encode("worker_settled", {"stopped": settlement.stopped}))
                 except grpc_mod.RpcError:
                     finish_ok = False
                     frame = encode("workflow_failed", {"error": "FinishRun failed"})

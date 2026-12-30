@@ -2935,8 +2935,9 @@ type AttachStreamRequest struct {
 	AfterSeq             uint64                 `protobuf:"varint,2,opt,name=after_seq,json=afterSeq,proto3" json:"after_seq,omitempty"` // Exclusive cursor within this run.
 	IncludeStateSnapshot bool                   `protobuf:"varint,3,opt,name=include_state_snapshot,json=includeStateSnapshot,proto3" json:"include_state_snapshot,omitempty"`
 	ContinueOnPause      bool                   `protobuf:"varint,4,opt,name=continue_on_pause,json=continueOnPause,proto3" json:"continue_on_pause,omitempty"`
-	AppId                string                 `protobuf:"bytes,5,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`          // Required by hosted callers.
-	TenantId             string                 `protobuf:"bytes,6,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"` // Enforces tenant isolation alongside app_id and run_id.
+	AppId                string                 `protobuf:"bytes,5,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`                              // Required by hosted callers.
+	TenantId             string                 `protobuf:"bytes,6,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`                     // Enforces tenant isolation alongside app_id and run_id.
+	ExpectedTaskId       string                 `protobuf:"bytes,7,opt,name=expected_task_id,json=expectedTaskId,proto3" json:"expected_task_id,omitempty"` // Reject a cursor from a superseded attempt.
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -3009,6 +3010,13 @@ func (x *AttachStreamRequest) GetAppId() string {
 func (x *AttachStreamRequest) GetTenantId() string {
 	if x != nil {
 		return x.TenantId
+	}
+	return ""
+}
+
+func (x *AttachStreamRequest) GetExpectedTaskId() string {
+	if x != nil {
+		return x.ExpectedTaskId
 	}
 	return ""
 }
@@ -3484,6 +3492,7 @@ type StopRequest struct {
 	ExpectedRunnerEpoch int64                  `protobuf:"varint,3,opt,name=expected_runner_epoch,json=expectedRunnerEpoch,proto3" json:"expected_runner_epoch,omitempty"`
 	Reason              string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
 	TenantId            string                 `protobuf:"bytes,5,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	ExpectedTaskId      string                 `protobuf:"bytes,6,opt,name=expected_task_id,json=expectedTaskId,proto3" json:"expected_task_id,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -3549,6 +3558,13 @@ func (x *StopRequest) GetReason() string {
 func (x *StopRequest) GetTenantId() string {
 	if x != nil {
 		return x.TenantId
+	}
+	return ""
+}
+
+func (x *StopRequest) GetExpectedTaskId() string {
+	if x != nil {
+		return x.ExpectedTaskId
 	}
 	return ""
 }
@@ -4460,14 +4476,15 @@ const file_dify_app_proto_application_v1_application_proto_rawDesc = "" +
 	"\a_statusB\n" +
 	"\n" +
 	"\b_message\"\x06\n" +
-	"\x04Ping\"\xdf\x01\n" +
+	"\x04Ping\"\x89\x02\n" +
 	"\x13AttachStreamRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1b\n" +
 	"\tafter_seq\x18\x02 \x01(\x04R\bafterSeq\x124\n" +
 	"\x16include_state_snapshot\x18\x03 \x01(\bR\x14includeStateSnapshot\x12*\n" +
 	"\x11continue_on_pause\x18\x04 \x01(\bR\x0fcontinueOnPause\x12\x15\n" +
 	"\x06app_id\x18\x05 \x01(\tR\x05appId\x12\x1b\n" +
-	"\ttenant_id\x18\x06 \x01(\tR\btenantId\"`\n" +
+	"\ttenant_id\x18\x06 \x01(\tR\btenantId\x12(\n" +
+	"\x10expected_task_id\x18\a \x01(\tR\x0eexpectedTaskId\"`\n" +
 	"\x13GetRunStatusRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x1b\n" +
@@ -4526,13 +4543,14 @@ const file_dify_app_proto_application_v1_application_proto_rawDesc = "" +
 	"\r_total_tokensB\x0e\n" +
 	"\f_total_stepsB\r\n" +
 	"\v_created_atB\x0e\n" +
-	"\f_finished_at\"\xa4\x01\n" +
+	"\f_finished_at\"\xce\x01\n" +
 	"\vStopRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x122\n" +
 	"\x15expected_runner_epoch\x18\x03 \x01(\x03R\x13expectedRunnerEpoch\x12\x16\n" +
 	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x1b\n" +
-	"\ttenant_id\x18\x05 \x01(\tR\btenantId\"\x99\x04\n" +
+	"\ttenant_id\x18\x05 \x01(\tR\btenantId\x12(\n" +
+	"\x10expected_task_id\x18\x06 \x01(\tR\x0eexpectedTaskId\"\x99\x04\n" +
 	"\x10ResumeRunRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x15\n" +
 	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12\x1d\n" +

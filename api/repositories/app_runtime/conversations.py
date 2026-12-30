@@ -36,6 +36,7 @@ from services.app_runtime import (
 )
 
 from .admission import Admission, StartRequest
+from .scope import active_snapshot, run_message_scope
 
 type AnnotationLookup = Callable[[Session, str, str, Message, str, str, str], dict[str, JsonValue] | None]
 
@@ -47,7 +48,7 @@ class ChatStart:
     conv_vars_json: bytes = b"{}"
     history: tuple[ChatTurn, ...] = ()
     is_new_conversation: bool = False
-    short_circuit_response: bytes = b""
+    lookup_annotation: bool = False
     moderation_policy: bytes = b""
     dialogue_count: int = 0
     clean_query: str = ""
@@ -83,13 +84,14 @@ class _ChatTurnBuilder:
         )
         message = self._message(session, req, actor, conversation.id, clean_query, started_at)
         self._attachments(session, req, actor, message.id)
+        annotation = actor.workflow.features_dict.get("annotation_reply")
         return ChatStart(
             conversation.id,
             message.id,
             variables,
             history,
             is_new,
-            self._annotation(session, req, actor, message, clean_query),
+            not req.is_draft and isinstance(annotation, Mapping) and bool(annotation.get("enabled")),
             self._moderation(actor.workflow),
             count,
             clean_query,
@@ -232,10 +234,14 @@ class _ChatTurnBuilder:
                 tf_tm = str(tf_item.get("transfer_method") or "local_file")
                 tf_type = str(tf_item.get("type") or "document")
                 tf_uid = (
-                    tf_item.get("upload_file_id")
-                    or tf_item.get("tool_file_id")
-                    or tf_item.get("related_id")
-                    or resolve_local_file_record_id(tf_item)
+                    None
+                    if tf_tm == "remote_url"
+                    else (
+                        tf_item.get("upload_file_id")
+                        or tf_item.get("tool_file_id")
+                        or tf_item.get("related_id")
+                        or resolve_local_file_record_id(tf_item)
+                    )
                 )
                 tf_url = tf_item.get("url") or tf_item.get("remote_url")
                 user_msg_files.append(
@@ -267,27 +273,24 @@ class _ChatTurnBuilder:
 
         return moderation_policy
 
-    def _annotation(
-        self, session: Session, req: StartRequest, actor: Admission, message: Message, clean_query: str
-    ) -> bytes:
+    def annotation(self, session: Session, req: StartRequest, chat: ChatStart) -> bytes:
+        """Run optional vector search after admission releases its publication and conversation locks."""
         short_circuit_response = b""
-        ann_cfg = actor.workflow.features_dict.get("annotation_reply")
-        if (
-            not req.is_draft
-            and self._query_annotation_reply is not None
-            and isinstance(ann_cfg, Mapping)
-            and ann_cfg.get("enabled")
-        ):
+        if self._query_annotation_reply is not None:
+            message = session.scalar(select(Message).where(*run_message_scope(req.run), Message.id == chat.msg_id))
+            if message is None:
+                raise MissingPublicationError("Message unavailable")
             hit = self._query_annotation_reply(
                 session,
                 req.run.revision.tenant_id,
                 req.run.revision.app_id,
                 message,
-                clean_query,
+                chat.clean_query,
                 req.run.end_user_id,
                 str(req.effective_invoke),
             )
             if hit is not None:
+                active_snapshot(session, req.run)
                 ann_answer = str(hit.get("answer") or "")
                 ann_meta = hit.get("chat_metadata") if isinstance(hit.get("chat_metadata"), dict) else {}
                 message.answer = ann_answer

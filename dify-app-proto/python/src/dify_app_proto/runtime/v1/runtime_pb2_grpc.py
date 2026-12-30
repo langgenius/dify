@@ -178,6 +178,26 @@ class ExecutionStateServiceStub(object):
         Args:
             channel: A grpc.Channel.
         """
+        self.PublishReplay = channel.unary_unary(
+                '/dify.runtime.v1.ExecutionStateService/PublishReplay',
+                request_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.ReplayUpdate.SerializeToString,
+                response_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.Empty.FromString,
+                _registered_method=True)
+        self.ReadReplay = channel.unary_unary(
+                '/dify.runtime.v1.ExecutionStateService/ReadReplay',
+                request_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.ReplayQuery.SerializeToString,
+                response_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.ReplayPage.FromString,
+                _registered_method=True)
+        self.RequestStop = channel.unary_unary(
+                '/dify.runtime.v1.ExecutionStateService/RequestStop',
+                request_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.ReplayStop.SerializeToString,
+                response_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.CheckStopResponse.FromString,
+                _registered_method=True)
+        self.CheckStop = channel.unary_unary(
+                '/dify.runtime.v1.ExecutionStateService/CheckStop',
+                request_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.CheckStopRequest.SerializeToString,
+                response_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.CheckStopResponse.FromString,
+                _registered_method=True)
         self.StartRun = channel.unary_unary(
                 '/dify.runtime.v1.ExecutionStateService/StartRun',
                 request_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.StartRunRequest.SerializeToString,
@@ -186,7 +206,7 @@ class ExecutionStateServiceStub(object):
         self.FinishRun = channel.unary_unary(
                 '/dify.runtime.v1.ExecutionStateService/FinishRun',
                 request_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.FinishRunRequest.SerializeToString,
-                response_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.Empty.FromString,
+                response_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.FinishRunResponse.FromString,
                 _registered_method=True)
         self.SaveNodeExecution = channel.unary_unary(
                 '/dify.runtime.v1.ExecutionStateService/SaveNodeExecution',
@@ -242,6 +262,30 @@ class ExecutionStateServiceStub(object):
 
 class ExecutionStateServiceServicer(object):
     """Missing associated documentation comment in .proto file."""
+
+    def PublishReplay(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ReadReplay(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RequestStop(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def CheckStop(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
 
     def StartRun(self, request, context):
         """Missing associated documentation comment in .proto file."""
@@ -318,6 +362,26 @@ class ExecutionStateServiceServicer(object):
 
 def add_ExecutionStateServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
+            'PublishReplay': grpc.unary_unary_rpc_method_handler(
+                    servicer.PublishReplay,
+                    request_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.ReplayUpdate.FromString,
+                    response_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.Empty.SerializeToString,
+            ),
+            'ReadReplay': grpc.unary_unary_rpc_method_handler(
+                    servicer.ReadReplay,
+                    request_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.ReplayQuery.FromString,
+                    response_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.ReplayPage.SerializeToString,
+            ),
+            'RequestStop': grpc.unary_unary_rpc_method_handler(
+                    servicer.RequestStop,
+                    request_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.ReplayStop.FromString,
+                    response_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.CheckStopResponse.SerializeToString,
+            ),
+            'CheckStop': grpc.unary_unary_rpc_method_handler(
+                    servicer.CheckStop,
+                    request_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.CheckStopRequest.FromString,
+                    response_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.CheckStopResponse.SerializeToString,
+            ),
             'StartRun': grpc.unary_unary_rpc_method_handler(
                     servicer.StartRun,
                     request_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.StartRunRequest.FromString,
@@ -326,7 +390,7 @@ def add_ExecutionStateServiceServicer_to_server(servicer, server):
             'FinishRun': grpc.unary_unary_rpc_method_handler(
                     servicer.FinishRun,
                     request_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.FinishRunRequest.FromString,
-                    response_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.Empty.SerializeToString,
+                    response_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.FinishRunResponse.SerializeToString,
             ),
             'SaveNodeExecution': grpc.unary_unary_rpc_method_handler(
                     servicer.SaveNodeExecution,
@@ -390,6 +454,114 @@ class ExecutionStateService(object):
     """Missing associated documentation comment in .proto file."""
 
     @staticmethod
+    def PublishReplay(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/dify.runtime.v1.ExecutionStateService/PublishReplay',
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.ReplayUpdate.SerializeToString,
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ReadReplay(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/dify.runtime.v1.ExecutionStateService/ReadReplay',
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.ReplayQuery.SerializeToString,
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.ReplayPage.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RequestStop(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/dify.runtime.v1.ExecutionStateService/RequestStop',
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.ReplayStop.SerializeToString,
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.CheckStopResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CheckStop(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/dify.runtime.v1.ExecutionStateService/CheckStop',
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.CheckStopRequest.SerializeToString,
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.CheckStopResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
     def StartRun(request,
             target,
             options=(),
@@ -432,7 +604,7 @@ class ExecutionStateService(object):
             target,
             '/dify.runtime.v1.ExecutionStateService/FinishRun',
             dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.FinishRunRequest.SerializeToString,
-            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.Empty.FromString,
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.FinishRunResponse.FromString,
             options,
             channel_credentials,
             insecure,

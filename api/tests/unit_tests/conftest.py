@@ -174,6 +174,25 @@ def _patch_redis_clients() -> Iterator[None]:
         yield
 
 
+@pytest.fixture
+def runner_redis(_patch_redis_clients: None, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Opt in only the runner adapters to an isolated Redis socket for process tests."""
+    socket = os.getenv("DIFY_RUNNER_TEST_REDIS_SOCKET")
+    if not socket:
+        yield
+        return
+    from redis import Redis
+
+    from adapters.app_runner import coordination, replay
+
+    store = ext_redis.RedisClientWrapper()
+    with Redis(unix_socket_path=socket) as client:
+        store.initialize(client)
+        monkeypatch.setattr(replay, "redis_client", store)
+        monkeypatch.setattr(coordination, "redis_client", store)
+        yield
+
+
 @pytest.fixture(autouse=True)
 def reset_redis_mock(_patch_redis_clients: None) -> None:
     """Reset the shared Redis mock after per-test client rebinding."""

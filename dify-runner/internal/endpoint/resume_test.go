@@ -70,9 +70,9 @@ type recordingExecState struct {
 	finished []*rt.FinishRunRequest
 }
 
-func (r *recordingExecState) FinishRun(_ context.Context, req *rt.FinishRunRequest, _ ...grpc.CallOption) (*rt.Empty, error) {
+func (r *recordingExecState) FinishRun(_ context.Context, req *rt.FinishRunRequest, _ ...grpc.CallOption) (*rt.FinishRunResponse, error) {
 	r.finished = append(r.finished, req)
-	return &rt.Empty{}, nil
+	return &rt.FinishRunResponse{}, nil
 }
 
 func TestResumeReservesBeforeClaim(t *testing.T) {
@@ -108,7 +108,7 @@ func TestResumeReservesBeforeClaim(t *testing.T) {
 		t.Fatalf("expected post-claim validation error to settle claimed attempt FAILED, got %+v", execState.finished)
 	}
 	s.Wait()
-	if s.active != 0 || len(s.claiming) != 0 || s.runs[req.RunId] != nil {
+	if s.active != 0 || len(s.claiming) != 0 || s.runs[s.sessionKey(req.Actor.GetTenantId(), req.AppId, req.RunId)] != nil {
 		t.Fatal("invalid claim retained admission")
 	}
 }
@@ -118,9 +118,9 @@ type fakeExecState struct {
 	finished []*rt.FinishRunRequest
 }
 
-func (f *fakeExecState) FinishRun(_ context.Context, req *rt.FinishRunRequest, _ ...grpc.CallOption) (*rt.Empty, error) {
+func (f *fakeExecState) FinishRun(_ context.Context, req *rt.FinishRunRequest, _ ...grpc.CallOption) (*rt.FinishRunResponse, error) {
 	f.finished = append(f.finished, req)
-	return &rt.Empty{}, nil
+	return &rt.FinishRunResponse{}, nil
 }
 
 type claimedThenInvalid struct {

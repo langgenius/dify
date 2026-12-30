@@ -79,7 +79,7 @@ func (p *Pool) Done() <-chan struct{} { return p.done }
 
 // DefaultMaxRuns is the default number of clean executions a worker serves
 // before retiring to bound memory growth. Setting maxRuns=1 enforces strict single-use.
-const DefaultMaxRuns = 200
+const DefaultMaxRuns = 1
 
 // Start waits until the supervisor has preloaded Graphon and filled all slots.
 // Runtime callbacks are restricted to a configured loopback port.

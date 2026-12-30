@@ -11,6 +11,10 @@ from dify_app_proto.routing.v1 import routing_pb2 as routing
 
 from ._host_contracts import Revision, Run
 
+# A logical service with SQL-fenced attempts. Health probes identify only
+# the replica answering that particular RPC, never the owner of a run.
+SHARED_RUNNER_ID = "shared"
+
 
 class Application(Protocol):
     """Common execution subset supported by local and standalone runtimes."""

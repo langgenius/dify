@@ -1,5 +1,7 @@
 """Shared actor, revision and workflow run predicates for a caller-owned SQL session."""
 
+from datetime import timedelta
+
 from dify_runner_core.constants import (
     ToolProviderKind,
 )
@@ -8,7 +10,7 @@ from dify_runner_core.triggers import (
     TRIGGER_SCHEDULE_NODE_TYPE,
     TRIGGER_WEBHOOK_NODE_TYPE,
 )
-from sqlalchemy import ColumnElement, exists, or_, select
+from sqlalchemy import ColumnElement, exists, or_, select, update
 from sqlalchemy.orm import Session
 
 from core.app.entities.app_invoke_entities import (
@@ -17,6 +19,7 @@ from core.app.entities.app_invoke_entities import (
 from enums import WorkflowKind
 from enums.creator import CreatorUserRole
 from graphon.enums import BuiltinNodeTypes, WorkflowExecutionStatus
+from libs.datetime_utils import naive_utc_now
 from models.account import Account, TenantAccountJoin
 from models.enums import (
     AppStatus,
@@ -29,6 +32,7 @@ from models.workflow import (
     Workflow,
     WorkflowDraftVariable,
     WorkflowRun,
+    WorkflowRunRoute,
     WorkflowType,
 )
 from repositories.app_definition_query_repository import load_published_workflow
@@ -533,7 +537,17 @@ def active_snapshot(session: Session, run: Run):
     return row
 
 
-def upsert_route(session: Session, run: Run, owner: RunnerOwner | None) -> None:
+def attempt_route(run: Run):
+    """Scope mutable route data to the current attempt, including after resume."""
+    return (
+        WorkflowRunRoute.workflow_run_id == run.run_id,
+        WorkflowRunRoute.tenant_id == run.revision.tenant_id,
+        WorkflowRunRoute.app_id == run.revision.app_id,
+        WorkflowRunRoute.task_id == run.task_id,
+    )
+
+
+def upsert_route(session: Session, run: Run, owner: RunnerOwner | None, *, trace_context: str | None = None) -> None:
     """Persist current standalone attempt ownership atomically with the run state transition."""
 
     from dify_app_proto.routing.v1 import routing_pb2 as routing
@@ -558,3 +572,12 @@ def upsert_route(session: Session, run: Run, owner: RunnerOwner | None) -> None:
         session, route=route, backend_name="standalone", expected_runner_epoch=0, previous_task_id=""
     ):
         raise RunConflictError("Run route scope mismatch")
+    # The runner enforces a hard timeout even if disconnected. Allow an extra
+    # minute for final delivery. Legacy runners have no known upper bound.
+    deadline = (
+        naive_utc_now() + timedelta(seconds=owner.timeout_seconds + 60) if owner and owner.timeout_seconds else None
+    )
+    stmt = update(WorkflowRunRoute).where(*attempt_route(run)).values(execution_deadline=deadline)
+    if not run.attempt_id:
+        stmt = stmt.values(trace_context=trace_context)
+    session.execute(stmt)

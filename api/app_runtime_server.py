@@ -256,9 +256,38 @@ def main() -> None:
     server.start()
     logging.getLogger(__name__).info("app_runtime_server listening on %s", bind_addr)
     try:
-        server.wait_for_termination()
+        while server.wait_for_termination(timeout=15):
+            with app.app_context():
+                try:
+                    recover_expired_attempts(sessions)
+                except Exception:
+                    logging.getLogger(__name__).exception("Standalone deadline scan failed")
     finally:
         server.stop(5).wait()
+
+
+def recover_expired_attempts(sessions: sessionmaker[Session]) -> None:
+    """Every host can recover an abandoned attempt, including after a full restart."""
+    from adapters.app_runner.coordination import acquire_sweep_slot
+    from extensions.ext_application_services import application_agent_call_launch
+    from repositories.app_runtime.runs import SQLWorkflowRunStore
+    from services.app_task_service import AppTaskService
+
+    if not acquire_sweep_slot():
+        return
+    for run, epoch in SQLWorkflowRunStore.expired_attempts(sessions):
+        try:
+            if SQLWorkflowRunStore.expire(sessions, run, epoch):
+                launch = application_agent_call_launch()
+                if launch is not None:
+                    launch.close_workflow_run(
+                        tenant_id=run.revision.tenant_id, app_id=run.revision.app_id, workflow_run_id=run.run_id
+                    )
+                AppTaskService._cancel_stopped_external_agents(
+                    tenant_id=run.revision.tenant_id, app_id=run.revision.app_id, workflow_run_id=run.run_id
+                )
+        except Exception:
+            logging.getLogger(__name__).exception("Standalone recovery failed run_id=%s", run.run_id)
 
 
 def build_search(app: Flask, retriever: KnowledgeRetriever) -> RetrieveKnowledge:
@@ -332,6 +361,7 @@ def build_search(app: Flask, retriever: KnowledgeRetriever) -> RetrieveKnowledge
                     user_from="end-user",
                     dataset_ids=[str(uid) for uid in spec.dataset_ids],
                     query=query,
+                    attachment_ids=list(spec.attachment_ids) or None,
                     retrieval_mode=mode,
                     model_provider=model_provider,
                     model_name=model_name,
@@ -774,30 +804,14 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
                     or {p.name for p in schema} != parameters.keys()
                 ):
                     raise UnsupportedWorkflowError("Unsupported tool schema")
-            from core.app.file_access import DatabaseFileAccessController
-            from factories import file_factory
+            from core.app.file_access import FileAccessScope, bind_file_access_scope
 
-            file_ctrl = DatabaseFileAccessController()
-
-            def _hydrate_tool_param(val: object) -> object:
-                if isinstance(val, dict) and (
-                    val.get("dify_model_identity") == "__dify__file__"
-                    or val.get("transfer_method") in {"local_file", "remote_url", "tool_file"}
-                ):
-                    return file_factory.build_from_mapping(
-                        mapping=val,
-                        tenant_id=run.revision.tenant_id,
-                        access_controller=file_ctrl,
-                    )
-                if isinstance(val, list):
-                    return [_hydrate_tool_param(item) for item in val]
-                if isinstance(val, dict):
-                    return {k: _hydrate_tool_param(v) for k, v in val.items()}
-                return val
-
-            merged_params: dict[str, object] = dict(spec.tool_configurations)
-            merged_params.update({k: _hydrate_tool_param(v) for k, v in parameters.items()})
-            with sessions.begin() as session:
+            scope = FileAccessScope(
+                tenant_id=run.revision.tenant_id, user_id=run.end_user_id, user_from=u_from, invoke_from=inv_from
+            )
+            with bind_file_access_scope(scope), sessions() as session:
+                merged_params: dict[str, object] = dict(spec.tool_configurations)
+                merged_params.update({k: _hydrate_host_value(v, run.revision.tenant_id) for k, v in parameters.items()})
                 raw_messages = ToolEngine.generic_invoke(
                     session=session,
                     tool=tool,
@@ -818,7 +832,7 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
                     messages,
                     tenant_id=run.revision.tenant_id,
                     text_only=not spec.allow_dynamic_params,
-                    session=session,
+                    sessions=sessions,
                 )
 
     return stream_tool
@@ -840,7 +854,11 @@ def _extract_tool_file_payload(
     tfid = meta.get("tool_file_id")
     if isinstance(tfid, str) and tfid:
         payload["tool_file_id"] = tfid
-        tf = session.scalar(select(ToolFile).where(ToolFile.id == tfid, ToolFile.tenant_id == tenant_id))
+        tf = session.scalar(
+            select(ToolFile).where(
+                ToolFile.id == tfid, ToolFile.tenant_id == tenant_id, ToolFile.agent_run_id.is_(None)
+            )
+        )
         if tf is not None:
             ext = resolve_extension(filename=tf.name, mimetype=tf.mimetype)
             signed_uri = sign_tool_file_uri(tool_file_id=tf.id, extension=ext)
@@ -889,9 +907,13 @@ def _tool_output_events(
     messages: Iterator[ToolInvokeMessage],
     *,
     text_only: bool,
-    session: Session,
+    sessions: sessionmaker[Session],
     tenant_id: str,
 ) -> Iterator[str | ToolOutputEvent]:
+    def file_payload(meta: dict[str, object] | None) -> dict[str, JsonValue] | None:
+        with sessions() as reader:
+            return _extract_tool_file_payload(meta, reader, tenant_id)
+
     for message in messages:
         if message.type == ToolInvokeMessage.MessageType.TEXT and isinstance(
             message.message, ToolInvokeMessage.TextMessage
@@ -912,7 +934,7 @@ def _tool_output_events(
             yield ToolOutputEvent(
                 event_type="link",
                 text=message.message.text,
-                payload=_extract_tool_file_payload(message.meta, session, tenant_id),
+                payload=file_payload(message.meta),
             )
         elif message.type == ToolInvokeMessage.MessageType.VARIABLE and isinstance(
             message.message, ToolInvokeMessage.VariableMessage
@@ -931,7 +953,7 @@ def _tool_output_events(
             yield ToolOutputEvent(
                 event_type="image_link",
                 text=message.message.text,
-                payload=_extract_tool_file_payload(message.meta, session, tenant_id),
+                payload=file_payload(message.meta),
             )
         elif message.type == ToolInvokeMessage.MessageType.BINARY_LINK and isinstance(
             message.message, ToolInvokeMessage.TextMessage
@@ -939,15 +961,15 @@ def _tool_output_events(
             yield ToolOutputEvent(
                 event_type="binary_link",
                 text=message.message.text,
-                payload=_extract_tool_file_payload(message.meta, session, tenant_id),
+                payload=file_payload(message.meta),
             )
         elif message.type == ToolInvokeMessage.MessageType.FILE:
-            file_payload = _extract_tool_file_payload(message.meta, session, tenant_id) or {}
+            payload = file_payload(message.meta) or {}
             marker = (
                 message.message.file_marker if isinstance(message.message, ToolInvokeMessage.FileMessage) else "file"
             )
-            file_payload["file_marker"] = marker
-            yield ToolOutputEvent(event_type="file", payload=file_payload)
+            payload["file_marker"] = marker
+            yield ToolOutputEvent(event_type="file", payload=payload)
 
 
 def build_code_executor() -> ExecuteCode:
@@ -996,6 +1018,8 @@ def _merge_request_headers(headers: tuple[tuple[str, str], ...]) -> dict[str, st
         else:
             sep = "; " if lower == "cookie" else ", "
             merged[existing_key] = f"{merged[existing_key]}{sep}{value}"
+    merged.pop(canonical_keys.get("accept-encoding", "Accept-Encoding"), None)
+    merged["Accept-Encoding"] = "identity"
     return merged
 
 
@@ -1026,6 +1050,8 @@ def build_http_proxy() -> HttpProxy:
 
         body = bytearray()
         try:
+            if response.headers.get("content-encoding", "").strip().lower() not in ("", "identity"):
+                raise RuntimeExecutionError("Unsupported HTTP response encoding")
             for chunk in response.iter_bytes():
                 if len(body) + len(chunk) > _MAX_HTTP_PROXY_RESPONSE_BYTES:
                     raise RuntimeExecutionError("HTTP response too large")
@@ -1220,22 +1246,6 @@ def build_retrieve_knowledge_v2(app: Flask, sessions: sessionmaker[Session]) -> 
             q_sel = raw_data.get("query_variable_selector")
             if isinstance(q_sel, list) and len(q_sel) >= 2:
                 pool.add((str(q_sel[0]), str(q_sel[1])), query)
-            a_sel = raw_data.get("query_attachment_selector")
-            if isinstance(a_sel, list) and len(a_sel) >= 2 and query_files:
-                hydrated_files = [_hydrate_host_value(f, run.revision.tenant_id) for f in query_files]
-                pool.add((str(a_sel[0]), str(a_sel[1])), hydrated_files)
-            for dot_key, raw_val in manual_filter_vars.items():
-                parts = dot_key.split(".", 1)
-                if len(parts) == 2:
-                    pool.add((parts[0], parts[1]), _hydrate_host_value(raw_val, run.revision.tenant_id))
-
-            runtime_state = RuntimeState(variable_pool=pool, start_at=0, workflow_id=source_workflow_id)
-            params = InitParams(
-                workflow_id=source_workflow_id,
-                graph_config=graph_dict,
-                run_context=dify_ctx_map,
-                call_depth=len(path),
-            )
             with bind_file_access_scope(
                 FileAccessScope(
                     tenant_id=dify_ctx.tenant_id,
@@ -1244,6 +1254,22 @@ def build_retrieve_knowledge_v2(app: Flask, sessions: sessionmaker[Session]) -> 
                     invoke_from=dify_ctx.invoke_from,
                 )
             ):
+                a_sel = raw_data.get("query_attachment_selector")
+                if isinstance(a_sel, list) and len(a_sel) >= 2 and query_files:
+                    hydrated_files = [_hydrate_host_value(f, run.revision.tenant_id) for f in query_files]
+                    pool.add((str(a_sel[0]), str(a_sel[1])), hydrated_files)
+                for dot_key, raw_val in manual_filter_vars.items():
+                    parts = dot_key.split(".", 1)
+                    if len(parts) == 2:
+                        pool.add((parts[0], parts[1]), _hydrate_host_value(raw_val, run.revision.tenant_id))
+
+                runtime_state = RuntimeState(variable_pool=pool, start_at=0, workflow_id=source_workflow_id)
+                params = InitParams(
+                    workflow_id=source_workflow_id,
+                    graph_config=graph_dict,
+                    run_context=dify_ctx_map,
+                    call_depth=len(path),
+                )
                 from adapters.app_runner.host_capabilities import retrieve_knowledge
 
                 result = retrieve_knowledge(node_id, raw_data, params, runtime_state)

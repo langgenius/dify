@@ -20,39 +20,44 @@ import (
 // Events are immutable. A reader waits on changed without holding the lock
 // during network writes, so slow or disconnected observers cannot block a run.
 type session struct {
-	tenantID         string
-	appID            string
-	revisionID       string
-	identity         *rt.RunIdentity
-	hostClaimed      bool
-	hostSettled      bool
-	resume           []byte
-	resumed          bool
-	pauseID          string
-	formID           string
-	formNode         string
-	formIDs          []string
-	formNodes        []string
-	partialSucceeded bool
-	exceptionsCount  int64
-	totalTokens      int64
-	totalSteps       int64
-	countedSteps     int64
-	hasReportedSteps bool
-	startedAt        time.Time
-	createdAt        int64
-	finishedAt       int64
-	elapsedTime      float64
-	metadataJSON     []byte
-	cancel           context.CancelFunc
-	mu               sync.Mutex
-	state            *app.RunStatusResponse
-	events           []*app.ApplicationEvent
-	replayBytes      int
-	changed          chan struct{}
-	done             chan struct{}
-	sealed           bool
-	termination      error
+	tenantID          string
+	appID             string
+	revisionID        string
+	identity          *rt.RunIdentity
+	hostClaimed       bool
+	admitted          chan struct{}
+	published         chan struct{}
+	publishOnce       sync.Once
+	writer            replayWriter
+	hostSettled       bool
+	resume            []byte
+	resumed           bool
+	pauseID           string
+	formID            string
+	formNode          string
+	formIDs           []string
+	formNodes         []string
+	partialSucceeded  bool
+	exceptionsCount   int64
+	totalTokens       int64
+	totalSteps        int64
+	countedSteps      int64
+	hasReportedSteps  bool
+	startedAt         time.Time
+	createdAt         int64
+	finishedAt        int64
+	elapsedTime       float64
+	metadataJSON      []byte
+	cancel            context.CancelFunc
+	mu                sync.Mutex
+	state             *app.RunStatusResponse
+	answer, reasoning strings.Builder
+	events            []*app.ApplicationEvent
+	replayBytes       int
+	changed           chan struct{}
+	done              chan struct{}
+	sealed            bool
+	termination       error
 }
 
 var payloadMarshaler = protojson.MarshalOptions{UseProtoNames: true}
@@ -68,6 +73,14 @@ func innerEventMessage(ev *app.ApplicationEvent) proto.Message {
 		return nil
 	}
 	return ref.Get(fd).Message().Interface()
+}
+
+func appendChunk(buf *strings.Builder, previous, text string) string {
+	if buf.Len() == 0 {
+		buf.WriteString(previous)
+	}
+	buf.WriteString(text)
+	return buf.String()
 }
 
 func (r *session) appendLocked(kind string, payload []byte) {
@@ -98,9 +111,9 @@ func (r *session) appendLocked(kind string, payload []byte) {
 				r.state.ActiveNodeIds = slices.Delete(r.state.ActiveNodeIds, i, i+1)
 			}
 		case *app.ApplicationEvent_TextChunk:
-			r.state.AccumulatedAnswer += body.TextChunk.GetText()
+			r.state.AccumulatedAnswer = appendChunk(&r.answer, r.state.AccumulatedAnswer, body.TextChunk.GetText())
 		case *app.ApplicationEvent_Message:
-			r.state.AccumulatedAnswer += body.Message.GetAnswer()
+			r.state.AccumulatedAnswer = appendChunk(&r.answer, r.state.AccumulatedAnswer, body.Message.GetAnswer())
 			if decoded.CreatedAt == nil {
 				if r.createdAt == 0 {
 					r.createdAt = decoded.TimestampMs / 1000
@@ -108,6 +121,7 @@ func (r *session) appendLocked(kind string, payload []byte) {
 				decoded.CreatedAt = proto.Int64(r.createdAt)
 			}
 		case *app.ApplicationEvent_MessageReplace:
+			r.answer.Reset()
 			r.state.AccumulatedAnswer = body.MessageReplace.GetAnswer()
 			if decoded.CreatedAt == nil {
 				if r.createdAt == 0 {
@@ -123,22 +137,10 @@ func (r *session) appendLocked(kind string, payload []byte) {
 				decoded.CreatedAt = proto.Int64(r.createdAt)
 			}
 		case *app.ApplicationEvent_ReasoningChunk:
-			r.state.AccumulatedReasoning += body.ReasoningChunk.GetReasoning()
+			r.state.AccumulatedReasoning = appendChunk(&r.reasoning, r.state.AccumulatedReasoning, body.ReasoningChunk.GetReasoning())
 		}
-		if inner := innerEventMessage(&decoded); inner != nil {
-			if raw, err := payloadMarshaler.Marshal(inner); err == nil {
-				decoded.PayloadJson = raw
-			}
-		}
-		r.events = append(r.events, &decoded)
-		r.replayBytes += proto.Size(&decoded)
-		for len(r.events) > 512 || r.replayBytes > 4<<20 && len(r.events) > 1 {
-			r.replayBytes -= proto.Size(r.events[0])
-			r.events[0] = nil
-			r.events = r.events[1:]
-		}
-		close(r.changed)
-		r.changed = make(chan struct{})
+		decoded.PayloadJson = nil
+		r.recordLocked(&decoded)
 		return
 	}
 	r.state.LastSeq++
@@ -238,10 +240,14 @@ func (r *session) appendLocked(kind string, payload []byte) {
 	case "text_chunk":
 		text := new(app.TextEvent)
 		if json.Unmarshal(payload, text) == nil {
-			r.state.AccumulatedAnswer += text.GetText()
+			r.state.AccumulatedAnswer = appendChunk(&r.answer, r.state.AccumulatedAnswer, text.GetText())
 			event.Event = &app.ApplicationEvent_TextChunk{TextChunk: text}
 		}
 	}
+	r.recordLocked(event)
+}
+
+func (r *session) recordLocked(event *app.ApplicationEvent) {
 	r.events = append(r.events, event)
 	r.replayBytes += proto.Size(event)
 	for len(r.events) > 512 || r.replayBytes > 4<<20 && len(r.events) > 1 {
@@ -258,6 +264,12 @@ func (r *session) emit(kind string, payload []byte) {
 	defer r.mu.Unlock()
 	if kind == "worker_settled" {
 		r.hostSettled = true
+		var outcome struct {
+			Stopped bool `json:"stopped"`
+		}
+		if json.Unmarshal(payload, &outcome) == nil && outcome.Stopped {
+			r.termination = context.Canceled
+		}
 		return
 	}
 	if kind == "workflow_paused" {
@@ -313,8 +325,11 @@ func (r *session) emit(kind string, payload []byte) {
 			Claimed        bool   `json:"claimed"`
 		}
 		if json.Unmarshal(payload, &ids) == nil {
-			if ids.Claimed || ids.TaskID != "" {
+			if !r.hostClaimed && (ids.Claimed || ids.TaskID != "") {
 				r.hostClaimed = true
+				if r.admitted != nil {
+					close(r.admitted)
+				}
 			}
 			if ids.TaskID != "" {
 				r.state.TaskId = ids.TaskID
@@ -474,7 +489,9 @@ func (r *session) finish(outputs []byte, err error) {
 			r.appendLocked("app_event", wrapped)
 		}
 	}
-	close(r.done)
+	if r.published == nil {
+		close(r.done)
+	}
 }
 
 func (r *session) invokeResponse() *app.InvokeResponse {
@@ -521,9 +538,26 @@ type eventStream interface {
 	Send(*app.ApplicationEvent) error
 }
 
-func (r *session) stream(after uint64, stream eventStream) error {
+func sendEvent(event *app.ApplicationEvent, stream eventStream) error {
 	formats := metadata.ValueFromIncomingContext(stream.Context(), "x-dify-event-format")
 	typed := len(formats) == 1 && formats[0] == "typed"
+	if typed && len(event.PayloadJson) != 0 {
+		event = proto.Clone(event).(*app.ApplicationEvent)
+		event.PayloadJson = nil
+	} else if !typed {
+		if event.PayloadJson == nil && event.Event != nil {
+			event = proto.Clone(event).(*app.ApplicationEvent)
+			event.PayloadJson, _ = payloadMarshaler.Marshal(innerEventMessage(event))
+		}
+		if proto.Size(event) > 4<<20 {
+			event = proto.Clone(event).(*app.ApplicationEvent)
+			event.Event = nil
+		}
+	}
+	return stream.Send(event)
+}
+
+func (r *session) stream(after uint64, stream eventStream) error {
 	for {
 		r.mu.Lock()
 		last := r.state.LastSeq
@@ -536,17 +570,7 @@ func (r *session) stream(after uint64, stream eventStream) error {
 		if after < last {
 			event := r.events[after-base]
 			r.mu.Unlock()
-			// Do not mutate shared replay entries. For large payloads, sending
-			// both encodings would exceed the default gRPC receive limit.
-			if typed || proto.Size(event) > 4<<20 {
-				event = proto.Clone(event).(*app.ApplicationEvent)
-				if typed {
-					event.PayloadJson = nil
-				} else {
-					event.Event = nil
-				}
-			}
-			if err := stream.Send(event); err != nil {
+			if err := sendEvent(event, stream); err != nil {
 				return err
 			}
 			after++

@@ -127,6 +127,34 @@ def _assert_stop_flag(redis: _AppTaskServiceStopredis) -> None:
 
 class TestAppTaskServiceCases:
     @staticmethod
+    def test_accepted_runner_stop_closes_delegate_tree(
+        app_task_workflow_run: WorkflowRun, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from unittest.mock import Mock
+
+        from dify_app_proto.routing.v1 import routing_pb2 as routing
+
+        from adapters.app_runner.local_router import LocalRouter
+
+        launch = Mock()
+        cancel = Mock()
+        resolved = routing.ResolveRunResponse(
+            found=True, route=routing.RunRoute(backend=routing.BACKEND_KIND_STANDALONE)
+        )
+        monkeypatch.setattr(LocalRouter, "resolve_run", lambda *_: resolved)
+        monkeypatch.setattr("adapters.app_runner.remote_application.stop_remote", lambda *_, **__: True)
+        monkeypatch.setattr(application_module, "application_agent_call_launch", lambda: launch)
+        monkeypatch.setattr(AppTaskService, "_cancel_stopped_external_agents", cancel)
+        run = app_task_workflow_run
+        assert AppTaskService._finish_workflow_stop(
+            run=run, tenant_id=run.tenant_id, app_id=run.app_id, task_id=run.task_id or "", app_mode=AppMode.WORKFLOW
+        )
+        launch.close_workflow_run.assert_called_once_with(
+            tenant_id=run.tenant_id, app_id=run.app_id, workflow_run_id=run.id
+        )
+        cancel.assert_called_once()
+
+    @staticmethod
     @pytest.fixture(autouse=True)
     def global_redis(monkeypatch: pytest.MonkeyPatch) -> Generator[_AppTaskServiceStopredis]:
         redis = _AppTaskServiceStopredis(

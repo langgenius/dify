@@ -330,6 +330,9 @@ def _normalize_persisted_run(sessions: sessionmaker[Session], run_id: str) -> No
         )
 
 
+pytestmark = pytest.mark.usefixtures("runner_redis")
+
+
 def _seed_graph(sessions: sessionmaker[Session], ids: _Ids, graph: Mapping[str, object]) -> None:
     with sessions.begin() as db:
         db.add_all(
@@ -456,6 +459,7 @@ def _standalone_runner(
             "0",
             "-runner-id",
             "diff-runner",
+            f"-shared-state={str(bool(os.getenv('DIFY_RUNNER_TEST_REDIS_SOCKET'))).lower()}",
             "-runtime-port",
             str(host_port),
         ],

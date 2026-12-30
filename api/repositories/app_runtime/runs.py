@@ -33,6 +33,7 @@ from models.workflow import (
     WorkflowAppLog,
     WorkflowPause,
     WorkflowRun,
+    WorkflowRunRoute,
     WorkflowType,
 )
 from repositories.workflow.draft_variable_repository import draft_variables_in_session
@@ -40,6 +41,7 @@ from services.app_runtime import (
     MissingPublicationError,
     Publication,
     Result,
+    Revision,
     Run,
     RunConflictError,
     RunEnvData,
@@ -47,6 +49,7 @@ from services.app_runtime import (
     RuntimePolicy,
     SecretHandleFn,
     StartRunData,
+    Terminal,
     UnsupportedWorkflowError,
     parse_llm_env_vars,
     published_dsl,
@@ -57,7 +60,15 @@ from .conversations import ChatStart, _ChatTurnBuilder
 from .drafts import resolve_debug_variables
 from .files import run_file_grants
 from .publications import SQLWorkflowPublicationStore, execution_environment
-from .scope import _TRIGGER_RUN_SOURCES, _draft_secret_key, run_message_scope, run_owner, upsert_route
+from .scope import _TRIGGER_RUN_SOURCES, _draft_secret_key, attempt_route, run_message_scope, run_owner, upsert_route
+
+
+@dataclass(frozen=True)
+class RunSettlement:
+    stopped: bool
+    trace: dict[str, JsonValue] | None = None
+    conversation_id: str = ""
+    message_id: str = ""
 
 
 @dataclass
@@ -113,8 +124,24 @@ class SQLWorkflowRunStore:
             data, run_inputs = self._bind_inputs(session, req, actor, data, chat)
             if run.internal_source != "preview":
                 self._insert(session, req, actor, run_inputs, started_at)
-                upsert_route(session, run, owner)
-            return data
+                trace = {
+                    k: req.parsed_extras[k]
+                    for k in ("external_trace_id", "trace_session_id", "parent_trace_context")
+                    if k in req.parsed_extras
+                }
+                upsert_route(
+                    session, run, owner, trace_context=json.dumps(trace, ensure_ascii=False) if trace else None
+                )
+        if chat.lookup_annotation and data.message_id:
+            try:
+                with self._sessions.begin() as session:
+                    response = self._conversations.annotation(session, req, chat)
+                data = replace(data, short_circuit_response=response)
+            except Exception:
+                # StartRun has committed but no worker has received the attempt yet.
+                self.finish(run, Result(Terminal.FAILED, "{}", "Annotation lookup failed"))
+                raise
+        return data
 
     def _free_node(self, req: StartRequest) -> StartRunData:
         from repositories.preview_runtime import free_graph
@@ -239,7 +266,6 @@ class SQLWorkflowRunStore:
             message_id=chat.msg_id,
             conversation_variables=chat.conv_vars_json,
             history=chat.history,
-            short_circuit_response=chat.short_circuit_response,
             moderation_policy=chat.moderation_policy,
             is_new_conversation=chat.is_new_conversation,
             auto_generate_name=bool(req.parsed_extras.get("auto_generate_name", True)) and not req.is_draft,
@@ -445,20 +471,154 @@ class SQLWorkflowRunStore:
                     plain_env[variable.name] = str(variable.value)
             return RunEnvData(llm_vars=llm_vars, plain_env=plain_env, secret_env=secret_env)
 
-    def finish(self, run: Run, result: Result, *, trigger_delivery_id: str = "") -> None:
-        """Settle only a matching running record, even if the publication has since changed."""
+    def replay_owner(self, tenant_id: str, app_id: str, run_id: str) -> tuple[str, str]:
+        """Select the latest admitted attempt, never a previous replica's cached pause."""
+        with self._sessions() as session:
+            row = session.execute(
+                select(WorkflowRun.task_id, WorkflowRun.status)
+                .join(WorkflowRunRoute, WorkflowRunRoute.workflow_run_id == WorkflowRun.id)
+                .where(
+                    WorkflowRun.id == run_id,
+                    WorkflowRun.tenant_id == tenant_id,
+                    WorkflowRun.app_id == app_id,
+                    WorkflowRunRoute.tenant_id == tenant_id,
+                    WorkflowRunRoute.app_id == app_id,
+                    WorkflowRunRoute.task_id == WorkflowRun.task_id,
+                    WorkflowRunRoute.backend == "standalone",
+                )
+            ).one_or_none()
+            if not row:
+                raise MissingPublicationError("Unknown runner attempt")
+            return row.task_id, row.status.name
+
+    def durable_status(self, tenant_id: str, app_id: str, run_id: str, task_id: str) -> WorkflowRun:
+        """Fetch durable outputs only on a replay miss or a stale cached status."""
+        with self._sessions() as session:
+            row = session.scalar(
+                select(WorkflowRun).where(
+                    WorkflowRun.tenant_id == tenant_id,
+                    WorkflowRun.app_id == app_id,
+                    WorkflowRun.id == run_id,
+                    WorkflowRun.task_id == task_id,
+                )
+            )
+            if not row:
+                raise MissingPublicationError("Unknown runner attempt")
+            return row
+
+    def request_stop(self, tenant_id: str, app_id: str, run_id: str, task_id: str, epoch: int) -> bool:
+        """Fence Stop against the executing attempt's epoch, independent of the serving replica."""
+        with self._sessions.begin() as session:
+            row = session.scalar(
+                select(WorkflowRun)
+                .where(
+                    WorkflowRun.id == run_id,
+                    WorkflowRun.tenant_id == tenant_id,
+                    WorkflowRun.app_id == app_id,
+                    WorkflowRun.status.in_((WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED)),
+                )
+                .with_for_update()
+            )
+            if not row or (task_id and row.task_id != task_id):
+                return False
+            route = session.scalar(
+                select(WorkflowRunRoute)
+                .where(
+                    WorkflowRunRoute.workflow_run_id == run_id,
+                    WorkflowRunRoute.tenant_id == tenant_id,
+                    WorkflowRunRoute.app_id == app_id,
+                    WorkflowRunRoute.task_id == row.task_id,
+                    WorkflowRunRoute.backend == "standalone",
+                )
+                .with_for_update()
+            )
+            if not route or not epoch or route.runner_epoch != epoch:
+                raise UnsupportedWorkflowError("Stale runner epoch")
+            if row.status == WorkflowExecutionStatus.PAUSED:
+                pause = session.scalar(
+                    select(WorkflowPause).where(
+                        WorkflowPause.workflow_run_id == run_id, WorkflowPause.resumed_at.is_(None)
+                    )
+                )
+                if not pause:
+                    return False
+                from services.app_runtime import is_standalone_pause_key
+
+                if not is_standalone_pause_key(pause.state_object_key):
+                    return False
+                now = naive_utc_now()
+                row.status = WorkflowExecutionStatus.STOPPED
+                row.finished_at = pause.resumed_at = now
+                row.error = "User requested stop"
+                route.trace_context = None
+                session.execute(
+                    update(WorkflowTriggerLog)
+                    .where(
+                        WorkflowTriggerLog.tenant_id == tenant_id,
+                        WorkflowTriggerLog.app_id == app_id,
+                        WorkflowTriggerLog.workflow_run_id == run_id,
+                        WorkflowTriggerLog.status == WorkflowTriggerStatus.PAUSED,
+                    )
+                    .values(status=WorkflowTriggerStatus.FAILED, finished_at=now, error=row.error)
+                )
+            row.stop_requested_at = row.stop_requested_at or naive_utc_now()
+            return True
+
+    def stop_requested(self, run: Run) -> bool:
+        """Only the matching live attempt can consume a stop intent."""
+        with self._sessions() as session:
+            return (
+                session.scalar(
+                    select(WorkflowRun.stop_requested_at).where(
+                        *run_owner(run), WorkflowRun.status == WorkflowExecutionStatus.RUNNING
+                    )
+                )
+                is not None
+            )
+
+    def finish(self, run: Run, result: Result, *, trigger_delivery_id: str = "") -> RunSettlement | None:
+        """Return trace correlation only to the caller that committed the transition."""
+        return self._settle(self._sessions, run, result, trigger_delivery_id=trigger_delivery_id)
+
+    @classmethod
+    def _settle(
+        cls,
+        sessions: sessionmaker[Session],
+        run: Run,
+        result: Result,
+        *,
+        trigger_delivery_id: str = "",
+        expired_epoch: int | None = None,
+    ) -> RunSettlement | None:
+        """Lock run before route, consistently with pause/resume. Revalidate any sweep candidate under both locks."""
         if run.internal_source in ("preview", "free-node"):
             # The synchronous preview caller owns its terminal node row. There is no WorkflowRun.
-            return
+            return None
         owner = run_owner(run)
         terminal = WorkflowExecutionStatus[result.status.value]
-        with self._sessions.begin() as session:
+        with sessions.begin() as session:
             row = session.scalar(select(WorkflowRun).where(*owner).with_for_update())
+            if expired_epoch is not None and (row is None or row.status != WorkflowExecutionStatus.RUNNING):
+                return None
             if row is None:
                 raise MissingPublicationError("Run unavailable")
+            if row.stop_requested_at is not None:
+                # A committed Stop may have won before the worker's next Redis poll.
+                result = replace(result, status=Terminal.STOPPED, outputs="{}", error="User requested stop")
+                terminal = WorkflowExecutionStatus.STOPPED
             if row.status == terminal and row.outputs == result.outputs and (row.error or "") == result.error:
-                return
+                return RunSettlement(terminal == WorkflowExecutionStatus.STOPPED)
             now = naive_utc_now()
+            route = session.scalar(select(WorkflowRunRoute).where(*attempt_route(run)).with_for_update())
+            if expired_epoch is not None:
+                if (
+                    route is None
+                    or route.backend != "standalone"
+                    or route.runner_epoch != expired_epoch
+                    or route.execution_deadline is None
+                    or route.execution_deadline > now
+                ):
+                    return None
             finished_at = max(now, row.created_at)
             elapsed_time = max(0.0, (finished_at - row.created_at).total_seconds())
             if row.elapsed_time:
@@ -489,15 +649,75 @@ class SQLWorkflowRunStore:
             )
             if not isinstance(changed, CursorResult) or changed.rowcount != 1:
                 raise RunConflictError("Run already settled")
-            if trigger_delivery_id or row.triggered_from in _TRIGGER_RUN_SOURCES:
-                self._finish_trigger(
+            if row.triggered_from in _TRIGGER_RUN_SOURCES:
+                cls._finish_trigger(
                     session, run, result, trigger_delivery_id, terminal, total_tokens, finished_at, elapsed_time
                 )
+            conversation_id, message_id = "", ""
             if row.type == WorkflowType.CHAT:
-                self._finish_message(session, run, result, terminal, elapsed_time)
+                cls._finish_message(session, run, result, terminal, elapsed_time)
+                message = session.execute(
+                    select(Message.conversation_id, Message.id).where(*run_message_scope(run))
+                ).first()
+                if message:
+                    conversation_id, message_id = message
+            trace = route.trace_context if route else None
+            if route:
+                route.execution_deadline = None
+                route.trace_context = None
         from services.workflow.inspector_events import publish_workflow_completed
 
         publish_workflow_completed(workflow_run_id=run.run_id, status=terminal.value)
+        return RunSettlement(
+            terminal == WorkflowExecutionStatus.STOPPED, json.loads(trace) if trace else {}, conversation_id, message_id
+        )
+
+    @staticmethod
+    def expired_attempts(sessions: sessionmaker[Session], limit: int = 100) -> list[tuple[Run, int]]:
+        """Enumerate overdue standalone owners across tenants without holding locks during cleanup."""
+        with sessions() as session:
+            rows = session.execute(
+                select(WorkflowRunRoute, WorkflowRun.created_by, WorkflowRun.type)
+                .join(
+                    WorkflowRun,
+                    (WorkflowRun.id == WorkflowRunRoute.workflow_run_id)
+                    & (WorkflowRun.tenant_id == WorkflowRunRoute.tenant_id)
+                    & (WorkflowRun.app_id == WorkflowRunRoute.app_id)
+                    & (WorkflowRun.workflow_id == WorkflowRunRoute.workflow_id)
+                    & (WorkflowRun.task_id == WorkflowRunRoute.task_id),
+                )
+                .where(
+                    WorkflowRunRoute.backend == "standalone",
+                    WorkflowRunRoute.execution_deadline <= naive_utc_now(),
+                    WorkflowRun.status == WorkflowExecutionStatus.RUNNING,
+                )
+                .order_by(WorkflowRunRoute.execution_deadline)
+                .limit(limit)
+            )
+            return [
+                (
+                    Run(
+                        Revision(route.tenant_id, route.app_id, route.workflow_id, route.generation),
+                        route.workflow_run_id,
+                        actor,
+                        attempt_id=route.attempt_id,
+                        evaluation_task_id=route.task_id if not route.attempt_id else "",
+                        internal_source="pipeline" if kind == WorkflowType.RAG_PIPELINE else "",
+                    ),
+                    route.runner_epoch,
+                )
+                for route, actor, kind in rows
+            ]
+
+    @classmethod
+    def expire(cls, sessions: sessionmaker[Session], run: Run, epoch: int) -> bool:
+        """Never replay external actions after an ambiguous host or runner failure."""
+        return (
+            cls._settle(
+                sessions, run, Result(Terminal.FAILED, "{}", "Runner execution deadline expired"), expired_epoch=epoch
+            )
+            is not None
+        )
 
     @staticmethod
     def _finish_trigger(
@@ -516,7 +736,7 @@ class SQLWorkflowRunStore:
             else WorkflowTriggerStatus.FAILED
         )
         log_filter = (
-            WorkflowTriggerLog.id == trigger_delivery_id
+            (WorkflowTriggerLog.id == trigger_delivery_id) & (WorkflowTriggerLog.workflow_run_id == run.run_id)
             if trigger_delivery_id
             else WorkflowTriggerLog.workflow_run_id == run.run_id
         )

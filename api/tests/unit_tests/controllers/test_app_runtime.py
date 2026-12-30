@@ -117,13 +117,19 @@ def test_plugin_stream_delivers_first_chunk_before_provider_finishes(
     consumed: list[str] = []
 
     def invoke(*, session: Session, **kwargs: object) -> Generator[ToolInvokeMessage]:
-        assert session.in_transaction()
+        from core.app.file_access import get_current_file_access_scope
+
+        scope = get_current_file_access_scope()
+        assert scope is not None
+        assert scope.user_id == _USER
+        assert scope.tenant_id == _TENANT
+        assert not session.in_transaction()
         assert kwargs["tool_parameters"] == {"query": "Dify", "max_results": 2}
         consumed.append("text")
         yield ToolInvokeMessage(
             type=ToolInvokeMessage.MessageType.TEXT, message=ToolInvokeMessage.TextMessage(text="first")
         )
-        assert session.in_transaction()
+        assert not session.in_transaction()
         consumed.append("json")
         yield ToolInvokeMessage(
             type=ToolInvokeMessage.MessageType.JSON,
@@ -147,6 +153,9 @@ def test_plugin_stream_delivers_first_chunk_before_provider_finishes(
     assert consumed == ["text"]
     assert list(stream) == [ToolOutputEvent(event_type="json", payload={"json_object": {"results": []}})]
     assert consumed == ["text", "json"]
+
+
+pytestmark = pytest.mark.usefixtures("runner_redis")
 
 
 def _chat(run: Run, model: ChatModel, messages: list[Message]) -> Iterator[str]:
@@ -371,6 +380,54 @@ def _seed_chatflow(sqlite_session_factory: sessionmaker[Session]) -> None:
         ]
 
 
+def test_chat_turn_rejects_unowned_file_references(sqlite_session_factory: sessionmaker[Session]) -> None:
+    from models.tools import ToolFile
+
+    _seed_chatflow(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        foreign = ToolFile(
+            tenant_id=_TENANT,
+            user_id=str(uuid4()),
+            conversation_id=None,
+            file_key="foreign",
+            mimetype="text/plain",
+            name="private.txt",
+        )
+        session.add(foreign)
+        session.flush()
+        file_id = foreign.id
+
+    server = build_runtime_server(sqlite_session_factory, _KEY, _chat)
+    port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
+    server.start()
+    try:
+        with grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as channel:
+            state = rpc.ExecutionStateServiceStub(channel)
+            for attachment in (
+                {"transfer_method": "tool_file", "tool_file_id": file_id},
+                {"transfer_method": "remote_url", "url": "https://example.org", "upload_file_id": file_id},
+                {"transfer_method": "local_file", "tool_file_id": file_id},
+            ):
+                run_id = str(uuid4())
+                with pytest.raises(grpc.RpcError) as denied:
+                    state.StartRun(
+                        rt.StartRunRequest(
+                            run_id=run_id,
+                            identity=_identity(),
+                            query="question",
+                            inputs_json=b"{}",
+                            files_json=json.dumps([attachment]).encode(),
+                        ),
+                        metadata=_HEADERS,
+                        timeout=5,
+                    )
+                assert denied.value.code() == grpc.StatusCode.NOT_FOUND
+                with sqlite_session_factory() as session:
+                    assert session.get(WorkflowRun, run_id) is None
+    finally:
+        server.stop(0).wait()
+
+
 def test_chat_callbacks_recheck_current_tenant_after_app_transfer(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -591,6 +648,122 @@ def test_chat_history_and_variables_are_scoped_to_the_active_turn(
             assert denied.value.code() == grpc.StatusCode.NOT_FOUND
     finally:
         server.stop(0).wait()
+
+
+def test_model_scrubs_nested_tool_arguments(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from controllers.app_runtime import RuntimeHost
+    from services.app_runtime import ModelChunkData
+
+    _seed(sqlite_session_factory, chat=True)
+    secret = "private-value"
+    monkeypatch.setattr(RuntimeHost, "_secret_maps", lambda *_: ({}, {}, [secret]))
+
+    def stream(_run: Run, _model: ChatModel, _messages: list[Message]) -> Iterator[ModelChunkData]:
+        yield ModelChunkData(text=secret, tool_calls=[{"function": {"arguments": json.dumps({"key": secret})}}])
+
+    server = build_runtime_server(sqlite_session_factory, _KEY, stream)
+    port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
+    server.start()
+    try:
+        with grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as channel:
+            run_id = str(uuid4())
+            rpc.ExecutionStateServiceStub(channel).StartRun(
+                rt.StartRunRequest(run_id=run_id, identity=_identity(), inputs_json=b"{}"),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+            chunks = rpc.ModelServiceStub(channel).InvokeModelStream(
+                rt.InvokeModelRequest(
+                    run_id=run_id,
+                    identity=_identity(),
+                    node_id="m",
+                    model=rt.ModelRef(provider="test", model="demo", model_type="llm"),
+                    input_json=b'[{"role":"user","content":"hello"}]',
+                ),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+            (chunk,) = chunks
+            assert secret.encode() not in chunk.delta_json
+            assert json.loads(json.loads(chunk.delta_json)["tool_calls"][0]["function"]["arguments"]) == {"key": "***"}
+    finally:
+        server.stop(0).wait()
+
+
+def test_runtime_replicas_share_trace_and_recover_abandoned_attempts(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    from adapters.app_runner import coordination
+    from repositories.app_runtime.runs import SQLWorkflowRunStore
+
+    sessions = sqlite_session_factory
+    _seed(sessions)
+    finished = Mock()
+    redis = Mock()
+    monkeypatch.setattr(coordination, "redis_client", redis)
+
+    @contextmanager
+    def replica() -> Generator[rpc.ExecutionStateServiceStub]:
+        server = build_runtime_server(sessions, _KEY, _chat, on_run_finished=finished)
+        port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
+        server.start()
+        try:
+            with grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as channel:
+                yield rpc.ExecutionStateServiceStub(channel)
+        finally:
+            server.stop(0).wait()
+
+    completed, abandoned, stopping = (str(uuid4()) for _ in range(3))
+    trace = {"external_trace_id": "external", "trace_session_id": "session", "parent_trace_context": {"id": "parent"}}
+    with replica() as host:
+        for run_id in (completed, abandoned, stopping):
+            host.StartRun(
+                rt.StartRunRequest(
+                    run_id=run_id,
+                    identity=_identity(),
+                    inputs_json=b"{}",
+                    runner=rt.RunnerOwner(runner_id="replica", runner_epoch=42, timeout_seconds=120),
+                    extras_json=json.dumps({**trace, "unrelated": "private"}).encode(),
+                ),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+    with sessions.begin() as db:
+        route = db.get_one(WorkflowRunRoute, completed)
+        assert route.execution_deadline is not None
+        assert route.execution_deadline > naive_utc_now()
+        assert json.loads(route.trace_context or "{}") == trace
+        db.get_one(WorkflowRun, stopping).stop_requested_at = naive_utc_now()
+    with replica() as host:
+        finish = rt.FinishRunRequest(run_id=completed, identity=_identity(), status="SUCCEEDED", outputs_json=b"{}")
+        for _ in range(2):
+            host.FinishRun(finish, metadata=_HEADERS, timeout=5)
+        finished.assert_called_once()
+        assert finished.call_args.args[-1] == trace
+        redis.get.side_effect = ConnectionError("offline")
+        for run_id in (stopping, abandoned):
+            response = host.CheckStop(
+                rt.CheckStopRequest(run_id=run_id, identity=_identity()), metadata=_HEADERS, timeout=5
+            )
+            assert response.requested == (run_id == stopping)
+    assert not SQLWorkflowRunStore.expired_attempts(sessions)
+    with sessions.begin() as db:
+        assert db.get_one(WorkflowRunRoute, completed).execution_deadline is None
+        for run_id in (abandoned, stopping):
+            db.get_one(WorkflowRunRoute, run_id).execution_deadline = naive_utc_now() - timedelta(seconds=1)
+    candidates = SQLWorkflowRunStore.expired_attempts(sessions)
+    assert {r.run_id for r, _ in candidates} == {abandoned, stopping}
+    for run, epoch in candidates:
+        assert not SQLWorkflowRunStore.expire(sessions, run, epoch + 1)
+        assert SQLWorkflowRunStore.expire(sessions, run, epoch)
+        assert not SQLWorkflowRunStore.expire(sessions, run, epoch)
+    with sessions() as db:
+        assert db.get_one(WorkflowRun, stopping).status == WorkflowExecutionStatus.STOPPED
+        assert db.get_one(WorkflowRun, abandoned).status == WorkflowExecutionStatus.FAILED
 
 
 def test_runtime_auth_and_terminal_fence(sqlite_session_factory: sessionmaker[Session]) -> None:
@@ -864,8 +1037,11 @@ def _runner(
     execute_code: ExecuteCode | None = None,
     render_template: RenderTemplate | None = None,
     http_proxy: HttpProxy | None = None,
+    shared: bool | None = None,
 ) -> Generator[tuple[grpc.Channel, int]]:
     """Run a real local API host and runner for an already seeded workflow, closing both on exit."""
+    if shared is None:
+        shared = bool(os.getenv("DIFY_RUNNER_TEST_REDIS_SOCKET"))
     runner_dir = Path(__file__).resolve().parents[4] / "dify-runner"
     server = build_runtime_server(
         sqlite_session_factory,
@@ -880,7 +1056,14 @@ def _runner(
     port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
     server.start()
     process = subprocess.Popen(
-        [os.environ["DIFY_RUNNER_TEST_BINARY"], "-port", "0", "-runtime-port", str(port)],
+        [
+            os.environ["DIFY_RUNNER_TEST_BINARY"],
+            "-port",
+            "0",
+            f"-shared-state={str(shared).lower()}",
+            "-runtime-port",
+            str(port),
+        ],
         cwd=runner_dir,
         env={**os.environ, "INNER_API_KEY": _KEY},
         stderr=subprocess.PIPE,
@@ -898,7 +1081,13 @@ def _runner(
             yield channel, port
     finally:
         process.terminate()
-        process.wait(timeout=10)
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+        if process.stderr:
+            assert not (errors := process.stderr.read()) or "DATA RACE" not in errors, errors
         server.stop(0).wait()
 
 
@@ -1146,10 +1335,11 @@ def test_scheduling_handoff_to_another_runner(
     monkeypatch.setattr(storage, "save", objects.__setitem__)
     monkeypatch.setattr(storage, "load", objects.__getitem__)
     run_id = str(uuid4())
+    shared = bool(os.getenv("DIFY_RUNNER_TEST_REDIS_SOCKET"))
     request = _local(sqlite_session_factory, run_id, "carried input").request()
     request.allow_pause = True
     request.pause_before_start = True
-    with _runner(sqlite_session_factory) as (channel, _):
+    with _runner(sqlite_session_factory, shared=shared) as (channel, _):
         application = GrpcApplication(channel, key=_KEY, timeout=15)
         events = list(application.invoke_stream(request))
         assert [event.event_type for event in events] == ["workflow_started", "workflow_paused"], events
@@ -1181,8 +1371,15 @@ def test_scheduling_handoff_to_another_runner(
     with sqlite_session_factory.begin() as db:
         db.get_one(App, _APP).workflow_id = str(uuid4())
         assert db.get_one(WorkflowRun, run_id).status == WorkflowExecutionStatus.PAUSED
-    with _runner(sqlite_session_factory) as (channel, _):
+    with _runner(sqlite_session_factory, shared=shared) as (channel, _):
         application = GrpcApplication(channel, key=_KEY, timeout=15)
+        if shared:
+            assert (
+                application.get_run_status(
+                    app.GetRunStatusRequest(app_id=_APP, run_id=run_id, tenant_id=_TENANT)
+                ).status
+                == "PAUSED"
+            )
         resume = app.ResumeRunRequest(
             app_id=_APP,
             run_id=run_id,
@@ -1197,6 +1394,18 @@ def test_scheduling_handoff_to_another_runner(
         assert [event.seq for event in events] == list(range(3, 3 + len(events)))
         assert events[-1].event_type == "workflow_finished", events
         assert json.loads(events[-1].workflow_finished.outputs_json) == {"answer": "carried input"}
+        if shared:
+            cursor = app.AttachStreamRequest(tenant_id=_TENANT, app_id=_APP, run_id=run_id, after_seq=2)
+            assert list(application.attach_event_stream(cursor)) == events
+            cursor.expected_task_id = status.task_id
+            with pytest.raises(grpc.RpcError) as wrong_attempt:
+                list(application.attach_event_stream(cursor))
+            assert wrong_attempt.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+            cursor.expected_task_id = ""
+            cursor.after_seq = 1
+            with pytest.raises(grpc.RpcError) as invalid_cursor:
+                list(application.attach_event_stream(cursor))
+            assert invalid_cursor.value.code() == grpc.StatusCode.OUT_OF_RANGE
         with pytest.raises(grpc.RpcError) as duplicate:
             list(application.resume_run(resume))
         assert duplicate.value.code() == grpc.StatusCode.ALREADY_EXISTS
@@ -1232,6 +1441,7 @@ def test_cross_replica_resume_reconciles_stale_status_and_enforces_epoch_fence(
                 "0",
                 "-runner-id",
                 runner_id,
+                "-shared-state=false",
                 "-runtime-port",
                 str(host_port),
             ],
@@ -1319,6 +1529,140 @@ def test_cross_replica_resume_reconciles_stale_status_and_enforces_epoch_fence(
             proc.terminate()
             proc.wait(timeout=10)
         server.stop(0).wait()
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_stop_reaches_owner_when_direct_rpc_misses(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    from adapters.app_runner import coordination
+
+    sessions = sqlite_session_factory
+    _seed(sessions, chat=True)
+    entered, release = Event(), Event()
+    cache: dict[str, str] = {}
+    redis = Mock()
+    redis.get.side_effect = cache.get
+    redis.setex.side_effect = lambda key, _ttl, value: cache.__setitem__(key, value)
+    monkeypatch.setattr(coordination, "redis_client", redis)
+    monkeypatch.setattr(app_task_service, "get_session_maker", lambda: sessions)
+    monkeypatch.setattr("adapters.app_runner.remote_application.stop_remote", lambda *_, **__: False)
+
+    def blocked(_run: Run, _model: ChatModel, _messages: list[Message]) -> Iterator[str]:
+        entered.set()
+        if release.wait(15):
+            yield "late"
+
+    run_id = str(uuid4())
+    with _runner(sessions, resume_config=monkeypatch, stream_model=blocked) as (channel, _):
+        try:
+            client = GrpcApplication(channel, key=_KEY, timeout=12)
+            admitted = client.start(_local(sessions, run_id, "blocked").request())
+            with sessions() as db:
+                route = db.get_one(WorkflowRunRoute, run_id)
+                assert route.runner_endpoint == dify_config.APP_RUNNER_ENDPOINT
+                assert route.runner_epoch == admitted.runner_epoch
+                assert route.execution_deadline is not None
+                task_id = route.task_id
+            assert entered.wait(8)
+            assert app_task_service.AppTaskService.stop_workflow_task(
+                tenant_id=_TENANT,
+                app_id=_APP,
+                task_id=task_id,
+                app_mode=AppMode.WORKFLOW,
+                owner=(CreatorUserRole.END_USER, _USER),
+            )
+            assert cache
+            list(client.attach_event_stream(app.AttachStreamRequest(tenant_id=_TENANT, app_id=_APP, run_id=run_id)))
+            redis.get.assert_called()
+            with sessions() as db:
+                assert db.get_one(WorkflowRun, run_id).status == WorkflowExecutionStatus.STOPPED
+        finally:
+            release.set()
+
+
+@pytest.mark.skipif(not os.getenv("DIFY_RUNNER_TEST_REDIS_SOCKET"), reason="requires an isolated Redis socket")
+def test_redis_replay_idempotence_and_eviction() -> None:
+    from adapters.app_runner import replay
+    from services.app_runtime import RunConflictError
+
+    key = rt.ReplayKey(tenant_id=_TENANT, app_id=_APP, run_id=str(uuid4()), task_id=str(uuid4()))
+    replay.publish(rt.ReplayUpdate(key=key, status=b"running", answer="seed"))
+    batch = rt.ReplayUpdate(key=key, status=b"running", events=[b"x"] * 512, answer="tail", reasoning="r")
+    replay.publish(batch)
+    replay.publish(batch)
+    current = replay.read(rt.ReplayQuery(key=key, status_only=True))
+    assert current.answer == "seedtail"
+    assert current.reasoning == "r"
+    with pytest.raises(RunConflictError):
+        replay.publish(rt.ReplayUpdate(key=key, after_seq=510, events=[b"late"]))
+    replay.publish(rt.ReplayUpdate(key=key, after_seq=512, status=b"done", events=[b"end"], terminal=True))
+    assert replay.read(rt.ReplayQuery(key=key)).expired
+    first = replay.read(rt.ReplayQuery(key=key, after_seq=1))
+    assert not first.terminal
+    assert len(first.events) == 64
+    last = replay.read(rt.ReplayQuery(key=key, after_seq=512))
+    assert last.terminal
+    assert list(last.events) == [b"end"]
+
+
+@pytest.mark.skipif(
+    not (os.getenv("DIFY_RUNNER_TEST_BINARY") and os.getenv("DIFY_RUNNER_TEST_REDIS_SOCKET")),
+    reason="requires an isolated Redis socket and two Go runners",
+)
+def test_shared_runner_cross_replica_stop_status_and_replay(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    sessions = sqlite_session_factory
+    _seed(sessions, chat=True)
+    entered, release = Event(), Event()
+
+    def blocked(_run: Run, _model: ChatModel, _messages: list[Message]) -> Iterator[str]:
+        yield "partial"
+        entered.set()
+        if release.wait(20):
+            yield "late"
+
+    run_id = str(uuid4())
+    query = app.GetRunStatusRequest(tenant_id=_TENANT, app_id=_APP, run_id=run_id)
+    attach = app.AttachStreamRequest(tenant_id=_TENANT, app_id=_APP, run_id=run_id)
+    with _runner(sessions, shared=True) as (channel_b, _):
+        b = GrpcApplication(channel_b, key=_KEY, timeout=12)
+        with _runner(sessions, stream_model=blocked, shared=True) as (channel_a, _):
+            a = GrpcApplication(channel_a, key=_KEY, timeout=12)
+            try:
+                started = a.start(_local(sessions, run_id, "blocked").request())
+                assert entered.wait(8)
+                status = b.get_run_status(query)
+                assert status.status == "RUNNING"
+                assert status.task_id == a.get_run_status(query).task_id
+                stop = app.StopRequest(
+                    tenant_id=_TENANT,
+                    app_id=_APP,
+                    run_id=run_id,
+                    expected_runner_epoch=started.runner_epoch,
+                    expected_task_id=status.task_id,
+                )
+                stop.expected_runner_epoch += 1
+                with pytest.raises(grpc.RpcError) as stale:
+                    b.stop(stop)
+                assert stale.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+                stop.expected_runner_epoch = started.runner_epoch
+                assert b.stop(stop).accepted
+                events = list(b.attach_event_stream(attach))
+                assert events[0].event_type == "workflow_started"
+                assert any(e.event_type == "workflow_stopped" for e in events)
+            finally:
+                release.set()
+        assert b.get_run_status(query).status == "STOPPED"
+        attach.after_seq = events[0].seq
+        assert list(b.attach_event_stream(attach)) == events[1:]
+        query.tenant_id = str(uuid4())
+        with pytest.raises(grpc.RpcError) as foreign:
+            b.get_run_status(query)
+        assert foreign.value.code() == grpc.StatusCode.NOT_FOUND
 
 
 @pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
@@ -1562,6 +1906,49 @@ def test_published_workflow_through_runner(sqlite_session_factory: sessionmaker[
         with pytest.raises(grpc.RpcError) as unsupported:
             list(application.resume_run(app.ResumeRunRequest(app_id=_APP, run_id=request.run_id)))
         assert unsupported.value.code() == grpc.StatusCode.UNIMPLEMENTED
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_knowledge_search_forwards_authorized_query_attachments(
+    app: Flask,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    _seed(sqlite_session_factory, chat=True)
+    dataset_id = str(uuid4())
+    upload = make_upload_file(tenant_id=_TENANT, created_by=_USER, created_by_role=CreatorUserRole.END_USER)
+    file_id = upload.id
+    with sqlite_session_factory.begin() as db:
+        workflow = db.get_one(Workflow, _REV)
+        graph = json.loads(workflow.graph)
+        graph["nodes"][2]["data"] = {
+            "type": "knowledge-retrieval",
+            "title": "Search",
+            "dataset_ids": [dataset_id],
+            "query_variable_selector": ["s", "name"],
+            "query_attachment_selector": ["sys", "files"],
+            "multiple_retrieval_config": {"top_k": 3, "reranking_enable": False},
+        }
+        graph["nodes"][1]["data"]["outputs"][0]["value_selector"] = ["m", "result"]
+        workflow.graph = json.dumps(graph)
+        db.add_all(
+            [
+                upload,
+                AppDatasetJoin(app_id=_APP, dataset_id=dataset_id),
+                make_dataset(
+                    dataset_id=dataset_id, tenant_id=_TENANT, provider="vendor", created_by=workflow.created_by
+                ),
+            ]
+        )
+    retriever = RecordingKnowledgeRetriever()
+    with _runner(sqlite_session_factory, retrieve=build_search(app, retriever)) as (channel, _):
+        request = _local(sqlite_session_factory, str(uuid4()), "docs").request()
+        request.files_json = json.dumps(
+            [{"transfer_method": "local_file", "type": "document", "upload_file_id": file_id}]
+        ).encode()
+        result = GrpcApplication(channel, key=_KEY, timeout=15).invoke(request)
+        assert result.status == "SUCCEEDED", result.error
+        ((search, _),) = retriever.requests
+        assert search.attachment_ids == [file_id]
 
 
 @pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
@@ -2586,7 +2973,11 @@ def test_m1b_http_proxy_streaming_error_mapping_and_route_hardening(
     assert ok_resp.closed
     assert captured_kwargs["stream_response"] is True
     assert captured_kwargs["max_retries"] == 0
-    assert captured_kwargs["headers"] == {"Accept": "text/plain, application/json", "Cookie": "a=1; b=2"}
+    assert captured_kwargs["headers"] == {
+        "Accept": "text/plain, application/json",
+        "Cookie": "a=1; b=2",
+        "Accept-Encoding": "identity",
+    }
     assert resp.body == b"hello world"
     assert [v for k, v in resp.headers if k == "set-cookie"] == ["a=1", "b=2"]
 

@@ -56,6 +56,9 @@ func (p *Pool) Run(ctx context.Context, req *app.InvokeRequest, bundle []byte, e
 				"runner_endpoint": p.endpoint,
 				"runner_epoch":    strconv.FormatInt(p.epoch, 10),
 			}
+			if deadline, ok := ctx.Deadline(); ok {
+				job.Metadata["runner_timeout_seconds"] = strconv.FormatInt(max(1, int64(time.Until(deadline)/time.Second)+1), 10)
+			}
 		}
 	}
 	input, err := proto.Marshal(job)
@@ -124,7 +127,8 @@ func (p *Pool) Run(ctx context.Context, req *app.InvokeRequest, bundle []byte, e
 	stop := context.AfterFunc(ctx, decide)
 	defer stop()
 	scanner := bufio.NewScanner(conn)
-	scanner.Buffer(nil, 3<<20)
+	// Allow a 4 MiB protobuf event plus base64 and JSON framing.
+	scanner.Buffer(nil, 6<<20)
 	outputs, runErr := readEvents(scanner, emit, decide, &childPID)
 	if pid := childPID.Load(); pid > 0 {
 		p.lastPID.Store(pid)

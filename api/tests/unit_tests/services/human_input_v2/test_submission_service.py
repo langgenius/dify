@@ -219,6 +219,48 @@ def _assert_delivery_attribution(
             )
 
 
+def test_standalone_submission_updates_cards_and_reconciles_once(
+    context: Context,
+    console_approval: tuple[str, str],
+    submission_service: HumanInputSubmissionService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import Mock
+
+    from sqlalchemy import select
+
+    from models.workflow import WorkflowPause
+    from services.app_runtime import STANDALONE_PAUSE_KEY_PREFIX
+    from tasks.human_input_timeout_tasks import _reconcile_standalone_v2_pauses
+
+    form_id, token = console_approval
+    initiator = context.execution.initiator
+    assert isinstance(initiator, AccountInitiator)
+    with context.sessions.begin() as session:
+        run_id = session.get_one(HumanInputForm, form_id).workflow_run_id
+        pause = session.scalars(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run_id)).one()
+        pause.state_object_key = STANDALONE_PAUSE_KEY_PREFIX + "test"
+        pause.created_at = naive_utc_now() - timedelta(minutes=1)
+    cards = Mock()
+    dispatch = Mock()
+    monkeypatch.setattr(submission_service, "_enqueue_card_updates", cards)
+    monkeypatch.setattr("extensions.application_services.app_runner.dispatch_approval", dispatch)
+    _reconcile_standalone_v2_pauses(1, session_maker=context.sessions)
+    dispatch.assert_not_called()
+    submission_service.submit_console_form(
+        account_id=initiator.account_id, form_token=token, action="approve", inputs={"note": "Approved"}
+    )
+    cards.assert_called_once()
+    assert cards.call_args.args[0].id == form_id
+    _reconcile_standalone_v2_pauses(1, session_maker=context.sessions)
+    dispatch.assert_called_once()
+    assert dispatch.call_args.args[1] == frozenset({form_id})
+    with context.sessions.begin() as session:
+        session.get_one(HumanInputForm, form_id).updated_at = naive_utc_now() - timedelta(hours=1)
+    _reconcile_standalone_v2_pauses(1, session_maker=context.sessions)
+    dispatch.assert_called_once()
+
+
 def test_console_submission_records_authenticated_delivery(
     context: Context,
     console_approval: tuple[str, str],

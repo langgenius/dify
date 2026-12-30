@@ -1,7 +1,7 @@
 """Unit tests for P0 routing, scheduling, unified dispatch, stale epochs and status reconciliation."""
 
 import json
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from typing import TypedDict, cast, override
 from uuid import uuid4
@@ -370,6 +370,47 @@ def test_unified_dispatch_separates_instance_selection_and_never_retries(
     with pytest.raises(RuntimeError, match="transport timeout"):
         dispatch_application(application, request, streaming=False)
     assert fake.invoke_calls == 2
+
+
+def test_shared_route_keeps_service_address_without_replica_negotiation(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = "runner-service:50051"
+    monkeypatch.setattr(dify_config, "APP_RUNNER_ENDPOINT", service)
+    monkeypatch.setattr(dify_config, "APP_RUNNER_RESUME_ENDPOINT", "other:50051")
+    task_id = str(uuid4())
+    run, _ = _seed_run(
+        sqlite_session_factory,
+        status=WorkflowExecutionStatus.RUNNING,
+        task_id=task_id,
+        route={"runner_id": "shared", "runner_epoch": 42, "task_id": task_id, "endpoint": "old-pod:50051"},
+    )
+    router = LocalRouter(session_factory=sqlite_session_factory)
+    replica = _FakeRunnerClient(epoch=42, serving=False)
+    addresses: list[str] = []
+
+    @contextmanager
+    def connection(address: str, _key: str) -> Generator[GrpcApplication]:
+        addresses.append(address)
+        yield cast(GrpcApplication, replica)
+
+    application = RemoteApplication(
+        router=router, key="secret", application_factory=connection, session_factory=sqlite_session_factory
+    )
+    assert not list(application.attach_for_run(run, after_seq=0))
+    assert application.stop_for_run(run)
+    assert addresses == [service, service]
+    assert replica.stop_requests[0].expected_task_id == task_id
+    assert replica.attach_requests[0].expected_task_id == task_id
+    assert (
+        router.resolve_resume(
+            routing.ResolveResumeRequest(
+                scope=routing.RoutingScope(tenant_id=run.tenant_id, app_id=run.app_id),
+                run_id=run.id,
+            )
+        ).route.target.endpoint
+        == service
+    )
 
 
 def test_stop_replay_and_status_reconcile_across_replicas_and_restarts(
@@ -1512,7 +1553,7 @@ def test_agent_v1_and_agent_v2_knowledge_v2_and_legacy_aggregator_admitted() -> 
         allow_agents=True,
     )
 
-    def _make_wf(middle_node_data: dict[str, object]) -> Workflow:
+    def _make_wf(middle_node_data: Mapping[str, object]) -> Workflow:
         g: dict[str, object] = {
             "nodes": [
                 {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
@@ -1539,12 +1580,14 @@ def test_agent_v1_and_agent_v2_knowledge_v2_and_legacy_aggregator_admitted() -> 
             )(),
         )
 
-    for version in ({}, {"version": "1"}, {"version": "2"}):
+    for version in (dict[str, str](), {"version": "1"}, {"version": "2"}):
         wf_v1 = _make_wf(
             {
                 "type": "agent",
                 "title": "Plugin",
                 **version,
+                "iteration_id": "outer",
+                "isInIteration": True,
                 "agent_strategy_name": "react",
                 "agent_parameters": {
                     "tools": {
@@ -1562,6 +1605,8 @@ def test_agent_v1_and_agent_v2_knowledge_v2_and_legacy_aggregator_admitted() -> 
         assert "private" not in str(dsl)
         projected = json.loads(dsl)["graph"]["nodes"][1]["data"]
         assert projected["version"] == "1"
+        assert projected["iteration_id"] == "outer"
+        assert projected["isInIteration"] is True
         assert projected["variable_selectors"] == [["s", "query"]]
     for invalid in (
         {"version": "2", "agent_node_kind": "legacy_plugin"},

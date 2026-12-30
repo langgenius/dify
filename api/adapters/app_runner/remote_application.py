@@ -32,6 +32,7 @@ from services.app_runtime.events import (
     run_state,
 )
 from services.app_runtime.ports import (
+    SHARED_RUNNER_ID,
     Application,
     Router,
     Scheduler,
@@ -40,7 +41,7 @@ from services.app_runtime.ports import (
 from services.workflow_pause_service import load_workflow_pause_snapshot
 
 from .grpc_client import GrpcApplication, runner_application
-from .local_router import LocalRouter, resolve_endpoint
+from .local_router import LocalRouter
 from .local_scheduler import LocalScheduler
 
 logger = logging.getLogger(__name__)
@@ -308,7 +309,7 @@ class RemoteApplication(Application):
         if not endpoint:
             return None
         try:
-            if route.target.runner_epoch:
+            if route.target.runner_epoch and route.target.runner_id != SHARED_RUNNER_ID:
                 self._scheduler.check_runner(
                     routing.CheckRunnerRequest(
                         endpoint=endpoint,
@@ -374,29 +375,35 @@ class RemoteApplication(Application):
         if not resolved.found or resolved.route.backend != routing.BACKEND_KIND_STANDALONE:
             return False
         route = resolved.route
-        endpoint = route.target.endpoint or resolve_endpoint()
+        endpoint = route.target.endpoint
+        if not endpoint:
+            raise LookupError("Missing runner owner")
         persisted_epoch = route.target.runner_epoch
         if expected_runner_epoch and persisted_epoch and expected_runner_epoch != persisted_epoch:
             raise StaleRunnerEpochError("Runner epoch mismatch")
         fence_epoch = expected_runner_epoch or persisted_epoch
-        checked = self._scheduler.check_runner(
-            routing.CheckRunnerRequest(
-                endpoint=endpoint,
-                runner_id=route.target.runner_id,
-                expected_runner_epoch=fence_epoch,
+        if route.target.runner_id != SHARED_RUNNER_ID:
+            checked = self._scheduler.check_runner(
+                routing.CheckRunnerRequest(
+                    endpoint=endpoint,
+                    runner_id=route.target.runner_id,
+                    expected_runner_epoch=fence_epoch,
+                )
             )
-        )
+            fence_epoch = checked.runner_epoch
         with self._application_factory(endpoint, self._shared_key()) as application:
-            status = application.get_run_status(
-                pb.GetRunStatusRequest(app_id=run.app_id, run_id=run.id, tenant_id=run.tenant_id)
-            )
-            if status.task_id != (run.task_id or "") or status.workflow_id != run.workflow_id:
-                return False
+            if route.target.runner_id != SHARED_RUNNER_ID:
+                status = application.get_run_status(
+                    pb.GetRunStatusRequest(app_id=run.app_id, run_id=run.id, tenant_id=run.tenant_id)
+                )
+                if status.task_id != (run.task_id or "") or status.workflow_id != run.workflow_id:
+                    return False
             return application.stop(
                 pb.StopRequest(
                     app_id=run.app_id,
                     run_id=run.id,
-                    expected_runner_epoch=checked.runner_epoch,
+                    expected_runner_epoch=fence_epoch,
+                    expected_task_id=run.task_id or "",
                     reason=reason,
                     tenant_id=run.tenant_id,
                 )
@@ -540,9 +547,11 @@ class RemoteApplication(Application):
         route = resolved.route
         if after_seq is None and run.status in _TERMINAL_STATUSES:
             return self._synthesize_terminal_or_paused_events(run, _persisted_status(run), chat=chat)
-        endpoint = route.target.endpoint or resolve_endpoint()
+        endpoint = route.target.endpoint
+        if not endpoint:
+            raise LookupError("Missing runner owner")
         if after_seq is not None:
-            if route.target.runner_epoch:
+            if route.target.runner_epoch and route.target.runner_id != SHARED_RUNNER_ID:
                 self._scheduler.check_runner(
                     routing.CheckRunnerRequest(
                         endpoint=endpoint,
@@ -554,14 +563,19 @@ class RemoteApplication(Application):
 
             def explicit_stream() -> Generator[pb.ApplicationEvent]:
                 with self._application_factory(endpoint, key) as application:
-                    status = application.get_run_status(
-                        pb.GetRunStatusRequest(app_id=run.app_id, run_id=run.id, tenant_id=run.tenant_id)
-                    )
-                    if status.task_id != (run.task_id or "") or status.workflow_id != run.workflow_id:
-                        raise ValueError("Runner attempt mismatch")
+                    if route.target.runner_id != SHARED_RUNNER_ID:
+                        status = application.get_run_status(
+                            pb.GetRunStatusRequest(app_id=run.app_id, run_id=run.id, tenant_id=run.tenant_id)
+                        )
+                        if status.task_id != (run.task_id or "") or status.workflow_id != run.workflow_id:
+                            raise ValueError("Runner attempt mismatch")
                     yield from application.attach_event_stream(
                         pb.AttachStreamRequest(
-                            app_id=run.app_id, run_id=run.id, after_seq=after_seq, tenant_id=run.tenant_id
+                            app_id=run.app_id,
+                            run_id=run.id,
+                            after_seq=after_seq,
+                            tenant_id=run.tenant_id,
+                            expected_task_id=run.task_id or "",
                         )
                     )
 
@@ -571,7 +585,7 @@ class RemoteApplication(Application):
 
         def auto_stream() -> Generator[pb.ApplicationEvent]:
             try:
-                if route.target.runner_epoch:
+                if route.target.runner_epoch and route.target.runner_id != SHARED_RUNNER_ID:
                     self._scheduler.check_runner(
                         routing.CheckRunnerRequest(
                             endpoint=endpoint,
@@ -580,15 +594,20 @@ class RemoteApplication(Application):
                         )
                     )
                 with self._application_factory(endpoint, key) as application:
-                    status = application.get_run_status(
-                        pb.GetRunStatusRequest(app_id=run.app_id, run_id=run.id, tenant_id=run.tenant_id)
-                    )
-                    if status.task_id != (run.task_id or "") or status.workflow_id != run.workflow_id:
-                        raise ValueError("Runner attempt mismatch")
+                    if route.target.runner_id != SHARED_RUNNER_ID:
+                        status = application.get_run_status(
+                            pb.GetRunStatusRequest(app_id=run.app_id, run_id=run.id, tenant_id=run.tenant_id)
+                        )
+                        if status.task_id != (run.task_id or "") or status.workflow_id != run.workflow_id:
+                            raise ValueError("Runner attempt mismatch")
                     try:
                         yield from application.attach_event_stream(
                             pb.AttachStreamRequest(
-                                app_id=run.app_id, run_id=run.id, after_seq=snapshot_seq, tenant_id=run.tenant_id
+                                app_id=run.app_id,
+                                run_id=run.id,
+                                after_seq=snapshot_seq,
+                                tenant_id=run.tenant_id,
+                                expected_task_id=run.task_id or "",
                             )
                         )
                         return
@@ -622,6 +641,7 @@ class RemoteApplication(Application):
                                 app_id=run.app_id,
                                 run_id=run.id,
                                 after_seq=refreshed.last_seq,
+                                expected_task_id=run.task_id or "",
                                 tenant_id=run.tenant_id,
                             )
                         )
@@ -667,7 +687,8 @@ class RemoteApplication(Application):
         endpoint = resolved.route.target.endpoint
         if not endpoint:
             raise ValueError("Missing APP_RUNNER_RESUME_ENDPOINT")
-        self._scheduler.check_runner(routing.CheckRunnerRequest(endpoint=endpoint))
+        if resolved.route.target.runner_id != SHARED_RUNNER_ID:
+            self._scheduler.check_runner(routing.CheckRunnerRequest(endpoint=endpoint))
         key = self._shared_key()
 
         def stream() -> Generator[pb.ApplicationEvent]:

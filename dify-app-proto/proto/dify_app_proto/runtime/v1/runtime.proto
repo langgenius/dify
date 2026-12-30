@@ -31,6 +31,7 @@ message RunnerOwner {
   string runner_id = 1;
   string endpoint = 2;
   int64 runner_epoch = 3;
+  uint32 timeout_seconds = 4; // Upper bound on remaining execution time; zero for legacy owners.
 }
 
 service RuntimeDiscoveryService {
@@ -50,8 +51,12 @@ service RevisionService {
 }
 
 service ExecutionStateService {
+  rpc PublishReplay(ReplayUpdate) returns (Empty);
+  rpc ReadReplay(ReplayQuery) returns (ReplayPage);
+  rpc RequestStop(ReplayStop) returns (CheckStopResponse);
+  rpc CheckStop(CheckStopRequest) returns (CheckStopResponse);
   rpc StartRun(StartRunRequest) returns (StartRunContext);
-  rpc FinishRun(FinishRunRequest) returns (Empty);
+  rpc FinishRun(FinishRunRequest) returns (FinishRunResponse);
   rpc SaveNodeExecution(SaveNodeExecutionRequest) returns (Empty);
   rpc BatchSaveNodeExecutions(BatchSaveNodeExecutionsRequest) returns (Empty);
   rpc LoadNodeExecutions(LoadNodeExecutionsRequest) returns (NodeExecutionList);
@@ -693,4 +698,54 @@ message HttpProxyResp {
   uint32 status_code = 1;
   repeated HttpHeader headers = 2;
   bytes body = 3;
+}
+
+message CheckStopRequest {
+  string run_id = 1;
+  RunIdentity identity = 2;
+}
+message CheckStopResponse {
+  bool requested = 1;
+}
+
+// The host owns Redis credentials. Status and events are serialized
+// application.v1 messages; a task identifies one immutable execution attempt.
+message ReplayKey {
+  string tenant_id = 1;
+  string app_id = 2;
+  string run_id = 3;
+  string task_id = 4;
+}
+message ReplayUpdate {
+  ReplayKey key = 1;
+  uint64 after_seq = 2;
+  bytes status = 3;
+  repeated bytes events = 4;
+  string answer = 5;
+  string reasoning = 6;
+  bool reset_answer = 7;
+  bool terminal = 8;
+  uint32 ttl_seconds = 9;
+}
+message ReplayQuery {
+  ReplayKey key = 1;
+  uint64 after_seq = 2;
+  bool status_only = 3;
+}
+message ReplayPage {
+  string task_id = 1;
+  bytes status = 2;
+  string answer = 3;
+  string reasoning = 4;
+  repeated bytes events = 5;
+  bool terminal = 6;
+  bool expired = 7;
+}
+message ReplayStop {
+  ReplayKey key = 1;
+  int64 expected_runner_epoch = 2;
+}
+
+message FinishRunResponse {
+  bool stopped = 1; // A durable Stop won the race against completion.
 }

@@ -24,6 +24,16 @@ type Executor interface {
 	Healthy() bool
 }
 
+type runKey struct{ tenantID, appID, runID string }
+
+func (s *Server) sessionKey(tenantID, appID, runID string) runKey {
+	// Local inline clients can replay by run ID alone.
+	if !s.executor.Hosted() {
+		appID = ""
+	}
+	return runKey{tenantID, appID, runID}
+}
+
 type Server struct {
 	app.UnimplementedApplicationServiceServer
 	RunnerID  string
@@ -39,15 +49,17 @@ type Server struct {
 	active    int
 	waiting   int
 	slotFreed chan struct{}
-	runs      map[string]*session
-	completed []string
+	runs      map[runKey]*session
+	completed []runKey
+	paused    []runKey
 	inflight  sync.WaitGroup
 	revisions *revision.Store
 	warmups   chan struct{}
 	pauses    rt.PauseServiceClient
 	execState rt.ExecutionStateServiceClient
+	shared    bool
 	innerKey  string
-	claiming  map[string]bool
+	claiming  map[runKey]bool
 }
 
 // Drain stops new admissions and marks HealthCheck as not serving while in-flight runs finish.
@@ -69,7 +81,7 @@ func New(id string, epoch int64, executor Executor, limit int, timeout time.Dura
 		limit:     limit,
 		timeout:   timeout,
 		slotFreed: make(chan struct{}),
-		runs:      make(map[string]*session),
+		runs:      make(map[runKey]*session),
 	}
 }
 
@@ -89,6 +101,12 @@ func (s *Server) WithExecutionState(client rt.ExecutionStateServiceClient, key s
 		s.innerKey = key
 	}
 	return s
+}
+
+func (s *Server) WithSharedState() {
+	s.shared = true
+	// The SQL admission/claim transaction is the only run registry.
+	s.runs, s.claiming = nil, nil
 }
 
 func (s *Server) settleHostRun(runID string, identity *rt.RunIdentity, triggerDeliveryID, termStatus, errMsg string) {
@@ -262,6 +280,7 @@ func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (
 	if len(req.InputsJson) > 0 && (json.Unmarshal(req.InputsJson, &inputs) != nil || inputs == nil) {
 		return nil, status.Error(codes.InvalidArgument, "inputs_json must be an object")
 	}
+	key := s.sessionKey(req.Actor.GetTenantId(), req.AppId, req.RunId)
 	var deadline <-chan time.Time
 	var timer *time.Timer
 	defer func() {
@@ -275,7 +294,7 @@ func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (
 			s.mu.Unlock()
 			return nil, status.Error(codes.Unavailable, "runner is draining")
 		}
-		if s.runs[req.RunId] != nil || s.claiming[req.RunId] {
+		if !s.shared && (s.runs[key] != nil || s.claiming[key]) {
 			s.mu.Unlock()
 			return nil, status.Error(codes.AlreadyExists, "run already admitted")
 		}
@@ -338,8 +357,13 @@ func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (
 	}
 	if s.executor.Hosted() {
 		r.state.TaskId = req.EvaluationTaskId
+		r.admitted = make(chan struct{})
 	}
-	s.runs[req.RunId] = r
+	if s.shared {
+		r.published = make(chan struct{})
+	} else {
+		s.runs[key] = r
+	}
 	s.active++
 	s.inflight.Add(1)
 	s.mu.Unlock()
@@ -350,20 +374,73 @@ func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (
 func (s *Server) execute(ctx context.Context, r *session, req *app.InvokeRequest) {
 	defer s.inflight.Done()
 	defer r.cancel()
+	if s.execState != nil && r.identity != nil {
+		go s.watchStop(ctx, r, req.RunId)
+	}
 	outputs, err := s.run(ctx, r, req)
 	r.seal(ctx)
 	if termStatus, errMsg, needSettle := r.unsettledOutcome(err); needSettle {
 		s.settleHostRun(req.RunId, r.identity, req.TriggerDeliveryId, termStatus, errMsg)
 	}
+	r.finish(outputs, err)
+	if s.shared {
+		s.publish(r, true)
+		close(r.done)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r.finish(outputs, err)
 	s.active--
 	s.notifySlotFreedLocked()
-	s.completed = append(s.completed, req.RunId)
-	if len(s.completed) > 32 {
-		delete(s.runs, s.completed[0])
-		s.completed = s.completed[1:]
+	if s.shared {
+		return
+	}
+	// Paused attempts have a separate bounded replay window: bursts of
+	// ordinary completions must not evict sessions still awaiting approval.
+	queue := &s.completed
+	r.mu.Lock()
+	if r.state.Status == "PAUSED" {
+		queue = &s.paused
+	}
+	r.mu.Unlock()
+	key := s.sessionKey(r.tenantID, r.appID, req.RunId)
+	*queue = append(*queue, key)
+	if len(*queue) > 32 {
+		delete(s.runs, (*queue)[0])
+		*queue = (*queue)[1:]
+	}
+}
+
+// A service address may send Stop to a different replica. The executing
+// attempt also checks its own intent through the authenticated host channel.
+func (s *Server) watchStop(ctx context.Context, r *session, runID string) {
+	if r.admitted != nil {
+		select {
+		case <-ctx.Done():
+			return
+		case <-r.admitted:
+		}
+	}
+	ticker := time.NewTicker(3 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			call, cancel := context.WithTimeout(ctx, 2*time.Second)
+			resp, err := s.execState.CheckStop(metadata.AppendToOutgoingContext(call, "x-inner-api-key", s.innerKey),
+				&rt.CheckStopRequest{RunId: runID, Identity: r.identity})
+			cancel()
+			if status.Code(err) == codes.Unimplemented {
+				return
+			}
+			if err == nil && resp.GetRequested() {
+				r.mu.Lock()
+				r.stopLocked()
+				r.mu.Unlock()
+				return
+			}
+		}
 	}
 }
 
@@ -384,13 +461,16 @@ func (s *Server) run(ctx context.Context, r *session, req *app.InvokeRequest) ([
 			return nil, err
 		}
 	}
-	return s.executor.Run(ctx, req, bundle, r.emit, func() error { return r.seal(ctx) })
+	return s.executor.Run(ctx, req, bundle, func(kind string, data []byte) {
+		r.emit(kind, data)
+		s.publish(r, false)
+	}, func() error { return r.seal(ctx) })
 }
 
 func (s *Server) lookup(id, appID, tenantID string) (*session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r := s.runs[id]
+	r := s.runs[s.sessionKey(tenantID, appID, id)]
 	if r == nil || r.appID != appID || r.tenantID != tenantID {
 		return nil, status.Error(codes.NotFound, "unknown run")
 	}
@@ -398,8 +478,34 @@ func (s *Server) lookup(id, appID, tenantID string) (*session, error) {
 }
 
 func (s *Server) Start(ctx context.Context, req *app.InvokeRequest) (*app.StartResponse, error) {
-	if _, err := s.admitContext(ctx, req); err != nil {
+	r, err := s.admitContext(ctx, req)
+	if err != nil {
 		return nil, err
+	}
+	if r.admitted != nil {
+		select {
+		case <-ctx.Done():
+			return nil, status.FromContextError(ctx.Err()).Err()
+		case <-r.admitted:
+		case <-r.done:
+			r.mu.Lock()
+			claimed := r.hostClaimed
+			r.mu.Unlock()
+			if !claimed {
+				return nil, status.Error(codes.FailedPrecondition, "host did not confirm admission")
+			}
+		}
+	}
+	if r.published != nil {
+		select {
+		case <-ctx.Done():
+			return nil, status.FromContextError(ctx.Err()).Err()
+		case <-r.published:
+		case <-r.done:
+			if !r.writer.initialized {
+				return nil, status.Error(codes.Unavailable, "replay unavailable")
+			}
+		}
 	}
 	return &app.StartResponse{RunId: req.RunId, Accepted: true, RunnerEpoch: s.Epoch}, nil
 }
@@ -426,22 +532,31 @@ func (s *Server) InvokeStream(req *app.InvokeRequest, stream grpc.ServerStreamin
 }
 
 func (s *Server) AttachEventStream(req *app.AttachStreamRequest, stream grpc.ServerStreamingServer[app.ApplicationEvent]) error {
+	if req.IncludeStateSnapshot || req.ContinueOnPause {
+		return status.Error(codes.Unimplemented, "only cursor replay is supported")
+	}
+	if s.shared {
+		return s.sharedStream(req, stream)
+	}
 	if s.executor.Hosted() && req.AppId == "" {
 		return status.Error(codes.InvalidArgument, "app_id is required")
 	}
 	s.mu.Lock()
-	r := s.runs[req.RunId]
+	r := s.runs[s.sessionKey(req.TenantId, req.AppId, req.RunId)]
 	s.mu.Unlock()
 	if r == nil || (req.AppId != "" && r.appID != req.AppId) || r.tenantID != req.TenantId {
 		return status.Error(codes.NotFound, "unknown run")
 	}
-	if req.IncludeStateSnapshot || req.ContinueOnPause {
-		return status.Error(codes.Unimplemented, "only cursor replay is supported")
+	if req.ExpectedTaskId != "" && r.snapshot().TaskId != req.ExpectedTaskId {
+		return status.Error(codes.FailedPrecondition, "runner attempt mismatch")
 	}
 	return r.stream(req.AfterSeq, stream)
 }
 
-func (s *Server) GetRunStatus(_ context.Context, req *app.GetRunStatusRequest) (*app.RunStatusResponse, error) {
+func (s *Server) GetRunStatus(ctx context.Context, req *app.GetRunStatusRequest) (*app.RunStatusResponse, error) {
+	if s.shared {
+		return s.sharedStatus(ctx, req)
+	}
 	r, err := s.lookup(req.RunId, req.AppId, req.TenantId)
 	if err != nil {
 		return nil, err
@@ -450,6 +565,16 @@ func (s *Server) GetRunStatus(_ context.Context, req *app.GetRunStatusRequest) (
 }
 
 func (s *Server) Stop(ctx context.Context, req *app.StopRequest) (*app.StopResponse, error) {
+	if s.shared {
+		result, err := s.execState.RequestStop(s.hostContext(ctx), &rt.ReplayStop{
+			Key:                 &rt.ReplayKey{TenantId: req.TenantId, AppId: req.AppId, RunId: req.RunId, TaskId: req.ExpectedTaskId},
+			ExpectedRunnerEpoch: req.ExpectedRunnerEpoch,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return &app.StopResponse{Accepted: result.Requested}, nil
+	}
 	if req.ExpectedRunnerEpoch != s.Epoch {
 		return nil, status.Error(codes.FailedPrecondition, "runner epoch mismatch")
 	}
@@ -458,6 +583,10 @@ func (s *Server) Stop(ctx context.Context, req *app.StopRequest) (*app.StopRespo
 		return nil, err
 	}
 	r.mu.Lock()
+	if req.ExpectedTaskId != "" && req.ExpectedTaskId != r.state.TaskId {
+		r.mu.Unlock()
+		return nil, status.Error(codes.FailedPrecondition, "runner attempt mismatch")
+	}
 	if r.state.Status == "PAUSED" {
 		pauseID, identity := r.pauseID, r.identity
 		r.mu.Unlock()
@@ -484,11 +613,15 @@ func (s *Server) Stop(ctx context.Context, req *app.StopRequest) (*app.StopRespo
 		return &app.StopResponse{Accepted: true}, nil
 	}
 	defer r.mu.Unlock()
+	return &app.StopResponse{Accepted: r.stopLocked()}, nil
+}
+
+func (r *session) stopLocked() bool {
 	if r.state.Status != "RUNNING" || r.sealed {
-		return &app.StopResponse{}, nil
+		return false
 	}
 	r.state.Status = "STOPPING"
 	r.state.State = app.RunState_RUN_STATE_STOPPING
 	r.cancel()
-	return &app.StopResponse{Accepted: true}, nil
+	return true
 }

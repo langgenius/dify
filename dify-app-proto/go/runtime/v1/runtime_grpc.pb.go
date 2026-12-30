@@ -227,6 +227,10 @@ var RevisionService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
+	ExecutionStateService_PublishReplay_FullMethodName              = "/dify.runtime.v1.ExecutionStateService/PublishReplay"
+	ExecutionStateService_ReadReplay_FullMethodName                 = "/dify.runtime.v1.ExecutionStateService/ReadReplay"
+	ExecutionStateService_RequestStop_FullMethodName                = "/dify.runtime.v1.ExecutionStateService/RequestStop"
+	ExecutionStateService_CheckStop_FullMethodName                  = "/dify.runtime.v1.ExecutionStateService/CheckStop"
 	ExecutionStateService_StartRun_FullMethodName                   = "/dify.runtime.v1.ExecutionStateService/StartRun"
 	ExecutionStateService_FinishRun_FullMethodName                  = "/dify.runtime.v1.ExecutionStateService/FinishRun"
 	ExecutionStateService_SaveNodeExecution_FullMethodName          = "/dify.runtime.v1.ExecutionStateService/SaveNodeExecution"
@@ -245,8 +249,12 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type ExecutionStateServiceClient interface {
+	PublishReplay(ctx context.Context, in *ReplayUpdate, opts ...grpc.CallOption) (*Empty, error)
+	ReadReplay(ctx context.Context, in *ReplayQuery, opts ...grpc.CallOption) (*ReplayPage, error)
+	RequestStop(ctx context.Context, in *ReplayStop, opts ...grpc.CallOption) (*CheckStopResponse, error)
+	CheckStop(ctx context.Context, in *CheckStopRequest, opts ...grpc.CallOption) (*CheckStopResponse, error)
 	StartRun(ctx context.Context, in *StartRunRequest, opts ...grpc.CallOption) (*StartRunContext, error)
-	FinishRun(ctx context.Context, in *FinishRunRequest, opts ...grpc.CallOption) (*Empty, error)
+	FinishRun(ctx context.Context, in *FinishRunRequest, opts ...grpc.CallOption) (*FinishRunResponse, error)
 	SaveNodeExecution(ctx context.Context, in *SaveNodeExecutionRequest, opts ...grpc.CallOption) (*Empty, error)
 	BatchSaveNodeExecutions(ctx context.Context, in *BatchSaveNodeExecutionsRequest, opts ...grpc.CallOption) (*Empty, error)
 	LoadNodeExecutions(ctx context.Context, in *LoadNodeExecutionsRequest, opts ...grpc.CallOption) (*NodeExecutionList, error)
@@ -267,6 +275,46 @@ func NewExecutionStateServiceClient(cc grpc.ClientConnInterface) ExecutionStateS
 	return &executionStateServiceClient{cc}
 }
 
+func (c *executionStateServiceClient) PublishReplay(ctx context.Context, in *ReplayUpdate, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, ExecutionStateService_PublishReplay_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *executionStateServiceClient) ReadReplay(ctx context.Context, in *ReplayQuery, opts ...grpc.CallOption) (*ReplayPage, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReplayPage)
+	err := c.cc.Invoke(ctx, ExecutionStateService_ReadReplay_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *executionStateServiceClient) RequestStop(ctx context.Context, in *ReplayStop, opts ...grpc.CallOption) (*CheckStopResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CheckStopResponse)
+	err := c.cc.Invoke(ctx, ExecutionStateService_RequestStop_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *executionStateServiceClient) CheckStop(ctx context.Context, in *CheckStopRequest, opts ...grpc.CallOption) (*CheckStopResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CheckStopResponse)
+	err := c.cc.Invoke(ctx, ExecutionStateService_CheckStop_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *executionStateServiceClient) StartRun(ctx context.Context, in *StartRunRequest, opts ...grpc.CallOption) (*StartRunContext, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(StartRunContext)
@@ -277,9 +325,9 @@ func (c *executionStateServiceClient) StartRun(ctx context.Context, in *StartRun
 	return out, nil
 }
 
-func (c *executionStateServiceClient) FinishRun(ctx context.Context, in *FinishRunRequest, opts ...grpc.CallOption) (*Empty, error) {
+func (c *executionStateServiceClient) FinishRun(ctx context.Context, in *FinishRunRequest, opts ...grpc.CallOption) (*FinishRunResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(Empty)
+	out := new(FinishRunResponse)
 	err := c.cc.Invoke(ctx, ExecutionStateService_FinishRun_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
@@ -391,8 +439,12 @@ func (c *executionStateServiceClient) SaveAppLog(ctx context.Context, in *SaveAp
 // All implementations must embed UnimplementedExecutionStateServiceServer
 // for forward compatibility.
 type ExecutionStateServiceServer interface {
+	PublishReplay(context.Context, *ReplayUpdate) (*Empty, error)
+	ReadReplay(context.Context, *ReplayQuery) (*ReplayPage, error)
+	RequestStop(context.Context, *ReplayStop) (*CheckStopResponse, error)
+	CheckStop(context.Context, *CheckStopRequest) (*CheckStopResponse, error)
 	StartRun(context.Context, *StartRunRequest) (*StartRunContext, error)
-	FinishRun(context.Context, *FinishRunRequest) (*Empty, error)
+	FinishRun(context.Context, *FinishRunRequest) (*FinishRunResponse, error)
 	SaveNodeExecution(context.Context, *SaveNodeExecutionRequest) (*Empty, error)
 	BatchSaveNodeExecutions(context.Context, *BatchSaveNodeExecutionsRequest) (*Empty, error)
 	LoadNodeExecutions(context.Context, *LoadNodeExecutionsRequest) (*NodeExecutionList, error)
@@ -413,10 +465,22 @@ type ExecutionStateServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedExecutionStateServiceServer struct{}
 
+func (UnimplementedExecutionStateServiceServer) PublishReplay(context.Context, *ReplayUpdate) (*Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method PublishReplay not implemented")
+}
+func (UnimplementedExecutionStateServiceServer) ReadReplay(context.Context, *ReplayQuery) (*ReplayPage, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ReadReplay not implemented")
+}
+func (UnimplementedExecutionStateServiceServer) RequestStop(context.Context, *ReplayStop) (*CheckStopResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RequestStop not implemented")
+}
+func (UnimplementedExecutionStateServiceServer) CheckStop(context.Context, *CheckStopRequest) (*CheckStopResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CheckStop not implemented")
+}
 func (UnimplementedExecutionStateServiceServer) StartRun(context.Context, *StartRunRequest) (*StartRunContext, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method StartRun not implemented")
 }
-func (UnimplementedExecutionStateServiceServer) FinishRun(context.Context, *FinishRunRequest) (*Empty, error) {
+func (UnimplementedExecutionStateServiceServer) FinishRun(context.Context, *FinishRunRequest) (*FinishRunResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method FinishRun not implemented")
 }
 func (UnimplementedExecutionStateServiceServer) SaveNodeExecution(context.Context, *SaveNodeExecutionRequest) (*Empty, error) {
@@ -468,6 +532,78 @@ func RegisterExecutionStateServiceServer(s grpc.ServiceRegistrar, srv ExecutionS
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&ExecutionStateService_ServiceDesc, srv)
+}
+
+func _ExecutionStateService_PublishReplay_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReplayUpdate)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ExecutionStateServiceServer).PublishReplay(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ExecutionStateService_PublishReplay_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ExecutionStateServiceServer).PublishReplay(ctx, req.(*ReplayUpdate))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ExecutionStateService_ReadReplay_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReplayQuery)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ExecutionStateServiceServer).ReadReplay(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ExecutionStateService_ReadReplay_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ExecutionStateServiceServer).ReadReplay(ctx, req.(*ReplayQuery))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ExecutionStateService_RequestStop_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReplayStop)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ExecutionStateServiceServer).RequestStop(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ExecutionStateService_RequestStop_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ExecutionStateServiceServer).RequestStop(ctx, req.(*ReplayStop))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ExecutionStateService_CheckStop_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CheckStopRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ExecutionStateServiceServer).CheckStop(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ExecutionStateService_CheckStop_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ExecutionStateServiceServer).CheckStop(ctx, req.(*CheckStopRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _ExecutionStateService_StartRun_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -693,6 +829,22 @@ var ExecutionStateService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "dify.runtime.v1.ExecutionStateService",
 	HandlerType: (*ExecutionStateServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "PublishReplay",
+			Handler:    _ExecutionStateService_PublishReplay_Handler,
+		},
+		{
+			MethodName: "ReadReplay",
+			Handler:    _ExecutionStateService_ReadReplay_Handler,
+		},
+		{
+			MethodName: "RequestStop",
+			Handler:    _ExecutionStateService_RequestStop_Handler,
+		},
+		{
+			MethodName: "CheckStop",
+			Handler:    _ExecutionStateService_CheckStop_Handler,
+		},
 		{
 			MethodName: "StartRun",
 			Handler:    _ExecutionStateService_StartRun_Handler,

@@ -10,7 +10,7 @@ from typing import Protocol
 from dify_app_proto.routing.v1 import routing_pb2 as routing
 
 from services.app_runtime import is_standalone_pause_key
-from services.app_runtime.ports import Router, Scheduler
+from services.app_runtime.ports import SHARED_RUNNER_ID, Router, Scheduler
 
 
 class PauseFacts(Protocol):
@@ -129,7 +129,8 @@ class StandaloneApproval:
             if delay > 0:
                 time.sleep(delay)
             try:
-                scheduler.check_runner(routing.CheckRunnerRequest(endpoint=endpoint))
+                if resolved.route.target.runner_id != SHARED_RUNNER_ID:
+                    scheduler.check_runner(routing.CheckRunnerRequest(endpoint=endpoint))
                 send(endpoint, form_ids)
                 return
             except Exception as exc:

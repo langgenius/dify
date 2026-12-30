@@ -754,6 +754,11 @@ def test_running_standalone_replay_follows_resume_only_when_requested(
     finished.task_id = "second"
     sessions = MagicMock()
     sessions.return_value.__enter__.return_value.get.side_effect = [paused, finished]
+    repository = MagicMock()
+    repository.get_workflow_pause.return_value = None
+    monkeypatch.setattr(
+        service_module.WorkflowRepositoryFactory, "create_api_workflow_run_repository", lambda _: repository
+    )
     replay = MagicMock(
         side_effect=[
             ({"event": name} for name in ("workflow_started", "workflow_paused")),
@@ -779,6 +784,7 @@ def test_running_standalone_replay_follows_resume_only_when_requested(
     else:
         expected.append({"event": "workflow_finished"})
         assert replay.call_args.args[0] is finished
+        repository.get_workflow_pause.assert_called_once_with(running.id)
     assert events == expected
 
 

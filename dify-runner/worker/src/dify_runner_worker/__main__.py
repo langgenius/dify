@@ -40,10 +40,26 @@ def supervise(
                     child.start()
                     workers[child.sentinel] = child
                     writer.close()
-                    pending_readers.append(reader)
-                for reader in pending_readers:
+                    pending_readers.append((reader, child))
+                for reader, child in pending_readers:
                     with reader:
-                        reader.recv_bytes()
+                        readable = wait([reader, sys.stdin], timeout=15)
+                        if sys.stdin in readable:
+                            return
+                        try:
+                            if reader in readable and reader.recv_bytes() == b"ready":
+                                continue
+                        except (EOFError, OSError):
+                            pass
+                    workers.pop(child.sentinel)
+                    if child.is_alive():
+                        child.kill()
+                    child.join()
+                    child.close()
+                if len(workers) < size:
+                    if wait([sys.stdin], timeout=0.25):
+                        return
+                    continue
                 if not ready:
                     print("READY", flush=True)
                     ready = True

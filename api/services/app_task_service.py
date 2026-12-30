@@ -5,7 +5,7 @@ import logging
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import CursorResult, select, update
+from sqlalchemy import select, update
 
 from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
@@ -278,6 +278,9 @@ class AppTaskService:
             )
             if resolved.found and resolved.route.backend == routing.BACKEND_KIND_STANDALONE:
                 if run.status == WorkflowExecutionStatus.RUNNING:
+                    from adapters.app_runner.coordination import signal_stop
+
+                    signal_stop(tenant_id, app_id, run.id, task_id)
                     accepted = False
                     try:
                         accepted = stop_remote(
@@ -288,59 +291,12 @@ class AppTaskService:
                         )
                     except (StaleRunnerEpochError, grpc.RpcError, RuntimeError, ValueError, LookupError) as exc:
                         logger.warning(
-                            "Standalone stop transport failed; settling orphaned RUNNING run_id=%s error=%s",
+                            "Standalone stop transport failed; retaining stop intent run_id=%s error=%s",
                             run.id,
                             type(exc).__name__,
                         )
-                    if accepted:
-                        AppTaskService._cancel_stopped_external_agents(
-                            tenant_id=tenant_id, app_id=app_id, workflow_run_id=run.id
-                        )
-                        return True
-                    with get_session_maker().begin() as session:
-                        now = naive_utc_now()
-                        elapsed = max(0.0, (now - run.created_at).total_seconds()) if run.created_at else 0.0
-                        settled = session.execute(
-                            update(WorkflowRun)
-                            .where(
-                                WorkflowRun.id == run.id,
-                                WorkflowRun.tenant_id == tenant_id,
-                                WorkflowRun.app_id == app_id,
-                                WorkflowRun.task_id == task_id,
-                                WorkflowRun.status == WorkflowExecutionStatus.RUNNING,
-                                WorkflowRun.stop_requested_at.is_not(None),
-                            )
-                            .values(
-                                status=WorkflowExecutionStatus.STOPPED,
-                                error="User requested stop",
-                                finished_at=now,
-                                elapsed_time=elapsed,
-                            )
-                        )
-                        did_settle = isinstance(settled, CursorResult) and settled.rowcount == 1
-                        if did_settle:
-                            session.execute(
-                                update(WorkflowTriggerLog)
-                                .where(
-                                    WorkflowTriggerLog.workflow_run_id == run.id,
-                                    WorkflowTriggerLog.tenant_id == tenant_id,
-                                    WorkflowTriggerLog.app_id == app_id,
-                                    WorkflowTriggerLog.status.in_(
-                                        (WorkflowTriggerStatus.RUNNING, WorkflowTriggerStatus.PAUSED)
-                                    ),
-                                )
-                                .values(
-                                    status=WorkflowTriggerStatus.FAILED,
-                                    error="User requested stop",
-                                    finished_at=now,
-                                )
-                            )
-                    if not did_settle:
-                        return False
-                    run.status = WorkflowExecutionStatus.STOPPED
-                    run.error = "User requested stop"
-                    run.finished_at = now
-                    run.elapsed_time = elapsed
+                    if not accepted:
+                        logger.info("Awaiting standalone stop confirmation run_id=%s", run.id)
                 else:
                     # PAUSED standalone run was transitioned to STOPPED in SQL; settle trigger log and notify runner.
                     with get_session_maker().begin() as session:

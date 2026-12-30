@@ -32,7 +32,7 @@ class Host(runtime.ToolAndComputeServiceServicer, runtime.ExecutionStateServiceS
         meta = dict(context.invocation_metadata())
         assert meta.get("x-inner-api-key") == "test-inner-key"
         assert request.exceptions_count == 2
-        return rt.Empty()
+        return rt.FinishRunResponse()
 
     def WriteToolFileStream(self, request_iterator, context):
         header = next(request_iterator).header
