@@ -64,6 +64,24 @@ def stored_dataset_icon_info(raw: object) -> dict[str, JsonValue] | None:
         return None
 
 
+class LegacyDatasetIcon(NamedTuple):
+    """Malformed legacy icon JSON retained verbatim because it cannot be typed."""
+
+    payload: dict[str, JsonValue]
+
+
+type MaterializedDatasetIcon = DatasetIconInfo | LegacyDatasetIcon
+
+
+def dataset_icon_payload(icon: MaterializedDatasetIcon | None) -> dict[str, JsonValue] | None:
+    """Serialize a materialized icon for the response contract."""
+    if icon is None:
+        return None
+    if isinstance(icon, LegacyDatasetIcon):
+        return icon.payload
+    return icon.stored()
+
+
 class DatasetIconUpload(NamedTuple):
     key: str
     name: str

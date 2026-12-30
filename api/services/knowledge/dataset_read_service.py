@@ -7,7 +7,6 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any, cast
 
-from pydantic import JsonValue
 from sqlalchemy.orm import Session
 
 from core.rag.index_processor.constant.built_in_field import BuiltInField, MetadataDataSource
@@ -35,6 +34,9 @@ from services.knowledge.documents.contracts import (
 )
 from services.knowledge.entities.datasets import (
     DatasetDetailRecord,
+    LegacyDatasetIcon,
+    MaterializedDatasetIcon,
+    dataset_icon_payload,
     is_previewable_icon_extension,
     stored_dataset_icon_info,
 )
@@ -55,8 +57,8 @@ def load_dataset_details(datasets: Sequence[Dataset], *, session: Session) -> li
 
 def _materialize_dataset_icon_info(
     dataset: Dataset, icons: Mapping[tuple[str, str], DatasetIconPrefetch]
-) -> dict[str, JsonValue] | None:
-    """Return icon metadata with a short URL only for a previewable tenant-owned upload.
+) -> MaterializedDatasetIcon | None:
+    """Return typed icon metadata with a short URL only for a previewable tenant-owned upload.
 
     Precondition: ``icons`` carries parsed icon metadata and its batch-loaded upload.
     Postcondition: previewable file-backed images carry a fresh preview URL; all other
@@ -65,14 +67,15 @@ def _materialize_dataset_icon_info(
     """
     prefetched = icons.get((dataset.id, dataset.tenant_id))
     if prefetched is None:
-        return stored_dataset_icon_info(dataset.icon_info)
+        stored = stored_dataset_icon_info(dataset.icon_info)
+        return LegacyDatasetIcon(stored) if stored is not None else None
     icon = prefetched.icon
     if icon is None:
-        return prefetched.fallback
+        return LegacyDatasetIcon(prefetched.fallback) if prefetched.fallback is not None else None
     upload = prefetched.upload
     if upload is None or not is_previewable_icon_extension(upload.extension):
-        return icon.stored()
-    return icon.with_icon_url(sign_upload_file_preview_url(upload.id, upload.extension)).stored()
+        return icon
+    return icon.with_icon_url(sign_upload_file_preview_url(upload.id, upload.extension))
 
 
 def _dataset_detail_values(dataset: Dataset, prefetch: DatasetDetailPrefetch) -> DatasetDetailRecord:
@@ -111,7 +114,7 @@ def _dataset_detail_values(dataset: Dataset, prefetch: DatasetDetailPrefetch) ->
         "pipeline_id": dataset.pipeline_id,
         "runtime_mode": dataset.runtime_mode,
         "chunk_structure": dataset.chunk_structure,
-        "icon_info": _materialize_dataset_icon_info(dataset, prefetch.icons),
+        "icon_info": dataset_icon_payload(_materialize_dataset_icon_info(dataset, prefetch.icons)),
         "is_published": prefetch.pipeline_published.get(dataset.pipeline_id, False) if dataset.pipeline_id else False,
         "total_documents": prefetch.document_counts.get(dataset.id, 0),
         "total_available_documents": prefetch.available_document_counts.get(dataset.id, 0),
