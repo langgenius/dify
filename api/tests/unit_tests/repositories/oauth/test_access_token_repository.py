@@ -4,7 +4,7 @@ account's sessions."""
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
@@ -31,7 +31,13 @@ EXPIRES_AT = datetime(2099, 1, 1, tzinfo=UTC)
 PAST = datetime(2000, 1, 1, tzinfo=UTC)
 
 
-def _entry(account_id: str | None, token_id: str) -> dict[str, object]:
+def _entry(
+    account_id: str | None,
+    token_id: str,
+    *,
+    created_at: datetime = CREATED_AT,
+    expires_at: datetime | None = EXPIRES_AT,
+) -> dict[str, object]:
     """A positive entry as Dify writes it; the key order is the bytes the Go server reads."""
     return {
         "subject_email": "who@example.com",
@@ -39,8 +45,8 @@ def _entry(account_id: str | None, token_id: str) -> dict[str, object]:
         "account_id": account_id,
         "client_id": "client",
         "token_id": token_id,
-        "created_at": CREATED_AT.isoformat(),
-        "expires_at": EXPIRES_AT.isoformat(),
+        "created_at": created_at.isoformat(),
+        "expires_at": expires_at.isoformat() if expires_at else None,
         "grant_id": None,
     }
 
@@ -209,6 +215,138 @@ def test_an_expired_row_is_revoked_and_cached_as_invalid(sqlite_session_factory:
         assert row is not None
         assert (row.revoked_at is not None, row.token_hash) == (True, None)
     assert redis.sent[-1] == ("SETEX", KEY, NEGATIVE_TTL_SECONDS, "invalid")
+
+
+def test_an_expired_cache_hit_over_an_expired_row_hard_expires_the_row(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """A cache entry can outlive its row's expiry inside the positive TTL, so the hit is not
+    trusted past ``expires_at``: fall back to the DB, hard-expire the row, and mark negative.
+    """
+    expired = datetime.now(UTC) - timedelta(seconds=1)
+    token_id = _seed(sqlite_session_factory, expires_at=expired)
+    redis = FakeTokenCache(json.dumps(_entry(None, token_id, expires_at=expired)))
+
+    assert _lookup(sqlite_session_factory, redis).find_live(TOKEN_HASH) is None
+
+    with sqlite_session_factory() as session:
+        row = session.get(OAuthAccessToken, token_id)
+        assert row is not None
+        assert (row.revoked_at is not None, row.token_hash) == (True, None)
+    assert redis.sent[-1] == ("SETEX", KEY, NEGATIVE_TTL_SECONDS, "invalid")
+
+
+def test_a_naive_cache_expiry_in_the_past_is_read_as_utc_and_refused(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """A cached expiry without an offset is read as UTC and refused when expired."""
+    naive_past = (datetime.now(UTC) - timedelta(seconds=1)).replace(tzinfo=None)
+    token_id = _seed(sqlite_session_factory, expires_at=naive_past)
+    redis = FakeTokenCache(json.dumps(_entry(None, token_id, expires_at=naive_past)))
+
+    assert _lookup(sqlite_session_factory, redis).find_live(TOKEN_HASH) is None
+
+    with sqlite_session_factory() as session:
+        row = session.get(OAuthAccessToken, token_id)
+        assert row is not None
+        assert (row.revoked_at is not None, row.token_hash) == (True, None)
+    assert redis.sent[-1] == ("SETEX", KEY, NEGATIVE_TTL_SECONDS, "invalid")
+
+
+def test_a_naive_cache_expiry_in_the_future_is_normalized_to_aware_utc_and_admitted() -> None:
+    """A future cached expiry without an offset is admitted as aware UTC without hitting DB."""
+    naive_future = (datetime.now(UTC) + timedelta(hours=1)).replace(tzinfo=None)
+    naive_created = CREATED_AT.replace(tzinfo=None)
+    token_id = str(uuid4())
+    redis = FakeTokenCache(json.dumps(_entry(None, token_id, created_at=naive_created, expires_at=naive_future)))
+
+    found = _lookup(sessionmaker(), redis).find_live(TOKEN_HASH)
+
+    assert found is not None
+    assert found.created_at == CREATED_AT
+    assert found.created_at.tzinfo is UTC
+    assert found.expires_at == naive_future.replace(tzinfo=UTC)
+    assert found.expires_at is not None
+    assert found.expires_at.tzinfo is UTC
+    assert redis.commands() == ["GET"]
+
+
+def test_a_cache_hit_at_the_exact_instant_of_expiry_is_refused(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Expiry is inclusive: a hit whose ``expires_at`` equals ``now`` is already expired."""
+    instant = datetime.now(UTC)
+    token_id = _seed(sqlite_session_factory, expires_at=instant)
+    redis = FakeTokenCache(json.dumps(_entry(None, token_id, expires_at=instant)))
+    monkeypatch.setattr("repositories.oauth.access_token_repository.utc_now", lambda: instant)
+
+    assert _lookup(sqlite_session_factory, redis).find_live(TOKEN_HASH) is None
+
+    with sqlite_session_factory() as session:
+        row = session.get(OAuthAccessToken, token_id)
+        assert row is not None
+        assert (row.revoked_at is not None, row.token_hash) == (True, None)
+    assert redis.sent[-1] == ("SETEX", KEY, NEGATIVE_TTL_SECONDS, "invalid")
+
+
+def test_a_cache_hit_without_an_expiry_is_admitted() -> None:
+    """``expires_at=None`` on the cache hit means the row never expires: admit from cache."""
+    token_id = str(uuid4())
+    redis = FakeTokenCache(json.dumps(_entry(None, token_id, expires_at=None)))
+
+    found = _lookup(sessionmaker(), redis).find_live(TOKEN_HASH)
+
+    assert found is not None
+    assert found.expires_at is None
+    assert redis.commands() == ["GET"]
+
+
+_CACHED_OFFSETS: list[timezone] = [timezone(timedelta(hours=-8)), timezone(timedelta(hours=5, minutes=30))]
+
+
+@pytest.mark.parametrize("offset", _CACHED_OFFSETS, ids=str)
+def test_an_offset_aware_cache_expiry_in_the_past_is_converted_to_utc_and_refused(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    offset: timezone,
+) -> None:
+    """A cached expiry stamped in a non-UTC offset is refused once its UTC instant has passed."""
+    instant = datetime.now(UTC)
+    expired = (instant - timedelta(seconds=1)).astimezone(offset)
+    token_id = _seed(sqlite_session_factory, expires_at=instant - timedelta(seconds=1))
+    redis = FakeTokenCache(json.dumps(_entry(None, token_id, expires_at=expired)))
+    monkeypatch.setattr("repositories.oauth.access_token_repository.utc_now", lambda: instant)
+
+    assert _lookup(sqlite_session_factory, redis).find_live(TOKEN_HASH) is None
+
+    with sqlite_session_factory() as session:
+        row = session.get(OAuthAccessToken, token_id)
+        assert row is not None
+        assert (row.revoked_at is not None, row.token_hash) == (True, None)
+    assert redis.sent[-1] == ("SETEX", KEY, NEGATIVE_TTL_SECONDS, "invalid")
+
+
+@pytest.mark.parametrize("offset", _CACHED_OFFSETS, ids=str)
+def test_an_offset_aware_cache_expiry_in_the_future_is_converted_to_utc_and_admitted(
+    monkeypatch: pytest.MonkeyPatch,
+    offset: timezone,
+) -> None:
+    """A cached expiry stamped in a non-UTC offset is admitted at its UTC instant."""
+    instant = datetime.now(UTC)
+    expected = instant + timedelta(seconds=60)
+    future = expected.astimezone(offset)
+    token_id = str(uuid4())
+    redis = FakeTokenCache(json.dumps(_entry(None, token_id, expires_at=future)))
+    monkeypatch.setattr("repositories.oauth.access_token_repository.utc_now", lambda: instant)
+
+    found = _lookup(sessionmaker(), redis).find_live(TOKEN_HASH)
+
+    assert found is not None
+    assert found.expires_at == expected
+    assert found.expires_at is not None
+    assert found.expires_at.tzinfo is UTC
+    assert redis.commands() == ["GET"]
 
 
 def test_a_stale_expiry_never_retires_the_token_a_refresh_just_rotated_in(

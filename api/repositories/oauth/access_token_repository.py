@@ -12,8 +12,8 @@ import json
 import logging
 import uuid
 from collections.abc import Callable
-from datetime import datetime
-from typing import Any, NotRequired, Protocol, override
+from datetime import UTC, datetime
+from typing import Any, NotRequired, Protocol, overload, override
 
 import sqlalchemy as sa
 from pydantic import TypeAdapter
@@ -21,7 +21,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
-from libs.datetime_utils import ensure_aware_utc, utc_now
+from libs.datetime_utils import utc_now
 from models.oauth import OAuthAccessToken, OAuthGrant
 from repositories.oauth.grant_repository import live_grant, lock_grant, revoke_grant_rows
 from repositories.oauth.token_cache import TOKEN_CACHE_KEY_FMT, TokenCacheClient
@@ -81,7 +81,26 @@ def _to_cache(stored: StoredToken) -> _CachedRow:
     }
 
 
+@overload
+def _normalize_utc(value: datetime) -> datetime: ...
+@overload
+def _normalize_utc(value: None) -> None: ...
+def _normalize_utc(value: datetime | None) -> datetime | None:
+    """Read a stored timestamp as UTC.
+
+    Naive values encode UTC because dialects without zone-aware DATETIME (MySQL, SQLite)
+    store UTC wall times without an offset; aware values are converted to UTC so every
+    ``StoredToken`` timestamp is aware UTC and expiry comparisons never mix aware and naive.
+    """
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
 def _from_cache(data: _CachedRow) -> StoredToken:
+    """Rebuild a row from its cached form, normalizing timestamps to aware UTC."""
     return StoredToken(
         token_id=str(uuid.UUID(data["token_id"])),
         prefix=None,
@@ -89,8 +108,8 @@ def _from_cache(data: _CachedRow) -> StoredToken:
         subject_email=data["subject_email"],
         subject_issuer=data["subject_issuer"],
         client_id=data.get("client_id"),
-        created_at=datetime.fromisoformat(data["created_at"]),
-        expires_at=datetime.fromisoformat(data["expires_at"]) if data["expires_at"] else None,
+        created_at=_normalize_utc(datetime.fromisoformat(data["created_at"])),
+        expires_at=_normalize_utc(datetime.fromisoformat(data["expires_at"])) if data["expires_at"] else None,
         grant=None,
     )
 
@@ -99,7 +118,7 @@ def _expired(expires_at: datetime | None, now: datetime) -> bool:
     """Whether ``expires_at`` has passed; None never expires."""
     if expires_at is None:
         return False
-    return ensure_aware_utc(expires_at) <= now
+    return _normalize_utc(expires_at) <= now
 
 
 def _stored_grant(grant: OAuthGrant) -> StoredGrant:
@@ -242,7 +261,7 @@ class SQLAlchemyOAuthAccessTokenRepository(TokenLookup, AccountSessionRepository
                 self._cache_set_negative(token_hash)
                 return None
             row, grant, grant_live = found._tuple()
-            expires_at = ensure_aware_utc(row.expires_at)
+            expires_at = _normalize_utc(row.expires_at)
             if _expired(expires_at, now):
                 self._hard_expire(session, row.id, token_hash)
                 return None
@@ -256,7 +275,7 @@ class SQLAlchemyOAuthAccessTokenRepository(TokenLookup, AccountSessionRepository
                 subject_email=row.subject_email,
                 subject_issuer=row.subject_issuer,
                 client_id=row.client_id,
-                created_at=ensure_aware_utc(row.created_at),
+                created_at=_normalize_utc(row.created_at),
                 expires_at=expires_at,
                 grant=None if grant is None else _stored_grant(grant),
             )
