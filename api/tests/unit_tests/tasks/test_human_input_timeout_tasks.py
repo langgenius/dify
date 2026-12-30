@@ -65,7 +65,8 @@ class _FakeService:
         self.enqueued: list[str] = []
         self.agent_app_resumed: list[tuple[str, str]] = []
 
-    def enqueue_resume(self, workflow_run_id: str | None) -> None:
+    def enqueue_resume(self, workflow_run_id: str | None, form_id: str) -> None:
+        assert form_id
         if workflow_run_id is not None:
             self.enqueued.append(workflow_run_id)
 
@@ -79,11 +80,11 @@ class _FailOnceService(_FakeService):
         self._failed = False
 
     @override
-    def enqueue_resume(self, workflow_run_id: str | None) -> None:
+    def enqueue_resume(self, workflow_run_id: str | None, form_id: str) -> None:
         if not self._failed:
             self._failed = True
             raise RuntimeError("broker unavailable")
-        super().enqueue_resume(workflow_run_id)
+        super().enqueue_resume(workflow_run_id, form_id)
 
 
 def _build_form(

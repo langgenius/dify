@@ -53,17 +53,17 @@ def pipeline_inputs(
 
 
 def pipeline_operation(session: Session, run: Run, node_id: str, kind: str) -> tuple[dict, dict]:
-    from repositories.app_runtime import SQLRuntimeStore, _require_account
+    from repositories.app_runtime.scope import _require_account, run_owner
 
     if run.internal_source != "pipeline" or run.internal_actor_role != "account":
         raise MissingPublicationError("Pipeline unavailable")
     _require_account(session, run.revision, run.end_user_id)
     row = session.scalar(
         select(WorkflowRun).where(
-            *SQLRuntimeStore._owner(run), WorkflowRun.status == "running", WorkflowRun.stop_requested_at.is_(None)
+            *run_owner(run), WorkflowRun.status == "running", WorkflowRun.stop_requested_at.is_(None)
         )
     )
-    if not row:
+    if not row or not row.graph:
         raise MissingPublicationError("Pipeline execution unavailable")
     context = row.inputs_dict["__pipeline__"]
     nodes = [n["data"] for n in json.loads(row.graph)["nodes"] if n["id"] == node_id]

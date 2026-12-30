@@ -79,6 +79,23 @@ func TestConcurrentLoadsAndIsolation(t *testing.T) {
 	}
 }
 
+func TestDraftRefreshesWithUnchangedRoot(t *testing.T) {
+	old, err := proto.Marshal(&rt.RevisionBundle{RevisionId: "rev", Dsl: []byte("old")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &source{first: &chunks{data: old, end: io.EOF}}
+	cache := New(client, "test")
+	k := Key{"tenant", "env", "app", "rev", 1, "", ""}
+	for _, want := range []string{"old", "tenant"} {
+		b, err := cache.DraftBundle(context.Background(), k)
+		var bundle rt.RevisionBundle
+		if err != nil || proto.Unmarshal(b, &bundle) != nil || string(bundle.Dsl) != want {
+			t.Fatalf("expected fresh draft %q, got %q (%v)", want, bundle.Dsl, err)
+		}
+	}
+}
+
 func TestEviction(t *testing.T) {
 	for _, limit := range []string{"entries", "bytes"} {
 		t.Run(limit, func(t *testing.T) {

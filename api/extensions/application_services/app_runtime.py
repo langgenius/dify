@@ -26,7 +26,13 @@ from models.dataset import SegmentAttachmentBinding
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import Message, UploadFile
 from models.workflow import Workflow, WorkflowRun
-from repositories.app_runtime import SQLRuntimeStore
+from repositories.app_runtime.conversations import SQLConversationStore
+from repositories.app_runtime.drafts import SQLDraftVariableStore
+from repositories.app_runtime.files import SQLRunFileStore
+from repositories.app_runtime.nodes import SQLNodeExecutionStore
+from repositories.app_runtime.pauses import SQLWorkflowPauseStore
+from repositories.app_runtime.publications import SQLWorkflowPublicationStore
+from repositories.app_runtime.runs import SQLWorkflowRunStore
 from services.app_runtime import (
     CountTokensFn,
     ExecuteCode,
@@ -59,6 +65,43 @@ from services.human_input_v2.form_service import (
     HumanInputFormService,
 )
 from services.human_input_v2.runtime import DifyHumanInputRuntime
+
+
+class _HostOperations:
+    """Bind the existing RuntimeStore contract to the owners of each operation."""
+
+    def __init__(
+        self,
+        *,
+        runs: SQLWorkflowRunStore,
+        publications: SQLWorkflowPublicationStore,
+        files: SQLRunFileStore,
+        drafts: SQLDraftVariableStore,
+        conversations: SQLConversationStore,
+        nodes: SQLNodeExecutionStore,
+        pauses: SQLWorkflowPauseStore,
+    ) -> None:
+        self.start = runs.start
+        self.finish = runs.finish
+        self.active_run_env = runs.active_run_env
+        self.graph = publications.graph
+        self.publication = publications.publication
+        self.active_graph = publications.active_graph
+        self.active_search = publications.active_search
+        self.active_tool = publications.active_tool
+        self.verify_dataset_binding = publications.verify_dataset_binding
+        self.extractor_file = files.extractor_file
+        self.runtime_file = files.runtime_file
+        self.load_draft_variables = drafts.load_draft_variables
+        self.save_draft_variables = drafts.save_draft_variables
+        self.update_conversation_variable = conversations.update_conversation_variable
+        self.load_conversation_history = conversations.load_conversation_history
+        self.save_chat_message = conversations.save_chat_message
+        self.save_nodes = nodes.save_nodes
+        self.load_nodes = nodes.load_nodes
+        self.pause = pauses.pause
+        self.claim_pause = pauses.claim_pause
+        self.cancel_pause = pauses.cancel_pause
 
 
 def build_runtime_server(
@@ -198,7 +241,7 @@ def build_runtime_server(
                         mime_type=uf.mime_type or "image/png",
                         size_bytes=uf.size,
                         extension=ext,
-                        url=SQLRuntimeStore._sign_upload_file_url(uf.id),
+                        url=SQLRunFileStore.sign_upload_file_url(uf.id),
                         transfer_method="local_file",
                         file_type="image",
                     )
@@ -210,13 +253,22 @@ def build_runtime_server(
         read_remote_url if read_remote_url is not None else (default_read_remote_url if policy.allow_uploads else None)
     )
 
+    files = SQLRunFileStore(sessions, policy)
+    publications = SQLWorkflowPublicationStore(sessions, policy, policy.allow_human_input)
+    drafts = SQLDraftVariableStore(sessions)
+    from extensions.application_services.end_user_connections import initialize_conversation_connections
+
+    conversations = SQLConversationStore(sessions, query_annotation_reply, initialize_conversation_connections)
     # grpcio supplies concrete UNIMPLEMENTED handlers for unused RPCs; mypy-protobuf marks them abstract.
     host = RuntimeHost(  # pyrefly: ignore[bad-instantiation]
-        SQLRuntimeStore(
-            sessions,
-            policy=policy,
-            create_approval=create_approval if policy.allow_human_input else None,
-            query_annotation_reply=query_annotation_reply,
+        _HostOperations(
+            runs=SQLWorkflowRunStore(sessions, policy, publications, files, drafts, conversations),
+            publications=publications,
+            files=files,
+            drafts=drafts,
+            conversations=conversations,
+            nodes=SQLNodeExecutionStore(sessions, policy),
+            pauses=SQLWorkflowPauseStore(sessions, publications, create_approval if policy.allow_human_input else None),
         ),
         key,
         stream_model,

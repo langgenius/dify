@@ -124,7 +124,7 @@ def is_admitted_graph(
     policy: RuntimePolicy,
     workflow_tools_pinned: Callable[[set[str]], bool] | None = None,
 ) -> bool:
-    """Mirror SQLRuntimeStore._publication_data and _scheduling_graph admission rules identically."""
+    """Match workflow publication and scheduling admission rules."""
     try:
         graph_dict = json.loads(graph_json)
     except (TypeError, ValueError):

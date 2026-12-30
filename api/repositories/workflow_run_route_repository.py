@@ -128,57 +128,15 @@ class SQLAlchemyWorkflowRunRouteRepository(WorkflowRunRouteStore):
         expected_runner_epoch: int,
         previous_task_id: str,
     ) -> bool:
-        now = naive_utc_now()
         try:
             with self._sessions().begin() as session:
-                existing = session.scalar(
-                    select(WorkflowRunRoute).where(WorkflowRunRoute.workflow_run_id == route.run_id).with_for_update()
+                return upsert_route_in_session(
+                    session,
+                    route=route,
+                    backend_name=backend_name,
+                    expected_runner_epoch=expected_runner_epoch,
+                    previous_task_id=previous_task_id,
                 )
-                if existing is None:
-                    if expected_runner_epoch or previous_task_id:
-                        return False
-                    session.add(
-                        WorkflowRunRoute(
-                            workflow_run_id=route.run_id,
-                            tenant_id=route.tenant_id,
-                            app_id=route.app_id,
-                            workflow_id=route.revision_id,
-                            generation=route.generation,
-                            task_id=route.task_id,
-                            attempt_id=route.attempt_id,
-                            backend=backend_name,
-                            runner_endpoint=route.target.endpoint,
-                            runner_id=route.target.runner_id,
-                            runner_epoch=route.target.runner_epoch,
-                            updated_at=now,
-                        )
-                    )
-                    return True
-                predicates = [
-                    WorkflowRunRoute.workflow_run_id == route.run_id,
-                    WorkflowRunRoute.tenant_id == route.tenant_id,
-                    WorkflowRunRoute.app_id == route.app_id,
-                ]
-                if expected_runner_epoch:
-                    predicates.append(WorkflowRunRoute.runner_epoch == expected_runner_epoch)
-                if previous_task_id:
-                    predicates.append(WorkflowRunRoute.task_id == previous_task_id)
-                changed = session.execute(
-                    update(WorkflowRunRoute)
-                    .where(*predicates)
-                    .values(
-                        workflow_id=route.revision_id,
-                        generation=route.generation,
-                        task_id=route.task_id,
-                        attempt_id=route.attempt_id,
-                        backend=backend_name,
-                        runner_endpoint=route.target.endpoint,
-                        runner_id=route.target.runner_id,
-                        runner_epoch=route.target.runner_epoch,
-                        updated_at=now,
-                    )
-                )
-                return isinstance(changed, CursorResult) and changed.rowcount == 1
         except IntegrityError:
             return False
 
@@ -242,3 +200,58 @@ def has_pinned_workflow_tools(
             return providers <= resolved.keys()
         except UnsupportedWorkflowError:
             return False
+
+
+def upsert_route_in_session(
+    session: Session, *, route: routing.RunRoute, backend_name: str, expected_runner_epoch: int, previous_task_id: str
+) -> bool:
+    """Stage an owner-scoped route in the caller transaction. Return False on a stale fence or scope mismatch."""
+    now = naive_utc_now()
+    existing = session.scalar(
+        select(WorkflowRunRoute).where(WorkflowRunRoute.workflow_run_id == route.run_id).with_for_update()
+    )
+    if existing is None:
+        if expected_runner_epoch or previous_task_id:
+            return False
+        session.add(
+            WorkflowRunRoute(
+                workflow_run_id=route.run_id,
+                tenant_id=route.tenant_id,
+                app_id=route.app_id,
+                workflow_id=route.revision_id,
+                generation=route.generation,
+                task_id=route.task_id,
+                attempt_id=route.attempt_id,
+                backend=backend_name,
+                runner_endpoint=route.target.endpoint,
+                runner_id=route.target.runner_id,
+                runner_epoch=route.target.runner_epoch,
+                updated_at=now,
+            )
+        )
+        return True
+    predicates = [
+        WorkflowRunRoute.workflow_run_id == route.run_id,
+        WorkflowRunRoute.tenant_id == route.tenant_id,
+        WorkflowRunRoute.app_id == route.app_id,
+    ]
+    if expected_runner_epoch:
+        predicates.append(WorkflowRunRoute.runner_epoch == expected_runner_epoch)
+    if previous_task_id:
+        predicates.append(WorkflowRunRoute.task_id == previous_task_id)
+    changed = session.execute(
+        update(WorkflowRunRoute)
+        .where(*predicates)
+        .values(
+            workflow_id=route.revision_id,
+            generation=route.generation,
+            task_id=route.task_id,
+            attempt_id=route.attempt_id,
+            backend=backend_name,
+            runner_endpoint=route.target.endpoint,
+            runner_id=route.target.runner_id,
+            runner_epoch=route.target.runner_epoch,
+            updated_at=now,
+        )
+    )
+    return isinstance(changed, CursorResult) and changed.rowcount == 1

@@ -118,6 +118,7 @@ from services.errors.workflow_service import DraftWorkflowDeletionError, Workflo
 from services.external_agents.workflow_runtime import is_external_node
 from services.feature_service import FeatureService
 from services.file_adapters import build_file_service
+from services.file_service import UploadFileCreator
 from services.human_input_service import HumanInputService
 from services.system_feature_service import SystemFeatureService
 from services.workflow.draft_creation_lock import lock_draft_creation
@@ -1832,6 +1833,9 @@ class WorkflowService:
         enclosing_node_id = enclosing_node_type_and_id[1] if enclosing_node_type_and_id else None
         draft_variable_sessions = sessionmaker(bind=db.engine, expire_on_commit=False)
         file_creator = build_file_service(session_factory=draft_variable_sessions)
+        execution_id = self._save_form_preview(
+            app_model, account, draft_workflow, node_id, node_data.title, outputs, file_creator
+        )
         with draft_variable_sessions.begin() as session:
             draft_var_saver = DraftVariableSaver(
                 session=session,
@@ -1839,7 +1843,7 @@ class WorkflowService:
                 app_id=app_model.id,
                 node_id=node_id,
                 node_type=BuiltinNodeTypes.HUMAN_INPUT,
-                node_execution_id=str(uuid.uuid4()),
+                node_execution_id=execution_id,
                 user=account,
                 files=file_creator,
                 enclosing_node_id=enclosing_node_id,
@@ -1847,6 +1851,43 @@ class WorkflowService:
             draft_var_saver.save(outputs=outputs, process_data={})
 
         return outputs
+
+    @staticmethod
+    def _save_form_preview(
+        app: App,
+        account: Account,
+        workflow: Workflow,
+        node_id: str,
+        title: str,
+        outputs: Mapping[str, Any],
+        files: UploadFileCreator,
+    ) -> str:
+        """Persist a validated preview for Last Run before linking draft variables; propagate writer failures."""
+        writer = WorkflowRepositoryFactory.create_workflow_node_execution_repository(
+            session_factory=db.engine,
+            tenant_id=app.tenant_id,
+            user=account,
+            app_id=app.id,
+            triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
+            files=files,
+        )
+        now = naive_utc_now()
+        execution_id = str(uuid.uuid4())
+        execution = WorkflowNodeExecution(
+            id=execution_id,
+            node_execution_id=execution_id,
+            workflow_id=workflow.id,
+            node_id=node_id,
+            node_type=BuiltinNodeTypes.HUMAN_INPUT,
+            index=1,
+            title=title,
+            outputs=outputs,
+            status=WorkflowNodeExecutionStatus.SUCCEEDED,
+            created_at=now,
+            finished_at=now,
+        )
+        writer.save(execution)
+        return execution.id
 
     def test_human_input_delivery(
         self,

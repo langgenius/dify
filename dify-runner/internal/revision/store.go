@@ -70,6 +70,16 @@ func (s *Store) Bundle(ctx context.Context, k Key) ([]byte, error) {
 	return append([]byte(nil), b...), nil
 }
 
+// DraftBundle bypasses the immutable cache: the root graph generation does
+// not include changes to the active versions of its workflow tools.
+func (s *Store) DraftBundle(ctx context.Context, k Key) ([]byte, error) {
+	if !k.Valid() || strings.TrimSpace(s.innerKey) == "" {
+		return nil, errors.New("invalid revision request")
+	}
+	b, _, err := s.fetch(ctx, k)
+	return b, err
+}
+
 func (s *Store) load(ctx context.Context, k Key) ([]byte, error) {
 	if !k.Valid() || strings.TrimSpace(s.innerKey) == "" {
 		return nil, errors.New("invalid revision request")

@@ -5,14 +5,13 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID
 
+from dify_runner_core.approval_frames import ApprovalFrame, deferred_executions
 from sqlalchemy.orm import Session
 
 from core.human_input_v2.shared.values import TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData, Initiator
 from graphon.runtime import RuntimeState, VariablePool
-from graphon.runtime.execution import ROOT_FRAME_ID
-from graphon.runtime.ready_queue import StartTask
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from services.app_runtime import ApprovalOutcome, Publication, Run, UnsupportedWorkflowError
 
@@ -123,38 +122,15 @@ def approval_graph(graph: str) -> tuple[Publication, str, HumanInputNodeData]:
         raise UnsupportedWorkflowError("Unsupported initiator approval graph") from None
 
 
-def approval_execution(state: RuntimeState, node_id: str) -> str:
-    """Require a deferred reentry task (root or container frame) for node_id and a valid node execution UUID."""
-    tasks = state.take_deferred_ready_tasks()
-    for task in tasks:
-        state.defer_ready_task(task)
-    matched_frame: str | None = None
-    for task in tasks:
-        if isinstance(task, StartTask) and task.node_id == node_id:
-            matched_frame = task.frame_id
-            break
-    if matched_frame is None:
-        for frame in state.container_frames():
-            for ftask in getattr(frame, "deferred_tasks", ()) or ():
-                if getattr(ftask, "node_id", None) == node_id:
-                    matched_frame = frame.frame_id
-                    break
-            if matched_frame is not None:
-                break
-    execution = (
-        state.graph_execution.node_executions.get((matched_frame, node_id))
-        if matched_frame is not None
-        else None
-    )
-    if execution is None:
-        for (fid, nid), candidate in state.graph_execution.node_executions.items():
-            if nid == node_id and not getattr(candidate, "completed", False):
-                matched_frame = fid
-                execution = candidate
-                break
-    if matched_frame is None or not execution or str(UUID(execution.execution_id)) != execution.execution_id:
-        raise UnsupportedWorkflowError("Invalid approval queue")
-    return execution.execution_id
+def approval_frame(state: RuntimeState, node_id: str) -> ApprovalFrame:
+    """Require one deferred execution with a canonical UUID; never guess between sibling invocations."""
+    try:
+        (frame,) = [item for item in deferred_executions(state) if item.node_id == node_id]
+        if str(UUID(frame.execution_id)) != frame.execution_id:
+            raise ValueError
+        return frame
+    except (KeyError, ValueError) as exc:
+        raise UnsupportedWorkflowError("Invalid approval queue") from exc
 
 
 def settled_approval(session: Session, run: Run, node_id: str, execution_id: str, form_id: str) -> ApprovalOutcome:

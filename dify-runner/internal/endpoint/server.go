@@ -374,7 +374,12 @@ func (s *Server) run(ctx context.Context, r *session, req *app.InvokeRequest) ([
 		r.resume = nil
 	} else if req.RevisionId != "" {
 		var err error
-		bundle, err = s.revisions.Bundle(ctx, revisionKey(req))
+		switch req.ExecutionMode {
+		case "draft", "single_iteration", "single_loop", "single_step":
+			bundle, err = s.revisions.DraftBundle(ctx, revisionKey(req))
+		default:
+			bundle, err = s.revisions.Bundle(ctx, revisionKey(req))
+		}
 		if err != nil {
 			return nil, err
 		}

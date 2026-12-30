@@ -666,7 +666,7 @@ def _runner(
 
 
 @pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
-@pytest.mark.parametrize("outcome", ["submit", "timeout", "unconfigured", "rpc_denied"])
+@pytest.mark.parametrize("outcome", ["submit", "timeout", "unconfigured", "rpc_denied", "workflow_tool"])
 def test_runner_approval(
     sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
@@ -717,14 +717,20 @@ def test_runner_approval(
         ],
     }
     with sessions.begin() as db:
-        db.get_one(Workflow, _REV).graph = json.dumps(graph)
+        root = db.get_one(Workflow, _REV)
+        if outcome == "workflow_tool":
+            _install_approval_tool(db, root, graph)
+        else:
+            root.graph = json.dumps(graph)
     with _runner(sessions) as (channel, _):
         application = GrpcApplication(channel, key=_KEY, timeout=15)
         events = list(application.invoke_stream(request))
         assert events[-1].event_type == "workflow_paused", events
         paused = events[-1].workflow_paused
         assert paused.form_id
-        assert events[-1].seq == 5
+        pause_seq = events[-1].seq
+        if outcome != "workflow_tool":
+            assert pause_seq == 5
         resume = app.ResumeRunRequest(
             app_id=_APP,
             run_id=run_id,
@@ -741,7 +747,27 @@ def test_runner_approval(
     repo = DifyAPISQLAlchemyWorkflowRunRepository(sessions)
     entity = repo.get_workflow_pause(run_id)
     assert entity is not None
-    prepared = load_workflow_pause_snapshot(entity, session_factory=sessions).v2_forms[paused.form_id]
+    snapshot = load_workflow_pause_snapshot(entity, session_factory=sessions)
+    if outcome == "workflow_tool":
+        from dataclasses import replace
+
+        from repositories.workflow.runtime_forms import approval_frame
+        from repositories.workflow.runtime_pins import approval_source_graph
+        from services.app_runtime import MissingPublicationError, Revision
+
+        assert getattr(snapshot.reasons[0], "node_id", None) == "invoke"
+        frame = approval_frame(snapshot.runtime_state, "h")
+        ((caller, payload),) = frame.callers
+        assert caller == "invoke"
+        changed = payload.model_copy(update={"source_workflow_version": "changed"})
+        with sessions() as db, pytest.raises(MissingPublicationError, match="approval source changed"):
+            approval_source_graph(
+                db,
+                Revision(_TENANT, _APP, _REV, 0),
+                db.get_one(Workflow, _REV).graph,
+                replace(frame, callers=((caller, changed),)),
+            )
+    prepared = snapshot.v2_forms[paused.form_id]
     assert prepared.form_token
     token = prepared.form_token.get_secret_value()
     assert token.encode() not in b"".join(objects.values())
@@ -790,13 +816,88 @@ def test_runner_approval(
         else:
             resumed = list(
                 application.attach_event_stream(
-                    app.AttachStreamRequest(app_id=_APP, run_id=run_id, after_seq=5, tenant_id=_TENANT)
+                    app.AttachStreamRequest(app_id=_APP, run_id=run_id, after_seq=pause_seq, tenant_id=_TENANT)
                 )
             )
-        assert resumed[0].seq == 6
-        assert resumed[1].node_started.id == events[-2].node_started.id
+        assert resumed[0].seq == pause_seq + 1
+        if outcome != "workflow_tool":
+            assert resumed[1].node_started.id == events[-2].node_started.id
         assert resumed[-1].event_type == "workflow_finished", resumed
         assert json.loads(resumed[-1].workflow_finished.outputs_json) == {"answer": "" if timeout else "approve"}
+
+
+def _install_approval_tool(db: Session, root: Workflow, graph: dict[str, object]) -> None:
+    """Give the child sole ownership of the approval and expose its result through a pinned caller."""
+    child_app, child_id = str(uuid4()), str(uuid4())
+    provider = WorkflowToolProvider(
+        tenant_id=_TENANT,
+        app_id=child_app,
+        user_id=root.created_by,
+        version="1",
+        name="review",
+        label="Review",
+        icon="{}",
+        description="Review",
+        parameter_configuration="[]",
+    )
+    db.add_all(
+        [
+            provider,
+            App(
+                id=child_app,
+                tenant_id=_TENANT,
+                name="Review",
+                mode=AppMode.WORKFLOW,
+                workflow_id=child_id,
+                enable_site=False,
+                enable_api=False,
+            ),
+            Workflow(
+                id=child_id,
+                tenant_id=_TENANT,
+                app_id=child_app,
+                type=WorkflowType.WORKFLOW,
+                version="1",
+                graph=json.dumps(graph),
+                _features="{}",
+                created_by=root.created_by,
+            ),
+        ]
+    )
+    db.flush()
+    root.graph = json.dumps(
+        {
+            "nodes": [
+                {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+                {
+                    "id": "invoke",
+                    "data": {
+                        "type": "tool",
+                        "title": "Review",
+                        "provider_type": "workflow",
+                        "provider_id": provider.id,
+                        "provider_name": "review",
+                        "tool_name": "review",
+                        "tool_label": "Review",
+                        "tool_configurations": {},
+                        "tool_parameters": {},
+                    },
+                },
+                {
+                    "id": "end",
+                    "data": {
+                        "type": "end",
+                        "title": "End",
+                        "outputs": [
+                            {"variable": "answer", "value_selector": ["invoke", "answer"]},
+                        ],
+                    },
+                },
+            ],
+            "edges": [{"source": "s", "target": "invoke"}, {"source": "invoke", "target": "end"}],
+        }
+    )
+    pin_workflow_tools(db, root, policy=runtime_policy_from_config())
 
 
 @pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
@@ -2193,7 +2294,7 @@ def test_m1b_http_proxy_streaming_error_mapping_and_route_hardening(
     from core.helper.ssrf_proxy import MaxRetriesExceededError
     from core.tools.errors import ToolSSRFError
     from graphon.template_rendering import TemplateRenderError
-    from repositories.app_runtime import SQLRuntimeStore
+    from repositories.app_runtime.scope import upsert_route
     from services.app_runtime import (
         HttpProxyRequestData,
         Revision,
@@ -2314,7 +2415,7 @@ def test_m1b_http_proxy_streaming_error_mapping_and_route_hardening(
     run_a = Run(Revision(_TENANT, _APP, _REV, 0), run_id, _USER)
     run_b = Run(Revision(str(uuid4()), _APP, _REV, 0), run_id, _USER)
     with sqlite_session_factory.begin() as db:
-        SQLRuntimeStore._upsert_route(db, run_a, RunnerOwner("r1", "127.0.0.1:50051", 1))
+        upsert_route(db, run_a, RunnerOwner("r1", "127.0.0.1:50051", 1))
     with pytest.raises(RunConflictError, match="scope mismatch"):
         with sqlite_session_factory.begin() as db:
-            SQLRuntimeStore._upsert_route(db, run_b, RunnerOwner("r2", "127.0.0.1:50052", 2))
+            upsert_route(db, run_b, RunnerOwner("r2", "127.0.0.1:50052", 2))

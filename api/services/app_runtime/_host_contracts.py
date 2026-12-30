@@ -1034,8 +1034,8 @@ class RuntimeStore(Protocol):
         trigger_delivery_id: str = "",
         partial_answer: str = "",
         response_stream_filter_state: str = "",
-    ) -> tuple[str, str]:
-        """Persist the pause and return its ID plus the host-created form ID, empty for scheduling."""
+    ) -> tuple[str, tuple[str, ...]]:
+        """Persist the pause and return its ID plus the host-created form IDs, empty for scheduling."""
         ...
 
     def claim_pause(

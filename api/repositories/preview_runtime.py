@@ -31,7 +31,7 @@ def free_graph(rev: Revision, run: Run | None = None) -> str:
 
 
 def preview_owner(session: Session, run: Run, target: str = "") -> tuple[Workflow, str]:
-    from repositories.app_runtime import _draft_publication, _require_account
+    from repositories.app_runtime.scope import _draft_publication, _require_account
 
     rev = run.revision
     _require_account(session, rev, run.end_user_id)

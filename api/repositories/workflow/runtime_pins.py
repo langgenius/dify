@@ -6,6 +6,7 @@ from collections.abc import Iterator, Sequence
 from typing import Any
 from uuid import UUID
 
+from dify_runner_core.approval_frames import ApprovalFrame
 from dify_runner_core.bundled_tools import Source
 from dify_runner_core.constants import EnvVarValueType, ToolProviderKind
 from dify_runner_core.tool_files import TextUpload, file_names
@@ -406,6 +407,22 @@ def _tool_edges(
             raise MissingPublicationError("Workflow Tool unavailable")
         yield matches[0], source
         graph = source.graph
+
+
+def approval_source_graph(session: Session, revision: Revision, graph: str, frame: ApprovalFrame) -> str:
+    """Resolve each caller through authorized sources; reject revoked or changed child versions before delivery."""
+    if not frame.callers:
+        return graph
+    path = tuple(node_id for node_id, _ in frame.callers)
+    for (_, source), (_, payload) in zip(_tool_edges(session, revision, graph, path), frame.callers, strict=True):
+        if (source.app_id, source.id, source.version) != (
+            payload.source_app_id,
+            payload.source_workflow_id,
+            payload.source_workflow_version,
+        ):
+            raise MissingPublicationError("Workflow Tool approval source changed")
+        graph = source.graph
+    return graph
 
 
 def resolve_tool_graph(session: Session, revision: Revision, graph: str, path: tuple[str, ...]) -> str:

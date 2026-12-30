@@ -44,7 +44,7 @@ def _dispatch_checkpoint(
     from core.workflow.nodes.human_input.enums import HumanInputFormStatus
     from graphon.runtime import RuntimeState
     from models.human_input_v2 import HumanInputForm as HumanInputV2Form
-    from repositories.app_runtime import _external_waits, external_waits_ready
+    from repositories.app_runtime.pauses import _external_waits, external_waits_ready
     from repositories.entities.standalone_checkpoint import StandaloneCheckpoint
 
     checkpoint = StandaloneCheckpoint.model_validate_json(storage.load(target.checkpoint_key))

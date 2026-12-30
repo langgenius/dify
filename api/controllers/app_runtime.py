@@ -1190,7 +1190,7 @@ class RuntimeHost(
                 raise UnsupportedWorkflowError("Unsupported pause")
             trigger_delivery_id = str(UUID(request.trigger_delivery_id)) if request.trigger_delivery_id else ""
             primary_nid = request.node_id or (paused_nids[0] if paused_nids else "")
-            pause_id, form_id = self._store.pause(
+            pause_id, form_ids = self._store.pause(
                 run,
                 request.checkpoint,
                 request.last_seq,
@@ -1200,10 +1200,7 @@ class RuntimeHost(
                 partial_answer=request.partial_answer,
                 response_stream_filter_state=request.response_stream_filter_state,
             )
-            pause_fids_fn = getattr(self._store, "pause_form_ids", None)
-            form_ids = list(pause_fids_fn(pause_id)) if callable(pause_fids_fn) else []
-            if not form_ids and form_id:
-                form_ids = [form_id]
+            form_id = form_ids[0] if form_ids else ""
             return rt.PauseRunResponse(pause_id=pause_id, form_id=form_id, form_ids=form_ids)
 
     @override

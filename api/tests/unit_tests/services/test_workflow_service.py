@@ -2971,6 +2971,7 @@ class TestWorkflowServiceCases:
                 SimpleNamespace(id="submit", title="card_visa_enterprise_001"),
             ]
             mock_node.node_data.outputs_field_names.return_value = ["field1"]
+            mock_node.node_data.title = "Review"
             mock_node.node_data.inputs = []
             mock_node.render_form_content_before_submission.return_value = "Ticket: {{#$output.field1#}}"
             mock_node.render_form_content_with_outputs.return_value = "Ticket: val1"
@@ -2984,6 +2985,9 @@ class TestWorkflowServiceCases:
                     return_value={"field1": "val1"},
                 ) as mock_validate,
                 patch("services.workflow_service.DraftVariableSaver") as mock_saver_cls,
+                patch(
+                    "services.workflow_service.WorkflowRepositoryFactory.create_workflow_node_execution_repository"
+                ) as writer,
             ):
                 result = service.submit_human_input_form_preview(
                     app_model=app_model,
@@ -2997,6 +3001,10 @@ class TestWorkflowServiceCases:
                 mock_validate.assert_called_once()
                 assert result["__action_value"] == "card_visa_enterprise_001"
                 assert result["__rendered_content"] == "Ticket: val1"
+                execution = writer.return_value.save.call_args.args[0]
+                assert execution.outputs == result
+                assert execution.id == mock_saver_cls.call_args.kwargs["node_execution_id"]
+                assert execution.status == "succeeded"
                 mock_saver_cls.return_value.save.assert_called_once()
 
         def test_test_human_input_delivery_failure_cases(

@@ -36,6 +36,7 @@ from core.workflow.human_input_policy import (
     resolve_human_input_pause_reason_inputs,
     resolve_variable_select_input_options,
 )
+from core.workflow.nodes.human_input.boundary import resolve_human_input_node_id
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input.pause_reason import (
     HumanInputRequired,
@@ -112,14 +113,19 @@ def _approval_outcome(
     )
     if prepared is None:
         return None
-    submission = restored_submission(prepared, node_id=checkpoint.node_id)
+    node_id = resolve_human_input_node_id(
+        node_id=checkpoint.node_id,
+        form_id=checkpoint.form_id,
+        variable_pool=RuntimeState.from_snapshot(checkpoint.serialized_graph_runtime_state).variable_pool,
+    )
+    submission = restored_submission(prepared, node_id=node_id)
     if submission is not None:
         event = StreamEvent.HUMAN_INPUT_FORM_FILLED
         data = submission.model_dump(mode="json")
     elif prepared.form.status == HumanInputFormStatus.TIMEOUT:
         event = StreamEvent.HUMAN_INPUT_FORM_TIMEOUT
         data = {
-            "node_id": checkpoint.node_id,
+            "node_id": node_id,
             "node_title": prepared.form.resolved_form.title,
             "expiration_time": to_utc_timestamp(prepared.form.expiration_time),
         }

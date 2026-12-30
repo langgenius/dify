@@ -775,7 +775,7 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
                     return {k: _hydrate_tool_param(v) for k, v in val.items()}
                 return val
 
-            merged_params = dict(spec.tool_configurations)
+            merged_params: dict[str, object] = dict(spec.tool_configurations)
             merged_params.update({k: _hydrate_tool_param(v) for k, v in parameters.items()})
             with sessions.begin() as session:
                 raw_messages = ToolEngine.generic_invoke(
@@ -1065,7 +1065,7 @@ def _resolve_host_node_owner(
                 user_from=UserFrom.ACCOUNT,
                 invoke_from=InvokeFrom.DEBUGGER,
             )
-            return workflow.app_id, workflow.id, workflow.graph_dict, ctx
+            return workflow.app_id, workflow.id, dict(workflow.graph_dict), ctx
     with sessions() as session:
         wf_run = session.get(WorkflowRun, run.run_id)
         if wf_run is None or not wf_run.graph:
@@ -1307,7 +1307,7 @@ def build_agent_node_stream(app: Flask, sessions: sessionmaker[Session]) -> Stre
     from graphon.variables import SecretVariable
     from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
     from libs.datetime_utils import naive_utc_now
-    from repositories.app_runtime import SQLRuntimeStore
+    from repositories.app_runtime.files import SQLRunFileStore
 
     def _serialize_agent_output(
         val: object,
@@ -1331,7 +1331,7 @@ def build_agent_node_stream(app: Flask, sessions: sessionmaker[Session]) -> Stre
                         sign_tool_file_uri(tool_file_id=rel_id, extension=eff_ext), dify_config.FILES_URL
                     )
                 elif val.transfer_method == FileTransferMethod.LOCAL_FILE:
-                    signed_url = SQLRuntimeStore._sign_upload_file_url(rel_id)
+                    signed_url = SQLRunFileStore.sign_upload_file_url(rel_id)
             if rel_id:
                 file_grants.append(
                     {

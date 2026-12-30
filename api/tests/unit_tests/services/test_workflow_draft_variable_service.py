@@ -369,7 +369,7 @@ class TestWorkflowDraftVariableServiceCases:
             assert stored_variable_file is not None
             assert stored_variable_file.upload_file_id == upload_file.id
 
-        @patch("services.workflow_draft_variable_service._batch_upsert_draft_variable", autospec=True)
+        @patch("services.workflow_draft_variable_service.batch_upsert_draft_variables", autospec=True)
         def test_start_node_save_persists_sys_timestamp_and_workflow_run_id(
             self, mock_batch_upsert: Mock, sqlite_session: Session
         ) -> None:
@@ -406,7 +406,7 @@ class TestWorkflowDraftVariableServiceCases:
                 str(SystemVariableKey.WORKFLOW_EXECUTION_ID),
             }
 
-        @patch("services.workflow_draft_variable_service._batch_upsert_draft_variable", autospec=True)
+        @patch("services.workflow_draft_variable_service.batch_upsert_draft_variables", autospec=True)
         def test_start_node_save_normalizes_reserved_prefix_outputs(
             self, mock_batch_upsert: Mock, sqlite_session: Session
         ) -> None:
