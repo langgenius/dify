@@ -364,44 +364,48 @@ class TestQAIndexProcessor:
 
 
 @pytest.mark.parametrize("preview", [False, True])
-@pytest.mark.parametrize("phase", ["input", "output"])
-@pytest.mark.parametrize("unavailable", [False, True])
-@pytest.mark.parametrize("document_count", [1, 25])
 def test_qa_transform_propagates_model_moderation_failures(
     sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
     preview: bool,
-    phase: ModerationPhase,
-    unavailable: bool,
-    document_count: int,
 ) -> None:
-    model, provider = make_failing_moderated_model(phase=phase, unavailable=unavailable)
-
     class BoundManager(ModelManager):
+        def __init__(self, bound_model: ModelInstance) -> None:
+            super().__init__(RecordingProviderManager(bound_model.provider_model_bundle))
+            self._bound_model = bound_model
+
         @override
         def get_default_model_instance(self, tenant_id: str, model_type: ModelType) -> ModelInstance:
-            assert tenant_id == model.provider_model_bundle.configuration.tenant_id
+            assert tenant_id == self._bound_model.provider_model_bundle.configuration.tenant_id
             assert model_type == ModelType.LLM
-            return model
+            return self._bound_model
 
-    manager = BoundManager(RecordingProviderManager(model.provider_model_bundle))
-    monkeypatch.setattr(ModelManager, "for_tenant", lambda **_kwargs: manager)
     process_rule = {
         "mode": "custom",
         "rules": {"segmentation": {"max_tokens": 256, "chunk_overlap": 0, "separator": "\n"}},
     }
-    with Flask(__name__).app_context(), pytest.raises(ModerationInvocationError) as rejected:
-        QAIndexProcessor().transform(
-            [Document(page_content="content", metadata={}) for _index in range(document_count)],
-            session=sqlite_session,
-            tenant_id="test-tenant-id",
-            process_rule=process_rule,
-            on_upload_file_created=_ignore_created_file,
-            preview=preview,
-        )
-    assert rejected.value.error_code == ("moderation_unavailable" if unavailable else "moderation_rejected")
-    expected_invocations = 0 if phase == "input" else 1 if preview else min(document_count, 10)
-    assert provider.invocations == expected_invocations
-    assert len(model.reservations) == expected_invocations
-    if model.reservations:
-        assert model.reservations[0].commits
+    phases: tuple[ModerationPhase, ...] = ("input", "output")
+    with Flask(__name__).app_context():
+        for phase in phases:
+            for unavailable in (False, True):
+                for document_count in (1, 25):
+                    model, provider = make_failing_moderated_model(phase=phase, unavailable=unavailable)
+                    manager = BoundManager(model)
+                    monkeypatch.setattr(ModelManager, "for_tenant", lambda _m=manager, **_kwargs: _m)
+                    with pytest.raises(ModerationInvocationError) as rejected:
+                        QAIndexProcessor().transform(
+                            [Document(page_content="content", metadata={}) for _index in range(document_count)],
+                            session=sqlite_session,
+                            tenant_id="test-tenant-id",
+                            process_rule=process_rule,
+                            on_upload_file_created=_ignore_created_file,
+                            preview=preview,
+                        )
+                    assert rejected.value.error_code == (
+                        "moderation_unavailable" if unavailable else "moderation_rejected"
+                    )
+                    expected_invocations = 0 if phase == "input" else 1 if preview else min(document_count, 10)
+                    assert provider.invocations == expected_invocations
+                    assert len(model.reservations) == expected_invocations
+                    if model.reservations:
+                        assert model.reservations[0].commits

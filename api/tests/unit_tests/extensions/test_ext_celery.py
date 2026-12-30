@@ -14,12 +14,24 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from celery import Celery
+from celery.app.trace import build_tracer
 from celery.contrib.testing.app import TestApp, setup_default_app
 from celery.exceptions import Retry
 from kombu.message import Message
 from kombu.simple import SimpleQueue
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 
 from configs.feature import CeleryScheduleTasksConfig, LoggingConfig
+from core.logging.context import (
+    LoggingContext,
+    clear_request_context,
+    get_logging_context,
+    is_trace_correlation_suppressed,
+    set_identity_context,
+    task_logging_context,
+    workflow_logging_context,
+)
+from core.logging.filters import TraceContextFilter
 from dify_app import DifyApp
 from enums import DeploymentEdition
 from extensions import ext_celery
@@ -28,6 +40,7 @@ from extensions.ext_celery import (
     init_app,
 )
 from schedule.collect_agent_sandbox_usage import collect_agent_sandbox_usage
+from services.app_generate_service import AppGenerateService
 from services.knowledge_fs.background_contract import OPERATION_QUEUES, OPERATION_TASK
 from services.knowledge_fs.lifecycle_readiness import KnowledgeFSLifecycleWorkerReadiness
 from tasks.application_trace_task import export_application_trace
@@ -36,6 +49,154 @@ from tests.helpers.unit.config_override import apply_config_overrides, config_ov
 from tests.helpers.unit.worker_bootstrap import preserve_worker_bootstrap_state
 
 """Tests for Celery SSL configuration."""
+
+
+def test_task_correlation_and_worker_reuse_after_failure_and_success() -> None:
+    clear_request_context()
+    tracer = TracerProvider().get_tracer(__name__)
+    with (
+        setup_default_app(TestApp()),
+        config_overrides_context(
+            CELERY_BROKER_URL="memory://", CELERY_BACKEND="disabled", DISABLE_TELEMETRY=True, ENABLE_OTEL=True
+        ),
+        init_app(DifyApp(__name__)) as app,
+    ):
+        entered: list[LoggingContext] = []
+
+        @app.task(name="test.correlation", shared=False)
+        def execute(tenant: str) -> None:
+            entered.append(get_logging_context())
+            set_identity_context(
+                tenant_id=tenant, user_id=f"user-{tenant}", user_type="account", app_id=f"app-{tenant}"
+            )
+            with workflow_logging_context(tenant_id=tenant, app_id=f"app-{tenant}", workflow_run_id=f"run-{tenant}"):
+                assert get_logging_context().workflow_run_id == f"run-{tenant}"
+                if tenant == "a":
+                    raise ValueError("first task failed")
+
+        with (
+            app.connection_for_write() as connection,
+            SimpleQueue(connection, "correlation-test") as inbox,
+            task_logging_context("req-a"),
+        ):
+            set_identity_context(tenant_id="publisher", app_id="publisher-app")
+            execute.apply_async(args=("a",), queue="correlation-test")
+            delivery = inbox.get(block=False)
+            assert delivery.headers["X-Request-ID"] == "req-a"
+            assert "publisher" not in str(delivery.headers)
+            delivery.ack()
+
+        with (
+            tracer.start_as_current_span("first", attributes={"dify.request_id": "caller-id"}) as first,
+            pytest.raises(ValueError, match="first task failed"),
+        ):
+            execute.apply(args=("a",), headers=delivery.headers, throw=True)
+        assert isinstance(first, ReadableSpan)
+        assert first.attributes is not None
+        assert first.attributes["dify.request_id"] == "caller-id"
+        assert get_logging_context() == LoggingContext()
+        with tracer.start_as_current_span("second") as second:
+            execute.apply(args=("b",), headers={"X-Request-ID": "req-b"}, throw=True)
+        assert isinstance(second, ReadableSpan)
+        assert second.attributes is not None
+        assert "dify.request_id" not in second.attributes
+        assert entered == [LoggingContext(request_id="req-a"), LoggingContext(request_id="req-b")]
+        assert get_logging_context() == LoggingContext()
+
+        with task_logging_context("outer"):
+            execute.apply(args=("c",), headers={"X-Request-ID": "rejected value"}, throw=True)
+            assert entered[-1] == LoggingContext()
+            assert get_logging_context() == LoggingContext(request_id="outer")
+        assert get_logging_context() == LoggingContext()
+
+
+@pytest.mark.parametrize("use_delay", [False, True])
+def test_eager_task_without_headers_inherits_only_caller_correlation(use_delay: bool) -> None:
+    with (
+        setup_default_app(TestApp()),
+        config_overrides_context(
+            CELERY_BROKER_URL="memory://", CELERY_BACKEND="disabled", DISABLE_TELEMETRY=True, ENABLE_OTEL=True
+        ),
+        init_app(DifyApp(__name__)) as app,
+    ):
+        app.conf.task_always_eager = True
+
+        @app.task(name="test.eager_request_correlation", shared=False)
+        def execute() -> None:
+            assert get_logging_context() == LoggingContext(request_id="caller-id")
+            assert is_trace_correlation_suppressed()
+            set_identity_context(tenant_id="task-tenant")
+
+        with task_logging_context("caller-id", suppress_trace_correlation=True):
+            set_identity_context(tenant_id="caller-tenant")
+            previous = get_logging_context()
+            result = execute.delay() if use_delay else execute.apply()
+            assert result.get() is None
+            assert get_logging_context() == previous
+
+
+@pytest.mark.parametrize("transport", ["pubsub", "streams"])
+def test_deferred_publish_and_non_eager_failure_preserve_delivery_correlation(
+    caplog: pytest.LogCaptureFixture, transport: str
+) -> None:
+    with (
+        setup_default_app(TestApp()),
+        config_overrides_context(
+            CELERY_BROKER_URL="memory://",
+            CELERY_BACKEND="disabled",
+            DISABLE_TELEMETRY=True,
+            PUBSUB_REDIS_CHANNEL_TYPE=transport,
+        ),
+        init_app(DifyApp(__name__)) as app,
+        app.connection_for_write() as connection,
+        SimpleQueue(connection, "deferred-correlation-test") as inbox,
+    ):
+
+        @app.task(name="test.deferred_correlation_failure", shared=False)
+        def execute() -> None:
+            assert get_logging_context() == LoggingContext(request_id="original-request")
+            assert is_trace_correlation_suppressed()
+            raise ValueError("synthetic failure")
+
+        def publish() -> None:
+            execute.apply_async(queue="deferred-correlation-test")
+
+        with task_logging_context("original-request", suppress_trace_correlation=True):
+            subscribe = AppGenerateService._build_streaming_task_on_subscribe(publish)
+        if transport == "streams":
+            # The first subscriber can run after the originating request has exited.
+            with task_logging_context("unrelated-request"):
+                subscribe()
+                assert get_logging_context().request_id == "unrelated-request"
+        delivery = inbox.get(timeout=5)
+        assert delivery.headers["X-Request-ID"] == "original-request"
+        assert delivery.headers["dify_suppress_trace_correlation"] is True
+
+        # Use the non-eager worker tracer on the real Kombu queue delivery.
+        worker_request = dict(delivery.headers, properties=delivery.properties, delivery_info=delivery.delivery_info)
+        args, kwargs, _ = delivery.payload
+        tracer = build_tracer(execute.name, app.tasks[execute.name], app=app)
+        capture_filter = TraceContextFilter()
+        caplog.handler.addFilter(capture_filter)
+        try:
+            result = tracer(worker_request["id"], args, kwargs, worker_request)
+        finally:
+            caplog.handler.removeFilter(capture_filter)
+            delivery.ack()
+        assert result.info.state == "FAILURE"
+        assert isinstance(result.info.retval, ValueError)
+        assert str(result.info.retval) == "synthetic failure"
+        error = next(record for record in caplog.records if record.name == "celery.app.trace" and record.exc_info)
+        assert vars(error)["req_id"] == "original-request"
+        assert not is_trace_correlation_suppressed()
+        assert get_logging_context() == LoggingContext()
+
+        @app.task(name="test.next_delivery", shared=False)
+        def next_delivery() -> None:
+            assert get_logging_context().request_id == "legacy-id"
+            assert not is_trace_correlation_suppressed()
+
+        next_delivery.apply(headers={"X-Request-ID": "invalid header", "request_id": "legacy-id"}, throw=True)
 
 
 class _CeleryTaskAnnotation(TypedDict, total=False):
@@ -291,16 +452,69 @@ def test_guest_connection_cleanup_schedule_and_worker_queue(
 
 
 @pytest.mark.parametrize(
-    ("enabled", "drain_while_disabled", "command_interval"),
+    ("enabled", "fake", "backend_url", "expected"),
     [
-        pytest.param(False, False, None, id="disabled"),
-        pytest.param(True, False, 1, id="enabled"),
-        pytest.param(False, True, 5, id="drain-only"),
+        (True, False, "http://agent.test", True),
+        (False, False, "http://agent.test", False),
+        (True, True, "http://agent.test", False),
+        (True, False, None, False),
+    ],
+)
+def test_native_call_recovery_beat_requires_a_real_native_backend(
+    enabled: bool, fake: bool, backend_url: str | None, expected: bool
+) -> None:
+    """Schedule durable recovery in the existing queue only when the Native runtime can consume it."""
+    with (
+        setup_default_app(TestApp()),
+        config_overrides_context(
+            CELERY_BROKER_URL="memory://",
+            CELERY_BACKEND="disabled",
+            DISABLE_TELEMETRY=True,
+            ENABLE_AGENT_CALL_RECOVERY_TASK=enabled,
+            AGENT_BACKEND_USE_FAKE=fake,
+            AGENT_BACKEND_BASE_URL=backend_url,
+            AGENT_CALL_RECOVERY_INTERVAL_SECONDS=20,
+        ),
+        init_app(DifyApp(__name__)) as app,
+    ):
+        file_cleanup = app.conf.beat_schedule.get("cleanup-retired-agent-call-files")
+        assert file_cleanup == (
+            {
+                "task": "tasks.native_agent_call_task.cleanup_retired_agent_call_files",
+                "schedule": timedelta(minutes=1),
+                "options": {"queue": "conversation", "expires": 55},
+            }
+            if expected
+            else None
+        )
+        schedule = app.conf.beat_schedule.get("native-agent-call-recovery")
+        assert schedule == (
+            {
+                "task": "tasks.native_agent_call_task.recover_native_agent_calls",
+                "schedule": timedelta(seconds=20),
+                "options": {"queue": "conversation", "expires": 40},
+            }
+            if expected
+            else None
+        )
+
+
+@pytest.mark.parametrize(
+    ("enabled", "drain_while_disabled", "command_interval", "call_recovery"),
+    [
+        pytest.param(False, False, None, True, id="disabled"),
+        pytest.param(True, False, 1, True, id="enabled"),
+        pytest.param(False, True, 5, True, id="drain-only"),
+        pytest.param(False, True, 5, False, id="drain-with-call-recovery-disabled"),
     ],
 )
 @pytest.mark.parametrize("configured_control_queue", ["", " external-agents-test-control "])
 def test_external_agent_beat_modes_and_isolated_delivery_routes(
-    enabled: bool, drain_while_disabled: bool, command_interval: int | None, configured_control_queue: str
+    enabled: bool,
+    drain_while_disabled: bool,
+    command_interval: int | None,
+    call_recovery: bool,
+    configured_control_queue: str,
 ) -> None:
     """Exercise both timers and confirm existing task routes survive any Beat mode."""
     with (
@@ -312,6 +526,8 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
             EXTERNAL_AGENTS_ENABLED=enabled,
             EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED=drain_while_disabled,
             EXTERNAL_AGENTS_SWEEP_SECONDS=47,
+            ENABLE_AGENT_CALL_RECOVERY_TASK=call_recovery,
+            AGENT_CALL_RECOVERY_INTERVAL_SECONDS=7,
             EXTERNAL_AGENTS_QUEUE="external-agents-test-runtime",
             EXTERNAL_AGENTS_CONTROL_QUEUE=configured_control_queue,
             OPS_TRACE_QUEUE="external-agents-test-export",
@@ -323,6 +539,15 @@ def test_external_agent_beat_modes_and_isolated_delivery_routes(
             runtime_queue = "external-agents-test-runtime"
             control_queue = configured_control_queue.strip() or runtime_queue
             export_queue = "external-agents-test-export"
+            assert "tasks.external_agent_call_task" in app.conf.imports
+            if command_interval is None or not call_recovery:
+                assert "external-agent-call-recovery" not in schedule
+            else:
+                assert schedule["external-agent-call-recovery"] == {
+                    "task": "tasks.external_agent_call_task.recover_external_agent_calls",
+                    "schedule": timedelta(seconds=7),
+                    "options": {"queue": "conversation", "expires": 30},
+                }
             if command_interval is None:
                 assert "external_agent_commands" not in schedule
                 assert "external_agent_maintenance" not in schedule
@@ -628,7 +853,6 @@ class TestCelerySslCases:
             mock_config.external_agents_control_queue = "external_agents"
             mock_config.EXTERNAL_AGENTS_SWEEP_SECONDS = 30
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False
-            mock_config.ENABLE_DIFY_BUILDER_RECONCILER = False
             mock_config.ENABLE_CONVERSATION_CLEANUP_TASK = False
             mock_config.CONVERSATION_CLEANUP_TASK_INTERVAL = 5
             mock_config.ENABLE_CLEAN_EMBEDDING_CACHE_TASK = False
@@ -693,8 +917,6 @@ class TestCelerySslCases:
             mock_config.EXTERNAL_AGENTS_SWEEP_SECONDS = 30
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False
             mock_config.ENABLE_EVALUATION_RUN_RECONCILER = True
-            mock_config.ENABLE_DIFY_BUILDER_RECONCILER = True
-            mock_config.DIFY_BUILDER_RECONCILE_INTERVAL = 5
             mock_config.ENABLE_CONVERSATION_CLEANUP_TASK = True
             mock_config.CONVERSATION_CLEANUP_TASK_INTERVAL = 5
             mock_config.ENABLE_CLEAN_EMBEDDING_CACHE_TASK = False
@@ -736,11 +958,6 @@ class TestCelerySslCases:
             assert celery_app.conf["result_backend_transport_options"]["global_keyprefix"] == "enterprise-a:"
             assert "tasks.collect_agent_resources_task" in celery_app.conf["imports"]
             assert "tasks.delete_conversation_task" in celery_app.conf["imports"]
-            assert "schedule.dify_builder_reconcile_task" in celery_app.conf["imports"]
-            assert celery_app.conf.beat_schedule["dify_builder_reconcile"] == {
-                "task": "schedule.dify_builder_reconcile_task.reconcile_interrupted_sessions",
-                "schedule": timedelta(minutes=5),
-            }
             assert "tasks.workflow_run_archive_deletion_tasks" in celery_app.conf["imports"]
             from extensions.ext_celery import DATASET_TASK_MODULES
 

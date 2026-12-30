@@ -1,15 +1,14 @@
-import type { ReactNode } from 'react'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import { createToast, createToastManager } from '@langgenius/dify-ui/toast'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { lazy, startTransition, Suspense, useState } from 'react'
-import { renderToString } from 'react-dom/server'
+import { startTransition, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { I18nServerProvider } from '@/app/components/provider/i18n-server'
+import { I18nProvider } from '@/app/components/provider/i18n'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { I18nClientProvider } from '@/test/i18n-provider'
 import { changeLanguage } from '../client'
+import { getRootI18n } from '../instance'
 import { useLocale } from '../lib.client'
 
 vi.unmock('react-i18next')
@@ -23,7 +22,7 @@ const makeResources = () => ({
   'en-US': {
     common: { 'operation.save': 'Save', 'operation.cancel': 'Cancel' },
   },
-  'zh-Hans': { common: { 'operation.save': '保存' } },
+  'zh-Hans': { common: { 'operation.save': '保存', 'operation.cancel': '取消' } },
 })
 let resources = makeResources()
 function Label() {
@@ -74,13 +73,13 @@ describe('on-demand translation loading', () => {
     expect(mocks.loadResource).not.toHaveBeenCalled()
   })
 
-  it('renders localized text and fallback without requesting missing unrelated namespaces', async () => {
+  it('renders localized text without requesting missing unrelated namespaces', async () => {
     render(
       <I18nClientProvider locale="zh-Hans" resource={resources}>
         <Label />
       </I18nClientProvider>,
     )
-    expect(await screen.findByText('保存 / Cancel')).toBeVisible()
+    expect(await screen.findByText('保存 / 取消')).toBeVisible()
     expect(mocks.loadResource).not.toHaveBeenCalled()
   })
 
@@ -88,17 +87,16 @@ describe('on-demand translation loading', () => {
     // The web server matches the request to a locale and sets it here.
     document.documentElement.lang = 'zh-Hans'
     const page = (
-      <I18nServerProvider>
+      <I18nProvider i18n={getRootI18n()}>
         <Suspense fallback={<span>Loading</span>}>
           <Label />
         </Suspense>
-      </I18nServerProvider>
+      </I18nProvider>
     )
     expect(mocks.loadResource).not.toHaveBeenCalled()
     render(page)
-    expect(await screen.findByText('保存 / Cancel')).toBeVisible()
+    expect(await screen.findByText('保存 / 取消')).toBeVisible()
     expect(mocks.loadResource.mock.calls.map(([lng, ns]) => `${lng}/${ns}`).sort()).toEqual([
-      'en-US/common',
       'zh-Hans/common',
     ])
   })
@@ -111,14 +109,14 @@ describe('on-demand translation loading', () => {
     )
     await waitFor(() => expect(screen.getByText('Save / Cancel')).toBeVisible())
     await act(() => changeLanguage('zh-Hans'))
-    expect(await screen.findByText('保存 / Cancel')).toBeVisible()
+    expect(await screen.findByText('保存 / 取消')).toBeVisible()
     expect(mocks.loadResource.mock.calls.map(([, ns]) => ns).sort()).toEqual(['common'])
     view.rerender(
       <I18nClientProvider locale="en-US" resource={{ 'en-US': resources['en-US'] }}>
         <Label />
       </I18nClientProvider>,
     )
-    expect(screen.getByText('保存 / Cancel')).toBeVisible()
+    expect(screen.getByText('保存 / 取消')).toBeVisible()
   })
 
   it('loads destination namespaces on navigation without requesting unrelated features', async () => {
@@ -142,7 +140,7 @@ describe('on-demand translation loading', () => {
     await screen.findByText('Save / Cancel')
     mocks.loadResource.mockClear()
     await act(() => changeLanguage('zh-Hans'))
-    expect(await screen.findByText('保存 / Cancel')).toBeVisible()
+    expect(await screen.findByText('保存 / 取消')).toBeVisible()
     // i18next retains requested namespaces for subsequent language changes.
     expect(mocks.loadResource.mock.calls.map(([, ns]) => ns).sort()).toEqual(['common', 'workflow'])
   })
@@ -242,32 +240,5 @@ describe('on-demand translation loading', () => {
     mocks.pathname = '/signin'
     startTransition(() => view.rerender(content()))
     expect(await screen.findByText('Still relevant after navigation')).toBeVisible()
-  })
-
-  it('keeps server-rendered navigation visible while a client module hydrates', async () => {
-    let finishLoading!: () => void
-    const pending = new Promise<{ default: () => ReactNode }>((resolve) => {
-      finishLoading = () => resolve({ default: () => <main>Page content</main> })
-    })
-    const ClientPage = lazy(() => pending)
-    const content = (page: ReactNode) => (
-      <I18nClientProvider locale="en-US" resource={{ 'en-US': resources['en-US'] }}>
-        <nav aria-label="App navigation">Navigation</nav>
-        {page}
-      </I18nClientProvider>
-    )
-    const container = document.createElement('div')
-    container.innerHTML = renderToString(content(<main>Page content</main>))
-    document.body.appendChild(container)
-    const view = render(content(<ClientPage />), { container, hydrate: true })
-    view.rerender(content(<ClientPage />))
-
-    expect(screen.getByRole('navigation', { name: 'App navigation' })).toBeVisible()
-    await act(async () => {
-      finishLoading()
-      await pending
-    })
-    expect(screen.getByRole('navigation', { name: 'App navigation' })).toBeVisible()
-    expect(screen.getByRole('main')).toHaveTextContent('Page content')
   })
 })

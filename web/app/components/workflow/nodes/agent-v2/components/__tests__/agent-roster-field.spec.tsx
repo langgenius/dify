@@ -3,7 +3,7 @@ import { screen, waitForElementToBeRemoved, within } from '@testing-library/reac
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { AgentPreviewHeader } from '@/features/agent-v2/agent-editor/preview/header'
-import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createRouterTestRenderer } from '@/test/navigation'
 import { AgentRosterDetailDialogContent } from '../agent-roster-detail-dialog'

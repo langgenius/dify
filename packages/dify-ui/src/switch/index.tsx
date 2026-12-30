@@ -58,8 +58,8 @@ const switchSpinnerVariants = cva(
   {
     variants: {
       size: {
-        md: 'start-[calc(50%+6px)] size-2 group-data-checked:start-[calc(50%-6px)]',
-        lg: 'start-[calc(50%+8px)] size-2.5 group-data-checked:start-[calc(50%-8px)]',
+        md: 'inset-s-[calc(50%+6px)] size-2 group-data-checked:inset-s-[calc(50%-6px)]',
+        lg: 'inset-s-[calc(50%+8px)] size-2.5 group-data-checked:inset-s-[calc(50%-8px)]',
       },
     },
   },

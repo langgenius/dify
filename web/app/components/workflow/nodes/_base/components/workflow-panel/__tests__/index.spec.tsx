@@ -9,9 +9,9 @@ import type { Edge, Node } from '@/app/components/workflow/types'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { createRef, use, useImperativeHandle } from 'react'
+import { createRef, use, useImperativeHandle, useState } from 'react'
 import ReactFlow, { ReactFlowProvider, useNodes, useReactFlow } from 'reactflow'
-import { usePluginStore } from '@/app/components/plugins/plugin-detail-panel/store'
+import PluginDetailPanel from '@/app/components/plugins/plugin-detail-panel'
 import { createDatasourceProvider } from '@/app/components/rag-pipeline/__tests__/datasource-fixtures'
 import { CollectionType } from '@/app/components/tools/types'
 import WorkflowWithDefaultContext, { Workflow } from '@/app/components/workflow'
@@ -46,7 +46,7 @@ const renderWorkflowComponent = createRouterTestRenderer(
   testNavigation,
 )
 
-const api = vi.hoisted(() => ({ run: vi.fn(), lastRun: vi.fn() }))
+const api = vi.hoisted(() => ({ run: vi.fn(), lastRun: vi.fn(), subscriptions: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =
@@ -86,19 +86,7 @@ vi.mock('@/service/console', async (importOriginal) => {
         file_upload_limit: 5,
       }),
       'files.supportType.get': async () => ({ allowed_extensions: ['txt'] }),
-      'workspaces.current.triggerProvider.byProvider.subscriptions.list.get': async () => [
-        {
-          id: 'subscription-1',
-          name: 'Subscription One',
-          provider: 'trigger-provider',
-          credential_type: 'api-key',
-          credentials: {},
-          endpoint: 'https://example.com/trigger',
-          parameters: {},
-          properties: {},
-          workflows_in_use: 0,
-        },
-      ],
+      'workspaces.current.triggerProvider.byProvider.subscriptions.list.get': api.subscriptions,
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'apps.byAppId.workflows.draft.nodes.byNodeId.run.post': api.run,
@@ -120,9 +108,21 @@ const result = () =>
 let panelContentLoad: Promise<void> | undefined
 beforeEach(() => {
   panelContentLoad = undefined
-  usePluginStore.setState({ detail: undefined })
   api.run.mockReset().mockResolvedValue(result())
   api.lastRun.mockReset().mockResolvedValue(result())
+  api.subscriptions.mockReset().mockResolvedValue([
+    {
+      id: 'subscription-1',
+      name: 'Subscription One',
+      provider: 'trigger-provider',
+      credential_type: 'api-key',
+      credentials: {},
+      endpoint: 'https://example.com/trigger',
+      parameters: {},
+      properties: {},
+      workflows_in_use: 0,
+    },
+  ])
 })
 
 function PanelContent() {
@@ -145,9 +145,21 @@ function SelectedPanel({
   const selected = nodes.find((node) => node.data.selected)
   return selected ? (
     <BasePanel id={selected.id} data={selected.data}>
-      <PanelContent />
+      {() => <PanelContent />}
     </BasePanel>
   ) : null
+}
+
+function PluginSettings() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open plugin settings
+      </button>
+      {open && <PluginDetailPanel onUpdate={vi.fn()} onHide={vi.fn()} />}
+    </>
+  )
 }
 
 function renderPanel({
@@ -234,6 +246,7 @@ function renderPanel({
   const view = renderWorkflowComponent(
     <NuqsTestingAdapter onUrlUpdate={onUrlUpdate}>
       <button type="button">Before panel</button>
+      <PluginSettings />
       <WorkflowWithDefaultContext nodes={[node, ...otherNodes]} edges={edges}>
         <Workflow nodes={[node, ...otherNodes]} edges={edges}>
           <SelectedPanel graphRef={graph} updateRef={updateNodeData} />
@@ -245,7 +258,6 @@ function renderPanel({
       resource,
       initialStoreState: {
         workflowCanvasWidth: 1200,
-        nodePanelWidth: 480,
         otherPanelWidth: 200,
         ...initialStoreState,
       },
@@ -513,6 +525,7 @@ it.each(['button', 'queued action'])(
 )
 
 it('resizes through the keyboard and persists the chosen width', async () => {
+  localStorage.setItem('workflow-node-panel-width', '480')
   const user = userEvent.setup()
   renderPanel()
   const handle = screen.getByRole('separator', { name: 'workflow.panel.nodePanel' })
@@ -526,6 +539,17 @@ it('resizes through the keyboard and persists the chosen width', async () => {
   await waitFor(() => expect(localStorage.getItem('workflow-node-panel-width')).toBe('480'))
   await user.tab()
   expect(handle).not.toHaveFocus()
+})
+
+it('returns to the default width on a double click', async () => {
+  localStorage.setItem('workflow-node-panel-width', '480')
+  const user = userEvent.setup()
+  renderPanel()
+  const handle = screen.getByRole('separator', { name: 'workflow.panel.nodePanel' })
+  expect(handle).toHaveAttribute('aria-valuenow', '480')
+  await user.dblClick(handle)
+  expect(handle).toHaveAttribute('aria-valuenow', '400')
+  expect(localStorage.getItem('workflow-node-panel-width')).toBeNull()
 })
 
 it('clamps keyboard resizing to the available width and preserves unrelated keys', async () => {
@@ -552,16 +576,33 @@ it('clamps keyboard resizing to the available width and preserves unrelated keys
   }
 })
 
-it('compresses the panel when preview space grows without overwriting the preferred width', async () => {
+it('cannot be resized while a message log fixes its width', () => {
+  const { store } = renderPanel()
+  const name = 'workflow.panel.nodePanel'
+  expect(screen.getByRole('separator', { name })).toBeInTheDocument()
+  act(() =>
+    store.getState().setMessageLogItem({
+      id: 'message-1',
+      content: 'Answer',
+      isAnswer: true,
+      workflow_run_id: 'run-1',
+    }),
+  )
+  expect(screen.queryByRole('separator', { name })).not.toBeInTheDocument()
+})
+
+it('compresses the panel while preview space grows and restores the preferred width after', async () => {
   localStorage.setItem('workflow-node-panel-width', '600')
   const { store } = renderPanel({
-    initialStoreState: { workflowCanvasWidth: 1400, nodePanelWidth: 600, otherPanelWidth: 400 },
+    initialStoreState: { workflowCanvasWidth: 1400, otherPanelWidth: 400 },
   })
   const handle = screen.getByRole('separator', { name: 'workflow.panel.nodePanel' })
   expect(handle).toHaveAttribute('aria-valuenow', '600')
   act(() => store.getState().setOtherPanelWidth(600))
-  await waitFor(() => expect(handle).toHaveAttribute('aria-valuenow', '400'))
+  expect(handle).toHaveAttribute('aria-valuenow', '400')
   expect(localStorage.getItem('workflow-node-panel-width')).toBe('600')
+  act(() => store.getState().setOtherPanelWidth(400))
+  expect(handle).toHaveAttribute('aria-valuenow', '600')
 })
 
 it.each([true, false])(
@@ -648,37 +689,39 @@ it('selects a real tool credential and stores it on the graph node', async () =>
   expect(panel().getByRole('button', { name: /Production key/ })).toBeInTheDocument()
 })
 
+const triggerPanel: Parameters<typeof renderPanel>[0] = {
+  triggers: [
+    {
+      author: 'Dify',
+      name: 'trigger-provider',
+      label: { en_US: 'Trigger provider', zh_Hans: '触发器' },
+      description: { en_US: 'Trigger events', zh_Hans: '触发事件' },
+      tags: [],
+      plugin_id: 'plugin-id',
+      plugin_unique_identifier: 'plugin-id:1',
+      supported_creation_methods: [],
+      subscription_schema: [],
+      events: [],
+    },
+  ],
+  data: {
+    type: BlockEnum.TriggerPlugin,
+    title: 'Trigger',
+    plugin_id: 'plugin-id',
+    provider_id: 'plugin-id',
+    provider_name: 'trigger-provider',
+    provider_type: 'trigger',
+    event_name: 'new-event',
+    event_label: 'New event',
+    event_parameters: {},
+    event_configurations: {},
+    output_schema: {},
+  },
+}
+
 it('loads the selected trigger provider and persists a subscription picked from its real list', async () => {
   const user = userEvent.setup()
-  const { graph } = renderPanel({
-    triggers: [
-      {
-        author: 'Dify',
-        name: 'trigger-provider',
-        label: { en_US: 'Trigger provider', zh_Hans: '触发器' },
-        description: { en_US: 'Trigger events', zh_Hans: '触发事件' },
-        tags: [],
-        plugin_id: 'plugin-id',
-        plugin_unique_identifier: 'plugin-id:1',
-        supported_creation_methods: [],
-        subscription_schema: [],
-        events: [],
-      },
-    ],
-    data: {
-      type: BlockEnum.TriggerPlugin,
-      title: 'Trigger',
-      plugin_id: 'plugin-id',
-      provider_id: 'plugin-id',
-      provider_name: 'trigger-provider',
-      provider_type: 'trigger',
-      event_name: 'new-event',
-      event_label: 'New event',
-      event_parameters: {},
-      event_configurations: {},
-      output_schema: {},
-    },
-  })
+  const { graph } = renderPanel(triggerPanel)
   await user.click(
     await panel().findByRole('button', {
       name: 'pluginTrigger.subscription.noSubscriptionSelected',
@@ -689,6 +732,31 @@ it('loads the selected trigger provider and persists a subscription picked from 
     expect(graph.current!.getNode('node-1')!.data.subscription_id).toBe('subscription-1'),
   )
   expect(panel().getByRole('button', { name: 'Subscription One' })).toBeInTheDocument()
+})
+
+it('keeps the subscription selector of a trigger node when a plugin section opens over the workflow', async () => {
+  const user = userEvent.setup()
+  renderPanel(triggerPanel)
+  const selectorName = 'pluginTrigger.subscription.noSubscriptionSelected'
+  await panel().findByRole('button', { name: selectorName })
+  await user.click(screen.getByRole('button', { name: 'Open plugin settings' }))
+  await user.click(panel().getByRole('button', { name: selectorName }))
+  expect(await screen.findByRole('button', { name: 'Subscription One' })).toBeInTheDocument()
+})
+
+it('offers a retry instead of subscription creation when the subscriptions cannot be loaded', async () => {
+  const user = userEvent.setup()
+  const loadSubscriptions = api.subscriptions.getMockImplementation()!
+  api.subscriptions.mockRejectedValue(new Error('unavailable'))
+  renderPanel(triggerPanel)
+  expect(await panel().findByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+  api.subscriptions.mockImplementation(loadSubscriptions)
+  await user.click(panel().getByRole('button', { name: 'common.operation.retry' }))
+  expect(
+    await panel().findByRole('button', {
+      name: 'pluginTrigger.subscription.noSubscriptionSelected',
+    }),
+  ).toBeInTheDocument()
 })
 
 it('does not carry a stopped run into another selected node', async () => {

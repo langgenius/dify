@@ -166,4 +166,4 @@ Báo cáo riêng các lỗ hổng qua GitHub Security Advisories. Tuân thủ [c
 
 ## Giấy phép
 
-[Giấy phép mã nguồn mở Dify](../../LICENSE) dựa trên giấy phép Apache 2.0 và có một số điều kiện bổ sung.
+[Apache License, Version 2.0](../../LICENSE)

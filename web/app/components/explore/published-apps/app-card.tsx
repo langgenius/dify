@@ -45,7 +45,7 @@ export default function PublishedAppCard({ app, dialog }: Props) {
             <AppIcon size="large" icon={app.app} />
             <AppTypeIcon
               type={app.app.mode}
-              wrapperClassName="absolute -bottom-0.5 -end-0.5 size-4 shadow-sm"
+              wrapperClassName="absolute -bottom-0.5 -inset-e-0.5 size-4 shadow-sm"
               className="size-3"
             />
           </div>

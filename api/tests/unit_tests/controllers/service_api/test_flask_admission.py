@@ -8,9 +8,11 @@ from io import BytesIO
 from uuid import uuid4
 
 import pytest
-from flask import Flask
+from flask import Flask, request_finished
 from flask_login import LoginManager, user_logged_in
 from flask_restx import Namespace, Resource
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
+from opentelemetry.trace import SpanKind
 from sqlalchemy import Engine, delete, event, select, text
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
@@ -22,6 +24,8 @@ from controllers.service_api.flask_admission import (
     service_api_end_user_admission,
 )
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
+from core.logging.context import LoggingContext, get_logging_context
+from extensions import ext_request_logging
 from extensions.ext_application_services import ApplicationServices
 from libs.external_api import ExternalApi
 from machinery.context import AppRequestContext, ServiceApiAccountRequestContext, ServiceApiEndUserContext
@@ -54,6 +58,7 @@ def _shared_admission_app(fetch_from: WhereisUserArg) -> Flask:
     app = Flask(__name__)
     app.config["TESTING"] = True
     LoginManager(app)
+    ext_request_logging.init_app(app)
     fetch_user_arg = FetchUserArg(fetch_from=fetch_from, required=False)
     namespace = Namespace("admission", path="/")
 
@@ -154,6 +159,54 @@ def admission_app(
         session_proxy.remove()
 
 
+@pytest.mark.parametrize("admission_app", [(AppMode.WORKFLOW, "app", WhereisUserArg.JSON)], indirect=True)
+def test_service_admission_correlates_only_resolved_identities(
+    admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session], config_overrides: Callable[..., None]
+) -> None:
+    config_overrides(ENABLE_OTEL=True, REQUEST_ID_TRUSTED_PROXY_CIDRS="192.0.2.1/32")
+    _publish(admission_app, sqlite_session_factory, credential_source="workspace")
+    tracer = TracerProvider().get_tracer(__name__)
+    snapshots: list[LoggingContext] = []
+
+    def capture(_sender: Flask, **_extra: object) -> None:
+        snapshots.append(get_logging_context())
+
+    client = admission_app.flask.test_client()
+    with request_finished.connected_to(capture, admission_app.flask):
+        for route, user_type in (
+            ("account-only", "account"),
+            ("legacy-account-only", "account"),
+            ("scalar", "enduser"),
+            ("legacy", "enduser"),
+            ("app-only", "service"),
+        ):
+            headers = {"Authorization": f"Bearer {admission_app.token}", "X-Request-ID": route}
+            with tracer.start_as_current_span(route, kind=SpanKind.SERVER) as span:
+                response = client.post(
+                    f"/{route}",
+                    headers=headers,
+                    json={"user": "external-user"},
+                    environ_overrides={"REMOTE_ADDR": "192.0.2.1"},
+                )
+            assert response.status_code == 200
+            assert get_logging_context() == LoggingContext()
+            context = snapshots.pop()
+            assert context.attributes() == {"request_id": route, "app_id": admission_app.app_id}
+            assert isinstance(span, ReadableSpan)
+            assert span.attributes is not None
+            assert span.attributes["dify.request_id"] == route
+            assert span.attributes["dify.app_id"] == admission_app.app_id
+            assert span.attributes["dify.tenant_id"] == context.identity.tenant_id == admission_app.tenant_id
+            assert span.attributes["dify.user_type"] == context.identity.user_type == user_type
+            if user_type == "service":
+                assert not context.identity.user_id
+                assert "dify.user_id" not in span.attributes
+            else:
+                expected = admission_app.account_id if user_type == "account" else response.get_json()["end_user_id"]
+                assert span.attributes["dify.user_id"] == context.identity.user_id == expected
+            assert admission_app.token not in str(span.attributes)
+
+
 def _publish(
     application: AdmissionApp,
     factory: sessionmaker[Session],
@@ -197,9 +250,8 @@ def _publish(
     ],
     indirect=True,
 )
-@pytest.mark.parametrize("route", ["scalar", "legacy"])
 def test_end_user_auth_is_forbidden_before_identity_or_payload_resolution(
-    admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session], route: str
+    admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     _publish(admission_app, sqlite_session_factory, credential_source="end_user")
     existing_user = EndUser(
@@ -214,21 +266,22 @@ def test_end_user_auth_is_forbidden_before_identity_or_payload_resolution(
     client = admission_app.flask.test_client()
     headers = {"Authorization": f"Bearer {admission_app.token}"}
     payloads: tuple[dict[str, str], ...] = ({"user": "existing-user"}, {"user": "new-user"}, {})
-    for payload in payloads:
-        response = (
-            client.post(f"/{route}", headers=headers, data=payload)
-            if admission_app.fetch_from == WhereisUserArg.FORM
-            else client.post(f"/{route}", headers=headers, query_string=payload, json=payload)
-        )
-        assert response.status_code == 403
-        assert response.json == {
-            "code": "forbidden",
-            "message": "Service API end-user access is unavailable for apps that require EndUser authentication.",
-            "status": 403,
-        }
+    for route in ("scalar", "legacy"):
+        for payload in payloads:
+            response = (
+                client.post(f"/{route}", headers=headers, data=payload)
+                if admission_app.fetch_from == WhereisUserArg.FORM
+                else client.post(f"/{route}", headers=headers, query_string=payload, json=payload)
+            )
+            assert response.status_code == 403
+            assert response.json == {
+                "code": "forbidden",
+                "message": "Service API end-user access is unavailable for apps that require EndUser authentication.",
+                "status": 403,
+            }
 
-    response = client.post(f"/{route}", headers=headers, data="invalid json", content_type="application/json")
-    assert response.status_code == 403
+        response = client.post(f"/{route}", headers=headers, data="invalid json", content_type="application/json")
+        assert response.status_code == 403
     assert admission_app.logins == []
     with sqlite_session_factory() as session:
         users = session.scalars(select(EndUser)).all()
@@ -304,12 +357,10 @@ def test_end_user_auth_preserves_app_and_account_only_access(
     ],
     indirect=True,
 )
-@pytest.mark.parametrize("response_mode", ["blocking", "streaming"])
 def test_actual_execution_route_rejects_personal_auth_in_historical_version(
     admission_app: AdmissionApp,
     sqlite_session_factory: sessionmaker[Session],
     config_overrides: Callable[..., None],
-    response_mode: str,
 ) -> None:
     config_overrides(APP_DEFAULT_ACTIVE_REQUESTS=0, APP_MAX_ACTIVE_REQUESTS=0)
     protected_id = _publish(admission_app, sqlite_session_factory, credential_source="end_user", version="old")
@@ -317,31 +368,34 @@ def test_actual_execution_route_rejects_personal_auth_in_historical_version(
     with sqlite_session_factory() as session:
         app_model = session.get_one(App, admission_app.app_id)
         mode = app_model.mode
-    payload: dict[str, object] = {"inputs": {}, "user": "api-user", "response_mode": response_mode}
-    if mode == AppMode.ADVANCED_CHAT:
-        route = "/v1/chat-messages"
-        payload.update(query="Hello", workflow_id=protected_id)
-    else:
-        route = f"/v1/workflows/{protected_id}/run"
+    client = admission_app.flask.test_client()
+    for response_mode in ("blocking", "streaming"):
+        payload: dict[str, object] = {"inputs": {}, "user": "api-user", "response_mode": response_mode}
+        if mode == AppMode.ADVANCED_CHAT:
+            route = "/v1/chat-messages"
+            payload.update(query="Hello", workflow_id=protected_id)
+        else:
+            route = f"/v1/workflows/{protected_id}/run"
 
-    response = admission_app.flask.test_client().post(
-        route, headers={"Authorization": f"Bearer {admission_app.token}"}, json=payload
-    )
+        response = client.post(route, headers={"Authorization": f"Bearer {admission_app.token}"}, json=payload)
 
-    assert response.status_code == 403
-    assert response.json == {
-        "code": "forbidden",
-        "message": "Service API end-user access is unavailable for apps that require EndUser authentication.",
-        "status": 403,
-    }
+        assert response.status_code == 403
+        assert response.json == {
+            "code": "forbidden",
+            "message": "Service API end-user access is unavailable for apps that require EndUser authentication.",
+            "status": 403,
+        }
     with sqlite_session_factory() as session:
         assert session.scalar(select(WorkflowRun.id)) is None
 
 
 @pytest.mark.parametrize("admission_app", [(AppMode.CHAT, "app", WhereisUserArg.JSON)], indirect=True)
-@pytest.mark.parametrize(
-    ("body", "status"),
-    [
+def test_audio_rejects_invalid_json_before_creating_user(
+    admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    client = admission_app.flask.test_client()
+    path = "/v1/text-to-audio"
+    cases = [
         ("[]", 400),
         ("null", 400),
         ('{"user":"n1"}', 422),
@@ -352,18 +406,13 @@ def test_actual_execution_route_rejects_personal_auth_in_historical_version(
         ('{"message_id":"","text":"valid"}', 422),
         ('{"user":null,"text":"valid"}', 400),
         ('{"user":{},"text":"ok"}', 400),
-    ],
-)
-def test_audio_rejects_invalid_json_before_creating_user(
-    admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session], body: str, status: int
-) -> None:
-    client = admission_app.flask.test_client()
-    path = "/v1/text-to-audio"
-    assert client.post(path, data=body, content_type="application/json").status_code == 401
-    response = client.post(
-        path, data=body, content_type="application/json", headers={"Authorization": f"Bearer {admission_app.token}"}
-    )
-    assert response.status_code == status, response.data
+    ]
+    for body, status in cases:
+        assert client.post(path, data=body, content_type="application/json").status_code == 401
+        response = client.post(
+            path, data=body, content_type="application/json", headers={"Authorization": f"Bearer {admission_app.token}"}
+        )
+        assert response.status_code == status, response.data
     assert not admission_app.logins
     with sqlite_session_factory() as session:
         assert session.scalar(select(EndUser.id).where(EndUser.app_id == admission_app.app_id)) is None
@@ -382,12 +431,10 @@ def test_audio_personal_auth_precedes_json_validation(
 
 
 @pytest.mark.parametrize("admission_app", [(AppMode.ADVANCED_CHAT, "app", WhereisUserArg.FORM)], indirect=True)
-@pytest.mark.parametrize("filename", ["recording.mp3", "recording.wav", "recording.m4a"])
 def test_asr_accepts_client_detected_media_type(
     admission_app: AdmissionApp,
     sqlite_session_factory: sessionmaker[Session],
     audio_runtime: AudioRuntimeObservations,
-    filename: str,
 ) -> None:
     _publish(
         admission_app,
@@ -395,45 +442,43 @@ def test_asr_accepts_client_detected_media_type(
         credential_source="workspace",
         features='{"speech_to_text":{"enabled":true}}',
     )
-    response = admission_app.flask.test_client().post(
-        "/v1/audio-to-text",
-        data={"file": (BytesIO(b"recording"), filename), "user": "caller"},
-        headers={"Authorization": f"Bearer {admission_app.token}"},
-    )
-    assert response.status_code == 200, response.data
-    assert response.get_json() == {"text": audio_runtime.speech_to_text_result}
-    assert audio_runtime.speech_to_text_calls == [b"recording"]
+    client = admission_app.flask.test_client()
+    for filename in ("recording.mp3", "recording.wav", "recording.m4a"):
+        audio_runtime.speech_to_text_calls.clear()
+        response = client.post(
+            "/v1/audio-to-text",
+            data={"file": (BytesIO(b"recording"), filename), "user": "caller"},
+            headers={"Authorization": f"Bearer {admission_app.token}"},
+        )
+        assert response.status_code == 200, response.data
+        assert response.get_json() == {"text": audio_runtime.speech_to_text_result}
+        assert audio_runtime.speech_to_text_calls == [b"recording"]
 
 
 @pytest.mark.parametrize("admission_app", [(AppMode.CHAT, "app", WhereisUserArg.FORM)], indirect=True)
-@pytest.mark.parametrize(
-    ("data", "mime", "status", "code"),
-    [
-        (None, "audio/mp3", 400, "no_audio_uploaded"),
-        (b"", "audio/mp3", 400, "no_audio_uploaded"),
-        (b"a", "video/mp4", 415, "unsupported_audio_type"),
-        (b"12345", "audio/mp3", 413, "audio_too_large"),
-    ],
-)
 def test_asr_rejects_invalid_upload_before_identity_and_feature_check(
     admission_app: AdmissionApp,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     audio_runtime: AudioRuntimeObservations,
-    data: bytes | None,
-    mime: str,
-    status: int,
-    code: str,
 ) -> None:
     monkeypatch.setattr(audio_upload, "FILE_SIZE_LIMIT", 4)
-    fields: dict[str, object] = {"user": "trial"}
-    if data is not None:
-        fields["file"] = (BytesIO(data), "recording.mp3", mime)
-    response = admission_app.flask.test_client().post(
-        "/v1/audio-to-text", data=fields, headers={"Authorization": f"Bearer {admission_app.token}"}
-    )
-    assert response.status_code == status, response.data
-    assert response.get_json()["code"] == code
+    client = admission_app.flask.test_client()
+    cases: list[tuple[bytes | None, str, int, str]] = [
+        (None, "audio/mp3", 400, "no_audio_uploaded"),
+        (b"", "audio/mp3", 400, "no_audio_uploaded"),
+        (b"a", "video/mp4", 415, "unsupported_audio_type"),
+        (b"12345", "audio/mp3", 413, "audio_too_large"),
+    ]
+    for data, mime, status, code in cases:
+        fields: dict[str, object] = {"user": "trial"}
+        if data is not None:
+            fields["file"] = (BytesIO(data), "recording.mp3", mime)
+        response = client.post(
+            "/v1/audio-to-text", data=fields, headers={"Authorization": f"Bearer {admission_app.token}"}
+        )
+        assert response.status_code == status, response.data
+        assert response.get_json()["code"] == code
     assert not admission_app.logins
     assert not audio_runtime.resolutions
     with sqlite_session_factory() as session:
@@ -443,19 +488,22 @@ def test_asr_rejects_invalid_upload_before_identity_and_feature_check(
 @pytest.mark.parametrize(
     "admission_app", [(AppMode.ADVANCED_CHAT, kind, WhereisUserArg.JSON) for kind in ("app", "resource")], indirect=True
 )
-@pytest.mark.parametrize("path", ["audio-to-text", "text-to-audio"])
 @pytest.mark.parametrize(
-    "stage",
+    ("path", "stage"),
     [
-        "parse",
-        "login",
-        "unchanged",
-        "app_api_disabled",
-        "app_abnormal_status",
-        "workspace_archived",
-        "disable_on_login",
-        "revoke_on_login",
-        "revoke_token",
+        (path, stage)
+        for path in ("audio-to-text", "text-to-audio")
+        for stage in (
+            "parse",
+            "login",
+            "unchanged",
+            "app_api_disabled",
+            "app_abnormal_status",
+            "workspace_archived",
+            "disable_on_login",
+            "revoke_on_login",
+            "revoke_token",
+        )
     ],
 )
 def test_service_audio_uses_only_an_authorized_publication(
@@ -552,27 +600,26 @@ def test_valid_missing_message_is_null_without_model(
 
 
 @pytest.mark.parametrize("admission_app", [(AppMode.ADVANCED_CHAT, "app", WhereisUserArg.JSON)], indirect=True)
-@pytest.mark.parametrize("enabled", [True, False])
-@pytest.mark.parametrize("graph", ["", "internal_graph_marker"])
 def test_service_audio_lifecycle_precedes_graph_decoding(
     admission_app: AdmissionApp,
     sqlite_session_factory: sessionmaker[Session],
     audio_runtime: AudioRuntimeObservations,
-    enabled: bool,
-    graph: str,
 ) -> None:
     workflow_id = _publish(admission_app, sqlite_session_factory, credential_source="workspace")
-    with sqlite_session_factory.begin() as session:
-        session.get_one(Workflow, workflow_id).graph = graph
-        session.get_one(App, admission_app.app_id).enable_api = enabled
-    response = admission_app.flask.test_client().post(
-        "/v1/text-to-audio",
-        json={"user": "caller", "text": "hello"},
-        headers={"Authorization": f"Bearer {admission_app.token}"},
-    )
-    assert response.status_code == (400 if enabled else 403)
-    assert response.get_json()["code"] == ("app_unavailable" if enabled else "app_api_disabled")
-    assert b"internal_graph_marker" not in response.data
+    client = admission_app.flask.test_client()
+    for enabled in (True, False):
+        for graph in ("", "internal_graph_marker"):
+            with sqlite_session_factory.begin() as session:
+                session.get_one(Workflow, workflow_id).graph = graph
+                session.get_one(App, admission_app.app_id).enable_api = enabled
+            response = client.post(
+                "/v1/text-to-audio",
+                json={"user": "caller", "text": "hello"},
+                headers={"Authorization": f"Bearer {admission_app.token}"},
+            )
+            assert response.status_code == (400 if enabled else 403)
+            assert response.get_json()["code"] == ("app_unavailable" if enabled else "app_api_disabled")
+            assert b"internal_graph_marker" not in response.data
     assert not audio_runtime.resolutions
     assert not admission_app.logins
     with sqlite_session_factory() as session:
@@ -611,27 +658,22 @@ def test_audio_binding_rechecks_do_not_repeat_resource_token_usage(
 @pytest.mark.parametrize(
     "admission_app", [(AppMode.ADVANCED_CHAT, kind, WhereisUserArg.JSON) for kind in ("app", "resource")], indirect=True
 )
-@pytest.mark.parametrize(
-    ("method", "path"), [("POST", "audio-to-text"), ("POST", "text-to-audio"), ("GET", "parameters")]
-)
 def test_abnormal_app_status_is_private_before_token_admission(
     admission_app: AdmissionApp,
     sqlite_session_factory: sessionmaker[Session],
     audio_runtime: AudioRuntimeObservations,
     caplog: pytest.LogCaptureFixture,
-    method: str,
-    path: str,
 ) -> None:
     with sqlite_session_factory.begin() as session:
         session.execute(
             text("UPDATE apps SET status = 'retired_status_marker' WHERE id = :id"), {"id": admission_app.app_id}
         )
-    response = admission_app.flask.test_client().open(
-        f"/v1/{path}", method=method, headers={"Authorization": f"Bearer {admission_app.token}"}
-    )
-    assert response.status_code == 403, response.data
-    assert response.get_json()["code"] == ("forbidden" if path == "parameters" else "app_abnormal_status")
-    assert b"retired_status_marker" not in response.data
+    client = admission_app.flask.test_client()
+    for method, path in (("POST", "audio-to-text"), ("POST", "text-to-audio"), ("GET", "parameters")):
+        response = client.open(f"/v1/{path}", method=method, headers={"Authorization": f"Bearer {admission_app.token}"})
+        assert response.status_code == 403, response.data
+        assert response.get_json()["code"] == ("forbidden" if path == "parameters" else "app_abnormal_status")
+        assert b"retired_status_marker" not in response.data
     assert "retired_status_marker" not in caplog.text
     assert not admission_app.logins
     assert not audio_runtime.resolutions

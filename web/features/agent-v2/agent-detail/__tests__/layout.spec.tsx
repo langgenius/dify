@@ -27,9 +27,13 @@ const detailKey = consoleQuery.agent.byAgentId.get.queryKey({
   input: { params: { agent_id: 'agent-1' } },
 })
 
-function setup(permissionKeys = createAgentFixture().permission_keys, rbacEnabled = true) {
+function setup(
+  permissionKeys = createAgentFixture().permission_keys,
+  rbacEnabled = true,
+  deploymentEdition: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD' = 'ENTERPRISE',
+) {
   const { wrapper, queryClient } = createConsoleQueryWrapper({
-    systemFeatures: { rbac_enabled: rbacEnabled },
+    systemFeatures: { rbac_enabled: rbacEnabled, deployment_edition: deploymentEdition },
   })
   queryClient.setQueryData(detailKey, createAgentFixture({ permission_keys: permissionKeys }))
   return { wrapper, queryClient }
@@ -92,6 +96,15 @@ describe('AgentDetailLayout', () => {
   it('hides ACL management when RBAC is disabled', async () => {
     testNavigation.navigate('/agents/agent-1/access-config')
     render(content, setup(undefined, false))
+    expect(screen.queryByText('Agent detail content')).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(testNavigation.router.replace).toHaveBeenCalledWith('/agents/agent-1/configure'),
+    )
+  })
+
+  it('hides ACL management on Cloud even when RBAC is enabled', async () => {
+    testNavigation.navigate('/agents/agent-1/access-config')
+    render(content, setup(undefined, true, 'CLOUD'))
     expect(screen.queryByText('Agent detail content')).not.toBeInTheDocument()
     await waitFor(() =>
       expect(testNavigation.router.replace).toHaveBeenCalledWith('/agents/agent-1/configure'),

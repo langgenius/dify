@@ -40,7 +40,7 @@ const getClock = () => Math.floor(Date.now() / REFRESH_INTERVAL) * REFRESH_INTER
 /** Formats a time relative to now. The returned function changes as time passes, so labels refresh. */
 export const useFormatTimeFromNow = () => {
   const locale = useLocale()
-  const clock = useSyncExternalStore(subscribeToClock, getClock, getClock)
+  const clock = useSyncExternalStore(subscribeToClock, getClock)
   const formatTimeFromNow = useCallback(
     (time: number) => {
       const dayjsLocale = localeMap[locale] ?? 'en'

@@ -146,10 +146,7 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
     scrollViewportRef.current?.scrollTo({ top: 0 })
   }
 
-  const params = useMemo(
-    () => ({ keyword: debouncedKeyword, tagIds, createdByMe, filter: rosterFilter, sortBy }),
-    [debouncedKeyword, tagIds, createdByMe, rosterFilter, sortBy],
-  )
+  const params = { keyword: debouncedKeyword, tagIds, createdByMe, filter: rosterFilter, sortBy }
   // Keeps the current agents on screen while a changed filter loads, instead of the skeleton.
   const deferredParams = useDeferredValue(params)
   // Not useSuspenseInfiniteQuery: the toolbar stays usable while its counts load.

@@ -47,7 +47,7 @@ it('hydrates deferred collections without throwing when IntersectionObserver is 
       <ConsoleProvider>
         <UrlState>
           <section id="marketplace-container" aria-label="Marketplace collections">
-            <PluginListDialogs>
+            <PluginListDialogs canInstall={false}>
               <ListWithCollection
                 marketplaceCollections={collections}
                 marketplaceCollectionPluginsMap={pluginsMap}

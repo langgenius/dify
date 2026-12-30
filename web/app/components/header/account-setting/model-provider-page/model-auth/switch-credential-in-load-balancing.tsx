@@ -50,7 +50,7 @@ export default function SwitchCredentialInLoadBalancing({
     (isEmpty && !canCreate) || (!canUseCredential && !canCreateCredential && !canManageCredential)
 
   return (
-    <CredentialMenu provider={provider} onSave={onUpdate} onRemove={onRemove}>
+    <CredentialMenu onSave={onUpdate} onRemove={onRemove}>
       <Tooltip disabled={!isBlocked}>
         <TooltipTrigger
           render={
@@ -101,13 +101,14 @@ export default function SwitchCredentialInLoadBalancing({
         </CredentialMenuTitle>
         <CredentialMenuList>
           <CredentialGroup
+            provider={provider}
             model={model}
             credentials={credentials}
             selectedCredentialId={selectedCredentialId ?? null}
             onSelect={setCustomModelCredential}
           />
         </CredentialMenuList>
-        <CredentialMenuAddButton model={model} />
+        <CredentialMenuAddButton provider={provider} model={model} />
       </CredentialMenuContent>
     </CredentialMenu>
   )

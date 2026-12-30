@@ -8,8 +8,9 @@ import HumanInputSharedPanelSections from '../panel-sections'
 import { UserActionButtonType } from '../types'
 
 vi.mock('@/app/components/workflow/store/workflow', () => ({
-  useStore: (selector: (state: { nodePanelWidth: number }) => unknown) =>
-    selector({ nodePanelWidth: 400 }),
+  useStore: (
+    selector: (state: { workflowCanvasWidth?: number; otherPanelWidth: number }) => unknown,
+  ) => selector({ otherPanelWidth: 0 }),
 }))
 
 vi.mock('@/app/components/workflow/nodes/_base/hooks/use-available-var-list', () => ({

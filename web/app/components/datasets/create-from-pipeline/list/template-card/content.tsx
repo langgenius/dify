@@ -1,6 +1,5 @@
 import type { ChunkingMode, IconInfo } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { DOC_FORM_ICON_CLASS_WITH_BG, DOC_FORM_TEXT } from '@/models/datasets'
@@ -45,4 +44,4 @@ const Content = ({ name, description, iconInfo, chunkStructure }: ContentProps) 
   )
 }
 
-export default memo(Content)
+export default Content

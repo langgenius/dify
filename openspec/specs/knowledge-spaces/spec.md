@@ -160,7 +160,7 @@ The list API SHALL limit the number of creators, the number of tags and the leng
 
 ### Requirement: Guide the first knowledge base
 
-An empty, unfiltered Agent list SHALL introduce the feature and offer a quick guide without inline playback. Creators SHALL also have one primary action to open the creation flow. Other members SHALL be told to ask a workspace editor and SHALL NOT be offered creation.
+An empty, unfiltered Agent list SHALL introduce the feature and offer a quick guide without inline playback. Creators SHALL also have one primary action to open the creation flow. Other members SHALL be directed to a workspace member with permission to create Agent Knowledge Bases and SHALL NOT be offered creation.
 
 #### Scenario: Member allowed to create in an empty workspace
 

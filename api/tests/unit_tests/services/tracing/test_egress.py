@@ -65,6 +65,7 @@ def _request(egress: SSRFEgress, headers: dict[str, str]) -> None:
     )
 
 
+# spec: tracing-delivery/http-provider-egress-blocks-ssrf-destinations-and-isolates-cookies
 def test_requests_go_through_the_proxy_without_retries_redirects_or_ambient_cookies(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -109,6 +110,7 @@ def test_sdk_encodings_are_replaced_but_provider_cookies_kept(monkeypatch: pytes
     ("failure", "blocked"),
     [(httpx.ProxyError("403 Forbidden"), True), (httpx.ProxyError("502 Bad Gateway"), False)],
 )
+# spec: tracing-delivery/http-provider-egress-blocks-ssrf-destinations-and-isolates-cookies
 def test_proxy_refusals_are_never_sent(monkeypatch: pytest.MonkeyPatch, failure: Exception, blocked: bool) -> None:
     monkeypatch.setattr(ssrf_proxy, "make_request", _ProxyCalls(failure))
 
@@ -143,6 +145,7 @@ def test_transport_failures_tell_whether_the_request_was_sent(
     assert raised.value.__context__ is None
 
 
+# spec: tracing-delivery/http-provider-egress-blocks-ssrf-destinations-and-isolates-cookies
 def test_oversized_responses_count_as_sent(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         ssrf_proxy, "make_request", _ProxyCalls(httpx.Response(200, content=b"x" * (MAX_RESPONSE_BYTES + 1)))
@@ -162,6 +165,7 @@ def _resolve_to(address: str) -> Callable[..., list[tuple[object, ...]]]:
     return resolve
 
 
+# spec: tracing-delivery/grpc-provider-egress-rejects-non-routable-addresses-and-pins-resolved-ip
 @pytest.mark.parametrize("address", ["127.0.0.1", "169.254.169.254", "0.0.0.0", "::1", "::ffff:127.0.0.1"])
 def test_grpc_channels_refuse_non_routable_destinations(monkeypatch: pytest.MonkeyPatch, address: str) -> None:
     monkeypatch.setattr(socket, "getaddrinfo", _resolve_to(address))

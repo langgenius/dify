@@ -13,8 +13,6 @@ const config: KnipConfig = {
     web: {
       entry: [
         'app/entry-client.tsx!',
-        // Route modules export `generateMetadata` / `metadata` consumed dynamically via `app/router-lazy.ts`.
-        'app/**/{page,layout}.tsx!',
         'server/node.ts!',
         'server/worker.ts!',
         'scripts/**/*.{js,ts,mjs}',
@@ -40,7 +38,6 @@ const config: KnipConfig = {
         '!vitest.setup.ts!',
       ],
       ignore: ['public/**'],
-      ignoreFiles: ['i18n/locale-resources/*.ts'],
       ignoreDependencies: ['@iconify-json/*'],
     },
     'packages/dev-proxy': {
@@ -69,10 +66,6 @@ const config: KnipConfig = {
       ignoreDependencies: ['@iconify-json/ri', 'tsrs'],
     },
     'packages/image-resources': {
-      // Paired with `vite-plus` (`vp test`) via catalog override.
-      ignoreDependencies: ['vite'],
-    },
-    'packages/jotai-tanstack-form': {
       // Paired with `vite-plus` (`vp test`) via catalog override.
       ignoreDependencies: ['vite'],
     },

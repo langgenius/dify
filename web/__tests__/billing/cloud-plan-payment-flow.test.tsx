@@ -42,13 +42,19 @@ const renderPlan = ({
   currentPlan = 'sandbox',
   plan = 'professional',
   billingInterval = 'month',
+  rbacEnabled = false,
+  workspacePermissionKeys = [],
 }: {
   currentPlan?: CloudPlan
   plan?: CloudPlan
   billingInterval?: GetBillingSubscriptionData['query']['interval']
+  rbacEnabled?: boolean
+  workspacePermissionKeys?: string[]
 } = {}) => {
   const { wrapper } = createConsoleQueryWrapper({
     queryClient: createConsoleQueryClient({ caches: createErrorToastCaches() }),
+    systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: rbacEnabled },
+    workspacePermissionKeys,
   })
   return render(
     <>
@@ -219,4 +225,52 @@ describe('Cloud plan payment flow', () => {
       ).not.toBeInTheDocument()
     },
   )
+
+  it('allows plan upgrades under RBAC with billing.manage regardless of legacy role', async () => {
+    const user = userEvent.setup()
+    canManageBilling = false
+    renderPlan({
+      currentPlan: 'sandbox',
+      plan: 'professional',
+      rbacEnabled: true,
+      workspacePermissionKeys: ['billing.manage'],
+    })
+    await user.click(
+      screen.getByRole('button', { name: 'billing.plansCommon.upgradeToProfessional' }),
+    )
+    await waitFor(() => expect(window.location.href).toBe('https://pay.example.com/checkout'))
+    expect(mockGetSubscription).toHaveBeenCalledExactlyOnceWith({
+      query: { plan: 'professional', interval: 'month' },
+    })
+  })
+
+  it('allows portal management under RBAC with billing.subscription.manage regardless of legacy role', async () => {
+    const user = userEvent.setup()
+    canManageBilling = false
+    renderPlan({
+      currentPlan: 'professional',
+      plan: 'professional',
+      rbacEnabled: true,
+      workspacePermissionKeys: ['billing.subscription.manage'],
+    })
+    await user.click(screen.getByRole('button', { name: 'billing.plansCommon.manageSubscription' }))
+    await waitFor(() => expect(window.location.href).toBe('https://pay.example.com/invoices'))
+    expect(mockGetInvoices).toHaveBeenCalledOnce()
+    expect(mockGetSubscription).not.toHaveBeenCalled()
+  })
+
+  it('blocks plan upgrades under RBAC when only billing.subscription.manage is granted', async () => {
+    const user = userEvent.setup()
+    canManageBilling = true
+    renderPlan({
+      currentPlan: 'sandbox',
+      plan: 'professional',
+      rbacEnabled: true,
+      workspacePermissionKeys: ['billing.subscription.manage'],
+    })
+    const button = screen.getByRole('button', { name: 'billing.plansCommon.upgradeToProfessional' })
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    await user.click(button)
+    expect(mockGetSubscription).not.toHaveBeenCalled()
+  })
 })

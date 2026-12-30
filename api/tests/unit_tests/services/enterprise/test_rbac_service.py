@@ -228,6 +228,19 @@ class TestCatalog:
         assert transport.only_request == _request("GET", "/rbac/role-permissions/catalog")
         assert out.groups == [rbac_contracts.PermissionCatalogGroup(group_key="workspace", group_name="工作空间")]
 
+    @pytest.mark.parametrize("billing_enabled", [False, True])
+    def test_workspace_catalog_forwards_billing_enabled(self, transport: RBACTransport, billing_enabled: bool) -> None:
+        transport.response = {"groups": []}
+
+        assert (
+            svc.RBACService.Catalog.workspace("tenant-1", account_id="acct-1", billing_enabled=billing_enabled).groups
+            == []
+        )
+
+        assert transport.only_request == _request(
+            "GET", "/rbac/role-permissions/catalog", params={"billing_enabled": billing_enabled}
+        )
+
     @pytest.mark.parametrize(
         ("get_catalog", "resource_type", "account_id"),
         [

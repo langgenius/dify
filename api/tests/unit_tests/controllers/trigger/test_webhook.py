@@ -373,9 +373,14 @@ def test_body_limit_remains_413(harness: _Harness, webhook: _Webhook, debug: boo
 @pytest.mark.parametrize("debug", [False, True])
 @pytest.mark.parametrize(("flask_limit", "bytes_read"), [(None, 5), (2, 3)])
 def test_streamed_body_limit_returns_413(
-    harness: _Harness, webhook: _Webhook, debug: bool, flask_limit: int | None, bytes_read: int
+    harness: _Harness,
+    webhook: _Webhook,
+    monkeypatch: pytest.MonkeyPatch,
+    debug: bool,
+    flask_limit: int | None,
+    bytes_read: int,
 ) -> None:
-    harness.app.config["MAX_CONTENT_LENGTH"] = flask_limit
+    monkeypatch.setitem(harness.app.config, "MAX_CONTENT_LENGTH", flask_limit)
     body = BytesIO(b"{invalid")
     environ = EnvironBuilder(
         path=webhook.debug_url if debug else webhook.url,

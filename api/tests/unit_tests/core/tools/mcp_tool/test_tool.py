@@ -157,6 +157,7 @@ class TestMcpToolCases:
         derived = MCPTool._derive_usage_from_result(result_without_usage)
         assert derived.total_tokens == 0
 
+    # spec: mcp-client/mcp-textcontent-json-parsing-and-structuredcontent-mapping
     @staticmethod
     @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
     def test_mcp_tool_invoke_handles_content_types_and_structured_output(sqlite_session: Session) -> None:
@@ -226,9 +227,8 @@ class TestMcpToolCases:
             {"type": ["array", "string"], "items": _STRING},
         ],
     )
-    @pytest.mark.parametrize("domain", [["light", "cover"], "light"])
     def test_mcp_tool_invoke_preserves_values_of_mixed_type_union_parameters(
-        sqlite_session: Session, domain_schema: dict[str, Any], domain: list[str] | str
+        sqlite_session: Session, domain_schema: dict[str, Any]
     ) -> None:
         tool = _build_mcp_tool()
         schema: dict[str, Any] = {
@@ -239,14 +239,19 @@ class TestMcpToolCases:
         tool.entity.parameters = ToolTransformService.convert_mcp_schema_to_parameter(schema)
         result = CallToolResult(content=[TextContent(type="text", text="ok")])
 
-        with patch.object(MCPTool, "invoke_remote_mcp_tool", return_value=result) as invoke_remote:
-            list(tool.invoke(session=sqlite_session, user_id="user-1", tool_parameters={"domain": domain, "name": 1}))
+        domains: tuple[list[str] | str, ...] = (["light", "cover"], "light")
+        for domain in domains:
+            with patch.object(MCPTool, "invoke_remote_mcp_tool", return_value=result) as invoke_remote:
+                list(
+                    tool.invoke(session=sqlite_session, user_id="user-1", tool_parameters={"domain": domain, "name": 1})
+                )
 
-        sent = invoke_remote.call_args.args[0]
-        assert sent["domain"] == domain
-        # Parameters with a single declared type keep the existing cast.
-        assert sent["name"] == "1"
+            sent = invoke_remote.call_args.args[0]
+            assert sent["domain"] == domain
+            # Parameters with a single declared type keep the existing cast.
+            assert sent["name"] == "1"
 
+    # spec: mcp-client/ee-enterprise-identity-forwarding-fails-closed-without-user-context
     @staticmethod
     def test_inject_forwarded_identity_stamps_custom_header() -> None:
         """The minted SSO token must be placed in X-Dify-SSO-Token; the
@@ -326,6 +331,7 @@ class TestMcpToolCases:
 
         assert issue.call_args.kwargs["user_type"] == "account"
 
+    # spec: mcp-client/ee-enterprise-identity-forwarding-fails-closed-without-user-context
     @staticmethod
     def test_invoke_remote_mcp_tool_fails_closed_when_user_id_missing(config_overrides: Callable[..., None]) -> None:
         """When forwarding is enabled AND the deployment is enterprise, missing

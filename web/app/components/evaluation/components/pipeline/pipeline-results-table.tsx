@@ -87,9 +87,9 @@ const PipelineResultsTable = ({ items, metricColumns, isLoading }: PipelineResul
       >
         <colgroup>
           <col className="w-10" />
-          <col className="w-[220px]" />
-          <col className="w-[190px]" />
-          <col className="w-[220px]" />
+          <col className="w-55" />
+          <col className="w-47.5" />
+          <col className="w-55" />
           {metricColumns.map((column) => (
             <col key={column.id} className="w-24" />
           ))}

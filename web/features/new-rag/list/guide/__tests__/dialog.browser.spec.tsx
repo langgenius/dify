@@ -1,7 +1,7 @@
 import { createDialogHandle, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
-import { createClientI18n } from '@/i18n/instance'
+import { createI18n } from '@/i18n/instance'
 import roster from '@/i18n/locales/en-US/agent-roster.json'
 import common from '@/i18n/locales/en-US/common.json'
 import en from '@/i18n/locales/en-US/knowledge-space.json'
@@ -23,7 +23,7 @@ const play = () => button(common['operation.play'])
 const pause = () => button(common['operation.pause'])
 
 async function openGuide() {
-  const i18n = createClientI18n('en-US')
+  const i18n = createI18n('en-US')
   await i18n.loadNamespaces(['knowledgeSpace', 'knowledgeCreate', 'agentRoster', 'common'])
   const handle = createDialogHandle()
   await render(

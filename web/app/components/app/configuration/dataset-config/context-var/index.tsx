@@ -1,7 +1,7 @@
 import type { Props } from './var-picker'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { memo, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import VarPicker from './var-picker'
 
@@ -44,4 +44,4 @@ const ContextVar = (props: Props) => {
   )
 }
 
-export default memo(ContextVar)
+export default ContextVar

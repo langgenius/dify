@@ -14,7 +14,7 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { queryOptions, useQuery } from '@tanstack/react-query'
-import { lazy, Suspense, useCallback, useId, useMemo } from 'react'
+import { lazy, Suspense, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getFileExtension, hasFileDataPreview } from '@/utils/file-icon'
@@ -175,19 +175,16 @@ function AgentSkillDetailSectionBlock({ section }: { section: AgentSkillDetailSe
 }
 
 function AgentSkillImagePreview({ fileName, fileData }: { fileName?: string; fileData: Blob }) {
-  const setImageRef = useCallback(
-    (image: HTMLImageElement | null) => {
-      if (!image) return
+  const setImageRef = (image: HTMLImageElement | null) => {
+    if (!image) return
 
-      const objectUrl = URL.createObjectURL(fileData)
-      image.src = objectUrl
+    const objectUrl = URL.createObjectURL(fileData)
+    image.src = objectUrl
 
-      return () => {
-        URL.revokeObjectURL(objectUrl)
-      }
-    },
-    [fileData],
-  )
+    return () => {
+      URL.revokeObjectURL(objectUrl)
+    }
+  }
 
   return (
     <div className="flex min-h-40 flex-1 items-start justify-center overflow-auto px-2 pb-4">
@@ -419,7 +416,7 @@ function AgentFileTextPreview({ content, fileName }: { content: string; fileName
                     // oxlint-disable-next-line react/no-array-index-key -- Tokens are positional within their line.
                     key={tokenIndex}
                     style={token.htmlStyle}
-                    className="[font-weight:var(--hls-light-font-weight)] text-(--hls-light) [font-style:var(--hls-light-font-style)] in-data-[theme=dark]:[font-weight:var(--hls-dark-font-weight)] in-data-[theme=dark]:text-(--hls-dark) in-data-[theme=dark]:[font-style:var(--hls-dark-font-style)]"
+                    className="font-(--hls-light-font-weight) text-(--hls-light) [font-style:var(--hls-light-font-style)] in-data-[theme=dark]:font-(--hls-dark-font-weight) in-data-[theme=dark]:text-(--hls-dark) in-data-[theme=dark]:[font-style:var(--hls-dark-font-style)]"
                   >
                     {token.content}
                   </span>

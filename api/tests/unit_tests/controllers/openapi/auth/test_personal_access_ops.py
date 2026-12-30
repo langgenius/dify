@@ -109,7 +109,7 @@ SCOPES: dict[PersonalAccessTokenPolicy, Scoped] = {
 }
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def specs() -> dict[str, EndpointSpec]:
     app = Flask(__name__)
     app.register_blueprint(openapi_bp)

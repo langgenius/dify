@@ -45,7 +45,7 @@ export default function InstalledAppDialogContent({ appId }: { appId: string }) 
               variant="secondary"
               size="xl"
               aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-              className="absolute -end-3 -top-3 rounded-full shadow-md max-sm:end-1 max-sm:top-1"
+              className="absolute -inset-e-3 -top-3 rounded-full shadow-md max-sm:inset-e-1 max-sm:top-1"
             >
               <span aria-hidden className="i-ri-close-line size-5" />
             </IconButton>

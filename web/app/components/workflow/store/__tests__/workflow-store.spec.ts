@@ -9,14 +9,14 @@ describe('workflow store composition', () => {
     const store = createTestWorkflowStore()
     const draft = { x: 1, y: 2 }
 
-    store.getState().setControlMode('comment')
+    store.getState().setCommentMode(true)
     store.getState().setPendingComment(draft)
-    store.getState().setControlMode('pointer')
+    store.getState().setCommentMode(false)
     expect(store.getState().pendingComment).toBeNull()
 
     store.getState().setCommentQuickAdd(true)
     store.getState().setPendingComment(draft)
-    store.getState().setControlMode('hand')
+    store.getState().setCommentMode(false)
     expect(store.getState().pendingComment).toEqual(draft)
   })
 

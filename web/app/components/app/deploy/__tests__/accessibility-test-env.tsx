@@ -265,7 +265,10 @@ export async function renderDeploy({
       )
     }
   }
-  const { wrapper: Wrapper } = createConsoleQueryWrapper({ queryClient: client })
+  const { wrapper: Wrapper } = createConsoleQueryWrapper({
+    queryClient: client,
+    systemFeatures: { enable_app_deploy: true },
+  })
   const { NavigationProvider } = createTestNavigation({
     url: '/app/deploy-audit/deploy',
     params: { appId: 'deploy-audit' },

@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from flask import Flask
 from flask.testing import FlaskClient
 from redis.client import Pipeline
-from sqlalchemy import event
+from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
 
@@ -143,7 +143,7 @@ def harness(
         CONSOLE_API_URL="https://console.example.com",
         COOKIE_DOMAIN="",
     )
-    from services import app_task_service, web_migration_service
+    from services import web_migration_service
 
     def execute_pipeline(pipeline: "Pipeline[bytes]") -> list[object]:
         for command, _options in pipeline.command_stack:
@@ -152,7 +152,6 @@ def harness(
         return []
 
     monkeypatch.setattr(Pipeline, "execute", execute_pipeline)
-    monkeypatch.setattr(type(app_task_service.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"]))
     oauth = make_oauth_harness(sqlite_session_factory, monkeypatch)
     elapsed = 0.0
 
@@ -399,12 +398,12 @@ def test_retries_and_other_accounts_cannot_reclaim_transferred_connections(harne
     assert base.service.get_connection(other_guest, untouched.id).id == untouched.id
 
 
-@pytest.mark.parametrize(
-    "failure",
-    [
+def test_claim_requires_both_valid_scoped_identities(harness: ClaimHarness) -> None:
+    base = harness.oauth.base
+    selected = base.service.create_api_key(base.context, base.command())
+    failures = [
         "missing_account",
         "expired_account",
-        "unavailable_account",
         "guest_as_account",
         "console_as_account",
         "expired_guest",
@@ -412,63 +411,65 @@ def test_retries_and_other_accounts_cannot_reclaim_transferred_connections(harne
         "wrong_app",
         "authority_payload",
         "handoff_payload",
-    ],
-)
-def test_claim_requires_both_valid_scoped_identities(harness: ClaimHarness, failure: str) -> None:
-    headers = harness.headers()
-    passports = [harness.guest_passport]
-    payload: dict[str, object] = {"passports": passports}
-    base = harness.oauth.base
-    selected = base.service.create_api_key(base.context, base.command())
-    if failure == "missing_account":
-        headers.pop("Authorization")
-    elif failure == "expired_account":
-        headers["Authorization"] = (
-            f"Bearer {account_proof(harness.signer, harness.account.account_id or '', expired=True)}"
-        )
-    elif failure == "unavailable_account":
-        with base.sessions.begin() as session:
-            session.execute(
-                sa.update(Account).where(Account.id == harness.account.account_id).values(status=AccountStatus.BANNED)
+        "unavailable_account",
+    ]
+    for failure in failures:
+        headers = harness.headers()
+        passports = [harness.guest_passport]
+        payload: dict[str, object] = {"passports": passports}
+        if failure == "missing_account":
+            headers.pop("Authorization")
+        elif failure == "expired_account":
+            headers["Authorization"] = (
+                f"Bearer {account_proof(harness.signer, harness.account.account_id or '', expired=True)}"
             )
-    elif failure == "guest_as_account":
-        headers["Authorization"] = f"Bearer {harness.guest_passport}"
-    elif failure == "console_as_account":
-        token = harness.signer.issue(
-            {
-                "sub": "Console API Passport",
-                "user_id": harness.account.account_id,
-                "exp": int((datetime.now(UTC) + timedelta(hours=1)).timestamp()),
-            }
-        )
-        headers["Authorization"] = f"Bearer {token}"
-    elif failure == "expired_guest":
-        claims = harness.signer.verify(harness.guest_passport)
-        claims["exp"] = 1
-        passports[0] = harness.signer.issue(claims)
-    elif failure == "account_as_guest":
-        passports[0] = harness.services.web_passport.issue_for_account(
-            app_code=harness.oauth.app_code, access_token=harness.proof
-        ).access_token
-    elif failure == "wrong_app":
-        passports[0] = harness.signer.issue({**harness.signer.verify(harness.guest_passport), "app_code": "other-app"})
-    elif failure == "handoff_payload":
-        payload.update(login_code="untrusted-secret", code_verifier="v" * 43)
-    else:
-        payload["account_id"] = "untrusted-secret"
-    response = harness.client.post("/api/migration/claim", headers=headers, json=payload)
-    if failure in {"authority_payload", "handoff_payload"}:
-        assert response.status_code == 422
-    elif failure in {"expired_guest", "account_as_guest", "wrong_app"}:
-        assert response.status_code == 400
-        assert response.get_json()["code"] == "connection_claim_preflight_failed"
-        item = response.get_json()["details"]["failures"][0]
-        assert item["status"] == "failed"
-        assert item["error"]["status"] == (404 if failure == "wrong_app" else 401)
-    else:
-        assert response.status_code == 401
-        assert harness.proof not in response.get_data(as_text=True)
-    assert base.service.get_connection(base.context, selected.id).id == selected.id
+        elif failure == "unavailable_account":
+            with base.sessions.begin() as session:
+                session.execute(
+                    sa.update(Account)
+                    .where(Account.id == harness.account.account_id)
+                    .values(status=AccountStatus.BANNED)
+                )
+        elif failure == "guest_as_account":
+            headers["Authorization"] = f"Bearer {harness.guest_passport}"
+        elif failure == "console_as_account":
+            token = harness.signer.issue(
+                {
+                    "sub": "Console API Passport",
+                    "user_id": harness.account.account_id,
+                    "exp": int((datetime.now(UTC) + timedelta(hours=1)).timestamp()),
+                }
+            )
+            headers["Authorization"] = f"Bearer {token}"
+        elif failure == "expired_guest":
+            claims = harness.signer.verify(harness.guest_passport)
+            claims["exp"] = 1
+            passports[0] = harness.signer.issue(claims)
+        elif failure == "account_as_guest":
+            passports[0] = harness.services.web_passport.issue_for_account(
+                app_code=harness.oauth.app_code, access_token=harness.proof
+            ).access_token
+        elif failure == "wrong_app":
+            passports[0] = harness.signer.issue(
+                {**harness.signer.verify(harness.guest_passport), "app_code": "other-app"}
+            )
+        elif failure == "handoff_payload":
+            payload.update(login_code="untrusted-secret", code_verifier="v" * 43)
+        else:
+            payload["account_id"] = "untrusted-secret"
+        response = harness.client.post("/api/migration/claim", headers=headers, json=payload)
+        if failure in {"authority_payload", "handoff_payload"}:
+            assert response.status_code == 422
+        elif failure in {"expired_guest", "account_as_guest", "wrong_app"}:
+            assert response.status_code == 400
+            assert response.get_json()["code"] == "connection_claim_preflight_failed"
+            item = response.get_json()["details"]["failures"][0]
+            assert item["status"] == "failed"
+            assert item["error"]["status"] == (404 if failure == "wrong_app" else 401)
+        else:
+            assert response.status_code == 401
+            assert harness.proof not in response.get_data(as_text=True)
+        assert base.service.get_connection(base.context, selected.id).id == selected.id
 
 
 def test_guest_check_cannot_write_credentials_after_claim(harness: ClaimHarness) -> None:
@@ -1049,14 +1050,15 @@ def test_batch_retry_transfers_remaining_connections_only(harness: ClaimHarness)
     assert base.service.get_connection(harness.account, newest.id).id == newest.id
 
 
-@pytest.mark.parametrize("payload", [{"passports": []}, {"passports": ["candidate"] * 51}])
-def test_claim_rejects_invalid_batch_sizes(harness: ClaimHarness, payload: dict[str, object]) -> None:
-    assert (
-        harness.client.post(
-            "/api/migration/claim", headers={"Authorization": f"Bearer {harness.proof}"}, json=payload
-        ).status_code
-        == 422
-    )
+def test_claim_rejects_invalid_batch_sizes(harness: ClaimHarness) -> None:
+    payloads: tuple[dict[str, list[str]], ...] = ({"passports": []}, {"passports": ["candidate"] * 51})
+    for payload in payloads:
+        assert (
+            harness.client.post(
+                "/api/migration/claim", headers={"Authorization": f"Bearer {harness.proof}"}, json=payload
+            ).status_code
+            == 422
+        )
 
 
 def test_claim_rejects_disabled_capability_before_any_transfer(
@@ -1473,6 +1475,7 @@ def test_chatbot_completion_releases_ownership_fence_before_notifying_subscriber
     harness: ClaimHarness,
     monkeypatch: pytest.MonkeyPatch,
     redis_transport: tuple[RedisClientWrapper, MagicMock],
+    sqlite_engine: Engine,
 ) -> None:
     from core.app.apps import base_app_queue_manager
     from core.app.apps.base_app_queue_manager import PublishFrom
@@ -1480,11 +1483,13 @@ def test_chatbot_completion_releases_ownership_fence_before_notifying_subscriber
     from core.app.entities.queue_entities import QueueMessageEndEvent
     from core.app.entities.task_entities import MessageEndStreamResponse
     from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
+    from events.event_handlers import update_provider_when_message_created
     from events.message_event import message_was_created
     from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
     from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
     from models.model import Message
 
+    monkeypatch.setattr(type(update_provider_when_message_created.db), "engine", property(lambda _: sqlite_engine))
     base = harness.oauth.base
     conversation_id, message_id, _, _ = persist_migration_history(harness, base.context)
     configure_chatbot(harness)
@@ -1585,14 +1590,18 @@ def test_chatbot_admission_preserves_trusted_app_default_file_grants(harness: Cl
                 )
 
 
-def test_chatbot_claim_rejects_stale_message_creation_and_history_reads(harness: ClaimHarness) -> None:
+def test_chatbot_claim_rejects_stale_message_creation_and_history_reads(
+    harness: ClaimHarness, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine
+) -> None:
     from core.app.apps.chat.app_generator import ChatAppGenerator
+    from core.memory import token_buffer_memory
     from core.memory.token_buffer_memory import TokenBufferMemory
     from core.model_manager import ModelInstance
     from models.model import Message
     from repositories.conversation_access import ConversationAccessDeniedError
     from services.errors.conversation import ConversationNotExistsError
 
+    monkeypatch.setattr(type(token_buffer_memory.db), "engine", property(lambda _: sqlite_engine))
     base = harness.oauth.base
     conversation_id, _, _, _ = persist_migration_history(harness, base.context)
     configure_chatbot(harness)

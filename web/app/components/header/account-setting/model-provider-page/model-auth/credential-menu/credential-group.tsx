@@ -1,10 +1,11 @@
-import type { Credential, CustomModel } from '../../declarations'
+import type { Credential, CustomModel, ModelProvider } from '../../declarations'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import ModelIcon from '../../model-icon'
 import { useCredentialMenu } from './context'
 import CredentialItem from './credential-item'
 
 type CredentialGroupProps = {
+  provider: ModelProvider
   /** The custom model the credentials belong to. Without one they are the provider's own. */
   model?: CustomModel
   title?: string
@@ -18,6 +19,7 @@ type CredentialGroupProps = {
 
 /** Credentials that share an owner, with the actions the user may take on them. */
 export function CredentialGroup({
+  provider,
   model,
   title,
   credentials,
@@ -25,7 +27,7 @@ export function CredentialGroup({
   onSelect,
   inUse,
 }: CredentialGroupProps) {
-  const { provider, close, openForm, confirmDelete } = useCredentialMenu()
+  const { close, openForm, confirmDelete } = useCredentialMenu()
   const { canUseCredential, canManageCredential } = useCredentialPermissions()
 
   return (
@@ -61,8 +63,10 @@ export function CredentialGroup({
                 }
               : undefined
           }
-          onEdit={canManageCredential ? () => openForm({ credential, model }) : undefined}
-          onDelete={canManageCredential ? () => confirmDelete({ credential, model }) : undefined}
+          onEdit={canManageCredential ? () => openForm({ provider, credential, model }) : undefined}
+          onDelete={
+            canManageCredential ? () => confirmDelete({ provider, credential, model }) : undefined
+          }
           deleteDisabledReason={
             inUse?.credentialId === credential.credential_id ? inUse.reason : undefined
           }

@@ -1,7 +1,7 @@
 """Exercise Agent Console routes with real admission and persistence."""
 
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from csv import DictReader
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -10,6 +10,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from typing import Self
 from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -28,6 +29,7 @@ from werkzeug.test import TestResponse
 from yarl import URL
 
 from constants import COOKIE_NAME_ACCESS_TOKEN, HEADER_NAME_CSRF_TOKEN
+from controllers.console import console_ns
 from controllers.console.agent import log_export as log_export_controller
 from controllers.console.agent.api_access import AgentApiAccessApi, AgentApiStatusApi
 from controllers.console.agent.audio import (
@@ -40,6 +42,15 @@ from controllers.console.agent.build_session import (
     AgentBuildDraftApplyApi,
     AgentBuildDraftCheckoutApi,
     AgentDebugConversationRefreshApi,
+)
+from controllers.console.agent.call_agent_checklist import WorkflowCallAgentChecklistApi
+from controllers.console.agent.call_targets import (
+    AgentCallTargetCardApi,
+    AgentCallTargetListApi,
+    AgentCallTargetReferencesApi,
+    WorkflowCallTargetCardApi,
+    WorkflowCallTargetListApi,
+    WorkflowCallTargetReferencesApi,
 )
 from controllers.console.agent.composer import (
     AgentComposerApi,
@@ -61,7 +72,7 @@ from controllers.console.agent.composer import (
 from controllers.console.agent.log_export import (
     AgentLogExportApi,
     AgentLogExportCancelApi,
-    AgentLogExportFileApi,
+    AgentLogExportDownloadUrlApi,
     AgentLogExportLatestApi,
     AgentLogExportPreviewApi,
     AgentLogExportTaskApi,
@@ -81,6 +92,19 @@ from controllers.console.agent.roster import (
     AgentRosterVersionsApi,
     AgentStatisticsSummaryApi,
 )
+from controllers.console.agent_call_files import (
+    AgentLogCallFileApi,
+    NativeTargetCallFileApi,
+    WorkflowLastRunCallFileApi,
+    WorkflowLogCallFileApi,
+)
+from controllers.console.agent_call_logs import (
+    AgentAppCallLogsApi,
+    NativeTargetCallLogsApi,
+    PreviewCallStatusesApi,
+    WorkflowLastRunCallLogsApi,
+    WorkflowNodeCallLogsApi,
+)
 from controllers.console.app.agent_config_inspector import (
     AgentConfigFilesUploadApi,
     AgentConfigFilesUploadByAgentApi,
@@ -98,7 +122,11 @@ from controllers.console.app.completion import (
 )
 from controllers.console.app.message import AgentChatMessageListApi
 from controllers.console.app.webapp_access import AppWebAppAccessApi, AppWebAppAccessSubjectsApi
+from controllers.console.app.workflow import PublishedWorkflowApi
+from controllers.console.app.workflow_app_log import WorkflowAppLogAgentCallNodesApi
+from controllers.console.app.workflow_run import WorkflowRunNodeExecutionListApi
 from controllers.console.wraps import _is_setup_completed
+from controllers.files.log_export_files import LogExportFileDownloadApi
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.impl import base as plugin_http
 from enums import DeploymentEdition
@@ -271,6 +299,16 @@ def _agent_console_app() -> Flask:
     api.add_resource(WorkflowAgentComposerValidateApi, f"{workflow_composer}/validate")
     api.add_resource(WorkflowAgentComposerCandidatesApi, f"{workflow_composer}/candidates")
     api.add_resource(WorkflowAgentComposerSaveToRosterApi, f"{workflow_composer}/save-to-roster")
+    api.add_resource(WorkflowCallAgentChecklistApi, "/apps/<uuid:app_id>/workflows/draft/call-agent-checklist")
+    api.add_resource(PublishedWorkflowApi, "/apps/<uuid:app_id>/workflows/publish")
+    api.add_resource(WorkflowCallTargetListApi, f"{workflow_composer}/call-agents")
+    api.add_resource(WorkflowCallTargetReferencesApi, f"{workflow_composer}/call-agents/references")
+    api.add_resource(WorkflowCallTargetCardApi, f"{workflow_composer}/call-agents/<string:kind>/<uuid:target_id>/card")
+    api.add_resource(WorkflowAgentComposerImpactApi, f"{workflow_composer}/impact")
+    api.add_resource(WorkflowAgentComposerCopyFromRosterApi, f"{workflow_composer}/copy-from-roster")
+    api.add_resource(WorkflowAgentComposerValidateApi, f"{workflow_composer}/validate")
+    api.add_resource(WorkflowAgentComposerCandidatesApi, f"{workflow_composer}/candidates")
+    api.add_resource(WorkflowAgentComposerSaveToRosterApi, f"{workflow_composer}/save-to-roster")
     api.add_resource(SnippetAgentComposerApi, snippet_composer)
     api.add_resource(SnippetAgentComposerImpactApi, f"{snippet_composer}/impact")
     api.add_resource(SnippetAgentComposerCopyFromRosterApi, f"{snippet_composer}/copy-from-roster")
@@ -294,6 +332,12 @@ def _agent_console_app() -> Flask:
     api.add_resource(AgentComposerApi, "/agent/<uuid:agent_id>/composer")
     api.add_resource(AgentComposerCandidatesApi, "/agent/<uuid:agent_id>/composer/candidates")
     api.add_resource(AgentComposerValidateApi, "/agent/<uuid:agent_id>/composer/validate")
+    agent_targets = "/agent/<uuid:agent_id>/composer/call-agents"
+    api.add_resource(AgentCallTargetListApi, agent_targets)
+    api.add_resource(AgentCallTargetReferencesApi, f"{agent_targets}/references")
+    api.add_resource(AgentCallTargetCardApi, f"{agent_targets}/<string:kind>/<uuid:target_id>/card")
+    api.add_resource(AgentComposerCandidatesApi, "/agent/<uuid:agent_id>/composer/candidates")
+    api.add_resource(AgentComposerValidateApi, "/agent/<uuid:agent_id>/composer/validate")
     api.add_resource(AppApiStatus, "/apps/<uuid:app_id>/api-enable")
     api.add_resource(AppSiteStatus, "/apps/<uuid:app_id>/site-enable")
     api.add_resource(AppNameApi, "/apps/<uuid:app_id>/name")
@@ -310,8 +354,24 @@ def _agent_console_app() -> Flask:
     api.add_resource(AgentLogExportLatestApi, "/agent/<uuid:agent_id>/log-exports/latest")
     api.add_resource(AgentLogExportTaskApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>")
     api.add_resource(AgentLogExportCancelApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/cancel")
-    api.add_resource(AgentLogExportFileApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/file")
+    api.add_resource(AgentLogExportDownloadUrlApi, "/agent/<uuid:agent_id>/log-exports/<uuid:task_id>/download-url")
     api.add_resource(AgentLogMessagesApi, "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages")
+    call_log_routes = {
+        AgentLogCallFileApi,
+        AgentAppCallLogsApi,
+        NativeTargetCallLogsApi,
+        NativeTargetCallFileApi,
+        WorkflowAppLogAgentCallNodesApi,
+        WorkflowLastRunCallFileApi,
+        PreviewCallStatusesApi,
+        WorkflowLastRunCallLogsApi,
+        WorkflowLogCallFileApi,
+        WorkflowNodeCallLogsApi,
+        WorkflowRunNodeExecutionListApi,
+    }
+    for resource in console_ns.resources:
+        if resource.resource in call_log_routes:
+            api.add_resource(resource.resource, *resource.urls, **resource.kwargs)
     api.add_resource(AgentChatMessageListApi, "/agent/<uuid:agent_id>/chat-messages")
     api.add_resource(AgentLogSourcesApi, "/agent/<uuid:agent_id>/log-sources")
     api.add_resource(AgentStatisticsSummaryApi, "/agent/<uuid:agent_id>/statistics/summary")
@@ -326,6 +386,8 @@ def _agent_console_app() -> Flask:
     api.add_resource(AgentRosterVersionDetailApi, "/agent/<uuid:agent_id>/versions/<uuid:version_id>")
     api.add_resource(AgentRosterVersionRestoreApi, "/agent/<uuid:agent_id>/versions/<uuid:version_id>/restore")
     app.register_blueprint(blueprint)
+    files_api = ExternalApi(app)
+    files_api.add_resource(LogExportFileDownloadApi, "/files/log-exports/<string:export_kind>/<uuid:task_id>")
     return app
 
 
@@ -786,7 +848,7 @@ def test_agent_log_export_status_scopes_tasks_and_restores_the_callers_latest_fi
 
 
 @pytest.mark.parametrize("edition", [DeploymentEdition.CLOUD, DeploymentEdition.COMMUNITY])
-def test_agent_log_export_file_downloads_from_a_browser_session(
+def test_agent_log_export_download_url_from_a_browser_session(
     harness: Harness,
     monkeypatch: pytest.MonkeyPatch,
     edition: DeploymentEdition,
@@ -808,16 +870,17 @@ def test_agent_log_export_file_downloads_from_a_browser_session(
     monkeypatch.setattr(log_export_storage_module, "get_export_storage", lambda: archive_storage)
     payload = b"\xef\xbb\xbfagent_id,message_id\r\nagent,message\r\n"
     storage.load.return_value = (chunk for chunk in (payload[:16], payload[16:]))
-    path = f"/console/api/agent/{agent_id}/log-exports/{task.task_id}/file"
+    path = f"/console/api/agent/{agent_id}/log-exports/{task.task_id}/download-url"
     browser = harness.client.application.test_client()
 
-    with config_overrides_context(DEPLOYMENT_EDITION=edition, STORAGE_TYPE=StorageType.S3):
-        assert browser.get(path).status_code == HTTPStatus.UNAUTHORIZED
+    with config_overrides_context(DEPLOYMENT_EDITION=edition, STORAGE_TYPE=StorageType.S3, FILES_URL=""):
+        assert browser.post(path).status_code == HTTPStatus.UNAUTHORIZED
         browser.set_cookie(
             _real_cookie_name(COOKIE_NAME_ACCESS_TOKEN), harness.headers["Authorization"].removeprefix("Bearer ")
         )
-        assert browser.get(path.removesuffix("/file")).status_code == HTTPStatus.UNAUTHORIZED
-        pending = browser.get(path)
+        # Standard CSRF protection applies to the download-url POST endpoint.
+        assert browser.post(path).status_code == HTTPStatus.UNAUTHORIZED
+        pending = harness.client.post(path, headers=harness.headers)
         assert (pending.status_code, pending.get_json()["code"]) == (
             HTTPStatus.CONFLICT,
             "agent_log_export_task_not_ready",
@@ -835,46 +898,64 @@ def test_agent_log_export_file_downloads_from_a_browser_session(
             }
         ).model_dump_json()
         filename = f"agent-logs-{task.task_id}.csv"
-        with browser.get(path) as response:
-            assert response.headers["Cache-Control"] == "no-store"
-            if edition == DeploymentEdition.CLOUD:
-                assert response.status_code == HTTPStatus.FOUND
-                assert (
-                    response.headers["Location"]
-                    == f"https://storage.example.test/archive-exports/{storage_key}?signature=signed"
-                )
-                assert len(archive_storage.signing_requests) == 1
-                signed_key, expires_in, signed_filename, content_type = archive_storage.signing_requests[0]
-                assert 0 < expires_in <= 120
-                assert (signed_key, signed_filename, content_type) == (
-                    storage_key,
-                    filename,
-                    "text/csv; charset=utf-8",
-                )
-                storage.generate_presigned_url.assert_not_called()
-                storage.load.assert_not_called()
-            else:
-                assert response.status_code == HTTPStatus.OK
-                assert response.mimetype == "text/csv"
-                assert response.headers["Content-Disposition"] == f"attachment; filename={filename}"
-                assert response.data == payload
-                storage.load.assert_called_once_with(storage_key, stream=True)
-                assert archive_storage.signing_requests == []
-                storage.generate_presigned_url.assert_not_called()
+        response = harness.client.post(path, headers=harness.headers)
+        assert response.status_code == HTTPStatus.OK
+        assert response.headers["Cache-Control"] == "no-store"
+        body = response.get_json()
+        assert body is not None
+        if edition == DeploymentEdition.CLOUD:
+            assert (
+                body["download_url"] == f"https://storage.example.test/archive-exports/{storage_key}?signature=signed"
+            )
+            assert len(archive_storage.signing_requests) == 1
+            signed_key, expires_in, signed_filename, content_type = archive_storage.signing_requests[0]
+            assert 0 < expires_in <= 120
+            assert (signed_key, signed_filename, content_type) == (
+                storage_key,
+                filename,
+                "text/csv; charset=utf-8",
+            )
+            storage.generate_presigned_url.assert_not_called()
+            storage.load.assert_not_called()
+        else:
+            download_url = body["download_url"]
+            assert download_url.startswith(f"/files/log-exports/agent/{task.task_id}?")
+            assert storage_key not in download_url
+            storage.exists_for_read.assert_called_once_with(storage_key)
+            anonymous = harness.client.application.test_client()
+            with anonymous.get(download_url) as file_response:
+                assert file_response.status_code == HTTPStatus.OK
+                assert file_response.mimetype == "text/csv"
+                assert file_response.headers["Content-Disposition"] == f"attachment; filename={filename}"
+                assert file_response.headers["Cache-Control"] == "no-store"
+                assert file_response.headers["X-Content-Type-Options"] == "nosniff"
+                assert file_response.headers["Referrer-Policy"] == "no-referrer"
+                assert file_response.data == payload
+            storage.load.assert_called_once_with(storage_key, stream=True)
+            assert archive_storage.signing_requests == []
+            storage.generate_presigned_url.assert_not_called()
 
         if edition == DeploymentEdition.COMMUNITY:
-            storage.load.side_effect = FileNotFoundError
-            missing = browser.get(path)
+            storage.exists_for_read.return_value = False
+            missing = harness.client.post(path, headers=harness.headers)
             assert (missing.status_code, missing.get_json()["code"]) == (
                 HTTPStatus.NOT_FOUND,
                 "agent_log_export_file_not_found",
             )
+        else:
+            archive_storage.missing_keys.add(storage_key)
+            missing = harness.client.post(path, headers=harness.headers)
+            assert (missing.status_code, missing.get_json()["code"]) == (
+                HTTPStatus.NOT_FOUND,
+                "agent_log_export_file_not_found",
+            )
+            assert len(archive_storage.signing_requests) == 1
 
 
 @pytest.mark.parametrize(
     ("role", "archived", "paid", "status", "error_code"),
     [
-        (TenantAccountRole.ADMIN, False, True, HTTPStatus.FOUND, None),
+        (TenantAccountRole.ADMIN, False, True, HTTPStatus.OK, None),
         (None, False, True, HTTPStatus.FORBIDDEN, "forbidden"),
         (TenantAccountRole.EDITOR, False, True, HTTPStatus.FORBIDDEN, "forbidden"),
         (TenantAccountRole.ADMIN, True, True, HTTPStatus.FORBIDDEN, "forbidden"),
@@ -882,7 +963,7 @@ def test_agent_log_export_file_downloads_from_a_browser_session(
     ],
     ids=["other-workspace-admin", "nonmember", "editor", "archived-workspace", "unpaid-workspace"],
 )
-def test_agent_log_export_file_checks_the_requested_workspace_without_switching(
+def test_agent_log_export_download_url_checks_the_requested_workspace_without_switching(
     harness: Harness,
     monkeypatch: pytest.MonkeyPatch,
     log_export_storage: LogExportStorageIo,
@@ -897,7 +978,7 @@ def test_agent_log_export_file_checks_the_requested_workspace_without_switching(
         session.add(target)
         if role is not None:
             session.add(TenantAccountJoin(tenant_id=target.id, account_id=harness.account_id, role=role))
-        if status is HTTPStatus.FOUND:
+        if status is HTTPStatus.OK:
             current = session.scalar(
                 select(TenantAccountJoin).where(
                     TenantAccountJoin.account_id == harness.account_id, TenantAccountJoin.tenant_id == harness.tenant_id
@@ -927,22 +1008,18 @@ def test_agent_log_export_file_checks_the_requested_workspace_without_switching(
     archive_storage = LogExportArchiveStorageIo()
     monkeypatch.setattr(log_export_storage_module, "get_export_storage", lambda: archive_storage)
     url = f"https://storage.example.test/archive-exports/{storage_key}?signature=signed"
-    browser = harness.client.application.test_client()
-    browser.set_cookie(
-        _real_cookie_name(COOKIE_NAME_ACCESS_TOKEN), harness.headers["Authorization"].removeprefix("Bearer ")
-    )
-    path = f"/console/api/agent/{agent_id}/log-exports/{task.task_id}/file"
+    path = f"/console/api/agent/{agent_id}/log-exports/{task.task_id}/download-url"
     with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, STORAGE_TYPE=StorageType.S3):
-        response = browser.get(f"{path}?workspace_id={target.id}")
+        response = harness.client.post(f"{path}?workspace_id={target.id}", headers=harness.headers)
         assert response.status_code == status
         if error_code is None:
-            assert response.headers["Location"] == url
-            assert browser.get(path).status_code == HTTPStatus.FORBIDDEN
+            assert response.get_json()["download_url"] == url
+            assert harness.client.post(path, headers=harness.headers).status_code == HTTPStatus.FORBIDDEN
         else:
             assert response.get_json()["code"] == error_code
             assert archive_storage.signing_requests == []
         log_export_storage.generate_presigned_url.assert_not_called()
-        invalid = browser.get(f"{path}?workspace_id=invalid")
+        invalid = harness.client.post(f"{path}?workspace_id=invalid", headers=harness.headers)
         assert (invalid.status_code, invalid.get_json()["code"]) == (HTTPStatus.BAD_REQUEST, "invalid_param")
 
     with harness.sessions() as session:
@@ -956,7 +1033,7 @@ def test_agent_log_export_file_checks_the_requested_workspace_without_switching(
         )
 
 
-def test_agent_log_export_file_checks_rbac_in_the_requested_workspace(
+def test_agent_log_export_download_url_checks_rbac_in_the_requested_workspace(
     harness: Harness, rbac_domain: RBACDomain
 ) -> None:
     target = Tenant(name="Export workspace")
@@ -973,8 +1050,8 @@ def test_agent_log_export_file_checks_rbac_in_the_requested_workspace(
         agent.created_by = str(uuid4())
     rbac_domain.transport.response = {"allowed": False}
     with config_overrides_context(RBAC_ENABLED=True):
-        response = harness.client.get(
-            f"/console/api/agent/{agent_id}/log-exports/{uuid4()}/file?workspace_id={target.id}",
+        response = harness.client.post(
+            f"/console/api/agent/{agent_id}/log-exports/{uuid4()}/download-url?workspace_id={target.id}",
             headers=harness.headers,
         )
 
@@ -3212,12 +3289,37 @@ class _AgentGenerationCall:
     streaming: bool
 
 
+class _ClosableAgentStream:
+    """Iterator wrapper that counts only explicit ``close()`` calls rather than generator exhaustion or GC."""
+
+    def __init__(self, chunks: Generator[str], on_close: Callable[[], None]) -> None:
+        self._chunks = chunks
+        self._on_close = on_close
+        self._closed = False
+
+    def __iter__(self) -> Self:
+        return self
+
+    def __next__(self) -> str:
+        return next(self._chunks)
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            self._on_close()
+        self._chunks.close()
+
+
 @dataclass
 class _AgentGenerator:
     calls: list[_AgentGenerationCall] = field(default_factory=list)
     events: list[str] = field(default_factory=list)
     closed_streams: int = 0
     collected_bindings: list[tuple[str, tuple[str, ...]]] = field(default_factory=list)
+    custom_chunks: list[str] | None = None
+
+    def _record_stream_close(self) -> None:
+        self.closed_streams += 1
 
     def __call__(
         self,
@@ -3234,20 +3336,20 @@ class _AgentGenerator:
         assert isinstance(conversation_id, str)
         self.calls.append(_AgentGenerationCall(app_model.id, user.id, dict(args), invoke_from, streaming))
         session.get_one(Conversation, conversation_id).name = f"Generation {len(self.calls)}"
-        return self._stream(conversation_id)
+        return _ClosableAgentStream(self._stream(conversation_id), self._record_stream_close)
 
-    def _stream(self, conversation_id: str) -> Iterator[str]:
+    def _stream(self, conversation_id: str) -> Generator[str]:
         """Emit a complete SSE reply and distinguish draining through the terminal event from exhaustion."""
-        try:
-            self.events.append("ping")
-            yield "event: ping\n\n"
-            for event_name in ("message", "message_end"):
-                self.events.append(event_name)
-                payload = {"event": event_name, "conversation_id": conversation_id}
-                yield f"data: {json.dumps(payload)}\n\n"
-            self.events.append("exhausted")
-        finally:
-            self.closed_streams += 1
+        if self.custom_chunks is not None:
+            yield from self.custom_chunks
+            return
+        self.events.append("ping")
+        yield "event: ping\n\n"
+        for event_name in ("message", "message_end"):
+            self.events.append(event_name)
+            payload = {"event": event_name, "conversation_id": conversation_id}
+            yield f"data: {json.dumps(payload)}\n\n"
+        self.events.append("exhausted")
 
 
 @pytest.fixture
@@ -3512,6 +3614,97 @@ def test_agent_build_finalize_reuses_build_conversation_and_drains_message(
     assert agent_generator.closed_streams == closed_streams + 1
     with harness.sessions() as session:
         assert session.get_one(Conversation, conversation_id).name == "Generation 2"
+
+
+def test_agent_build_finalize_returns_502_with_resolved_conversation_id_on_premature_eof(
+    harness: Harness, agent_generator: _AgentGenerator
+) -> None:
+    """Return 502 agent_stream_incomplete with the resolved build conversation ID when EOF precedes any JSON frame."""
+    agent_id, _ = harness.create_agent()
+    agent_generator.custom_chunks = ["event: ping\n\n"]
+
+    response = harness.client.post(
+        f"/console/api/agent/{agent_id}/build-chat/finalize",
+        headers={**harness.headers, "X-Trace-Id": "finalize-eof-trace"},
+    )
+
+    with harness.sessions() as session:
+        build = session.scalars(select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent_id)).one()
+        conversation_id = build.conversation_id
+
+    assert response.status_code == HTTPStatus.BAD_GATEWAY
+    body = response.get_json()
+    assert body["code"] == "agent_stream_incomplete"
+    assert body["status"] == HTTPStatus.BAD_GATEWAY
+    assert body["message"] == "Build chat finalization did not complete."
+    assert body["details"]["conversation_id"] == conversation_id
+    assert body["details"]["trace_id"] == "finalize-eof-trace"
+    assert agent_generator.closed_streams == 1
+
+
+def test_agent_build_finalize_relays_sse_error_status_code_and_details(
+    harness: Harness, agent_generator: _AgentGenerator
+) -> None:
+    """Relay downstream SSE error status, code, message, and correlation IDs from build-chat finalize."""
+    agent_id, _ = harness.create_agent()
+    agent_generator.custom_chunks = [
+        "event: ping\n\n",
+        (
+            'data: {"event":"error","status":503,"code":"backend_unavailable",'
+            '"message":"Upstream overloaded","message_id":"msg-1","task_id":"task-1"}\n\n'
+        ),
+    ]
+
+    response = harness.client.post(
+        f"/console/api/agent/{agent_id}/build-chat/finalize",
+        headers={**harness.headers, "X-Trace-Id": "finalize-error-trace"},
+    )
+
+    with harness.sessions() as session:
+        build = session.scalars(select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent_id)).one()
+        conversation_id = build.conversation_id
+
+    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+    body = response.get_json()
+    assert body["code"] == "backend_unavailable"
+    assert body["status"] == HTTPStatus.SERVICE_UNAVAILABLE
+    assert body["message"] == "Upstream overloaded"
+    assert body["details"]["conversation_id"] == conversation_id
+    assert body["details"]["message_id"] == "msg-1"
+    assert body["details"]["task_id"] == "task-1"
+    assert body["details"]["trace_id"] == "finalize-error-trace"
+    assert agent_generator.closed_streams == 1
+
+
+def test_agent_chat_messages_preflight_relays_sse_error_before_streaming(
+    harness: Harness, agent_chat_target: _AgentChatTarget, agent_generator: _AgentGenerator
+) -> None:
+    """Relay an immediate post-ping SSE error as a JSON HTTP error before committing text/event-stream."""
+    agent_generator.custom_chunks = [
+        "event: ping\n\n",
+        (
+            'data: {"event":"error","status":503,"code":"backend_unavailable",'
+            '"message":"Upstream overloaded","conversation_id":"conv-1","message_id":"msg-1","task_id":"task-1"}\n\n'
+        ),
+    ]
+
+    response = harness.client.post(
+        agent_chat_target.path,
+        headers={**harness.headers, "X-Trace-Id": "chat-error-trace"},
+        json={"inputs": {}, "query": "Build", "draft_type": "debug_build"},
+    )
+
+    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+    assert response.mimetype == "application/json"
+    body = response.get_json()
+    assert body["code"] == "backend_unavailable"
+    assert body["status"] == HTTPStatus.SERVICE_UNAVAILABLE
+    assert body["message"] == "Upstream overloaded"
+    assert body["details"]["conversation_id"] == "conv-1"
+    assert body["details"]["message_id"] == "msg-1"
+    assert body["details"]["task_id"] == "task-1"
+    assert body["details"]["trace_id"] == "chat-error-trace"
+    assert agent_generator.closed_streams == 1
 
 
 @pytest.mark.parametrize("foreign_agent", [False, True], ids=["missing-agent", "foreign-workspace"])

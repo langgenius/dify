@@ -7,7 +7,7 @@ const CommentManager = () => {
   const { screenToFlowPosition } = useReactFlow()
 
   const handleClick = useEffectEvent((e: MouseEvent) => {
-    const { controlMode, pendingComment, isCommentPlacing } = workflowStore.getState()
+    const { isCommentMode, pendingComment, isCommentPlacing } = workflowStore.getState()
     const target = e.target as HTMLElement
     const isInDropdown = target.closest('[data-mention-dropdown]')
     const isInCommentInput = target.closest('[data-comment-input]')
@@ -26,7 +26,7 @@ const CommentManager = () => {
       return
     }
 
-    if (controlMode === 'comment') {
+    if (isCommentMode) {
       // Only when clicking on the React Flow canvas pane (background),
       // and not inside comment input or its dropdown
       if (!isInDropdown && !isInCommentInput && isOnCanvasPane) {

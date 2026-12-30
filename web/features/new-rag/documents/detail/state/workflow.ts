@@ -1,4 +1,5 @@
 import type { Getter, Setter } from 'jotai'
+import type { DocumentProcessingTask } from '../../models'
 import type { RefreshDocumentWritePermission } from '../write-permission'
 import { skipToken } from '@tanstack/react-query'
 import { atom } from 'jotai'
@@ -26,29 +27,27 @@ import {
 import { resolveDocumentTask } from '../../tasks/snapshot'
 import { documentDetailDocumentIdAtom, documentDetailKnowledgeSpaceIdAtom } from './inputs'
 import { documentDetailDocumentAtom } from './queries'
+import {
+  clearSubmittedReindexAtom,
+  recordSubmittedReindexAtom,
+  submittedReindexAtom,
+} from './submitted-reindex'
 
 const TASK_PAGE_SIZE = 100
 const ACTIVE_TASK_REFRESH_INTERVAL = 5000
-const REINDEX_STORAGE_PREFIX = 'dify-new-rag-reindex'
 
 export const DOCUMENT_REINDEX_RESTRICTION_ID = 'document-reindex-restriction'
-
-type SubmittedReindex = {
-  taskId: string
-}
 
 type DocumentWorkflowState = {
   acceptedTaskId?: string
   cancelBusy: boolean
   documentMissing: boolean
   identity: string
-  initialized: boolean
   invalidatedTerminalTask?: string
   permissionRecoveryBusy: boolean
   permissionRecoveryNeeded: boolean
   previousTaskState?: string
   reindexBusy: boolean
-  submittedReindex?: SubmittedReindex
   writePermissionRevoked: boolean
 }
 
@@ -64,7 +63,6 @@ function initialWorkflowState(identity: string): DocumentWorkflowState {
     cancelBusy: false,
     documentMissing: false,
     identity,
-    initialized: false,
     permissionRecoveryBusy: false,
     permissionRecoveryNeeded: false,
     reindexBusy: false,
@@ -86,12 +84,6 @@ function workflowState(get: Getter) {
   return state.identity === identity ? state : initialWorkflowState(identity)
 }
 
-const currentDocumentWorkflowStateAtom = atom(workflowState)
-const currentSubmittedReindexAtom = selectAtom(
-  currentDocumentWorkflowStateAtom,
-  (state) => state.submittedReindex,
-)
-
 function updateWorkflowState(
   get: Getter,
   set: Setter,
@@ -101,22 +93,6 @@ function updateWorkflowState(
   set(documentWorkflowStateAtom, (current) =>
     update(current.identity === identity ? current : initialWorkflowState(identity)),
   )
-}
-
-function submittedReindexStorageKey(get: Getter) {
-  return `${REINDEX_STORAGE_PREFIX}:${get(documentDetailKnowledgeSpaceIdAtom)}:${get(
-    documentDetailDocumentIdAtom,
-  )}`
-}
-
-function readSubmittedReindex(storageKey: string): SubmittedReindex | undefined {
-  try {
-    const value = JSON.parse(globalThis.sessionStorage.getItem(storageKey) ?? 'null')
-    if (!value || typeof value !== 'object' || typeof value.taskId !== 'string') return
-    return { taskId: value.taskId }
-  } catch {
-    return undefined
-  }
 }
 
 function compilationJobIsTerminal(job: { run_state?: string | null; stage?: string | null }) {
@@ -200,7 +176,7 @@ export const documentBackgroundTasksAtom = atom(
 )
 
 const documentTaskSnapshotQueryAtom = atomWithQuery((get) => {
-  const submitted = get(currentSubmittedReindexAtom)
+  const submitted = get(submittedReindexAtom)
   const document = get(documentDetailDocumentAtom)
   const documentTask = document.latestTask
   const taskId = submitted?.taskId ?? documentTask?.id
@@ -239,7 +215,7 @@ export const retryDocumentTaskSnapshotAtom = atom(null, (get) =>
 )
 
 export const documentLatestTaskAtom = atom((get) => {
-  const submitted = get(currentSubmittedReindexAtom)
+  const submitted = get(submittedReindexAtom)
   const document = get(documentDetailDocumentAtom)
   const snapshot = get(documentTaskSnapshotDataAtom)
   return resolveDocumentTask(
@@ -254,7 +230,7 @@ const documentTaskIsActiveAtom = atom((get) =>
 )
 
 const submittedJobQueryAtom = atomWithQuery((get) => {
-  const submittedReindex = get(currentSubmittedReindexAtom)
+  const submittedReindex = get(submittedReindexAtom)
   return consoleQuery.knowledgeFs.spaces.byControlSpaceId.jobs.byJobId.get.queryOptions({
     input: submittedReindex
       ? {
@@ -283,7 +259,7 @@ export const documentSubmittedJobMissingAtom = atom(
 )
 
 export const documentSubmissionPendingAtom = atom((get) => {
-  const submittedReindex = get(currentSubmittedReindexAtom)
+  const submittedReindex = get(submittedReindexAtom)
   if (!submittedReindex) return false
   const latestTask = get(documentLatestTaskAtom)
   const submittedTaskObserved = latestTask?.id === submittedReindex.taskId
@@ -369,83 +345,51 @@ async function retryWritePermission(
   }
 }
 
-export const initializeDocumentWorkflowAtom = atom(null, (get, set) => {
-  const identity = workflowIdentity(get)
-  const current = get(documentWorkflowStateAtom)
-  if (current.identity === identity && current.initialized) return
-  set(documentWorkflowStateAtom, {
-    ...initialWorkflowState(identity),
-    initialized: true,
-    submittedReindex: readSubmittedReindex(submittedReindexStorageKey(get)),
-  })
-})
-
-export const persistDocumentWorkflowAtom = atom(null, (get) => {
-  const state = workflowState(get)
-  if (!state.initialized) return
-  const latestTask = get(documentLatestTaskAtom)
-  const submittedTaskIsTerminal = Boolean(
-    state.submittedReindex &&
-    latestTask?.id === state.submittedReindex.taskId &&
-    !documentTaskIsActive(latestTask.state),
-  )
-  try {
-    if (state.submittedReindex && !submittedTaskIsTerminal)
-      globalThis.sessionStorage.setItem(
-        submittedReindexStorageKey(get),
-        JSON.stringify(state.submittedReindex),
-      )
-    else globalThis.sessionStorage.removeItem(submittedReindexStorageKey(get))
-  } catch {
-    // Recovery remains available in memory when browser storage is unavailable.
-  }
-})
-
-export const reconcileDocumentTaskAtom = atom(null, async (get, set) => {
-  const state = workflowState(get)
-  const latestTask = get(documentLatestTaskAtom)
-  const previousWasActive = documentTaskIsActive(state.previousTaskState)
-  const taskMatchesSubmission = Boolean(
-    latestTask && state.submittedReindex && latestTask.id === state.submittedReindex.taskId,
-  )
-  const acceptedTaskId = taskMatchesSubmission ? latestTask?.id : state.acceptedTaskId
-  const terminalTaskKey = latestTask ? `${latestTask.id}:${latestTask.updatedAt}` : undefined
-  const document = get(documentDetailDocumentAtom)
-  const activeRevision = document.activeRevision ?? document.active?.revision ?? 0
-  const shouldInvalidate = Boolean(
-    latestTask &&
-    !documentTaskIsActive(latestTask.state) &&
-    (previousWasActive ||
-      acceptedTaskId === latestTask.id ||
-      taskMatchesSubmission ||
-      latestTask.documentRevision > activeRevision) &&
-    state.invalidatedTerminalTask !== terminalTaskKey,
-  )
-  updateWorkflowState(get, set, (current) => ({
-    ...current,
-    acceptedTaskId,
-    invalidatedTerminalTask: shouldInvalidate ? terminalTaskKey : current.invalidatedTerminalTask,
-    previousTaskState: latestTask?.state,
-  }))
-  if (shouldInvalidate) {
-    invalidateDocumentUsage(get)
-    await invalidateDocumentWorkflow(get)
-  }
-})
+export const reconcileDocumentTaskAtom = atom(
+  null,
+  async (get, set, latestTask: DocumentProcessingTask | undefined) => {
+    const state = workflowState(get)
+    const previousWasActive = documentTaskIsActive(state.previousTaskState)
+    const taskMatchesSubmission = Boolean(
+      latestTask && latestTask.id === get(submittedReindexAtom)?.taskId,
+    )
+    const acceptedTaskId = taskMatchesSubmission ? latestTask?.id : state.acceptedTaskId
+    const terminalTaskKey = latestTask ? `${latestTask.id}:${latestTask.updatedAt}` : undefined
+    const document = get(documentDetailDocumentAtom)
+    const activeRevision = document.activeRevision ?? document.active?.revision ?? 0
+    const shouldInvalidate = Boolean(
+      latestTask &&
+      !documentTaskIsActive(latestTask.state) &&
+      (previousWasActive ||
+        acceptedTaskId === latestTask.id ||
+        taskMatchesSubmission ||
+        latestTask.documentRevision > activeRevision) &&
+      state.invalidatedTerminalTask !== terminalTaskKey,
+    )
+    updateWorkflowState(get, set, (current) => ({
+      ...current,
+      acceptedTaskId,
+      invalidatedTerminalTask: shouldInvalidate ? terminalTaskKey : current.invalidatedTerminalTask,
+      previousTaskState: latestTask?.state,
+    }))
+    if (shouldInvalidate) {
+      invalidateDocumentUsage(get)
+      await invalidateDocumentWorkflow(get)
+    }
+    // Cleared after the refetch, so the document already knows this task.
+    if (latestTask && !documentTaskIsActive(latestTask.state))
+      set(clearSubmittedReindexAtom, latestTask.id)
+  },
+)
 
 export const reconcileSubmittedDocumentJobAtom = atom(null, async (get, set) => {
-  const submittedReindex = workflowState(get).submittedReindex
+  const submittedReindex = get(submittedReindexAtom)
   if (!submittedReindex) return
   const job = get(submittedJobDataAtom)
   const terminal = Boolean(job && compilationJobIsTerminal(job))
   const missing = getHttpErrorStatus(get(submittedJobErrorAtom)) === 404
   if (!terminal && !missing) return
-  updateWorkflowState(get, set, (state) => ({ ...state, submittedReindex: undefined }))
-  try {
-    globalThis.sessionStorage.removeItem(submittedReindexStorageKey(get))
-  } catch {
-    // Browser storage recovery is optional.
-  }
+  set(clearSubmittedReindexAtom, submittedReindex.taskId)
   if (terminal) {
     invalidateDocumentUsage(get)
     await invalidateDocumentWorkflow(get)
@@ -503,10 +447,7 @@ export const reindexDocumentAtom = atom(
       const taskId =
         typeof item.compilation_job?.id === 'string' ? item.compilation_job.id : undefined
       if (!taskId) throw new Error('Re-index response did not include a compilation task id')
-      updateWorkflowState(get, set, (current) => ({
-        ...current,
-        submittedReindex: { taskId },
-      }))
+      set(recordSubmittedReindexAtom, taskId)
       await invalidateDocumentWorkflow(get)
       return { status: 'started' } as const
     } catch (error) {
@@ -530,11 +471,12 @@ export const cancelDocumentReindexAtom = atom(
   async (get, set, refreshWritePermission: RefreshDocumentWritePermission) => {
     const state = workflowState(get)
     const task = get(documentLatestTaskAtom)
-    const taskId = state.submittedReindex?.taskId ?? task?.id
+    const submittedReindex = get(submittedReindexAtom)
+    const taskId = submittedReindex?.taskId ?? task?.id
     if (
       state.cancelBusy ||
       !taskId ||
-      (!state.submittedReindex &&
+      (!submittedReindex &&
         (!task || !documentTaskIsActive(task.state) || task.canCancel === false))
     )
       return { status: 'unavailable' as const }
@@ -547,7 +489,7 @@ export const cancelDocumentReindexAtom = atom(
           task_kind: task?.id === taskId ? (task.taskKind ?? 'document') : 'document',
         },
       })
-      updateWorkflowState(get, set, (current) => ({ ...current, submittedReindex: undefined }))
+      set(clearSubmittedReindexAtom, taskId)
       await invalidateDocumentWorkflow(get)
       return { status: 'canceled' as const }
     } catch (error) {
@@ -570,7 +512,6 @@ export const documentPermissionRecoveryBusyAtom = atom(
 export const documentPermissionRecoveryNeededAtom = atom(
   (get) => workflowState(get).permissionRecoveryNeeded,
 )
-export const documentWorkflowInitializedAtom = atom((get) => workflowState(get).initialized)
 export const documentMissingAtom = atom((get) => workflowState(get).documentMissing)
 export const documentReindexCancelBusyAtom = atom((get) => workflowState(get).cancelBusy)
 export const documentReindexBusyAtom = atom((get) => workflowState(get).reindexBusy)

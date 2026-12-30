@@ -95,8 +95,6 @@ const isOptionalGuideTargetAvailable = (guide: StepByStepTourGuide, pathname: st
   if (guide.integrationSection && pathname !== buildIntegrationPath(guide.integrationSection))
     return true
 
-  if (typeof document === 'undefined') return true
-
   return Boolean(document.querySelector(getStepByStepTourTargetSelector(guide.target)))
 }
 

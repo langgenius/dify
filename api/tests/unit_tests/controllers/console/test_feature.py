@@ -70,7 +70,6 @@ class TestFeatureApi:
 
         features = FeatureModel(
             apps=LimitationModel(size=3, limit=10),
-            dify_builder_enabled=True,
             vector_space=LimitationModel(size=1, limit=2),
             next_credit_reset_date=1775001600,
         )
@@ -96,7 +95,6 @@ class TestFeatureApi:
             "workflow_agent_text_variable_character_limit": 4000,
         }
         assert result["apps"] == {"size": 3, "limit": 10}
-        assert result["dify_builder_enabled"] is True
         retired_fields = {
             "vector_space",
             "next_credit_reset_date",
@@ -325,28 +323,17 @@ def test_public_system_features_exposes_gate_without_account_app_or_provider(
     assert "agent_tracing_api_collection_enabled" in schema["required"]
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-@pytest.mark.parametrize("end_user_auth_enabled", [False, True])
-@pytest.mark.parametrize("account_login_enabled", [False, True])
-@pytest.mark.parametrize("allow_anonymous", [False, True])
+@pytest.mark.parametrize(
+    ("end_user_auth_enabled", "account_login_enabled"),
+    [(u, a) for u in (False, True) for a in (False, True)],
+)
 def test_authenticated_workspace_features_exposes_independent_end_user_gates(
     monkeypatch: pytest.MonkeyPatch,
     account_application_services: ApplicationServices,
-    enabled: bool,
     end_user_auth_enabled: bool,
     account_login_enabled: bool,
-    allow_anonymous: bool,
 ) -> None:
     """An admitted workspace exposes its Console features without leaking unrelated bootstrap flags."""
-    apply_config_overrides(
-        monkeypatch,
-        DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
-        OPS_AGENT_TRACE_ENABLED=enabled,
-        CONSOLE_END_USER_AUTH_ENABLED=end_user_auth_enabled,
-        WEBAPP_ACCOUNT_PASSPORT_ENABLED=account_login_enabled,
-        END_USER_AUTH_ALLOW_ANONYMOUS=allow_anonymous,
-        LOGIN_DISABLED=False,
-    )
     account = make_account(status=AccountStatus.ACTIVE)
     account._current_tenant = make_tenant()
     monkeypatch.setattr(login, "_resolve_current_user", lambda: account)
@@ -355,23 +342,36 @@ def test_authenticated_workspace_features_exposes_independent_end_user_gates(
     monkeypatch.setattr(feature, "application_services", lambda: account_application_services)
     app = Flask(__name__)
     Api(app).add_resource(feature.FeatureApi, "/console/api/features")
-
-    response = app.test_client().get("/console/api/features")
-
-    assert response.status_code == 200
-    payload = response.get_json()
-    assert payload["end_user_auth_enabled"] is end_user_auth_enabled
-    assert payload["webapp_account_login_enabled"] is account_login_enabled
-    assert payload["workflow_agent_text_variable_character_limit"] == 4000
-    assert "account_login_enabled" not in payload
-    assert "allow_anonymous_end_user_auth" not in payload
-    assert "agent_tracing_api_collection_enabled" not in payload
+    client = app.test_client()
     schema = feature.ConsoleFeatureResponse.model_json_schema(mode="serialization")
-    assert payload["app_runs"] == {"usage": 0, "limit": -1, "reset_date": -1}
-    assert set(schema["properties"]) == set(payload)
-    assert set(schema["required"]) == set(payload) - {"app_runs"}
-    assert "agent_tracing_api_collection_enabled" not in schema["properties"]
-    assert "Set-Cookie" not in response.headers
+
+    for enabled in (False, True):
+        for allow_anonymous in (False, True):
+            apply_config_overrides(
+                monkeypatch,
+                DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
+                OPS_AGENT_TRACE_ENABLED=enabled,
+                CONSOLE_END_USER_AUTH_ENABLED=end_user_auth_enabled,
+                WEBAPP_ACCOUNT_PASSPORT_ENABLED=account_login_enabled,
+                END_USER_AUTH_ALLOW_ANONYMOUS=allow_anonymous,
+                LOGIN_DISABLED=False,
+            )
+
+            response = client.get("/console/api/features")
+
+            assert response.status_code == 200
+            payload = response.get_json()
+            assert payload["end_user_auth_enabled"] is end_user_auth_enabled
+            assert payload["webapp_account_login_enabled"] is account_login_enabled
+            assert payload["workflow_agent_text_variable_character_limit"] == 4000
+            assert "account_login_enabled" not in payload
+            assert "allow_anonymous_end_user_auth" not in payload
+            assert "agent_tracing_api_collection_enabled" not in payload
+            assert payload["app_runs"] == {"usage": 0, "limit": -1, "reset_date": -1}
+            assert set(schema["properties"]) == set(payload)
+            assert set(schema["required"]) == set(payload) - {"app_runs"}
+            assert "agent_tracing_api_collection_enabled" not in schema["properties"]
+            assert "Set-Cookie" not in response.headers
 
 
 def test_workspace_features_still_require_authentication(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -27,16 +27,22 @@ from models.workflow import Workflow, WorkflowType
 from tests.helpers.unit.model_factories import make_end_user
 
 
-@pytest.fixture
-def app(sqlite_engine: Engine) -> Iterator[Flask]:
+@pytest.fixture(scope="module")
+def _mcp_app() -> Flask:
     app = Flask(__name__)
-    app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
+    app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:")
     db.init_app(app)
+    app.register_blueprint(mcp_controller.bp)
+    return app
 
-    with app.app_context():
-        yield app
+
+@pytest.fixture
+def app(_mcp_app: Flask, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[Flask]:
+    monkeypatch.setitem(db._app_engines, _mcp_app, {None: sqlite_engine})
+
+    with _mcp_app.app_context():
+        yield _mcp_app
         db.session.remove()
-        db.engine.dispose()
 
 
 class FakeMCPRequestNamespace:
@@ -483,6 +489,7 @@ class TestMCPProtocolVersionNegotiationApi:
         with flask_app.test_request_context(headers=headers):
             return post_fn("server-1")
 
+    # spec: app-mcp-server/protocol-version-negotiation-and-unsupported-header-rejection
     @pytest.mark.parametrize("version", sorted(module.mcp_types.SERVER_SUPPORTED_PROTOCOL_VERSIONS))
     def test_initialize_echoes_supported_body_version(self, app: Flask, version: str) -> None:
         """Initialize echoes every supported client-requested version back unchanged."""
@@ -517,6 +524,7 @@ class TestMCPProtocolVersionNegotiationApi:
         assert "error" not in body
         assert body["result"]["protocolVersion"] == "2024-11-05"
 
+    # spec: app-mcp-server/protocol-version-negotiation-and-unsupported-header-rejection
     @pytest.mark.parametrize("request_id", [5, None])
     def test_unsupported_header_returns_invalid_request_error(self, app: Flask, request_id: int | None) -> None:
         """An unsupported header gets a JSON-RPC error echoing the request id (missing id -> null)."""
@@ -607,6 +615,7 @@ class TestMCPProtocolVersionNegotiationApi:
         tool = response.get_json()["result"]["tools"][0]
         assert set(tool) == {"name", "description", "inputSchema"}
 
+    # spec: app-mcp-server/tool-metadata-and-structured-results-depend-on-the-mcp-protocol-version
     @patch("extensions.ext_application_services.application_services")
     def test_tools_call_json_includes_structured_content_for_modern_client(
         self, application_services: MagicMock, app: Flask
@@ -626,6 +635,7 @@ class TestMCPProtocolVersionNegotiationApi:
         assert result["structuredContent"] == {"answer": "test answer"}
         assert result["content"][0]["text"] == "test answer"
 
+    # spec: app-mcp-server/tool-metadata-and-structured-results-depend-on-the-mcp-protocol-version
     @patch("extensions.ext_application_services.application_services")
     def test_tools_call_json_omits_structured_content_for_legacy_client(
         self, application_services: MagicMock, app: Flask
@@ -654,7 +664,6 @@ class TestForwardedMCPIdentity:
         )
         db.session.commit()
         monkeypatch.setattr(module, "mcp_ns", mcp_controller.mcp_ns)
-        app.register_blueprint(mcp_controller.bp)
         return app.test_client()
 
     @pytest.fixture(autouse=True)
@@ -665,6 +674,7 @@ class TestForwardedMCPIdentity:
     def headers(self) -> dict[str, str]:
         return {module.FORWARDED_IDENTITY_HEADER: "id.token.jwt"}
 
+    # spec: app-mcp-server/ee-invalid-forwarded-sso-token-blocks-execution-while-valid-token-isolates-end-user
     @patch("extensions.ext_application_services.application_services")
     def test_runs_as_verified_user(
         self, application_services: MagicMock, client: FlaskClient, headers: dict[str, str]
@@ -691,6 +701,7 @@ class TestForwardedMCPIdentity:
         assert (user.tenant_id, user.app_id, user.type) == (_TENANT_ID, _APP_ID, EndUserType.MCP)
         assert user.session_id == user.name == "alice@example.com"
 
+    # spec: app-mcp-server/ee-invalid-forwarded-sso-token-blocks-execution-while-valid-token-isolates-end-user
     @patch("extensions.ext_application_services.application_services")
     def test_rejected_identity_does_not_run_tool(
         self, application_services: MagicMock, client: FlaskClient, headers: dict[str, str]

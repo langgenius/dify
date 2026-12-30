@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { cssTransform, hexToRGBA } from '../utils'
 
 describe('theme value conversions', () => {

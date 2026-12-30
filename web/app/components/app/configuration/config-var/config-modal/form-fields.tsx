@@ -25,7 +25,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useId } from 'react'
+import { useId } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import { TextLink } from '@/app/components/base/text-link'
@@ -451,4 +451,4 @@ const ConfigModalFormFields = ({
   )
 }
 
-export default memo(ConfigModalFormFields)
+export default ConfigModalFormFields

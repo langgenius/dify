@@ -9,7 +9,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { FeaturesProvider } from '@/app/components/base/features/context'
@@ -45,44 +45,38 @@ function AgentContentModerationSettingsContent() {
   const { data: codeBasedExtensionList } = useQuery(codeBasedExtensionsQueryOptions('moderation'))
   const panelId = 'agent-configure-content-moderation-panel'
 
-  const persistModeration = useCallback(
-    (nextModeration?: ModerationConfig) => {
-      if (!nextModeration) return
+  const persistModeration = (nextModeration?: ModerationConfig) => {
+    if (!nextModeration) return
 
-      const store = featuresStore?.getState()
-      if (!store) return
+    const store = featuresStore?.getState()
+    if (!store) return
 
-      store.setFeatures({
-        ...store.features,
-        moderation: nextModeration,
-      })
-      setAppFeatures((appFeatures) => ({
-        ...appFeatures,
-        sensitive_word_avoidance: nextModeration,
-      }))
-    },
-    [featuresStore, setAppFeatures],
-  )
+    store.setFeatures({
+      ...store.features,
+      moderation: nextModeration,
+    })
+    setAppFeatures((appFeatures) => ({
+      ...appFeatures,
+      sensitive_word_avoidance: nextModeration,
+    }))
+  }
 
-  const handleEnabledChange = useCallback(
-    (enabled: boolean) => {
-      if (enabled) {
-        if (!moderation?.type) {
-          dialog.openWithPayload(defaultModerationConfig)
-          return
-        }
-
-        persistModeration({
-          ...moderation,
-          enabled: true,
-        })
+  const handleEnabledChange = (enabled: boolean) => {
+    if (enabled) {
+      if (!moderation?.type) {
+        dialog.openWithPayload(defaultModerationConfig)
         return
       }
 
-      persistModeration({ enabled: false })
-    },
-    [moderation, dialog, persistModeration],
-  )
+      persistModeration({
+        ...moderation,
+        enabled: true,
+      })
+      return
+    }
+
+    persistModeration({ enabled: false })
+  }
 
   const providerContent = useMemo(() => {
     if (moderation?.type === 'openai_moderation')
@@ -198,18 +192,15 @@ function AgentContentModerationSettingsContent() {
 export function AgentContentModerationSettings() {
   const appFeatures = useAppFeatures()
   const moderation = appFeatures?.sensitive_word_avoidance
-  const features = useMemo<Features>(
-    () => ({
-      moderation: moderation
-        ? {
-            ...moderation,
-            type: moderation.type ?? undefined,
-          }
-        : { enabled: false },
-    }),
-    [moderation],
-  )
-  const featuresKey = useMemo(() => JSON.stringify(moderation ?? {}), [moderation])
+  const features: Features = {
+    moderation: moderation
+      ? {
+          ...moderation,
+          type: moderation.type ?? undefined,
+        }
+      : { enabled: false },
+  }
+  const featuresKey = JSON.stringify(moderation ?? {})
 
   return (
     <FeaturesProvider key={featuresKey} features={features}>

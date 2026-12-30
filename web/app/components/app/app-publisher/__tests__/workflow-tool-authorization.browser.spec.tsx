@@ -3,6 +3,7 @@ import { userEvent } from 'vite-plus/test/browser'
 import { consoleQuery } from '@/service/console'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 import { createConsoleQueryWrapper, seedAppDetail } from '@/test/console/query-data'
+import { installFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
 import { render } from '@/test/render-with-router'
@@ -64,6 +65,16 @@ it.each([false, true])(
         input: { query: { workflow_app_id: 'app-1' } },
       }),
       toolDetail,
+    )
+    // The editor reads the tool again when it opens.
+    onTestFinished(
+      installFakeApi({
+        console: {
+          workspaces: {
+            current: { toolProvider: { workflow: { get: { get: () => toolDetail } } } },
+          },
+        },
+      }),
     )
     const onPublish = vi.fn()
     const content = (hasEndUserAuthTools: boolean) => (

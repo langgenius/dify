@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { trackStepByStepTourEvent } from '../analytics'
 
 const mockTrackEvent = vi.hoisted(() => vi.fn())

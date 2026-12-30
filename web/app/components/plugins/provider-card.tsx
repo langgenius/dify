@@ -14,10 +14,10 @@ import { useRenderI18nObject } from '@/hooks/use-i18n'
 import Icon from './card/base/card-icon'
 import Description from './card/base/description'
 import DownloadCount from './card/base/download-count'
-import usePluginInstallPermission from './install-plugin/hooks/use-plugin-install-permission'
 import { GRID_CLASS } from './marketplace/list/collection-constants'
 import { getDarkIconUrl } from './marketplace/plugin-identity-icon/asset-url'
 import { useMarketplaceDetailNavigation } from './marketplace/use-detail-navigation'
+import { usePluginAccess } from './plugin-access'
 
 type Props = {
   className?: string
@@ -25,12 +25,12 @@ type Props = {
   payload: Plugin
 }
 
-/** Belongs in a marketplace `List`, which owns the dialog that its install button opens. */
+/** Belongs in `PluginListDialogs`, which owns the dialog that its install button opens. */
 const ProviderCardComponent = ({ className, marketplace, payload }: Props) => {
   const getValueFromI18nObject = useRenderI18nObject()
   const { t } = useTranslation(['plugin'])
   const theme = useResolvedTheme()
-  const { canInstallPlugin } = usePluginInstallPermission()
+  const { canInstall } = usePluginAccess()
   const { org, label } = payload
   const pluginLabel = getValueFromI18nObject(label)
   const titleId = useId()
@@ -90,7 +90,7 @@ const ProviderCardComponent = ({ className, marketplace, payload }: Props) => {
         ))}
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-2 rounded-xl bg-linear-to-tr from-components-panel-on-panel-item-bg to-background-gradient-mask-transparent p-4 pt-4 opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
-        {canInstallPlugin && (
+        {canInstall && (
           <DialogTrigger<PluginListDialogPayload>
             payload={{ type: 'install', plugin: payload }}
             aria-label={`${t(($) => $['detailPanel.operation.install'], { ns: 'plugin' })} ${pluginLabel}`}

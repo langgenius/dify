@@ -2,7 +2,6 @@ import type { Credential } from '@/app/components/tools/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
-  Dialog,
   DialogBody,
   DialogClose,
   DialogContent,
@@ -16,15 +15,13 @@ import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Input } from '@langgenius/dify-ui/input'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
-import { useCallback, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AuthHeaderPrefix, AuthType } from '@/app/components/tools/types'
 
-type Props = {
-  open?: boolean
+type ConfigCredentialsDialogContentProps = {
   credential: Credential
-  onChange: (credential: Credential) => void
-  onHide: () => void
+  onSave: (credential: Credential) => void
 }
 
 type ItemProps<Value = string> = {
@@ -51,33 +48,21 @@ function SelectItem<Value = string>({ text, value, isChecked }: ItemProps<Value>
   )
 }
 
-export default function ConfigCredential({ open = true, credential, onChange, onHide }: Props) {
+export function ConfigCredentialsDialogContent(props: ConfigCredentialsDialogContentProps) {
   const { t } = useTranslation(['common', 'tools'])
-  const handleOpenChange = useCallback(
-    (nextOpen: boolean) => {
-      if (!nextOpen) onHide()
-    },
-    [onHide],
-  )
 
   return (
-    <Dialog open={open} modal disablePointerDismissal onOpenChange={handleOpenChange}>
-      <DialogContent className="w-130">
-        <DialogHeader>
-          <DialogTitle>{t(($) => $['createTool.authMethod.title'], { ns: 'tools' })}</DialogTitle>
-          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-        </DialogHeader>
-        <ConfigCredentialContent credential={credential} onChange={onChange} onHide={onHide} />
-      </DialogContent>
-    </Dialog>
+    <DialogContent className="w-130">
+      <DialogHeader>
+        <DialogTitle>{t(($) => $['createTool.authMethod.title'], { ns: 'tools' })}</DialogTitle>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
+      <ConfigCredentialsForm {...props} />
+    </DialogContent>
   )
 }
 
-function ConfigCredentialContent({
-  credential,
-  onChange,
-  onHide,
-}: Pick<Props, 'credential' | 'onChange' | 'onHide'>) {
+function ConfigCredentialsForm({ credential, onSave }: ConfigCredentialsDialogContentProps) {
   const queryLabelId = useId()
   const headerLabelId = useId()
 
@@ -115,8 +100,7 @@ function ConfigCredentialContent({
       className="contents"
       onSubmit={(event) => {
         event.preventDefault()
-        onChange(tempCredential)
-        onHide()
+        onSave(tempCredential)
       }}
     >
       <DialogBody className="space-y-4">

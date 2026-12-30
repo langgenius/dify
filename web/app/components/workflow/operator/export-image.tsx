@@ -11,10 +11,10 @@ import {
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { toJpeg, toPng, toSvg } from 'html-to-image'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getNodesBounds, useReactFlow } from 'reactflow'
-import ImagePreview from '@/app/components/base/image-uploader/image-preview'
+import { Lightbox, LightboxContent } from '@/app/components/base/lightbox'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
@@ -71,13 +71,13 @@ async function captureWorkflow(
   })
 }
 
-const ExportImage = memo(() => {
+const ExportImage = () => {
   const { t } = useTranslation(['workflow'] as const)
   const { nodesReadOnly, getNodesReadOnly } = useNodesReadOnly()
   const reactFlow = useReactFlow()
 
-  const [previewUrl, setPreviewUrl] = useState('')
-  const [previewTitle, setPreviewTitle] = useState('')
+  const [preview, setPreview] = useState({ src: '', name: '' })
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false)
   const knowledgeName = useStore((s) => s.knowledgeName)
   const appId = useAtomValue(editorAppIdAtom)
   const { data: appName } = useQuery(
@@ -160,8 +160,8 @@ const ExportImage = memo(() => {
         const fileName = `${filename}.${type}`
 
         if (currentWorkflow) {
-          setPreviewUrl(dataUrl)
-          setPreviewTitle(fileName)
+          setPreview({ src: dataUrl, name: fileName })
+          setIsPreviewOpen(true)
         }
 
         downloadUrl({ url: dataUrl, fileName })
@@ -222,14 +222,18 @@ const ExportImage = memo(() => {
         </MenuContent>
       </Menu>
 
-      <ImagePreview
-        open={Boolean(previewUrl)}
-        url={previewUrl}
-        title={previewTitle}
-        onCancel={() => setPreviewUrl('')}
-      />
+      <Lightbox
+        items={[{ value: 'workflow', ...preview }]}
+        open={isPreviewOpen}
+        onOpenChange={setIsPreviewOpen}
+        onOpenChangeComplete={(open) => {
+          if (!open) setPreview({ src: '', name: '' })
+        }}
+      >
+        <LightboxContent />
+      </Lightbox>
     </>
   )
-})
+}
 
 export { ExportImage }

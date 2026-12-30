@@ -5,7 +5,7 @@ import type {
   GetAppsByAppIdChatMessagesData,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { FeedbackFunc, IChatItem } from '@/app/components/base/chat/chat/type'
-import type { ChatConfig } from '@/app/components/base/chat/types'
+import type { ChatConfig, ChatItem } from '@/app/components/base/chat/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { SheetHeader, SheetHeaderCloseButton, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
@@ -18,11 +18,12 @@ import {
   useSuspenseQuery,
 } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import TextGeneration from '@/app/components/app/text-generate/item'
 import AgentLogModal from '@/app/components/base/agent-log-modal'
 import Chat from '@/app/components/base/chat/chat'
+import BasicContent from '@/app/components/base/chat/chat/answer/basic-content'
 import CopyIcon from '@/app/components/base/copy-icon'
 import ErrorBoundary from '@/app/components/base/error-boundary'
 import MessageLogModal from '@/app/components/base/message-log-modal'
@@ -52,6 +53,10 @@ import {
 import { ConversationSkeleton } from './loading'
 import ModelInfo from './model-info'
 import VarPanel from './var-panel'
+
+const ChatflowAgentLog = lazy(async () => ({
+  default: (await import('./chatflow-agent-log')).ChatflowAgentLog,
+}))
 
 type Messages = Awaited<ReturnType<typeof consoleClient.apps.byAppId.chatMessages.get>>
 
@@ -203,6 +208,15 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
 
   const isChatMode = appDetail.mode !== 'completion'
   const isAdvanced = appDetail.mode === 'advanced-chat'
+  const renderLogAnswer = useCallback(
+    (item: ChatItem) =>
+      item.workflow_run_id ? (
+        <Suspense key={item.workflow_run_id} fallback={<BasicContent item={item} />}>
+          <ChatflowAgentLog appId={appDetail.id} item={item} />
+        </Suspense>
+      ) : null,
+    [appDetail.id],
+  )
   const logKind = selectedLogItem?.workflow_run_id
     ? 'workflow'
     : selectedLogItem?.agent_thoughts?.length
@@ -218,11 +232,10 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
   const [width, setWidth] = useState(0)
   const ref = useRef<HTMLDivElement>(null)
 
-  const adjustModalWidth = () => {
-    if (ref.current) setWidth(document.body.clientWidth - (ref.current?.clientWidth + 16) - 8)
-  }
-
   useEffect(() => {
+    const adjustModalWidth = () => {
+      if (ref.current) setWidth(document.body.clientWidth - (ref.current?.clientWidth + 16) - 8)
+    }
     const raf = requestAnimationFrame(adjustModalWidth)
     return () => cancelAnimationFrame(raf)
   }, [])
@@ -294,6 +307,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
               onFeedback={onFeedback}
               noChatInput
               onOpenLog={isAdvanced ? setSelectedLogItem : undefined}
+              renderLogAnswer={isAdvanced ? renderLogAnswer : undefined}
               hideProcessDetail
               chatContainerInnerClassName="px-3"
               switchSibling={switchSibling}
@@ -337,6 +351,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
                 onFeedback={onFeedback}
                 noChatInput
                 onOpenLog={isAdvanced ? setSelectedLogItem : undefined}
+                renderLogAnswer={isAdvanced ? renderLogAnswer : undefined}
                 hideProcessDetail
                 chatContainerInnerClassName="px-3"
                 switchSibling={switchSibling}
@@ -355,6 +370,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
       </div>
       <WorkflowContextProvider>
         <MessageLogModal
+          source="published"
           open={logKind === 'workflow'}
           appId={appDetail.id}
           width={width}

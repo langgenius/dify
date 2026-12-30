@@ -1,4 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import {
   Popover,
   PopoverPopup,
@@ -6,16 +7,18 @@ import {
   PopoverPositioner,
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
-import { useQuery } from '@tanstack/react-query'
+import { useIsMutating, useQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadError } from '@/app/components/base/load-error'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
 import { consoleQuery } from '@/service/console'
-import { ApiBasedExtensionModal } from './modal'
+import { ApiBasedExtensionDialogContent } from './dialog-content'
 
 type ApiBasedExtensionSelectorProps = {
   value: string
@@ -25,24 +28,19 @@ type ApiBasedExtensionSelectorProps = {
 export function ApiBasedExtensionSelector({ value, onChange }: ApiBasedExtensionSelectorProps) {
   const { t } = useTranslation(['common'])
   const [open, setOpen] = useState(false)
-  const [addModalOpen, setAddModalOpen] = useState(false)
+  const [addDialogHandle] = useState(() => createDialogHandle())
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
-  const { data: apiBasedExtensions = [] } = useQuery(
-    consoleQuery.apiBasedExtension.get.queryOptions(),
-  )
+  const extensionsQuery = useQuery(consoleQuery.apiBasedExtension.get.queryOptions())
+  const isCreating =
+    useIsMutating({
+      mutationKey: consoleQuery.apiBasedExtension.post.key({ type: 'mutation' }),
+    }) > 0
   const handleSelect = (id: string) => {
     onChange(id)
     setOpen(false)
   }
 
-  const currentItem = apiBasedExtensions.find((item) => item.id === value)
-
-  const handleApiBasedExtensionSaved = () => {
-    setAddModalOpen(false)
-  }
-  const handleAddModalOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen) setAddModalOpen(false)
-  }
+  const currentItem = extensionsQuery.data?.find((item) => item.id === value)
 
   return (
     <>
@@ -72,9 +70,9 @@ export function ApiBasedExtensionSelector({ value, onChange }: ApiBasedExtension
                 </div>
               ) : (
                 <div className="flex h-9 items-center justify-between rounded-lg bg-components-input-bg-normal ps-3 pe-2.5 text-sm text-text-quaternary">
-                  {t(($) => $['apiBasedExtension.selector.placeholder'], {
-                    ns: 'common',
-                  })}
+                  {value && extensionsQuery.isLoadingError
+                    ? t(($) => $['errorBoundary.title'], { ns: 'common' })
+                    : t(($) => $['apiBasedExtension.selector.placeholder'], { ns: 'common' })}
                   <span
                     className={cn(
                       'i-ri-arrow-down-s-line h-4 w-4 text-text-secondary',
@@ -101,7 +99,7 @@ export function ApiBasedExtensionSelector({ value, onChange }: ApiBasedExtension
                       className="flex items-center border-none bg-transparent p-0 text-xs text-text-accent"
                       onClick={() => {
                         setOpen(false)
-                        setSettingsDestination('custom-endpoint')
+                        void setSettingsDestination('custom-endpoint')
                       }}
                     >
                       {t(($) => $['apiBasedExtension.selector.manage'], { ns: 'common' })}
@@ -112,7 +110,11 @@ export function ApiBasedExtensionSelector({ value, onChange }: ApiBasedExtension
                     </button>
                   </div>
                   <div className="max-h-62.5 overflow-y-auto">
-                    {apiBasedExtensions.map((item) => (
+                    {extensionsQuery.isPending && <LoadingPlaceholder className="py-4" />}
+                    {extensionsQuery.isLoadingError && (
+                      <LoadError onRetry={() => void extensionsQuery.refetch()} />
+                    )}
+                    {extensionsQuery.data?.map((item) => (
                       <button
                         type="button"
                         key={item.id}
@@ -129,10 +131,11 @@ export function ApiBasedExtensionSelector({ value, onChange }: ApiBasedExtension
                 <div className="p-1">
                   <button
                     type="button"
+                    aria-haspopup="dialog"
                     className="flex h-8 w-full items-center border-none bg-transparent px-3 text-start text-sm text-text-accent"
                     onClick={() => {
                       setOpen(false)
-                      setAddModalOpen(true)
+                      addDialogHandle.open(null)
                     }}
                   >
                     <span className="me-2 i-ri-add-line size-4" aria-hidden="true" />
@@ -144,14 +147,15 @@ export function ApiBasedExtensionSelector({ value, onChange }: ApiBasedExtension
           </PopoverPositioner>
         </PopoverPortal>
       </Popover>
-      {addModalOpen && (
-        <ApiBasedExtensionModal
-          open
-          mode="create"
-          onOpenChange={handleAddModalOpenChange}
-          onSaved={handleApiBasedExtensionSaved}
-        />
-      )}
+      <Dialog
+        handle={addDialogHandle}
+        disablePointerDismissal
+        onOpenChange={(nextOpen, details) => {
+          if (!nextOpen && isCreating && details.reason !== 'imperative-action') details.cancel()
+        }}
+      >
+        <ApiBasedExtensionDialogContent onSaved={() => addDialogHandle.close()} />
+      </Dialog>
     </>
   )
 }

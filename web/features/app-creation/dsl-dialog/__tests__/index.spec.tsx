@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
 import { httpErrorFromResponse } from '@/service/http-error'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import CreateFromDSLDialog from '../index'
 
@@ -308,12 +308,17 @@ describe('CreateFromDSLDialog', () => {
     )
     expect(mockHandleCheckPluginDependencies).toHaveBeenCalledWith('app-1')
     expect(mockGetRedirectionPath).toHaveBeenCalledWith(
-      { id: 'app-1', mode: 'chat', permission_keys: ['app.acl.view_layout'] },
+      {
+        id: 'app-1',
+        mode: 'chat',
+        permission_keys: ['app.acl.view_layout'],
+        maintainer: 'user-1',
+      },
       {
         currentUserId: 'user-1',
-        resourceMaintainer: 'user-1',
         workspacePermissionKeys: ['app.create_and_management'],
-        isRbacEnabled: false,
+        appDeployEnabled: false,
+        resourceAccessConfigAvailable: false,
       },
     )
   })
@@ -333,12 +338,17 @@ describe('CreateFromDSLDialog', () => {
     await user.click(getCreateButton())
 
     expect(mockGetRedirectionPath).toHaveBeenCalledWith(
-      { id: 'app-no-permissions', mode: 'workflow' as const, permission_keys: undefined },
+      {
+        id: 'app-no-permissions',
+        mode: 'workflow' as const,
+        permission_keys: undefined,
+        maintainer: 'user-1',
+      },
       {
         currentUserId: 'user-1',
-        resourceMaintainer: 'user-1',
         workspacePermissionKeys: ['app.create_and_management'],
-        isRbacEnabled: false,
+        appDeployEnabled: false,
+        resourceAccessConfigAvailable: false,
       },
     )
   })
@@ -502,12 +512,17 @@ describe('CreateFromDSLDialog', () => {
       appMode: 'workflow' as const,
     })
     expect(mockGetRedirectionPath).toHaveBeenCalledWith(
-      { id: 'app-3', mode: 'workflow' as const, permission_keys: ['app.acl.view_layout'] },
+      {
+        id: 'app-3',
+        mode: 'workflow' as const,
+        permission_keys: ['app.acl.view_layout'],
+        maintainer: 'user-1',
+      },
       {
         currentUserId: 'user-1',
-        resourceMaintainer: 'user-1',
         workspacePermissionKeys: ['app.create_and_management'],
-        isRbacEnabled: false,
+        appDeployEnabled: false,
+        resourceAccessConfigAvailable: false,
       },
     )
   })

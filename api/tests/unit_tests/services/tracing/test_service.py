@@ -579,41 +579,38 @@ class TestApplicationTraceCollectionCases:
         assert repeated.session_id == "session-original"
 
     @staticmethod
-    @pytest.mark.parametrize(
-        ("outcome", "reply"),
-        [
+    def test_delivery_checkpoint_controls_replays(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        cases: tuple[tuple[TraceRunState, EgressResponse | Exception], ...] = (
             (
                 TraceRunState.ACCEPTED,
                 response(200, {"trace_id": "vendor-trace", "trace_url": "https://trace.test/example"}),
             ),
             (TraceRunState.UNCERTAIN, EgressError("acknowledgement lost", request_sent=True)),
             (TraceRunState.RETRYING, response(503, {})),
-        ],
-    )
-    def test_delivery_checkpoint_controls_replays(
-        collection: _ApplicationTraceCollectionCollection,
-        outcome: TraceRunState,
-        reply: EgressResponse | Exception,
-    ) -> None:
-        _application_trace_collection_ingest(
-            collection, _application_trace_collection_batch_for(collection.run, collection.invocation())
         )
-        _application_trace_collection_terminal(collection)
-        cipher = StoredSecretCipher()
-        egress = RecordingEgress([reply], grpc_target=None)
-        service = ServicePorts(egress, cipher=cipher).service(collection)
-        service.deliver(collection.run.id)
-        service.deliver(collection.run.id)
-        assert len(egress.requests) == 1
-        request = egress.requests[0]
-        assert request.url == "https://langfuse.test/traces"
-        assert request.headers["Authorization"] == "plaintext-public:plaintext-original"
-        assert cipher.decrypted == ["encrypted-public", "encrypted-original"]
-        stored = collection.repository.get(collection.run.id)
-        assert stored is not None
-        assert stored.state is outcome
-        assert stored.provider_config["secret_key"] == "encrypted-original"
-        assert "plaintext" not in json.dumps(stored.outer_trace)
+        for index, (outcome, reply) in enumerate(cases):
+            collection = _application_trace_collection_seed(sqlite_session_factory, f"replay-{index}")
+            _application_trace_collection_ingest(
+                collection, _application_trace_collection_batch_for(collection.run, collection.invocation())
+            )
+            _application_trace_collection_terminal(collection)
+            cipher = StoredSecretCipher()
+            egress = RecordingEgress([reply], grpc_target=None)
+            service = ServicePorts(egress, cipher=cipher).service(collection)
+            service.deliver(collection.run.id)
+            service.deliver(collection.run.id)
+            assert len(egress.requests) == 1
+            request = egress.requests[0]
+            assert request.url == "https://langfuse.test/traces"
+            assert request.headers["Authorization"] == "plaintext-public:plaintext-original"
+            assert cipher.decrypted == ["encrypted-public", "encrypted-original"]
+            stored = collection.repository.get(collection.run.id)
+            assert stored is not None
+            assert stored.state is outcome
+            assert stored.provider_config["secret_key"] == "encrypted-original"
+            assert "plaintext" not in json.dumps(stored.outer_trace)
 
     @staticmethod
     def test_source_owner_checks_app_and_tenant(collection: _ApplicationTraceCollectionCollection) -> None:
@@ -854,23 +851,23 @@ class TestApplicationTraceServiceBoundariesCases:
         )
 
     @staticmethod
-    @pytest.mark.parametrize("missing", ["tenant", "app", "message"])
     def test_status_denies_foreign_or_absent_source_without_destination_details(
-        sqlite_session_factory: sessionmaker[Session], missing: str
+        sqlite_session_factory: sessionmaker[Session],
     ) -> None:
         case = _application_trace_service_boundaries_seed(sqlite_session_factory, "scope")
         foreign = _application_trace_service_boundaries_identifier("foreign")
         service = ServicePorts(_application_trace_service_boundaries_no_egress()).service(case)
-        with pytest.raises(TraceCollectionNotFoundError) as caught:
-            service.status(
-                tenant_id=foreign if missing == "tenant" else case.run.tenant_id,
-                app_id=foreign if missing == "app" else case.run.app_id,
-                source_kind="message",
-                source_id=foreign if missing == "message" else case.run.source_id,
-                node_execution_id=None,
-            )
-        assert caught.value.code == "tracing_source_not_found"
-        assert "encrypted-original" not in str(caught.value)
+        for missing in ("tenant", "app", "message"):
+            with pytest.raises(TraceCollectionNotFoundError) as caught:
+                service.status(
+                    tenant_id=foreign if missing == "tenant" else case.run.tenant_id,
+                    app_id=foreign if missing == "app" else case.run.app_id,
+                    source_kind="message",
+                    source_id=foreign if missing == "message" else case.run.source_id,
+                    node_execution_id=None,
+                )
+            assert caught.value.code == "tracing_source_not_found"
+            assert "encrypted-original" not in str(caught.value)
 
     @staticmethod
     def test_new_run_freezes_updated_project_without_changing_previous_run(
@@ -967,9 +964,12 @@ class TestApplicationTraceServiceBoundariesCases:
             )
 
     @staticmethod
-    @pytest.mark.parametrize(
-        "frozen",
-        [
+    def test_status_hides_unavailable_or_unsafe_frozen_project_urls(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        case = _application_trace_service_boundaries_seed(sqlite_session_factory, "invalid-project")
+        service = ServicePorts(_application_trace_service_boundaries_no_egress()).service(case)
+        for frozen in (
             {key: value for key, value in FROZEN_LANGFUSE.items() if key != "public_key"},
             {**FROZEN_LANGFUSE, "host": 1},
             {**FROZEN_LANGFUSE, "host": "javascript:alert(1)"},
@@ -978,52 +978,38 @@ class TestApplicationTraceServiceBoundariesCases:
             {**FROZEN_LANGFUSE, "host": "https://@example.com"},
             {**FROZEN_LANGFUSE, "host": "https://example.com\\@other.test"},
             {**FROZEN_LANGFUSE, "host": "https://[invalid/project"},
-        ],
-    )
-    def test_status_hides_unavailable_or_unsafe_frozen_project_urls(
-        sqlite_session_factory: sessionmaker[Session], frozen: dict[str, object]
-    ) -> None:
-        case = _application_trace_service_boundaries_seed(sqlite_session_factory, "invalid-project")
-        freeze_config(case, "langfuse", frozen)
-        result = (
-            ServicePorts(_application_trace_service_boundaries_no_egress())
-            .service(case)
-            .status(**source(case.run), node_execution_id=None)
-        )
-        assert result.project_url is None
-        assert "encrypted-original" not in str(result)
+        ):
+            freeze_config(case, "langfuse", frozen)
+            result = service.status(**source(case.run), node_execution_id=None)
+            assert result.project_url is None
+            assert "encrypted-original" not in str(result)
 
     @staticmethod
-    @pytest.mark.parametrize(
-        ("provider", "frozen"),
-        [
+    def test_status_derives_project_link_from_frozen_provider_not_stored_urls(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        case = _application_trace_service_boundaries_seed(sqlite_session_factory, "platform-console")
+        installed = EntryPointTraceProviderCatalog()
+        service = ServicePorts(_application_trace_service_boundaries_no_egress(), providers=installed).service(case)
+        cases: tuple[tuple[str, dict[str, object]], ...] = (
             ("langfuse", FROZEN_LANGFUSE),
             ("aliyun", {"license_key": "encrypted-license", "endpoint": "https://tracing.aliyun.example"}),
             (
                 "tencent",
                 {"token": "encrypted-token", "endpoint": "https://apm.tencent.example", "service_name": "dify-app"},
             ),
-        ],
-    )
-    def test_status_derives_project_link_from_frozen_provider_not_stored_urls(
-        sqlite_session_factory: sessionmaker[Session], provider: str, frozen: dict[str, object]
-    ) -> None:
-        case = _application_trace_service_boundaries_seed(sqlite_session_factory, "platform-console")
-        freeze_config(case, provider, {**frozen, "project_url": "https://stored.example/project"})
-        installed = EntryPointTraceProviderCatalog()
-        destination = installed.resolve(provider)
-        expected = destination(_application_trace_service_boundaries_no_egress()).project_url(
-            destination.config_model.model_validate(frozen)
         )
-        result = (
-            ServicePorts(_application_trace_service_boundaries_no_egress(), providers=installed)
-            .service(case)
-            .status(**source(case.run), node_execution_id=None)
-        )
-        assert expected is not None
-        assert result.project_url == expected
-        assert result.capabilities is not None
-        assert result.capabilities.provider == provider
+        for provider, frozen in cases:
+            freeze_config(case, provider, {**frozen, "project_url": "https://stored.example/project"})
+            destination = installed.resolve(provider)
+            expected = destination(_application_trace_service_boundaries_no_egress()).project_url(
+                destination.config_model.model_validate(frozen)
+            )
+            result = service.status(**source(case.run), node_execution_id=None)
+            assert expected is not None
+            assert result.project_url == expected
+            assert result.capabilities is not None
+            assert result.capabilities.provider == provider
 
     @staticmethod
     @pytest.mark.parametrize("disabled", [True, False])
@@ -1074,9 +1060,11 @@ class TestApplicationTraceServiceBoundariesCases:
         assert current.provider_config == case.run.provider_config
 
     @staticmethod
-    @pytest.mark.parametrize(
-        ("failure", "max_attempts", "state", "code"),
-        [
+    def test_delivery_maps_provider_failures_to_stable_codes_without_vendor_details(
+        sqlite_session_factory: sessionmaker[Session],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        cases: tuple[tuple[Exception, int, TraceRunState, str], ...] = (
             (ExportRetryableError("private-transport-error"), 1, TraceRunState.FAILED, "provider_retry_exhausted"),
             (
                 ExportRetryableError("private-transport-error"),
@@ -1092,38 +1080,31 @@ class TestApplicationTraceServiceBoundariesCases:
                 "provider_acceptance_unknown",
             ),
             (ValueError("private-credential-error"), 2, TraceRunState.FAILED, "provider_export_rejected"),
-        ],
-    )
-    def test_delivery_maps_provider_failures_to_stable_codes_without_vendor_details(
-        sqlite_session_factory: sessionmaker[Session],
-        caplog: pytest.LogCaptureFixture,
-        failure: Exception,
-        max_attempts: int,
-        state: TraceRunState,
-        code: str,
-    ) -> None:
-        case = _application_trace_service_boundaries_seed(sqlite_session_factory, "delivery")
-        _application_trace_service_boundaries_ingest(
-            case, _application_trace_service_boundaries_batch_for(case.run, case.invocation())
         )
-        _application_trace_service_boundaries_terminal(case)
-        destination = RecordingEgress([failure], grpc_target=None)
-        service = ServicePorts(
-            destination, settings=replace(AGENT_TRACE_SETTINGS, max_export_attempts=max_attempts)
-        ).service(case)
-        service.deliver(case.run.id)
-        current = case.repository.get(case.run.id)
-        assert current is not None
-        assert (current.state, current.error_code) == (state, code)
-        assert current.attempts == 1
-        with case.sessions() as session:
-            next_attempt_at = session.scalar(
-                select(ApplicationTraceRun.next_attempt_at).where(ApplicationTraceRun.id == case.run.id)
+        for index, (failure, max_attempts, state, code) in enumerate(cases):
+            caplog.clear()
+            case = _application_trace_service_boundaries_seed(sqlite_session_factory, f"delivery-{index}")
+            _application_trace_service_boundaries_ingest(
+                case, _application_trace_service_boundaries_batch_for(case.run, case.invocation())
             )
-        assert (next_attempt_at is not None) is (state is TraceRunState.RETRYING)
-        assert len(destination.requests) == 1
-        assert "private-" not in caplog.text
-        service.deliver(_application_trace_service_boundaries_identifier("missing-run"))
+            _application_trace_service_boundaries_terminal(case)
+            destination = RecordingEgress([failure], grpc_target=None)
+            service = ServicePorts(
+                destination, settings=replace(AGENT_TRACE_SETTINGS, max_export_attempts=max_attempts)
+            ).service(case)
+            service.deliver(case.run.id)
+            current = case.repository.get(case.run.id)
+            assert current is not None
+            assert (current.state, current.error_code) == (state, code)
+            assert current.attempts == 1
+            with case.sessions() as session:
+                next_attempt_at = session.scalar(
+                    select(ApplicationTraceRun.next_attempt_at).where(ApplicationTraceRun.id == case.run.id)
+                )
+            assert (next_attempt_at is not None) is (state is TraceRunState.RETRYING)
+            assert len(destination.requests) == 1
+            assert "private-" not in caplog.text
+            service.deliver(_application_trace_service_boundaries_identifier("missing-run"))
 
     @staticmethod
     @pytest.mark.parametrize("unreadable", ["decryption", "validation"])
@@ -1170,77 +1151,77 @@ class TestApplicationTraceServiceBoundariesCases:
         assert (current.state, current.error_code) == (TraceRunState.FAILED, "tracing_provider_unavailable")
 
     @staticmethod
-    @pytest.mark.parametrize("capture_content", [False, True])
-    @pytest.mark.parametrize(
-        "status",
-        [
-            WorkflowNodeExecutionStatus.RUNNING,
-            WorkflowNodeExecutionStatus.SUCCEEDED,
-            WorkflowNodeExecutionStatus.FAILED,
-        ],
-    )
     def test_preview_terminal_uses_persisted_node_state_and_frozen_privacy(
-        sqlite_session_factory: sessionmaker[Session], status: WorkflowNodeExecutionStatus, capture_content: bool
+        sqlite_session_factory: sessionmaker[Session],
     ) -> None:
-        case = _application_trace_service_boundaries_seed(
-            sqlite_session_factory, "preview", capture_content=capture_content
-        )
-        node_id = _application_trace_service_boundaries_identifier("preview-node")
-        workflow_id = _application_trace_service_boundaries_identifier("preview-definition")
-        with case.sessions.begin() as session:
-            session.add(make_workflow(workflow_id=workflow_id, tenant_id=case.run.tenant_id, app_id=case.run.app_id))
-            node_record = WorkflowNodeExecutionModel(
-                id=node_id,
-                node_execution_id=node_id,
-                tenant_id=case.run.tenant_id,
-                app_id=case.run.app_id,
-                workflow_id=workflow_id,
-                triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
-                index=0,
-                node_id="agent",
-                node_type="agent",
-                title="Agent preview",
-                inputs='{"secret":"private-input"}',
-                outputs='{"answer":"private-output"}',
-                process_data="{}",
-                status=status,
-                elapsed_time=2,
-                error="private-model-error" if status == WorkflowNodeExecutionStatus.FAILED else None,
-                created_by=_application_trace_service_boundaries_identifier("account"),
-                created_by_role=CreatorUserRole.ACCOUNT,
-            )
-            node_record.created_at = datetime(2026, 1, 1)
-            session.add(node_record)
-        destination = _application_trace_service_boundaries_accepted("preview-trace")
-        service = ServicePorts(destination).service(case)
-        run = service.start(
-            tenant_id=case.run.tenant_id,
-            app_id=case.run.app_id,
-            source_kind="node",
-            source_id=node_id,
-            workflow_id=workflow_id,
-            session_id="preview-session",
-        )
-        assert run is not None
-        service.deliver(run.id)
-        current = case.repository.get(run.id)
-        assert current is not None
-        if status == WorkflowNodeExecutionStatus.RUNNING:
-            assert current.outer_trace is None
-            assert current.state is TraceRunState.COLLECTING
-            assert destination.requests == []
-        else:
-            assert current.outer_trace is not None
-            assert current.state is TraceRunState.ACCEPTED
-            trace = Trace.model_validate(current.outer_trace)
-            root = trace.root
-            assert root.span_id == run.root_span_id
-            assert root.status.value == ("error" if status == WorkflowNodeExecutionStatus.FAILED else "ok")
-            assert ("private-" in trace.model_dump_json()) is capture_content
-            assert root.attributes["node_execution_id"] == node_id
-            assert (root.end_time - root.start_time).total_seconds() == 2
-            if not capture_content and status == WorkflowNodeExecutionStatus.FAILED:
-                assert root.error == "Node execution failed"
+        for capture_content in (False, True):
+            for status in (
+                WorkflowNodeExecutionStatus.RUNNING,
+                WorkflowNodeExecutionStatus.SUCCEEDED,
+                WorkflowNodeExecutionStatus.FAILED,
+            ):
+                tag = f"preview-{capture_content}-{status.value}"
+                case = _application_trace_service_boundaries_seed(
+                    sqlite_session_factory, tag, capture_content=capture_content
+                )
+                node_id = _application_trace_service_boundaries_identifier(f"{tag}-node")
+                workflow_id = _application_trace_service_boundaries_identifier(f"{tag}-definition")
+                with case.sessions.begin() as session:
+                    session.add(
+                        make_workflow(workflow_id=workflow_id, tenant_id=case.run.tenant_id, app_id=case.run.app_id)
+                    )
+                    node_record = WorkflowNodeExecutionModel(
+                        id=node_id,
+                        node_execution_id=node_id,
+                        tenant_id=case.run.tenant_id,
+                        app_id=case.run.app_id,
+                        workflow_id=workflow_id,
+                        triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
+                        index=0,
+                        node_id="agent",
+                        node_type="agent",
+                        title="Agent preview",
+                        inputs='{"secret":"private-input"}',
+                        outputs='{"answer":"private-output"}',
+                        process_data="{}",
+                        status=status,
+                        elapsed_time=2,
+                        error="private-model-error" if status == WorkflowNodeExecutionStatus.FAILED else None,
+                        created_by=_application_trace_service_boundaries_identifier("account"),
+                        created_by_role=CreatorUserRole.ACCOUNT,
+                    )
+                    node_record.created_at = datetime(2026, 1, 1)
+                    session.add(node_record)
+                destination = _application_trace_service_boundaries_accepted("preview-trace")
+                service = ServicePorts(destination).service(case)
+                run = service.start(
+                    tenant_id=case.run.tenant_id,
+                    app_id=case.run.app_id,
+                    source_kind="node",
+                    source_id=node_id,
+                    workflow_id=workflow_id,
+                    session_id="preview-session",
+                )
+                assert run is not None
+                service.deliver(run.id)
+                current = case.repository.get(run.id)
+                assert current is not None
+                if status == WorkflowNodeExecutionStatus.RUNNING:
+                    assert current.outer_trace is None
+                    assert current.state is TraceRunState.COLLECTING
+                    assert destination.requests == []
+                else:
+                    assert current.outer_trace is not None
+                    assert current.state is TraceRunState.ACCEPTED
+                    trace = Trace.model_validate(current.outer_trace)
+                    root = trace.root
+                    assert root.span_id == run.root_span_id
+                    assert root.status.value == ("error" if status == WorkflowNodeExecutionStatus.FAILED else "ok")
+                    assert ("private-" in trace.model_dump_json()) is capture_content
+                    assert root.attributes["node_execution_id"] == node_id
+                    assert (root.end_time - root.start_time).total_seconds() == 2
+                    if not capture_content and status == WorkflowNodeExecutionStatus.FAILED:
+                        assert root.error == "Node execution failed"
 
     @staticmethod
     def test_assembled_trace_nests_runtime_spans_under_their_invocation_with_trusted_identity(
@@ -1284,9 +1265,10 @@ _invalid_trace_delivery_terminal = _application_trace_collection_terminal
 
 class TestInvalidTraceDeliveryCases:
     @staticmethod
-    @pytest.mark.parametrize(
-        ("invalid", "code"),
-        [
+    def test_invalid_tree_is_permanent_before_decryption_or_provider_io(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        cases = (
             ("empty", "tracing_invocation_empty"),
             ("self_parent", "tracing_payload_invalid"),
             ("cycle", "tracing_payload_invalid"),
@@ -1294,69 +1276,67 @@ class TestInvalidTraceDeliveryCases:
             ("no_invocation_root", "tracing_invocation_root_missing"),
             ("conflicting_span", "tracing_span_conflict"),
             ("invalid_envelope", "tracing_payload_invalid"),
-        ],
-    )
-    def test_invalid_tree_is_permanent_before_decryption_or_provider_io(
-        sqlite_session_factory: sessionmaker[Session], invalid: str, code: str
-    ) -> None:
-        case = _invalid_trace_delivery_seed(sqlite_session_factory, str(uuid4()))
-        batch = _invalid_trace_delivery_batch_for(case.run, case.invocation())
-        if invalid == "empty":
-            batch.spans = []
-        elif invalid == "self_parent":
-            batch.spans[0] = batch.spans[0].model_copy(update={"parent_span_id": batch.spans[0].span_id})
-        elif invalid == "cycle":
-            for span_id, parent_id in [("b" * 16, "c" * 16), ("c" * 16, "b" * 16)]:
-                batch.spans.append(
-                    AgentTraceSpan(
-                        trace_id=case.run.trace_id,
-                        span_id=span_id,
-                        parent_span_id=parent_id,
-                        name="cyclic tool",
-                        start_time_ns=1_000_000_000,
-                        end_time_ns=2_000_000_000,
-                        status="ok",
-                    )
-                )
-        elif invalid == "foreign_parent":
-            batch.spans[0] = batch.spans[0].model_copy(update={"parent_span_id": "f" * 16})
-        elif invalid == "no_invocation_root":
-            # Every parent is a collected span, but none of them hangs from the invocation.
-            batch.spans = [
-                batch.spans[0].model_copy(update={"parent_span_id": "b" * 16}),
-                batch.spans[0].model_copy(update={"span_id": "b" * 16, "parent_span_id": "a" * 16}),
-            ]
-        elif invalid == "conflicting_span":
-            _invalid_trace_delivery_ingest(case, batch.model_copy(update={"final": False}))
-            batch = batch.model_copy(
-                update={
-                    "batch_id": uuid4(),
-                    "spans": [batch.spans[0].model_copy(update={"name": "conflicting-version"})],
-                }
-            )
-        _invalid_trace_delivery_ingest(case, batch)
-        _invalid_trace_delivery_terminal(case)
-        if invalid == "invalid_envelope":
-            with case.sessions.begin() as session:
-                row = session.get(ApplicationTraceRun, case.run.id)
-                assert row is not None
-                row.outer_trace = {"corrupt": True}
+        )
         reason = "invalid traces must fail before credentials or provider I/O"
-        ServicePorts(
-            _invalid_trace_delivery_no_egress(),
-            providers=ForbiddenTraceProviders(reason),
-            cipher=ForbiddenSecretCipher(reason),
-        ).service(case).deliver(case.run.id)
-        current = case.repository.get(case.run.id)
-        assert current is not None
-        assert current.state is TraceRunState.FAILED
-        assert current.error_code == code
-        assert current.attempts == 1
-        # A retry reports the run's status, which resolves its frozen provider; the forbidden ports guard only delivery.
-        with pytest.raises(TraceCollectionConflictError, match="tracing_retry_not_allowed"):
-            ServicePorts(_invalid_trace_delivery_no_egress()).service(case).retry(
-                **source(case.run), acknowledge_possible_duplicates=True, node_execution_id=None
-            )
+        for invalid, code in cases:
+            case = _invalid_trace_delivery_seed(sqlite_session_factory, str(uuid4()))
+            batch = _invalid_trace_delivery_batch_for(case.run, case.invocation())
+            if invalid == "empty":
+                batch.spans = []
+            elif invalid == "self_parent":
+                batch.spans[0] = batch.spans[0].model_copy(update={"parent_span_id": batch.spans[0].span_id})
+            elif invalid == "cycle":
+                for span_id, parent_id in [("b" * 16, "c" * 16), ("c" * 16, "b" * 16)]:
+                    batch.spans.append(
+                        AgentTraceSpan(
+                            trace_id=case.run.trace_id,
+                            span_id=span_id,
+                            parent_span_id=parent_id,
+                            name="cyclic tool",
+                            start_time_ns=1_000_000_000,
+                            end_time_ns=2_000_000_000,
+                            status="ok",
+                        )
+                    )
+            elif invalid == "foreign_parent":
+                batch.spans[0] = batch.spans[0].model_copy(update={"parent_span_id": "f" * 16})
+            elif invalid == "no_invocation_root":
+                # Every parent is a collected span, but none of them hangs from the invocation.
+                batch.spans = [
+                    batch.spans[0].model_copy(update={"parent_span_id": "b" * 16}),
+                    batch.spans[0].model_copy(update={"span_id": "b" * 16, "parent_span_id": "a" * 16}),
+                ]
+            elif invalid == "conflicting_span":
+                _invalid_trace_delivery_ingest(case, batch.model_copy(update={"final": False}))
+                batch = batch.model_copy(
+                    update={
+                        "batch_id": uuid4(),
+                        "spans": [batch.spans[0].model_copy(update={"name": "conflicting-version"})],
+                    }
+                )
+            _invalid_trace_delivery_ingest(case, batch)
+            _invalid_trace_delivery_terminal(case)
+            if invalid == "invalid_envelope":
+                with case.sessions.begin() as session:
+                    row = session.get(ApplicationTraceRun, case.run.id)
+                    assert row is not None
+                    row.outer_trace = {"corrupt": True}
+            ServicePorts(
+                _invalid_trace_delivery_no_egress(),
+                providers=ForbiddenTraceProviders(reason),
+                cipher=ForbiddenSecretCipher(reason),
+            ).service(case).deliver(case.run.id)
+            current = case.repository.get(case.run.id)
+            assert current is not None
+            assert current.state is TraceRunState.FAILED
+            assert current.error_code == code
+            assert current.attempts == 1
+            # A retry reports the run's status (resolving its frozen provider);
+            # the forbidden ports guard only delivery.
+            with pytest.raises(TraceCollectionConflictError, match="tracing_retry_not_allowed"):
+                ServicePorts(_invalid_trace_delivery_no_egress()).service(case).retry(
+                    **source(case.run), acknowledge_possible_duplicates=True, node_execution_id=None
+                )
 
 
 """Node logs resolve the caller's trace using SQL or configured LogStore ownership."""
@@ -1581,33 +1561,30 @@ class TestApplicationTraceNodeAliasCases:
             assert alias.requests == ["node", "workflow"]
 
     @staticmethod
-    @pytest.mark.parametrize("capture_agent", [True, False])
-    @pytest.mark.parametrize("accepted", [True, False])
-    def test_alias_without_internal_invocation_returns_parent_status(
-        alias: NodeAlias, capture_agent: bool, accepted: bool
-    ) -> None:
-        with alias.case.sessions.begin() as session:
-            run = session.get(ApplicationTraceRun, alias.case.run.id)
-            assert run is not None
-            run.capture_agent = capture_agent
-        if accepted:
-            _application_trace_node_alias_terminal(alias.case)
-            lease = _application_trace_node_alias_claim(alias.case)
-            assert lease is not None
-            _accept_export(
-                alias.case,
-                lease[1],
-                SendResult(trace_id="outer-only", trace_url="https://provider.test/outer", span_urls={}),
-            )
-        status = alias.status()
-        assert status.status is (TraceRunState.ACCEPTED if accepted else TraceRunState.COLLECTING)
-        assert status.span_url is None
-        assert status.capture_agent is capture_agent
-        assert status.trace_url == ("https://provider.test/outer" if accepted else None)
+    def test_alias_without_internal_invocation_returns_parent_status(alias: NodeAlias) -> None:
+        for accepted in (False, True):
+            if accepted:
+                _application_trace_node_alias_terminal(alias.case)
+                lease = _application_trace_node_alias_claim(alias.case)
+                assert lease is not None
+                _accept_export(
+                    alias.case,
+                    lease[1],
+                    SendResult(trace_id="outer-only", trace_url="https://provider.test/outer", span_urls={}),
+                )
+            for capture_agent in (True, False):
+                with alias.case.sessions.begin() as session:
+                    run = session.get(ApplicationTraceRun, alias.case.run.id)
+                    assert run is not None
+                    run.capture_agent = capture_agent
+                status = alias.status()
+                assert status.status is (TraceRunState.ACCEPTED if accepted else TraceRunState.COLLECTING)
+                assert status.span_url is None
+                assert status.capture_agent is capture_agent
+                assert status.trace_url == ("https://provider.test/outer" if accepted else None)
 
     @staticmethod
-    @pytest.mark.parametrize("state", [TraceRunState.COLLECTING, TraceRunState.NOT_COLLECTED])
-    def test_standalone_node_snapshot_wins_over_parent(alias: NodeAlias, state: TraceRunState) -> None:
+    def test_standalone_node_snapshot_wins_over_parent(alias: NodeAlias) -> None:
         alias.accept()
         node_run = alias.service().start(
             tenant_id=alias.case.run.tenant_id,
@@ -1618,16 +1595,17 @@ class TestApplicationTraceNodeAliasCases:
             workflow_id=None,
         )
         assert node_run is not None
-        with alias.case.sessions.begin() as session:
-            run = session.get(ApplicationTraceRun, node_run.id)
-            assert run is not None
-            run.state = state
-        alias.requests.clear()
-        status = alias.status()
-        assert status.status is state
-        assert status.trace_url is None
-        if alias.logstore:
-            assert alias.requests == ["node"]
+        for state in (TraceRunState.COLLECTING, TraceRunState.NOT_COLLECTED):
+            with alias.case.sessions.begin() as session:
+                run = session.get(ApplicationTraceRun, node_run.id)
+                assert run is not None
+                run.state = state
+            alias.requests.clear()
+            status = alias.status()
+            assert status.status is state
+            assert status.trace_url is None
+            if alias.logstore:
+                assert alias.requests == ["node"]
 
     @staticmethod
     def test_explicit_other_node_filter_cannot_select_sibling_span(alias: NodeAlias) -> None:
@@ -1655,13 +1633,8 @@ class TestApplicationTraceNodeAliasCases:
         assert not alias.ports.scheduled
 
     @staticmethod
-    @pytest.mark.parametrize("state", [TraceRunState.FAILED, TraceRunState.UNCERTAIN, TraceRunState.ACCEPTED])
-    def test_alias_retry_uses_parent_guards_and_resolves_sources_once(alias: NodeAlias, state: TraceRunState) -> None:
+    def test_alias_retry_uses_parent_guards_and_resolves_sources_once(alias: NodeAlias) -> None:
         alias.accept()
-        with alias.case.sessions.begin() as session:
-            run = session.get(ApplicationTraceRun, alias.case.run.id)
-            assert run is not None
-            run.state = state
         service = alias.service()
 
         def retry(acknowledge: bool) -> TraceRunStatus:
@@ -1675,41 +1648,58 @@ class TestApplicationTraceNodeAliasCases:
                 node_execution_id=None,
             )
 
-        if state is TraceRunState.ACCEPTED:
-            with pytest.raises(TraceCollectionConflictError, match="tracing_already_accepted"):
-                retry(True)
-            assert not alias.ports.scheduled
-        else:
-            if state is TraceRunState.UNCERTAIN:
-                with pytest.raises(TraceCollectionConflictError, match="tracing_duplicate_acknowledgement_required"):
-                    retry(False)
+        for state in (TraceRunState.FAILED, TraceRunState.UNCERTAIN, TraceRunState.ACCEPTED):
+            alias.ports.scheduled.clear()
+            with alias.case.sessions.begin() as session:
+                run = session.get(ApplicationTraceRun, alias.case.run.id)
+                assert run is not None
+                run.state = state
+            if state is TraceRunState.ACCEPTED:
+                with pytest.raises(TraceCollectionConflictError, match="tracing_already_accepted"):
+                    retry(True)
                 assert not alias.ports.scheduled
-            assert retry(state is TraceRunState.UNCERTAIN).status is TraceRunState.READY
-            assert alias.ports.scheduled == [alias.case.run.id]
-        if alias.logstore:
-            assert alias.requests == ["node", "workflow"]
+            else:
+                if state is TraceRunState.UNCERTAIN:
+                    with pytest.raises(
+                        TraceCollectionConflictError, match="tracing_duplicate_acknowledgement_required"
+                    ):
+                        retry(False)
+                    assert not alias.ports.scheduled
+                assert retry(state is TraceRunState.UNCERTAIN).status is TraceRunState.READY
+                assert alias.ports.scheduled == [alias.case.run.id]
+            if alias.logstore:
+                assert alias.requests == ["node", "workflow"]
 
     @staticmethod
-    @pytest.mark.parametrize("source", ["node", "workflow"])
-    @pytest.mark.parametrize("field", ["tenant_id", "app_id", "workflow_id"])
-    def test_alias_rejects_broken_owner_chain(alias: NodeAlias, source: str, field: str) -> None:
+    def test_alias_rejects_broken_owner_chain(alias: NodeAlias) -> None:
         alias.accept()
-        row = alias.node if source == "node" else alias.workflow
-        if alias.logstore:
-            row[field] = _application_trace_node_alias_identifier("foreign")
-        else:
-            with alias.case.sessions.begin() as session:
-                model = session.get(WorkflowNodeExecutionModel if source == "node" else WorkflowRun, str(row["id"]))
-                assert model is not None
-                # Keep field assignments explicit so ownership failures are visible.
-                if field == "tenant_id":
-                    model.tenant_id = _application_trace_node_alias_identifier("foreign")
-                elif field == "app_id":
-                    model.app_id = _application_trace_node_alias_identifier("foreign")
+        foreign = _application_trace_node_alias_identifier("foreign")
+        for source_name in ("node", "workflow"):
+            row = alias.node if source_name == "node" else alias.workflow
+            for field_name in ("tenant_id", "app_id", "workflow_id"):
+                original = row[field_name]
+                if alias.logstore:
+                    row[field_name] = foreign
                 else:
-                    model.workflow_id = _application_trace_node_alias_identifier("foreign")
-        with pytest.raises(TraceCollectionNotFoundError, match="tracing_source_not_found"):
-            alias.status()
+                    with alias.case.sessions.begin() as session:
+                        model = session.get(
+                            WorkflowNodeExecutionModel if source_name == "node" else WorkflowRun, str(row["id"])
+                        )
+                        assert model is not None
+                        setattr(model, field_name, foreign)
+                try:
+                    with pytest.raises(TraceCollectionNotFoundError, match="tracing_source_not_found"):
+                        alias.status()
+                finally:
+                    if alias.logstore:
+                        row[field_name] = original
+                    else:
+                        with alias.case.sessions.begin() as session:
+                            model = session.get(
+                                WorkflowNodeExecutionModel if source_name == "node" else WorkflowRun, str(row["id"])
+                            )
+                            assert model is not None
+                            setattr(model, field_name, original)
 
     @staticmethod
     def test_alias_missing_parent_business_source_is_not_a_durable_owner_bypass(alias: NodeAlias) -> None:
@@ -1958,22 +1948,20 @@ class TestExportLeaseCases:
         assert _stored(case).provider_trace_id == "new"
 
     @staticmethod
-    @pytest.mark.parametrize("late_state", [TraceRunState.FAILED, TraceRunState.RETRYING, TraceRunState.UNCERTAIN])
-    def test_late_non_success_cannot_overwrite_lease_expiry(
-        case: _ExportLeaseCollection, late_state: TraceRunState
-    ) -> None:
+    def test_late_non_success_cannot_overwrite_lease_expiry(case: _ExportLeaseCollection) -> None:
         token = _expire(case)
         now = naive_utc_now()
-        with case.change() as run:
-            if late_state is TraceRunState.FAILED:
-                run.export_failed(token, "late-failure", now=now)
-            elif late_state is TraceRunState.RETRYING:
-                run.export_deferred(token, max_attempts=AGENT_TRACE_SETTINGS.max_export_attempts, now=now)
-            else:
-                run.export_uncertain(token, now=now)
-        current = _stored(case)
-        assert current.state == TraceRunState.UNCERTAIN
-        assert current.error_code == "export_lease_expired"
+        for late_state in (TraceRunState.FAILED, TraceRunState.RETRYING, TraceRunState.UNCERTAIN):
+            with case.change() as run:
+                if late_state is TraceRunState.FAILED:
+                    run.export_failed(token, "late-failure", now=now)
+                elif late_state is TraceRunState.RETRYING:
+                    run.export_deferred(token, max_attempts=AGENT_TRACE_SETTINGS.max_export_attempts, now=now)
+                else:
+                    run.export_uncertain(token, now=now)
+            current = _stored(case)
+            assert current.state == TraceRunState.UNCERTAIN
+            assert current.error_code == "export_lease_expired"
 
     @staticmethod
     def test_other_uncertain_reason_cannot_be_promoted_by_late_ack(case: _ExportLeaseCollection) -> None:
@@ -1986,12 +1974,11 @@ class TestExportLeaseCases:
         assert _stored(case).state == TraceRunState.UNCERTAIN
 
     @staticmethod
-    @pytest.mark.parametrize("transient_failure", [False, True])
     @pytest.mark.parametrize(
-        ("outcome", "reply"),
+        ("transient_failure", "outcome", "reply"),
         [
-            (TraceRunState.ACCEPTED, response(200, {"trace_id": "ack"})),
-            (TraceRunState.UNCERTAIN, EgressError("lost acknowledgement", request_sent=True)),
+            (False, TraceRunState.ACCEPTED, response(200, {"trace_id": "ack"})),
+            (True, TraceRunState.UNCERTAIN, EgressError("lost acknowledgement", request_sent=True)),
         ],
     )
     def test_service_heartbeats_during_export_and_stops_on_every_outcome(

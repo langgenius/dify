@@ -2,6 +2,7 @@ import type {
   ChildChunkResponse,
   SegmentResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
+import type { MouseEvent } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -17,7 +18,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ImageList from '@/app/components/datasets/common/image-list'
 import { ChunkingMode } from '@/models/datasets'
@@ -85,9 +86,7 @@ const SegmentCard = ({
     attachments = [],
   } = (detail ?? {}) as Required<ISegmentCardProps>['detail']
   const [showModal, setShowModal] = useState(false)
-  const docForm = useDocumentContext((s) => s.docForm)
-  const parentMode = useDocumentContext((s) => s.parentMode)
-  const canEdit = useDocumentContext((s) => s.canEdit)
+  const { docForm, parentMode, canEdit } = useDocumentContext()
 
   const isGeneralMode = useMemo(() => {
     return docForm === ChunkingMode.text
@@ -114,31 +113,28 @@ const SegmentCard = ({
     return enabled || focused.segmentContent ? '' : 'opacity-50 group-hover/card:opacity-100'
   }, [enabled, focused.segmentContent])
 
-  const handleClickCard = useCallback(() => {
-    if (docForm !== ChunkingMode.parentChild || parentMode !== 'full-doc') onClick?.()
-  }, [docForm, parentMode, onClick])
+  const handleClickCard = ({ currentTarget, target }: MouseEvent<HTMLDivElement>) => {
+    // Clicks in the portalled delete dialog also bubble through the card.
+    if (target instanceof Node && currentTarget.contains(target)) onClick?.()
+  }
 
   const wordCountText = useMemo(() => {
     const total = formatNumber(word_count)
     return `${total} ${t(($) => $['segment.characters'], { ns: 'datasetDocuments', count: word_count })}`
   }, [word_count, t])
 
-  const labelPrefix = useMemo(() => {
-    return isParentChildMode
-      ? t(($) => $['segment.parentChunk'], { ns: 'datasetDocuments' })
-      : t(($) => $['segment.chunk'], { ns: 'datasetDocuments' })
-  }, [isParentChildMode, t])
+  const labelPrefix = isParentChildMode
+    ? t(($) => $['segment.parentChunk'], { ns: 'datasetDocuments' })
+    : t(($) => $['segment.chunk'], { ns: 'datasetDocuments' })
 
-  const images = useMemo(() => {
-    return attachments.map((attachment) => ({
-      name: attachment.name,
-      // An unknown MIME type is empty, as in File.type.
-      mimeType: attachment.mime_type ?? '',
-      sourceUrl: attachment.source_url,
-      size: attachment.size,
-      extension: attachment.extension,
-    }))
-  }, [attachments])
+  const images = attachments.map((attachment) => ({
+    name: attachment.name,
+    // An unknown MIME type is empty, as in File.type.
+    mimeType: attachment.mime_type ?? '',
+    sourceUrl: attachment.source_url,
+    size: attachment.size,
+    extension: attachment.extension,
+  }))
 
   if (loading) return <ParentChunkCardSkeleton />
 
@@ -177,7 +173,7 @@ const SegmentCard = ({
                 className="rounded-sm border-0 bg-transparent p-0 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={(event) => {
                   event.stopPropagation()
-                  handleClickCard()
+                  onClick?.()
                 }}
               >
                 {segmentIndex}
@@ -338,4 +334,4 @@ const SegmentCard = ({
   )
 }
 
-export default memo(SegmentCard)
+export default SegmentCard

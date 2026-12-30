@@ -4,10 +4,8 @@ import type {
 } from '@dify/contracts/api/console/datasets/types.gen'
 import { screen } from '@testing-library/react'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { DatasetACLPermission } from '@/utils/permission'
 import DatasetDetailSection from '../dataset-detail-section'
@@ -21,13 +19,8 @@ const renderWithConsoleQuery = createRouterTestRenderer(
 let mockDataset: DatasetDetailWithPartialMembersResponse | undefined
 let mockRelatedApps: RelatedAppListResponse | undefined
 let mockIsRbacEnabled = true
+let mockDeploymentEdition: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD' = 'ENTERPRISE'
 let mockEvaluationEnabled = true
-const mockConsoleState = vi.hoisted(() => ({
-  current: {
-    userProfile: { id: 'user-1' },
-    workspacePermissionKeys: [] as string[],
-  },
-}))
 
 const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
   const queryClient = createConsoleQueryClient()
@@ -39,17 +32,15 @@ const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
   )
   return renderWithConsoleQuery(ui, {
     queryClient,
+    accountProfile: { id: 'user-1' },
+    workspacePermissionKeys: [],
     systemFeatures: {
       rbac_enabled: mockIsRbacEnabled,
+      deployment_edition: mockDeploymentEdition,
     },
     features: { evaluation_enabled: mockEvaluationEnabled },
   })
 }
-
-vi.mock('@/context/permission-state', async () => {
-  const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
-  return createPermissionStateModuleMock(() => mockConsoleState.current)
-})
 
 vi.mock('../dataset-info', () => ({
   default: () => <div>dataset info</div>,
@@ -98,6 +89,7 @@ describe('DatasetDetailSection', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockIsRbacEnabled = true
+    mockDeploymentEdition = 'ENTERPRISE'
     mockEvaluationEnabled = true
     mockDataset = createDataset()
     mockRelatedApps = {
@@ -138,6 +130,19 @@ describe('DatasetDetailSection', () => {
 
   it('should hide resource access navigation when RBAC is disabled', () => {
     mockIsRbacEnabled = false
+    mockDataset = createDataset({
+      permission_keys: [DatasetACLPermission.AccessConfig],
+    })
+
+    render(<DatasetDetailSection expand />)
+
+    expect(
+      screen.queryByRole('link', { name: 'navigation.settings.resourceAccess' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('should hide resource access navigation on Cloud even when RBAC is enabled', () => {
+    mockDeploymentEdition = 'CLOUD'
     mockDataset = createDataset({
       permission_keys: [DatasetACLPermission.AccessConfig],
     })

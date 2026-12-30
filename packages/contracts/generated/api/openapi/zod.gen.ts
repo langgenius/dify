@@ -118,11 +118,11 @@ export const zAgentAppInfo = z.object({
  */
 export const zAgentAppInfoPatch = z.object({
   description: z.string().max(400).nullish(),
-  icon: z.string().nullish(),
-  icon_background: z.string().nullish(),
+  icon: z.string().max(255).nullish(),
+  icon_background: z.string().max(255).nullish(),
   icon_type: z.enum(['emoji', 'image', 'link']).nullish(),
   max_active_requests: z.int().gte(0).nullish(),
-  name: z.string().min(1).nullish(),
+  name: z.string().min(1).max(255).nullish(),
   role: z.string().max(255).nullish(),
   use_icon_as_answer_icon: z.boolean().nullish(),
 })
@@ -1156,6 +1156,18 @@ export const zAlreadySubmittedError = zErrorBody.and(
 )
 
 /**
+ * BadRequestError
+ *
+ * An Agent referenced by this configuration is unavailable. Fix the references before publishing.
+ */
+export const zBadRequestError = zErrorBody.and(
+  z.object({
+    code: z.literal('bad_request'),
+    status: z.literal(400),
+  }),
+)
+
+/**
  * ExpiredError
  */
 export const zExpiredError = zErrorBody.and(
@@ -1225,6 +1237,18 @@ export const zImport = z.object({
   status: zImportStatus,
   warnings: z.array(zDslImportWarning).optional(),
 })
+
+/**
+ * InternalServerError
+ *
+ * Call Agent check incomplete. Try again before publishing.
+ */
+export const zInternalServerError = zErrorBody.and(
+  z.object({
+    code: z.literal('internal_server_error'),
+    status: z.literal(503),
+  }),
+)
 
 /**
  * InvalidInputError

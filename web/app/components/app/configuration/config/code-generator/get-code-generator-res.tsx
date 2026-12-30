@@ -6,17 +6,18 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from '@/app/components/app/configuration/toast'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import { languageMap } from '@/app/components/workflow/nodes/_base/components/editor/code-editor/utils'
+import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { generateRule } from '@/service/debug'
-import { useAutoGenModel } from '../auto-gen-model-storage'
+import { useStorageValue } from '@/utils/storage'
+import { autoGenModelStorage } from '../auto-gen-model-storage'
 import IdeaOutput from '../automatic/idea-output'
 import InstructionEditor from '../automatic/instruction-editor-in-workflow'
 import ResPlaceholder from '../automatic/res-placeholder'
@@ -24,7 +25,7 @@ import Result from '../automatic/result'
 import s from '../automatic/style.module.css'
 import { GeneratorType } from '../automatic/types'
 import useGenData from '../automatic/use-gen-data'
-import { useImproveInstructionStorage } from '../improve-instruction-storage'
+import { improveInstructionStorage } from '../improve-instruction-storage'
 
 const i18nPrefix = 'generate'
 const defaultCompletionParams = {
@@ -59,22 +60,12 @@ export const GetCodeGeneratorResModal = ({
   onFinished,
 }: IGetCodeGeneratorResProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'appGeneration'])
-  const [storedModel, setStoredModel] = useAutoGenModel()
-  const [selectedModel, setSelectedModel] = useState<Model>()
+  const storedModel = useStorageValue(autoGenModelStorage)
   const { defaultModel } = useModelListAndDefaultModelAndCurrentProviderAndModel(
     ModelTypeEnum.textGeneration,
   )
   const model = useMemo<Model>(() => {
-    if (selectedModel) return selectedModel
-    if (storedModel) {
-      return {
-        ...storedModel,
-        completion_params: {
-          ...defaultCompletionParams,
-          ...storedModel.completion_params,
-        },
-      }
-    }
+    if (storedModel) return storedModel
 
     return {
       name: defaultModel?.model ?? '',
@@ -82,9 +73,9 @@ export const GetCodeGeneratorResModal = ({
       mode: modelMode,
       completion_params: defaultCompletionParams,
     }
-  }, [defaultModel, modelMode, selectedModel, storedModel])
-  const [instructionFromSessionStorage, setInstructionFromSessionStorage] =
-    useImproveInstructionStorage({ flowId, nodeId })
+  }, [defaultModel, modelMode, storedModel])
+  const instructionItem = improveInstructionStorage({ flowId, nodeId })
+  const storedInstruction = useStorageValue(instructionItem)
 
   const [ideaOutput, setIdeaOutput] = useState<string>('')
 
@@ -102,7 +93,7 @@ export const GetCodeGeneratorResModal = ({
     }),
     retry: 0,
   })
-  const instruction = instructionFromSessionStorage ?? instructionTemplate?.data ?? ''
+  const instruction = storedInstruction ?? instructionTemplate?.data ?? ''
   const instructionEditorKey = `${editorKey}-${instructionTemplate ? 'template' : 'pending'}`
 
   const isValid = () => {
@@ -126,10 +117,9 @@ export const GetCodeGeneratorResModal = ({
         name: newValue.modelId,
         mode: newValue.mode as ModelModeType,
       }
-      setSelectedModel(newModel)
-      setStoredModel(newModel)
+      autoGenModelStorage.set(newModel)
     },
-    [model, setStoredModel],
+    [model],
   )
 
   const handleCompletionParamsChange = useCallback(
@@ -138,10 +128,9 @@ export const GetCodeGeneratorResModal = ({
         ...model,
         completion_params: newParams as CompletionParams,
       }
-      setSelectedModel(newModel)
-      setStoredModel(newModel)
+      autoGenModelStorage.set(newModel)
     },
-    [model, setStoredModel],
+    [model],
   )
 
   const onGenerate = async () => {
@@ -204,7 +193,7 @@ export const GetCodeGeneratorResModal = ({
             </div>
             <div className="mb-4">
               <ModelParameterModal
-                popupClassName="w-[520px]!"
+                popupClassName="w-130!"
                 isAdvancedMode={true}
                 provider={model.provider}
                 completionParams={model.completion_params}
@@ -222,7 +211,7 @@ export const GetCodeGeneratorResModal = ({
                 <InstructionEditor
                   editorKey={instructionEditorKey}
                   value={instruction}
-                  onChange={setInstructionFromSessionStorage}
+                  onChange={instructionItem.set}
                   nodeId={nodeId}
                   generatorType={GeneratorType.code}
                   isShowCurrentBlock={!!currentCode}
@@ -267,5 +256,3 @@ export const GetCodeGeneratorResModal = ({
     </Dialog>
   )
 }
-
-export default memo(GetCodeGeneratorResModal)

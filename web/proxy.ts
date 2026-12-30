@@ -2,10 +2,6 @@ import { Buffer } from 'node:buffer'
 import { env } from '@/env'
 import { getWebAppDocumentRejection } from '@/features/app-access-error/document-response'
 import { CONSENT_PAGE_PATHS } from '@/features/auth-consent/consent-page-paths'
-import {
-  canUseLogExportDownloadFrame,
-  LOG_EXPORT_AUTO_DOWNLOAD_PARAM,
-} from '@/features/log-export/utils'
 import { getRouterPathname, stripBasePath } from '@/utils/url-path'
 
 const NECESSARY_DOMAIN =
@@ -70,14 +66,6 @@ export async function proxy(request: Request): Promise<DocumentGate> {
   const url = new URL(request.url)
   const pathname = stripBasePath(url.pathname, env.NEXT_PUBLIC_BASE_PATH)
 
-  // The download route sets its own same-origin frame policy and signed storage origin.
-  if (
-    /^\/log-exports\/[^/]+\/(?:conversation|workflow|agent)\/[^/]+\/[^/]+\/?$/.test(pathname) &&
-    url.searchParams.get(LOG_EXPORT_AUTO_DOWNLOAD_PARAM) === '1' &&
-    canUseLogExportDownloadFrame(request.headers)
-  )
-    return { status: 200, headers: new Headers() }
-
   const rejection = await getWebAppDocumentRejection(request)
   const headers = new Headers(rejection ? { 'Cache-Control': 'no-store' } : undefined)
   const csp = createContentSecurityPolicy()
@@ -94,8 +82,15 @@ function createContentSecurityPolicy() {
     ? ' https://challenges.cloudflare.com'
     : ''
   const whiteList = `${env.NEXT_PUBLIC_CSP_WHITELIST} ${NECESSARY_DOMAIN}${turnstileOrigin}`
-  const marketplaceFrameOrigin = getHttpOrigin(env.NEXT_PUBLIC_MARKETPLACE_URL_PREFIX)
-  const marketplaceFrameSrc = marketplaceFrameOrigin ? ` ${marketplaceFrameOrigin}` : ''
+  const extraFrameOrigins = [
+    ...new Set(
+      [
+        getHttpOrigin(env.NEXT_PUBLIC_API_PREFIX),
+        getHttpOrigin(env.NEXT_PUBLIC_MARKETPLACE_URL_PREFIX),
+      ].filter(Boolean),
+    ),
+  ]
+  const extraFrameSrc = extraFrameOrigins.length > 0 ? ` ${extraFrameOrigins.join(' ')}` : ''
   // oxlint-disable-next-line no-restricted-properties -- Runs on the server, where crypto.randomUUID is always available.
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64')
   const csp = `'nonce-${nonce}'`
@@ -109,7 +104,7 @@ function createContentSecurityPolicy() {
     style-src 'self' 'unsafe-inline' ${scheme_source} ${whiteList};
     worker-src 'self' ${scheme_source} ${csp} ${whiteList};
     media-src 'self' ${scheme_source} ${csp} ${whiteList};
-    frame-src 'self' ${scheme_source} ${whiteList}${marketplaceFrameSrc};
+    frame-src 'self' ${scheme_source} ${whiteList}${extraFrameSrc};
     img-src * data: blob:;
     font-src 'self';
     object-src 'none';

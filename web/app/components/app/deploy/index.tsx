@@ -5,8 +5,7 @@ import { useParams } from 'react-router'
 import { useLocale } from '#i18n'
 import { TextLink } from '@/app/components/base/text-link'
 import { getEnterpriseDocUrl } from '@/context/i18n'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { getDocLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
@@ -64,17 +63,9 @@ export default function AppDeploy() {
   const { data: appDetail } = useSuspenseQuery(
     consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
   )
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
 
-  const { canDeploy, canViewAccessPoint } = getAppACLCapabilities(appDetail.permission_keys, {
-    currentUserId,
-    resourceMaintainer: appDetail.maintainer,
-    workspacePermissionKeys,
-  })
+  const { canDeploy, canViewAccessPoint } = getAppACLCapabilities(appDetail, permissionContext)
 
   if ((appDetail.mode !== 'workflow' && appDetail.mode !== 'advanced-chat') || !canDeploy)
     return null

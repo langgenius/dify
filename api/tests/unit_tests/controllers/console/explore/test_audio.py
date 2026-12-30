@@ -734,10 +734,12 @@ def test_schema_failure_falls_back_without_logging_provider_details(
     assert "internal_schema_marker" not in caplog.text
 
 
-# spec: explore-installed-apps/ee-installed-speech-requires-current-user-permission
-@pytest.mark.parametrize("operation", _OPERATIONS)
-@pytest.mark.parametrize("stage", ["admission", "recheck"])
+@pytest.mark.parametrize(
+    ("operation", "stage"),
+    [(operation, stage) for operation in _OPERATIONS for stage in ("admission", "recheck")],
+)
 @pytest.mark.parametrize("result", ["false", {"allowed": False}, None, 1, "internal_policy_marker"])
+# spec: explore-installed-apps/ee-installed-speech-requires-current-user-permission
 def test_installed_audio_requires_boolean_permission(
     runtime: _Runtime,
     monkeypatch: pytest.MonkeyPatch,

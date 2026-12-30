@@ -4,10 +4,10 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import DatasetDetailLayout from '@/app/(console)/datasets/[datasetId]/layout-main'
-import SettingsPage from '@/app/(console)/datasets/[datasetId]/settings/page'
 import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
 import { AppToaster } from '@/app/notifications/app-toaster'
+import DatasetDetailLayout from '@/app/routes/console/datasets/detail/dataset-detail-shell'
+import { Component as SettingsPage } from '@/app/routes/console/datasets/detail/settings.route'
 import app from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
 import datasetSettings from '@/i18n/locales/en-US/dataset-settings.json'
@@ -75,7 +75,15 @@ let fake: ReturnType<typeof installDatasetApi>
 
 async function setup(
   overrides: Partial<DatasetDetailWithPartialMembersResponse> = {},
-  { fileScanEnabled = false }: { fileScanEnabled?: boolean } = {},
+  {
+    fileScanEnabled = false,
+    rbacEnabled = false,
+    deploymentEdition = 'CLOUD',
+  }: {
+    fileScanEnabled?: boolean
+    rbacEnabled?: boolean
+    deploymentEdition?: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD'
+  } = {},
 ) {
   const dataset = createDatasetFixture({
     id: TEST_DATASET_ID,
@@ -88,7 +96,7 @@ async function setup(
     accountProfile: { id: 'user-1', name: 'Current User' },
     workspacePermissionKeys: [],
     features: { enable_file_scan: fileScanEnabled },
-    systemFeatures: { rbac_enabled: false, deployment_edition: 'CLOUD' },
+    systemFeatures: { rbac_enabled: rbacEnabled, deployment_edition: deploymentEdition },
   })
   seedModelProviderQueries(queryClient)
   queryClient.setQueryData(consoleQuery.datasets.retrievalSetting.get.queryKey(), {
@@ -241,6 +249,22 @@ it('keeps the permission field label and saves the selected visibility', async (
   expect(fake.console.datasets.byDatasetId.patch).toHaveBeenCalledWith(
     expect.objectContaining({ body: expect.objectContaining({ permission: 'all_team_members' }) }),
   )
+})
+
+it('hides the legacy permission field on Cloud when RBAC is enabled', async () => {
+  const screen = await setup({}, { rbacEnabled: true, deploymentEdition: 'CLOUD' })
+  await expect.element(screen.getByText('Permissions', { exact: true })).not.toBeInTheDocument()
+})
+
+it('keeps the permission field visible on Enterprise when RBAC is enabled', async () => {
+  const screen = await setup({}, { rbacEnabled: true, deploymentEdition: 'ENTERPRISE' })
+  await expect
+    .element(
+      screen.getByRole('button', {
+        name: `Permissions ${datasetSettings['form.permissionsAccessConfig']}`,
+      }),
+    )
+    .toBeVisible()
 })
 
 it.each(['policy.onUnavailable', 'policy.onUnscannable'] as const)(

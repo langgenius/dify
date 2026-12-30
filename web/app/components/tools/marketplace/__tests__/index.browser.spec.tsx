@@ -66,6 +66,8 @@ const context = (
   overrides: Partial<Props['marketplaceContext']> = {},
 ): Props['marketplaceContext'] => ({
   isLoading: false,
+  isLoadingError: false,
+  retry: () => {},
   marketplaceCollections: [],
   marketplaceCollectionPluginsMap: {},
   plugins: [plugin],
