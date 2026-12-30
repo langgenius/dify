@@ -1,8 +1,8 @@
 """Add the index that serves the newest-first workflow log list.
 
 Revision ID: a4c8e2f6b915
-Revises: 0e655babba65
-Create Date: 2026-12-21 17:35:00
+Revises: 2c85aed4013a
+Create Date: 2026-12-30 15:15:00
 """
 
 from alembic import op
@@ -10,7 +10,7 @@ from alembic import op
 from migrations.postgresql_online_v1 import IndexSpec, create_indexes, drop_indexes
 
 revision = "a4c8e2f6b915"
-down_revision = "0e655babba65"
+down_revision = "2c85aed4013a"
 branch_labels = None
 depends_on = None
 

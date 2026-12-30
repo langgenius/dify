@@ -17,8 +17,8 @@ from flask_sqlalchemy import SQLAlchemy
 
 from models.workflow import WorkflowAppLog
 
-FILENAME = "2026_12_21_1735-a4c8e2f6b915_add_workflow_app_log_created_at_index.py"
-EXPECTED_DOWN_REVISION = "0e655babba65"
+FILENAME = "2026_12_30_1515-a4c8e2f6b915_add_workflow_app_log_created_at_index.py"
+EXPECTED_DOWN_REVISION = "2c85aed4013a"
 
 
 def load_migration() -> ModuleType:

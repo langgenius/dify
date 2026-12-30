@@ -17,7 +17,7 @@ from tests.helpers.db_containers import is_lock_timeout_error, skip_on_mysql
 
 pytestmark: pytest.MarkDecorator = skip_on_mysql("PostgreSQL concurrent index builds and schema resolution")
 revision: ModuleType = import_module(
-    "migrations.versions.2026_12_21_1735-a4c8e2f6b915_add_workflow_app_log_created_at_index"
+    "migrations.versions.2026_12_30_1515-a4c8e2f6b915_add_workflow_app_log_created_at_index"
 )
 
 
