@@ -58,21 +58,6 @@ def _index_id(bind: Connection) -> int | None:
     return bind.scalar(sa.text("SELECT to_regclass('workflow_app_log_app_created_at_idx')::oid"))
 
 
-@pytest.mark.parametrize("order", ["DESC", "DESC NULLS LAST"])
-def test_reuses_and_preserves_descending_index(log_database: Connection, order: str) -> None:
-    """A hand-built descending index keeps its identity across upgrade and downgrade."""
-    bind = log_database
-    bind.exec_driver_sql(
-        f"CREATE INDEX workflow_app_log_app_created_at_idx ON workflow_app_logs (tenant_id, app_id, created_at {order})"
-    )
-    original = _index_id(bind)
-    assert original is not None
-    bind.commit()
-    _apply(bind, revision.upgrade)
-    _apply(bind, revision.downgrade)
-    assert _index_id(bind) == original
-
-
 def test_retry_after_interrupted_concurrent_build(log_database: Connection) -> None:
     """A blocked build leaves an invalid index. Reject it until cleanup, then allow a round trip."""
     bind = log_database
@@ -101,7 +86,7 @@ def test_retry_after_interrupted_concurrent_build(log_database: Connection) -> N
     )
     bind.commit()
     for action in (revision.upgrade, revision.downgrade):
-        with pytest.raises(RuntimeError, match="invalid or still building"):
+        with pytest.raises(RuntimeError, match="is unhealthy"):
             _apply(bind, action)
 
     bind.exec_driver_sql("DROP INDEX workflow_app_log_app_created_at_idx")

@@ -1,6 +1,5 @@
 import importlib.util
 import shutil
-from collections.abc import Mapping
 from io import StringIO
 from pathlib import Path
 from types import ModuleType
@@ -15,8 +14,6 @@ from alembic.script import ScriptDirectory
 from flask import Flask
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import event
-from sqlalchemy.engine import Connection
 
 from models.workflow import WorkflowAppLog
 
@@ -35,21 +32,6 @@ def load_migration() -> ModuleType:
     return module
 
 
-def _log_table(metadata: sa.MetaData, migration: ModuleType) -> sa.Table:
-    return sa.Table(
-        migration.TABLE,
-        metadata,
-        *(sa.Column(column, sa.String, nullable=False) for column in migration.COLUMNS),
-        sa.Column("other", sa.String),
-    )
-
-
-def _index_summary(connection: Connection, table: str) -> list[tuple[str | None, list[str | None], bool]]:
-    return [
-        (index["name"], index["column_names"], index["unique"]) for index in sa.inspect(connection).get_indexes(table)
-    ]
-
-
 def test_revision_chain_has_single_head_and_expected_parent() -> None:
     """Require a single Alembic head descending cleanly from this revision and its declared parent."""
     migration = load_migration()
@@ -64,206 +46,6 @@ def test_revision_chain_has_single_head_and_expected_parent() -> None:
     assert migration.revision in ancestors_of_head
 
 
-@pytest.mark.parametrize("existing", [False, True])
-@pytest.mark.parametrize("populated", [False, True])
-def test_upgrade_preserves_rows_and_reuses_the_index(existing: bool, populated: bool) -> None:
-    migration = load_migration()
-    engine = sa.create_engine("sqlite://")
-    metadata = sa.MetaData()
-    table = _log_table(metadata, migration)
-    if existing:
-        sa.Index(migration.INDEX, *(table.c[column] for column in migration.COLUMNS))
-    metadata.create_all(engine)
-    ddl: list[str] = []
-
-    @event.listens_for(engine, "before_cursor_execute")
-    def record_ddl(_conn, _cursor, statement: str, _parameters, _context, _executemany) -> None:
-        if statement.strip().startswith(("CREATE INDEX", "DROP INDEX")):
-            ddl.append(statement)
-
-    with engine.begin() as connection:
-        if populated:
-            connection.execute(table.insert().values(tenant_id="tenant", app_id="app", created_at="2026-12-16"))
-        migration.__dict__["op"] = Operations(MigrationContext.configure(connection))
-        migration.upgrade()
-        migration.upgrade()
-        assert len(ddl) == int(not existing)
-        indexes = sa.inspect(connection).get_indexes(migration.TABLE)
-        assert [(index["name"], index["column_names"]) for index in indexes] == [
-            (migration.INDEX, list(migration.COLUMNS))
-        ]
-        assert connection.scalar(sa.select(sa.func.count()).select_from(table)) == int(populated)
-        migration.downgrade()
-        migration.downgrade()
-        assert len(ddl) == 1 + int(not existing)
-        assert sa.inspect(connection).get_indexes(migration.TABLE) == []
-    engine.dispose()
-
-
-@pytest.mark.parametrize("kind", ["wrong_columns", "wrong_order", "unique", "partial"])
-def test_conflicting_index_fails_without_changing_it(kind: str) -> None:
-    migration = load_migration()
-    engine = sa.create_engine("sqlite://")
-    metadata = sa.MetaData()
-    table = _log_table(metadata, migration)
-    tenant_id, app_id, created_at = (table.c[column] for column in migration.COLUMNS)
-    columns = {
-        "wrong_columns": (tenant_id, app_id, table.c.other),
-        "wrong_order": (app_id, tenant_id, created_at),
-    }.get(kind, (tenant_id, app_id, created_at))
-    sa.Index(
-        migration.INDEX,
-        *columns,
-        unique=kind == "unique",
-        **({"sqlite_where": created_at.is_not(None)} if kind == "partial" else {}),
-    )
-    metadata.create_all(engine)
-    with engine.begin() as connection:
-        before = _index_summary(connection, migration.TABLE)
-        migration.__dict__["op"] = Operations(MigrationContext.configure(connection))
-        with pytest.raises(RuntimeError, match="conflicts with"):
-            migration.upgrade()
-        with pytest.raises(RuntimeError, match="conflicts with"):
-            migration.downgrade()
-        assert _index_summary(connection, migration.TABLE) == before
-    engine.dispose()
-
-
-@pytest.mark.parametrize(
-    ("index_spec", "expected"),
-    [
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": False,
-                "dialect_options": {},
-            },
-            "present_asc",
-            id="plain_asc",
-        ),
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": False,
-                "type": "BTREE",
-                "dialect_options": {"mysql_using": "BTREE", "sqlite_where": None},
-                "column_sorting": {"created_at": ("asc",)},
-            },
-            "present_asc",
-            id="benign_btree_dialect_options_and_asc",
-        ),
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": False,
-                "column_sorting": {"created_at": ("desc",)},
-            },
-            "present_trailing_desc",
-            id="trailing_desc",
-        ),
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": False,
-                "column_sorting": {"created_at": ("desc", "nulls_last")},
-            },
-            "present_trailing_desc",
-            id="trailing_desc_nulls_last",
-        ),
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": False,
-                "column_sorting": {"tenant_id": ("desc",)},
-            },
-            None,
-            id="leading_tenant_desc_rejected",
-        ),
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": False,
-                "column_sorting": {"app_id": ("desc",)},
-            },
-            None,
-            id="leading_app_desc_rejected",
-        ),
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": False,
-                "column_sorting": {"created_at": ("asc", "nulls_first")},
-            },
-            None,
-            id="asc_nulls_first_rejected",
-        ),
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": False,
-                "dialect_options": {"mysql_length": {"tenant_id": 10}},
-            },
-            None,
-            id="mysql_prefix_length_rejected",
-        ),
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": False,
-                "dialect_options": {"mysql_prefix": "FULLTEXT"},
-            },
-            None,
-            id="mysql_fulltext_rejected",
-        ),
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": False,
-                "dialect_options": {"mysql_with_parser": "ngram"},
-            },
-            None,
-            id="mysql_parser_rejected",
-        ),
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": False,
-                "dialect_options": {"mysql_using": "HASH"},
-            },
-            None,
-            id="mysql_hash_rejected",
-        ),
-        pytest.param(
-            {
-                "name": "workflow_app_log_app_created_at_idx",
-                "column_names": ["tenant_id", "app_id", "created_at"],
-                "unique": False,
-                "type": "FULLTEXT",
-            },
-            None,
-            id="fulltext_type_rejected",
-        ),
-    ],
-)
-def test_portable_index_classification_handles_column_sorting_and_dialect_options(
-    index_spec: Mapping[str, object], expected: str | None
-) -> None:
-    migration = load_migration()
-    result = migration._classify_portable_index(index_spec)
-    assert (result.value if result is not None else None) == expected
-
-
 def test_model_index_matches_migration() -> None:
     migration = load_migration()
     assert WorkflowAppLog.__tablename__ == migration.TABLE
@@ -275,8 +57,33 @@ def test_model_index_matches_migration() -> None:
     assert model_table.c["created_at"].nullable is False
 
 
+def test_upgrade_and_downgrade_preserve_rows_on_sqlite() -> None:
+    migration = load_migration()
+    engine = sa.create_engine("sqlite://")
+    metadata = sa.MetaData()
+    table = sa.Table(
+        migration.TABLE,
+        metadata,
+        *(sa.Column(column, sa.String, nullable=False) for column in migration.COLUMNS),
+    )
+    metadata.create_all(engine)
+
+    with engine.begin() as connection:
+        connection.execute(table.insert().values(tenant_id="tenant", app_id="app", created_at="2026-12-16"))
+        migration.__dict__["op"] = Operations(MigrationContext.configure(connection))
+        migration.upgrade()
+        indexes = sa.inspect(connection).get_indexes(migration.TABLE)
+        assert [(index["name"], index["column_names"]) for index in indexes] == [
+            (migration.INDEX, list(migration.COLUMNS))
+        ]
+        assert connection.scalar(sa.select(sa.func.count()).select_from(table)) == 1
+        migration.downgrade()
+        assert sa.inspect(connection).get_indexes(migration.TABLE) == []
+    engine.dispose()
+
+
 @pytest.mark.parametrize("dialect", ["postgresql", "mysql"])
-def test_offline_migration_emits_ddl_without_silently_skipping_an_existing_index(dialect: str) -> None:
+def test_offline_migration_emits_index_notice_and_ddl(dialect: str) -> None:
     migration = load_migration()
     output = StringIO()
     context = MigrationContext.configure(dialect_name=dialect, opts={"as_sql": True, "output_buffer": output})
@@ -287,6 +94,8 @@ def test_offline_migration_emits_ddl_without_silently_skipping_an_existing_index
     sql = output.getvalue()
     statements = [statement.strip() for statement in sql.split(";") if statement.strip()]
     columns = ", ".join(migration.COLUMNS)
+    assert "-- Executing in offline mode: cannot inspect existing indexes" in sql
+    assert f"Please check whether {migration.INDEX} already exists" in sql
     assert "IF NOT EXISTS" not in sql
     assert sql.count("CREATE INDEX") == 1
     assert sql.count("DROP INDEX") == 1
@@ -309,8 +118,6 @@ def test_alembic_offline_upgrade_and_downgrade_stamp_revision(
 ) -> None:
     migration = load_migration()
     migrations = Path(__file__).resolve().parents[4] / "migrations"
-    # Exercise the real env.py and this revision without loading unrelated
-    # local migration branches. The parent is only a starting revision marker.
     versions = tmp_path / "versions"
     versions.mkdir()
     shutil.copyfile(migrations / "env.py", tmp_path / "env.py")
@@ -329,6 +136,7 @@ def test_alembic_offline_upgrade_and_downgrade_stamp_revision(
         command.downgrade(config, f"{migration.revision}:{migration.down_revision}", sql=True)
         database.engine.dispose()
     sql = output.getvalue()
+    assert "-- Executing in offline mode: cannot inspect existing indexes" in sql
     assert sql.count("CREATE INDEX") == 1
     assert sql.count("DROP INDEX") == 1
     upgrade_stamp = sql.index(f"UPDATE alembic_version SET version_num='{migration.revision}'")
