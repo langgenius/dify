@@ -11,6 +11,7 @@ import logging
 import mimetypes
 import os
 from typing import TypedDict, override
+from urllib.parse import quote
 
 import pandas as pd
 from openpyxl import load_workbook
@@ -64,7 +65,12 @@ class ExcelExtractor(BaseExtractor):
 
     @override
     def extract(self) -> list[Document]:
-        """Load from Excel file in xls or xlsx format using Pandas and openpyxl."""
+        """Extract nonempty rows from a readable .xls or .xlsx workbook.
+
+        Precondition: the configured path points to a local Excel file.
+        Postcondition: XLSX web links retain their locations without fetching the URLs.
+        Workbook and image writer failures propagate to the caller.
+        """
         documents = []
         file_extension = os.path.splitext(self._file_path)[-1].lower()
 
@@ -99,6 +105,15 @@ class ExcelExtractor(BaseExtractor):
                                     target = getattr(cell.hyperlink, "target", None)
                                     if target:
                                         display_value = value if value is not None and str(value).strip() else target
+                                        # XLSX can split a web URL across the relationship and a cell location.
+                                        location = cell.hyperlink.location
+                                        if (
+                                            location
+                                            and "#" not in target
+                                            and target.lower().startswith(("http://", "https://"))
+                                        ):
+                                            fragment = quote(location.removeprefix("#"), safe="/?:@!$&'*,;=+%")
+                                            target = f"{target}#{fragment}"
                                         value = f"[{display_value}]({target})"
                                 cell_row = getattr(cell, "row", None)
                                 cell_column = getattr(cell, "column", None)
