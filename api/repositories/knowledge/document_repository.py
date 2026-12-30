@@ -21,6 +21,7 @@ from core.workflow.file_reference import resolve_local_file_record_id
 from domain.website_crawl.job_ref import StoredWebsiteSource
 from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id
 from libs.datetime_utils import naive_utc_now
+from libs.helper import escape_like_pattern
 from libs.pagination import paginate_query
 from models import Account
 from models.dataset import (
@@ -1601,7 +1602,8 @@ class SQLAlchemyDocumentRepository:
             )
             statement = apply_document_display_status_filter(statement, query.status)
             if query.search:
-                statement = statement.where(Document.name.like(f"%{query.search}%"))
+                escaped_search = escape_like_pattern(query.search)
+                statement = statement.where(Document.name.ilike(f"%{escaped_search}%", escape="\\"))
             direction = sa.desc if query.sort.startswith("-") else sa.asc
             sort = query.sort.removeprefix("-")
             if sort == "hit_count":

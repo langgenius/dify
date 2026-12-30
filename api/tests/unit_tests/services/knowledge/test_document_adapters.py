@@ -138,6 +138,22 @@ def test_listing_filters_by_complete_owner_chain(
     assert result["data"][0]["id"] == "matching"
 
 
+def test_listing_search_is_case_insensitive_and_treats_wildcards_literally(
+    operations: SQLAlchemyDocumentOperations, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                _document(id="match", name="Annual_Report.pdf"),
+                _document(id="wildcard-only", name="AnnualXReport.pdf"),
+            ]
+        )
+
+    result = operations.list_documents(REF, DocumentListFilter(search="annual_report"))
+
+    assert [document["id"] for document in result["data"]] == ["match"]
+
+
 @pytest.mark.parametrize(
     ("query", "expected_page", "expected_limit"),
     [
