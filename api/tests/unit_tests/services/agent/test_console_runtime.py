@@ -1,3 +1,4 @@
+from collections.abc import Generator
 from contextlib import contextmanager
 
 import pytest
@@ -223,11 +224,11 @@ class TestAgentPreviewRotation:
         observed: list[tuple[str, tuple[str, ...], int]] = []
 
         @contextmanager
-        def tracking_sessions(**kwargs: object):
+        def tracking_sessions(*, expire_on_commit: bool = False) -> Generator[Session]:
             nonlocal active_sessions
             active_sessions += 1
             try:
-                with sqlite_session_factory(**kwargs) as session:
+                with sqlite_session_factory(expire_on_commit=expire_on_commit) as session:
                     yield session
             finally:
                 active_sessions -= 1
@@ -239,7 +240,7 @@ class TestAgentPreviewRotation:
             return {"generated": True}
 
         runtime = AgentConsoleRuntime(
-            session_factory=tracking_sessions,
+            session_factory=tracking_sessions,  # pyrefly: ignore[bad-argument-type]
             preview_enabled=lambda: True,
             generate=generate,
             collect_resources=collect_resources,

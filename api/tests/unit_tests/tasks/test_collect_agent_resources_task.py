@@ -80,7 +80,7 @@ def test_collection_task_rejects_malformed_payload() -> None:
     with pytest.raises(ValidationError):
         collect_agent_resources.run(
             tenant_id="tenant-1",
-            binding_ids="binding-1",
+            binding_ids="binding-1",  # pyrefly: ignore[bad-argument-type]
             workspace_ids=[],
             home_snapshot_ids=[],
             purge_agent_ids=[],
