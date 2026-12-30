@@ -13,6 +13,7 @@ import { APP_UNAVAILABLE_PATH } from '@/features/app-access-error/document-const
 import { SystemFeaturesBootstrapBoundary } from '@/features/system-features/bootstrap-boundary'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { ThemeProvider } from '@/features/theme/provider'
+import { getMyAppsConsoleTheme } from '@/features/theme/theme'
 import dynamic from '@/next/dynamic'
 import { useParams, usePathname, useSearchParams } from '@/next/navigation'
 import { getRuntimeCspNonce } from '@/utils/csp-nonce'
@@ -161,6 +162,8 @@ function DocumentMetadataSync() {
 
 export default function RootLayout() {
   const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const consoleTheme = getMyAppsConsoleTheme(pathname, searchParams.toString())
   const nonce = IS_PROD ? getRuntimeCspNonce() : undefined
   const isServerFlaggedUnavailable = document.documentElement.dataset.appUnavailable === '1'
   const isErrorDocument = pathname === APP_UNAVAILABLE_PATH || isServerFlaggedUnavailable
@@ -172,7 +175,7 @@ export default function RootLayout() {
       {!isErrorDocument && <ReactScanLoader />}
       <div className="isolate">
         <JotaiProvider>
-          <ThemeProvider nonce={nonce}>
+          <ThemeProvider nonce={nonce} preferenceOverride={consoleTheme}>
             <NuqsAdapter>
               {isErrorDocument ? (
                 content

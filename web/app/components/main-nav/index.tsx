@@ -21,6 +21,7 @@ import { canViewContactsAtom } from '@/features/contacts/permissions'
 import { useMarketplace } from '@/features/marketplace/client'
 import { useCanViewSkills } from '@/features/skills/permissions'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { useThemePreference } from '@/features/theme/hooks'
 import Link from '@/next/link'
 import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
@@ -174,6 +175,7 @@ export function MainNavFooter({
     ...systemFeaturesQueryOptions(),
     select: ({ webapp_url }) => `${webapp_url}/my-apps`,
   })
+  const { preference } = useThemePreference()
   const visitedAppsLabel = t(($) => $['mainNav.visitedApps'], { ns: 'navigation' })
 
   return (
@@ -185,7 +187,7 @@ export function MainNavFooter({
           </div>
           <MainNavLink
             item={{
-              href: visitedAppsHref,
+              href: `${visitedAppsHref}?console_theme=${preference}`,
               label: visitedAppsLabel,
               active: () => false,
               icon: 'i-ri-apps-2-line',

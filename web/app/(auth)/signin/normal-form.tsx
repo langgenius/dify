@@ -50,9 +50,16 @@ function NormalForm() {
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const isEndUser = isEndUserSignIn(searchParams)
   const accountInput = getEndUserLoginContext(searchParams, systemFeatures.webapp_url)
-  const accountSession = useQuery(
+  // A portal probe can issue a new login code from the still-active Console session.
+  // Wait for an explicit login after logout or a failed OAuth return.
+  const promptLogin =
+    accountInput?.code_challenge &&
+    !accountInput.app_code &&
+    (searchParams.get('prompt') === 'login' || searchParams.has('message'))
+  const probeInput = promptLogin ? null : accountInput
+  const sessionQuery = useQuery(
     consoleQuery.login.get.queryOptions({
-      input: accountInput ? { query: accountInput } : skipToken,
+      input: probeInput ? { query: probeInput } : skipToken,
       meta: { errorToast: false },
       staleTime: 0,
       gcTime: 0,
@@ -60,6 +67,7 @@ function NormalForm() {
       refetchOnWindowFocus: false,
     }),
   )
+  const accountSession = probeInput ? sessionQuery : null
   const queryString = searchParams.toString()
   const signupHref = queryString ? `/signup?${queryString}` : '/signup'
   const message = decodeURIComponent(searchParams.get('message') || '')
@@ -76,10 +84,10 @@ function NormalForm() {
   })
   const isLoggedIn = !isInviteLink && !!userResp && !probeError
   const accountCallback = getEndUserAccountRedirectUrl(
-    accountSession.data?.redirect_url,
-    accountInput,
+    accountSession?.data?.redirect_url,
+    probeInput,
     systemFeatures.webapp_url,
-    accountSession.data?.login_code,
+    accountSession?.data?.login_code,
   )
   const endUserHandoffRef = useRef<EndUserHandoff | null>(null)
   const isNonCloudEdition =
@@ -123,18 +131,18 @@ function NormalForm() {
     !hasSocialLogin && !hasEmailCodeLogin && !hasEmailPasswordLogin && !hasSsoLogin
   const allMethodsAreDisabled = noLoginMethodsConfigured || isInviteCheckError
   const shouldRedirectLoggedInUser = isEndUser
-    ? Boolean(accountSession.data?.logged_in && accountCallback)
+    ? Boolean(accountSession?.data?.logged_in && accountCallback)
     : isInviteLink
       ? isInvitationForCurrentAccount
       : isLoggedIn
   const isLoading =
     shouldRedirectLoggedInUser ||
-    (isEndUser && Boolean(accountInput) && accountSession.isPending) ||
+    accountSession?.isPending ||
     (isInviteLink && isInviteCheckLoading)
 
   useEffect(() => {
     if (isEndUser) {
-      if (!accountSession.data?.logged_in || !accountCallback) return
+      if (!accountSession?.data?.logged_in || !accountCallback) return
 
       const oauthStatus = searchParams.get(OAUTH_NEW_USER_PARAM)
       if (endUserHandoffRef.current?.href !== accountCallback) {
@@ -179,7 +187,7 @@ function NormalForm() {
 
     replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
   }, [
-    accountSession.data,
+    accountSession?.data,
     accountCallback,
     accountInput?.app_code,
     accountInput?.code_challenge,
@@ -198,8 +206,8 @@ function NormalForm() {
   if (
     isEndUser &&
     (!accountInput ||
-      accountSession.isError ||
-      (accountSession.data?.logged_in && !accountCallback))
+      accountSession?.isError ||
+      (accountSession?.data?.logged_in && !accountCallback))
   )
     return <AppUnavailable isUnknownReason />
 

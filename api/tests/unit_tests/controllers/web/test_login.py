@@ -397,14 +397,24 @@ def test_login_endpoints_reject_disabled_login_method(
     assert response.status_code == 403
 
 
-def test_logout_expires_the_webapp_cookie_with_legacy_sso_same_site(app: Flask, context: RequestContext) -> None:
-    with app.test_request_context("/logout", method="POST"):
-        response = unwrap(LogoutApi.post)(LogoutApi(), context)
+# spec: webapp-auth-and-passport/my-apps-logout-prevents-silent-console-sign-in
+@pytest.mark.parametrize(("scheme", "same_site", "secure"), [("http", "Lax", False), ("https", "None", True)])
+def test_logout_expires_the_webapp_cookie_with_compatible_same_site(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, scheme: str, same_site: str, secure: bool
+) -> None:
+    origin = f"{scheme}://apps.example.com"
+    apply_config_overrides(monkeypatch, CONSOLE_WEB_URL=origin, CONSOLE_API_URL=origin)
+    monkeypatch.setattr(console_wraps, "_is_setup_completed", lambda: True)
+    Api(app).add_resource(LogoutApi, "/logout")
+
+    response = app.test_client().post("/logout", base_url=origin)
 
     assert response.get_json() == {"result": "success"}
     (cookie,) = response.headers.getlist("Set-Cookie")
     assert "webapp_access_token=;" in cookie
-    assert "SameSite=None" in cookie
+    assert "Expires=Thu, 01 Jan 1970 00:00:00 GMT" in cookie
+    assert f"SameSite={same_site}" in cookie
+    assert ("; Secure" in cookie) is secure
 
 
 @pytest.mark.parametrize("valid_login", [True, False])

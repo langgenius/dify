@@ -16,7 +16,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, setupFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/next-navigation'
 import CheckCode from '../check-code/page'
-import NormalForm from '../normal-form'
+import SignInPage from '../sign-in-page'
 
 const mocks = vi.hoisted(() => ({
   searchParams: new URLSearchParams(),
@@ -97,7 +97,7 @@ async function showSignin(
   const { NavigationProvider } = navigation
   return render(
     <Wrapper>
-      <NavigationProvider>{code ? <CheckCode /> : <NormalForm />}</NavigationProvider>
+      <NavigationProvider>{code ? <CheckCode /> : <SignInPage />}</NavigationProvider>
     </Wrapper>,
   )
 }
@@ -216,8 +216,34 @@ it('returns email-code login through signin with its personal destination intact
   expect(mocks.redirect.mock.calls[1]![0].href).toBe(accountDestinationHref())
 })
 
+// spec: webapp-auth-and-passport/my-apps-logout-prevents-silent-console-sign-in
+it('offers login methods after My Apps logout and refresh without reusing the active Console session', async () => {
+  loginStatus.mockReturnValue({
+    logged_in: true,
+    redirect_url: `${appFeatures.webapp_url}${destination}`,
+    login_code: 'console-login',
+  })
+  mocks.searchParams.set('prompt', 'login')
+  mocks.searchParams.set('code_challenge', 'b'.repeat(43))
+  const initial = await showSignin(false, appFeatures)
+  await expect.element(initial.getByLabelText('login.password')).toBeVisible()
+  await expect.element(initial.getByRole('link', { name: 'login.withGitHub' })).toBeVisible()
+  await initial.getByRole('button', { name: 'login.useVerificationCode' }).click()
+  await expect
+    .element(initial.getByRole('button', { name: 'login.signup.verifyMail' }))
+    .toBeVisible()
+  await initial.unmount()
+
+  const screen = await showSignin(false, appFeatures)
+  await expect.element(screen.getByLabelText('login.password')).toBeVisible()
+  expect(requests).toEqual([])
+  expect(mocks.redirect).not.toHaveBeenCalled()
+})
+
 it('preserves the My Apps challenge across password login and returns the one-use code', async () => {
   const challenge = 'b'.repeat(43)
+  mocks.searchParams.set('prompt', 'login')
+  authenticated = true
   mocks.searchParams.set('code_challenge', challenge)
   mocks.searchParams.set('code_challenge_method', 'S256')
   setWebAppAccessToken('legacy-bearer')
@@ -230,6 +256,7 @@ it('preserves the My Apps challenge across password login and returns the one-us
   const resume = new URL(mocks.redirect.mock.calls[0]![0].href)
   expect(resume.searchParams.get('redirect_url')).toBe(destination)
   expect(resume.searchParams.get('code_challenge')).toBe(challenge)
+  expect(resume.searchParams.has('prompt')).toBe(false)
   await screen.unmount()
 
   mocks.searchParams = resume.searchParams
@@ -242,7 +269,8 @@ it('preserves the My Apps challenge across password login and returns the one-us
   await showSignin(false, appFeatures)
 
   await expect.poll(() => mocks.redirect.mock.calls.length).toBe(2)
-  expect(requests[2]!.query).toEqual({
+  expect(requests.map((request) => request.method)).toEqual(['POST', 'GET'])
+  expect(requests[1]!.query).toEqual({
     mode: 'end_user',
     redirect_url: destination,
     code_challenge: challenge,
@@ -254,6 +282,26 @@ it('preserves the My Apps challenge across password login and returns the one-us
   expect(callback.searchParams.get('search')).toBe('hello world')
   expect(callback.searchParams.get('login_code')).toBe('one-use-portal-code')
   expect(getWebAppAccessToken()).toBe('legacy-bearer')
+})
+
+it('keeps My Apps signed out when OAuth returns an error after logout', async () => {
+  mocks.searchParams.set('prompt', 'login')
+  mocks.searchParams.set('code_challenge', 'c'.repeat(43))
+  const screen = await showSignin(false, appFeatures)
+  const github = screen.getByRole('link', { name: 'login.withGitHub' })
+  await expect.element(github).toBeVisible()
+  const oauth = new URL(github.element().getAttribute('href')!)
+  const resume = new URL(oauth.searchParams.get('redirect_url')!, location.origin)
+  expect(resume.searchParams.has('prompt')).toBe(false)
+  expect(resume.searchParams.get('code_challenge')).toBe('c'.repeat(43))
+  await screen.unmount()
+
+  mocks.searchParams = resume.searchParams
+  mocks.searchParams.set('message', 'OAuth failed')
+  const retry = await showSignin(false, appFeatures)
+  await expect.element(retry.getByLabelText('login.password')).toBeVisible()
+  expect(requests).toEqual([])
+  expect(mocks.redirect).not.toHaveBeenCalled()
 })
 
 it('preserves personal mode and the complete return URL across OAuth', async () => {

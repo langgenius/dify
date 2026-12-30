@@ -152,6 +152,14 @@ An Account with a Web-only Account login cookie SHALL be able to list accessible
 - **WHEN** the Account requests a page of `recent` apps
 - **THEN** the Chatflow entry reports `connection_status: "not_configured"`
 
+#### Scenario: My Apps follows the console appearance from Visited apps
+
+- **GIVEN** the console and a standalone Web App have different appearance preferences
+- **WHEN** a member opens Visited apps from the console, including across domains
+- **THEN** My Apps uses the console preference from the first visible loading screen through the app list, including after sign-in and refresh
+- **AND** when the console follows the system, My Apps responds to system appearance changes
+- **AND** the standalone Web App keeps its own preference, which still applies when opening My Apps directly without a console preference
+
 #### Scenario: EE - Filtered personal app list fills pages across denied candidates without leaking counts
 
 - **GIVEN** an authenticated Web Account in an Enterprise deployment where several recent Web Apps deny access to that Account
@@ -163,6 +171,17 @@ An Account with a Web-only Account login cookie SHALL be able to list accessible
 - **GIVEN** an Account has a Web App in its `recent` and `favorites` lists with existing conversation history
 - **WHEN** the Account removes that app from its personal lists and later completes an accepted execution on the same Web App
 - **THEN** removal clears it from `recent` and `favorites` without deleting its conversations, and the new execution restores the app to `recent`
+
+### Requirement: Sign out of My Apps independently of the Console
+
+Explicitly signing out of My Apps SHALL end the Web App session and immediately offer the configured End User sign-in methods while leaving the Console session active. The portal SHALL require a new sign-in before reusing an identity in that browser.
+
+#### Scenario: My Apps logout prevents silent Console sign-in
+
+- **GIVEN** an Account signed in to both the Console and My Apps
+- **WHEN** the user signs out of My Apps, refreshes, navigates back, or reopens Visited apps from Studio
+- **THEN** the user can sign in directly without switching accounts or signing out of the Console
+- **AND** the portal does not restore the previous identity until the user signs in, then returns to the requested My Apps view
 
 ### Requirement: Discover claimable Guest Passports
 

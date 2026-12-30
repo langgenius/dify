@@ -1797,6 +1797,8 @@ export const login = {
 }
 
 /**
+ * Expire only the Web App cookie on logout, even when the caller has no active session
+ *
  * Logout user from web application
  */
 export const post33 = oc
@@ -1806,6 +1808,7 @@ export const post33 = oc
     method: 'POST',
     operationId: 'postLogout',
     path: '/logout',
+    summary: 'Expire only the Web App cookie on logout, even when the caller has no active session',
     tags: ['web'],
   })
   .output(zPostLogoutResponse)
