@@ -76,6 +76,8 @@ FROM python:3.13-slim-bookworm AS production
 ARG NODE_VERSION=24.24.0
 ARG PNPM_VERSION=12.30.1
 ARG UV_VERSION=0.13.4
+# pip vendors urllib3 and msgpack; the version in the base image bundles outdated copies.
+ARG PIP_VERSION=26.3.1
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -115,7 +117,7 @@ RUN apt-get update \
     && npm cache clean --force \
     && rm -rf /var/lib/apt/lists/*
 
-RUN python -m pip install --no-cache-dir "uv==${UV_VERSION}"
+RUN python -m pip install --no-cache-dir --upgrade "pip==${PIP_VERSION}" "uv==${UV_VERSION}"
 
 # Go binaries
 COPY --from=go-builder /bin/shellctl /usr/local/bin/shellctl

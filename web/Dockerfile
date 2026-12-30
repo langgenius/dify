@@ -53,6 +53,10 @@ RUN DIFY_SKIP_I18N_ANALYSIS=true pnpm build && pnpm precompress
 # production stage
 FROM base AS production
 
+# Pick up Alpine fixes newer than the node image, and drop npm: only node runs here.
+RUN apk upgrade --no-cache \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
+
 ENV NODE_ENV=production
 ENV DEPLOY_ENV=PRODUCTION
 ENV CONSOLE_API_URL=http://127.0.0.1:5001

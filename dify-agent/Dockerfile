@@ -18,7 +18,9 @@ WORKDIR /app/api
 # Install uv
 ENV UV_VERSION=0.13.4
 
-RUN pip install --no-cache-dir uv==${UV_VERSION}
+# pip vendors urllib3 and msgpack; the version in the base image bundles outdated copies.
+ARG PIP_VERSION=26.3.1
+RUN pip install --no-cache-dir --upgrade pip==${PIP_VERSION} uv==${UV_VERSION}
 
 
 FROM base AS packages
