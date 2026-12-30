@@ -14,7 +14,10 @@ Agent Stub router is mounted only when direct access is enabled (``channel_mode
 != "tunnel"`` and ``agent_stub_api_base_url`` is configured); whenever tunnel
 dispatch is enabled (``channel_mode != "direct"``), an embedded in-process
 FastAPI sub-app without a JWE codec is injected into run services and binding
-file operations. Process-level platform Logfire instrumentation is configured
+file operations. Startup also configures idempotent single-line structured JSON
+stderr logging on the ``dify_agent`` logger hierarchy via
+``configure_agent_logging()`` when no handlers are already attached, keeping
+propagation enabled. Process-level platform Logfire instrumentation is configured
 at app construction time. Logfire-platform export is token-gated; standard OTLP
 export follows the SDK environment configuration, including server dotenv
 files. Agent trajectory export is a separate opt-in Logfire instance owned by
@@ -38,6 +41,7 @@ from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.runtime.context import Services
 from dify_agent.runtime.run_scheduler import RunScheduler
 from dify_agent.server.auth import create_bearer_token_dependency
+from dify_agent.server.logging_config import configure_agent_logging
 from dify_agent.server.observability import (
     configure_agent_observability,
     configure_application_observability,
@@ -59,6 +63,7 @@ from dify_agent.storage.redis_run_store import RedisRunStore
 def create_app(settings: ServerSettings | None = None) -> FastAPI:
     """Build the FastAPI app with one shared Redis store and local scheduler."""
     resolved_settings = settings or ServerSettings()
+    configure_agent_logging()
     state: dict[str, object] = {}
 
     def get_knowledge_store() -> RedisKnowledgeSessionStore:
