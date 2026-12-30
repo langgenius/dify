@@ -1,13 +1,11 @@
-'use client'
-
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { toExternalAgentOverview } from '../model'
@@ -18,7 +16,7 @@ import { ExternalAgentIdentity } from './identity'
 
 export function ExternalAgentOverviewPage({ agentId }: { agentId: string }) {
   const { t } = useTranslation(['agentRoster'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const workspace = useAtomValue(currentWorkspaceAtom)
   const workspaceLoading = useAtomValue(currentWorkspaceLoadingAtom)
   const canRead = !workspaceLoading && ['owner', 'admin', 'editor'].includes(workspace.role)
@@ -31,8 +29,8 @@ export function ExternalAgentOverviewPage({ agentId }: { agentId: string }) {
   const denied = !canRead || status === 403
   const missing = status === 404 || status === 410
   useEffect(() => {
-    if (missing) router.replace('/agents?agent_type=external')
-  }, [missing, router])
+    if (missing) void navigate('/agents?agent_type=external', { replace: true })
+  }, [missing, navigate])
   useDocumentTitle(
     (denied || missing ? undefined : detail.data?.asset.name) ??
       t(($) => $['external.overview.title']),

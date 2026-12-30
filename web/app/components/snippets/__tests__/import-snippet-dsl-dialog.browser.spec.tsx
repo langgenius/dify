@@ -1,5 +1,5 @@
 import type { SnippetWorkflowResponse } from '@dify/contracts/api/console/snippets/types.gen'
-import type { TestNavigation } from '@/test/next-navigation'
+import type { TestNavigation } from '@/test/navigation'
 import { Toaster } from '@langgenius/dify-ui/toast'
 import { useState } from 'react'
 import { onTestFinished } from 'vite-plus/test'
@@ -13,7 +13,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { apiError, installFakeApi } from '@/test/fake-api'
 import { createSnippetImportResponseFixture } from '@/test/fixtures/snippet'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import ImportSnippetDSLDialog from '../import-snippet-dsl-dialog'
 
 let navigation: TestNavigation

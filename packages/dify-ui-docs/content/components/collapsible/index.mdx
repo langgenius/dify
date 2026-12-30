@@ -17,7 +17,7 @@ import { CollapsibleHiddenUntilFoundDemo } from './demos/hidden-until-found'
 - Keep sibling controls outside the trigger rather than nesting buttons or shrinking the trigger to a small icon. Compose [`IconButton`](/components/icon-button) only for a standalone toolbar toggle (such as a search icon opening an inline bar), with `aria-label` or `aria-labelledby`.
 - When a collapsible introduces a page section, wrap `CollapsibleTrigger` in the appropriate heading level (`<h2>`–`<h6>`) so screen reader users can navigate by heading. Never place a heading inside the trigger.
 - Drive indicator state from `data-panel-open` on the trigger instead of mirroring `open` in React state. Place the disclosure chevron next to the label rather than pushing it to the opposite edge of a wide row.
-- `CollapsiblePanel` animates its height. Put padding on a child of the panel, not on the panel itself, so the closed panel collapses to zero height.
+- Put padding on a child of `CollapsiblePanel`, not on the panel itself, so the panel closes to zero height.
 - Several collapsibles open independently. Each section owns its own root and trigger.
 - Closed panels unmount by default. Add `keepMounted` only when collapsed children must preserve DOM or uncontrolled form state.
 

@@ -4,11 +4,19 @@ import type {
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import type { ConsolePolicies, ConsoleQuery } from './types'
+import isEqual from 'fast-deep-equal'
 import { getHttpErrorStatus, isNotFoundError } from '@/service/http-error'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { addCreatedKeyToLists, logExportMutationPolicies } from './shared'
 
 export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agent'] {
+  const refreshPublishedAgents = (client: QueryClient) => {
+    const queryKey = consoleQuery.agent.inviteOptions.get.key()
+    // Keep visible avatars and roles in place while the newly published entries load.
+    client.removeQueries({ queryKey, type: 'inactive' })
+    void invalidateQueryKeys(client, [queryKey])
+  }
+
   const difyctlPatMutationOptions = {
     mutationOptions: {
       onSuccess: async (
@@ -400,22 +408,37 @@ export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agen
         },
       },
       composer: {
+        callAgents: {
+          references: {
+            get: { queryOptions: { staleTime: 0 } },
+          },
+        },
         put: {
           mutationOptions: {
             onSuccess: async (composerState, variables, _onMutateResult, context) => {
+              const input = { params: variables.params }
               const composerKey = consoleQuery.agent.byAgentId.composer.get.queryKey({
-                input: { params: { agent_id: variables.params.agent_id } },
+                input,
               })
               if (context.client.isFetching({ queryKey: composerKey, exact: true }))
                 await context.client.cancelQueries({ queryKey: composerKey, exact: true })
+              const previousCalls = context.client.getQueryData(composerKey)?.agent_soul.call_agents
               context.client.setQueryData(composerKey, composerState)
+              if (!isEqual(previousCalls ?? [], composerState.agent_soul.call_agents ?? [])) {
+                void invalidateQueryKeys(
+                  context.client,
+                  [
+                    consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryKey({
+                      input,
+                    }),
+                  ],
+                  { exact: true },
+                )
+              }
               void invalidateQueryKeys(context.client, [consoleQuery.agent.get.key()])
               if (variables.body.save_strategy !== 'save_as_new_version') return
 
-              void invalidateQueryKeys(context.client, [consoleQuery.agent.inviteOptions.get.key()])
-              context.client.removeQueries({
-                queryKey: consoleQuery.agent.inviteOptions.get.key(),
-              })
+              refreshPublishedAgents(context.client)
             },
           },
         },
@@ -444,10 +467,7 @@ export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agen
                     publishResult.draft === undefined ? composerState.draft : publishResult.draft,
                 }
               })
-              void invalidateQueryKeys(context.client, [consoleQuery.agent.inviteOptions.get.key()])
-              context.client.removeQueries({
-                queryKey: consoleQuery.agent.inviteOptions.get.key(),
-              })
+              refreshPublishedAgents(context.client)
               const input = { params: { agent_id: variables.params.agent_id } }
               // The publish bar's success panel links the web app from the reloaded detail.
               return invalidateQueryKeys(context.client, [

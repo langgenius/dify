@@ -16,12 +16,12 @@ Show at most one toast for one user action. When an action succeeds with a warni
 
 The type says whether the thing the user asked for happened.
 
-| Type      | Meaning                                                                              | Example                                                   |
-| --------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------- |
-| `success` | It happened as asked, and the result is not on screen.                               | An export finished; reindexing started.                   |
-| `warning` | It happened, but incompletely or with a side effect the user should know about.      | An import completed with warnings.                        |
-| `error`   | It did not happen.                                                                   | A request failed.                                         |
-| `info`    | Something the user did not trigger happened, and it needs no response from the user. | A collaborator restored a version of the shared workflow. |
+| Type      | Meaning                                                                                | Example                                                   |
+| --------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `success` | It happened as asked, and the result is not on screen.                                 | An export finished; reindexing started.                   |
+| `warning` | It happened only in part, is held up, or has a side effect the user should know about. | An import completed with warnings.                        |
+| `error`   | It did not happen.                                                                     | A request failed.                                         |
+| `info`    | Something the user did not trigger happened, and it needs no response from the user.   | A collaborator restored a version of the shared workflow. |
 
 A toast is not the place to explain why an action is unavailable. When a precondition is not met, such as missing permission, a response still in progress, or a feature that is not available, prevent the action at the control instead: disable it, keep it focusable, and give the reason in a tooltip or inline text next to it.
 
@@ -38,15 +38,13 @@ A success toast is appropriate when the result is not on screen: a background jo
 
 ## Errors
 
-- The query client reports failed requests once, at the cache; see [query error toasts]. The request layer shows no error toasts.
-  - The message comes from [`describeRequestError`]: a translated `requestErrors` entry for the error's `code`, the server's message for a code whose text is upstream detail, then the server's message for a code the catalog does not know, then generic text for the kind of failure (network, timeout, rate limit, server error).
-  - A failed mutation shows that message. Set `meta: { errorMessage }` to give it the mutation's own text for codes the catalog does not know; a cataloged code keeps its translated text. Do not add a second toast for the same failure in `catch` or `onError`.
-  - A failed query shows that message, on its first load and on a background refetch alike, but only when the code or the server explains the failure. A polling query shows a given message once per 10 seconds. When the owner renders its own error state, set `meta: { errorToast: false }` on the query.
-  - Sign-in failures (401), app-access errors and other failures the request layer already presents are never reported again.
-- When a business flow owns the error feedback, set `meta: { errorToast: false }` on its mutation or query and present the failure once at that business boundary. Prefer inline errors; use a business-specific toast only when the feedback cannot live where the user acted. For multi-request actions, let the business flow choose one message for the overall result. An opted-out request with no other error presentation fails without any feedback.
-- A request called outside TanStack Query, such as a direct `consoleClient` call, has no automatic toast. Run a user action through a mutation, or present its failure where it is caught; `reportRequestError(error, fallback)` reports it like the mutation cache, and also reports a network failure, timeout or other exception with generic text. Event streams and uploads report through their own error callbacks.
-- Failures that are not failed requests, such as a rejected clipboard write or a client-side exception, still need their own feedback.
-- When choosing the business error, preserve the actionable reason. Use [`useRequestErrorMessage`]`(error, fallback)`, `useRequestErrorDescriber()` or `describeRequestError(error, { t, fallback })`: a known code gets its translated text, upstream detail stays, and the caller's translated `fallback` replaces the server's text only for codes the catalog does not know. Add a `requestErrors` entry when the backend documents a new code. Opting a request out of the toast must not hide details such as name conflicts, quota limits, unsupported file types, or permission requirements.
+The code defines which failures are reported automatically, what `meta` changes, and which text is shown: see [query error toasts] and [request error messages]. These rules decide who presents a failure.
+
+- Present a failure once. Do not add a toast in `catch` or `onError` for a failure the query client already reports.
+- Run a user action through a mutation. When a request runs outside TanStack Query, its caller presents the failure, unless the helper that runs it already does, as event streams do.
+- When a business flow owns the error feedback, opt its requests out of the automatic toast and present the failure at that business boundary. Prefer inline errors; use a business-specific toast only when the feedback cannot live where the user acted. For multi-request actions, let the business flow choose one message for the overall result. An opted-out request with no other error presentation fails without any feedback.
+- Preserve the actionable reason, such as a name conflict, a quota limit, an unsupported file type, or a permission requirement. Take the text of a failed request from [`useRequestErrorMessage`] or the resolver behind it instead of replacing it with a generic message.
+- Failures that are not failed requests, such as a rejected clipboard write or a client-side exception, need their own feedback.
 - Client-side validation belongs at the field through the [form contract], never in a toast.
 
 ## Actions
@@ -56,15 +54,15 @@ A toast action is a shortcut, not the only path to an outcome; see the [Dify UI 
 - Dismiss the toast (`toast.dismiss(id)`) when its action or link completes.
 - Prefer self-contained action callbacks (passing explicit IDs or routing via a link) over unmount cleanup. Only persistent (`timeout: 0`) or surface-bound toasts need to dismiss their stable `id` when their owner unmounts or changes identity.
 - Deduplicate repeated notifications for the same subject with a stable `id`, and include a `description` when similar action toasts can stack.
-- Keep `description` to phrasing content only (no block elements such as `<div>`), because `description` renders inside a `<p>`. Use `actionProps` for button commands and inline links for navigation.
+- Keep `description` to phrasing content, such as text and links. Use `actionProps` for a command and an inline link for navigation.
 
 ## Existing Code
 
-Many existing calls predate these rules and are migrated in batches. Do not copy them into new code, and do not remove an error toast without confirming the query cache covers that failure.
+Many existing calls predate these rules. Do not copy them into new code, and do not remove an error toast without confirming the query cache covers that failure.
 
 [CopyFeedback]: ../app/components/base/copy-feedback/index.tsx
 [Dify UI Toast contract]: ../../packages/dify-ui-docs/content/components/toast/index.mdx
-[`describeRequestError`]: ../service/request-error-message.ts
 [`useRequestErrorMessage`]: ../service/use-request-error-message.ts
 [form contract]: ../../packages/dify-ui-docs/content/guides/forms/index.mdx
 [query error toasts]: ../app/query-error-toast.ts
+[request error messages]: ../service/request-error-message.ts

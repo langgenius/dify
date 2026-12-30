@@ -9,12 +9,12 @@ import {
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
-import { useIsClient } from 'foxact/use-is-client'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
-import { useNewKnowledgeGuideDismissedValue, useSetNewKnowledgeGuideDismissed } from './storage'
+import { useStorageValue } from '@/utils/storage'
+import { newKnowledgeGuideDismissedStorage } from './storage'
 
 export type KnowledgeViewSwitcherProps = {
   value: 'classic' | 'agent'
@@ -24,15 +24,13 @@ export type KnowledgeViewSwitcherProps = {
 export function KnowledgeViewSwitcher({ value, onChange }: KnowledgeViewSwitcherProps) {
   const { t } = useTranslation(['knowledgeSpace', 'dataset'])
   const docLink = useDocLink()
-  const guideDismissed = useNewKnowledgeGuideDismissedValue()
-  const setGuideDismissed = useSetNewKnowledgeGuideDismissed()
-  const isClient = useIsClient()
+  const guideDismissed = useStorageValue(newKnowledgeGuideDismissedStorage)
   const [guideOpenOverride, setGuideOpenOverride] = useState<boolean | null>(null)
   const gotItRef = useRef<HTMLButtonElement>(null)
-  const guideOpen = isClient && (guideOpenOverride ?? !guideDismissed)
+  const guideOpen = guideOpenOverride ?? !guideDismissed
 
   const dismissGuide = () => {
-    setGuideDismissed(true)
+    newKnowledgeGuideDismissedStorage.set(true)
     setGuideOpenOverride(false)
   }
 

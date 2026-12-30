@@ -5,6 +5,8 @@ import {
   buildAppListQueryInput,
 } from '@/app/components/apps/queries'
 import { datasetListInfiniteOptions } from '@/app/components/datasets/list/queries'
+import { learnDifyQueryOptions } from '@/app/components/explore/learn-dify/queries'
+import { LEARN_DIFY_HIDDEN_STORAGE_KEY } from '@/app/components/explore/learn-dify/storage'
 import { publishedAppsInfiniteOptions } from '@/app/components/explore/published-apps/queries'
 import { difyRosterInfiniteOptions } from '@/features/agent-v2/roster/queries'
 import {
@@ -14,225 +16,98 @@ import {
 } from '@/features/home/queries'
 import { skillsListInfiniteOptions } from '@/features/skills/list/queries'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { canPrefetchStaticRoute, prefetchStaticRouteQueries } from '../route-prefetch'
+import { consoleQuery } from '@/service/console'
+import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { getLinkQueries } from '../route-prefetch'
 
-const createQueryClient = () =>
-  new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, staleTime: Infinity },
-    },
-  })
+vi.mock('@/features/agent-v2/feature-flag', () => ({ isAgentV2Enabled: () => true }))
 
-describe('canPrefetchStaticRoute', () => {
-  it('returns true only for other prefetchable console static routes', () => {
-    expect(canPrefetchStaticRoute('/apps?category=workflow', '/datasets')).toBe(true)
-    expect(canPrefetchStaticRoute('/', '/apps')).toBe(true)
-    expect(canPrefetchStaticRoute('/datasets', '/apps')).toBe(true)
-    expect(canPrefetchStaticRoute('/agents', '/apps')).toBe(true)
-    expect(canPrefetchStaticRoute('/skills', '/apps')).toBe(true)
-    expect(canPrefetchStaticRoute('/published-apps', '/apps')).toBe(true)
+const getKeys = (href: string, queryClient = new QueryClient()) =>
+  getLinkQueries(href, { queryClient, locale: 'en-US' }).map(({ queryKey }) => queryKey)
 
-    expect(canPrefetchStaticRoute('/apps', '/apps')).toBe(false)
-    expect(canPrefetchStaticRoute('/apps?category=workflow', '/apps')).toBe(false)
-    expect(canPrefetchStaticRoute('/my-apps', '/connections')).toBe(false)
-    expect(canPrefetchStaticRoute('https://example.com/apps', '/')).toBe(false)
-    expect(canPrefetchStaticRoute('//example.com/apps', '/')).toBe(false)
-  })
+const studioQuery = buildAppListQueryInput({
+  category: 'workflow',
+  creatorIDs: [],
+  keywords: '',
+  sort_by: 'last_modified',
+  tagIDs: ['t1', 't2'],
 })
 
-describe('prefetchStaticRouteQueries', () => {
-  it('prefetches studio apps and starred apps with parsed remembered query params', () => {
-    const queryClient = createQueryClient()
-    const prefetch = vi.fn()
-    const prefetchInfinite = vi.fn()
-
-    prefetchStaticRouteQueries({
-      queryClient,
-      href: '/apps?category=workflow&tagIDs=t1;t2',
-      currentPathname: '/datasets',
-      locale: 'en-US',
-      prefetch,
-      prefetchInfinite,
-    })
-
-    const expectedInput = buildAppListQueryInput({
-      category: 'workflow',
-      creatorIDs: [],
-      keywords: '',
-      sort_by: 'last_modified',
-      tagIDs: ['t1', 't2'],
-    })
-
-    expect(prefetchInfinite).toHaveBeenCalledWith(
-      expect.objectContaining({
-        queryKey: appsListInfiniteOptions(expectedInput).queryKey,
+it.each([
+  {
+    href: '/apps?category=workflow&tagIDs=t1;t2',
+    queries: [appsListInfiniteOptions(studioQuery), appsStarredQueryOptions(studioQuery)],
+  },
+  {
+    href: '/datasets?creator_ids=u1',
+    queries: [
+      datasetListInfiniteOptions({
+        creatorIds: ['u1'],
+        includeAll: false,
+        keyword: '',
+        tagIds: [],
       }),
-    )
-    expect(prefetch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        queryKey: appsStarredQueryOptions(expectedInput).queryKey,
+    ],
+  },
+  {
+    href: '/agents?filter=drafts',
+    queries: [
+      difyRosterInfiniteOptions({
+        keyword: '',
+        tagIds: [],
+        createdByMe: false,
+        filter: 'drafts',
+        sortBy: 'last_modified',
       }),
-    )
-  })
+    ],
+  },
+  { href: '/skills', queries: [skillsListInfiniteOptions({ keyword: '', selectedTags: [] })] },
+  {
+    href: '/published-apps',
+    queries: [publishedAppsInfiniteOptions({ category: 'all', sortBy: 'recently_created' })],
+  },
+  {
+    href: '/integrations/model-provider',
+    queries: [consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions()],
+  },
+])('requests what $href shows first, with its filters', ({ href, queries }) => {
+  expect(getKeys(href)).toEqual(queries.map(({ queryKey }) => queryKey))
+})
 
-  it('prefetches home queries including banners only when system features enable them', () => {
-    const queryClient = createQueryClient()
-    const prefetch = vi.fn()
-    const prefetchInfinite = vi.fn()
+it('requests the home banners only when they are on', () => {
+  const home = [homeExploreAppsQueryOptions('en-US'), homeRecentAppsQueryOptions()]
+  expect(getKeys('/')).toEqual(home.map(({ queryKey }) => queryKey))
 
-    prefetchStaticRouteQueries({
-      queryClient,
-      href: '/',
-      currentPathname: '/apps',
-      locale: 'zh-Hans',
-      prefetch,
-      prefetchInfinite,
-    })
+  const queryClient = new QueryClient()
+  queryClient.setQueryData(
+    systemFeaturesQueryOptions().queryKey,
+    createSystemFeaturesFixture({ enable_explore_banner: true, enable_learn_app: false }),
+  )
+  expect(getKeys('/', queryClient)).toEqual(
+    [...home, homeExploreBannersQueryOptions('en-US')].map(({ queryKey }) => queryKey),
+  )
+})
 
-    expect(prefetch).toHaveBeenCalledTimes(2)
-    expect(prefetch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        queryKey: homeExploreAppsQueryOptions('zh-Hans').queryKey,
-      }),
-    )
-    expect(prefetch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        queryKey: homeRecentAppsQueryOptions().queryKey,
-      }),
-    )
+it('requests the home lessons only when they are on and not hidden', () => {
+  const queryClient = new QueryClient()
+  queryClient.setQueryData(
+    systemFeaturesQueryOptions().queryKey,
+    createSystemFeaturesFixture({ enable_learn_app: true }),
+  )
+  const { queryKey } = learnDifyQueryOptions('en-US')
+  expect(getKeys('/', queryClient)).toContainEqual(queryKey)
 
-    prefetch.mockClear()
-    queryClient.setQueryData(systemFeaturesQueryOptions().queryKey, {
-      enable_explore_banner: true,
-    } as never)
+  localStorage.setItem(LEARN_DIFY_HIDDEN_STORAGE_KEY, 'true')
+  expect(getKeys('/', queryClient)).not.toContainEqual(queryKey)
+})
 
-    prefetchStaticRouteQueries({
-      queryClient,
-      href: '/',
-      currentPathname: '/apps',
-      locale: 'zh-Hans',
-      prefetch,
-      prefetchInfinite,
-    })
-
-    expect(prefetch).toHaveBeenCalledTimes(3)
-    expect(prefetch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        queryKey: homeExploreBannersQueryOptions('zh-Hans').queryKey,
-      }),
-    )
-  })
-
-  it('prefetches datasets, agents, skills, and published apps queries', () => {
-    const queryClient = createQueryClient()
-    const prefetch = vi.fn()
-    const prefetchInfinite = vi.fn()
-
-    prefetchStaticRouteQueries({
-      queryClient,
-      href: '/datasets?creator_ids=u1',
-      currentPathname: '/apps',
-      locale: 'en-US',
-      prefetch,
-      prefetchInfinite,
-    })
-    expect(prefetchInfinite).toHaveBeenCalledWith(
-      expect.objectContaining({
-        queryKey: datasetListInfiniteOptions({
-          creatorIds: ['u1'],
-          includeAll: false,
-          keyword: '',
-          tagIds: [],
-        }).queryKey,
-      }),
-    )
-
-    prefetchInfinite.mockClear()
-    prefetchStaticRouteQueries({
-      queryClient,
-      href: '/agents',
-      currentPathname: '/',
-      locale: 'en-US',
-      prefetch,
-      prefetchInfinite,
-    })
-    expect(prefetchInfinite).toHaveBeenCalledWith(
-      expect.objectContaining({
-        queryKey: difyRosterInfiniteOptions({
-          keyword: '',
-          tagIds: [],
-          createdByMe: false,
-          filter: 'all',
-          sortBy: 'last_modified',
-        }).queryKey,
-      }),
-    )
-
-    prefetchInfinite.mockClear()
-    prefetchStaticRouteQueries({
-      queryClient,
-      href: '/skills',
-      currentPathname: '/',
-      locale: 'en-US',
-      prefetch,
-      prefetchInfinite,
-    })
-    expect(prefetchInfinite).toHaveBeenCalledWith(
-      expect.objectContaining({
-        queryKey: skillsListInfiniteOptions({ keyword: '', selectedTags: [] }).queryKey,
-      }),
-    )
-
-    prefetchInfinite.mockClear()
-    prefetchStaticRouteQueries({
-      queryClient,
-      href: '/published-apps',
-      currentPathname: '/',
-      locale: 'en-US',
-      prefetch,
-      prefetchInfinite,
-    })
-    expect(prefetchInfinite).toHaveBeenCalledWith(
-      expect.objectContaining({
-        queryKey: publishedAppsInfiniteOptions({
-          category: 'all',
-          sortBy: 'recently_created',
-        }).queryKey,
-      }),
-    )
-  })
-
-  it('skips prefetching for the current pathname, unknown routes, and external URLs', () => {
-    const queryClient = createQueryClient()
-    const prefetch = vi.fn()
-    const prefetchInfinite = vi.fn()
-
-    prefetchStaticRouteQueries({
-      queryClient,
-      href: '/apps',
-      currentPathname: '/apps',
-      locale: 'en-US',
-      prefetch,
-      prefetchInfinite,
-    })
-    prefetchStaticRouteQueries({
-      queryClient,
-      href: '/my-apps',
-      currentPathname: '/connections',
-      locale: 'en-US',
-      prefetch,
-      prefetchInfinite,
-    })
-    prefetchStaticRouteQueries({
-      queryClient,
-      href: 'https://example.com/apps',
-      currentPathname: '/',
-      locale: 'en-US',
-      prefetch,
-      prefetchInfinite,
-    })
-
-    expect(prefetchInfinite).not.toHaveBeenCalled()
-    expect(prefetch).not.toHaveBeenCalled()
-  })
+it.each([
+  { name: 'the external agents tab', href: '/agents?agent_type=external' },
+  { name: 'the agent view of knowledge', href: '/datasets?view=agent' },
+  { name: 'an integration without early requests', href: '/integrations/tools/mcp' },
+  { name: 'a page without a definition', href: '/my-apps' },
+  { name: 'another site', href: 'https://example.com/apps' },
+  { name: 'another site without a protocol', href: '//example.com/apps' },
+])('requests nothing for $name', ({ href }) => {
+  expect(getKeys(href)).toEqual([])
 })

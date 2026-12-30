@@ -1,5 +1,3 @@
-'use client'
-
 import type { SkillFileResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { SegmentedControlProps } from '@langgenius/dify-ui/segmented-control'
 import type {
@@ -15,9 +13,9 @@ import type {
 import type { MarkdownProps } from '@/app/components/base/markdown'
 import { cn } from '@langgenius/dify-ui/cn'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
+import { useMergedRefs } from '@langgenius/dify-ui/use-merged-refs'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Textarea from 'react-textarea-autosize'
 import { visit } from 'unist-util-visit'
 import { Markdown } from '@/app/components/base/markdown'
 import { getSkillFileIconClass, isDirectory } from '../files/file-format'
@@ -445,10 +443,8 @@ export function ReferenceFilesPicker({
   title: string
 }) {
   const safeAnchor = anchor ?? { x: 32, y: 64 }
-  const viewportWidth = typeof window === 'undefined' ? 1024 : window.innerWidth
-  const viewportHeight = typeof window === 'undefined' ? 768 : window.innerHeight
-  const left = Math.min(safeAnchor.x, viewportWidth - 376)
-  const top = Math.min(safeAnchor.y, viewportHeight - 340)
+  const left = Math.min(safeAnchor.x, window.innerWidth - 376)
+  const top = Math.min(safeAnchor.y, window.innerHeight - 340)
 
   return (
     <div
@@ -588,13 +584,15 @@ export function EditableMetadataField({
           {value || valuePlaceholder || '-'}
         </div>
       ) : multiline ? (
-        <Textarea
+        <textarea
           aria-label={`${label} value`}
+          rows={2}
           value={value}
-          minRows={1}
-          maxRows={8}
           placeholder={valuePlaceholder}
-          className={controlClassName}
+          className={cn(
+            controlClassName,
+            'block field-sizing-content max-h-41 min-w-0 overflow-y-auto',
+          )}
           onChange={(event) => onValueChange(event.target.value)}
         />
       ) : (
@@ -786,6 +784,9 @@ export function MarkdownLiveBodyEditor({
     sourceOffset: number
   } | null>(null)
   const previewRef = useRef<HTMLDivElement>(null)
+  // The editor element mounts empty each time it replaces the preview.
+  const [editorElement, setEditorElement] = useState<HTMLDivElement | null>(null)
+  const mergedEditorRef = useMergedRefs(editorRef, setEditorElement)
   const [focused, setFocused] = useState(false)
   const [selectionLineBlank, setSelectionLineBlank] = useState<boolean>()
   const [placeholderPosition, setPlaceholderPosition] = useState<{
@@ -901,16 +902,16 @@ export function MarkdownLiveBodyEditor({
   }, [body, focused])
 
   useLayoutEffect(() => {
-    const root = editorRef.current
-    if (!root) return
+    if (!editorElement) return
     const revisionChanged = renderedContentRevisionRef.current !== contentRevision
-    if (renderedBodyRef.current === body && root.childNodes.length > 0 && !revisionChanged) return
-    if (root.ownerDocument.activeElement === root && !revisionChanged) return
+    if (renderedBodyRef.current === body && editorElement.childNodes.length > 0 && !revisionChanged)
+      return
+    if (editorElement.ownerDocument.activeElement === editorElement && !revisionChanged) return
 
-    renderMarkdownLiveEditorContent(root, body)
+    renderMarkdownLiveEditorContent(editorElement, body)
     renderedBodyRef.current = body
     renderedContentRevisionRef.current = contentRevision
-  }, [body, contentRevision, editorRef, focused])
+  }, [body, contentRevision, editorElement])
 
   useLayoutEffect(() => {
     if (!focused) return
@@ -989,7 +990,7 @@ export function MarkdownLiveBodyEditor({
       )}
       {!showRenderedPreview && (
         <div
-          ref={editorRef}
+          ref={mergedEditorRef}
           contentEditable
           role="textbox"
           aria-label={placeholder}

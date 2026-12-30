@@ -26,6 +26,7 @@ from repositories.agent.agent_observability_repository import SQLAlchemyAgentObs
 from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
 from repositories.agent.agent_sandbox_usage_repository import AgentSandboxUsageRepository
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
+from repositories.agent.tool_catalog import AgentToolCatalogRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.file.tool_file_repository import ToolFileRepository
 from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
@@ -67,6 +68,8 @@ from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.runtime_usage_service import SandboxUsageService
 from services.agent.sandbox_file_gateway import AgentSandboxFileGateway, create_sandbox_client
 from services.agent.sandbox_service import AgentAppSandboxService
+from services.agent.statistics_service import AgentStatisticsService
+from services.agent.tool_catalog_gateway import AgentToolCatalog
 from services.agent.tool_inner_service import AgentToolInnerService
 from services.agent.tool_runtime_gateway import AgentToolRuntimeGateway
 from services.agent.version_service import AgentVersionService
@@ -203,6 +206,7 @@ def build_workflow_composer(
     return store, WorkflowComposer(
         store=store,
         workspace_tools=list_workspace_dify_tools,
+        tool_catalog=AgentToolCatalog(AgentToolCatalogRepository(database_client)),
         authorize_knowledge=knowledge.authorize,
         authorize_publication_bindings=authorize_bindings,
         prepare_app_creation=AppService.prepare_creation,
@@ -249,7 +253,7 @@ def build_agent_app_services(
         notify_updated=notify_agent_app_updated,
     )
     return AgentAppServices(
-        access=AgentAppAccessService(store=apps),
+        access=AgentAppAccessService(store=apps, visibility=AgentListVisibilityGateway(members=rbac_members)),
         api_access=AgentApiAccessService(store=apps, notify_updated=notify_agent_app_updated),
         lifecycle=deletion_service,
         detail=detail,
@@ -284,12 +288,16 @@ def build_agent_app_services(
             store=apps,
             authorize_knowledge=knowledge_authorization.authorize,
             workspace_tools=list_workspace_dify_tools,
+            tool_catalog=AgentToolCatalog(AgentToolCatalogRepository(database_client)),
             authorize_publication_bindings=knowledge_authorization.authorize_publication,
         ),
         build_session=AgentBuildSessionService(
             store=apps,
             collect_resources=enqueue_agent_resource_collection,
-            config=AgentBuildConfigGateway(knowledge=knowledge_authorization),
+            config=AgentBuildConfigGateway(
+                knowledge=knowledge_authorization,
+                tool_catalog=AgentToolCatalog(AgentToolCatalogRepository(database_client)),
+            ),
             snapshots=AgentBuildSnapshotGateway(create_home_snapshot_client),
         ),
         sandbox=AgentAppSandboxService(
@@ -378,11 +386,13 @@ def build_agent_invite_options_service(
 
 
 def build_agent_observability(
-    *, database_client: sessionmaker[Session]
-) -> tuple[AgentObservability, AgentLogCommandService]:
-    """Wire separate Agent log queries and commands using the supplied session factory."""
-    repository = SQLAlchemyAgentObservabilityRepository(session_factory=database_client)
-    return repository, AgentLogCommandService(store=repository)
+    *, database_client: sessionmaker[Session], rbac_members: MemberService
+) -> tuple[AgentObservability, AgentLogCommandService, AgentStatisticsService]:
+    """Share the caller-aware repository across scoped log queries, read receipts and statistics."""
+    repository = SQLAlchemyAgentObservabilityRepository(
+        session_factory=database_client, visible_agent_ids=AgentListVisibilityGateway(members=rbac_members).visible_ids
+    )
+    return repository, AgentLogCommandService(store=repository), AgentStatisticsService(store=repository)
 
 
 def build_agent_difyctl_pat_service(

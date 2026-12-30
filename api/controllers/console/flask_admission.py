@@ -36,6 +36,9 @@ from machinery.context import AccountRequestContext, RequestContext
 from models.account import AccountStatus
 from services.system_feature_service import SystemFeatureService
 
+# Log metadata and attachment routes must use the same legacy role gate as log contents.
+LOG_READER_ROLES = frozenset(filter(TenantAccountRole.is_editing_role, TenantAccountRole))
+
 
 def _refuse_unless_browser_session() -> None:
     """Raise Unauthorized for the admin API key and for any request without the Console session cookie.
@@ -60,7 +63,7 @@ def console_personal_account_admission[T, **P, R](
         context = AccountRequestContext(
             account_id=account.id,
             request_id=get_request_id(),
-            trace_id=get_trace_id() or request.headers.get("X-Trace-Id"),
+            trace_id=get_trace_id() or None,
         )
         return view(self, context, *args, **kwargs)
 

@@ -13,13 +13,12 @@ import { captureDownloads } from '@/test/download'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { DatasetACLPermission } from '@/utils/permission'
 import { createRagPipelineSliceSlice } from '../../store'
 import RagPipelineMain from '../rag-pipeline-main'
 
 const pipelineId = '019a0000-0000-7000-8000-000000000002'
-const DatasetDetailProvider = DatasetDetailContext.Provider
 
 const secret = {
   id: 'env-1',
@@ -89,7 +88,7 @@ async function renderPipeline({ importing }: { importing: boolean }) {
   await renderWorkflowBrowserComponent(
     <NavigationProvider>
       <NuqsTestingAdapter>
-        <DatasetDetailProvider value={{ dataset }}>
+        <DatasetDetailContext value={{ dataset }}>
           <EventEmitterContextProvider>
             <div className="relative isolate h-dvh w-dvw">
               <WorkflowWithDefaultContext nodes={nodes} edges={[]}>
@@ -98,7 +97,7 @@ async function renderPipeline({ importing }: { importing: boolean }) {
             </div>
             <AppToaster />
           </EventEmitterContextProvider>
-        </DatasetDetailProvider>
+        </DatasetDetailContext>
       </NuqsTestingAdapter>
     </NavigationProvider>,
     {
@@ -108,10 +107,15 @@ async function renderPipeline({ importing }: { importing: boolean }) {
       initialStoreState: {
         isWorkflowDataLoaded: true,
         knowledgeName: 'Documentation',
-        showImportDSLModal: importing,
       },
     },
   )
+  if (importing) {
+    await page
+      .elementLocator(document.querySelector('.react-flow__pane')!)
+      .click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'app.importApp' }).click()
+  }
   return { downloads: captureDownloads() }
 }
 
@@ -169,6 +173,22 @@ it('confirms the backup of a draft with secrets inside the import dialog and kee
   expect(downloads).toHaveLength(1)
   await expect.element(importDialog()).toBeVisible()
   await expect.element(importDialog().getByText('updated.pipeline')).toBeVisible()
+})
+
+it('confirms the backup on its own when the import dialog closes during the secret check', async () => {
+  const { downloads } = await renderPipeline({ importing: true })
+  await expect.element(importDialog()).toBeVisible()
+  const pending = hold(fake.console.rag.pipelines.byPipelineId.workflows.draft.get)
+  await backupButton().click()
+  await pending.arrived
+  await userEvent.keyboard('{Escape}')
+  await expect.element(importDialog()).not.toBeInTheDocument()
+
+  pending.release()
+  await expect.element(confirmation()).toBeVisible()
+  await confirmation().getByRole('button', { name: 'workflow.env.export.ignore' }).click()
+  await expect.element(confirmation()).not.toBeInTheDocument()
+  expect(downloads).toHaveLength(1)
 })
 
 it('downloads a backup without confirmation when the draft has no secrets', async () => {

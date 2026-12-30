@@ -344,7 +344,7 @@ A user with query permission SHALL be able to cancel a running research task wit
 
 ### Requirement: Keep a History of Records
 
-The page SHALL list past runs under **Records**, newest first, combining single-query runs and research tasks, and SHALL load older records on demand with **Load more**. The list SHALL include queries that reached the knowledge base from elsewhere, each labelled with its origin, and SHALL offer a filter by origin. Opening the page without a selection SHALL select the newest record.
+The page SHALL list the records visible to the member under **Records**, newest first, combining single-query runs and research tasks. **Load more** SHALL fetch older records. The list SHALL label queries by origin and offer a filter by origin. Opening the page without a selection SHALL select the newest record. The knowledge service determines which private tests and shared records the member can see (`knowledge-fs: openspec/specs/retrieval/spec.md`).
 
 #### Scenario: Filter to workflow queries
 
@@ -360,20 +360,27 @@ The page SHALL list past runs under **Records**, newest first, combining single-
 
 #### Scenario: Queries from other callers
 
-- **GIVEN** queries reached the knowledge base from workflow nodes, the service API, agents and MCP clients
+- **GIVEN** the member has access to records from workflow nodes, the service API, agents and MCP clients
 - **WHEN** the user opens Records
 - **THEN** those queries are listed together with the console's own runs, each labelled with its origin, and the filter offers the options **All**, **Retrieval tests** and **Workflow**
 
 #### Scenario: Read a record row
 
 - **WHEN** the user looks at a record in the list
-- **THEN** it shows its query, or "Query images" for an image-only query, the number of attached images, and either "N chunks in {duration}", the active research stage, or its failure
+- **THEN** it shows its query, or "Query images" for an image-only query, and the number of attached images
+- **AND** a completed query with both count and duration shows "N chunks in {duration}", an active research task shows its stage and a failed run shows its failure
 
 #### Scenario: Read a workflow record without timing data
 
 - **GIVEN** a completed workflow record has a known chunk count but no reliable elapsed time
 - **WHEN** the member opens Records
 - **THEN** the row shows the count, including zero, and omits the duration
+
+#### Scenario: A measured duration is zero
+
+- **GIVEN** the service reports a completed workflow query with no matches and a measured duration of zero milliseconds
+- **WHEN** the member opens Records
+- **THEN** the row displays both the zero chunk count and the zero duration
 
 #### Scenario: Open the page with existing records
 

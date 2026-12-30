@@ -6,7 +6,6 @@ import json
 from collections.abc import Generator
 
 from flask import Response, request
-from sqlalchemy.orm import sessionmaker
 
 from controllers.common.errors import InvalidArgumentError, NotFoundError
 from controllers.common.fields import EventStreamResponse
@@ -18,9 +17,9 @@ from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
 from core.app.apps.message_generator import MessageGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
+from core.db.session_factory import session_factory
 from core.workflow.human_input_policy import HumanInputSurface
 from enums.creator import CreatorUserRole
-from extensions.ext_database import db
 from libs.external_api import error_responses
 from models.model import App, AppMode, EndUser
 from repositories.conversation_access import may_read_conversation_run, original_run_creator
@@ -47,7 +46,7 @@ class WorkflowEventsApi(WebApiResource):
         expose only Web App recipient tokens; invalid ownership returns 404.
         """
         workflow_run_id = task_id
-        session_maker = sessionmaker(db.engine)
+        session_maker = session_factory.get_session_maker()
         repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
         workflow_run = repo.get_workflow_run_by_id_and_tenant_id(
             tenant_id=app_model.tenant_id,

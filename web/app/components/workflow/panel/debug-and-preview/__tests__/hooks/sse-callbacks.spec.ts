@@ -514,6 +514,74 @@ describe('useChat – handleSend SSE callbacks', () => {
     })
   })
 
+  it('retains a final child call snapshot received after stopping preview', () => {
+    const { result } = setupAndSend()
+    startWorkflow({ message_id: 'answer-1' })
+    startNode('agent', 'execution-1', { node_type: BlockEnum.Agent })
+    act(() => {
+      result.current.handleStop()
+      capturedCallbacks.onAgentLog({
+        data: {
+          node_execution_id: 'execution-1',
+          node_id: 'agent',
+          id: 'log-1',
+          metadata: { type: 'agent_call' },
+          data: {
+            call_id: 'call-1',
+            target_kind: 'dify',
+            target_id: 'agent-1',
+            created_at: '2026-12-14T01:00:00Z',
+            status: 'stopped',
+            status_details: {
+              lifecycle_status: 'stopped',
+              stop_confirmed_at: '2026-12-14T01:00:04Z',
+            },
+            status_message: 'Stopped because the parent run ended.',
+            reply_state: 'no_reply',
+          },
+        },
+      })
+      capturedCallbacks.onWorkflowFinished({ data: { status: 'stopped' } })
+    })
+    expect(
+      result.current.chatList.at(-1)?.workflowProcess?.tracing[0]?.subagentCalls,
+    ).toMatchObject([
+      {
+        call_id: 'call-1',
+        status: 'stopped',
+        status_message: 'Stopped because the parent run ended.',
+      },
+    ])
+  })
+
+  it('keeps the partial answer and settles preview traces without requiring a child call', async () => {
+    const { result } = setupAndSend()
+    startWorkflow({ message_id: 'answer-1' })
+    startNode('agent', 'execution-1', { node_type: BlockEnum.Agent })
+    act(() => {
+      capturedCallbacks.onData('Already written', true, { messageId: 'answer-1' })
+      result.current.handleStop()
+    })
+    await act(async () => {
+      await capturedCallbacks.onCompleted(true, 'AbortError: signal is aborted without reason')
+    })
+    expect(result.current.isResponding).toBe(false)
+    expect(result.current.chatList.at(-1)?.isError).toBeFalsy()
+    expect(result.current.chatList.at(-1)).toMatchObject({
+      content: 'Already written',
+      workflowProcess: { status: 'stop_unconfirmed', tracing: [{ status: 'stop_unconfirmed' }] },
+    })
+    act(() => {
+      capturedCallbacks.onWorkflowFinished({
+        data: { status: 'stopped', error: 'User requested stop' },
+      })
+    })
+    expect(result.current.chatList.at(-1)).toMatchObject({
+      content: 'Already written',
+      workflowProcess: { status: 'stopped', tracing: [{ id: 'execution-1', status: 'stopped' }] },
+    })
+  })
+
   describe('onWorkflowStarted', () => {
     it('should create workflow process with Running status', () => {
       const { result } = setupAndSend()
@@ -568,7 +636,7 @@ describe('useChat – handleSend SSE callbacks', () => {
       startWorkflow()
       act(() => {
         capturedCallbacks.onExternalWorkflowSnapshot(
-          { id: 'wfr-1', status: 'paused', inputs: {}, outputs: {}, graph: {} },
+          { id: 'wfr-1', status: 'paused', outputs: {} },
           [
             {
               id: 'external-execution',
@@ -585,9 +653,7 @@ describe('useChat – handleSend SSE callbacks', () => {
           {
             id: 'wfr-1',
             status: 'succeeded',
-            inputs: {},
             outputs: { answer: 'Actual remote answer', files: [] },
-            graph: {},
           },
           [
             {
@@ -619,9 +685,7 @@ describe('useChat – handleSend SSE callbacks', () => {
           {
             id: 'wfr-1',
             status: 'succeeded',
-            inputs: {},
             outputs: { answer: 'Raw remote answer' },
-            graph: {},
           },
           [],
         )
@@ -653,16 +717,14 @@ describe('useChat – handleSend SSE callbacks', () => {
           let complete: ReturnType<SSECallbacks['onCompleted']>
           await act(async () => {
             capturedCallbacks.onExternalWorkflowSnapshot(
-              { id: 'wfr-1', status: 'paused', inputs: {}, outputs: {}, graph: {} },
+              { id: 'wfr-1', status: 'paused', outputs: {} },
               [],
             )
             capturedCallbacks.onExternalWorkflowSnapshot(
               {
                 id: 'wfr-1',
                 status: 'succeeded',
-                inputs: {},
                 outputs: { answer: 'Raw remote answer', files: [] },
-                graph: {},
               },
               [],
             )
@@ -1149,7 +1211,7 @@ describe('useChat – handleSend SSE callbacks', () => {
       const reasons = [
         { TYPE: 'external_wait', node_id: 'external', execution_id: 'external-execution' },
       ]
-      const pausedRun = { id: 'wfr-1', status: 'paused', inputs: {}, outputs: {}, graph: {} }
+      const pausedRun = { id: 'wfr-1', status: 'paused', outputs: {} }
       const externalExecution = {
         id: 'external-execution',
         node_id: 'external',

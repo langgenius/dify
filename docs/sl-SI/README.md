@@ -166,4 +166,4 @@ Ranljivosti prijavite zasebno prek GitHub Security Advisories. Upoštevajte naš
 
 ## Licenca
 
-[Odprtokodna licenca Dify](../../LICENSE) temelji na licenci Apache 2.0 in vsebuje dodatne pogoje.
+[Apache License, Version 2.0](../../LICENSE)

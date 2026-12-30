@@ -112,21 +112,15 @@ export function useInfiniteScroll<
     observedTargetRef.current = { root, sentinel }
   }, [disconnectObserver])
 
-  const setRootRef = useCallback(
-    (node: TRoot | null) => {
-      rootRef.current = node
-      connectObserver()
-    },
-    [connectObserver],
-  )
+  const setRootRef = (node: TRoot | null) => {
+    rootRef.current = node
+    connectObserver()
+  }
 
-  const setSentinelRef = useCallback(
-    (node: TTarget | null) => {
-      sentinelRef.current = node
-      connectObserver()
-    },
-    [connectObserver],
-  )
+  const setSentinelRef = (node: TTarget | null) => {
+    sentinelRef.current = node
+    connectObserver()
+  }
 
   useEffect(() => {
     latestQueryRef.current = query

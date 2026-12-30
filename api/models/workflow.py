@@ -885,6 +885,7 @@ class WorkflowRun(TypeBase):
     # Historical runs can lack a task ID until pause replay.
     task_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
     stop_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
+    agent_calls_closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
     connection_context: Mapped[str | None] = mapped_column(LongText, nullable=True, default=None)
     status: Mapped[WorkflowExecutionStatus] = mapped_column(
         EnumText(WorkflowExecutionStatus, length=255),
@@ -1434,7 +1435,12 @@ class WorkflowAppLog(TypeBase):
     __tablename__ = "workflow_app_logs"
     __table_args__ = (
         sa.PrimaryKeyConstraint("id", name="workflow_app_log_pkey"),
+        # Intentionally retained alongside workflow_app_log_app_created_at_idx in this
+        # migration to avoid coupling a concurrent drop and until count-query plans confirm removal.
         sa.Index("workflow_app_log_app_idx", "tenant_id", "app_id"),
+        # Serves the newest-first log list and its date-range filters without reading every
+        # log row of the app.
+        sa.Index("workflow_app_log_app_created_at_idx", "tenant_id", "app_id", "created_at"),
         sa.Index("workflow_app_log_workflow_run_id_idx", "workflow_run_id"),
     )
 

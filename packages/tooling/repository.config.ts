@@ -2,11 +2,6 @@ import { defineConfig } from 'vite-plus'
 import { formatterUnstableInputs, generatedFormatIgnores, nonFrontendIgnores } from './ignores.ts'
 import { lintConfig } from './lint.config.ts'
 
-// Type-aware lint runs on tsrs-lint, which rejects tsconfig files that declare
-// `contentMappers` unless external code may run. Match `dify-web#type-check`,
-// which passes `--runExternalCode` for the workspace OpenAPI content mapper.
-process.env.TSRS_LINT_RUN_EXTERNAL_CODE ??= '1'
-
 const lintFiles = '*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'
 const eslintFiles = '*.{json,jsonc,json5,md,yml,yaml}'
 const formatOnlyFiles = '*.{mdx,css,scss,less,html,vue,svelte,gql,graphql,hbs,handlebars}'
@@ -27,6 +22,14 @@ export default defineConfig({
           // Static checks have no artifacts to restore into the working tree.
           output: [],
         },
+      },
+      'test:packages': {
+        // Run unit tests and asset checks for workspace packages not covered by dedicated CI workflows.
+        command: [
+          'vp run --filter ./packages/* --filter !@langgenius/dify-ui --filter !@langgenius/dify-ui-docs --filter !@langgenius/dev-proxy --filter !@dify/image-resources --fail-if-no-match --no-bail test',
+          'vp run @dify/iconify-collections#check:dimensions',
+        ],
+        cache: false,
       },
     },
   },

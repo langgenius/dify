@@ -1,15 +1,18 @@
 import type { WorkflowRunDetailResponse } from '@/models/log'
 import type { WorkflowRunOwner } from '@/service/log'
-import { screen } from '@testing-library/react'
+import { ORPCError } from '@orpc/client'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowComponent as render } from '@/app/components/workflow/__tests__/workflow-test-env'
 import MessageLogModal from '../index'
 
-const { fetchRunDetail, fetchTracingList } = vi.hoisted(() => ({
+const { fetchRunDetail, fetchTracingList, executions, calls } = vi.hoisted(() => ({
   fetchRunDetail: vi.fn(),
   fetchTracingList: vi.fn(),
+  executions: vi.fn(),
+  calls: vi.fn(),
 }))
 vi.mock('@/service/log', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/log')>()),
@@ -22,6 +25,9 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.workflowAppLogs.byWorkflowRunId.agentCallNodeExecutions.get': executions,
+      'apps.byAppId.workflowAppLogs.byWorkflowRunId.nodeExecutions.byNodeExecutionId.agentCalls.get':
+        calls,
       'apps.byAppId.traceRuns.bySourceKind.bySourceId.get': () => ({ status: 'not_collected' }),
     }),
   }
@@ -29,7 +35,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 const isExpectedRun = (owner: WorkflowRunOwner, runId: string) =>
   owner.kind === 'app' &&
   (owner.appId === 'inspected-app' || owner.appId === 'app-1') &&
-  runId === 'run-1'
+  (runId === 'run-1' || runId === 'run-2')
 
 beforeEach(() => {
   fetchRunDetail.mockImplementation(
@@ -37,7 +43,7 @@ beforeEach(() => {
       if (!isExpectedRun(owner, runId))
         throw new Error(`Unexpected detail: ${JSON.stringify(owner)} ${runId}`)
       return {
-        id: 'run-1',
+        id: runId,
         version: '1',
         graph: { nodes: [], edges: [] },
         inputs: '{}',
@@ -68,6 +74,7 @@ it.each([undefined, { ...log, workflow_run_id: undefined }])(
   (currentLogItem) => {
     const { container } = render(
       <MessageLogModal
+        source="preview"
         appId="app-1"
         width={800}
         onCancel={vi.fn()}
@@ -90,6 +97,7 @@ it.each([false, true])(
       return (
         open && (
           <MessageLogModal
+            source="preview"
             appId="inspected-app"
             width={800}
             onCancel={() => {
@@ -125,6 +133,7 @@ it('dismisses the fixed viewer on an outside click but not an inside click', asy
     <>
       <button type="button">Outside viewer</button>
       <MessageLogModal
+        source="preview"
         appId="app-1"
         width={800}
         onCancel={onCancel}
@@ -142,6 +151,7 @@ it('dismisses the fixed viewer on an outside click but not an inside click', asy
 it('renders the fixed viewer in place inside its own container', async () => {
   const { container } = render(
     <MessageLogModal
+      source="preview"
       appId="app-1"
       width={800}
       onCancel={vi.fn()}
@@ -152,3 +162,138 @@ it('renders the fixed viewer in place inside its own container', async () => {
   const dialog = await screen.findByRole('dialog', { name: 'appLog.runDetail.title' })
   expect(container).toContainElement(dialog)
 })
+
+it('shows the selected preview message’s streamed calls in Conversation Log tracing', async () => {
+  const user = userEvent.setup()
+  const execution = createNodeTracing({
+    id: 'execution',
+    node_id: 'agent-node',
+    node_type: 'agent',
+    title: 'Preview Agent',
+  })
+  fetchTracingList.mockResolvedValueOnce({ data: [execution] })
+  render(
+    <MessageLogModal
+      source="preview"
+      appId="app-1"
+      width={400}
+      fixedWidth
+      onCancel={vi.fn()}
+      defaultTab="TRACING"
+      currentLogItem={{
+        ...log,
+        workflowProcess: {
+          status: 'succeeded',
+          tracing: [
+            {
+              ...execution,
+              subagentCalls: [
+                {
+                  call_id: 'child',
+                  target_id: 'temporary',
+                  target_kind: 'temporary',
+                  created_at: '2026-12-14T02:00:00Z',
+                  status: 'succeeded',
+                  status_details: { lifecycle_status: 'succeeded' },
+                  reply_state: 'received',
+                  input: 'Check stock',
+                  output: 'Available',
+                },
+              ],
+            },
+          ],
+        },
+      }}
+    />,
+  )
+  await user.click(await screen.findByRole('button', { name: /Preview Agent/ }))
+  await user.click(await screen.findByRole('button', { name: /subagentCalls.title.*1/ }))
+  await user.click(await screen.findByRole('button', { name: /temporaryAgent/ }))
+  expect(await screen.findByDisplayValue('Check stock')).toBeVisible()
+  expect(await screen.findByDisplayValue('Available')).toBeVisible()
+  expect(executions).not.toHaveBeenCalled()
+})
+
+const publishedViewer = (runId: string, fixedWidth = false) => (
+  <MessageLogModal
+    source="published"
+    appId="app-1"
+    width={400}
+    fixedWidth={fixedWidth}
+    onCancel={vi.fn()}
+    defaultTab="TRACING"
+    currentLogItem={{ ...log, id: `message-${runId}`, workflow_run_id: runId }}
+  />
+)
+
+function publishedExecution(runId: string) {
+  return createNodeTracing({
+    id: `execution-${runId}`,
+    node_execution_id: 'graph-attempt',
+    node_id: 'agent-node',
+    node_type: 'agent',
+    title: `Agent ${runId}`,
+  })
+}
+
+// spec: agent-v2-conversation-runtime/read-calls-for-one-published-chatflow-turn
+it.each([false, true])(
+  'looks up only the selected published turn across old and new records (fixed=%s)',
+  async (fixedWidth) => {
+    const user = userEvent.setup()
+    fetchTracingList.mockImplementation((_owner, runId: string) =>
+      Promise.resolve({ data: [publishedExecution(runId)] }),
+    )
+    executions.mockImplementation(({ params }) => ({
+      data: [{ node_execution_id: `execution-${params.workflow_run_id}`, node_id: 'agent-node' }],
+    }))
+    const child = {
+      target_kind: 'temporary',
+      target_id: 'temporary',
+      status: 'succeeded',
+      status_details: { lifecycle_status: 'succeeded' },
+      created_at: '2026-12-14T02:00:00Z',
+      reply_state: 'received',
+    }
+    calls
+      .mockReturnValueOnce({ page: { items: [{ ...child, call_id: 'old' }] } })
+      .mockReturnValueOnce({
+        page: {
+          items: [
+            { ...child, call_id: 'new' },
+            { ...child, call_id: 'other' },
+          ],
+        },
+      })
+    const { rerender } = render(publishedViewer('run-1', fixedWidth))
+    for (const turn of [1, 2]) {
+      const runId = `run-${turn}`
+      if (turn === 2) rerender(publishedViewer(runId, fixedWidth))
+      await user.click(await screen.findByRole('button', { name: new RegExp(`Agent ${runId}`) }))
+      expect(
+        await screen.findByRole('button', { name: new RegExp(`subagentCalls.title.*${turn}`) }),
+      ).toBeVisible()
+      const params = { app_id: 'app-1', workflow_run_id: runId }
+      expect(executions).toHaveBeenNthCalledWith(turn, { params })
+      expect(calls).toHaveBeenNthCalledWith(turn, {
+        params: { ...params, node_execution_id: `execution-${runId}` },
+        query: { historical: false, limit: 100 },
+      })
+    }
+  },
+)
+
+it.each(['empty', 'denied'])(
+  'omits calls when the published execution index is %s',
+  async (result) => {
+    const user = userEvent.setup()
+    fetchTracingList.mockResolvedValueOnce({ data: [publishedExecution('run-1')] })
+    if (result === 'denied') executions.mockRejectedValueOnce(new ORPCError('FORBIDDEN'))
+    else executions.mockReturnValueOnce({ data: [] })
+    render(publishedViewer('run-1'))
+    await user.click(await screen.findByRole('button', { name: /Agent run-1/ }))
+    await waitFor(() => expect(executions).toHaveBeenCalledOnce())
+    expect(calls).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: /subagentCalls.title/ })).not.toBeInTheDocument()
+  },
+)

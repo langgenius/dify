@@ -115,7 +115,9 @@ redeemed twice, a revoked record is written to again, a per-tenant limit is exce
 `api/tests/unit_tests/repositories/oauth/test_access_token_repository.py` ›
 `test_a_stale_expiry_never_retires_the_token_a_refresh_just_rotated_in`;
 `api/tests/unit_tests/repositories/oauth/test_grant_repository.py` ›
-`test_every_write_of_a_grant_takes_the_grant_row_first`; CI workflow
+`test_every_write_of_a_grant_takes_the_grant_row_first`;
+`api/tests/unit_tests/services/workspace/test_provisioning_service.py` ›
+`test_provisioning_reserves_requested_workspace_id_before_preparation`; CI workflow
 `.github/workflows/mysql-transaction-tests.yml`.
 
 ### DIFY-DATA-06 — Serialise first-time creation of shared state, and tell the loser to retry
@@ -137,7 +139,9 @@ a row, or the second overwrites what the first saved.
 `api/tests/unit_tests/services/knowledge_fs/test_vector_store.py` ›
 `test_tidb_first_writer_rechecks_schema_after_acquiring_initialization_lock`;
 `api/tests/unit_tests/controllers/inner_api/knowledge_fs/test_vectors.py` ›
-`test_http_pending_response_preserves_retry_after_header`.
+`test_http_pending_response_preserves_retry_after_header`;
+`api/tests/unit_tests/controllers/inner_api/test_model_credentials.py` ›
+`test_concurrent_first_activation_preserves_the_selected_credential`.
 
 ### DIFY-DATA-07 — Ask about known ids by id; a page is never the whole collection
 
