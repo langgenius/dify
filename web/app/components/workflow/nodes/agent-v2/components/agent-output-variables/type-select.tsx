@@ -2,11 +2,13 @@ import type { OutputTypeOptionValue } from './utils'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
 import { getOutputTypeOption, OUTPUT_TYPE_OPTIONS } from './utils'
@@ -35,7 +37,8 @@ export function OutputTypeSelect({
         aria-label={t(($) => $['nodes.agent.outputVars.typeLabel'], { ns: 'workflowAgent' })}
         className="h-6 w-auto rounded-md bg-transparent px-1 py-0 system-xs-medium text-text-tertiary hover:bg-state-base-hover"
       >
-        {selected.label}
+        <SelectValue>{selected.label}</SelectValue>
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent className="w-40">
         {OUTPUT_TYPE_OPTIONS.map((option) => (

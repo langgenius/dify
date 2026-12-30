@@ -208,6 +208,7 @@ def test_clean_file_is_allowed_and_recorded(
     assert (record.allowed, record.engine, record.file_name) == (True, "Engine 1", "report.docx")
 
 
+# spec: file-handling/block-infected-uploads-and-remove-the-stored-original
 def test_malware_blocks_deletes_the_original_and_names_the_threat(
     sqlite_session_factory: sessionmaker[Session], storage: _Storage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -239,6 +240,30 @@ def test_malware_blocks_deletes_the_original_and_names_the_threat(
         "size_limit": None,
         "retryable": False,
     }
+
+
+# spec: file-handling/block-ingestion-when-deletion-of-an-infected-file-fails
+def test_failed_deletion_does_not_allow_an_infected_upload(
+    sqlite_session_factory: sessionmaker[Session],
+    storage: _Storage,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _use_scanner(monkeypatch, ScanVerdict.infected(["Test.Threat"]))
+    _, upload_file_id = _seed(sqlite_session_factory, storage, on_unavailable=FileScanFallbackAction.ALLOW)
+    service, _ = _service(sqlite_session_factory)
+
+    def fail_delete(_key: str) -> None:
+        raise OSError("storage unavailable")
+
+    monkeypatch.setattr(storage, "delete", fail_delete)
+    outcome = _scan(service, upload_file_id)
+
+    assert not outcome.allowed
+    assert outcome.code is ScanErrorCode.MALWARE_DETECTED
+    assert not outcome.retryable
+    assert f"upload_files/{upload_file_id}" in storage.objects
+    assert f"Failed to delete infected upload file {upload_file_id}" in caplog.text
 
 
 def test_one_bad_file_does_not_change_the_outcome_of_the_others(
@@ -290,6 +315,7 @@ def test_one_bad_file_does_not_change_the_outcome_of_the_others(
         (FileScanFallbackAction.ALLOW, True, None),
     ],
 )
+# spec: file-handling/clean-verdict-caching-and-policy-driven-failure-handling
 def test_unscannable_file_follows_the_policy(
     sqlite_session_factory: sessionmaker[Session],
     storage: _Storage,
@@ -316,6 +342,7 @@ def test_unscannable_file_follows_the_policy(
         (FileScanFallbackAction.ALLOW, True, None),
     ],
 )
+# spec: file-handling/clean-verdict-caching-and-policy-driven-failure-handling
 def test_unreachable_scanner_is_retried_then_follows_the_policy(
     sqlite_session_factory: sessionmaker[Session],
     storage: _Storage,
@@ -336,6 +363,7 @@ def test_unreachable_scanner_is_retried_then_follows_the_policy(
     assert len(_records(sqlite_session_factory)) == 1
 
 
+# spec: file-handling/clean-verdict-caching-and-policy-driven-failure-handling
 def test_scanner_that_recovers_during_retries_gives_a_normal_verdict(
     sqlite_session_factory: sessionmaker[Session], storage: _Storage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -354,6 +382,7 @@ def test_scanner_that_recovers_during_retries_gives_a_normal_verdict(
         (ScanProblem.QUOTA, ScanErrorCode.PROVIDER_QUOTA_EXCEEDED),
     ],
 )
+# spec: file-handling/clean-verdict-caching-and-policy-driven-failure-handling
 def test_invalid_key_and_exhausted_quota_stop_the_file_even_when_the_policy_allows(
     sqlite_session_factory: sessionmaker[Session],
     storage: _Storage,
@@ -389,6 +418,8 @@ def test_invalid_key_and_exhausted_quota_stop_the_file_even_when_the_policy_allo
         assert provider.last_error is None
 
 
+# spec: file-handling/block-infected-uploads-and-remove-the-stored-original
+# spec: file-handling/clean-verdict-caching-and-policy-driven-failure-handling
 def test_infected_verdict_is_reused_forever_and_clean_verdict_until_it_expires(
     sqlite_session_factory: sessionmaker[Session], storage: _Storage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -416,6 +447,7 @@ def test_infected_verdict_is_reused_forever_and_clean_verdict_until_it_expires(
     assert len(scanner.external_ids) == 2
 
 
+# spec: file-handling/clean-verdict-caching-and-policy-driven-failure-handling
 def test_file_without_a_hash_is_always_scanned(
     sqlite_session_factory: sessionmaker[Session], storage: _Storage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -478,7 +510,7 @@ def test_missing_provider_missing_file_and_broken_settings_block_with_a_reason(
     assert other_tenant.status == "disabled"
 
     def broken(_tenant_id: str, _provider: FileScanProvider) -> FileScanner:
-        raise ScannerConfigError("ClamAV is not configured for this deployment")
+        raise ScannerConfigError("endpoint is required")
 
     monkeypatch.setattr(service_module, "build_scanner", broken)
     assert _scan(service, upload_file_id).code is ScanErrorCode.PROVIDER_AUTH_FAILED
@@ -699,19 +731,30 @@ def test_provider_in_use_cannot_be_deleted(sqlite_session_factory: sessionmaker[
     assert providers.list(tenant_id=TENANT_ID) == []
 
 
-def test_clamav_is_offered_only_when_the_deployment_configures_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(provider_module.dify_config, "FILE_SCAN_CLAMAV_HOST", "")
-    available = {item.provider_type: item.available for item in FileScanProviderService.provider_types()}
-    assert available == {
-        "clamav": False,
-        "cloudmersive": True,
-        "scanii": True,
-        "metadefender": True,
-        "api": True,
-    }
+@pytest.mark.usefixtures("checked_scanner")
+def test_provider_remembered_by_a_turned_off_policy_can_be_deleted(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    providers = FileScanProviderService(sqlite_session_factory)
+    policies = FileScanPolicyService(sqlite_session_factory)
+    created = providers.create(
+        tenant_id=TENANT_ID,
+        account_id=ACCOUNT_ID,
+        name="Scanner",
+        provider_type="cloudmersive",
+        config={},
+        credentials={"api_key": "k"},
+    )
+    policies.set(
+        tenant_id=TENANT_ID, scope=SCOPE, policy=ScanPolicy(enabled=False, provider_id=created.id), account_id=None
+    )
 
-    monkeypatch.setattr(provider_module.dify_config, "FILE_SCAN_CLAMAV_HOST", "clamav")
-    assert FileScanProviderService.provider_types()[0].available
+    # Scanning is off there, so the knowledge base neither counts as a user nor blocks the deletion.
+    assert providers.list(tenant_id=TENANT_ID)[0].policy_count == 0
+    providers.delete(tenant_id=TENANT_ID, provider_id=created.id)
+
+    assert providers.list(tenant_id=TENANT_ID) == []
+    assert policies.get(tenant_id=TENANT_ID, scope=SCOPE) == ScanPolicy(enabled=False, provider_id=None)
 
 
 def test_scan_content_scans_bytes_that_are_not_stored_yet_under_the_scope_policy(

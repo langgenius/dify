@@ -12,14 +12,17 @@ from services.entities.conversation_entities import (
     ConsoleConversationDetailSource,
     ConsoleConversationFilters,
     ConsoleConversationKind,
+    ConsoleConversationLogFilters,
     ConsoleConversationPage,
     ConsoleConversationScope,
     ConversationInputValue,
     ConversationListSource,
+    ConversationLogExportCounts,
     ConversationPage,
     ConversationScope,
     ConversationSort,
 )
+from services.entities.log_identity import ConsoleLogIdentity
 from services.message_query_service import MessageFiles
 
 
@@ -32,9 +35,28 @@ class ConversationQueryStore(Protocol):
         self, context: RequestContext, app_id: str, *, kind: ConsoleConversationKind
     ) -> ConsoleConversationScope: ...
 
+    def get_console_log_export_scope(self, context: RequestContext, app_id: str) -> ConsoleConversationScope:
+        """Resolve the owned exportable app and the admitted caller's time zone."""
+        ...
+
     def get_console_page(
         self, *, scope: ConsoleConversationScope, filters: ConsoleConversationFilters
     ) -> ConsoleConversationPage: ...
+
+    def search_console_log_identities(
+        self, context: RequestContext, app_id: str, *, keyword: str
+    ) -> tuple[ConsoleLogIdentity, ...]:
+        """Find bounded matches among identities appearing in the admitted app's visible Logs."""
+        ...
+
+    def get_console_log_export_counts(
+        self, *, scope: ConsoleConversationScope, filters: ConsoleConversationLogFilters
+    ) -> ConversationLogExportCounts | None:
+        """Count visible conversations and their messages for the admitted Console log scope.
+
+        Recheck application ownership and mode. Return None if the count query times out.
+        """
+        ...
 
     def get_page(
         self,
@@ -83,6 +105,10 @@ class ConversationQueryService:
     ) -> ConsoleConversationScope:
         return self._conversations.get_console_scope(context, app_id, kind=kind)
 
+    def get_log_export_scope(self, context: RequestContext, app_id: str) -> ConsoleConversationScope:
+        """Resolve the owned conversation app's export scope for an admitted caller."""
+        return self._conversations.get_console_log_export_scope(context, app_id)
+
     def get_console_page(
         self, *, scope: ConsoleConversationScope, filters: ConsoleConversationFilters
     ) -> ConsoleConversationPage:
@@ -106,6 +132,18 @@ class ConversationQueryService:
                 for record in page.items
             ),
         )
+
+    def search_console_log_identities(
+        self, context: RequestContext, app_id: str, *, keyword: str
+    ) -> tuple[ConsoleLogIdentity, ...]:
+        """Search an admitted app's log identities with a validated nonblank keyword."""
+        return self._conversations.search_console_log_identities(context, app_id, keyword=keyword)
+
+    def get_console_log_export_counts(
+        self, *, scope: ConsoleConversationScope, filters: ConsoleConversationLogFilters
+    ) -> ConversationLogExportCounts | None:
+        """Return unpaginated counts for admitted Console logs, or None on a query timeout."""
+        return self._conversations.get_console_log_export_counts(scope=scope, filters=filters)
 
     def get_page(
         self,

@@ -1,7 +1,8 @@
 import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { editorCollaborationEnabledAtom } from '../editor-resource/state'
-import { useStore, useWorkflowStore } from '../store'
+import { controlModeStorage } from '../persistence/local-storage-options'
+import { useStore, useWorkflowStore } from '../store/workflow'
 import { ControlMode, WorkflowRunningStatus } from '../types'
 import { useEdgesInteractionsWithoutSync } from './use-edges-interactions-without-sync'
 import { useNodesInteractionsWithoutSync } from './use-nodes-interactions-without-sync'
@@ -14,9 +15,17 @@ export const useWorkflowInteractions = () => {
   const { handleEdgeCancelRunningStatus } = useEdgesInteractionsWithoutSync()
 
   const handleCancelDebugAndPreviewPanel = useCallback(() => {
+    // Explicitly closing the preview discards its run, even if the editor stays mounted.
+    workflowStore.getState().debugPreviewController.abort()
     workflowStore.setState({
+      debugPreviewController: new AbortController(),
       showDebugAndPreviewPanel: false,
       workflowRunningData: undefined,
+      isListening: false,
+      listeningTriggerType: null,
+      listeningTriggerNodeId: null,
+      listeningTriggerNodeIds: [],
+      listeningTriggerIsAll: false,
     })
     handleNodeCancelRunningStatus()
     handleEdgeCancelRunningStatus()
@@ -28,11 +37,16 @@ export const useWorkflowInteractions = () => {
 }
 
 export const useWorkflowMoveMode = () => {
-  const setControlMode = useStore((s) => s.setControlMode)
+  const workflowStore = useWorkflowStore()
+  const setCommentMode = useStore((s) => s.setCommentMode)
   const workflowRunningData = useStore((s) => s.workflowRunningData)
   const historyWorkflowData = useStore((s) => s.historyWorkflowData)
   const isRestoring = useStore((s) => s.isRestoring)
-  const { getNodesReadOnly } = useNodesReadOnly()
+  const { nodesReadOnly, getNodesReadOnly } = useNodesReadOnly()
+  const viewportInteractiveWhileReadOnly = useStore(
+    (state) => state.viewportInteractiveWhileReadOnly,
+  )
+  const moveModeReadOnly = nodesReadOnly && !viewportInteractiveWhileReadOnly
   const { handleSelectionCancel } = useSelectionInteractions()
   const isCommentModeAvailable = useAtomValue(editorCollaborationEnabledAtom)
   const isCommentModeOperationBlocked = !!(
@@ -43,25 +57,27 @@ export const useWorkflowMoveMode = () => {
   )
   const canUseCommentMode = !!(!isCommentModeOperationBlocked && isCommentModeAvailable)
 
-  const handleModePointer = useCallback(() => {
-    if (getNodesReadOnly()) return
+  const handleModePointer = () => {
+    if (getNodesReadOnly() && !workflowStore.getState().viewportInteractiveWhileReadOnly) return
 
-    setControlMode(ControlMode.Pointer)
-  }, [getNodesReadOnly, setControlMode])
+    setCommentMode(false)
+    controlModeStorage.set(ControlMode.Pointer)
+  }
 
-  const handleModeHand = useCallback(() => {
-    if (getNodesReadOnly()) return
+  const handleModeHand = () => {
+    if (getNodesReadOnly() && !workflowStore.getState().viewportInteractiveWhileReadOnly) return
 
-    setControlMode(ControlMode.Hand)
+    setCommentMode(false)
+    controlModeStorage.set(ControlMode.Hand)
     handleSelectionCancel()
-  }, [getNodesReadOnly, handleSelectionCancel, setControlMode])
+  }
 
-  const handleModeComment = useCallback(() => {
+  const handleModeComment = () => {
     if (!canUseCommentMode) return
 
-    setControlMode(ControlMode.Comment)
+    setCommentMode(true)
     handleSelectionCancel()
-  }, [canUseCommentMode, handleSelectionCancel, setControlMode])
+  }
 
   return {
     handleModePointer,
@@ -69,5 +85,6 @@ export const useWorkflowMoveMode = () => {
     handleModeComment,
     isCommentModeAvailable,
     canUseCommentMode,
+    moveModeReadOnly,
   }
 }

@@ -1,5 +1,6 @@
 @auth @core @unauthenticated
 Feature: Return to a protected app after signing in
+  # spec: console-account/return-after-interactive-sign-in
   Scenario: Signing in preserves the requested workflow editor
     Given a "workflow" app has been created via API
     And a minimal runnable workflow draft has been synced

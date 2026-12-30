@@ -4,23 +4,33 @@ The aggregate constructs this observer and supplies its repositories, indexes,
 and history before the engine starts. Engine events remain storage-agnostic.
 """
 
+import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, override
 
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import WorkflowRunCompleted
 
+from configs import dify_config
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
-from core.repositories.factory import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
+from core.logging.context import IdentityContext, get_logging_context, use_logging_context, validate_request_id
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.node_execution import WorkflowNodeExecution as DifyWorkflowNodeExecution
-from core.workflow.node_execution_process_data import WORKFLOW_TOOL_ROOT_APP_ID_KEY, keep_agent_and_tool_ids
+from core.workflow.node_execution_process_data import (
+    WORKFLOW_TOOL_ROOT_APP_ID_KEY,
+    keep_agent_and_tool_ids,
+    recover_agent_input_text_truncations,
+)
 from core.workflow.system_variables import SystemVariableKey
 from core.workflow.variable_prefixes import SYSTEM_VARIABLE_NODE_ID
 from core.workflow.workflow_run_outputs import project_node_outputs_for_workflow_run
-from domain.workflow.retry_history import RETRY_HISTORY_PROCESS_DATA_KEY, WorkflowNodeRetryAttempt
+from domain.workflow.retry_history import (
+    RETRY_HISTORY_PROCESS_DATA_KEY,
+    WorkflowNodeRetryAttempt,
+    read_retry_history,
+)
 from extensions.tracing import application_tracing_hooks
 from graphon.engine.layer import Layer
 from graphon.engine_events import (
@@ -55,6 +65,9 @@ from services.workflow.inspector_events import (
 from services.workflow.inspector_events import (
     publish_workflow_completed as _inspector_publish_workflow_completed,
 )
+from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(slots=True)
@@ -65,6 +78,7 @@ class PersistenceWorkflowInfo:
     workflow_type: WorkflowType
     version: str
     graph_data: Mapping[str, Any]
+    source_app_id: str | None = None
 
 
 class WorkflowPersistenceLayer(Layer):
@@ -124,6 +138,7 @@ class WorkflowPersistenceLayer(Layer):
                     workflow_type=WorkflowType.WORKFLOW,
                     version="",
                     graph_data=source.graph_config,
+                    source_app_id=source.app_id,
                 ),
                 workflow_execution_repository=self._workflow_execution_repository,
                 workflow_node_execution_repository=self._workflow_node_execution_repository.for_workflow_tool(
@@ -186,6 +201,47 @@ class WorkflowPersistenceLayer(Layer):
     # ------------------------------------------------------------------
     # Graph-level handlers
     # ------------------------------------------------------------------
+    def _log_transition(
+        self, node: WorkflowNodeExecution | None = None, *, retry_index: int | None = None, error_class: str = ""
+    ) -> None:
+        """After a save, project owned identifiers and lifecycle data without reading stored content."""
+        if dify_config.LOG_OUTPUT_FORMAT != "json" or not logger.isEnabledFor(logging.INFO):
+            return
+        run = self._get_workflow_execution()
+        entity = self._application_generate_entity
+        owner = entity.app_config
+        current = get_logging_context().for_tenant(owner.tenant_id)
+        user_type = current.identity.user_type if current.identity.user_id == entity.user_id else ""
+        snapshot = replace(
+            current,
+            identity=IdentityContext(owner.tenant_id, entity.user_id, user_type),
+            app_id=self._workflow_info.source_app_id or owner.app_id,
+            workflow_id=self._workflow_info.workflow_id,
+            workflow_run_id=run.id_,
+            node_id=validate_request_id(node.node_id) if node else "",
+            node_execution_id=(node.node_execution_id or "") if node else "",
+            node_attempt_id="",
+        )
+        if isinstance(node, DifyWorkflowNodeExecution) and node.triggered_from_node_execution_id:
+            snapshot = replace(
+                snapshot,
+                caller_workflow_id=node.triggered_from_workflow_id or "",
+                caller_node_execution_id=node.triggered_from_node_execution_id,
+            )
+        status = node.status.value if node else run.status.value
+        attributes: dict[str, str | int | float] = {"status": status}
+        if retry_index is not None:
+            attributes["retry_index"] = retry_index
+        if status != "running":
+            elapsed = node.elapsed_time if node else run.elapsed_time
+            if node and status == "retry":
+                elapsed = max((naive_utc_now() - node.created_at).total_seconds(), 0.0)
+            attributes["duration_ms"] = round(elapsed * 1000, 3)
+        if error_class:
+            attributes["error_class"] = error_class
+        with use_logging_context(snapshot):
+            logger.info("workflow.node" if node else "workflow.run", extra={"attributes": attributes})
+
     def _handle_graph_run_started(self) -> None:
         execution_id = self._get_execution_id()
         timing = self._application_generate_entity.workflow_execution_timing
@@ -199,10 +255,12 @@ class WorkflowPersistenceLayer(Layer):
             inputs=self._prepare_workflow_inputs(),
             started_at=naive_utc_now(),
             accumulated_elapsed_time=timing.elapsed_time,
+            connection_context=self._application_generate_entity.connection_context,
         )
 
         self._workflow_execution_repository.save_synchronously(workflow_execution)
         self._workflow_execution = workflow_execution
+        self._log_transition()
         tracing_hooks = application_tracing_hooks()
         if tracing_hooks is not None:
             tracing_hooks.freeze_workflow_run(
@@ -240,10 +298,16 @@ class WorkflowPersistenceLayer(Layer):
         self._finish_workflow_execution(execution)
 
     def _finish_workflow_execution(self, execution: WorkflowExecution) -> None:
+        """Persist the terminal outcome before reporting it, including interrupted child nodes."""
         self._populate_completion_statistics(execution)
+        error_class = ""
         if execution.status in (WorkflowExecutionStatus.FAILED, WorkflowExecutionStatus.STOPPED):
-            self._fail_running_node_executions(error_message=execution.error_message or "")
+            error_class = (
+                "GraphRunAbortedEvent" if execution.status == WorkflowExecutionStatus.STOPPED else "GraphRunFailedEvent"
+            )
+            self._fail_running_node_executions(error_message=execution.error_message or "", error_class=error_class)
         self._workflow_execution_repository.save_synchronously(execution)
+        self._log_transition(error_class=error_class)
         self._emit_workflow_trace(execution)
         _inspector_publish_workflow_completed(workflow_run_id=execution.id_, status=str(execution.status.value))
 
@@ -297,6 +361,7 @@ class WorkflowPersistenceLayer(Layer):
         else:
             self._workflow_node_execution_repository.save(domain_execution)
 
+        self._log_transition(domain_execution, retry_index=event.retry_index)
         _inspector_publish_node_changed(workflow_run_id=execution.id_, node_id=event.node_id, status="running")
 
     def _handle_node_retry(self, event: NodeRunRetryEvent) -> None:
@@ -304,8 +369,8 @@ class WorkflowPersistenceLayer(Layer):
         domain_execution.status = WorkflowNodeExecutionStatus.RETRY
         domain_execution.error = event.error
         self._append_retry_history(domain_execution, event)
-        self._workflow_node_execution_repository.save(domain_execution)
-        self._workflow_node_execution_repository.save_execution_data(domain_execution)
+        self._workflow_node_execution_repository.save_with_execution_data(domain_execution)
+        self._log_transition(domain_execution, retry_index=event.retry_index, error_class=type(event).__name__)
         _inspector_publish_node_changed(
             workflow_run_id=self._get_workflow_execution().id_,
             node_id=domain_execution.node_id,
@@ -320,6 +385,7 @@ class WorkflowPersistenceLayer(Layer):
             WorkflowNodeExecutionStatus.SUCCEEDED,
             finished_at=event.finished_at,
         )
+        self._log_transition(domain_execution, retry_index=event.retry_index)
         _inspector_publish_node_changed(
             workflow_run_id=self._get_workflow_execution().id_,
             node_id=domain_execution.node_id,
@@ -335,6 +401,7 @@ class WorkflowPersistenceLayer(Layer):
             error=event.error,
             finished_at=event.finished_at,
         )
+        self._log_transition(domain_execution, retry_index=event.retry_index, error_class=type(event).__name__)
         _inspector_publish_node_changed(
             workflow_run_id=self._get_workflow_execution().id_,
             node_id=domain_execution.node_id,
@@ -350,6 +417,7 @@ class WorkflowPersistenceLayer(Layer):
             error=event.error,
             finished_at=event.finished_at,
         )
+        self._log_transition(domain_execution, retry_index=event.retry_index, error_class=type(event).__name__)
         _inspector_publish_node_changed(
             workflow_run_id=self._get_workflow_execution().id_,
             node_id=domain_execution.node_id,
@@ -365,6 +433,7 @@ class WorkflowPersistenceLayer(Layer):
             error="",
             update_outputs=False,
         )
+        self._log_transition(domain_execution, retry_index=event.retry_index)
 
     # ------------------------------------------------------------------
     # Helpers
@@ -402,30 +471,30 @@ class WorkflowPersistenceLayer(Layer):
     def _append_retry_history(self, execution: WorkflowNodeExecution, event: NodeRunRetryEvent) -> None:
         """Append a validated full attempt before repository truncation or offload."""
         finished_at = naive_utc_now()
+        result = recover_agent_input_text_truncations(event.node_run_result)
         process_data = keep_agent_and_tool_ids(
-            event.node_run_result.process_data,
+            result.process_data,
             execution.process_data,
         )
         process_data = dict(process_data or {})
-        raw_history = process_data.get(RETRY_HISTORY_PROCESS_DATA_KEY)
-        history = list(raw_history) if isinstance(raw_history, list) else []
+        history = read_retry_history(process_data)
         projected_outputs = project_node_outputs_for_workflow_run(
             node_type=execution.node_type,
-            inputs=event.node_run_result.inputs,
-            outputs=event.node_run_result.outputs,
+            inputs=result.inputs,
+            outputs=result.outputs,
         )
         attempt = WorkflowNodeRetryAttempt(
             retry_index=event.retry_index,
-            inputs=event.node_run_result.inputs,
-            process_data=event.node_run_result.process_data,
+            inputs=result.inputs,
+            process_data=result.process_data,
             outputs=projected_outputs,
-            error=event.node_run_result.error or event.error,
+            error=result.error or event.error,
             elapsed_time=max((finished_at - event.start_at).total_seconds(), 0.0),
-            execution_metadata={key.value: value for key, value in event.node_run_result.metadata.items()},
+            execution_metadata={key.value: value for key, value in result.metadata.items()},
             created_at=to_utc_timestamp(event.start_at),
             finished_at=to_utc_timestamp(finished_at),
         )
-        history.append(attempt.model_dump(mode="json"))
+        history.append(attempt.to_payload())
         process_data[RETRY_HISTORY_PROCESS_DATA_KEY] = history
         execution.process_data = process_data
 
@@ -436,12 +505,12 @@ class WorkflowPersistenceLayer(Layer):
     ) -> Mapping[str, Any] | None:
         """Keep internal retry history while replacing node-specific Process Data."""
         merged_process_data = keep_agent_and_tool_ids(existing_process_data, next_process_data)
-        raw_history = (existing_process_data or {}).get(RETRY_HISTORY_PROCESS_DATA_KEY)
-        if not isinstance(raw_history, list) or not raw_history:
+        history = read_retry_history(existing_process_data)
+        if not history:
             return merged_process_data
 
         merged_process_data = dict(merged_process_data or {})
-        merged_process_data[RETRY_HISTORY_PROCESS_DATA_KEY] = raw_history
+        merged_process_data[RETRY_HISTORY_PROCESS_DATA_KEY] = history
         return merged_process_data
 
     def _populate_completion_statistics(self, execution: WorkflowExecution) -> None:
@@ -463,6 +532,7 @@ class WorkflowPersistenceLayer(Layer):
         update_outputs: bool = True,
         finished_at: datetime | None = None,
     ) -> None:
+        node_result = recover_agent_input_text_truncations(node_result)
         actual_finished_at = finished_at or naive_utc_now()
         domain_execution.status = status
         domain_execution.finished_at = actual_finished_at
@@ -490,8 +560,21 @@ class WorkflowPersistenceLayer(Layer):
                 domain_execution.process_data,
             )
 
-        self._workflow_node_execution_repository.save(domain_execution)
-        self._workflow_node_execution_repository.save_execution_data(domain_execution)
+        agent_log = (domain_execution.metadata or {}).get(WorkflowNodeExecutionMetadataKey.AGENT_LOG)
+        if (
+            status
+            in {
+                WorkflowNodeExecutionStatus.SUCCEEDED,
+                WorkflowNodeExecutionStatus.FAILED,
+                WorkflowNodeExecutionStatus.EXCEPTION,
+            }
+            and isinstance(agent_log, Mapping)
+            and isinstance(agent_log.get("invocation_id"), str)
+        ):
+            # An async/LogStore append is not acknowledgement of consuming the
+            # durable External result. Mirror the exact caller terminal in SQL.
+            self._workflow_node_execution_repository.save_synchronously(domain_execution)
+        self._workflow_node_execution_repository.save_with_execution_data(domain_execution)
 
     def persist_unfinished_nodes_synchronously(self) -> None:
         """Make paused participants durable before exposing a resumable pause."""
@@ -505,9 +588,10 @@ class WorkflowPersistenceLayer(Layer):
             ):
                 self._workflow_node_execution_repository.save_synchronously(execution)
 
-    def _fail_running_node_executions(self, *, error_message: str) -> None:
+    def _fail_running_node_executions(self, *, error_message: str, error_class: str) -> None:
+        """Persist unfinished nodes as failed, retaining the graph cancellation category in logs."""
         for tool_layer in self._workflow_tool_layers.values():
-            tool_layer._fail_running_node_executions(error_message=error_message)
+            tool_layer._fail_running_node_executions(error_message=error_message, error_class=error_class)
         now = naive_utc_now()
         unfinished = []
         for execution in self._node_execution_cache.values():
@@ -518,6 +602,8 @@ class WorkflowPersistenceLayer(Layer):
                 execution.elapsed_time = max((now - execution.created_at).total_seconds(), 0.0)
                 unfinished.append(execution)
         self._workflow_node_execution_repository.save_many(unfinished)
+        for execution in unfinished:
+            self._log_transition(execution, error_class=error_class)
 
     def _emit_workflow_trace(self, execution: WorkflowExecution) -> None:
         if self._trace_scope is None:

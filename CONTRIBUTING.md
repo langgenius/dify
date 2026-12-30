@@ -6,7 +6,7 @@ We need to be nimble and ship fast given where we are, but we also want to make 
 
 This guide, like Dify itself, is a constant work in progress. We highly appreciate your understanding if at times it lags behind the actual project, and welcome any feedback for us to improve.
 
-In terms of licensing, please take a minute to read our short [License and Contributor Agreement](./LICENSE). The community also adheres to the [code of conduct](https://github.com/langgenius/.github/blob/main/CODE_OF_CONDUCT.md).
+Before contributing, read the [Apache License, Version 2.0](./LICENSE), especially section 5 on contributions. The community also adheres to the [code of conduct](https://github.com/langgenius/.github/blob/main/CODE_OF_CONDUCT.md).
 
 ## Before you jump in
 
@@ -77,7 +77,11 @@ How we prioritize:
 
 ### AI-assisted contributions
 
-AI tools are welcome, but you are responsible for understanding and verifying every change you submit. Describe the problem, your solution, and actual test results in your own words. Unreviewed or repetitive low-quality submissions may be closed.
+AI tools are welcome, but you are responsible for understanding and verifying every change you submit. Describe the problem, your solution, and actual test results in your own words.
+
+Contributors without write access may have at most **3 open pull requests** at a time, including drafts. For established external contributors, this limit is lifted.
+
+Unreviewed or repetitive low-quality submissions may be closed, and accounts that repeatedly submit them may be blocked from the repository.
 
 ### Setup the project
 

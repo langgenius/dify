@@ -11,16 +11,20 @@ client.
 """
 
 import logging
+import ssl
 import time
 import urllib.request
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from http.client import HTTPResponse
 from http.cookiejar import Cookie, CookieJar
-from typing import Any, override
+from types import MappingProxyType
+from typing import Any, Final, override
 
+import httpcore
 import httpx
+from httpcore._sync.http_proxy import TunnelHTTPConnection
 from pydantic import TypeAdapter, ValidationError
 
 from configs import dify_config
@@ -119,24 +123,143 @@ def _send_cookie_scope() -> Generator[None]:
         _send_cookie_jar.reset(token)
 
 
+class _SafeTunnelHTTPConnection(TunnelHTTPConnection):
+    """TunnelHTTPConnection that closes the inner proxy connection on handshake failure.
+
+    Workaround for encode/httpcore#1087 in httpcore 1.0.9: after a successful
+    ``CONNECT``, if ``start_tls`` or tunnel setup raises, ``self._connection``
+    remains ``ACTIVE`` and permanently occupies a connection-pool slot.
+    """
+
+    @override
+    def handle_request(self, request: httpcore.Request) -> httpcore.Response:
+        """Send a request over the HTTPS tunnel, closing the proxy connection if setup fails.
+
+        Preconditions:
+            ``request`` is a valid ``httpcore.Request`` targeting ``self._remote_origin``.
+        Postconditions:
+            On success, returns the proxied ``httpcore.Response``.
+            If tunnel establishment fails before ``self._connected`` becomes true,
+            ``self._connection.close()`` is called so the pool evicts the dead slot
+            before re-raising the original exception.
+        """
+        try:
+            return super().handle_request(request)
+        except BaseException:
+            with self._connect_lock:
+                if not self._connected:
+                    self._connection.close()
+            raise
+
+
+class _SafeHTTPProxy(httpcore.HTTPProxy):
+    """HTTPProxy pool that constructs ``_SafeTunnelHTTPConnection`` for HTTPS tunnels."""
+
+    @override
+    def create_connection(self, origin: httpcore.Origin) -> httpcore.ConnectionInterface:
+        """Create a forward connection for HTTP or a leak-safe tunnel for HTTPS.
+
+        Preconditions:
+            ``origin`` is the target ``httpcore.Origin``.
+        Postconditions:
+            Returns ``ForwardHTTPConnection`` for ``http`` origins and
+            ``_SafeTunnelHTTPConnection`` for tunneled origins.
+        """
+        if origin.scheme == b"http":
+            return super().create_connection(origin)
+        return _SafeTunnelHTTPConnection(
+            proxy_origin=self._proxy_url.origin,
+            proxy_headers=self._proxy_headers,
+            remote_origin=origin,
+            ssl_context=self._ssl_context,
+            proxy_ssl_context=self._proxy_ssl_context,
+            keepalive_expiry=self._keepalive_expiry,
+            http1=self._http1,
+            http2=self._http2,
+            network_backend=self._network_backend,
+        )
+
+
+class _SafeProxyHTTPTransport(httpx.HTTPTransport):
+    """HTTPTransport backed by ``_SafeHTTPProxy`` when using an HTTP/HTTPS proxy."""
+
+    def __init__(
+        self,
+        *,
+        proxy: httpx.Proxy | str | httpx.URL | None,
+        verify: ssl.SSLContext | str | bool,
+        limits: httpx.Limits,
+    ) -> None:
+        """Initialize the transport and swap HTTP/HTTPS proxy pools to ``_SafeHTTPProxy``.
+
+        Preconditions:
+            ``proxy``, ``verify``, and ``limits`` are valid ``httpx.HTTPTransport`` arguments.
+        Postconditions:
+            When ``proxy`` uses the ``http`` or ``https`` scheme, ``self._pool`` is a
+            ``_SafeHTTPProxy`` configured with the same proxy URL, headers, TLS contexts,
+            pool limits, HTTP version settings, and network backend.
+        """
+        super().__init__(
+            verify=verify,
+            limits=limits,
+            proxy=proxy,
+        )
+        if isinstance(self._pool, httpcore.HTTPProxy):
+            self._pool = _SafeHTTPProxy(
+                proxy_url=self._pool._proxy_url,
+                proxy_headers=self._pool._proxy_headers,
+                ssl_context=self._pool._ssl_context,
+                proxy_ssl_context=self._pool._proxy_ssl_context,
+                max_connections=limits.max_connections,
+                max_keepalive_connections=limits.max_keepalive_connections,
+                keepalive_expiry=limits.keepalive_expiry,
+                http1=self._pool._http1,
+                http2=self._pool._http2,
+                network_backend=self._pool._network_backend,
+                socket_options=self._pool._socket_options,
+            )
+
+
 def _create_proxy_mounts(verify: bool) -> dict[str, httpx.HTTPTransport]:
-    """Build per-scheme proxy transports with the same TLS policy as the SSRF client."""
+    """Build per-scheme proxy transports with the same TLS policy and pool limits as the SSRF client.
+
+    Preconditions:
+        ``verify`` is a boolean indicating whether TLS certificates are verified.
+    Postconditions:
+        Returns ``http://`` and ``https://`` transports configured with ``verify``,
+        ``_SSRF_CLIENT_LIMITS``, and leak-safe proxy tunnel handling.
+    """
     return {
-        "http://": httpx.HTTPTransport(
+        "http://": _SafeProxyHTTPTransport(
             proxy=dify_config.SSRF_PROXY_HTTP_URL,
             verify=verify,
+            limits=_SSRF_CLIENT_LIMITS,
         ),
-        "https://": httpx.HTTPTransport(
+        "https://": _SafeProxyHTTPTransport(
             proxy=dify_config.SSRF_PROXY_HTTPS_URL,
             verify=verify,
+            limits=_SSRF_CLIENT_LIMITS,
         ),
     }
 
 
 def _build_ssrf_client(verify: bool) -> httpx.Client:
+    """Construct a pooled ``httpx.Client`` according to SSRF proxy configuration.
+
+    Preconditions:
+        ``verify`` is a boolean indicating whether TLS certificates are verified.
+    Postconditions:
+        Returns an ``httpx.Client`` using ``_SSRF_CLIENT_LIMITS``, a send-scoped
+        cookie jar, and ``_SafeProxyHTTPTransport`` whenever SSRF HTTP/HTTPS
+        proxies are configured.
+    """
     if dify_config.SSRF_PROXY_ALL_URL:
         return httpx.Client(
-            proxy=dify_config.SSRF_PROXY_ALL_URL,
+            transport=_SafeProxyHTTPTransport(
+                proxy=dify_config.SSRF_PROXY_ALL_URL,
+                verify=verify,
+                limits=_SSRF_CLIENT_LIMITS,
+            ),
             verify=verify,
             limits=_SSRF_CLIENT_LIMITS,
             cookies=_SendScopedCookieJar(),
@@ -151,6 +274,38 @@ def _build_ssrf_client(verify: bool) -> httpx.Client:
         )
 
     return httpx.Client(verify=verify, limits=_SSRF_CLIENT_LIMITS, cookies=_SendScopedCookieJar())
+
+
+def _normalize_timeout(timeout: Any) -> httpx.Timeout:
+    """Resolve a caller timeout into an ``httpx.Timeout`` with a bounded pool wait.
+
+    Preconditions:
+        ``timeout`` is ``httpx.USE_CLIENT_DEFAULT`` or any value accepted by
+        ``httpx.Timeout`` (float, ``None``, 2/3/4-tuple, or ``httpx.Timeout``).
+    Postconditions:
+        Returns an ``httpx.Timeout`` whose ``pool`` timeout is never ``None``,
+        defaulting to ``dify_config.SSRF_DEFAULT_TIME_OUT`` when unspecified,
+        while preserving caller-provided ``connect``, ``read``, ``write``, and
+        explicit non-``None`` ``pool`` values.
+    """
+    if timeout is httpx.USE_CLIENT_DEFAULT:
+        return httpx.Timeout(
+            timeout=dify_config.SSRF_DEFAULT_TIME_OUT,
+            connect=dify_config.SSRF_DEFAULT_CONNECT_TIME_OUT,
+            read=dify_config.SSRF_DEFAULT_READ_TIME_OUT,
+            write=dify_config.SSRF_DEFAULT_WRITE_TIME_OUT,
+        )
+
+    resolved = timeout if isinstance(timeout, httpx.Timeout) else httpx.Timeout(timeout)
+    if resolved.pool is not None:
+        return resolved
+
+    return httpx.Timeout(
+        connect=resolved.connect,
+        read=resolved.read,
+        write=resolved.write,
+        pool=dify_config.SSRF_DEFAULT_TIME_OUT,
+    )
 
 
 def _get_ssrf_client(ssl_verify_enabled: bool) -> httpx.Client:
@@ -222,7 +377,7 @@ def make_request(
     """Send one SSRF-protected request with optional streaming.
 
     Cookies set by responses are sent only on the redirect hops of the same attempt, never on later requests;
-    callers that need a cookie pass it explicitly.
+    callers that need a cookie pass it explicitly. Retry warnings omit URLs and exception text.
 
     Args:
         method: HTTP method sent through the configured SSRF client.
@@ -246,13 +401,7 @@ def make_request(
         if "follow_redirects" not in kwargs:
             kwargs["follow_redirects"] = allow_redirects
 
-    if "timeout" not in kwargs:
-        kwargs["timeout"] = httpx.Timeout(
-            timeout=dify_config.SSRF_DEFAULT_TIME_OUT,
-            connect=dify_config.SSRF_DEFAULT_CONNECT_TIME_OUT,
-            read=dify_config.SSRF_DEFAULT_READ_TIME_OUT,
-            write=dify_config.SSRF_DEFAULT_WRITE_TIME_OUT,
-        )
+    kwargs["timeout"] = _normalize_timeout(kwargs.get("timeout", httpx.USE_CLIENT_DEFAULT))
 
     # prioritize per-call option, which can be switched on and off inside the HTTP node on the web UI
     verify_option = kwargs.pop("ssl_verify", dify_config.HTTP_REQUEST_NODE_SSL_VERIFY)
@@ -334,16 +483,12 @@ def make_request(
             if response.status_code not in STATUS_FORCELIST or max_retries == 0:
                 return response
             else:
-                logger.warning(
-                    "Received status code %s for URL %s which is in the force list",
-                    response.status_code,
-                    url,
-                )
+                logger.warning("HTTP request received retryable status code %s", response.status_code)
                 response.close()
 
         except httpx.RequestError as e:
             last_request_error = e
-            logger.warning("Request to URL %s failed on attempt %s: %s", url, retries + 1, e)
+            logger.warning("HTTP request failed on attempt %s: %s", retries + 1, type(e).__name__)
             if max_retries == 0:
                 raise
 
@@ -359,17 +504,27 @@ def make_request(
     raise error
 
 
-def buffer_response(response: httpx.Response, *, max_response_bytes: int) -> httpx.Response:
-    """Consume one open identity response under a decoded byte limit and close its stream."""
+# The pooled client offers gzip/br/zstd by default; requests read through buffer_response must ask for identity.
+IDENTITY_ENCODING_HEADERS: Final[Mapping[str, str]] = MappingProxyType({"Accept-Encoding": "identity"})
+
+
+def buffer_response(
+    response: httpx.Response, *, max_response_bytes: int, check_deadline: Callable[[], object] | None = None
+) -> httpx.Response:
+    """Buffer an open identity response within the byte limit; close it even if the caller's deadline check raises."""
     if max_response_bytes <= 0:
         raise ValueError("max_response_bytes must be positive")
 
     try:
+        if check_deadline is not None:
+            check_deadline()
         content_encoding = response.headers.get("content-encoding", "identity").strip().lower()
         if content_encoding not in {"", "identity"}:
             raise UnsupportedResponseEncodingError(f"content encoding {content_encoding} cannot be safely bounded")
         content = bytearray()
         for chunk in response.iter_bytes():
+            if check_deadline is not None:
+                check_deadline()
             if len(content) + len(chunk) > max_response_bytes:
                 raise ResponseTooLargeError(f"response exceeded {max_response_bytes} bytes")
             content.extend(chunk)

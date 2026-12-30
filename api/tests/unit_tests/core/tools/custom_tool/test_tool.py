@@ -313,6 +313,7 @@ class TestCustomToolCases:
         tool.assembling_request(parameters=params)
         assert params["required_param"] == "d"
 
+    # spec: custom-api-tools/json-objects-produce-structured-output-only-for-json-responses
     @staticmethod
     def test_validate_and_parse_response_branches() -> None:
         tool = _build_tool()
@@ -429,6 +430,42 @@ class TestCustomToolCases:
             invalid_method_tool.do_http_request("https://api.example.com", "TRACE", headers={}, parameters={})
 
     @staticmethod
+    @pytest.mark.parametrize("content_type", ["application/json; charset=utf-8", "Application/JSON"])
+    def test_do_http_request_serializes_json_body_when_content_type_has_parameters(
+        monkeypatch: pytest.MonkeyPatch, content_type: str
+    ) -> None:
+        openapi: dict[str, Any] = {
+            "parameters": [],
+            "requestBody": {
+                "content": {
+                    content_type: {
+                        "schema": {
+                            "type": "object",
+                            "properties": {"name": {"type": "string"}, "count": {"type": "integer"}},
+                        }
+                    }
+                }
+            },
+        }
+        tool = _build_tool(openapi=openapi)
+        captured: dict[str, Any] = {}
+
+        def _fake_post(url: str, **kwargs: object) -> Response:
+            captured["kwargs"] = kwargs
+            return httpx.Response(200, text="ok")
+
+        monkeypatch.setattr("core.tools.custom_tool.tool.ssrf_proxy.post", _fake_post)
+        tool.do_http_request(
+            "https://api.example.com/items",
+            "POST",
+            headers={},
+            parameters={"name": "widget", "count": "2"},
+        )
+
+        assert captured["kwargs"]["headers"]["Content-Type"] == content_type
+        assert json.loads(captured["kwargs"]["data"]) == {"name": "widget", "count": 2}
+
+    @staticmethod
     def test_do_http_request_handles_file_upload_and_invoke_paths(
         monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
     ) -> None:
@@ -535,6 +572,7 @@ class TestApiToolCases:
                 provider_id="test_provider",
             )
 
+        # spec: custom-api-tools/json-objects-produce-structured-output-only-for-json-responses
         @patch("core.tools.custom_tool.tool.ssrf_proxy.get")
         def test_invoke_with_json_response_creates_text_message_with_serialized_json(
             self, mock_get: Mock, database_session: Session
@@ -609,6 +647,7 @@ class TestApiToolCases:
             ],
             ids=operator.itemgetter(0),
         )
+        # spec: custom-api-tools/non-object-json-produces-text-only
         def test_invoke_with_non_dict_json_response_creates_text_message_with_serialized_json(
             self, mock_get: Mock, test_case: tuple[str, object], database_session: Session
         ) -> None:
@@ -645,6 +684,7 @@ class TestApiToolCases:
             json_message = _get_message_by_type(result, ToolInvokeMessage.JsonMessage)
             assert json_message is None, "_invoke should not yield a JSON message for JSON array response"
 
+        # spec: custom-api-tools/json-objects-produce-structured-output-only-for-json-responses
         @patch("core.tools.custom_tool.tool.ssrf_proxy.get")
         def test_invoke_with_text_response_creates_text_message_with_original_text(
             self, mock_get: Mock, database_session: Session
@@ -670,6 +710,7 @@ class TestApiToolCases:
             assert isinstance(message.message, ToolInvokeMessage.TextMessage)
             assert message.message.text == text_response_data
 
+        # spec: custom-api-tools/an-empty-response-produces-a-default-message
         @patch("core.tools.custom_tool.tool.ssrf_proxy.get")
         def test_invoke_with_empty_response(self, mock_get: Mock, database_session: Session) -> None:
             """Test that empty responses are handled correctly."""
@@ -691,6 +732,7 @@ class TestApiToolCases:
             assert isinstance(message.message, ToolInvokeMessage.TextMessage)
             assert "Empty response from the tool" in message.message.text
 
+        # spec: custom-api-tools/upstream-error-status-fails-invocation
         @patch("core.tools.custom_tool.tool.ssrf_proxy.get")
         def test_invoke_with_error_response(self, mock_get: Mock, database_session: Session) -> None:
             """Test that error responses are handled correctly."""

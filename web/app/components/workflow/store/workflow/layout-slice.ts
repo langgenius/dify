@@ -5,21 +5,10 @@ export type LayoutSliceShape = {
   workflowCanvasHeight?: number
   setWorkflowCanvasWidth: (width: number) => void
   setWorkflowCanvasHeight: (height: number) => void
-  // rightPanelWidth - otherPanelWidth = nodePanelWidth
   rightPanelWidth?: number
   setRightPanelWidth: (width: number) => void
-  nodePanelWidth: number
-  setNodePanelWidth: (width: number) => void
-  previewPanelWidth: number
-  setPreviewPanelWidth: (width: number) => void
   otherPanelWidth: number
   setOtherPanelWidth: (width: number) => void
-  bottomPanelWidth: number // min-width = 400px; default-width = auto || 480px;
-  setBottomPanelWidth: (width: number) => void
-  bottomPanelHeight: number
-  setBottomPanelHeight: (height: number) => void
-  variableInspectPanelHeight: number // min-height = 120px; default-height = 320px;
-  setVariableInspectPanelHeight: (height: number) => void
 }
 
 export const createLayoutSlice: StateCreator<LayoutSliceShape> = (set) => ({
@@ -34,24 +23,7 @@ export const createLayoutSlice: StateCreator<LayoutSliceShape> = (set) => ({
   rightPanelWidth: undefined,
   setRightPanelWidth: (width) =>
     set((state) => (state.rightPanelWidth === width ? state : { rightPanelWidth: width })),
-  nodePanelWidth: 400,
-  setNodePanelWidth: (width) =>
-    set((state) => (state.nodePanelWidth === width ? state : { nodePanelWidth: width })),
-  previewPanelWidth: 400,
-  setPreviewPanelWidth: (width) =>
-    set((state) => (state.previewPanelWidth === width ? state : { previewPanelWidth: width })),
-  otherPanelWidth: 400,
+  otherPanelWidth: 0,
   setOtherPanelWidth: (width) =>
     set((state) => (state.otherPanelWidth === width ? state : { otherPanelWidth: width })),
-  bottomPanelWidth: 480,
-  setBottomPanelWidth: (width) =>
-    set((state) => (state.bottomPanelWidth === width ? state : { bottomPanelWidth: width })),
-  bottomPanelHeight: 324,
-  setBottomPanelHeight: (height) =>
-    set((state) => (state.bottomPanelHeight === height ? state : { bottomPanelHeight: height })),
-  variableInspectPanelHeight: 320,
-  setVariableInspectPanelHeight: (height) =>
-    set((state) =>
-      state.variableInspectPanelHeight === height ? state : { variableInspectPanelHeight: height },
-    ),
 })

@@ -13,15 +13,64 @@ from opentelemetry.semconv.attributes.http_attributes import (  # type: ignore[i
     HTTP_REQUEST_METHOD,
     HTTP_ROUTE,
 )
-from opentelemetry.trace import Span, get_tracer_provider
+from opentelemetry.trace import Span, get_current_span, get_tracer_provider
 from opentelemetry.trace.status import StatusCode
 
 from configs import dify_config
+from core.logging.context import get_logging_context, set_identity_context
 from dify_app import DifyApp
-from extensions.otel.runtime import is_celery_worker
+from extensions.otel.runtime import is_celery_worker, is_instrument_flag_enabled
+from extensions.otel.semconv import DifySpanAttributes, GenAIAttributes
 from extensions.otel.workflow_collaboration import init_workflow_collaboration_metrics
 
 logger = logging.getLogger(__name__)
+
+
+def should_start_span() -> bool:
+    """Allow new roots and sampled children only when Dify instrumentation is enabled."""
+    if not (dify_config.ENABLE_OTEL or is_instrument_flag_enabled()):
+        return False
+    parent = get_current_span().get_span_context()
+    return not parent.is_valid or parent.trace_flags.sampled
+
+
+def set_correlation_span_attributes() -> None:
+    """Enrich a recording span only when manual or external instrumentation is enabled."""
+    if not (dify_config.ENABLE_OTEL or is_instrument_flag_enabled()):
+        return
+    with contextlib.suppress(Exception):
+        span = get_current_span()
+        if not span.is_recording():
+            return
+        context = get_logging_context()
+        identity = context.identity
+        values = {
+            DifySpanAttributes.REQUEST_ID: context.request_id,
+            DifySpanAttributes.APP_ID: context.app_id,
+            DifySpanAttributes.WORKFLOW_RUN_ID: context.workflow_run_id,
+            DifySpanAttributes.WORKFLOW_ID: context.workflow_id,
+            DifySpanAttributes.NODE_ID: context.node_id,
+            DifySpanAttributes.NODE_EXECUTION_ID: context.node_execution_id,
+            DifySpanAttributes.NODE_ATTEMPT_ID: context.node_attempt_id,
+            DifySpanAttributes.CALLER_WORKFLOW_ID: context.caller_workflow_id,
+            DifySpanAttributes.CALLER_NODE_EXECUTION_ID: context.caller_node_execution_id,
+            DifySpanAttributes.INVOCATION_ID: context.invocation_id,
+            DifySpanAttributes.PARENT_INVOCATION_ID: context.parent_invocation_id,
+            DifySpanAttributes.CALLBACK_ATTEMPT_ID: context.callback_attempt_id,
+            DifySpanAttributes.TENANT_ID: identity.tenant_id,
+            DifySpanAttributes.USER_ID: identity.user_id,
+            DifySpanAttributes.USER_TYPE: identity.user_type,
+            GenAIAttributes.USER_ID: identity.user_id,
+        }
+        span.set_attributes({key: value for key, value in values.items() if value})
+
+
+def bind_authenticated_context(
+    *, tenant_id: str | None, user_id: str | None, user_type: str, app_id: str | None = None
+) -> None:
+    """Bind an admitted principal and optional app to logging and any active recording span."""
+    set_identity_context(tenant_id=tenant_id, user_id=user_id, user_type=user_type, app_id=app_id)
+    set_correlation_span_attributes()
 
 
 class SupportsInstrument(Protocol):
@@ -63,6 +112,7 @@ class ExceptionLoggingHandler(logging.Handler):
 
     @override
     def emit(self, record: logging.LogRecord) -> None:
+        """Keep exception bodies off workflow and plugin spans even when a dependency logs them."""
         with contextlib.suppress(Exception):
             if not record.exc_info:
                 return
@@ -71,6 +121,13 @@ class ExceptionLoggingHandler(logging.Handler):
 
             span = get_current_span()
             if not span or not span.is_recording():
+                return
+
+            context = get_logging_context()
+            if context.workflow_run_id or context.node_execution_id or context.invocation_id:
+                span.set_status(StatusCode.ERROR)
+                if record.exc_info[0]:
+                    span.set_attribute(DifySpanAttributes.ERROR_CLASS, record.exc_info[0].__name__)
                 return
 
             # Record exception on the current span instead of creating a new one
