@@ -788,6 +788,18 @@ class ClickzettaVector(BaseVector):
                 )
                 cursor.execute(sql, binding_params=[value])
 
+    def _distance_to_score(self, distance: float) -> float:
+        """Convert a raw vector distance to a normalized similarity score."""
+        if self._config.vector_distance_function == "cosine_distance":
+            return 1 - (distance / 2)
+        return 1 / (1 + distance)
+
+    def _max_distance_for_score(self, score_threshold: float) -> float:
+        """Return the maximum distance whose reported score is at least score_threshold."""
+        if self._config.vector_distance_function == "cosine_distance":
+            return 2 * (1 - score_threshold)
+        return (1 / score_threshold) - 1
+
     @override
     def search_by_vector(self, query_vector: list[float], **kwargs: Any) -> list[Document]:
         """Search for documents by vector similarity."""
@@ -819,23 +831,20 @@ class ClickzettaVector(BaseVector):
 
         # Add distance threshold based on distance function
         vector_dimension = len(query_vector)
+        query_vector_str = f"CAST('[{self._format_vector_simple(query_vector)}]' AS VECTOR({vector_dimension}))"
         if self._config.vector_distance_function == "cosine_distance":
             # For cosine distance, smaller is better (0 = identical, 2 = opposite)
             distance_func = "COSINE_DISTANCE"
-            if score_threshold > 0:
-                query_vector_str = f"CAST('[{self._format_vector_simple(query_vector)}]' AS VECTOR({vector_dimension}))"
-                filter_clauses.append(f"{distance_func}({Field.VECTOR}, {query_vector_str}) < {2 - score_threshold}")
         else:
             # For L2 distance, smaller is better
             distance_func = "L2_DISTANCE"
-            if score_threshold > 0:
-                query_vector_str = f"CAST('[{self._format_vector_simple(query_vector)}]' AS VECTOR({vector_dimension}))"
-                filter_clauses.append(f"{distance_func}({Field.VECTOR}, {query_vector_str}) < {score_threshold}")
+        if score_threshold > 0:
+            max_distance = self._max_distance_for_score(score_threshold)
+            filter_clauses.append(f"{distance_func}({Field.VECTOR}, {query_vector_str}) <= {max_distance}")
 
         where_clause = " AND ".join(filter_clauses) if filter_clauses else "1=1"
 
         # Execute vector search query
-        query_vector_str = f"CAST('[{self._format_vector_simple(query_vector)}]' AS VECTOR({vector_dimension}))"
         search_sql = f"""
         SELECT id, {Field.CONTENT_KEY}, {Field.METADATA_KEY},
                {distance_func}({Field.VECTOR}, {query_vector_str}) AS distance
@@ -864,10 +873,7 @@ class ClickzettaVector(BaseVector):
                     metadata = self._parse_metadata(row[2], row[0])
 
                     # Add score based on distance
-                    if self._config.vector_distance_function == "cosine_distance":
-                        metadata["score"] = 1 - (row[3] / 2)
-                    else:
-                        metadata["score"] = 1 / (1 + row[3])
+                    metadata["score"] = self._distance_to_score(row[3])
 
                     doc = Document(page_content=row[1], metadata=metadata)
                     documents.append(doc)
