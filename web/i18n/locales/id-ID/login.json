@@ -30,6 +30,7 @@
   "error.passwordEmpty": "Kata sandi diperlukan",
   "error.passwordInvalid": "Kata sandi harus berisi huruf dan angka, dan panjangnya harus lebih besar dari 8",
   "error.ssoFailed": "Login SSO gagal. Silakan coba lagi atau hubungi administrator Anda.",
+  "error.unknown": "Terjadi kesalahan. Silakan coba lagi.",
   "explore": "Jelajahi Dify",
   "forget": "Lupa Kata Sandi Anda?",
   "go": "Buka Dify",

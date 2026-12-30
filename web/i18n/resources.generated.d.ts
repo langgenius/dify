@@ -5271,6 +5271,7 @@ export default interface Resources {
     'error.passwordEmpty': 'Password is required'
     'error.passwordInvalid': 'Password must contain letters and numbers, and the length must be greater than 8'
     'error.ssoFailed': 'SSO login failed. Please try again or contact your administrator.'
+    'error.unknown': 'Something went wrong. Please try again.'
     explore: 'Explore Dify'
     forget: 'Forgot your password?'
     go: 'Go to Dify'

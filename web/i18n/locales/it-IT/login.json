@@ -30,6 +30,7 @@
   "error.passwordEmpty": "La password è obbligatoria",
   "error.passwordInvalid": "La password deve contenere lettere e numeri, e la lunghezza deve essere maggiore di 8",
   "error.ssoFailed": "Accesso SSO non riuscito. Riprova o contatta l'amministratore.",
+  "error.unknown": "Si è verificato un errore. Riprova.",
   "explore": "Esplora Dify",
   "forget": "Hai dimenticato la password?",
   "go": "Vai a Dify",

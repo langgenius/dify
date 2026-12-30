@@ -10,6 +10,7 @@ import {
   COUNT_DOWN_TIME_MS,
   verificationCodeResendAtStorage,
 } from '@/app/components/signin/storage'
+import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleClient } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
@@ -559,6 +560,74 @@ describe('CheckCode', () => {
     const redirect = new URL(navigation.router.replace.mock.calls[0]![0], 'http://localhost')
     expect(redirect.pathname).toBe('/signin/check-code')
     expect(redirect.searchParams.get('token')).toBe('new-login-token')
+  })
+
+  it('reports a verification request that fails before the server responds', async () => {
+    const user = userEvent.setup()
+    const toastError = vi.spyOn(toast, 'error').mockReturnValue('toast-id')
+    const queryClient = createQueryClient()
+    vi.mocked(consoleClient.emailCodeLogin.validity.post).mockRejectedValue(
+      new TypeError('Failed to fetch'),
+    )
+    render(
+      <QueryClientProvider client={queryClient}>
+        <CheckCode />
+      </QueryClientProvider>,
+    )
+
+    await user.type(screen.getByLabelText('login.checkCode.verificationCode'), '123456')
+    await user.click(screen.getByRole('button', { name: 'login.checkCode.verify' }))
+
+    await waitFor(() => {
+      expect(toastError).toHaveBeenCalledWith('login.error.unknown')
+    })
+    expect(screen.getByRole('button', { name: 'login.checkCode.verify' })).toBeEnabled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
+  })
+
+  it('leaves server verification errors to the request error toast', async () => {
+    const user = userEvent.setup()
+    const toastError = vi.spyOn(toast, 'error').mockReturnValue('toast-id')
+    const queryClient = createQueryClient()
+    vi.mocked(consoleClient.emailCodeLogin.validity.post).mockRejectedValue(
+      createHttpError(new Response(null, { status: 400 }), {
+        code: 'email_code_error',
+        message: 'Invalid code',
+      }),
+    )
+    render(
+      <QueryClientProvider client={queryClient}>
+        <CheckCode />
+      </QueryClientProvider>,
+    )
+
+    await user.type(screen.getByLabelText('login.checkCode.verificationCode'), '123456')
+    await user.click(screen.getByRole('button', { name: 'login.checkCode.verify' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'login.checkCode.verify' })).toBeEnabled()
+    })
+    expect(toastError).not.toHaveBeenCalled()
+  })
+
+  it('reports a resend request that fails before the server responds', async () => {
+    const user = userEvent.setup()
+    const toastError = vi.spyOn(toast, 'error').mockReturnValue('toast-id')
+    const queryClient = createQueryClient()
+    vi.mocked(consoleClient.emailCodeLogin.post).mockRejectedValue(new TypeError('Failed to fetch'))
+    render(
+      <QueryClientProvider client={queryClient}>
+        <CheckCode />
+      </QueryClientProvider>,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'login.checkCode.resend' }))
+
+    await waitFor(() => {
+      expect(toastError).toHaveBeenCalledWith('login.error.unknown')
+    })
+    expect(screen.getByRole('button', { name: 'login.checkCode.resend' })).toBeEnabled()
+    expect(navigation.router.replace).not.toHaveBeenCalled()
   })
 
   describe('Post-login profile bootstrap', () => {

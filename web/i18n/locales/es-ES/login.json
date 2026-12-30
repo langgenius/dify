@@ -30,6 +30,7 @@
   "error.passwordEmpty": "Se requiere una contraseña",
   "error.passwordInvalid": "La contraseña debe contener letras y números, y tener una longitud mayor a 8",
   "error.ssoFailed": "Error al iniciar sesión con SSO. Inténtelo de nuevo o póngase en contacto con su administrador.",
+  "error.unknown": "Algo salió mal. Por favor, inténtalo de nuevo.",
   "explore": "Explorar Dify",
   "forget": "¿Olvidaste tu contraseña?",
   "go": "Ir a Dify",

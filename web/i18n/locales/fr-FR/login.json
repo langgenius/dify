@@ -30,6 +30,7 @@
   "error.passwordEmpty": "Un mot de passe est requis",
   "error.passwordInvalid": "Le mot de passe doit contenir des lettres et des chiffres, et la longueur doit être supérieure à 8.",
   "error.ssoFailed": "Échec de la connexion SSO. Veuillez réessayer ou contacter votre administrateur.",
+  "error.unknown": "Une erreur est survenue. Veuillez réessayer.",
   "explore": "Explorez Dify",
   "forget": "Mot de passe oublié ?",
   "go": "Aller à Dify",

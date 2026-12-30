@@ -12,11 +12,13 @@ import { focusOnArrival } from '@/app/components/auth-shell/focus-on-arrival'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import Countdown from '@/app/components/signin/countdown'
 import { startVerificationCodeCountdown } from '@/app/components/signin/storage'
+import { toast } from '@/app/notifications'
 import { TURNSTILE_SITE_KEY } from '@/config'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { consoleQuery } from '@/service/console'
+import { getHttpErrorStatus } from '@/service/http-error'
 import { getBrowserTimezone } from '@/utils/browser-timezone'
 import { encryptVerificationCode } from '@/utils/encryption'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
@@ -59,6 +61,12 @@ export function Component() {
   const pageTitle = t(($) => $['checkCode.checkYourEmail'], { ns: 'login' })
   useDocumentTitle(pageTitle)
 
+  // HTTP error responses are already reported by the request layer; only
+  // failures without a response (e.g. network errors) would otherwise be silent.
+  const notifyUnreportedError = (error: unknown) => {
+    if (getHttpErrorStatus(error) === undefined) toast.error(t(($) => $['error.unknown'], { ns: 'login' }))
+  }
+
   const verify = async (code: string) => {
     if (loading || isResending || showResendTurnstile) return
 
@@ -97,6 +105,7 @@ export function Component() {
       }
     } catch (error) {
       console.error(error)
+      notifyUnreportedError(error)
     } finally {
       setLoading(false)
       if (shouldResetTurnstile) {
@@ -126,6 +135,7 @@ export function Component() {
       }
     } catch (error) {
       console.error(error)
+      notifyUnreportedError(error)
     } finally {
       isResendingRef.current = false
       setShowResendTurnstile(false)

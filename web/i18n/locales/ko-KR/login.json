@@ -30,6 +30,7 @@
   "error.passwordEmpty": "비밀번호를 입력하세요.",
   "error.passwordInvalid": "비밀번호는 문자와 숫자를 포함하고 8 자 이상이어야 합니다.",
   "error.ssoFailed": "SSO 로그인에 실패했습니다. 다시 시도하거나 관리자에게 문의하세요.",
+  "error.unknown": "문제가 발생했습니다. 다시 시도해 주세요.",
   "explore": "Dify 를 탐색하세요",
   "forget": "비밀번호를 잊으셨나요?",
   "go": "Dify 로 이동",

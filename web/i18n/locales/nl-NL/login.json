@@ -30,6 +30,7 @@
   "error.passwordEmpty": "Wachtwoord is verplicht",
   "error.passwordInvalid": "Het wachtwoord moet letters en cijfers bevatten en langer zijn dan 8 tekens",
   "error.ssoFailed": "SSO-aanmelding mislukt. Probeer het opnieuw of neem contact op met je beheerder.",
+  "error.unknown": "Er is iets misgegaan. Probeer het opnieuw.",
   "explore": "Dify verkennen",
   "forget": "Wachtwoord vergeten?",
   "go": "Naar Dify",

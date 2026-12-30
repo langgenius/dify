@@ -30,6 +30,7 @@
   "error.passwordEmpty": "A senha é obrigatória",
   "error.passwordInvalid": "A senha deve conter letras e números e ter um comprimento maior que 8",
   "error.ssoFailed": "Falha no login via SSO. Tente novamente ou entre em contato com o administrador.",
+  "error.unknown": "Algo deu errado. Tente novamente.",
   "explore": "Explorar o Dify",
   "forget": "Esqueceu sua senha?",
   "go": "Ir para o Dify",

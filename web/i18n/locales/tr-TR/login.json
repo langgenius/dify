@@ -30,6 +30,7 @@
   "error.passwordEmpty": "Şifre gereklidir",
   "error.passwordInvalid": "Şifre harf ve rakamlardan oluşmalı ve uzunluğu 8 karakterden fazla olmalıdır",
   "error.ssoFailed": "SSO ile giriş başarısız oldu. Lütfen tekrar deneyin veya yöneticinize başvurun.",
+  "error.unknown": "Bir şeyler ters gitti. Lütfen tekrar deneyin.",
   "explore": "Dify'yi Keşfet",
   "forget": "Şifrenizi mi unuttunuz?",
   "go": "Dify'ye git",
