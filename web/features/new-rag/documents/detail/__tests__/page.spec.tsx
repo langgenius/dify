@@ -2271,6 +2271,26 @@ describe('DocumentDetailPage', () => {
     expect(globalThis.sessionStorage.getItem('dify-new-rag-reindex:space-1:document-1')).toBeNull()
   })
 
+  it('clears a restored re-index when its task has ended and its job cannot be read', async () => {
+    globalThis.sessionStorage.setItem(
+      'dify-new-rag-reindex:space-1:document-1',
+      JSON.stringify({ taskId: 'compilation-job-1' }),
+    )
+    submittedJobQuery.error = createHttpError(new Response(null, { status: 403 }))
+    taskSnapshotQuery.data = task({ id: 'compilation-job-1', state: 'succeeded' })
+
+    await render(<DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />)
+
+    await waitFor(() =>
+      expect(
+        globalThis.sessionStorage.getItem('dify-new-rag-reindex:space-1:document-1'),
+      ).toBeNull(),
+    )
+    expect(
+      screen.getByRole('button', { name: 'knowledgeDocuments.reindexDocument' }),
+    ).toBeInTheDocument()
+  })
+
   // spec: knowledge-document-detail/document-still-processing-for-the-first-time
   // spec: knowledge-document-detail/revision-has-no-chunks
   it('renders missing revision and empty chunk states without issuing a usable chunk request', async () => {

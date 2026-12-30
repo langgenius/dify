@@ -11,7 +11,11 @@ import ContactSupport from '@/app/components/main-nav/components/contact-support
 import { EnvironmentBadge } from '@/app/components/main-nav/components/environment-badge'
 import HelpMenu from '@/app/components/main-nav/components/help-menu'
 import { DETAIL_SIDEBAR_TOGGLE_HOTKEY } from './hotkeys'
-import { detailSidebarModeAtom, setDetailSidebarModeAtom } from './state'
+import {
+  detailSidebarCollapsedOnAtom,
+  detailSidebarModeAtom,
+  setDetailSidebarModeAtom,
+} from './state'
 
 type DetailSidebarRenderProps = {
   expand: boolean
@@ -47,6 +51,7 @@ export function DetailSidebarFrame({
 }: DetailSidebarFrameProps) {
   const compact = useMediaQuery('(width < 48rem)', {})
   const storedMode = useAtomValue(detailSidebarModeAtom)
+  const collapsedOn = useAtomValue(detailSidebarCollapsedOnAtom)
   const setStoredMode = useSetAtom(setDetailSidebarModeAtom)
   const { pathname } = useLocation()
   const [compactExpandedOn, setCompactExpandedOn] = useState<{ pathname: string } | null>(null)
@@ -54,7 +59,7 @@ export function DetailSidebarFrame({
   const [hoverPreviewOpen, setHoverPreviewOpen] = useState(false)
   const closePreviewTimeout = useTimeout()
   if (compact && hoverPreviewOpen) setHoverPreviewOpen(false)
-  const expanded = compact ? compactExpanded : storedMode === 'expand'
+  const expanded = compact ? compactExpanded : storedMode === 'expand' && collapsedOn !== pathname
   const sidebarView: SidebarView = expanded
     ? 'expanded'
     : !compact && hoverPreviewOpen

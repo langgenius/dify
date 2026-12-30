@@ -4,12 +4,14 @@ import { zAppProviderAgentToolResponse } from '@dify/contracts/api/console/apps/
 import { zProviderWithModelsResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useAtomValue } from 'jotai'
 import Cookies from 'js-cookie'
 import * as reactI18next from 'react-i18next'
 import { onTestFinished } from 'vite-plus/test'
 import ErrorBoundary from '@/app/components/base/error-boundary'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
 import { DETAIL_SIDEBAR_COOKIE_NAME } from '@/app/components/detail-sidebar/cookie'
+import { detailSidebarCollapsedOnAtom } from '@/app/components/detail-sidebar/state'
 import { PermissionType } from '@/app/components/plugins/types'
 import { useStore as usePluginDependenciesStore } from '@/app/components/workflow/plugin-dependency/store'
 import { toast } from '@/app/notifications'
@@ -161,6 +163,10 @@ const createApp = (overrides: Parameters<typeof createAppDetailFixture>[0] = {})
     }),
     ...overrides,
   })
+function SidebarRoomProbe() {
+  const collapsed = useAtomValue(detailSidebarCollapsedOnAtom) !== null
+  return <output aria-label="Sidebar">{collapsed ? 'makes room' : 'follows preference'}</output>
+}
 function setup({ app = createApp() }: { app?: ReturnType<typeof createApp> } = {}) {
   const queryClient = createConsoleQueryClient()
   seedAppDetail(queryClient, app)
@@ -209,6 +215,7 @@ function setup({ app = createApp() }: { app?: ReturnType<typeof createApp> } = {
         <ErrorBoundary fallback={(error) => <ConsoleError error={error} retry={() => {}} />}>
           <Configuration />
         </ErrorBoundary>
+        <SidebarRoomProbe />
         <AppToaster />
       </EventEmitterContextProvider>
     </UrlState>,
@@ -426,7 +433,7 @@ it('keeps comparison mode when restoring the published prompt', async () => {
   const addModel = await screen.findByRole('button', {
     name: /modelProvider.modelProvider.addModel/,
   })
-  expect(Cookies.get(DETAIL_SIDEBAR_COOKIE_NAME)).toBe('collapse')
+  expect(Cookies.get(DETAIL_SIDEBAR_COOKIE_NAME)).toBeUndefined()
   await user.type(prompt(), ' Draft.')
   await openPublisher(user)
   await user.click(screen.getByRole('button', { name: 'workflow.common.restore' }))
@@ -444,6 +451,7 @@ it('publishes the selected comparison model and restores its parameters as the p
   const { user } = setup()
   await waitForPage()
   await enableComparison(user)
+  expect(screen.getByRole('status', { name: 'Sidebar' })).toHaveTextContent('makes room')
   await user.click(screen.getByRole('button', { name: /modelProvider.modelProvider.selectModel/ }))
   const settings = await screen.findByRole('dialog', {
     name: 'modelProvider.modelProvider.modelSettings',
@@ -474,6 +482,7 @@ it('publishes the selected comparison model and restores its parameters as the p
   await user.keyboard('{Escape}')
   await user.click(screen.getAllByRole('button', { name: 'common.operation.more' })[0]!)
   await user.click(screen.getByRole('menuitem', { name: 'appDebug.debugAsSingleModel' }))
+  expect(screen.getByRole('status', { name: 'Sidebar' })).toHaveTextContent('follows preference')
   expect(screen.getByRole('button', { name: /^GPT-4 CHAT$/ })).toBeVisible()
   await user.type(prompt(), ' Unsaved draft.')
   await openPublisher(user)
