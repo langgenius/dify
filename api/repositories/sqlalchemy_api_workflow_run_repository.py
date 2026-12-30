@@ -1212,7 +1212,9 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
                 lock_new_workflow_upload_file_references(
                     session,
                     tenant_id=workflow_run.tenant_id,
-                    current_payloads=(state,),
+                    # Resumption state is runtime output: canonical references may
+                    # name tool files produced earlier in the run.
+                    current_result_payloads=(state,),
                 )
                 #
                 previous_pause = session.scalars(previous_pause_model_query).first()
