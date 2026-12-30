@@ -1,11 +1,8 @@
 import { userEvent } from 'vite-plus/test/browser'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
-import { controlModeStorage } from '../../persistence/local-storage-options'
 import { ControlMode } from '../../types'
+import { currentMode } from './current-mode'
 import { initialNodes, mod, redo, setupWorkflowCanvas, undo } from './workflow-canvas-test-env'
-
-const currentMode = (store: Awaited<ReturnType<typeof setupWorkflowCanvas>>['store']) =>
-  store.getState().isCommentMode ? ControlMode.Comment : controlModeStorage.get()
 
 describe('Workflow canvas focus and shortcut ownership', () => {
   it('admits and releases keyboard focus while keeping mode and zoom shortcuts inside the canvas', async () => {

@@ -22,8 +22,6 @@ const setup = (state: Partial<Shape> = {}) =>
     },
   )
 
-beforeEach(() => localStorage.clear())
-
 it('blocks hand and pointer modes on a plain readonly canvas', () => {
   const { result } = setup({ canvasReadOnly: true })
   expect(result.current.mode.moveModeReadOnly).toBe(true)

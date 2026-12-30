@@ -15,6 +15,7 @@ import ScrollToSelectedNodeButton from '../header/scroll-to-selected-node-button
 import codeNode from '../nodes/code/default'
 import llmNode from '../nodes/llm/default'
 import Panel from '../panel'
+import { nodePanelWidthStorage } from '../persistence/local-storage-options'
 import { BlockEnum, PromptRole } from '../types'
 import { CanvasNodesCatalogProbe } from './canvas-nodes-catalog-probe'
 import { createNode, createStartNode } from './fixtures'
@@ -359,4 +360,31 @@ it('keeps reporting the side-panel width after leaving version restore', async (
   await expect
     .poll(() => [store.getState().rightPanelWidth, store.getState().otherPanelWidth])
     .toEqual([520, 520])
+})
+
+it('widens the node panel during a drag and stores the width on release', async () => {
+  const screen = await renderEditor({
+    viewportWidth: 1600,
+    nodes: [
+      createStartNode({ position: { x: 140, y: 140 }, data: { title: 'Start', variables: [] } }),
+    ],
+  })
+  await screen.getByText('Start', { exact: true }).click()
+  const panel = screen.getByRole('region', { name: 'Start workflow.panel.nodePanel' })
+  const handle = screen.getByRole('separator', { name: 'workflow.panel.nodePanel' })
+  await expect.element(handle).toHaveAttribute('aria-valuenow', '400')
+  const bounds = handle.element().getBoundingClientRect()
+  const x = bounds.left + bounds.width / 2
+  const y = bounds.top + bounds.height / 2
+
+  await userEvent.pointer([
+    { keys: '[MouseLeft>]', coords: { x, y } },
+    { coords: { x: x - 60, y } },
+  ])
+  await expect.poll(() => panel.element().getBoundingClientRect().width).toBe(460)
+  expect(nodePanelWidthStorage.get()).toBe(400)
+
+  await userEvent.pointer({ keys: '[/MouseLeft]' })
+  await expect.poll(() => nodePanelWidthStorage.get()).toBe(460)
+  expect(panel.element().getBoundingClientRect().width).toBe(460)
 })

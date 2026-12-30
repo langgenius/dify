@@ -49,8 +49,6 @@ const getModeButton = (mode: 'pointerMode' | 'handMode' | 'commentMode') =>
   screen.getByRole('button', { name: `workflow.common.${mode}` })
 
 describe('Control', () => {
-  beforeEach(() => localStorage.clear())
-
   it('switches the canvas between pointer, hand, and comment modes', async () => {
     const user = userEvent.setup()
     renderControl()

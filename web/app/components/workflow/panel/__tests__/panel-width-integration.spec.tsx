@@ -29,7 +29,6 @@ vi.mock('@/service/console', async (importOriginal) => {
 const render = createNuqsTestRenderer(renderWorkflowEditor)
 
 it('reserves room for the selected node, releases it when closed, and clamps the preview only while the canvas is narrow', async () => {
-  localStorage.clear()
   const user = userEvent.setup()
   const nodes = [createStartNode({ data: { selected: true, title: 'User input', variables: [] } })]
   const { store } = render(

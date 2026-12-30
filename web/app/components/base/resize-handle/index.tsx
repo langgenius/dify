@@ -75,7 +75,8 @@ export default function ResizeHandle({
           pointerId: event.pointerId,
           startPosition: getPosition(event),
           startValue: value,
-          value,
+          // Measured limits can be fractional, while a drag reports whole pixels.
+          value: Math.round(value),
           changed: false,
         }
       }}

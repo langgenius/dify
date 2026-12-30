@@ -14,12 +14,9 @@ import {
 import { createEdge, createNode } from '../../__tests__/fixtures'
 import { renderWorkflowComponent } from '../../__tests__/workflow-test-env'
 import { CUSTOM_NODE } from '../../constants'
-import { controlModeStorage } from '../../persistence/local-storage-options'
 import { BlockEnum, ControlMode } from '../../types'
 import { WorkflowCanvas } from '../workflow-canvas'
-
-const currentMode = (store: ReturnType<typeof renderWorkflowComponent>['store']) =>
-  store.getState().isCommentMode ? ControlMode.Comment : controlModeStorage.get()
+import { currentMode } from './current-mode'
 
 const mockGetLayoutByELK = vi.hoisted(() => vi.fn())
 
