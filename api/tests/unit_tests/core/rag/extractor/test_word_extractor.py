@@ -438,6 +438,41 @@ def test_extract_images_accepts_content_type_with_parameters(monkeypatch: pytest
     assert writer.calls == [ExtractedImage(content=b"ext-bytes", extension="png", mime_type="image/png")]
 
 
+@pytest.mark.parametrize("omit_stock_header", [False, True])
+def test_word_table_preserves_omitted_grid_columns(tmp_path: Path, omit_stock_header: bool) -> None:
+    """Keep prices and quantities under their original headings, even without a full-width row."""
+    doc = Document()
+    table = doc.add_table(rows=3, cols=4)
+    header, price, summary = table.rows
+    for cell, label in zip(header.cells, ("Region", "Supplier", "Price", "Stock"), strict=True):
+        cell.text = label
+    price.cells[2].text = "89"
+    price.cells[3].text = "12"
+    summary.cells[1].merge(summary.cells[2]).text = "Subtotal"
+
+    # Word omits the w:tc nodes entirely and records their positions on the row.
+    for row, before, after in ((header, 0, int(omit_stock_header)), (price, 2, 0), (summary, 1, 1)):
+        for tag, count, index in (("w:gridBefore", before, 0), ("w:gridAfter", after, -1)):
+            if count:
+                for _ in range(count):
+                    row._tr.remove(row._tr.tc_lst[index])
+                gap = OxmlElement(tag)
+                gap.set(qn("w:val"), str(count))
+                row._tr.get_or_add_trPr().append(gap)
+
+    file_path = tmp_path / "prices.docx"
+    doc.save(str(file_path))
+    [document] = WordExtractor(str(file_path)).extract()
+
+    stock_header = "" if omit_stock_header else "Stock"
+    assert document.page_content.splitlines() == [
+        f"| Region | Supplier | Price | {stock_header} |",
+        "| --- | --- | --- | --- |",
+        "|  |  | 89 | 12 |",
+        "|  | Subtotal |  |  |",
+    ]
+
+
 def test_table_to_markdown_and_parse_helpers(monkeypatch: pytest.MonkeyPatch, local_docx: Path) -> None:
     extractor = WordExtractor(str(local_docx))
 

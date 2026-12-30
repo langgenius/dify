@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 from docx import Document as DocxDocument
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml.ns import qn
-from docx.table import Table
+from docx.table import Table, _Row
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 from httpx import Response
@@ -170,10 +170,13 @@ class WordExtractor(BaseExtractor):
                     image_map[rel.target_part] = f"![image]({preview_url})"
         return image_map
 
-    def _table_to_markdown(self, table, image_map):
+    def _table_to_markdown(self, table: Table, image_map: dict[object, str]) -> str:
+        """Render a nonempty Word table at its grid width, including omitted edge cells."""
         markdown = []
-        # calculate the total number of columns
+        # Some producers omit the grid or declare fewer columns than the rows actually contain.
         total_cols = max(len(row.cells) for row in table.rows)
+        if table._tbl.find(qn("w:tblGrid")) is not None:
+            total_cols = max(total_cols, len(table.columns))
 
         header_row = table.rows[0]
         headers = self._parse_row(header_row, image_map, total_cols)
@@ -184,25 +187,17 @@ class WordExtractor(BaseExtractor):
             markdown.append("| " + " | ".join(row_cells) + " |")
         return "\n".join(markdown)
 
-    def _parse_row(self, row, image_map, total_cols):
-        # Initialize a row, all of which are empty by default
+    def _parse_row(self, row: _Row, image_map: dict[object, str], total_cols: int) -> list[str]:
+        """Place the row's cells in the table grid, leaving gaps and merged continuations empty."""
         row_cells = [""] * total_cols
-        col_index = 0
-        while col_index < len(row.cells):
-            # make sure the col_index is not out of range
-            while col_index < len(row.cells) and row_cells[col_index] != "":
-                col_index += 1
-            # if col_index is out of range the loop is jumped
-            if col_index >= len(row.cells):
-                break
-            # get the correct cell
-            cell = row.cells[col_index]
-            cell_content = self._parse_cell(cell, image_map).strip()
-            cell_colspan = cell.grid_span or 1
-            for i in range(cell_colspan):
-                if col_index + i < total_cols:
-                    row_cells[col_index + i] = cell_content if i == 0 else ""
-            col_index += cell_colspan
+        # python-docx expands horizontal spans in row.cells but excludes omitted columns.
+        cells = row.cells
+        offset = max(0, min(row.grid_cols_before, total_cols - len(cells)))
+        index = 0
+        while index < len(cells) and offset + index < total_cols:
+            cell = cells[index]
+            row_cells[offset + index] = self._parse_cell(cell, image_map).strip()
+            index += max(cell.grid_span, 1)
         return row_cells
 
     def _parse_cell(self, cell, image_map):
