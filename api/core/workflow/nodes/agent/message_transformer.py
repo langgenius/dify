@@ -130,11 +130,12 @@ class AgentMessageTransformer:
             elif message.type == ToolInvokeMessage.MessageType.TEXT:
                 assert isinstance(message.message, ToolInvokeMessage.TextMessage)
                 chunk = think_state.feed_text(message.message.text)
-                yield StreamChunkEvent(
-                    selector=[node_id, "text"],
-                    chunk=chunk,
-                    is_final=False,
-                )
+                if chunk:
+                    yield StreamChunkEvent(
+                        selector=[node_id, "text"],
+                        chunk=chunk,
+                        is_final=False,
+                    )
             elif message.type == ToolInvokeMessage.MessageType.JSON:
                 assert isinstance(message.message, ToolInvokeMessage.JsonMessage)
                 if node_type == BuiltinNodeTypes.AGENT:
@@ -158,10 +159,10 @@ class AgentMessageTransformer:
                     files.append(linked_file)
                 yield from self._close_open_think(think_state=think_state, node_id=node_id)
                 stream_text = f"{'File' if linked_file is not None else 'Link'}: {message.message.text}\n"
-                think_state.feed_text(stream_text)
+                chunk = think_state.feed_text(stream_text)
                 yield StreamChunkEvent(
                     selector=[node_id, "text"],
-                    chunk=stream_text,
+                    chunk=chunk,
                     is_final=False,
                 )
             elif message.type == ToolInvokeMessage.MessageType.VARIABLE:
@@ -318,12 +319,12 @@ class AgentMessageTransformer:
 
     @staticmethod
     def _close_open_think(*, think_state: ThinkStreamState, node_id: str) -> Generator[StreamChunkEvent]:
-        closed = think_state.close_if_open()
-        if closed is None:
+        flushed = think_state.flush(close_if_open=True)
+        if not flushed:
             return
         yield StreamChunkEvent(
             selector=[node_id, "text"],
-            chunk=closed,
+            chunk=flushed,
             is_final=False,
         )
 

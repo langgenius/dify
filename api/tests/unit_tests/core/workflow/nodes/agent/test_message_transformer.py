@@ -338,3 +338,90 @@ def test_close_unclosed_think_tags_helper() -> None:
     assert has_unclosed_think("<think>open")
     assert not has_unclosed_think("<think>open</think>done")
     assert close_unclosed_think_tags("<think>a\n<think>b") == "<think>a\n</think><think>b</think>"
+
+
+def _transform_events(transformer: AgentMessageTransformer, messages: list[ToolInvokeMessage]) -> tuple[list[str], str]:
+    events = list(
+        transformer.transform(
+            messages=_message_stream(messages),
+            tool_info={},
+            parameters_for_log={},
+            user_id="user-id",
+            tenant_id="tenant-id",
+            conversation_id=None,
+            node_type=BuiltinNodeTypes.AGENT,
+            node_id="node-id",
+            node_execution_id="execution-id",
+        )
+    )
+    text_chunks = [
+        event.chunk for event in events if isinstance(event, StreamChunkEvent) and event.selector == ["node-id", "text"]
+    ]
+    completed = next(event for event in events if isinstance(event, StreamCompletedEvent))
+    return text_chunks, completed.node_run_result.outputs["text"]
+
+
+def test_transform_closes_split_think_tag_on_tool_log_without_empty_chunks(
+    transformer: AgentMessageTransformer,
+) -> None:
+    text_chunks, output_text = _transform_events(
+        transformer,
+        [
+            _text("<thi"),
+            _text("nk>need to search"),
+            _log(label="CALL search"),
+            _text("visible reply"),
+        ],
+    )
+
+    assert text_chunks[:-1] == ["<think>need to search", "</think>", "visible reply"]
+    assert text_chunks[-1] == ""
+    assert "".join(text_chunks) == output_text == "<think>need to search</think>visible reply"
+
+
+def test_transform_recognizes_split_closing_think_tag_without_duplicate(
+    transformer: AgentMessageTransformer,
+) -> None:
+    text_chunks, output_text = _transform_events(
+        transformer,
+        [
+            _text("<think>thought</thi"),
+            _text("nk>Final answer"),
+        ],
+    )
+
+    assert text_chunks[-1] == ""
+    assert all(chunk for chunk in text_chunks[:-1])
+    assert "".join(text_chunks) == output_text == "<think>thought</think>Final answer"
+
+
+def test_transform_flushes_trailing_partial_prefix_at_end_and_before_interruptions(
+    transformer: AgentMessageTransformer,
+) -> None:
+    end_chunks, end_text = _transform_events(transformer, [_text("score <")])
+    assert end_chunks == ["score ", "<", ""]
+    assert "".join(end_chunks) == end_text == "score <"
+
+    log_chunks, log_text = _transform_events(
+        transformer,
+        [
+            _text("score <"),
+            _log(label="CALL tool"),
+            _text("done"),
+        ],
+    )
+    assert log_chunks == ["score ", "<", "done", ""]
+    assert "".join(log_chunks) == log_text == "score <done"
+
+    link_chunks, link_text = _transform_events(
+        transformer,
+        [
+            _text("score <"),
+            ToolInvokeMessage(
+                type=ToolInvokeMessage.MessageType.LINK,
+                message=ToolInvokeMessage.TextMessage(text="https://dify.ai"),
+            ),
+        ],
+    )
+    assert link_chunks == ["score ", "<", "Link: https://dify.ai\n", ""]
+    assert "".join(link_chunks) == link_text == "score <Link: https://dify.ai\n"

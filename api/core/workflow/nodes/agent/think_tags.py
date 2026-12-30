@@ -10,6 +10,7 @@ from __future__ import annotations
 
 THINK_OPEN = "<think>"
 THINK_CLOSE = "</think>"
+_MAX_TAG_PREFIX_LEN = max(len(THINK_OPEN), len(THINK_CLOSE)) - 1
 
 
 def has_unclosed_think(text: str) -> bool:
@@ -45,23 +46,48 @@ class ThinkStreamState:
         self.text = ""
         self.inside = False
         self.content_since_open = False
+        self._pending = ""
 
     def feed_text(self, chunk: str) -> str:
+        combined = self._pending + chunk
+        safe, self._pending = _split_incomplete_tag_suffix(combined)
+        if not safe:
+            return ""
         repaired, self.inside, self.content_since_open = normalize_think_chunk(
-            chunk,
+            safe,
             inside=self.inside,
             content_since_open=self.content_since_open,
         )
         self.text += repaired
         return repaired
 
+    def flush(self, *, close_if_open: bool = False) -> str:
+        pending = self._pending
+        self._pending = ""
+        if not pending and not (close_if_open and self.inside):
+            return ""
+        repaired, self.inside, self.content_since_open = _walk(
+            pending,
+            inside=self.inside,
+            content_since_open=self.content_since_open,
+            close_at_end=close_if_open,
+        )
+        self.text += repaired
+        return repaired
+
     def close_if_open(self) -> str | None:
-        if not self.inside:
-            return None
-        self.inside = False
-        self.content_since_open = False
-        self.text += THINK_CLOSE
-        return THINK_CLOSE
+        flushed = self.flush(close_if_open=True)
+        return flushed or None
+
+
+def _split_incomplete_tag_suffix(text: str) -> tuple[str, str]:
+    """Split off a trailing partial ``<think>`` or ``</think>`` prefix."""
+    max_check = min(len(text), _MAX_TAG_PREFIX_LEN)
+    for suffix_len in range(max_check, 0, -1):
+        suffix = text[-suffix_len:]
+        if THINK_OPEN.startswith(suffix) or THINK_CLOSE.startswith(suffix):
+            return text[:-suffix_len], suffix
+    return text, ""
 
 
 def _walk(
