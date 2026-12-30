@@ -47,6 +47,7 @@ def _retrieval_dataset_snapshot(dataset: Dataset) -> RetrievalDatasetSnapshot:
         indexing_technique=str(dataset.indexing_technique) if dataset.indexing_technique else None,
         embedding_model_provider=dataset.embedding_model_provider,
         embedding_model=dataset.embedding_model,
+        summary_index_setting=dict(dataset.summary_index_setting) if dataset.summary_index_setting else None,
     )
 
 

@@ -46,6 +46,7 @@ class RetrievalDatasetSnapshot:
     indexing_technique: str | None
     embedding_model_provider: str | None
     embedding_model: str | None
+    summary_index_setting: dict[str, object] | None = None
 
 
 class RetrievalRepository(Protocol):
