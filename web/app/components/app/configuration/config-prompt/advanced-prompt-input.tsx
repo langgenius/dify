@@ -1,5 +1,3 @@
-'use client'
-
 import type { PromptRole, PromptVariable } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -7,7 +5,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import copy from 'copy-to-clipboard'
 import { produce } from 'immer'
-import { memo, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
@@ -263,4 +261,4 @@ const AdvancedPromptInput = ({
     </div>
   )
 }
-export default memo(AdvancedPromptInput)
+export default AdvancedPromptInput

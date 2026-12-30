@@ -101,12 +101,15 @@ export function paginationGenericAndControlledTypeContract(
   )
 
   const skeleton = <PaginationSkeleton />
+  // @ts-expect-error PaginationSkeleton is a placeholder and does not hold content.
+  const skeletonWithChildren = <PaginationSkeleton>Loading</PaginationSkeleton>
 
   return {
     compound,
     standalonePageSize,
     inlineOptionsInferredPageSize,
     skeleton,
+    skeletonWithChildren,
   }
 }
 

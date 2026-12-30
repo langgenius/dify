@@ -1,9 +1,10 @@
 import type { KnowledgeFsSettingsResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import { useQueryState } from 'nuqs'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { createBrowserRouterWrapper } from '@/test/browser-router'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
 import { KnowledgeModelReadinessBanner } from '../knowledge-model-readiness-banner'
 
 const allCapabilities = {
@@ -29,16 +30,28 @@ const readiness = (
   ...overrides,
 })
 
+function SearchFilter() {
+  const [query, setQuery] = useQueryState('query', { defaultValue: '' })
+  return (
+    <input
+      aria-label="Search documents"
+      value={query}
+      onChange={(event) => void setQuery(event.target.value)}
+    />
+  )
+}
+
 async function renderBanner(capability?: 'index') {
   const { wrapper: QueryProvider } = createConsoleQueryWrapper()
-  const { NavigationProvider } = createTestNavigation({
-    url: '/datasets/new/space-1/documents?status=failed',
-  })
+  const { wrapper: NavigationProvider } = createBrowserRouterWrapper(
+    '/datasets/new/space-1/documents?status=failed',
+  )
   return render(
     <NavigationProvider>
       <QueryProvider>
         <KnowledgeModelReadinessBanner capability={capability} knowledgeSpaceId="space-1" />
         <button type="button">After readiness</button>
+        <SearchFilter />
       </QueryProvider>
     </NavigationProvider>,
   )
@@ -121,6 +134,14 @@ describe('KnowledgeModelReadinessBanner', () => {
       )
     await user.tab()
     await expect.element(configure).toHaveFocus()
+
+    await screen.getByRole('textbox', { name: 'Search documents' }).fill('policy')
+    await expect
+      .element(configure)
+      .toHaveAttribute(
+        'href',
+        '/datasets/new/space-1/settings?returnTo=%2Fdatasets%2Fnew%2Fspace-1%2Fdocuments%3Fstatus%3Dfailed%26query%3Dpolicy&capability=index',
+      )
   })
 
   // spec: knowledge-space-settings/readiness-cannot-be-loaded

@@ -10,7 +10,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 from sqlalchemy import event, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
@@ -45,10 +45,9 @@ from services.entities.feature_entities import FeatureModel, LimitationModel
 from services.entities.site_dsl import SiteDsl
 from services.errors.app import AppImportListModeMismatchError, DraftChangedError, WorkflowNotFoundError
 from services.errors.base import NoPermissionError
-from services.workflow.agent_package_contracts import WorkflowAgentPackageImportResult
 from services.workflow.graph_diff import draft_token
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_workflow
+from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_upload_file, make_workflow
 
 _OVERWRITE_APP_ID = "11111111-1111-4111-8111-111111111111"
 _TENANT_ID = "22222222-2222-4222-8222-222222222222"
@@ -885,6 +884,11 @@ def test_load_export_data_includes_site_presentation_settings(
     )
 
 
+@pytest.mark.parametrize("language", ["az-AZ", "fa-IR", "hi-IN", "lo-LA", "sl-SI", "uk-UA"])
+def test_site_dsl_import_replaces_removed_language_with_english(language: str) -> None:
+    assert SiteDsl.model_validate({"default_language": language}).default_language == "en-US"
+
+
 def test_site_dsl_import_rejects_unsupported_language() -> None:
     with pytest.raises(ValidationError, match="en is not a valid language"):
         SiteDsl.model_validate({"default_language": "en"})
@@ -1008,63 +1012,6 @@ def test_create_or_update_app_removes_imported_workflow_viewport(monkeypatch: py
     assert imported_graph["viewport"] == {"x": 100, "y": 200, "zoom": 1.5}
 
 
-def test_create_or_update_app_forwards_imported_agent_purge_ids(monkeypatch: pytest.MonkeyPatch) -> None:
-    session = cast(Session, SimpleNamespace(add=Mock(), flush=Mock(), commit=Mock(), get=Mock()))
-    service = AppDslService(session=session)
-    app = SimpleNamespace(
-        id="app-1",
-        tenant_id="tenant-1",
-        name="Workflow",
-        description="",
-        icon_type=IconType.EMOJI,
-        icon="robot",
-        icon_background="#FFFFFF",
-    )
-    workflow = SimpleNamespace(id="workflow-1")
-    workflow_service = SimpleNamespace(
-        get_draft_workflow=Mock(return_value=None),
-        sync_draft_workflow=Mock(return_value=workflow),
-    )
-    monkeypatch.setattr("services.app_dsl_service.WorkflowService", Mock(return_value=workflow_service))
-    monkeypatch.setattr(
-        "services.app_dsl_service.graph_without_package_bindings",
-        lambda _graph: {"nodes": [], "edges": []},
-    )
-    monkeypatch.setattr(
-        "services.app_dsl_service.import_workflow_agent_packages",
-        lambda **_kwargs: WorkflowAgentPackageImportResult(
-            graph={"nodes": [], "edges": []},
-            warnings=[],
-            retirement_candidates={"retired-agent"},
-        ),
-    )
-    monkeypatch.setattr(
-        "services.app_dsl_service.WorkflowAgentPublishService.validate_agent_nodes_for_draft_sync",
-        Mock(),
-    )
-    retire_unowned = Mock()
-    monkeypatch.setattr(
-        "services.app_dsl_service.retire_unowned_workflow_agents",
-        retire_unowned,
-    )
-
-    service._create_or_update_app(
-        app=cast(App, app),
-        data={
-            "app": {"mode": AppMode.WORKFLOW.value},
-            "workflow": {"graph": {"nodes": [], "edges": []}},
-            "agent_packages": {"package-1": {}},
-        },
-        account=Mock(id="account-1"),
-    )
-
-    retire_unowned.assert_called_once_with(
-        tenant_id="tenant-1",
-        agent_ids={"retired-agent"},
-        account_id="account-1",
-    )
-
-
 def test_export_dsl_loads_model_config_and_annotation_reply_with_request_session(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
@@ -1098,46 +1045,6 @@ def test_export_dsl_loads_model_config_and_annotation_reply_with_request_session
         load_annotation_reply_config.assert_called_once_with(service_session, app_id)
 
 
-def test_agent_import_of_new_agent_checks_function_scope(
-    monkeypatch: pytest.MonkeyPatch,
-    unbound_session: Session,
-    config_overrides: Callable[..., None],
-) -> None:
-    config_overrides(RBAC_ENABLED=True)
-    check = Mock(return_value=True)
-    monkeypatch.setattr("services.app_dsl_service.RBACService.CheckAccess.check", check)
-    account = _account()
-
-    AppDslService(session=unbound_session)._ensure_agent_import_permission(account, app=None)
-
-    check.assert_called_once_with(
-        account.current_tenant_id,
-        account.id,
-        scene=RBACPermission.AGENT_IMPORT_EXPORT_DSL,
-        resource_type=None,
-        resource_id=None,
-    )
-
-
-def test_create_or_update_app_gates_agent_mode_before_creation(
-    monkeypatch: pytest.MonkeyPatch,
-    unbound_session: Session,
-    config_overrides: Callable[..., None],
-) -> None:
-    config_overrides(RBAC_ENABLED=True)
-    monkeypatch.setattr("services.app_dsl_service.RBACService.CheckAccess.check", Mock(return_value=False))
-    service = AppDslService(session=unbound_session)
-
-    with pytest.raises(NoPermissionError):
-        service._create_or_update_app(
-            app=None,
-            data={"app": {"mode": "agent", "name": "Gated agent"}},
-            account=_account(),
-        )
-
-    assert not unbound_session.in_transaction()
-
-
 def test_import_app_reraises_permission_denial_instead_of_failed_result(
     monkeypatch: pytest.MonkeyPatch,
     unbound_session: Session,
@@ -1155,6 +1062,71 @@ def test_import_app_reraises_permission_denial_instead_of_failed_result(
         )
 
     assert not unbound_session.in_transaction()
+
+
+# spec: agent-v2-lifecycle/reject-oversized-roster-agent-details
+def test_import_agent_yaml_validates_identity_before_creating_app(unbound_session: Session) -> None:
+    """Reject oversized package fields and App overrides before opening a write transaction."""
+    service = AppDslService(unbound_session)
+    for field_name in ("role", "name", "icon", "icon_background"):
+        oversized = "界" * 256
+        data = {
+            "version": CURRENT_APP_DSL_VERSION,
+            "kind": "app",
+            "app": {"mode": "agent", "name": "New Agent"},
+            "agent": {"package_ref": "a"},
+            "agent_packages": {
+                "a": {
+                    "metadata": {"name": "New Agent", "role": oversized if field_name == "role" else ""},
+                    "soul": {"config_note": "Imported"},
+                }
+            },
+        }
+        result = service.import_app(
+            account=_account(),
+            import_mode="yaml-content",
+            yaml_content=yaml.safe_dump(data),
+            name=oversized if field_name == "name" else None,
+            icon=oversized if field_name == "icon" else None,
+            icon_background=oversized if field_name == "icon_background" else None,
+        )
+        assert result.status == ImportStatus.FAILED
+        assert result.error is not None
+        assert field_name in result.error
+        assert "255" in result.error
+        assert not unbound_session.in_transaction()
+
+
+def test_agent_yaml_rejects_oversized_override_before_locking_owned_icon(sqlite_session: Session) -> None:
+    """A valid uploaded image must not be locked for an invalid Agent identity."""
+    file_id = str(uuid4())
+    sqlite_session.add(make_upload_file(file_id=file_id))
+    sqlite_session.commit()
+    queries: list[str] = []
+
+    def observe(state: ORMExecuteState) -> None:
+        """Capture the statements before SQLite removes row-lock clauses."""
+        if state.is_select:
+            queries.append(str(state.statement))
+
+    event.listen(sqlite_session, "do_orm_execute", observe)
+    try:
+        with pytest.raises(ValidationError, match="icon_background"):
+            AppDslService(sqlite_session)._create_or_update_app(
+                app=None,
+                account=_account(),
+                data={
+                    "app": {"mode": "agent", "name": "Agent", "icon_type": "image", "icon": file_id},
+                    "agent": {"package_ref": "a"},
+                    "agent_packages": {"a": {"metadata": {"name": "Agent"}, "soul": {"config_note": "Imported"}}},
+                },
+                icon_background="x" * 256,
+            )
+    finally:
+        event.remove(sqlite_session, "do_orm_execute", observe)
+    assert any("upload_files" in query for query in queries)
+    assert all("FOR UPDATE" not in query for query in queries)
+    assert not sqlite_session.new
 
 
 def test_append_workflow_export_data_reports_missing_selected_workflow(

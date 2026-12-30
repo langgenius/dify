@@ -1,9 +1,6 @@
-import sys
-import types
 from collections.abc import Mapping, Sequence
 from contextlib import nullcontext
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy.orm import Session
@@ -13,44 +10,18 @@ from core.rag.datasource.keyword.keyword_factory import Keyword
 from core.rag.datasource.keyword.keyword_type import KeyWordType
 from core.rag.models.document import Document
 from extensions.storage.opendal_storage import OpenDALStorage
-from models.dataset import Dataset, DocumentSegment
+from models.dataset import DocumentSegment
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_dataset
 
 
-def test_get_keyword_factory_returns_jieba_factory(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake_module = types.ModuleType("core.rag.datasource.keyword.jieba.jieba")
-
-    class FakeJieba:
-        pass
-
-    vars(fake_module)["Jieba"] = FakeJieba
-    monkeypatch.setitem(sys.modules, "core.rag.datasource.keyword.jieba.jieba", fake_module)
-
-    assert Keyword.get_keyword_factory(KeyWordType.JIEBA) is FakeJieba
-
-
-def test_get_keyword_factory_raises_for_unsupported_type() -> None:
+def test_unsupported_keyword_store_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValueError, match="Keyword store unsupported is not supported"):
         Keyword.get_keyword_factory("unsupported")
 
-
-def test_keyword_initialization_uses_configured_factory(monkeypatch: pytest.MonkeyPatch) -> None:
-    dataset = Dataset(
-        id="dataset-1",
-        tenant_id="tenant-1",
-        name="Test Dataset",
-        description="",
-        created_by="account-1",
-    )
-    fake_processor = MagicMock()
-
-    apply_config_overrides(monkeypatch, KEYWORD_STORE=KeyWordType.JIEBA)
-    monkeypatch.setattr(Keyword, "get_keyword_factory", staticmethod(lambda _keyword_type: lambda _: fake_processor))
-
-    keyword = Keyword(dataset)
-
-    assert keyword._keyword_processor is fake_processor
+    apply_config_overrides(monkeypatch, KEYWORD_STORE="configured-store")
+    with pytest.raises(ValueError, match="Keyword store configured-store is not supported"):
+        Keyword(make_dataset())
 
 
 @pytest.mark.parametrize("storage_type", ["database", "file"])
@@ -98,6 +69,7 @@ def test_keyword_methods_forward_to_processor(
     assert keyword.text_exists("node-1", session=sqlite_session) is True
     keyword.delete(session=sqlite_session)
     assert keyword.text_exists("node-1", session=sqlite_session) is False
+    assert list(tmp_path.rglob("*.txt")) == []
 
 
 def test_keyword_getattr_returns_callable_and_raises_for_invalid_attributes(monkeypatch: pytest.MonkeyPatch) -> None:

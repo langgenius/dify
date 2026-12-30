@@ -14,8 +14,9 @@ import type {
 } from '@/models/datasets'
 import { useQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import StepTwo from '@/app/components/datasets/create/step-two'
@@ -28,7 +29,6 @@ import {
 } from '@/app/components/header/account-setting/query-params'
 import { useDatasetDetailContext } from '@/context/dataset-detail'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 
 // data_source_info is written by the data source that imported the document.
@@ -62,19 +62,19 @@ type DocumentSettingsProps = {
 
 const DocumentSettings = ({ datasetId, documentId }: DocumentSettingsProps) => {
   const { t } = useTranslation(['common', 'datasetCreation', 'datasetPipeline', 'navigation'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
-  const { indexingTechnique, dataset } = useDatasetDetailContext()
+  const { dataset } = useDatasetDetailContext()
   const { data: embeddingsDefaultModel } = useDefaultModel(ModelTypeEnum.textEmbedding)
-  const handleOpenAccountSetting = useCallback(() => {
+  const handleOpenAccountSetting = () => {
     setSettingsDestination('provider')
-  }, [setSettingsDestination])
-
-  const saveHandler = () => {
-    router.push(`/datasets/${datasetId}/documents/${documentId}`)
   }
 
-  const cancelHandler = () => router.back()
+  const saveHandler = () => {
+    void navigate(`/datasets/${datasetId}/documents/${documentId}`)
+  }
+
+  const cancelHandler = () => void navigate(-1)
 
   const { data: documentDetail, error } = useQuery(
     consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.queryOptions({
@@ -212,7 +212,7 @@ const DocumentSettings = ({ datasetId, documentId }: DocumentSettingsProps) => {
             websiteCrawlProvider={websiteCrawlProvider}
             websiteCrawlJobId={websiteCrawlJobId || ''}
             crawlOptions={crawlOptions}
-            indexingType={indexingTechnique}
+            indexingType={dataset.indexing_technique ?? undefined}
             isSetting
             documentDetail={documentDetail}
             files={files}

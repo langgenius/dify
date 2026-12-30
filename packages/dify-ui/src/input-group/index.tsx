@@ -114,7 +114,7 @@ const inputGroupAddonVariants = cva(
         'inline-end': 'order-last',
       },
       size: {
-        sm: 'system-xs-regular [&>[aria-hidden=true]]:size-3.5',
+        sm: 'system-xs-regular *:aria-hidden:size-3.5',
         md: 'system-sm-regular',
         lg: 'system-md-regular',
       } satisfies Record<InputGroupSize, string>,

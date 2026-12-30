@@ -885,6 +885,7 @@ class WorkflowRun(TypeBase):
     # Historical runs can lack a task ID until pause replay.
     task_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
     stop_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
+    agent_calls_closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
     connection_context: Mapped[str | None] = mapped_column(LongText, nullable=True, default=None)
     status: Mapped[WorkflowExecutionStatus] = mapped_column(
         EnumText(WorkflowExecutionStatus, length=255),

@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "Hãy liên hệ với người phụ trách bảo trì tác nhân.",
+  "nodes.agent.checklist.incomplete": "Không thể hoàn tất việc kiểm tra các tham chiếu đến tác nhân. Hãy thử lại trước khi xuất bản.",
   "nodes.agent.clickToViewParameterSchema": "Nhấp để xem sơ đồ tham số",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> có {{original}} ký tự, vượt quá giới hạn {{limit}} ký tự cho mỗi biến. Tác nhân chỉ nhận được {{sent}} ký tự đầu tiên.",
   "nodes.agent.installPlugin.cancel": "Hủy",
@@ -50,9 +52,11 @@
   "nodes.agent.roster.inlineSetup.description": "Một thiết lập một lần chỉ tồn tại trong nút này",
   "nodes.agent.roster.inlineSetup.name": "Thiết lập inline",
   "nodes.agent.roster.inlineSetup.type": "Chỉ trong nút này",
+  "nodes.agent.roster.loadFailed": "Không thể tải chi tiết tác nhân",
   "nodes.agent.roster.makeCopy": "Tạo bản sao",
   "nodes.agent.roster.openPanel": "Mở chi tiết {{name}}",
   "nodes.agent.roster.panelLabel": "Chi tiết {{name}}",
+  "nodes.agent.roster.unavailable": "Tác nhân không khả dụng",
   "nodes.agent.sessionContinuity.description": "Khi bật, tác nhân sẽ giữ lại lịch sử trong cuộc trò chuyện này. Khi tắt, tác nhân sẽ bắt đầu phiên mới cho mỗi tin nhắn của người dùng.",
   "nodes.agent.sessionContinuity.title": "Tiếp tục phiên của tác nhân",
   "nodes.agent.strategy.configureTip": "Vui lòng định cấu hình chiến lược tác nhân.",

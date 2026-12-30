@@ -8,9 +8,9 @@ import { API_PREFIX } from '@/config'
 // oxlint-disable-next-line no-restricted-imports -- The Console HTTP adapter must preserve existing auth refresh, CSRF, and error handling.
 import { request } from '@/service/base'
 import { reportClientError } from '@/service/client-error'
-import { createConsoleContractLink } from './contract-loader'
 import { validateDefinedErrors } from './defined-errors'
 import { normalizeConsoleOpenAPIURL } from './openapi-url'
+import { consoleRouteContract, loadRouteErrors } from './route-contract'
 
 type ConsoleTransportOptions = {
   handleUnauthorizedLocally?: boolean
@@ -33,7 +33,10 @@ export function fetchWithConsoleSession(
   })
 }
 
-export function createBrowserLink(contract: AnyContractRouter): ClientLink<ConsoleClientContext> {
+export function createBrowserLink(
+  contract: AnyContractRouter,
+  errors: Parameters<typeof validateDefinedErrors>[0] = contract,
+): ClientLink<ConsoleClientContext> {
   return new OpenAPILink<ConsoleClientContext>(contract, {
     url: () => new URL(API_PREFIX, window.location.origin),
     fetch: async (input, init, options) => {
@@ -53,8 +56,8 @@ export function createBrowserLink(contract: AnyContractRouter): ClientLink<Conso
       }
       return response
     },
-    interceptors: [validateDefinedErrors(contract), onError((error) => reportClientError(error))],
+    interceptors: [validateDefinedErrors(errors), onError((error) => reportClientError(error))],
   })
 }
 
-export const consoleBrowserLink = createConsoleContractLink(createBrowserLink)
+export const consoleBrowserLink = createBrowserLink(consoleRouteContract, loadRouteErrors)

@@ -129,10 +129,6 @@ class AppListResponse(PaginationEnvelope[AppListRow]):
     pass
 
 
-class PermittedExternalAppsListResponse(PaginationEnvelope[AppListRow]):
-    pass
-
-
 class AppInfo(BaseModel):
     id: str
     name: str
@@ -535,15 +531,6 @@ class DeviceMutateRequest(BaseModel):
     user_code: str
 
 
-class PermittedExternalAppsListQuery(PageQuery):
-    """Strict (extra='forbid')."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    mode: AppTypeFilter = None
-    name: str | None = Field(None, max_length=200)
-
-
 # Closed enum for invite/update-role payloads. Owner is intentionally not
 # assignable through these endpoints — ownership transfer goes through the
 # console's three-step email-verification flow.
@@ -587,7 +574,7 @@ class MemberInviteResponse(BaseModel):
     email: str
     role: str
     member_id: str
-    invite_url: str
+    invite_url: str | None = Field(description="Null when the account joined at once and needs no link")
     tenant_id: str
 
 
@@ -1016,6 +1003,9 @@ class ChatAppInfoPatch(AppInfoPatch):
 
 
 class AgentAppInfoPatch(ChatAppInfoPatch):
+    name: str | None = Field(default=None, min_length=1, max_length=255, description="App name")
+    icon: str | None = Field(default=None, max_length=255, description="Emoji, file id or URL, per icon_type")
+    icon_background: str | None = Field(default=None, max_length=255, description="Background colour for an emoji icon")
     role: str | None = Field(default=None, max_length=255, description="The agent's role; empty string clears it")
 
 

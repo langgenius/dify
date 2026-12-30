@@ -334,6 +334,7 @@ def test_convert_tool_response_preserves_json_only_output(suppress_output: bool)
     assert ToolEngine.tool_response_to_str(messages) == ("" if suppress_output else '{"b": 2, "a": "中文"}')
 
 
+# spec: tool-execution/deduplicating-json-output-and-skipping-variables-in-agent-serialization
 def test_convert_tool_response_deduplicates_only_matching_json() -> None:
     tool = _build_tool()
     text = '{"b":2,"a":1}'
@@ -377,6 +378,7 @@ def test_create_message_files_and_invoke_generator(sqlite_engine: Engine, sqlite
     assert invoked[-1].error is None
 
 
+# spec: tool-execution/generic-workflow-invocation-propagates-exceptions-and-tracks-call-depth
 @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
 def test_generic_invoke_success_and_error_paths(sqlite_session: Session) -> None:
     tool = _build_tool()
@@ -412,6 +414,7 @@ def test_generic_invoke_success_and_error_paths(sqlite_session: Session) -> None
         )
 
 
+# spec: tool-execution/agent-single-llm-parameter-string-coercion-and-error-conversion
 @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
 def test_agent_invoke_success(sqlite_session: Session) -> None:
     tool = _build_tool(with_llm_parameter=True)
@@ -490,6 +493,7 @@ def test_agent_invoke_emits_tool_invoked_from_meta(
     assert payload.ended_at >= payload.started_at
 
 
+# spec: tool-execution/agent-single-llm-parameter-string-coercion-and-error-conversion
 @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
 def test_agent_invoke_param_validation_error(sqlite_session: Session) -> None:
     tool = _build_tool(with_llm_parameter=True)
@@ -539,6 +543,7 @@ def test_agent_invoke_engine_meta_error(sqlite_session: Session) -> None:
     assert error_meta.error == "meta failure"
 
 
+# spec: tool-execution/deduplicating-json-output-and-skipping-variables-in-agent-serialization
 def test_convert_tool_response_excludes_variable_messages() -> None:
     """Regression test for issue #34723.
 
@@ -561,6 +566,7 @@ def test_convert_tool_response_excludes_variable_messages() -> None:
     assert "variable_name" not in result
 
 
+# spec: tool-execution/agent-single-llm-parameter-string-coercion-and-error-conversion
 @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
 def test_agent_invoke_tool_invoke_error(sqlite_session: Session) -> None:
     tool = _build_tool(with_llm_parameter=True)

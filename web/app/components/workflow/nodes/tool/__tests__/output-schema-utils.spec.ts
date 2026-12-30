@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { VarType } from '@/app/components/workflow/types'
 import { normalizeJsonSchemaType, pickItemSchema, resolveVarType } from '../output-schema-utils'
 

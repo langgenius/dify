@@ -21,13 +21,12 @@ const VariableLabelInEditor = ({
   return (
     <VariableLabel
       className={cn(
-        'h-4.5 space-x-px rounded-[5px] px-1 shadow-xs',
+        'h-5 cursor-pointer space-x-px rounded-[5px] border px-1 shadow-xs',
         !hasWarning && !isSelected && hoverBgColor,
         !hasWarning && !isSelected && hoverBorderColor,
-        isSelected && 'border',
         !hasWarning && isSelected && selectedBorderColor,
         !hasWarning && isSelected && selectedBgColor,
-        hasWarning && 'border border-state-warning-active bg-state-warning-hover',
+        hasWarning && 'border-state-warning-active bg-state-warning-hover',
       )}
       variables={variables}
       errorMsg={errorMsg}

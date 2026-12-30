@@ -11,7 +11,7 @@ import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/que
 import { createDeferred } from '@/test/deferred'
 import { createStartNode } from '../../__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '../../__tests__/workflow-test-env'
-import { ControlMode, WorkflowRunningStatus } from '../../types'
+import { WorkflowRunningStatus } from '../../types'
 import ScrollToSelectedNodeButton from '../scroll-to-selected-node-button'
 import ViewHistory from '../view-history'
 
@@ -121,7 +121,7 @@ it('backs up the draft, clears node selection and editing panels, and selects th
         showInputsPanel: true,
         showEnvPanel: true,
         showDebugAndPreviewPanel: true,
-        controlMode: ControlMode.Pointer,
+        isCommentMode: true,
       },
     },
   )
@@ -138,7 +138,7 @@ it('backs up the draft, clears node selection and editing panels, and selects th
     showInputsPanel: false,
     showEnvPanel: false,
     showDebugAndPreviewPanel: false,
-    controlMode: ControlMode.Hand,
+    isCommentMode: false,
   })
   expect(backupDraft).toHaveBeenCalledOnce()
   expect(

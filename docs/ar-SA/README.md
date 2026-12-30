@@ -176,6 +176,6 @@ docker compose ps --all
 
 ## الترخيص
 
-يستند [ترخيص Dify مفتوح المصدر](../../LICENSE) إلى ترخيص Apache 2.0 مع شروط إضافية.
+[Apache License, Version 2.0](../../LICENSE)
 
 </div>

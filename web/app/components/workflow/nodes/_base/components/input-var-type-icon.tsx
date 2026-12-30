@@ -1,4 +1,3 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import { cva } from 'class-variance-authority'
 import { memo } from 'react'

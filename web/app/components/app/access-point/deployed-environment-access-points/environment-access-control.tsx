@@ -1,5 +1,3 @@
-'use client'
-
 import type { EnvironmentWebAppSubject } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type {
   AccessControlSubjects,

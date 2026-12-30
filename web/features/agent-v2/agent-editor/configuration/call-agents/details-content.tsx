@@ -1,0 +1,116 @@
+import type { BadgeTone } from '@langgenius/dify-ui/badge'
+import type { AppIconProps } from '@/app/components/base/app-icon'
+import type { ExternalAgentSkill } from '@/features/agent-v2/external-agent/model'
+import { Badge } from '@langgenius/dify-ui/badge'
+import { buttonVariants } from '@langgenius/dify-ui/button'
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { CallAgentAvatar } from '@/app/components/base/chat/call-agent-identity'
+import { AgentAbout } from '@/features/agent-v2/external-agent/overview/agent-about'
+import { ExternalAgentSkills } from '@/features/agent-v2/external-agent/overview/agent-skills'
+import styles from './details-layout.module.css'
+
+type CallAgentDetailsView = {
+  kind: 'dify' | 'external'
+  name: string
+  role?: string | null
+  icon?: AppIconProps['icon']
+  description: string
+  status: string
+  statusTone: BadgeTone
+  inputFormats: string[]
+  outputFormats: string[]
+  skills: ExternalAgentSkill[]
+  version?: string
+  publishedDate?: string
+  editHref?: string
+}
+
+export function CallAgentDetailsContent({ details }: { details: CallAgentDetailsView }) {
+  const { t } = useTranslation(['agentRoster', 'agentV2', 'workflowAgent'])
+  const isExternal = details.kind === 'external'
+  const description = details.description.trim()
+
+  return (
+    <div className="pt-3 pb-9">
+      <div className="flex flex-wrap items-center gap-4 pb-6">
+        <CallAgentAvatar kind={details.kind} icon={details.icon} size="xl" />
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="title-2xl-semi-bold font-bold wrap-break-word text-text-primary">
+              {details.name}
+            </h2>
+            <Badge tone={details.statusTone} size="md">
+              {details.status}
+            </Badge>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 system-sm-regular">
+            <span className="text-text-tertiary">
+              {isExternal
+                ? t(($) => $['external.overview.type'])
+                : t(($) => $['roster.callAgentDetails.dify'])}
+            </span>
+            {details.role && (
+              <>
+                <span aria-hidden className="h-3 w-px bg-divider-deep" />
+                <span className="wrap-break-word text-text-secondary">{details.role}</span>
+              </>
+            )}
+          </div>
+        </div>
+        {details.editHref && (
+          <Link
+            to={details.editHref}
+            className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t(($) => $['nodes.agent.roster.editInConsole'], { ns: 'workflowAgent' })}
+          </Link>
+        )}
+      </div>
+      <div className={styles.columns}>
+        <div className="flex min-w-0 flex-col gap-8">
+          {description && (
+            <AgentAbout
+              description={description}
+              inputFormats={details.inputFormats}
+              outputFormats={details.outputFormats}
+            />
+          )}
+          <ExternalAgentSkills skills={details.skills} />
+        </div>
+        <Collapsible defaultOpen className="min-w-0 rounded-xl bg-background-section p-4">
+          <h2>
+            <CollapsibleTrigger className="group flex w-full items-center gap-1.5 rounded-sm text-start system-sm-semibold text-text-primary">
+              <span
+                aria-hidden
+                className="i-ri-file-text-line size-3.5 shrink-0 text-text-tertiary"
+              />
+              {t(($) => $['roster.callAgentDetails.publishedVersion'])}
+              <span
+                aria-hidden
+                className="ms-auto i-ri-arrow-down-s-line size-4 shrink-0 text-text-tertiary group-data-panel-open:rotate-180"
+              />
+            </CollapsibleTrigger>
+          </h2>
+          <CollapsiblePanel>
+            <dl className="mt-3.5 space-y-2 system-xs-regular">
+              <div className={styles.versionRow}>
+                <dt className="text-text-tertiary">
+                  {t(($) => $['agentDetail.access.workflow.table.version'], { ns: 'agentV2' })}
+                </dt>
+                <dd className="wrap-break-word text-text-secondary">{details.version || '—'}</dd>
+              </div>
+              <div className={styles.versionRow}>
+                <dt className="text-text-tertiary">{t(($) => $['roster.filters.published'])}</dt>
+                <dd className="text-text-secondary">{details.publishedDate || '—'}</dd>
+              </div>
+            </dl>
+          </CollapsiblePanel>
+        </Collapsible>
+      </div>
+    </div>
+  )
+}

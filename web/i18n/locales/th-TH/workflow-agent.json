@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "โปรดติดต่อผู้ดูแลเอเจนต์",
+  "nodes.agent.checklist.incomplete": "ตรวจสอบการอ้างอิงเอเจนต์ไม่สำเร็จ โปรดลองอีกครั้งก่อนเผยแพร่",
   "nodes.agent.clickToViewParameterSchema": "คลิกเพื่อดูโครงร่างพารามิเตอร์",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> มี {{original}} อักขระ ซึ่งเกินขีดจำกัด {{limit}} อักขระต่อตัวแปร Agent ได้รับเพียง {{sent}} อักขระแรกเท่านั้น",
   "nodes.agent.installPlugin.cancel": "ยกเลิก",
@@ -50,9 +52,11 @@
   "nodes.agent.roster.inlineSetup.description": "การตั้งค่าครั้งเดียวที่อยู่เฉพาะในโหนดนี้",
   "nodes.agent.roster.inlineSetup.name": "การตั้งค่าแบบอินไลน์",
   "nodes.agent.roster.inlineSetup.type": "เฉพาะในโหนดนี้",
+  "nodes.agent.roster.loadFailed": "โหลดรายละเอียดเอเจนต์ไม่สำเร็จ",
   "nodes.agent.roster.makeCopy": "สร้างสำเนา",
   "nodes.agent.roster.openPanel": "เปิดรายละเอียด {{name}}",
   "nodes.agent.roster.panelLabel": "รายละเอียด {{name}}",
+  "nodes.agent.roster.unavailable": "เอเจนต์ไม่พร้อมใช้งาน",
   "nodes.agent.sessionContinuity.description": "เมื่อเปิด Agent จะเก็บประวัติไว้ภายในแชทนี้ เมื่อปิด จะเริ่มเซสชันใหม่สำหรับแต่ละข้อความของผู้ใช้",
   "nodes.agent.sessionContinuity.title": "ดำเนินเซสชัน Agent ต่อ",
   "nodes.agent.strategy.configureTip": "โปรดกําหนดค่ากลยุทธ์เอเจนต์",

@@ -186,7 +186,7 @@ The system SHALL list the knowledge base's documents with title, active revision
 
 #### Scenario: Text is ready but the knowledge graph is not
 
-- **GIVEN** a document whose text is published while graph processing is pending or failed
+- **GIVEN** a legacy task reported successful publication with separate graph processing still pending or failed
 - **WHEN** the list is shown
 - **THEN** the document is Ready and additionally shows "Text is searchable. The knowledge graph is being completed." or, after a failure, "Text is searchable. The knowledge graph is incomplete because graph processing failed."
 
@@ -381,15 +381,29 @@ The system SHALL ask for confirmation before every re-index started from a row, 
 - **WHEN** the re-index confirmation is shown
 - **THEN** it is titled "Reindex from the source file?" and states that re-indexing rebuilds every chunk and index entry from the source file, that edits made to chunks inside the knowledge base (such as adopting another document's statement when resolving a conflict in [knowledge-tidy](../knowledge-tidy/spec.md)) will be overwritten by the source file's content, and that search keeps using the current index until re-indexing finishes; for a selection, it names the number of selected documents
 
-### Requirement: Keep showing a published document as Ready when its rebuild does not finish
+### Requirement: Distinguish the latest processing status from the published revision
 
-The Documents page SHALL keep showing a document that has a published revision as Ready when a later re-index of it fails or is interrupted. How a re-index rebuilds the document from its original file, replaces its chunks (overwriting passage edits) and keeps the published revision searchable until the rebuild is published is specified in knowledge-fs: `openspec/specs/document-ingestion/spec.md`.
+The Documents page SHALL report the state of the latest applicable document task separately from the availability of a published revision. It SHALL NOT treat intermediate text as a new publication. A failure from an older revision SHALL NOT override the active revision. The publication rules for new builds and the compatibility rules for earlier graph tasks are in `knowledge-fs: openspec/specs/document-ingestion/spec.md`.
+
+#### Scenario: A new document is still being built
+
+- **GIVEN** an enabled document has no published revision
+- **WHEN** its first processing task is still running, including any required graph work
+- **THEN** the document is Processing and has no separate notice claiming its text is already searchable
 
 #### Scenario: Rebuild fails or is interrupted
 
 - **GIVEN** a confirmed re-index of a document with a published revision
 - **WHEN** the service reports the rebuild as failed or interrupted
-- **THEN** the list keeps showing the document as Ready
+- **THEN** an interrupted rebuild leaves the document Ready, while a failed task for the newest revision shows Failed
+- **AND** the previously published revision remains available in either case
+
+#### Scenario: Retry a separate graph repair
+
+- **GIVEN** a legacy task succeeded with searchable text and reports a retryable failure for its separate graph work
+- **WHEN** an editor retries that graph task from the Tasks panel
+- **THEN** the document stays Ready and the graph notice changes from failed to pending
+- **AND** the pending repair offers neither another retry nor an interrupt action
 
 ### Requirement: Show background tasks and what needs attention
 
@@ -457,6 +471,13 @@ For a failed task the system SHALL show a plain-language explanation chosen from
 ### Requirement: Offer retry, interrupt and recovery for tasks
 
 The system SHALL let a member with write permission interrupt an active task that allows it and retry a failed or interrupted task that is retryable, from the Tasks panel; a failed document's row menu SHALL offer Retry in place of Re-index. When a failure requires another action, the panel SHALL link to that action instead. A failed interrupt or retry SHALL be reported next to that task.
+
+#### Scenario: The embedding model changed during processing
+
+- **GIVEN** the service reports that the embedding model changed while a document was processing and allows a manual retry
+- **WHEN** an editor examines the failure
+- **THEN** the explanation asks the editor to retry so the document's vectors can be rebuilt with the current model
+- **AND** the recovery action is Retry without a link to change model settings
 
 #### Scenario: Original file is missing
 

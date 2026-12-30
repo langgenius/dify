@@ -1,10 +1,9 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import { memo, useCallback, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 // import { Resolution } from '@/types/app'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
@@ -26,39 +25,36 @@ const ConfigVision = () => {
 
   const isImageEnabled = file?.allowed_file_types?.includes(SupportUploadFileTypes.image) ?? false
 
-  const handleChange = useCallback(
-    (value: boolean) => {
-      const { features, setFeatures } = featuresStore!.getState()
+  const handleChange = (value: boolean) => {
+    const { features, setFeatures } = featuresStore!.getState()
 
-      const newFeatures = produce(features, (draft) => {
-        if (value) {
-          draft.file!.allowed_file_types = Array.from(
-            new Set([
-              ...(draft.file?.allowed_file_types || []),
-              SupportUploadFileTypes.image,
-              ...(isAllowVideoUpload ? [SupportUploadFileTypes.video] : []),
-            ]),
-          )
-        } else {
-          draft.file!.allowed_file_types = draft.file!.allowed_file_types?.filter(
-            (type) =>
-              type !== SupportUploadFileTypes.image &&
-              (isAllowVideoUpload ? type !== SupportUploadFileTypes.video : true),
-          )
-        }
+    const newFeatures = produce(features, (draft) => {
+      if (value) {
+        draft.file!.allowed_file_types = Array.from(
+          new Set([
+            ...(draft.file?.allowed_file_types || []),
+            SupportUploadFileTypes.image,
+            ...(isAllowVideoUpload ? [SupportUploadFileTypes.video] : []),
+          ]),
+        )
+      } else {
+        draft.file!.allowed_file_types = draft.file!.allowed_file_types?.filter(
+          (type) =>
+            type !== SupportUploadFileTypes.image &&
+            (isAllowVideoUpload ? type !== SupportUploadFileTypes.video : true),
+        )
+      }
 
-        if (draft.file) {
-          draft.file.enabled = (draft.file.allowed_file_types?.length ?? 0) > 0
-          draft.file.image = {
-            ...draft.file.image,
-            enabled: value,
-          }
+      if (draft.file) {
+        draft.file.enabled = (draft.file.allowed_file_types?.length ?? 0) > 0
+        draft.file.image = {
+          ...draft.file.image,
+          enabled: value,
         }
-      })
-      setFeatures(newFeatures)
-    },
-    [featuresStore, isAllowVideoUpload],
-  )
+      }
+    })
+    setFeatures(newFeatures)
+  }
 
   if (!isShowVisionConfig || (readonly && !isImageEnabled)) return null
 
@@ -139,4 +135,4 @@ const ConfigVision = () => {
     </div>
   )
 }
-export default memo(ConfigVision)
+export default ConfigVision

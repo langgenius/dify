@@ -20,7 +20,7 @@ import {
   useSuspenseQuery,
 } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CollaboratorAvatarStack } from '@/app/components/workflow/collaboration/components/collaborator-avatar'
 import { prefetchCommentThread } from '@/app/components/workflow/comment/comment-prefetch'
@@ -32,7 +32,6 @@ import {
   editorCollaborationEnabledAtom,
 } from '@/app/components/workflow/editor-resource/state'
 import { useStore } from '@/app/components/workflow/store/workflow'
-import { ControlMode } from '@/app/components/workflow/types'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { consoleQuery } from '@/service/console'
@@ -45,7 +44,7 @@ const CommentsPanel = () => {
   const { t } = useTranslation(['common', 'workflowComments'])
   const activeCommentId = useStore((s) => s.activeCommentId)
   const setActiveCommentId = useStore((s) => s.setActiveCommentId)
-  const setControlMode = useStore((s) => s.setControlMode)
+  const setCommentMode = useStore((s) => s.setCommentMode)
   const showResolvedComments = useStore((s) => s.showResolvedComments)
   const setShowResolvedComments = useStore((s) => s.setShowResolvedComments)
   const appId = useAtomValue(editorAppIdAtom)
@@ -150,7 +149,7 @@ const CommentsPanel = () => {
         <IconButton
           aria-label={t(($) => $['operation.close'], { ns: 'common' })}
           onClick={() => {
-            setControlMode(ControlMode.Pointer)
+            setCommentMode(false)
             setActiveCommentId(null)
           }}
         >
@@ -211,7 +210,7 @@ const CommentsPanel = () => {
                   )}
                 </span>
               </button>
-              <div className="absolute end-3 top-3 z-1 flex items-center gap-1">
+              <div className="absolute inset-e-3 top-3 z-1 flex items-center gap-1">
                 {c.resolved ? (
                   <span aria-hidden className="flex size-6 items-center justify-center">
                     <span className="i-ri-checkbox-circle-fill size-4 text-text-tertiary" />
@@ -239,4 +238,4 @@ const CommentsPanel = () => {
   )
 }
 
-export default memo(CommentsPanel)
+export default CommentsPanel

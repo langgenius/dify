@@ -48,7 +48,6 @@ const renderPanel = (items = [operation()], readOnly = false) => {
           getInputVars: () => [],
           toVarInputs: () => [],
           runInputData: {},
-          runInputDataRef: { current: {} },
           setRunInputData: () => {},
           runResult: null,
         }}
