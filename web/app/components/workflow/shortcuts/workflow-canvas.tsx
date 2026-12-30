@@ -3,12 +3,14 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ReactFlow from 'reactflow'
+import { isWorkflowTypingTarget } from './dispatch-workflow-shortcut'
 import { useWorkflowHotkeys } from './use-workflow-hotkeys'
 
 export function WorkflowCanvas({
   className,
   onFocus,
   onBlur,
+  onKeyDown,
   onPaneClick,
   onNodeClick,
   onEdgeContextMenu,
@@ -20,14 +22,13 @@ export function WorkflowCanvas({
   const canvasRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(['app'])
   const [canvasHasFocus, setCanvasHasFocus] = useState(false)
-  useWorkflowHotkeys(canvasRef, canvasHasFocus)
+  const handleShortcutKeyDown = useWorkflowHotkeys(canvasRef, canvasHasFocus)
 
   function isCanvasFocusTarget(element: EventTarget | null) {
     return (
-      element instanceof HTMLElement &&
-      !!canvasRef.current?.contains(element) &&
-      !element.isContentEditable &&
-      !['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName)
+      element instanceof Element &&
+      Boolean(canvasRef.current?.contains(element)) &&
+      !isWorkflowTypingTarget(element)
     )
   }
 
@@ -56,6 +57,10 @@ export function WorkflowCanvas({
       onBlur={(event) => {
         setCanvasHasFocus(isCanvasFocusTarget(event.relatedTarget))
         onBlur?.(event)
+      }}
+      onKeyDown={(event) => {
+        onKeyDown?.(event)
+        handleShortcutKeyDown(event)
       }}
       onPaneClick={(event) => {
         focusCanvas()

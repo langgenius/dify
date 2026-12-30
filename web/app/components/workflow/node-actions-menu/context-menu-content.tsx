@@ -16,7 +16,7 @@ import {
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStoreApi } from 'reactflow'
-import { handleWorkflowMenuKeyDown } from '../shortcuts/handle-workflow-menu-key-down'
+import { useWorkflowMenuKeyDown } from '../shortcuts/handle-workflow-menu-key-down'
 import { ChangeBlockPopup } from './change-block-popup'
 import {
   NODE_ACTIONS_MENU_ITEM_WITH_SHORTCUT_CLASS_NAME,
@@ -30,6 +30,7 @@ export function NodeActionsContextMenuContent(props: NodeActionsMenuProps) {
   const { t } = useTranslation(['common', 'workflow', 'workflowDebug'])
   const model = useNodeActionsMenuModel(props)
   const flowStore = useStoreApi()
+  const handleMenuKeyDown = useWorkflowMenuKeyDown()
   const deletingRef = useRef(false)
   const hasRunGroup = model.canRun || model.canChangeBlock
   const hasEditGroup = !model.nodesReadOnly && !model.isSingleton
@@ -48,11 +49,11 @@ export function NodeActionsContextMenuContent(props: NodeActionsMenuProps) {
       finalFocus={() => (deletingRef.current ? (flowStore.getState().domNode ?? true) : true)}
       className={NODE_ACTIONS_MENU_WIDTH_CLASS_NAME}
       onKeyDown={(event) =>
-        handleWorkflowMenuKeyDown(event, [
-          ['workflow.copy', hasEditGroup ? model.handleCopy : undefined],
-          ['workflow.duplicate', hasEditGroup ? model.handleDuplicate : undefined],
-          ['workflow.delete', hasDeleteGroup ? handleDelete : undefined],
-        ])
+        handleMenuKeyDown(event, {
+          'workflow.copy': hasEditGroup ? model.handleCopy : undefined,
+          'workflow.duplicate': hasEditGroup ? model.handleDuplicate : undefined,
+          'workflow.delete': hasDeleteGroup ? handleDelete : undefined,
+        })
       }
     >
       {hasRunGroup && (
