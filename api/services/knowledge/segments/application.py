@@ -48,6 +48,7 @@ from services.knowledge.segments.csv_import import prepare_segment_csv
 
 _HIGH_QUALITY = "high_quality"
 _COMPLETED = "completed"
+SEGMENT_BATCH_SIZE = 1000
 # TTL of a held mutation lease; the holder's heartbeat renews it while it works.
 _MUTATION_LOCK_TTL_SECONDS = 600
 # The document lease is also held for a whole indexing run, so a request thread
@@ -255,6 +256,10 @@ class SegmentImportExecutionError(SegmentApplicationError):
 class SegmentBatchIndexingError(SegmentApplicationError):
     """The segments were committed and subsequently marked as failed during indexing."""
 
+    def __init__(self, message: str, *, indexed_count: int = 0) -> None:
+        super().__init__(message)
+        self.indexed_count = indexed_count
+
 
 class SegmentBatchImportDispatchError(SegmentApplicationError):
     pass
@@ -436,8 +441,16 @@ class DatasetSegmentApplicationService:
             )
         except Exception as error:
             if isinstance(error, SegmentBatchIndexingError):
-                message = f"Valid rows were saved but could not be indexed ({len(batch.values)})."
-            elif isinstance(error, SegmentDocumentIndexingError):
+                indexed_count = error.indexed_count
+                unindexed_count = len(batch.values) - indexed_count
+                message = f"Valid rows were saved but could not be indexed ({unindexed_count})."
+                result = SegmentImportResult(
+                    success_count=indexed_count,
+                    failed_count=batch.failed_count + unindexed_count,
+                    errors=(*batch.errors, SegmentImportIssue(message=message)),
+                )
+                raise SegmentImportExecutionError(result) from error
+            if isinstance(error, SegmentDocumentIndexingError):
                 message = str(error)
             else:
                 message = "Could not save the valid rows."
@@ -945,7 +958,13 @@ class SegmentMutationService:
             scope.dataset.workspace_id,
             tuple(file_id for item in args for file_id in (item.attachment_ids or ())),
         )
-        token_counts = self._index.count_tokens_many(scope.dataset, [item.content or "" for item in args])
+        token_counts: list[int] = []
+        for start in range(0, len(args), SEGMENT_BATCH_SIZE):
+            batch_texts = [item.content or "" for item in args[start : start + SEGMENT_BATCH_SIZE]]
+            batch_tokens = self._index.count_tokens_many(scope.dataset, batch_texts)
+            if len(batch_tokens) != len(batch_texts):
+                raise ValueError("Token counter returned an unexpected number of results.")
+            token_counts.extend(batch_tokens)
         now = naive_utc_now()
         records = tuple(
             SegmentCreateRecord(
@@ -965,27 +984,33 @@ class SegmentMutationService:
             for item, tokens in zip(args, token_counts, strict=True)
         )
         segment_ids = tuple(record.segment_id for record in records)
+        keywords_list = tuple(item.keywords for item in args)
         document_ref = scope.document.ref
         with self._hold_document(scope.document.id, wait_seconds=lock_wait_seconds):
             try:
                 self._store.create_segments(document_ref, records)
             except SegmentDocumentMutationBusyError as error:
                 raise SegmentDocumentIndexingError(str(error)) from error
-            try:
-                self._index.create_many(
-                    document_ref,
-                    segment_ids=segment_ids,
-                    keywords_list=tuple(item.keywords for item in args),
-                )
-            except Exception as error:
-                logger.exception("Batch indexing failed for document %s", document_ref.document_id)
-                self._store.set_segments(
-                    document_ref,
-                    segment_ids,
-                    {"enabled": False, "disabled_at": naive_utc_now(), "status": "error", "error": str(error)},
-                )
-                if fail_on_indexing_error:
-                    raise SegmentBatchIndexingError("Could not index the newly saved segments.") from error
+            for start in range(0, len(segment_ids), SEGMENT_BATCH_SIZE):
+                try:
+                    self._index.create_many(
+                        document_ref,
+                        segment_ids=segment_ids[start : start + SEGMENT_BATCH_SIZE],
+                        keywords_list=keywords_list[start : start + SEGMENT_BATCH_SIZE],
+                    )
+                except Exception as error:
+                    logger.exception("Batch indexing failed for document %s", document_ref.document_id)
+                    self._store.set_segments(
+                        document_ref,
+                        segment_ids[start:],
+                        {"enabled": False, "disabled_at": naive_utc_now(), "status": "error", "error": str(error)},
+                    )
+                    if fail_on_indexing_error:
+                        raise SegmentBatchIndexingError(
+                            "Could not index the newly saved segments.",
+                            indexed_count=start,
+                        ) from error
+                    break
         return tuple(document_ref.segment(segment_id) for segment_id in segment_ids)
 
     def update_segment(

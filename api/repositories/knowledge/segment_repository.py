@@ -83,6 +83,9 @@ from services.knowledge.segments.contracts import (
 )
 
 
+SEGMENT_BATCH_SIZE = 1000
+
+
 class SQLAlchemySegmentRepository:
     """Read and write scoped segment rows in bounded database transactions."""
 
@@ -731,18 +734,20 @@ class SQLAlchemySegmentRepository:
         with self._session_factory.begin() as session:
             _, document = _require_scope_models(session, document_ref, lock=True)
             _check_document_mutation_state(document)
-            existing_ids = set(
-                session.scalars(
-                    select(DocumentSegment.id).where(
-                        DocumentSegment.tenant_id == document_ref.dataset.tenant_id,
-                        DocumentSegment.dataset_id == document_ref.dataset.dataset_id,
-                        DocumentSegment.document_id == document_ref.document_id,
-                        DocumentSegment.id.in_(segment_ids),
+            for start in range(0, len(segment_ids), SEGMENT_BATCH_SIZE):
+                batch_ids = segment_ids[start : start + SEGMENT_BATCH_SIZE]
+                existing_ids = set(
+                    session.scalars(
+                        select(DocumentSegment.id).where(
+                            DocumentSegment.tenant_id == document_ref.dataset.tenant_id,
+                            DocumentSegment.dataset_id == document_ref.dataset.dataset_id,
+                            DocumentSegment.document_id == document_ref.document_id,
+                            DocumentSegment.id.in_(batch_ids),
+                        )
                     )
                 )
-            )
-            if existing_ids:
-                raise ValueError("Segment already exists")
+                if existing_ids:
+                    raise ValueError("Segment already exists")
             upload_file_ids = {
                 file_id
                 for segment in segments
@@ -766,39 +771,47 @@ class SQLAlchemySegmentRepository:
                 )
                 or 0
             )
-            rows = []
-            bindings = []
-            for offset, segment in enumerate(segments, start=1):
-                row = DocumentSegment(
-                    tenant_id=document_ref.dataset.tenant_id,
-                    dataset_id=document_ref.dataset.dataset_id,
-                    document_id=document_ref.document_id,
-                    position=position + offset,
-                    content=segment.content,
-                    answer=segment.answer,
-                    word_count=segment.word_count,
-                    tokens=segment.tokens,
-                    index_node_id=segment.index_node_id,
-                    index_node_hash=segment.index_node_hash,
-                    created_by=segment.created_by,
-                    status=SegmentStatus.COMPLETED,
-                    indexing_at=segment.indexing_at,
-                    completed_at=segment.completed_at,
-                )
-                row.id = segment.segment_id
-                rows.append(row)
-                bindings.extend(
-                    SegmentAttachmentBinding(
+            word_count_change = 0
+            for start in range(0, len(segments), SEGMENT_BATCH_SIZE):
+                batch_segments = segments[start : start + SEGMENT_BATCH_SIZE]
+                rows = []
+                bindings = []
+                for segment in batch_segments:
+                    position += 1
+                    row = DocumentSegment(
                         tenant_id=document_ref.dataset.tenant_id,
                         dataset_id=document_ref.dataset.dataset_id,
                         document_id=document_ref.document_id,
-                        segment_id=segment.segment_id,
-                        attachment_id=file_id,
+                        position=position,
+                        content=segment.content,
+                        answer=segment.answer,
+                        word_count=segment.word_count,
+                        tokens=segment.tokens,
+                        index_node_id=segment.index_node_id,
+                        index_node_hash=segment.index_node_hash,
+                        created_by=segment.created_by,
+                        status=SegmentStatus.COMPLETED,
+                        indexing_at=segment.indexing_at,
+                        completed_at=segment.completed_at,
                     )
-                    for file_id in segment.attachment_ids
-                )
-            session.add_all([*rows, *bindings])
-            document.word_count = max(0, document.word_count or 0) + sum(segment.word_count for segment in segments)
+                    row.id = segment.segment_id
+                    word_count_change += segment.word_count
+                    rows.append(row)
+                    bindings.extend(
+                        SegmentAttachmentBinding(
+                            tenant_id=document_ref.dataset.tenant_id,
+                            dataset_id=document_ref.dataset.dataset_id,
+                            document_id=document_ref.document_id,
+                            segment_id=segment.segment_id,
+                            attachment_id=file_id,
+                        )
+                        for file_id in segment.attachment_ids
+                    )
+                session.add_all([*rows, *bindings])
+                session.flush()
+                for obj in (*rows, *bindings):
+                    session.expunge(obj)
+            document.word_count = max(0, document.word_count or 0) + word_count_change
 
     def save_segment(self, segment_ref: SegmentRef, values: Mapping[str, object]) -> None:
         with self._session_factory.begin() as session:

@@ -2492,3 +2492,79 @@ def test_partial_qa_update_preserves_answer_and_document_word_count(
             assert document.word_count == segment.word_count
             if "content" in values or "answer" in values:
                 assert segment.tokens == segment.word_count
+
+
+def test_csv_import_batches_token_counting_persistence_and_indexing_with_single_max_position_lookup(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    dataset = _dataset("dataset-1", "workspace-1")
+    dataset.indexing_technique = IndexTechniqueType.HIGH_QUALITY
+    dataset.embedding_model_provider = "test-provider"
+    dataset.embedding_model = "test-model"
+    document = _document("document-1", "workspace-1", "dataset-1")
+    existing = _segment("existing-segment", "workspace-1", "dataset-1", "document-1")
+    existing.position = 7
+    existing.content = "existing"
+    existing.word_count = len("existing")
+    existing.index_node_id = "existing-node"
+    existing.index_node_hash = "existing-hash"
+    document.word_count = existing.word_count
+    with sqlite_session_factory.begin() as session:
+        session.add_all([dataset, document, existing])
+
+    index = create_autospec(SegmentIndex, instance=True, spec_set=True)
+    index.count_tokens_many.side_effect = lambda _dataset, texts: [len(text) for text in texts]
+    app = _application(sqlite_session_factory, indexing=index)
+
+    max_position_queries: list[str] = []
+
+    def count_max_position_query(
+        _connection: object,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: bool,
+    ) -> None:
+        normalized_statement = statement.lower()
+        if "max(" in normalized_statement and "document_segments.position" in normalized_statement:
+            max_position_queries.append(statement)
+
+    engine = sqlite_session_factory.kw["bind"]
+    event.listen(engine, "before_cursor_execute", count_max_position_query)
+    try:
+        with (
+            patch("services.knowledge.segments.application.SEGMENT_BATCH_SIZE", 2),
+            patch("repositories.knowledge.segment_repository.SEGMENT_BATCH_SIZE", 2),
+        ):
+            result = app.import_segments(
+                DatasetRef("workspace-1", "dataset-1").document("document-1"),
+                actor_id="author",
+                lines=["content\n", "first\n", "second\n", "third\n"],
+            )
+    finally:
+        event.remove(engine, "before_cursor_execute", count_max_position_query)
+
+    assert (result.success_count, result.failed_count, result.errors) == (3, 0, ())
+    assert len(max_position_queries) == 1
+    assert [call.args[1] for call in index.count_tokens_many.call_args_list] == [
+        ["first", "second"],
+        ["third"],
+    ]
+
+    with sqlite_session_factory() as session:
+        rows = session.scalars(
+            select(DocumentSegment)
+            .where(DocumentSegment.document_id == "document-1")
+            .order_by(DocumentSegment.position)
+        ).all()
+        content_by_id = {row.id: row.content for row in rows}
+        positions = [row.position for row in rows]
+        persisted_document = session.get_one(Document, "document-1")
+
+    assert positions == [7, 8, 9, 10]
+    assert persisted_document.word_count == len("existing") + len("first") + len("second") + len("third")
+    assert [[content_by_id[segment_id] for segment_id in call.kwargs["segment_ids"]] for call in index.create_many.call_args_list] == [
+        ["first", "second"],
+        ["third"],
+    ]

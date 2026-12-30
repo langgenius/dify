@@ -1,7 +1,7 @@
 from collections.abc import Callable, Generator
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
-from unittest.mock import Mock, create_autospec
+from unittest.mock import Mock, create_autospec, patch
 
 import pytest
 
@@ -684,6 +684,31 @@ def test_csv_import_reports_rows_saved_before_an_indexing_failure(fixture: _Fixt
     assert result.errors[-1].message == "Valid rows were saved but could not be indexed (1)."
     fixture.store.create_segments.assert_called_once()
     fixture.store.set_segments.assert_called_once()
+
+
+def test_csv_import_splits_token_counting_and_indexing_into_batches_and_tracks_partial_indexing_failure(
+    fixture: _Fixture,
+) -> None:
+    fixture.index.create_many.side_effect = [None, RuntimeError("provider internal error")]
+
+    with patch("services.knowledge.segments.application.SEGMENT_BATCH_SIZE", 2):
+        with pytest.raises(SegmentImportExecutionError) as raised:
+            fixture.service.import_segments(
+                _document().ref,
+                actor_id="account-1",
+                lines=["content\n", "first\n", "second\n", "third\n"],
+            )
+
+    result = raised.value.result
+    assert (result.success_count, result.failed_count) == (2, 1)
+    assert result.errors[-1].message == "Valid rows were saved but could not be indexed (1)."
+    assert [call.args[1] for call in fixture.index.count_tokens_many.call_args_list] == [
+        ["first", "second"],
+        ["third"],
+    ]
+    assert [len(call.kwargs["segment_ids"]) for call in fixture.index.create_many.call_args_list] == [2, 1]
+    saved_ids = tuple(record.segment_id for record in fixture.store.create_segments.call_args.args[1])
+    assert fixture.store.set_segments.call_args.args[1] == saved_ids[2:]
 
 
 def test_recording_a_segment_index_failure_bypasses_the_document_state_gate(fixture: _Fixture) -> None:
