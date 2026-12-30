@@ -14,6 +14,7 @@ from controllers.common.errors import (
     NotFoundError,
     ServiceUnavailableError,
 )
+from controllers.common.rbac import DatasetId, RBACPermission
 from controllers.console import flask_admission, wraps
 from controllers.console.app.error import (
     CompletionRequestError,
@@ -41,6 +42,7 @@ from services.knowledge.hit_testing.errors import (
     HitTestingUnsupportedInputError,
     HitTestingUpstreamError,
 )
+from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 
 
 def hit_testing_record() -> dict[str, object]:
@@ -504,3 +506,10 @@ def test_forwards_context_and_parsed_retrieval_options(monkeypatch: pytest.Monke
         external_retrieval_model=None,
         attachment_ids=["9c603550-52be-46d6-8078-f5047c6b631c"],
     )
+
+
+def test_hit_testing_requires_retrieval_recall_permission() -> None:
+    [check] = rbac_checks(HitTestingApi.post)
+
+    assert check.scene is RBACPermission.DATASET_RETRIEVAL_RECALL
+    assert isinstance(check.locator, DatasetId)
