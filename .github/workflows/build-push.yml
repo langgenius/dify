@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - 'main'
+      - 'feat/app-runtime-interface'
       - 'deploy/**'
       - 'build/**'
       - 'release/e-*'
