@@ -24,7 +24,7 @@ from libs.external_api import error_responses
 from models.model import App, AppMode, EndUser
 from repositories.conversation_access import may_read_conversation_run, original_run_creator
 from repositories.workflow.factory import WorkflowRepositoryFactory
-from services.workflow_event_snapshot_service import build_workflow_event_stream
+from services.workflow_event_snapshot_service import build_workflow_event_stream, is_standalone_run
 
 register_response_schema_model(web_ns, EventStreamResponse)
 
@@ -76,9 +76,10 @@ class WorkflowEventsApi(WebApiResource):
         if not allowed:
             raise NotFoundError(f"WorkflowRun not owned by the current end user, id={workflow_run_id}")
 
+        standalone = is_standalone_run(workflow_run, session_maker)
         if workflow_run.finished_at is not None:
             response = WorkflowResponseConverter.workflow_run_result_to_finish_response(
-                task_id=workflow_run.id,
+                task_id=(workflow_run.task_id or workflow_run.id) if standalone else workflow_run.id,
                 workflow_run=workflow_run,
                 creator_user=creator,
             )
@@ -106,7 +107,7 @@ class WorkflowEventsApi(WebApiResource):
             continue_on_pause = request.args.get("continue_on_pause", "false").lower() == "true"
 
             def _generate_stream_events():
-                if include_state_snapshot:
+                if standalone or include_state_snapshot:
                     return generator.convert_to_event_stream(
                         build_workflow_event_stream(
                             app_mode=app_mode,

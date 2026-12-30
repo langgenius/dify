@@ -27,6 +27,7 @@ func (p *Pool) Run(ctx context.Context, req *app.InvokeRequest, bundle []byte, e
 	job := &app.InvokeRequest{
 		AppId: req.AppId, RevisionId: req.RevisionId, InlineDsl: req.InlineDsl,
 		RootNodeId: req.RootNodeId, InputsJson: req.InputsJson, RunId: req.RunId,
+		DetailView: req.DetailView,
 	}
 	if p.Hosted() {
 		job.ExecutionMode, job.TriggerDeliveryId = req.ExecutionMode, req.TriggerDeliveryId
@@ -155,7 +156,7 @@ func readEvents(scanner *bufio.Scanner, emit func(string, []byte), decide func()
 			}
 			emit(f.Type, f.Payload)
 			return nil, nil
-		case "app_event", "partial_succeeded", "run_context", "run_usage", "workflow_started", "node_started", "node_finished", "node_failed", "text_chunk":
+		case "app_event", "partial_succeeded", "run_context", "worker_settled", "run_usage", "workflow_started", "node_started", "node_finished", "node_failed", "text_chunk":
 			emit(f.Type, f.Payload)
 		case "workflow_finished", "workflow_failed":
 			if json.Unmarshal(f.Payload, &result) != nil {

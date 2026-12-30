@@ -280,6 +280,7 @@ services:
     networks:
       - ssrf_proxy_network
       - default
+      - app_runner_network
 
   # WebSocket service for workflow collaboration.
   api_websocket:
@@ -355,6 +356,7 @@ services:
     networks:
       - ssrf_proxy_network
       - default
+      - app_runner_network
 
   # Bounded outbound A2A I/O stays on a dedicated queue and worker pool.
   worker_external_agents:
@@ -421,15 +423,13 @@ services:
       - ssrf_proxy_network
       - default
 
-  # Opt-in App Runtime Host gRPC sidecar sharing api's loopback namespace.
-  # Keeps gRPC strictly on 127.0.0.1 with local_server_credentials() while
-  # reaching database, Redis, sandbox, and SSRF proxy through api's networks.
+  # Opt-in App Runtime Host gRPC service bridging the isolated app_runner_network
+  # to database, Redis, sandbox, and SSRF proxy without sharing api's network namespace.
   app_runtime:
     image: langgenius/dify-api:1.21.1
     profiles:
       - app-runner
     restart: always
-    network_mode: "service:api"
     env_file: *shared-api-env-files
     environment:
       MIGRATION_ENABLED: "false"
@@ -437,8 +437,11 @@ services:
     entrypoint:
       - python
       - app_runtime_server.py
+      - --listen
+      - "${APP_RUNTIME_LISTEN_ADDR:-0.0.0.0}"
       - --port
       - "${APP_RUNTIME_PORT:-50052}"
+      - --allow-insecure
     volumes:
       - ./volumes/app/storage:/app/api/storage
     depends_on:
@@ -450,21 +453,24 @@ services:
           "CMD",
           "python",
           "-c",
-          "import os, grpc; from dify_app_proto.runtime.v1 import runtime_pb2 as rt, runtime_pb2_grpc as rpc; port = os.environ.get('APP_RUNTIME_PORT', '50052'); ch = grpc.secure_channel(f'127.0.0.1:{port}', grpc.local_channel_credentials()); rpc.RuntimeDiscoveryServiceStub(ch).Describe(rt.DescribeRuntimeRequest(), metadata=(('x-inner-api-key', os.environ['INNER_API_KEY']),), timeout=3)",
+          "import os; from dify_app_proto.runtime.client import GrpcRuntimeClient; from dify_app_proto.runtime.v1 import runtime_pb2 as rt; port = os.environ.get('APP_RUNTIME_PORT', '50052'); c = GrpcRuntimeClient(f'127.0.0.1:{port}', None, os.environ['INNER_API_KEY']); c.discovery.Describe(rt.DescribeRuntimeRequest(), timeout=3); c.close()",
         ]
       interval: 5s
       timeout: 5s
       retries: 20
       start_period: 15s
+    networks:
+      - app_runner_network
+      - ssrf_proxy_network
+      - default
 
   # Opt-in Dedicated App Runner (Go gRPC endpoint + Graphon Python worker pool).
-  # Receives only INNER_API_KEY; database and provider credentials stay on app_runtime.
+  # Attached exclusively to internal app_runner_network; receives only INNER_API_KEY.
   app_runner:
     image: langgenius/dify-app-runner:1.21.1
     profiles:
       - app-runner
     restart: always
-    network_mode: "service:api"
     environment:
       INNER_API_KEY: ${INNER_API_KEY:-}
       APP_RUNNER_PORT: ${APP_RUNNER_PORT:-50051}
@@ -473,12 +479,13 @@ services:
       - "${APP_RUNNER_LISTEN_ADDR:-0.0.0.0}"
       - "-port"
       - "${APP_RUNNER_PORT:-50051}"
-      - "-runtime-port"
-      - "${APP_RUNTIME_PORT:-50052}"
+      - "-runtime-endpoint"
+      - "${APP_RUNTIME_ENDPOINT:-app_runtime:${APP_RUNTIME_PORT:-50052}}"
+      - "-runtime-allow-insecure"
       - "-runner-id"
       - "${APP_RUNNER_ID:-docker-local}"
       - "-advertise"
-      - "${APP_RUNNER_ADVERTISE_ADDR:-api:${APP_RUNNER_PORT:-50051}}"
+      - "${APP_RUNNER_ADVERTISE_ADDR:-app_runner:${APP_RUNNER_PORT:-50051}}"
       - "-workers"
       - "${APP_RUNNER_WORKERS:-4}"
       - "-timeout"
@@ -494,12 +501,14 @@ services:
           "CMD",
           "/app/dify-runner/worker/.venv/bin/python",
           "-c",
-          "import os, sys, grpc; from dify_app_proto.application.v1 import application_pb2 as app, application_pb2_grpc as rpc; port = os.environ.get('APP_RUNNER_PORT', '50051'); ch = grpc.secure_channel(f'127.0.0.1:{port}', grpc.local_channel_credentials()); r = rpc.ApplicationServiceStub(ch).HealthCheck(app.HealthCheckRequest(), metadata=(('x-inner-api-key', os.environ['INNER_API_KEY']),), timeout=3); sys.exit(0 if r.serving else 1)",
+          "import os, sys, grpc; from dify_app_proto.application.v1 import application_pb2 as app, application_pb2_grpc as rpc; port = os.environ.get('APP_RUNNER_PORT', '50051'); ch = grpc.insecure_channel(f'127.0.0.1:{port}'); r = rpc.ApplicationServiceStub(ch).HealthCheck(app.HealthCheckRequest(), metadata=(('x-inner-api-key', os.environ['INNER_API_KEY']),), timeout=3); sys.exit(0 if r.serving else 1)",
         ]
       interval: 5s
       timeout: 5s
       retries: 20
       start_period: 15s
+    networks:
+      - app_runner_network
 
   # Frontend web application.
   web:
@@ -1326,6 +1335,10 @@ networks:
   # The agent runtime respects HTTP(S)_PROXY, but arbitrary code execution
   # is still possible through the shellctl channel.
   agent_sandbox_network:
+    driver: bridge
+    internal: true
+  # Internal gRPC network isolating app_runner with app_runtime, api, and worker.
+  app_runner_network:
     driver: bridge
     internal: true
   milvus:

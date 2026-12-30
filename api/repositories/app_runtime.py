@@ -30,8 +30,16 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from constants import UUID_NIL
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
-from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
+from core.app.entities.app_invoke_entities import (
+    AdvancedChatAppGenerateEntity,
+    InvokeFrom,
+    UserFrom,
+    WorkflowAppGenerateEntity,
+)
+from core.app.layers.pause_state_persist_layer import (
+    _AdvancedChatAppGenerateEntityWrapper,
+    _WorkflowGenerateEntityWrapper,
+)
 from core.workflow.environment_variables import load_environment_variables
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from core.workflow.node_execution_process_data import WORKFLOW_TOOL_INVOCATION_ID_KEY, WORKFLOW_TOOL_ROOT_APP_ID_KEY
@@ -60,6 +68,7 @@ from models.enums import (
     WorkflowTriggerStatus,
 )
 from models.enums import InvokeFrom as ModelInvokeFrom
+from models.execution_extra_content import HumanInputContent
 from models.human_input_v2 import HumanInputForm as HumanInputV2Form
 from models.model import App, AppMode, Conversation, EndUser, InstalledApp, Message, UploadFile
 from models.trigger import AppTrigger, WorkflowTriggerLog
@@ -79,6 +88,7 @@ from models.workflow import (
     WorkflowNodeExecutionModel as NodeRow,
 )
 from repositories.app_definition_query_repository import load_published_workflow
+from repositories.entities.standalone_checkpoint import StandaloneCheckpoint
 from repositories.workflow.runtime_forms import (
     CreateApproval,
     approval_execution,
@@ -116,6 +126,7 @@ from services.app_runtime import (
     ToolAllowlist,
     UnsupportedWorkflowError,
     Upload,
+    is_standalone_pausable_graph,
     is_standalone_pause_key,
     knowledge_graph,
     knowledge_node_spec,
@@ -363,18 +374,28 @@ def _node_result(row: NodeRow) -> NodeResult:
     )
 
 
-class _ScheduledState(WorkflowResumptionContext):
-    """Preserve the existing pause presentation envelope and the scheduler's event cursor."""
-
-    last_seq: int
-    generation: int
-    node_id: str = ""
-    form_id: str = ""
+def _chat_message(session: Session, run: Run) -> Message:
+    """Load the original message of an already owner-checked Chatflow; reject missing or ambiguous turns."""
+    message = session.scalars(
+        select(Message).where(
+            Message.app_id == run.revision.app_id,
+            Message.workflow_run_id == run.run_id,
+            or_(Message.from_end_user_id == run.end_user_id, Message.from_account_id == run.end_user_id),
+        )
+    ).one_or_none()
+    if message is None:
+        raise MissingPublicationError("Chat message unavailable")
+    return message
 
 
 def _encode_pause(
-    run: Run, checkpoint: bytes, last_seq: int, *, created_by_role: CreatorUserRole = CreatorUserRole.END_USER
-) -> _ScheduledState:
+    run: Run,
+    checkpoint: bytes,
+    last_seq: int,
+    *,
+    created_by_role: CreatorUserRole = CreatorUserRole.END_USER,
+    message: Message | None = None,
+) -> StandaloneCheckpoint:
     """Validate a root pause and wrap its bytes with the authenticated run identity or reject it."""
     state = RuntimeState.from_snapshot(checkpoint.decode())
     graph = state.graph_execution
@@ -394,6 +415,32 @@ def _encode_pause(
     ):
         raise UnsupportedWorkflowError("Invalid scheduling checkpoint")
     is_account = created_by_role == CreatorUserRole.ACCOUNT
+    if message is not None:
+        return StandaloneCheckpoint(
+            generate_entity=_AdvancedChatAppGenerateEntityWrapper(
+                entity=AdvancedChatAppGenerateEntity(
+                    app_config=WorkflowUIBasedAppConfig(
+                        tenant_id=run.revision.tenant_id,
+                        app_id=run.revision.app_id,
+                        app_mode=AppMode.ADVANCED_CHAT,
+                        workflow_id=run.revision.revision_id,
+                    ),
+                    invoke_from=InvokeFrom(message.invoke_from),
+                    user_id=run.end_user_id,
+                    task_id=run.task_id,
+                    workflow_run_id=run.run_id,
+                    conversation_id=message.conversation_id,
+                    parent_message_id=message.parent_message_id or UUID_NIL,
+                    query=message.query,
+                    inputs={},
+                    files=[],
+                    stream=True,
+                )
+            ),
+            serialized_graph_runtime_state=checkpoint.decode(),
+            last_seq=last_seq,
+            generation=run.revision.generation,
+        )
     entity = WorkflowAppGenerateEntity(
         app_config=WorkflowUIBasedAppConfig(
             tenant_id=run.revision.tenant_id,
@@ -410,7 +457,7 @@ def _encode_pause(
         files=[],
         stream=True,
     )
-    return _ScheduledState(
+    return StandaloneCheckpoint(
         generate_entity=_WorkflowGenerateEntityWrapper(entity=entity),
         serialized_graph_runtime_state=checkpoint.decode(),
         last_seq=last_seq,
@@ -514,14 +561,23 @@ class SQLRuntimeStore:
         ]
         hi_nodes = [n for n in nodes if n.get("data", {}).get("type") == BuiltinNodeTypes.HUMAN_INPUT]
         if hi_nodes:
-            if not self._create_approval:
-                raise UnsupportedWorkflowError("Human input disabled")
-            if workflow.type == WorkflowType.WORKFLOW and not json.loads(workflow._environment_variables or "{}"):
-                try:
-                    if not json.loads(inputs or "{}"):
-                        return approval_graph(workflow.graph)[0]
-                except UnsupportedWorkflowError:
-                    pass
+            if (
+                not self._create_approval
+                or workflow.type not in (WorkflowType.WORKFLOW, WorkflowType.CHAT)
+                or workflow.version == Workflow.VERSION_DRAFT
+                or workflow.resolved_kind != WorkflowKind.STANDARD
+                or not is_standalone_pausable_graph(
+                    workflow.graph,
+                    env_vars_json=workflow._environment_variables or "",
+                    allow_human_input=True,
+                )
+            ):
+                raise UnsupportedWorkflowError("Human input unsupported for standalone publication")
+            try:
+                if not json.loads(inputs or "{}"):
+                    return approval_graph(workflow.graph)[0]
+            except UnsupportedWorkflowError:
+                pass
             for hi in hi_nodes:
                 human_input_node_data(workflow.graph, str(hi["id"]))
         kr_nodes = [n for n in nodes if n.get("data", {}).get("type") == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL]
@@ -570,13 +626,15 @@ class SQLRuntimeStore:
                 *self._owner(run),
                 WorkflowRun.stop_requested_at.is_(None),
                 WorkflowRun.version == Workflow.version,
-                WorkflowRun.type == WorkflowType.WORKFLOW,
+                WorkflowRun.type == Workflow.type,
                 Workflow.tenant_id == WorkflowRun.tenant_id,
                 Workflow.app_id == WorkflowRun.app_id,
                 Workflow.version != Workflow.VERSION_DRAFT,
-                Workflow.type == WorkflowType.WORKFLOW,
+                or_(
+                    (Workflow.type == WorkflowType.WORKFLOW) & (App.mode == AppMode.WORKFLOW),
+                    (Workflow.type == WorkflowType.CHAT) & (App.mode == AppMode.ADVANCED_CHAT),
+                ),
                 App.tenant_id == WorkflowRun.tenant_id,
-                App.mode == AppMode.WORKFLOW,
                 App.status == AppStatus.NORMAL,
             )
         ).one_or_none()
@@ -607,6 +665,8 @@ class SQLRuntimeStore:
         ]
         if any(n.get("data", {}).get("type") == BuiltinNodeTypes.HUMAN_INPUT for n in nodes):
             return self._publication_data(session, workflow)
+        if workflow.type == WorkflowType.CHAT:
+            raise UnsupportedWorkflowError("Chatflow requires an approval checkpoint")
         dsl = published_dsl(graph, policy=self._policy)
         if len(dsl) > 1 << 20 or any(
             n["data"]["type"] == BuiltinNodeTypes.LLM for n in json.loads(dsl)["graph"]["nodes"]
@@ -624,16 +684,20 @@ class SQLRuntimeStore:
         except Exception:
             logging.getLogger(__name__).exception("Could not clean standalone pause storage")
 
-    def _expire_orphaned_form(self, run: Run, form_id: str) -> None:
+    def _expire_orphaned_form(self, run: Run, form_id: str, execution_id: str) -> None:
         """Mark an uncommitted pause's WAITING HITL v2 form as EXPIRED so it cannot be submitted."""
-        if not form_id:
+        if not execution_id:
             return
         try:
             with self._sessions.begin() as session:
                 session.execute(
                     update(HumanInputV2Form)
                     .where(
-                        HumanInputV2Form.id == form_id,
+                        HumanInputV2Form.node_execution_id == execution_id,
+                        *([HumanInputV2Form.id == form_id] if form_id else []),
+                        ~select(WorkflowPause.id)
+                        .where(WorkflowPause.workflow_run_id == run.run_id, WorkflowPause.resumed_at.is_(None))
+                        .exists(),
                         HumanInputV2Form.tenant_id == run.revision.tenant_id,
                         HumanInputV2Form.app_id == run.revision.app_id,
                         HumanInputV2Form.workflow_run_id == run.run_id,
@@ -645,7 +709,15 @@ class SQLRuntimeStore:
             logging.getLogger(__name__).exception("Could not expire orphaned approval form")
 
     def pause(
-        self, run: Run, checkpoint: bytes, last_seq: int, node_id: str, *, trigger_delivery_id: str = ""
+        self,
+        run: Run,
+        checkpoint: bytes,
+        last_seq: int,
+        node_id: str,
+        *,
+        trigger_delivery_id: str = "",
+        partial_answer: str = "",
+        response_stream_filter_state: str = "",
     ) -> tuple[str, str]:
         """Validate the running owner before delivery. Only a committed pause enables submission or claim.
 
@@ -653,7 +725,10 @@ class SQLRuntimeStore:
         """
         with self._sessions() as session:
             row = self._active_snapshot(session, run)
-            state = _encode_pause(run, checkpoint, last_seq, created_by_role=row.created_by_role)
+            message = _chat_message(session, run) if row.type == WorkflowType.CHAT else None
+            state = _encode_pause(run, checkpoint, last_seq, created_by_role=row.created_by_role, message=message)
+            if message is not None:
+                state.serialized_response_stream_filter_state = response_stream_filter_state or None
             self._scheduling_graph(session, run)
             has_form = any(
                 isinstance(n, dict)
@@ -665,38 +740,70 @@ class SQLRuntimeStore:
                 raise UnsupportedWorkflowError("Mismatched pause type")
             created = session.scalar(select(WorkflowRun.created_at).where(*self._owner(run)))
             is_trigger_run = bool(trigger_delivery_id) or row.triggered_from in _TRIGGER_RUN_SOURCES
-        if node_id:
-            if not self._create_approval or not created:
-                raise UnsupportedWorkflowError("Invalid approval pause")
-            try:
-                _, expected, definition = approval_graph(row.graph)
-                if node_id != expected or last_seq != 5:
-                    raise UnsupportedWorkflowError("Invalid approval pause")
-            except UnsupportedWorkflowError:
-                definition = human_input_node_data(row.graph, node_id)
-            snapshot = RuntimeState.from_snapshot(checkpoint.decode())
-            execution_id = approval_execution(snapshot, node_id)
-            form_id = self._create_approval(run, created, execution_id, definition, snapshot.variable_pool)
-            # Reconnect uses the same run-scoped v2 lookup as Celery. Never save a delivery token.
-            snapshot.graph_execution.pause_reasons[:] = [
-                HitlRequired(  # pyrefly: ignore[deprecated]
-                    session_id=default_session_binding.issue_session_id_for_form("2", form_id),
-                    node_id=node_id,
-                    node_title=definition.title,
-                )
-            ]
-            state = state.model_copy(
-                update={"node_id": node_id, "form_id": form_id, "serialized_graph_runtime_state": snapshot.dumps()}
-            )
-        data = state.dumps().encode()
         pause_id = str(uuid4())
-        key = _checkpoint_key(pause_id, data)
+        key: str | None = None
+        execution_id = ""
+        created_form_id = ""
+        paused_node = None
         previous_key = None
-        storage.save(key, data)
         try:
+            if node_id:
+                if not self._create_approval or not created:
+                    raise UnsupportedWorkflowError("Invalid approval pause")
+                try:
+                    _, expected, definition = approval_graph(row.graph)
+                    if node_id != expected or last_seq != 5:
+                        raise UnsupportedWorkflowError("Invalid approval pause")
+                except UnsupportedWorkflowError:
+                    definition = human_input_node_data(row.graph, node_id)
+                snapshot = RuntimeState.from_snapshot(checkpoint.decode())
+                execution_id = approval_execution(snapshot, node_id)
+                created_form_id = self._create_approval(run, created, execution_id, definition, snapshot.variable_pool)
+                if message is not None:
+                    paused_node = NodeRow(
+                        id=execution_id,
+                        node_execution_id=execution_id,
+                        node_id=node_id,
+                        tenant_id=run.revision.tenant_id,
+                        app_id=run.revision.app_id,
+                        workflow_id=run.revision.revision_id,
+                        workflow_run_id=run.run_id,
+                        triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                        index=snapshot.node_run_steps,
+                        node_type=BuiltinNodeTypes.HUMAN_INPUT,
+                        title=definition.title,
+                        created_by=run.end_user_id,
+                        created_by_role=row.created_by_role,
+                        status=WorkflowNodeExecutionStatus.PAUSED,
+                    )
+                # Reconnect uses the same run-scoped v2 lookup as Celery. Never save a delivery token.
+                snapshot.graph_execution.pause_reasons[:] = [
+                    HitlRequired(  # pyrefly: ignore[deprecated]
+                        session_id=default_session_binding.issue_session_id_for_form("2", created_form_id),
+                        node_id=node_id,
+                        node_title=definition.title,
+                    )
+                ]
+                state = state.model_copy(
+                    update={
+                        "node_id": node_id,
+                        "form_id": created_form_id,
+                        "paused_node_index": snapshot.node_run_steps,
+                        "serialized_graph_runtime_state": snapshot.dumps(),
+                    }
+                )
+            data = state.dumps().encode()
+            key = _checkpoint_key(pause_id, data)
+            storage.save(key, data)
             with self._sessions.begin() as session:
                 self._scheduling_graph(session, run)
-                self._transition(session, run, WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED)
+                self._transition(
+                    session,
+                    run,
+                    WorkflowExecutionStatus.RUNNING,
+                    WorkflowExecutionStatus.PAUSED,
+                    elapsed_time=max(0.0, (naive_utc_now() - created).total_seconds()) if created else None,
+                )
                 previous = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run.run_id))
                 if previous:
                     if not is_standalone_pause_key(previous.state_object_key) or previous.resumed_at is None:
@@ -709,6 +816,18 @@ class SQLRuntimeStore:
                 )
                 pause.id = pause_id
                 session.add(pause)
+                if message is not None:
+                    turn = _chat_message(session, run)
+                    if turn.id != message.id or not created_form_id or paused_node is None:
+                        raise RunConflictError("Chat approval owner changed")
+                    turn.answer = partial_answer
+                    turn.status = MessageStatus.PAUSED
+                    turn.updated_at = naive_utc_now()
+                    session.add(
+                        HumanInputContent.new(workflow_run_id=run.run_id, message_id=turn.id, form_id=created_form_id)
+                    )
+                    # History resolves v2 grants through the node row's primary key.
+                    session.add(paused_node)
                 if is_trigger_run:
                     log_filter = (
                         WorkflowTriggerLog.id == trigger_delivery_id
@@ -726,8 +845,9 @@ class SQLRuntimeStore:
                         .values(status=WorkflowTriggerStatus.PAUSED, workflow_run_id=run.run_id)
                     )
         except Exception:
-            self._remove_unreferenced(key)
-            self._expire_orphaned_form(run, state.form_id)
+            if key is not None:
+                self._remove_unreferenced(key)
+            self._expire_orphaned_form(run, created_form_id, execution_id)
             raise
         if previous_key:
             self._remove_unreferenced(previous_key)
@@ -741,6 +861,7 @@ class SQLRuntimeStore:
         target: WorkflowExecutionStatus,
         *,
         successor: Run | None = None,
+        elapsed_time: float | None = None,
     ) -> None:
         """Compare status, task and stop intent in the write itself. A losing transaction cannot update the pause."""
         changed = session.execute(
@@ -748,6 +869,7 @@ class SQLRuntimeStore:
             .where(*self._owner(run), WorkflowRun.status == expected, WorkflowRun.stop_requested_at.is_(None))
             .values(
                 status=target,
+                elapsed_time=elapsed_time if elapsed_time is not None else WorkflowRun.elapsed_time,
                 task_id=(successor or run).task_id,
                 finished_at=naive_utc_now() if target == WorkflowExecutionStatus.STOPPED else None,
             )
@@ -783,7 +905,7 @@ class SQLRuntimeStore:
         data = storage.load(key)
         if key != _checkpoint_key(pause_id, data):
             raise RunConflictError("Corrupt scheduling checkpoint")
-        state = _ScheduledState.model_validate_json(data)
+        state = StandaloneCheckpoint.model_validate_json(data)
         if pause_type != (PauseType.HITL_REQUIRED if state.node_id else PauseType.SCHEDULED_PAUSE):
             raise UnsupportedWorkflowError("Mismatched pause type")
         approval = None
@@ -803,20 +925,38 @@ class SQLRuntimeStore:
             )
             pause.resumed_at = naive_utc_now()
             self._upsert_route(session, successor, owner)
-        return StandaloneResume(
-            successor, state.serialized_graph_runtime_state.encode(), state.last_seq, publication, approval
-        )
+            entity = state.get_generate_entity()
+            turn = None
+            if isinstance(entity, AdvancedChatAppGenerateEntity):
+                turn = _chat_message(session, run)
+                if turn.conversation_id != entity.conversation_id:
+                    raise RunConflictError("Chat approval conversation changed")
+                turn.status = MessageStatus.NORMAL
+            return StandaloneResume(
+                successor,
+                state.serialized_graph_runtime_state.encode(),
+                state.last_seq,
+                publication,
+                approval,
+                conversation_id=turn.conversation_id if turn else "",
+                message_id=turn.id if turn else "",
+                previous_answer=turn.answer if turn else "",
+                response_stream_filter_state=state.serialized_response_stream_filter_state or "",
+            )
 
     def cancel_pause(self, run: Run, pause_id: str) -> None:
         """Stop a pending standalone pause once. Retain the consumed snapshot for normal pruning."""
         with self._sessions.begin() as session:
             meta = session.execute(
-                select(WorkflowRun.created_by_role, WorkflowRun.version, WorkflowRun.triggered_from).where(
-                    *self._owner(run)
-                )
+                select(
+                    WorkflowRun.created_by_role, WorkflowRun.version, WorkflowRun.triggered_from, WorkflowRun.status
+                ).where(*self._owner(run))
             ).one_or_none()
             if meta is None:
                 raise MissingPublicationError("Scheduling pause unavailable")
+            # The API may have already committed the owner-scoped stop and pruned its pause.
+            if meta.status == WorkflowExecutionStatus.STOPPED:
+                return
             _require_run_actor(
                 session,
                 run.revision,
@@ -878,6 +1018,7 @@ class SQLRuntimeStore:
             select(
                 WorkflowRun.graph,
                 WorkflowRun.inputs,
+                WorkflowRun.type,
                 WorkflowRun.app_id,
                 WorkflowRun.tenant_id,
                 WorkflowRun.version,
@@ -1132,7 +1273,14 @@ class SQLRuntimeStore:
                     ),
                 )
             )
-            existing = {entry.execution_id: entry for entry in map(_node_result, rows)}
+            paused: dict[str, NodeRow] = {}
+            existing: dict[str, NodeResult] = {}
+            for row in rows:
+                if row.status == WorkflowNodeExecutionStatus.PAUSED:
+                    paused[row.id] = row
+                else:
+                    entry = _node_result(row)
+                    existing[entry.execution_id] = entry
             indices = {entry.index for entry in existing.values()}
             invocations = {
                 entry.parent_execution_id: entry.workflow_tool_invocation_id
@@ -1197,8 +1345,12 @@ class SQLRuntimeStore:
                     node_elapsed = float(raw_elapsed) if isinstance(raw_elapsed, (int, float)) else 0.0
                     raw_err = detail.get("error")
                     node_error = str(raw_err) if isinstance(raw_err, str) and raw_err else None
-                    session.add(
-                        NodeRow(
+                    execution = paused.pop(item.execution_id, None)
+                    if execution is not None:
+                        if execution.node_id != item.node_id or execution.index != item.index or caller_id:
+                            raise RunConflictError("Mismatched approval execution")
+                    else:
+                        execution = NodeRow(
                             tenant_id=record.tenant_id,
                             app_id=app_id,
                             workflow_id=workflow_id,
@@ -1208,12 +1360,6 @@ class SQLRuntimeStore:
                             else WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
                             triggered_from_workflow_id=caller_id,
                             triggered_from_node_execution_id=item.parent_execution_id or None,
-                            inputs=node_inputs,
-                            outputs=node_outputs,
-                            process_data=node_process_data,
-                            execution_metadata=node_metadata,
-                            elapsed_time=node_elapsed,
-                            error=node_error,
                             node_execution_id=item.execution_id,
                             node_id=item.node_id,
                             index=item.index,
@@ -1221,10 +1367,16 @@ class SQLRuntimeStore:
                             title=data.get("title") or item.node_id,
                             created_by=record.created_by,
                             created_by_role=record.created_by_role,
-                            status=WorkflowNodeExecutionStatus(item.status),
-                            finished_at=naive_utc_now(),
                         )
-                    )
+                        session.add(execution)
+                    execution.status = WorkflowNodeExecutionStatus(item.status)
+                    execution.finished_at = naive_utc_now()
+                    execution.inputs = node_inputs
+                    execution.outputs = node_outputs
+                    execution.process_data = node_process_data
+                    execution.execution_metadata = node_metadata
+                    execution.elapsed_time = node_elapsed
+                    execution.error = node_error
                     existing[item.execution_id] = item
                     indices.add(item.index)
                     record.total_steps = (record.total_steps or 0) + 1
@@ -1239,6 +1391,7 @@ class SQLRuntimeStore:
                 .where(
                     NodeRow.workflow_run_id == run.run_id,
                     NodeRow.tenant_id == run.revision.tenant_id,
+                    NodeRow.status != WorkflowNodeExecutionStatus.PAUSED,
                     or_(
                         (NodeRow.app_id == run.revision.app_id) & (NodeRow.workflow_id == run.revision.revision_id),
                         NodeRow.workflow_tool_owned_by_app(
@@ -1922,7 +2075,17 @@ class SQLRuntimeStore:
             now = naive_utc_now()
             finished_at = max(now, row.created_at)
             elapsed_time = max(0.0, (finished_at - row.created_at).total_seconds())
+            if row.elapsed_time:
+                resumed_at = session.scalar(
+                    select(WorkflowPause.resumed_at).where(WorkflowPause.workflow_run_id == run.run_id)
+                )
+                if resumed_at is not None:
+                    # A human's wait is not execution or provider latency.
+                    elapsed_time = row.elapsed_time + max(0.0, (finished_at - resumed_at).total_seconds())
             total_tokens = result.usage.total_tokens if result.usage is not None else (row.total_tokens or 0)
+            exceptions_count = (
+                result.exceptions_count if result.exceptions_count > 0 else int(row.exceptions_count or 0)
+            )
             changed = session.execute(
                 update(WorkflowRun)
                 .where(*owner, WorkflowRun.status == WorkflowExecutionStatus.RUNNING)
@@ -1933,6 +2096,7 @@ class SQLRuntimeStore:
                     finished_at=finished_at,
                     elapsed_time=elapsed_time,
                     total_tokens=total_tokens,
+                    exceptions_count=exceptions_count,
                 )
             )
             if not isinstance(changed, CursorResult) or changed.rowcount != 1:
@@ -1966,14 +2130,25 @@ class SQLRuntimeStore:
                         elapsed_time=func.coalesce(WorkflowTriggerLog.elapsed_time, 0) + elapsed_time,
                     )
                 )
-            if row.type == WorkflowType.CHAT and result.usage is not None:
-                session.execute(
-                    update(Message)
-                    .where(Message.workflow_run_id == run.run_id, Message.app_id == run.revision.app_id)
-                    .values(
+            if row.type == WorkflowType.CHAT:
+                latency = (
+                    result.usage.latency
+                    if (result.usage is not None and result.usage.latency > 0)
+                    else max(elapsed_time, 0.001)
+                )
+                msg_values: dict[str, object] = {"provider_response_latency": latency}
+                if result.usage is not None:
+                    msg_values.update(
                         message_tokens=result.usage.prompt_tokens,
                         answer_tokens=result.usage.completion_tokens,
                         total_price=Decimal(result.usage.total_price),
                         currency=result.usage.currency,
                     )
+                if terminal == WorkflowExecutionStatus.FAILED:
+                    msg_values["status"] = MessageStatus.ERROR
+                    msg_values["error"] = result.error or "Chatflow execution failed"
+                session.execute(
+                    update(Message)
+                    .where(Message.workflow_run_id == run.run_id, Message.app_id == run.revision.app_id)
+                    .values(**msg_values)
                 )

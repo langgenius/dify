@@ -1,28 +1,158 @@
-"""Bind one authorized Service API workflow to the in-process Application interface."""
+"""In-process Application adapter, Celery starter, and visibility-aware InvokeRequest builders."""
+
+from __future__ import annotations
 
 import hashlib
 import json
+import time
 from collections import deque
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping
 from threading import Condition, Lock
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from dify_app_proto.application.v1 import application_pb2 as pb
 from dify_runner_core.constants import DEFAULT_ENVIRONMENT_ID, RuntimeExecutionMode
 from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
 
-from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
+from core.app.entities.task_entities import (
+    AppStreamResponse,
+    ChatbotAppStreamResponse,
+    CompletionAppStreamResponse,
+    ErrorStreamResponse,
+    MessageEndStreamResponse,
+    PingStreamResponse,
+    WorkflowAppBlockingResponse,
+    WorkflowAppPausedBlockingResponse,
+    WorkflowAppStreamResponse,
+)
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-from core.app.runner.application import run_state
 from enums.creator import CreatorUserRole
+from graphon.file import File
 from models.account import Account
 from models.enums import EndUserType, WorkflowRunTriggeredFrom
 from models.model import App, EndUser
 from models.workflow import Workflow
 from repositories.entities.workflow_execution import WorkflowExecutionIdentity
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from services.app_runtime.events import (
+    FLAT_EVENT_KINDS,
+    populate_application_event,
+    run_state,
+)
+
+if TYPE_CHECKING:
+    from core.app.apps.workflow.app_generator import WorkflowAppGenerator
+
+_DETAIL_INVOKE_SOURCES = frozenset(
+    {
+        InvokeFrom.DEBUGGER,
+        InvokeFrom.SERVICE_API,
+    }
+)
+
+
+def _detail_view_for_surface(invoke_from: InvokeFrom) -> bool:
+    """Only debugger and Service API callers receive internal node details and token usage."""
+    return invoke_from in _DETAIL_INVOKE_SOURCES
+
+
+def _serialize_input_value(value: Any) -> Any:
+    """Convert prepared Graphon File inputs back to canonical wire dicts without leaking paths."""
+    if isinstance(value, File):
+        file_type = value.type.value if hasattr(value.type, "value") else str(value.type)
+        transfer = (
+            value.transfer_method.value if hasattr(value.transfer_method, "value") else str(value.transfer_method)
+        )
+        encoded: dict[str, Any] = {
+            "type": file_type,
+            "transfer_method": transfer,
+        }
+        if value.related_id:
+            encoded["upload_file_id"] = value.related_id
+        if value.remote_url and transfer == "remote_url":
+            encoded["url"] = value.remote_url
+        return encoded
+    if isinstance(value, Mapping):
+        return {str(k): _serialize_input_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_serialize_input_value(item) for item in value]
+    return value
+
+
+def _encode_inputs_json(inputs: Mapping[str, Any]) -> bytes:
+    return json.dumps(_serialize_input_value(inputs), ensure_ascii=False, allow_nan=False).encode()
+
+
+def application_events(
+    stream: Iterable[AppStreamResponse],
+    *,
+    detail: bool,
+    format_error: Callable[[Exception], Mapping[str, object]],
+    filter_metadata: Callable[[dict[str, Any]], dict[str, Any]],
+) -> Iterator_ApplicationEvent:
+    """Translate one local AppStreamResponse stream to typed ApplicationEvents."""
+    for seq, chunk in enumerate(stream, 1):
+        response = chunk.stream_response
+        kind = response.event.value
+        event = pb.ApplicationEvent(
+            seq=seq, event_type=kind, timestamp_ms=time.time_ns() // 1_000_000, task_id=response.task_id
+        )
+        if isinstance(chunk, WorkflowAppStreamResponse):
+            event.run_id = chunk.workflow_run_id or ""
+        elif isinstance(chunk, ChatbotAppStreamResponse | CompletionAppStreamResponse):
+            if isinstance(chunk, ChatbotAppStreamResponse):
+                event.conversation_id = chunk.conversation_id
+            event.message_id = chunk.message_id
+            event.created_at = chunk.created_at
+        if isinstance(response, PingStreamResponse):
+            event.ping.SetInParent()
+        elif isinstance(response, ErrorStreamResponse):
+            populate_application_event(event, kind, format_error(response.err))
+        else:
+            data = response.model_dump(mode="json") if detail else response.to_ignore_detail_dict()
+            data.pop("event", None)
+            data.pop("task_id", None)
+            if run_id := data.pop("workflow_run_id", None):
+                event.run_id = run_id
+            if not detail and isinstance(response, MessageEndStreamResponse):
+                data["metadata"] = filter_metadata(data.get("metadata", {}))
+            populate_application_event(event, kind, data if kind in FLAT_EVENT_KINDS else data["data"])
+        yield event
+
+
+type Iterator_ApplicationEvent = Generator[pb.ApplicationEvent]
+
+
+def invoke_response(response: WorkflowAppBlockingResponse | WorkflowAppPausedBlockingResponse) -> pb.InvokeResponse:
+    """Preserve task identity, timing, explicit empty outputs and the complete pause payload."""
+    data = response.data
+    result = pb.InvokeResponse(
+        run_id=response.workflow_run_id,
+        task_id=response.task_id,
+        workflow_id=data.workflow_id,
+        status=data.status.name,
+        state=run_state(data.status),
+        error=data.error or "",
+        elapsed_time=data.elapsed_time,
+        total_tokens=data.total_tokens,
+        total_steps=data.total_steps,
+        created_at=data.created_at,
+        finished_at=data.finished_at,
+    )
+    if data.outputs is not None:
+        result.outputs_json = json.dumps(data.outputs, ensure_ascii=False, allow_nan=False).encode()
+    if isinstance(response, WorkflowAppPausedBlockingResponse):
+        result.paused_nodes.extend(response.data.paused_nodes)
+        for reason in response.data.reasons:
+            result.pause_reasons.add(
+                pause_type=reason.get("type") or reason.get("TYPE") or "",
+                node_id=reason.get("node_id") or "",
+                expire_at_unix=reason.get("expiration_time") or 0,
+                payload_json=json.dumps(reason, ensure_ascii=False, allow_nan=False).encode(),
+            )
+    return result
 
 
 def _validate_published_actor(*, app: App, user: Account | EndUser, invoke_from: InvokeFrom) -> None:
@@ -82,7 +212,7 @@ def workflow_request(
         root_node_id=root_node_id or "",
         call_depth=call_depth,
         allow_pause=True,
-        detail_view=True,
+        detail_view=_detail_view_for_surface(invoke_from),
         actor=pb.ActorContext(
             tenant_id=app.tenant_id,
             environment_id=DEFAULT_ENVIRONMENT_ID,
@@ -90,7 +220,7 @@ def workflow_request(
             user_from=user_from,
             invoke_from=invoke_from,
         ),
-        inputs_json=json.dumps(args["inputs"], ensure_ascii=False, allow_nan=False).encode(),
+        inputs_json=_encode_inputs_json(args["inputs"]),
     )
 
 
@@ -127,7 +257,7 @@ def chatflow_request(
         parent_message_id=str(args.get("parent_message_id") or ""),
         query=query.replace("\x00", ""),
         allow_pause=True,
-        detail_view=True,
+        detail_view=_detail_view_for_surface(invoke_from),
         actor=pb.ActorContext(
             tenant_id=app.tenant_id,
             environment_id=DEFAULT_ENVIRONMENT_ID,
@@ -135,7 +265,7 @@ def chatflow_request(
             user_from=user_from,
             invoke_from=invoke_from,
         ),
-        inputs_json=json.dumps(args["inputs"], ensure_ascii=False, allow_nan=False).encode(),
+        inputs_json=_encode_inputs_json(args["inputs"]),
     )
 
 
@@ -154,10 +284,10 @@ def draft_workflow_request(
         or workflow.app_id != app.id
         or workflow.version != Workflow.VERSION_DRAFT
         or not run_id
+        or args.get("files")
         or not isinstance(args.get("inputs"), Mapping)
     ):
         raise ValueError("Invalid Studio draft scope")
-    # Derive generation from graph content so Studio edits automatically bypass Go's revision cache.
     generation = max(1, int(hashlib.sha256(workflow.graph.encode()).hexdigest()[:12], 16))
     query = args.get("query")
     return pb.InvokeRequest(
@@ -179,7 +309,7 @@ def draft_workflow_request(
             user_from=UserFrom.ACCOUNT,
             invoke_from=InvokeFrom.DEBUGGER,
         ),
-        inputs_json=json.dumps(args["inputs"], ensure_ascii=False, allow_nan=False).encode(),
+        inputs_json=_encode_inputs_json(args["inputs"]),
     )
 
 
@@ -225,7 +355,7 @@ def trigger_workflow_request(
             user_from=user_from,
             invoke_from=InvokeFrom.TRIGGER,
         ),
-        inputs_json=json.dumps(args["inputs"], ensure_ascii=False, allow_nan=False).encode(),
+        inputs_json=_encode_inputs_json(args["inputs"]),
     )
 
 
@@ -233,7 +363,6 @@ class CeleryStarter:
     """Bind one authorized request to the existing serialized task, without retaining ORM objects."""
 
     def __init__(self, request: pb.InvokeRequest, enqueue: Callable[[], None]) -> None:
-        """Freeze the request before the subscription callback can run on another thread."""
         self._expected = pb.InvokeRequest()
         self._expected.CopyFrom(request)
         self._enqueue = enqueue
@@ -241,7 +370,6 @@ class CeleryStarter:
         self._accepted = False
 
     def start(self, request: pb.InvokeRequest) -> pb.StartResponse:
-        """Enqueue matching requests once per subscription. Broker exceptions propagate to the subscription owner."""
         if request != self._expected:
             raise ValueError("Invocation differs from authorized request")
         with self._lock:
@@ -255,13 +383,11 @@ class ClaimedWorkflow:
     """A single pause already claimed by Celery with its saved graph, actor, grants and stream filter."""
 
     def __init__(self, *, app_id: str, run_id: str, restore: Callable[[], Generator[pb.ApplicationEvent]]) -> None:
-        """Bind restoration to trusted state only. No request-supplied graph or form values are accepted."""
         self._expected = pb.ResumeRunRequest(app_id=app_id, run_id=run_id)
         self._restore = restore
         self._claimed = Lock()
 
     def resume_run(self, request: pb.ResumeRunRequest) -> Generator[pb.ApplicationEvent]:
-        """Resume the claimed segment at most once, including when restoration fails."""
         if request != self._expected:
             raise ValueError("Resume differs from claimed workflow")
         if not self._claimed.acquire(blocking=False):
@@ -270,10 +396,7 @@ class ClaimedWorkflow:
 
 
 class EmbeddedApplication:
-    """Execute one published Service API workflow inside the API or Celery process.
-
-    Only caller-resolved ORM objects grant access. Protobuf selectors must agree with that scope.
-    """
+    """Execute one published Service API workflow inside the API or Celery process."""
 
     def __init__(
         self,
@@ -288,7 +411,6 @@ class EmbeddedApplication:
         root_node_id: str | None,
         call_depth: int,
     ) -> None:
-        """Bind one published invocation after service policy checks. Keep trace context off the wire."""
         self._generator = generator
         self._admitted = Lock()
         self._changed = Condition()
@@ -311,7 +433,6 @@ class EmbeddedApplication:
         )
 
     def request(self) -> pb.InvokeRequest:
-        """Return a copy; mutation by a caller cannot change the admitted scope."""
         request = pb.InvokeRequest()
         request.CopyFrom(self._request)
         return request
@@ -319,7 +440,6 @@ class EmbeddedApplication:
     def _execute(
         self, request: pb.InvokeRequest, *, streaming: bool
     ) -> pb.InvokeResponse | Generator[pb.ApplicationEvent]:
-        """Reject changes before starting the existing generator; it owns file checks, persistence and cleanup."""
         if request != self._request:
             raise ValueError("Invocation differs from authorized request")
         if not self._admitted.acquire(blocking=False):
@@ -341,7 +461,6 @@ class EmbeddedApplication:
         )
 
     def invoke(self, request: pb.InvokeRequest) -> pb.InvokeResponse:
-        """Run synchronously and check the response is bound to the requested workflow."""
         result = self._execute(request, streaming=False)
         if (
             not isinstance(result, pb.InvokeResponse)
@@ -352,14 +471,12 @@ class EmbeddedApplication:
         return result
 
     def invoke_stream(self, request: pb.InvokeRequest) -> Generator[pb.ApplicationEvent]:
-        """Start immediately; the returned stream retains the worker join and file-access scopes."""
         events = self._execute(request, streaming=True)
         if not isinstance(events, Generator):
             raise ValueError("Expected workflow stream")
         return self._record(events)
 
     def _record(self, events: Generator[pb.ApplicationEvent]) -> Generator[pb.ApplicationEvent]:
-        """The Celery publisher drives the stream. Retain immutable copies until eviction or object disposal."""
         with self._changed:
             self._streaming = True
         try:
@@ -385,7 +502,6 @@ class EmbeddedApplication:
             events.close()
 
     def attach_event_stream(self, request: pb.AttachStreamRequest) -> Generator[pb.ApplicationEvent]:
-        """Follow this instance's publisher only. Reject foreign runs, cursor gaps and unsupported modes."""
         if (
             request.app_id != self._request.app_id
             or request.run_id != self._request.run_id
@@ -413,7 +529,6 @@ class EmbeddedApplication:
             yield pb.ApplicationEvent.FromString(wire)
 
     def get_run_status(self, request: pb.GetRunStatusRequest) -> pb.RunStatusResponse:
-        """Read only this actor's persisted run. Celery has no durable stream cursor."""
         expected = self._request
         if (
             request.app_id != expected.app_id

@@ -1,5 +1,6 @@
 .PHONY: test test-api test-diff test-integration
 test:
+	uv run --project worker --python 3.12 python -m unittest discover -s worker/tests
 	uv run --project worker --python 3.12 go test -count=1 -tags interop ./...
 
 test-api:

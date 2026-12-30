@@ -8,6 +8,11 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.orm import Session
 
+from adapters.app_runner.embedded_application import CeleryStarter, workflow_request
+from adapters.app_runner.local_router import LocalRouter
+from adapters.app_runner.local_scheduler import LocalScheduler
+from adapters.app_runner.remote_application import dispatch_remote, generate_workflow
+from adapters.app_runner.selector import selected_chatflow_request, selected_draft_request, selected_request
 from configs import dify_config
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.agent_app.app_generator import AgentAppGenerator
@@ -19,13 +24,6 @@ from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import RateLimit
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-from core.app.router.local import LocalRouter
-from core.app.router.protocol import Router
-from core.app.runner.dispatch import dispatch_remote, generate_workflow
-from core.app.runner.embedded import CeleryStarter, workflow_request
-from core.app.runner.selector import selected_chatflow_request, selected_draft_request, selected_request
-from core.app.scheduler.local import LocalScheduler
-from core.app.scheduler.protocol import Scheduler
 from core.db import session_factory
 from enums import CloudPlan, DeploymentEdition, QuotaType
 from extensions.otel import AppGenerateHandler, trace_span
@@ -34,6 +32,7 @@ from models.enums import EndUserType
 from models.model import Account, App, AppMode, EndUser
 from models.workflow import Workflow
 from services.app_definition_query_service import require_service_api_end_user_workflow_access
+from services.app_runtime.ports import Router, Scheduler
 from services.consumer_service import CONSUMER_APP_MODES
 from services.end_user_connection_execution_adapters import (
     prepare_installed_connection_execution,
@@ -388,6 +387,9 @@ class AppGenerateService:
                     remote = selected_draft_request(
                         app=app_model,
                         workflow=workflow,
+                        generator_factory=lambda: AdvancedChatAppGenerator(
+                            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
+                        ),
                         account=user,
                         args=args,
                         run_id=streamed_run_id if streaming and streamed_run_id else workflow_run_id,
@@ -534,6 +536,9 @@ class AppGenerateService:
                     remote = selected_draft_request(
                         app=app_model,
                         workflow=workflow,
+                        generator_factory=lambda: WorkflowAppGenerator(
+                            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
+                        ),
                         account=user,
                         args=args,
                         run_id=streamed_run_id if streaming and streamed_run_id else workflow_run_id,

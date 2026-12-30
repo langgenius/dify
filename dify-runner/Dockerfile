@@ -43,4 +43,3 @@ COPY --from=python-builder --chown=dify:dify /app/dify-runner/worker /app/dify-r
 USER dify
 
 ENTRYPOINT ["/usr/local/bin/dify-runner"]
-CMD ["-port", "50051", "-runtime-port", "50052", "-runner-id", "docker-local", "-advertise", "127.0.0.1:50051", "-workers", "4", "-timeout", "2m", "-python", "/app/dify-runner/worker/.venv/bin/python"]

@@ -38,18 +38,17 @@ from pydantic import JsonValue
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app_runner.embedded_application import EmbeddedApplication
+from adapters.app_runner.grpc_client import GrpcApplication
+from adapters.app_runner.local_router import LocalRouter
+from adapters.app_runner.local_scheduler import LocalScheduler
+from adapters.app_runner.remote_application import get_run_status
 from app_runtime_server import build_search, build_tool_stream
 from configs import dify_config
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import RateLimit
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-from core.app.router.local import LocalRouter
-from core.app.runner.application import GrpcApplication, blocking_response
-from core.app.runner.embedded import EmbeddedApplication
-from core.app.runner.events import stream_response
-from core.app.runner.remote import get_run_status
-from core.app.scheduler.local import LocalScheduler
 from core.helper import encrypter
 from core.helper.code_executor.code_executor import CodeExecutionError, CodeExecutor
 from core.helper.ssrf_proxy import graphon_ssrf_proxy
@@ -107,6 +106,7 @@ from services.app_runtime import (
     ToolOutputEvent,
     WriteToolFileFn,
 )
+from services.app_runtime.events import blocking_response, stream_response
 from services.human_input_v2.form_service import handle_form_timeouts
 from services.human_input_v2.submission_service import HumanInputSubmissionService, ServiceAPIFormActor
 from services.knowledge.entities.retrieval import Source, SourceMetadata
@@ -234,11 +234,11 @@ def _normalize_blocking(result: app.InvokeResponse) -> NormalizedBlocking:
     )
 
 
-def _normalize_events(
-    events: list[app.ApplicationEvent], *, expected_run_id: str, ignore_human_input_required: bool = False
-) -> NormalizedStream:
+def _normalize_events(events: list[app.ApplicationEvent], *, expected_run_id: str) -> NormalizedStream:
     assert events, "expected at least one application event"
-    assert [event.seq for event in events] == list(range(1, len(events) + 1))
+    # Host-only presentation events carry no runner replay cursor.
+    cursors = [event.seq for event in events if event.seq or not event.HasField("human_input_required")]
+    assert cursors == list(range(1, len(cursors) + 1))
     task_ids = {event.task_id for event in events if event.task_id}
     assert len(task_ids) == 1
     lifecycle: list[tuple[object, ...]] = []
@@ -276,8 +276,6 @@ def _normalize_events(
         elif kind == "workflow_paused":
             wp = event.workflow_paused
             lifecycle.append(("workflow_paused", tuple(wp.paused_nodes), wp.status))
-        elif kind == "human_input_required" and ignore_human_input_required:
-            continue
         else:
             lifecycle.append((kind,))
 
@@ -390,6 +388,7 @@ def _embedded(
 
 def _default_chat(_run: Run, _model: ChatModel, messages: list[Message]) -> Iterator[str]:
     yield "Hello "
+    assert isinstance(messages[0].content, str)
     yield messages[0].content
 
 
@@ -1273,9 +1272,17 @@ def test_differential_human_input_v2_pause_and_resume(
         emb_pause_events = list(emb.invoke_stream(emb.request()))
         rem_req = _embedded(sqlite_session_factory, ids, rem_id, {}).request()
         rem_req.allow_pause = True
-        rem_pause_events = list(remote.invoke_stream(rem_req))
+        from adapters.app_runner.remote_application import RemoteApplication
 
-        emb_paused_norm = _normalize_events(emb_pause_events, expected_run_id=emb_id, ignore_human_input_required=True)
+        host = RemoteApplication(session_factory=sqlite_session_factory)
+        rem_pause_events = list(host._enrich_stream_events(remote.invoke_stream(rem_req)))
+        assert rem_pause_events[-2].human_input_required.form_token
+        reason = json.loads(rem_pause_events[-1].workflow_paused.reasons_json)[0]
+        assert reason["form_token"] == rem_pause_events[-2].human_input_required.form_token
+        assert reason["actions"]
+        assert reason["expiration_time"]
+
+        emb_paused_norm = _normalize_events(emb_pause_events, expected_run_id=emb_id)
         rem_paused_norm = _normalize_events(rem_pause_events, expected_run_id=rem_id)
         assert emb_paused_norm.lifecycle == rem_paused_norm.lifecycle
         assert _normalize_persisted_run(sqlite_session_factory, emb_id).status == WorkflowExecutionStatus.PAUSED
@@ -1424,9 +1431,7 @@ def test_differential_code_and_template_transform(
 
     monkeypatch.setattr(CodeExecutor, "execute_workflow_code_template", staticmethod(controlled_sandbox))
 
-    def host_code(
-        _run: Run, lang: CodeLanguageName, code: str, inputs: dict[str, JsonValue]
-    ) -> dict[str, JsonValue]:
+    def host_code(_run: Run, lang: CodeLanguageName, code: str, inputs: dict[str, JsonValue]) -> dict[str, JsonValue]:
         return controlled_sandbox(language=lang, code=code, inputs=inputs)
 
     def host_template(_run: Run, template: str, inputs: dict[str, JsonValue]) -> str:
@@ -1898,10 +1903,10 @@ def test_chatflow_multiturn_answer_and_conversation_variables(
     sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Published Chatflow runs multi-turn streaming/blocking with Answer, LLM, and persisted conversation variables."""
-    from core.app.runner.application import chat_blocking_response, stream_response
-    from core.app.runner.embedded import chatflow_request
+    from adapters.app_runner.embedded_application import chatflow_request
     from models.model import Conversation, Message
     from models.workflow import ConversationVariable
+    from services.app_runtime.events import chat_blocking_response, stream_response
 
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
     ids = _Ids.fresh()
@@ -2153,7 +2158,7 @@ def test_m4_chatflow_memory_count_tokens_moderation_and_billing(
     """Chatflow LLM uses HostMemory + CountTokens, settles Message billing, and enforces input/output moderation."""
     from decimal import Decimal
 
-    from core.app.runner.embedded import chatflow_request
+    from adapters.app_runner.embedded_application import chatflow_request
     from models.model import Message as DbMessage
 
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
@@ -2569,7 +2574,7 @@ def test_m5_knowledge_chatflow_rerank_metadata_filter_and_list_fields(
     from dify_app_proto.runtime.v1 import runtime_pb2 as rt
     from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
 
-    from core.app.runner.embedded import chatflow_request
+    from adapters.app_runner.embedded_application import chatflow_request
 
     monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
 
@@ -2817,8 +2822,8 @@ def test_m6_studio_draft_debugging_single_node_and_node_tracing(
     sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Studio draft debugging persists node traces & draft vars, and runs single-node subgraphs via root_node_id."""
-    from core.app.runner.embedded import draft_workflow_request
-    from models.account import Account, TenantAccountJoin
+    from adapters.app_runner.embedded_application import draft_workflow_request
+    from models.account import Account, TenantAccountJoin, TenantAccountRole
     from models.enums import WorkflowRunTriggeredFrom
     from models.workflow import WorkflowDraftVariable
 
@@ -2877,7 +2882,9 @@ def test_m6_studio_draft_debugging_single_node_and_node_tracing(
     with sqlite_session_factory.begin() as db:
         account = Account(name="Studio Dev", email=f"{account_id}@example.test")
         account.id = account_id
-        join = TenantAccountJoin(tenant_id=ids.tenant, account_id=account_id, role="owner", current=True)
+        join = TenantAccountJoin(
+            tenant_id=ids.tenant, account_id=account_id, role=TenantAccountRole.OWNER, current=True
+        )
         app_row = App(
             tenant_id=ids.tenant,
             name="DraftApp",

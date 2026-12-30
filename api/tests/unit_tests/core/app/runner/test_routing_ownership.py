@@ -12,20 +12,31 @@ from dify_app_proto.routing.v1 import routing_pb2 as routing
 from dify_runner_core.constants import HttpApiKeyAuthType
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app_runner.grpc_client import GrpcApplication
+from adapters.app_runner.local_router import LocalRouter
+from adapters.app_runner.local_scheduler import LocalScheduler
+from adapters.app_runner.remote_application import (
+    RemoteApplication,
+    dispatch_application,
+    get_run_status,
+    replay_remote,
+    stop_remote,
+)
+from adapters.app_runner.selector import select_backend
 from configs import dify_config
-from core.app.router.local import LocalRouter
-from core.app.runner.application import GrpcApplication
-from core.app.runner.dispatch import dispatch_application
-from core.app.runner.remote import RemoteApplication, get_run_status, replay_remote, stop_remote
-from core.app.runner.selector import select_backend
-from core.app.scheduler.local import LocalScheduler
-from core.app.scheduler.protocol import StaleRunnerEpochError
+from enums import WorkflowKind
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from models.enums import EndUserType, WorkflowRunTriggeredFrom
 from models.model import App, EndUser
 from models.workflow import Workflow, WorkflowPause, WorkflowRun, WorkflowRunRoute, WorkflowType
 from services.app_runtime import Revision, Run
+from services.app_runtime.ports import StaleRunnerEpochError
+
+
+class _WorkflowFacts:
+    type = WorkflowType.WORKFLOW
+    resolved_kind = WorkflowKind.STANDARD
 
 
 class _RouteSpec(TypedDict, total=False):
@@ -463,7 +474,7 @@ def test_stop_replay_and_status_reconcile_across_replicas_and_restarts(
     assert refreshed.last_seq == 7
 
     # Smoke-check module helpers accept injected router/scheduler.
-    monkeypatch.setattr("core.app.runner.remote.runner_application", app_factory)
+    monkeypatch.setattr("adapters.app_runner.remote_application.runner_application", app_factory)
     monkeypatch.setattr(dify_config, "INNER_API_KEY", "secret")
     assert get_run_status(run, scheduler=scheduler, router=router, session_factory=sqlite_session_factory).last_seq == 7
     assert stop_remote(run, scheduler=scheduler, router=router, session_factory=sqlite_session_factory)
@@ -534,12 +545,15 @@ def test_select_backend_honors_sandbox_and_http_feature_flags(monkeypatch: pytes
             ],
         }
     )
-    app_record = cast(App, type("AppStub", (), {"tenant_id": tenant_id, "id": app_id, "workflow_id": workflow_id})())
+    app_record = cast(
+        App,
+        type("AppStub", (), {"mode": "workflow", "tenant_id": tenant_id, "id": app_id, "workflow_id": workflow_id})(),
+    )
     workflow = cast(
         Workflow,
         type(
             "WorkflowStub",
-            (),
+            (_WorkflowFacts,),
             {
                 "id": workflow_id,
                 "version": "2026-12-29 10:00:00",
@@ -573,7 +587,7 @@ def test_select_backend_honors_sandbox_and_http_feature_flags(monkeypatch: pytes
         Workflow,
         type(
             "WorkflowStub",
-            (),
+            (_WorkflowFacts,),
             {
                 "id": workflow_id,
                 "version": "2026-12-29 10:00:00",
@@ -594,7 +608,7 @@ def test_select_backend_honors_sandbox_and_http_feature_flags(monkeypatch: pytes
         Workflow,
         type(
             "WorkflowStub",
-            (),
+            (_WorkflowFacts,),
             {
                 "id": workflow_id,
                 "version": "2026-12-29 10:00:00",
@@ -651,6 +665,7 @@ def test_m1c_inactive_approval_error_and_out_of_range_replay_recovery(
         route={"endpoint": "127.0.0.1:50051", "runner_id": "r1", "runner_epoch": 1},
     )
     seen_after: list[int] = []
+    completed = False
 
     class _ReplayApp:
         def get_run_status(self, _req: app.GetRunStatusRequest) -> app.RunStatusResponse:
@@ -658,7 +673,10 @@ def test_m1c_inactive_approval_error_and_out_of_range_replay_recovery(
                 run_id=run_live.id,
                 workflow_id=run_live.workflow_id,
                 task_id=run_live.task_id or "",
-                status="RUNNING",
+                status="SUCCEEDED" if completed and seen_after else "RUNNING",
+                accumulated_answer="final answer" if completed else "",
+                message_id="msg" if completed else "",
+                conversation_id="conv" if completed else "",
                 last_seq=7,
             )
 
@@ -690,11 +708,17 @@ def test_m1c_inactive_approval_error_and_out_of_range_replay_recovery(
     events = list(remote.attach_for_run(run_live, after_seq=None))
     assert seen_after == [0, 7]
     assert [e.seq for e in events] == [8]
+    completed = True
+    seen_after.clear()
+    recovered = list(remote.attach_for_run(run_live, after_seq=None, chat=True))
+    assert seen_after == [0]
+    assert [e.WhichOneof("event") for e in recovered] == ["message_replace", "workflow_finished", "message_end"]
+    assert recovered[0].message_replace.answer == "final answer"
 
 
 def test_end_user_credential_source_tool_falls_back_to_embedded(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tools configured with non-workspace credential_source (e.g. end_user) must never route to standalone."""
-    from core.app.runner.selector import selected_draft_request
+    from adapters.app_runner.selector import selected_draft_request
     from models.account import Account
     from models.model import AppMode
     from services.app_runtime import RuntimePolicy, UnsupportedWorkflowError, published_dsl, tool_node_spec
@@ -746,7 +770,7 @@ def test_end_user_credential_source_tool_falls_back_to_embedded(monkeypatch: pyt
         Workflow,
         type(
             "WorkflowStub",
-            (),
+            (_WorkflowFacts,),
             {
                 "id": workflow_id,
                 "version": "2026-12-29 10:00:00",
@@ -768,7 +792,7 @@ def test_end_user_credential_source_tool_falls_back_to_embedded(monkeypatch: pyt
         Workflow,
         type(
             "DraftStub",
-            (),
+            (_WorkflowFacts,),
             {
                 "id": workflow_id,
                 "tenant_id": tenant_id,
@@ -784,6 +808,7 @@ def test_end_user_credential_source_tool_falls_back_to_embedded(monkeypatch: pyt
     account = cast(Account, type("AccountStub", (), {"id": str(uuid4())})())
     assert (
         selected_draft_request(
+            generator_factory=lambda: pytest.fail("Unsupported drafts must fall back before preparing inputs"),
             app=app_record, workflow=draft_wf, account=account, args={"inputs": {}}, run_id=str(uuid4())
         )
         is None
@@ -818,7 +843,7 @@ def test_select_backend_admits_web_app_and_explore_with_passport_guard(monkeypat
         Workflow,
         type(
             "WorkflowStub",
-            (),
+            (_WorkflowFacts,),
             {
                 "id": workflow_id,
                 "version": "2026-12-29 10:00:00",
@@ -896,8 +921,8 @@ def test_selected_trigger_request_admits_trigger_nodes_and_sanitizes_webhook_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Trigger selector admits webhook/schedule/plugin roots and published_dsl strips webhook_id."""
+    from adapters.app_runner.selector import selected_trigger_request
     from core.app.entities.app_invoke_entities import InvokeFrom
-    from core.app.runner.selector import selected_trigger_request
     from models.account import Account
     from models.model import AppMode
     from services.app_runtime import RuntimePolicy, published_dsl
@@ -974,7 +999,7 @@ def test_selected_trigger_request_admits_trigger_nodes_and_sanitizes_webhook_id(
         Workflow,
         type(
             "WorkflowStub",
-            (),
+            (_WorkflowFacts,),
             {
                 "id": workflow_id,
                 "tenant_id": tenant_id,
@@ -1049,7 +1074,9 @@ def test_selected_trigger_request_admits_trigger_nodes_and_sanitizes_webhook_id(
     )
 
 
-def test_llm_env_secret_handles_http_auth_and_mixed_tools_admission(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_llm_env_secret_handles_http_auth_and_mixed_tools_admission(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     """Verify zero-plaintext secret handles, Host HTTP auth stripping/resolution, llm env vars, and mixed tools."""
     from models.model import AppMode
     from services.app_runtime import (
@@ -1234,7 +1261,7 @@ def test_llm_env_secret_handles_http_auth_and_mixed_tools_admission(monkeypatch:
         Workflow,
         type(
             "WorkflowStub",
-            (),
+            (_WorkflowFacts,),
             {
                 "id": workflow_id,
                 "version": "2026-12-29 10:00:00",
@@ -1245,12 +1272,11 @@ def test_llm_env_secret_handles_http_auth_and_mixed_tools_admission(monkeypatch:
             },
         )(),
     )
-    svc_user = EndUser(
-        tenant_id=tenant_id, app_id=app_id, type=EndUserType.SERVICE_API, session_id="s-1", name="Svc"
-    )
-    assert select_backend(app=app_record, workflow=pub_wf, user=svc_user, args={"inputs": {}}) == (
-        routing.BACKEND_KIND_STANDALONE
-    )
+    svc_user = EndUser(tenant_id=tenant_id, app_id=app_id, type=EndUserType.SERVICE_API, session_id="s-1", name="Svc")
+    # A publication created before rollout has no verified workflow tool pins.
+    assert select_backend(
+        app=app_record, workflow=pub_wf, user=svc_user, args={"inputs": {}}, session_factory=sqlite_session_factory
+    ) == (routing.BACKEND_KIND_EMBEDDED)
 
     local_secret_graph: dict[str, object] = {
         "nodes": [
@@ -1278,7 +1304,7 @@ def test_llm_env_secret_handles_http_auth_and_mixed_tools_admission(monkeypatch:
         Workflow,
         type(
             "LocalSecretWf",
-            (),
+            (_WorkflowFacts,),
             {
                 "id": workflow_id,
                 "version": "2026-12-29 10:00:00",

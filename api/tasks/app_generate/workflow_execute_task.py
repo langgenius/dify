@@ -17,6 +17,9 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app_runner.embedded_application import ClaimedWorkflow
+from adapters.app_runner.local_runtime import verify_local_pause, verify_publication
+from adapters.app_runner.remote_application import generate_workflow
 from configs import dify_config
 from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
@@ -32,11 +35,6 @@ from core.app.entities.app_invoke_entities import (
 )
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig, WorkflowResumptionContext
 from core.app.layers.trigger_post_layer import TriggerPostLayer
-from core.app.runner.application import render_events
-from core.app.runner.dispatch import generate_workflow
-from core.app.runner.embedded import ClaimedWorkflow
-from core.app.runner.events import failed_workflow_events, stream_response
-from core.app.runner.runtime import verify_local_pause, verify_publication
 from enums.creator import CreatorUserRole
 from extensions.ext_database import db
 from graphon.engine.filter import ResponseStreamFilter
@@ -58,6 +56,7 @@ from services.app_definition_query_service import (
     ServiceApiEndUserAuthError,
     require_service_api_end_user_workflow_access,
 )
+from services.app_runtime.events import failed_workflow_events, render_events, stream_response
 from services.app_task_service import AppTaskService
 from services.end_user_connection_execution_adapters import validate_connection_execution
 from services.end_user_connections.errors import ConnectionError, ConnectionIdentityError, ConnectionRequiredError

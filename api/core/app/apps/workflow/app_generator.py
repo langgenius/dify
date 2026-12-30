@@ -18,6 +18,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
 import contexts
+from adapters.app_runner.embedded_application import invoke_response
+from adapters.app_runner.local_runtime import bind_runtime
 from configs import dify_config
 from constants.trigger import is_trigger_node_type
 from context.connection_execution import ConnectionExecutionContext
@@ -29,6 +31,7 @@ from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.workflow.active_workflow_tasks import active_workflow_task
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfig, WorkflowAppConfigManager
 from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
+from core.app.apps.workflow.app_runner import WorkflowAppRunner
 from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
 from core.app.apps.workflow.generate_task_pipeline import WorkflowAppGenerateTaskPipeline
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
@@ -44,9 +47,6 @@ from core.app.file_access import (
     grant_upload_file_access,
 )
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-from core.app.runner.application import invoke_response
-from core.app.runner.runtime import bind_runtime
-from core.app.runner.workflow import WorkflowAppRunner
 from core.db.session_factory import session_factory, sessionmaker_for
 from core.helper.trace_id_helper import (
     extract_external_trace_id_from_args,
@@ -187,10 +187,8 @@ class WorkflowAppGenerator(BaseAppGenerator):
         self._trace_scope_factory = trace_scope_factory
 
     def prepare_runner_inputs(self, app_model: App, workflow: Workflow, inputs: Mapping[str, Any]) -> Mapping[str, Any]:
-        """Validate a file-free Service API Start form before remote dispatch, using local defaults and limits."""
+        """Validate Start inputs before remote dispatch, using local defaults and limits."""
         config = self._app_config_factory(app_model=app_model, workflow=workflow)
-        if config.sensitive_word_avoidance is not None:
-            raise ValueError("Remote workflows do not support moderation")
         return self._prepare_user_inputs(
             user_inputs=inputs, variables=config.variables, tenant_id=app_model.tenant_id, strict_type_validation=True
         )

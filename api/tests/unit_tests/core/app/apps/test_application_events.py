@@ -5,6 +5,7 @@ import pytest
 from dify_app_proto.application.v1 import application_pb2 as pb
 from dify_app_proto.application.v1.application_pb2 import RUN_STATE_PAUSED, ApplicationEvent, InvokeResponse
 
+from adapters.app_runner.embedded_application import CeleryStarter, ClaimedWorkflow, invoke_response
 from core.app.apps.advanced_chat.generate_response_converter import AdvancedChatAppGenerateResponseConverter
 from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
 from core.app.entities.task_entities import (
@@ -15,10 +16,8 @@ from core.app.entities.task_entities import (
     WorkflowAppStreamResponse,
     WorkflowPauseStreamResponse,
 )
-from core.app.runner.application import blocking_response, invoke_response
-from core.app.runner.embedded import CeleryStarter, ClaimedWorkflow
-from core.app.runner.events import stream_response
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
+from services.app_runtime.events import blocking_response, stream_response
 
 
 def test_celery_start_rejects_changed_scope_and_deduplicates_subscription() -> None:

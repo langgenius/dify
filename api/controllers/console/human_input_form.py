@@ -49,7 +49,7 @@ from services.human_input_service import (
     HumanInputService,
     InvalidFormDataError,
 )
-from services.workflow_event_snapshot_service import build_workflow_event_stream
+from services.workflow_event_snapshot_service import build_workflow_event_stream, is_standalone_run
 
 logger = logging.getLogger(__name__)
 
@@ -201,10 +201,11 @@ class ConsoleWorkflowEventsApi(Resource):
         with session_factory.create_session() as session:
             app = _retrieve_app_for_workflow_run(session, workflow_run)
 
+        standalone = is_standalone_run(workflow_run, session_maker)
         if workflow_run.finished_at is not None:
             # TODO(QuantumGhost): should we modify the handling for finished workflow run here?
             response = WorkflowResponseConverter.workflow_run_result_to_finish_response(
-                task_id=workflow_run.id,
+                task_id=(workflow_run.task_id or workflow_run.id) if standalone else workflow_run.id,
                 workflow_run=workflow_run,
                 creator_user=user,
             )
@@ -246,7 +247,7 @@ class ConsoleWorkflowEventsApi(Resource):
                     include_node_details = True
 
             def _generate_stream_events():
-                if include_state_snapshot:
+                if standalone or include_state_snapshot:
                     return generator.convert_to_event_stream(
                         build_workflow_event_stream(
                             app_mode=AppMode(app.mode),

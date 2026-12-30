@@ -957,6 +957,7 @@ type FinishRunRequest struct {
 	TriggerDeliveryId string                 `protobuf:"bytes,5,opt,name=trigger_delivery_id,json=triggerDeliveryId,proto3" json:"trigger_delivery_id,omitempty"`
 	UsageJson         []byte                 `protobuf:"bytes,6,opt,name=usage_json,json=usageJson,proto3" json:"usage_json,omitempty"`
 	Identity          *RunIdentity           `protobuf:"bytes,7,opt,name=identity,proto3" json:"identity,omitempty"`
+	ExceptionsCount   uint32                 `protobuf:"varint,8,opt,name=exceptions_count,json=exceptionsCount,proto3" json:"exceptions_count,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -1038,6 +1039,13 @@ func (x *FinishRunRequest) GetIdentity() *RunIdentity {
 		return x.Identity
 	}
 	return nil
+}
+
+func (x *FinishRunRequest) GetExceptionsCount() uint32 {
+	if x != nil {
+		return x.ExceptionsCount
+	}
+	return 0
 }
 
 type NodeExecution struct {
@@ -2007,18 +2015,20 @@ func (x *SaveAppLogRequest) GetIdentity() *RunIdentity {
 }
 
 type PauseRunRequest struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	RunId             string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	Checkpoint        []byte                 `protobuf:"bytes,2,opt,name=checkpoint,proto3" json:"checkpoint,omitempty"`
-	PauseType         string                 `protobuf:"bytes,3,opt,name=pause_type,json=pauseType,proto3" json:"pause_type,omitempty"`
-	NodeId            string                 `protobuf:"bytes,4,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	PayloadJson       []byte                 `protobuf:"bytes,5,opt,name=payload_json,json=payloadJson,proto3" json:"payload_json,omitempty"`
-	ExpireAtUnix      int64                  `protobuf:"varint,6,opt,name=expire_at_unix,json=expireAtUnix,proto3" json:"expire_at_unix,omitempty"`
-	TriggerDeliveryId string                 `protobuf:"bytes,7,opt,name=trigger_delivery_id,json=triggerDeliveryId,proto3" json:"trigger_delivery_id,omitempty"`
-	LastSeq           uint64                 `protobuf:"varint,8,opt,name=last_seq,json=lastSeq,proto3" json:"last_seq,omitempty"`
-	Identity          *RunIdentity           `protobuf:"bytes,9,opt,name=identity,proto3" json:"identity,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	state                     protoimpl.MessageState `protogen:"open.v1"`
+	RunId                     string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	Checkpoint                []byte                 `protobuf:"bytes,2,opt,name=checkpoint,proto3" json:"checkpoint,omitempty"`
+	PauseType                 string                 `protobuf:"bytes,3,opt,name=pause_type,json=pauseType,proto3" json:"pause_type,omitempty"`
+	NodeId                    string                 `protobuf:"bytes,4,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	PayloadJson               []byte                 `protobuf:"bytes,5,opt,name=payload_json,json=payloadJson,proto3" json:"payload_json,omitempty"`
+	ExpireAtUnix              int64                  `protobuf:"varint,6,opt,name=expire_at_unix,json=expireAtUnix,proto3" json:"expire_at_unix,omitempty"`
+	TriggerDeliveryId         string                 `protobuf:"bytes,7,opt,name=trigger_delivery_id,json=triggerDeliveryId,proto3" json:"trigger_delivery_id,omitempty"`
+	LastSeq                   uint64                 `protobuf:"varint,8,opt,name=last_seq,json=lastSeq,proto3" json:"last_seq,omitempty"`
+	Identity                  *RunIdentity           `protobuf:"bytes,9,opt,name=identity,proto3" json:"identity,omitempty"`
+	PartialAnswer             string                 `protobuf:"bytes,10,opt,name=partial_answer,json=partialAnswer,proto3" json:"partial_answer,omitempty"`                                         // Commit with the Chatflow pause and form reference.
+	ResponseStreamFilterState string                 `protobuf:"bytes,11,opt,name=response_stream_filter_state,json=responseStreamFilterState,proto3" json:"response_stream_filter_state,omitempty"` // Graphon response progress, not client-visible.
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *PauseRunRequest) Reset() {
@@ -2112,6 +2122,20 @@ func (x *PauseRunRequest) GetIdentity() *RunIdentity {
 		return x.Identity
 	}
 	return nil
+}
+
+func (x *PauseRunRequest) GetPartialAnswer() string {
+	if x != nil {
+		return x.PartialAnswer
+	}
+	return ""
+}
+
+func (x *PauseRunRequest) GetResponseStreamFilterState() string {
+	if x != nil {
+		return x.ResponseStreamFilterState
+	}
+	return ""
 }
 
 type PauseRunResponse struct {
@@ -2265,8 +2289,11 @@ type ResumeContext struct {
 	Identity         *RunIdentity `protobuf:"bytes,9,opt,name=identity,proto3" json:"identity,omitempty"`
 	RevisionBundle   []byte       `protobuf:"bytes,10,opt,name=revision_bundle,json=revisionBundle,proto3" json:"revision_bundle,omitempty"` // Pinned snapshot, independent of the current publication.
 	Form             *FormOutcome `protobuf:"bytes,11,opt,name=form,proto3" json:"form,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Persisted prefix for the same Chatflow message. Never re-emit it as a new chunk.
+	PreviousAnswer            string `protobuf:"bytes,12,opt,name=previous_answer,json=previousAnswer,proto3" json:"previous_answer,omitempty"`
+	ResponseStreamFilterState string `protobuf:"bytes,13,opt,name=response_stream_filter_state,json=responseStreamFilterState,proto3" json:"response_stream_filter_state,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *ResumeContext) Reset() {
@@ -2374,6 +2401,20 @@ func (x *ResumeContext) GetForm() *FormOutcome {
 		return x.Form
 	}
 	return nil
+}
+
+func (x *ResumeContext) GetPreviousAnswer() string {
+	if x != nil {
+		return x.PreviousAnswer
+	}
+	return ""
+}
+
+func (x *ResumeContext) GetResponseStreamFilterState() string {
+	if x != nil {
+		return x.ResponseStreamFilterState
+	}
+	return ""
 }
 
 // Supplied exclusively by the host after checking a committed v2 form.
@@ -5230,7 +5271,7 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	" \x01(\fR\fbundleSha256\x125\n" +
 	"\x17workflow_call_max_depth\x18\v \x01(\rR\x14workflowCallMaxDepth\x12=\n" +
 	"\x1bpersist_workflow_tool_nodes\x18\f \x01(\bR\x18persistWorkflowToolNodes\x122\n" +
-	"\x15system_variables_json\x18\r \x01(\fR\x13systemVariablesJson\"\x83\x02\n" +
+	"\x15system_variables_json\x18\r \x01(\fR\x13systemVariablesJson\"\xae\x02\n" +
 	"\x10FinishRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12!\n" +
@@ -5239,7 +5280,8 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	"\x13trigger_delivery_id\x18\x05 \x01(\tR\x11triggerDeliveryId\x12\x1d\n" +
 	"\n" +
 	"usage_json\x18\x06 \x01(\fR\tusageJson\x128\n" +
-	"\bidentity\x18\a \x01(\v2\x1c.dify.runtime.v1.RunIdentityR\bidentity\"\xb7\x02\n" +
+	"\bidentity\x18\a \x01(\v2\x1c.dify.runtime.v1.RunIdentityR\bidentity\x12)\n" +
+	"\x10exceptions_count\x18\b \x01(\rR\x0fexceptionsCount\"\xb7\x02\n" +
 	"\rNodeExecution\x12!\n" +
 	"\fexecution_id\x18\x01 \x01(\tR\vexecutionId\x12\x17\n" +
 	"\anode_id\x18\x02 \x01(\tR\x06nodeId\x12\x16\n" +
@@ -5319,7 +5361,7 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	"\x11SaveAppLogRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x19\n" +
 	"\blog_json\x18\x02 \x01(\fR\alogJson\x128\n" +
-	"\bidentity\x18\x03 \x01(\v2\x1c.dify.runtime.v1.RunIdentityR\bidentity\"\xce\x02\n" +
+	"\bidentity\x18\x03 \x01(\v2\x1c.dify.runtime.v1.RunIdentityR\bidentity\"\xb6\x03\n" +
 	"\x0fPauseRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1e\n" +
 	"\n" +
@@ -5332,7 +5374,10 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	"\x0eexpire_at_unix\x18\x06 \x01(\x03R\fexpireAtUnix\x12.\n" +
 	"\x13trigger_delivery_id\x18\a \x01(\tR\x11triggerDeliveryId\x12\x19\n" +
 	"\blast_seq\x18\b \x01(\x04R\alastSeq\x128\n" +
-	"\bidentity\x18\t \x01(\v2\x1c.dify.runtime.v1.RunIdentityR\bidentity\"F\n" +
+	"\bidentity\x18\t \x01(\v2\x1c.dify.runtime.v1.RunIdentityR\bidentity\x12%\n" +
+	"\x0epartial_answer\x18\n" +
+	" \x01(\tR\rpartialAnswer\x12?\n" +
+	"\x1cresponse_stream_filter_state\x18\v \x01(\tR\x19responseStreamFilterState\"F\n" +
 	"\x10PauseRunResponse\x12\x19\n" +
 	"\bpause_id\x18\x01 \x01(\tR\apauseId\x12\x17\n" +
 	"\aform_id\x18\x02 \x01(\tR\x06formId\"\xf8\x01\n" +
@@ -5343,7 +5388,7 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	"\rlocal_task_id\x18\x04 \x01(\tR\vlocalTaskId\x12\x1d\n" +
 	"\n" +
 	"pause_type\x18\x05 \x01(\tR\tpauseType\x124\n" +
-	"\x06runner\x18\x06 \x01(\v2\x1c.dify.runtime.v1.RunnerOwnerR\x06runner\"\xc7\x03\n" +
+	"\x06runner\x18\x06 \x01(\v2\x1c.dify.runtime.v1.RunnerOwnerR\x06runner\"\xb1\x04\n" +
 	"\rResumeContext\x12\x1f\n" +
 	"\vrevision_id\x18\x01 \x01(\tR\n" +
 	"revisionId\x12\x1e\n" +
@@ -5361,7 +5406,9 @@ const file_dify_app_proto_runtime_v1_runtime_proto_rawDesc = "" +
 	"\bidentity\x18\t \x01(\v2\x1c.dify.runtime.v1.RunIdentityR\bidentity\x12'\n" +
 	"\x0frevision_bundle\x18\n" +
 	" \x01(\fR\x0erevisionBundle\x120\n" +
-	"\x04form\x18\v \x01(\v2\x1c.dify.runtime.v1.FormOutcomeR\x04form\"\x82\x02\n" +
+	"\x04form\x18\v \x01(\v2\x1c.dify.runtime.v1.FormOutcomeR\x04form\x12'\n" +
+	"\x0fprevious_answer\x18\f \x01(\tR\x0epreviousAnswer\x12?\n" +
+	"\x1cresponse_stream_filter_state\x18\r \x01(\tR\x19responseStreamFilterState\"\x82\x02\n" +
 	"\vFormOutcome\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12!\n" +
 	"\fexecution_id\x18\x02 \x01(\tR\vexecutionId\x12\x1b\n" +

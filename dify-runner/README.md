@@ -116,10 +116,10 @@ Vision, memory, structured output, polling and usage settlement are pending.
 
 ## Phase one: Celery and standalone execution
 
-Existing workflow callers import the in-process [runner library](../api/core/app/runner/workflow.py).
-Blocking API and streaming Celery dispatch use the same [Application interface](../api/core/app/runner/application.py)
+Existing workflow callers use the [in-process runtime adapter](../api/adapters/app_runner/local_runtime.py).
+Blocking API and streaming Celery dispatch use the same [Application interface](../api/services/app_runtime/ports.py)
 for published Service API workflows without top-level file uploads or connection
-contexts. They select [EmbeddedApplication](../api/core/app/runner/embedded.py) by default. Other invocations
+contexts. They select [EmbeddedApplication](../api/adapters/app_runner/embedded_application.py) by default. Other invocations
 keep the existing generator. `GrpcApplication` is available for explicit remote
 calls. Both variants use the generated request, response, status and event types.
 Celery still executes the graph locally. Its existing `WorkflowRunAgg` owns
@@ -147,14 +147,14 @@ and cancellation reset.
 
 ### CE Service API canary
 
-The [backend selector](../api/core/app/runner/selector.py) applies only to new requests
-and is kept separate from instance selection. The [CE router](../api/core/app/router/local.py)
+The [backend selector](../api/adapters/app_runner/selector.py) applies only to new requests
+and is kept separate from instance selection. The [CE router](../api/adapters/app_runner/local_router.py)
 (`LocalRouter`) resolves configured endpoints and persisted run ownership from
 `workflow_run_routes` (falling back to generation-zero task IDs for earlier runs).
-The [local scheduler](../api/core/app/scheduler/local.py) (`LocalScheduler`) checks
+The [local scheduler](../api/adapters/app_runner/local_scheduler.py) (`LocalScheduler`) checks
 runner readiness, enforces epoch fencing on Stop/replay, and reconciles stale status
 after cross-process resume or restarts. Both embedded and standalone executions dispatch
-through the shared [Application interface](../api/core/app/runner/application.py).
+through the shared [Application interface](../api/services/app_runtime/ports.py).
 Cloud retains its existing Celery path.
 
 Apply API migration `f4a9c2e18b7d` before routing runs so `workflow_run_routes` records
@@ -210,13 +210,17 @@ checkpoint storage.
 
 ### Standalone Human Input v2
 
-Set `APP_RUNTIME_HUMAN_INPUT_ENABLED=true` on the API runtime host and
-invoke a published workflow with `allow_pause=true`, empty inputs and
-`pause_before_start=false`. The host accepts Start → one Human Input v2
-node → a separate End per action and timeout. Use Current Initiator as
-the sole recipient, static text, one to four actions and no input fields,
-debugging, retries, environment variables or nested workflows. End can
-read `__action_id`, `__action_value` and `__rendered_content`.
+Published standard Workflows and Chatflows can pause at one root-level
+Human Input v2 node with Current Initiator as the sole recipient. Editable
+inputs are supported. Graphs with parallel fan-out, nested approvals,
+Workflow Tools, environment variables or external deliveries use Embedded.
+New Chatflow conversations requesting automatic naming also use Embedded.
+
+At a Chatflow pause, the host commits the partial answer, the message's
+form reference and the waiting node together with the pause. Reloading
+the conversation reads the original message and approval from storage.
+Resume restores Graphon's response progress and reuses the same message;
+the runner streams only the continuation after the saved event sequence.
 
 `workflow_paused` carries `pause_id`, `form_id` and the paused node.
 Use the authorized API pause snapshot for the existing form presentation
@@ -226,7 +230,8 @@ Global expiry stops the run.
 
 Set `APP_RUNNER_RESUME_ENDPOINT=127.0.0.1:50051` and `INNER_API_KEY` on
 the API and the process settling form timeouts. Use the actual runner port.
-Non-loopback targets require TLS. The form service captures pause ownership
+Non-loopback targets use TLS unless `APP_RUNNER_ALLOW_INSECURE_CHANNEL` is
+enabled for the isolated network. The form service captures pause ownership
 under the run lock. After commit it queues `resume_app_execution` for an
 embedded run or calls `ResumeRun` directly for a standalone run. The latter
 reads the checkpoint header and waits up to five seconds for the first
@@ -312,11 +317,16 @@ no automatic traffic switch or retry across runners.
 
 ## Optional local host
 
-Set `-runtime-port <port>` to connect to an existing `ExecutionStateService`
-on `127.0.0.1`. The default `0` runs standalone without host callbacks.
-Hosted workers receive the shared key. Leave `run_token` empty; an optional
-`runtime_endpoint` must match `127.0.0.1:<runtime-port>`. Local gRPC credentials
-restrict the connection to loopback and do not encrypt traffic.
+Set `-runtime-endpoint host:port` to connect both Go and Python workers to the
+Runtime host. `-runtime-port <port>` remains a loopback shortcut. Omitting both
+flags runs without host callbacks. Leave `run_token` empty; a request's optional
+`runtime_endpoint` must match the configured address.
+
+Loopback uses local gRPC credentials. Other addresses use TLS by default;
+use `-runtime-tls-ca /path/to/ca.pem` for a private CA. Start the host with
+`--listen 0.0.0.0 --port 50052 --tls-cert server.pem --tls-key server.key`.
+For an isolated development network only, explicitly pair `--allow-insecure`
+on the host with `-runtime-allow-insecure` on the runner.
 
 The child creates one `GrpcRuntimeClient` after fork. `StartRun` supplies
 conversation and message IDs plus `environment_variables_json` and
@@ -335,9 +345,10 @@ The HTTP and Celery entrypoints do not start it.
 
 ### Debug Docker Compose orchestration
 
-To run the full Dify stack built from source together with `app_runtime`
-(`api/app_runtime_server.py` on `127.0.0.1:50052`) and `app_runner`
-(`dify-runner/Dockerfile` on `127.0.0.1:50051`) as loopback sidecars to `api`:
+The API and Celery workers reach `app_runner:50051`. The runner calls
+`app_runtime:50052` through the internal `app_runner_network`, its only
+network. The host also joins the database and SSRF proxy networks.
+To build and run this configuration:
 
 ```sh
 cd docker
@@ -358,7 +369,7 @@ temporary SQLite database, seeds a published workflow, starts the real runner
 and host, executes blocking and streaming runs with a deterministic model stream and checks
 their persisted results. It also tests Celery admission with a stub generator.
 
-To use a development API database, start the runner with `-runtime-port 50052`
+To use a development API database, start the runner with `-runtime-endpoint 127.0.0.1:50052`
 and run the following with the same key from the repo root:
 
 ```sh
@@ -404,7 +415,7 @@ are pinned. Removing a Workflow Tool provider rejects subsequent calls.
 
 ## Published revisions
 
-With `-runtime-port`, supply `actor.tenant_id`, `actor.environment_id`,
+With `-runtime-endpoint` or `-runtime-port`, supply `actor.tenant_id`, `actor.environment_id`,
 `app_id`, `revision_id` and `generation`. These five selectors
 form the cache key. On a miss Go calls `RevisionService.FetchRevisionBundle`
 with the configured service key.

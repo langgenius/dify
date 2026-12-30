@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
@@ -12,8 +13,8 @@ import (
 	"github.com/langgenius/dify/dify-runner/internal/revision"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 )
 
 type Executor interface {
@@ -33,6 +34,7 @@ type Server struct {
 	limit     int
 	maxQueue  int
 	queueWait time.Duration
+	draining  atomic.Bool
 	mu        sync.Mutex
 	active    int
 	waiting   int
@@ -43,11 +45,20 @@ type Server struct {
 	revisions *revision.Store
 	warmups   chan struct{}
 	pauses    rt.PauseServiceClient
+	execState rt.ExecutionStateServiceClient
 	innerKey  string
 	claiming  map[string]bool
 }
 
-// Wait drains detached runs after the gRPC server stops admitting requests.
+// Drain stops new admissions and marks HealthCheck as not serving while in-flight runs finish.
+func (s *Server) Drain() {
+	s.draining.Store(true)
+	s.mu.Lock()
+	s.notifySlotFreedLocked()
+	s.mu.Unlock()
+}
+
+// Wait drains detached runs after admission stops.
 func (s *Server) Wait() { s.inflight.Wait() }
 
 func New(id string, epoch int64, executor Executor, limit int, timeout time.Duration) *Server {
@@ -71,6 +82,33 @@ func (s *Server) WithQueue(maxQueue int, wait time.Duration) *Server {
 	return s
 }
 
+// WithExecutionState binds fallback host settlement for orphaned claimed attempts.
+func (s *Server) WithExecutionState(client rt.ExecutionStateServiceClient, key string) *Server {
+	s.execState = client
+	if key != "" {
+		s.innerKey = key
+	}
+	return s
+}
+
+func (s *Server) settleHostRun(runID string, identity *rt.RunIdentity, triggerDeliveryID, termStatus, errMsg string) {
+	if s.execState == nil || identity == nil || runID == "" {
+		return
+	}
+	settleCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if s.innerKey != "" {
+		settleCtx = metadata.AppendToOutgoingContext(settleCtx, "x-inner-api-key", s.innerKey)
+	}
+	_, _ = s.execState.FinishRun(settleCtx, &rt.FinishRunRequest{
+		RunId:             runID,
+		Identity:          identity,
+		TriggerDeliveryId: triggerDeliveryID,
+		Status:            termStatus,
+		Error:             errMsg,
+	})
+}
+
 func (s *Server) notifySlotFreedLocked() {
 	if s.slotFreed != nil {
 		close(s.slotFreed)
@@ -89,6 +127,9 @@ func (s *Server) WithRevisions(store *revision.Store) *Server {
 }
 
 func (s *Server) Warmup(ctx context.Context, req *app.WarmupRequest) (*app.WarmupResponse, error) {
+	if s.draining.Load() {
+		return nil, status.Error(codes.Unavailable, "runner is draining")
+	}
 	if s.revisions == nil {
 		return nil, status.Error(codes.Unimplemented, "warmup requires a configured runtime")
 	}
@@ -115,7 +156,7 @@ func (s *Server) HealthCheck(context.Context, *app.HealthCheckRequest) (*app.Hea
 	return &app.HealthCheckResponse{
 		RunnerId:    s.RunnerID,
 		RunnerEpoch: s.Epoch,
-		Serving:     s.executor != nil && s.executor.Healthy(),
+		Serving:     !s.draining.Load() && s.executor != nil && s.executor.Healthy(),
 	}, nil
 }
 
@@ -149,6 +190,9 @@ func (s *Server) admit(req *app.InvokeRequest) (*session, error) {
 }
 
 func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (*session, error) {
+	if s.draining.Load() {
+		return nil, status.Error(codes.Unavailable, "runner is draining")
+	}
 	if req.PauseBeforeStart && (!req.AllowPause || s.pauses == nil || req.RevisionId == "") {
 		return nil, status.Error(codes.InvalidArgument, "scheduling handoff requires a published pausable workflow")
 	}
@@ -194,6 +238,10 @@ func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (
 	}()
 	s.mu.Lock()
 	for {
+		if s.draining.Load() {
+			s.mu.Unlock()
+			return nil, status.Error(codes.Unavailable, "runner is draining")
+		}
 		if s.runs[req.RunId] != nil || s.claiming[req.RunId] {
 			s.mu.Unlock()
 			return nil, status.Error(codes.AlreadyExists, "run already admitted")
@@ -229,8 +277,26 @@ func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (
 	}
 	// Admission transfers ownership to the runner, independent of the RPC.
 	ctx, cancel := context.WithTimeout(context.Background(), s.timeout)
-	r := &session{tenantID: req.Actor.GetTenantId(), appID: req.AppId, revisionID: req.RevisionId, cancel: cancel, changed: make(chan struct{}), done: make(chan struct{}),
-		state: &app.RunStatusResponse{RunId: req.RunId, TaskId: req.RunId, WorkflowId: req.RevisionId, Status: "RUNNING", State: app.RunState_RUN_STATE_RUNNING}}
+	now := time.Now()
+	var identity *rt.RunIdentity
+	if s.executor.Hosted() && req.Actor != nil {
+		identity = &rt.RunIdentity{
+			Scope: &rt.RuntimeScope{
+				TenantId:      req.Actor.GetTenantId(),
+				EnvironmentId: req.Actor.GetEnvironmentId(),
+				AppId:         req.AppId,
+				RevisionId:    req.RevisionId,
+				Generation:    req.Generation,
+			},
+			EndUserId: req.Actor.GetUserId(),
+		}
+	}
+	r := &session{
+		tenantID: req.Actor.GetTenantId(), appID: req.AppId, revisionID: req.RevisionId,
+		identity: identity, startedAt: now, createdAt: now.Unix(),
+		cancel: cancel, changed: make(chan struct{}), done: make(chan struct{}),
+		state: &app.RunStatusResponse{RunId: req.RunId, TaskId: req.RunId, WorkflowId: req.RevisionId, Status: "RUNNING", State: app.RunState_RUN_STATE_RUNNING},
+	}
 	if s.executor.Hosted() {
 		r.state.TaskId = ""
 	}
@@ -247,6 +313,9 @@ func (s *Server) execute(ctx context.Context, r *session, req *app.InvokeRequest
 	defer r.cancel()
 	outputs, err := s.run(ctx, r, req)
 	r.seal(ctx)
+	if termStatus, errMsg, needSettle := r.unsettledOutcome(err); needSettle {
+		s.settleHostRun(req.RunId, r.identity, req.TriggerDeliveryId, termStatus, errMsg)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r.finish(outputs, err)
@@ -300,20 +369,7 @@ func (s *Server) Invoke(ctx context.Context, req *app.InvokeRequest) (*app.Invok
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-r.done:
-		st := r.snapshot()
-		resp := &app.InvokeResponse{
-			RunId: st.RunId, TaskId: st.TaskId, WorkflowId: st.WorkflowId,
-			State: st.State, Status: st.Status, OutputsJson: st.OutputsJson,
-			Error: st.Error, PauseReasons: st.PauseReasons, PausedNodes: st.PausedNodes,
-			ConversationId: st.ConversationId, MessageId: st.MessageId, Answer: st.AccumulatedAnswer,
-		}
-		if r.createdAt > 0 {
-			resp.CreatedAt = proto.Int64(r.createdAt)
-		}
-		if r.totalTokens > 0 {
-			resp.TotalTokens = proto.Int64(r.totalTokens)
-		}
-		return resp, nil
+		return r.invokeResponse(), nil
 	}
 }
 
@@ -349,7 +405,7 @@ func (s *Server) GetRunStatus(_ context.Context, req *app.GetRunStatusRequest) (
 	return r.snapshot(), nil
 }
 
-func (s *Server) Stop(_ context.Context, req *app.StopRequest) (*app.StopResponse, error) {
+func (s *Server) Stop(ctx context.Context, req *app.StopRequest) (*app.StopResponse, error) {
 	if req.ExpectedRunnerEpoch != s.Epoch {
 		return nil, status.Error(codes.FailedPrecondition, "runner epoch mismatch")
 	}
@@ -358,6 +414,31 @@ func (s *Server) Stop(_ context.Context, req *app.StopRequest) (*app.StopRespons
 		return nil, err
 	}
 	r.mu.Lock()
+	if r.state.Status == "PAUSED" {
+		pauseID, identity := r.pauseID, r.identity
+		r.mu.Unlock()
+		// Never hold the event-stream mutex across host I/O. The host fences
+		// cancellation by both pause and attempt, including concurrent resumes.
+		if s.pauses != nil && identity != nil && pauseID != "" {
+			call, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			_, err := s.pauses.CancelPause(metadata.AppendToOutgoingContext(call, "x-inner-api-key", s.innerKey),
+				&rt.CancelPauseRequest{RunId: req.RunId, PauseId: pauseID, Identity: identity})
+			if err != nil {
+				return nil, err
+			}
+		}
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.state.Status != "PAUSED" || r.pauseID != pauseID {
+			return &app.StopResponse{}, nil
+		}
+		r.state.Status = "STOPPED"
+		r.state.State = app.RunState_RUN_STATE_STOPPED
+		r.state.PauseReasons = nil
+		r.state.PausedNodes = nil
+		return &app.StopResponse{Accepted: true}, nil
+	}
 	defer r.mu.Unlock()
 	if r.state.Status != "RUNNING" || r.sealed {
 		return &app.StopResponse{}, nil

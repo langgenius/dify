@@ -3738,7 +3738,10 @@ name = App runtime service rules and ports are framework, persistence and transp
 type = forbidden
 source_modules =
     services.app_runtime
+    services.human_input_v2.resume
 forbidden_modules =
+    adapters
+    core
     configs
     controllers
     extensions
@@ -3747,4 +3750,19 @@ forbidden_modules =
     models
     repositories
     sqlalchemy
+    tasks
     werkzeug
+
+[importlinter:contract:app-runtime-controller-boundary]
+name = Runtime event handlers resolve ownership through the application boundary
+type = forbidden
+source_modules =
+    controllers.app_runtime
+    controllers.service_api.app.workflow_events
+    controllers.web.workflow_events
+    controllers.openapi.workflow_events
+    controllers.console.human_input_form
+forbidden_modules =
+    adapters.app_runner
+    repositories.workflow_run_route_repository
+allow_indirect_imports = True

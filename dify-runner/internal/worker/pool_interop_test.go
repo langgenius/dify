@@ -15,7 +15,10 @@ import (
 	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
 	rt "github.com/langgenius/dify/dify-app-proto/go/runtime/v1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/local"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -406,5 +409,109 @@ func TestChatflowStopPersistsPartialAnswer(t *testing.T) {
 	stateStub.mu.Unlock()
 	if saved != "partial-hello " || finished != "STOPPED" {
 		t.Fatalf("expected partial answer saved before STOPPED, got saved=%q status=%q", saved, finished)
+	}
+}
+
+type authCheckingInsecureHost struct {
+	rt.UnimplementedExecutionStateServiceServer
+	bundleHash []byte
+	wantKey    string
+}
+
+func (a *authCheckingInsecureHost) StartRun(ctx context.Context, req *rt.StartRunRequest) (*rt.StartRunContext, error) {
+	vals := metadata.ValueFromIncomingContext(ctx, "x-inner-api-key")
+	if len(vals) != 1 || vals[0] != a.wantKey {
+		return nil, status.Error(codes.Unauthenticated, "missing x-inner-api-key")
+	}
+	return &rt.StartRunContext{
+		AuthorizedScope: req.Identity.Scope,
+		BundleSha256:    a.bundleHash,
+	}, nil
+}
+
+func (a *authCheckingInsecureHost) FinishRun(ctx context.Context, _ *rt.FinishRunRequest) (*rt.Empty, error) {
+	vals := metadata.ValueFromIncomingContext(ctx, "x-inner-api-key")
+	if len(vals) != 1 || vals[0] != a.wantKey {
+		return nil, status.Error(codes.Unauthenticated, "missing x-inner-api-key")
+	}
+	return &rt.Empty{}, nil
+}
+
+func TestDecoupledInsecureRuntimeEndpoint(t *testing.T) {
+	t.Setenv("INNER_API_KEY", "isolated-net-key")
+	bundle, err := proto.Marshal(&rt.RevisionBundle{
+		RevisionId: "rev-decoupled",
+		Dsl:        []byte(minimalEchoDSL),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(bundle)
+
+	lis, err := net.Listen("tcp", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Plaintext server (no local.NewCredentials()), modeling app_runtime on isolated Docker network.
+	srv := grpc.NewServer()
+	rt.RegisterExecutionStateServiceServer(srv, &authCheckingInsecureHost{
+		bundleHash: digest[:],
+		wantKey:    "isolated-net-key",
+	})
+	go srv.Serve(lis)
+	defer srv.Stop()
+
+	port := lis.Addr().(*net.TCPAddr).Port
+	if err := ValidateRuntimeTarget(fmt.Sprintf("app_runtime:%d", port), "", false); err != nil {
+		t.Fatalf("system roots should be available without an explicit CA: %v", err)
+	}
+	if err := ValidateRuntimeTarget(fmt.Sprintf("app_runtime:%d", port), "", true); err != nil {
+		t.Fatalf("expected non-loopback endpoint with allow-insecure to pass validation: %v", err)
+	}
+
+	// Verify Python worker connects cleanly over plaintext with x-inner-api-key interceptor.
+	// Use 127.0.0.1.nip.io-free local IP check by passing DIFY_RUNTIME_ALLOW_INSECURE via Options on non-127 IP if available, or localhost.
+	target := fmt.Sprintf("127.0.0.1:%d", port)
+	if addrs, aerr := net.InterfaceAddrs(); aerr == nil {
+		for _, addr := range addrs {
+			if ipnet, ok := addr.(*net.IPNet); ok && !ipnet.IP.IsLoopback() && ipnet.IP.To4() != nil {
+				target = fmt.Sprintf("%s:%d", ipnet.IP.String(), port)
+				break
+			}
+		}
+	}
+	pool, err := StartWithOptions("python", 1, Options{
+		RuntimeEndpoint:      target,
+		RuntimeAllowInsecure: true,
+		MaxRuns:              2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	req := &app.InvokeRequest{
+		RunId:      "decoupled-run-1",
+		AppId:      "app-decoupled",
+		RevisionId: "rev-decoupled",
+		Generation: 1,
+		InputsJson: []byte(`{"x":"across-network"}`),
+		Actor: &app.ActorContext{
+			TenantId:      "t1",
+			EnvironmentId: "default",
+			UserId:        "u1",
+			UserFrom:      "end-user",
+			InvokeFrom:    "service-api",
+		},
+	}
+	raw, err := pool.Run(ctx, req, bundle, func(string, []byte) {}, func() error { return nil })
+	if err != nil {
+		t.Fatalf("decoupled runtime run failed: %v", err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil || out["out"] != "across-network" {
+		t.Fatalf("unexpected output %s err=%v", raw, err)
 	}
 }

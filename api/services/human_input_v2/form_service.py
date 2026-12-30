@@ -483,7 +483,9 @@ def handle_form_timeouts(
                 else:
                     due_ids = frozenset(form.id for form in node_timeouts)
     if target is not None:
-        target.dispatch(due_ids, session_factory=session_factory)
+        from extensions.application_services.app_runner import dispatch_approval
+
+        dispatch_approval(target, due_ids, session_factory=session_factory)
     elif resume:
         _enqueue_resume(workflow_run_id)
 

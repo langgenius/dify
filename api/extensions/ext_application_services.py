@@ -23,10 +23,10 @@ from adapters.agent_call_parent_runtime import AgentCallParentRuntime
 from adapters.agent_call_runtime_access import RuntimeAgentCallAccess
 from adapters.agent_call_target_access import ConsoleAgentCallTargetAccess
 from adapters.agent_call_tracing import AgentCallTracing
+from adapters.app_runner.local_router import LocalRouter
+from adapters.app_runner.local_scheduler import LocalScheduler
 from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
-from core.app.router.local import LocalRouter
-from core.app.scheduler.local import LocalScheduler
 from core.db.session_factory import get_session_maker
 from core.plugin.impl.trigger import PluginTriggerClient
 from core.plugin.plugin_service import PluginService

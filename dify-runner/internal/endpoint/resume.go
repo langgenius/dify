@@ -3,6 +3,7 @@ package endpoint
 import (
 	"context"
 	"slices"
+	"time"
 
 	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
 	rt "github.com/langgenius/dify/dify-app-proto/go/runtime/v1"
@@ -21,6 +22,9 @@ func (s *Server) WithPauses(client rt.PauseServiceClient, key string) {
 // ResumeRun reserves capacity before consuming the pause. Once claimed, execution
 // belongs to the runner even if the observer has already disconnected.
 func (s *Server) ResumeRun(req *app.ResumeRunRequest, stream grpc.ServerStreamingServer[app.ApplicationEvent]) error {
+	if s.draining.Load() {
+		return status.Error(codes.Unavailable, "runner is draining")
+	}
 	if s.pauses == nil || (req.PauseType != "scheduled_pause" && req.PauseType != "hitl_required") {
 		return status.Error(codes.Unimplemented, "unsupported pause type")
 	}
@@ -30,6 +34,10 @@ func (s *Server) ResumeRun(req *app.ResumeRunRequest, stream grpc.ServerStreamin
 		return status.Error(codes.InvalidArgument, "invalid scheduling resume")
 	}
 	s.mu.Lock()
+	if s.draining.Load() {
+		s.mu.Unlock()
+		return status.Error(codes.Unavailable, "runner is draining")
+	}
 	previous := s.runs[req.RunId]
 	if s.claiming[req.RunId] || (previous != nil && (previous.appID != req.AppId || (previous.tenantID != "" && previous.tenantID != req.Actor.GetTenantId()) || previous.snapshot().Status != "PAUSED")) {
 		s.mu.Unlock()
@@ -53,6 +61,7 @@ func (s *Server) ResumeRun(req *app.ResumeRunRequest, stream grpc.ServerStreamin
 		claim.Runner = &rt.RunnerOwner{RunnerId: s.RunnerID, Endpoint: s.Endpoint, RunnerEpoch: s.Epoch}
 	}
 	result, err := s.pauses.LoadResumeContext(metadata.AppendToOutgoingContext(ctx, "x-inner-api-key", s.innerKey), claim)
+	claimedOnHost := err == nil && result.GetIdentity().GetAttemptId() != ""
 	var data []byte
 	if err == nil && (result.GetPauseId() != req.PauseId || result.GetRevisionId() != req.RevisionId ||
 		result.GetGeneration() != req.Generation || result.GetLastSeq() == 0 || result.GetLastSeq() >= 1<<63 ||
@@ -67,6 +76,9 @@ func (s *Server) ResumeRun(req *app.ResumeRunRequest, stream grpc.ServerStreamin
 	if err == nil {
 		data, err = proto.Marshal(result)
 	}
+	if err != nil && claimedOnHost {
+		s.settleHostRun(req.RunId, result.GetIdentity(), "", "FAILED", "invalid resume context")
+	}
 	s.mu.Lock()
 	delete(s.claiming, req.RunId)
 	if err != nil {
@@ -77,10 +89,20 @@ func (s *Server) ResumeRun(req *app.ResumeRunRequest, stream grpc.ServerStreamin
 		cancel()
 		return status.Error(status.Code(err), "resume claim failed")
 	}
-	r := &session{tenantID: req.Actor.GetTenantId(), appID: req.AppId, revisionID: req.RevisionId, cancel: cancel, resume: data, resumed: true,
+	now := time.Now()
+	r := &session{
+		tenantID: req.Actor.GetTenantId(), appID: req.AppId, revisionID: req.RevisionId,
+		identity: result.GetIdentity(), hostClaimed: true,
+		startedAt: now, createdAt: now.Unix(),
+		cancel: cancel, resume: data, resumed: true,
 		changed: make(chan struct{}), done: make(chan struct{}),
-		state: &app.RunStatusResponse{RunId: req.RunId, WorkflowId: req.RevisionId, TaskId: result.GetContext().GetTaskId(),
-			LastSeq: result.LastSeq, Status: "RUNNING", State: app.RunState_RUN_STATE_RUNNING}}
+		state: &app.RunStatusResponse{
+			RunId: req.RunId, WorkflowId: req.RevisionId, TaskId: result.GetContext().GetTaskId(),
+			ConversationId: result.Context.ConversationId, MessageId: result.Context.MessageId,
+			AccumulatedAnswer: result.PreviousAnswer,
+			LastSeq:           result.LastSeq, Status: "RUNNING", State: app.RunState_RUN_STATE_RUNNING,
+		},
+	}
 	if i := slices.Index(s.completed, req.RunId); i >= 0 {
 		s.completed = slices.Delete(s.completed, i, i+1)
 	}

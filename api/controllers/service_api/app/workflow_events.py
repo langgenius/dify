@@ -5,7 +5,6 @@ Service API workflow resume event stream endpoints.
 import json
 from collections.abc import Generator
 
-from dify_app_proto.routing.v1 import routing_pb2 as routing
 from flask import Response, request
 from flask_restx import Resource
 from pydantic import BaseModel, Field
@@ -23,14 +22,13 @@ from core.app.apps.common.workflow_response_converter import WorkflowResponseCon
 from core.app.apps.message_generator import MessageGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.task_entities import StreamEvent
-from core.app.router.local import LocalRouter
 from core.db.session_factory import session_factory
 from core.workflow.human_input_policy import HumanInputSurface
 from enums.creator import CreatorUserRole
 from libs.external_api import error_responses
 from models.model import App, AppMode, EndUser
 from repositories.workflow.factory import WorkflowRepositoryFactory
-from services.workflow_event_snapshot_service import build_workflow_event_stream
+from services.workflow_event_snapshot_service import build_workflow_event_stream, is_standalone_run
 
 
 class WorkflowEventsQuery(BaseModel):
@@ -120,19 +118,7 @@ class WorkflowEventsApi(Resource):
             raise NotFound("Workflow run not found")
 
         workflow_run_entity = workflow_run
-        resolved = (
-            LocalRouter(session_factory=session_maker).resolve_run(
-                routing.ResolveRunRequest(
-                    tenant_id=app_model.tenant_id,
-                    app_id=app_model.id,
-                    run_id=workflow_run.id,
-                    task_id=workflow_run.task_id or "",
-                )
-            )
-            if app_mode == AppMode.WORKFLOW
-            else routing.ResolveRunResponse(found=False)
-        )
-        standalone = resolved.found and resolved.route.backend == routing.BACKEND_KIND_STANDALONE
+        standalone = is_standalone_run(workflow_run, session_maker)
 
         if workflow_run_entity.finished_at is not None:
             response = WorkflowResponseConverter.workflow_run_result_to_finish_response(

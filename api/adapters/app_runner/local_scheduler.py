@@ -1,40 +1,40 @@
-"""Single-instance CE readiness checks. No pool provisioning or background polling."""
+"""Single-instance CE readiness and epoch-fencing Scheduler adapter."""
+
+from __future__ import annotations
 
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from threading import Lock
-from typing import Protocol
 
 from dify_app_proto.application.v1 import application_pb2 as pb
 from dify_app_proto.routing.v1 import routing_pb2 as routing
 
 from configs import dify_config
-from core.app.router.local import LocalRouter
-from core.app.router.protocol import Router
-from core.app.runner.runtime import runner_application
-from core.app.scheduler.protocol import Scheduler, StaleRunnerEpochError
+from services.app_runtime.ports import (
+    HealthProbe,
+    Router,
+    Scheduler,
+    StaleRunnerEpochError,
+    WarmupProbe,
+    require_serving_epoch,
+)
 
-
-class HealthProbe(Protocol):
-    def health_check(self) -> pb.HealthCheckResponse: ...
-
-
-class WarmupProbe(HealthProbe, Protocol):
-    def warmup(self, request: pb.WarmupRequest) -> pb.WarmupResponse: ...
-
-
-def require_serving_epoch(runner: HealthProbe) -> int:
-    """Probe the selected instance once and return its stop fence, failing closed on unavailable or absent epochs."""
-    health = runner.health_check()
-    if not health.serving or not health.runner_epoch:
-        raise RuntimeError("Runner unavailable")
-    return health.runner_epoch
-
+from .grpc_client import runner_application
+from .local_router import LocalRouter
 
 _DEFAULT_HEALTH_CACHE_TTL_SECONDS = 2.0
 _health_cache_lock = Lock()
 _health_cache: dict[tuple[str, str], tuple[float, routing.RunnerEndpoint]] = {}
+
+__all__ = [
+    "HealthProbe",
+    "LocalScheduler",
+    "Scheduler",
+    "StaleRunnerEpochError",
+    "WarmupProbe",
+    "require_serving_epoch",
+]
 
 
 class LocalScheduler(Scheduler):
@@ -51,7 +51,6 @@ class LocalScheduler(Scheduler):
         self._router = router if router is not None else LocalRouter()
         self._key = key if key is not None else (lambda: dify_config.INNER_API_KEY or "")
         self._probe_factory = probe_factory
-        # Cache HealthCheck briefly only for the real pooled runner_application; injected test probes stay live.
         self._health_ttl_seconds = (
             health_ttl_seconds
             if health_ttl_seconds is not None
@@ -62,7 +61,6 @@ class LocalScheduler(Scheduler):
         return self._key() if callable(self._key) else self._key
 
     def ensure_ready(self, request: routing.EnsureReadyRequest) -> routing.RunnerEndpoint:
-        """Resolve the configured CE endpoint and confirm it is serving before dispatching a run."""
         target = self._router.resolve_endpoint(
             routing.ResolveEndpointRequest(scope=request.scope, execution_mode=request.execution_mode)
         )
@@ -95,7 +93,6 @@ class LocalScheduler(Scheduler):
         return checked
 
     def check_runner(self, request: routing.CheckRunnerRequest) -> routing.RunnerEndpoint:
-        """Probe one runner once and reject unavailable instances or stale runner epochs."""
         if not request.endpoint:
             raise ValueError("Missing runner endpoint")
         with self._probe_factory(request.endpoint, self._shared_key()) as probe:
@@ -114,7 +111,6 @@ class LocalScheduler(Scheduler):
         )
 
     def warmup_revision(self, request: routing.WarmupRevisionRequest) -> routing.WarmupRevisionResponse:
-        """Pre-warm a published revision on the configured CE runner."""
         scope = request.scope
         target = self._router.resolve_endpoint(routing.ResolveEndpointRequest(scope=scope))
         if not target.endpoint:

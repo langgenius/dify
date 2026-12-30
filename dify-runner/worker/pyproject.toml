@@ -2,7 +2,7 @@
 name = "dify-runner-worker"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["dify-app-proto==0.1.0", "dify-runner-core==0.1.0", "grpcio>=1.71,<2", "graphon==0.10.0"]
+dependencies = ["dify-app-proto==0.1.0", "dify-runner-core==0.1.0", "grpcio>=1.71,<2", "protobuf>=5.29,<6", "graphon==0.10.0"]
 
 [tool.uv.sources]
 dify-app-proto = { path = "../../dify-app-proto/python", editable = true }

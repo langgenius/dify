@@ -22,8 +22,6 @@ from configs import dify_config
 from constants.trigger import TRIGGER_WEBHOOK_NODE_TYPE
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, UserFrom
 from core.app.llm.model_access import build_dify_model_access, fetch_model_config
-from core.app.runner.runtime import model_runtime
-from services.app_runtime import UnsupportedWorkflowError, chat_model
 from core.credit_usage import created_by_from_app_type
 from core.db.session_factory import get_session_maker, session_factory
 from core.file import remote_fetcher
@@ -97,6 +95,7 @@ from graphon.nodes.question_classifier.entities import QuestionClassifierNodeDat
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment
 from models.model import Conversation
 from services.app_runtime import UnsupportedWorkflowError, chat_model
+from services.app_runtime.ports import model_runtime
 from services.file_service import UploadFileCreator
 from services.human_input_v2.composition import WorkflowHumanInputRuntime
 from services.knowledge_fs.knowledge_retrieval_v2.automatic_metadata_filter import (

@@ -1,8 +1,11 @@
 """Local CE runtime host authenticated with the API's configured INNER_API_KEY."""
 
 import argparse
+import ipaddress
 import logging
 from collections.abc import Iterator
+from contextlib import suppress
+from pathlib import Path
 
 import grpc
 import httpx
@@ -25,6 +28,7 @@ from core.tools.entities.tool_entities import ToolInvokeFrom, ToolInvokeMessage,
 from core.tools.errors import ToolSSRFError
 from core.tools.tool_engine import ToolEngine
 from core.tools.tool_manager import ToolManager
+from core.tools.utils.message_transformer import ToolFileMessageTransformer
 from core.workflow.template_rendering import CodeExecutorJinja2TemplateRenderer
 from extensions import ext_database
 from extensions.application_services.app_runtime import build_runtime_server
@@ -80,13 +84,30 @@ from services.knowledge.entities.retrieval_settings import RerankingModelDict, W
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 
+def _is_loopback_host(host: str) -> bool:
+    cleaned = host.strip("[]")
+    if cleaned == "localhost":
+        return True
+    with suppress(ValueError):
+        return ipaddress.ip_address(cleaned).is_loopback
+    return False
+
+
 def main() -> None:
-    """Use the API database configuration and bind only loopback until interrupted."""
+    """Use the API database configuration and bind loopback or an isolated/TLS runtime listener."""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--listen", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=50052)
+    parser.add_argument("--tls-cert", default="")
+    parser.add_argument("--tls-key", default="")
+    parser.add_argument("--allow-insecure", action="store_true")
     args = parser.parse_args()
     if not 0 < args.port <= 65535:
         parser.error("Invalid port")
+    if bool(args.tls_cert) != bool(args.tls_key):
+        parser.error("Both --tls-cert and --tls-key must be set together")
+    if not args.tls_cert and not args.allow_insecure and not _is_loopback_host(args.listen):
+        parser.error("Non-loopback --listen requires --tls-cert/--tls-key or --allow-insecure")
     _, app = create_app()
     with app.app_context():
         sessions = sessionmaker(ext_database.db.engine, expire_on_commit=False)
@@ -203,9 +224,17 @@ def main() -> None:
         list_metadata_fields=build_list_metadata_fields(sessions),
         write_tool_file=build_write_tool_file(app, sessions),
     )
-    server.add_secure_port(f"127.0.0.1:{args.port}", grpc.local_server_credentials())
+    bind_host = f"[{args.listen}]" if ":" in args.listen and not args.listen.startswith("[") else args.listen
+    bind_addr = f"{bind_host}:{args.port}"
+    if args.tls_cert:
+        tls_creds = grpc.ssl_server_credentials([(Path(args.tls_key).read_bytes(), Path(args.tls_cert).read_bytes())])
+        server.add_secure_port(bind_addr, tls_creds)
+    elif args.allow_insecure:
+        server.add_insecure_port(bind_addr)
+    else:
+        server.add_secure_port(bind_addr, grpc.local_server_credentials())
     server.start()
-    logging.getLogger(__name__).info("app_runtime_server listening on 127.0.0.1:%d", args.port)
+    logging.getLogger(__name__).info("app_runtime_server listening on %s", bind_addr)
     try:
         server.wait_for_termination()
     finally:
@@ -257,11 +286,7 @@ def build_search(app: Flask, retriever: KnowledgeRetriever) -> RetrieveKnowledge
                 if config and config.reranking_model
                 else None
             )
-            weights = (
-                TypeAdapter(WeightsDict).validate_python(config.weights)
-                if config and config.weights
-                else None
-            )
+            weights = TypeAdapter(WeightsDict).validate_python(config.weights) if config and config.weights else None
             model_provider = model_name = model_mode = None
             completion_params = None
 
@@ -270,9 +295,7 @@ def build_search(app: Flask, retriever: KnowledgeRetriever) -> RetrieveKnowledge
             if spec.metadata_filtering_conditions
             else None
         )
-        metadata_model = (
-            ModelConfig.model_validate(spec.metadata_model_config) if spec.metadata_model_config else None
-        )
+        metadata_model = ModelConfig.model_validate(spec.metadata_model_config) if spec.metadata_model_config else None
         with app.app_context():
             filtering_mode = (
                 "automatic"
@@ -429,7 +452,7 @@ def build_output_moderator(app: Flask, sessions: sessionmaker[Session]) -> Moder
 
 
 def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool:
-    """Bind the API context and session factory; release the DB session before streaming tool I/O."""
+    """Keep lazy tool iterators in scope and commit only after successful consumption."""
 
     def stream_tool(run: Run, spec: TextTool, parameters: dict[str, JsonValue]) -> Iterator[str | ToolOutputEvent]:
         """Resolve provider credentials in this tenant via ToolManager and stream text/structured tool outputs."""
@@ -453,8 +476,8 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
                     raise UnsupportedWorkflowError("Unsupported tool schema")
             merged_params = dict(spec.tool_configurations)
             merged_params.update(parameters)
-            with sessions() as session:
-                messages = ToolEngine.generic_invoke(
+            with sessions.begin() as session:
+                raw_messages = ToolEngine.generic_invoke(
                     session=session,
                     tool=tool,
                     tool_parameters=merged_params,
@@ -463,41 +486,51 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
                     workflow_call_depth=0,
                     workflow_tool_callback=DifyWorkflowCallbackHandler(),
                 )
-            for message in messages:
-                if message.type == ToolInvokeMessage.MessageType.TEXT and isinstance(
-                    message.message, ToolInvokeMessage.TextMessage
-                ):
-                    yield message.message.text
-                elif not spec.allow_dynamic_params:
-                    raise UnsupportedWorkflowError("Expected text tool output")
-                elif message.type == ToolInvokeMessage.MessageType.JSON and isinstance(
-                    message.message, ToolInvokeMessage.JsonMessage
-                ):
-                    yield ToolOutputEvent(
-                        event_type="json",
-                        payload={"json_object": message.message.json_object},
-                    )
-                elif message.type == ToolInvokeMessage.MessageType.LINK and isinstance(
-                    message.message, ToolInvokeMessage.TextMessage
-                ):
-                    yield ToolOutputEvent(event_type="link", text=message.message.text)
-                elif message.type == ToolInvokeMessage.MessageType.VARIABLE and isinstance(
-                    message.message, ToolInvokeMessage.VariableMessage
-                ):
-                    yield ToolOutputEvent(
-                        event_type="variable",
-                        payload={
-                            "variable_name": message.message.variable_name,
-                            "variable_value": message.message.variable_value,
-                            "stream": message.message.stream,
-                        },
-                    )
-                elif message.type == ToolInvokeMessage.MessageType.IMAGE_LINK and isinstance(
-                    message.message, ToolInvokeMessage.TextMessage
-                ):
-                    yield ToolOutputEvent(event_type="image_link", text=message.message.text)
+                messages = ToolFileMessageTransformer.transform_tool_invoke_messages(
+                    messages=raw_messages,
+                    user_id=run.end_user_id,
+                    tenant_id=run.revision.tenant_id,
+                    conversation_id=None,
+                )
+                yield from _tool_output_events(messages, text_only=not spec.allow_dynamic_params)
 
     return stream_tool
+
+
+def _tool_output_events(messages: Iterator[ToolInvokeMessage], *, text_only: bool) -> Iterator[str | ToolOutputEvent]:
+    for message in messages:
+        if message.type == ToolInvokeMessage.MessageType.TEXT and isinstance(
+            message.message, ToolInvokeMessage.TextMessage
+        ):
+            yield message.message.text
+        elif text_only:
+            raise UnsupportedWorkflowError("Expected text tool output")
+        elif message.type == ToolInvokeMessage.MessageType.JSON and isinstance(
+            message.message, ToolInvokeMessage.JsonMessage
+        ):
+            yield ToolOutputEvent(
+                event_type="json",
+                payload={"json_object": message.message.json_object},
+            )
+        elif message.type == ToolInvokeMessage.MessageType.LINK and isinstance(
+            message.message, ToolInvokeMessage.TextMessage
+        ):
+            yield ToolOutputEvent(event_type="link", text=message.message.text)
+        elif message.type == ToolInvokeMessage.MessageType.VARIABLE and isinstance(
+            message.message, ToolInvokeMessage.VariableMessage
+        ):
+            yield ToolOutputEvent(
+                event_type="variable",
+                payload={
+                    "variable_name": message.message.variable_name,
+                    "variable_value": message.message.variable_value,
+                    "stream": message.message.stream,
+                },
+            )
+        elif message.type == ToolInvokeMessage.MessageType.IMAGE_LINK and isinstance(
+            message.message, ToolInvokeMessage.TextMessage
+        ):
+            yield ToolOutputEvent(event_type="image_link", text=message.message.text)
 
 
 def build_code_executor() -> ExecuteCode:

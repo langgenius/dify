@@ -26,6 +26,7 @@ from graphon.engine_events import (
     GraphRunStartedEvent,
     GraphRunSucceededEvent,
     NodeRunFailedEvent,
+    NodeRunRetrieverResourceEvent,
     NodeRunStartedEvent,
     NodeRunStreamChunkEvent,
     NodeRunSucceededEvent,
@@ -102,6 +103,45 @@ def _restore_raw_model_providers(source: str, graph: dict[str, object]) -> None:
             model["provider"] = raw_provider
 
 
+def _extract_retriever_resources(raw_items: object, start_position: int) -> list[dict[str, object]]:
+    """Normalize citation dicts from HostKnowledgeNode outputs or NodeRunRetrieverResourceEvent."""
+    if not isinstance(raw_items, list):
+        return []
+    extracted: list[dict[str, object]] = []
+    pos = start_position
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else item
+        if not isinstance(meta, dict):
+            continue
+        dataset_id = meta.get("dataset_id")
+        document_id = meta.get("document_id")
+        if not dataset_id and not document_id and "content" not in item:
+            continue
+        pos += 1
+        entry: dict[str, object] = {
+            "position": meta.get("position") or pos,
+            "dataset_id": dataset_id,
+            "dataset_name": meta.get("dataset_name") or "",
+            "document_id": document_id,
+            "document_name": meta.get("document_name") or item.get("title") or "",
+            "data_source_type": meta.get("data_source_type") or "",
+            "segment_id": meta.get("segment_id") or "",
+            "retriever_from": meta.get("retriever_from") or "workflow",
+            "score": meta.get("score") if meta.get("score") is not None else 0.0,
+            "content": item.get("content") if "content" in item else meta.get("content", ""),
+        }
+        if item.get("title") or meta.get("title"):
+            entry["title"] = item.get("title") or meta.get("title")
+        if item.get("summary") is not None or meta.get("summary") is not None:
+            entry["summary"] = item.get("summary") if item.get("summary") is not None else meta.get("summary")
+        if meta.get("doc_metadata") is not None:
+            entry["doc_metadata"] = meta.get("doc_metadata")
+        extracted.append(entry)
+    return extracted
+
+
 def execute(
     request: InvokeRequest,
     context: StartRunContext,
@@ -109,6 +149,8 @@ def execute(
     capabilities: HostCapabilities | None = None,
     bundle=None,
     checkpoint: bytes = b"",
+    previous_answer: str = "",
+    response_stream_filter_state: str = "",
 ) -> None:
     caps = capabilities if capabilities is not None else HostCapabilities()
     inputs = json.loads(request.inputs_json or b"{}")
@@ -258,6 +300,7 @@ def execute(
         elif (
             (kinds & hosted)
             or has_trigger
+            or bool(caps.file_grants)
             or bool(request.root_node_id)
             or (is_draft and bool(draft_vars))
         ):
@@ -391,17 +434,36 @@ def execute(
             effective_query = mod.replacement
             pool.add(("sys", "query"), effective_query)
 
+    retriever_resources: list[dict[str, object]] = []
+    seen_retrieval_nodes: set[str] = set()
+
     def _usage_payload() -> dict[str, object] | None:
         u = engine.runtime_state.llm_usage
         if u.total_tokens <= 0:
             return None
         return {
             "prompt_tokens": u.prompt_tokens,
+            "prompt_unit_price": str(u.prompt_unit_price),
+            "prompt_price_unit": str(u.prompt_price_unit),
+            "prompt_price": str(u.prompt_price),
             "completion_tokens": u.completion_tokens,
+            "completion_unit_price": str(u.completion_unit_price),
+            "completion_price_unit": str(u.completion_price_unit),
+            "completion_price": str(u.completion_price),
             "total_tokens": u.total_tokens,
             "total_price": str(u.total_price),
             "currency": u.currency,
+            "latency": u.latency,
         }
+
+    def _chat_metadata() -> dict[str, object]:
+        meta: dict[str, object] = {}
+        if is_chatflow:
+            if usage := _usage_payload():
+                meta["usage"] = usage
+            if retriever_resources:
+                meta["retriever_resources"] = list(retriever_resources)
+        return meta
 
     def _finalize_chat_answer() -> str:
         final_answer = "".join(answer_parts)
@@ -425,6 +487,9 @@ def execute(
             and context.conversation_id
             and context.message_id
         ):
+            meta_bytes = json.dumps(
+                _chat_metadata(), ensure_ascii=False, allow_nan=False
+            ).encode()
             caps.save_chat_message(
                 rt.SaveChatMessageRequest(
                     conversation_id=context.conversation_id,
@@ -432,19 +497,25 @@ def execute(
                         message_id=context.message_id,
                         query=effective_query,
                         answer=final_answer,
-                        metadata_json=b"{}",
+                        metadata_json=meta_bytes,
                     ),
                 )
             )
         return final_answer
 
-    answer_parts: list[str] = []
+    # The client already restored this prefix from history. Only emit new chunks.
+    answer_parts: list[str] = [previous_answer]
+    response_filter = ResponseStreamFilter()
+    if response_stream_filter_state:
+        response_filter.loads(response_stream_filter_state)
+    elif checkpoint and is_chatflow:
+        response_filter = ResponseStreamFilter.for_legacy_resume()
     raw_stream = engine.run()
     event_stream = (
         filter_engine_events(
             raw_stream,
             context=EngineEventFilterContext.from_engine(engine),
-            filters=[ResponseStreamFilter()],
+            filters=[response_filter],
         )
         if is_chatflow
         else raw_stream
@@ -473,6 +544,12 @@ def execute(
         for event in event_stream:
             if isinstance(event, GraphRunStartedEvent):
                 emit("workflow_started", previous_steps=previous_steps)
+            elif isinstance(event, NodeRunRetrieverResourceEvent):
+                seen_retrieval_nodes.add(event.node_id)
+                raw_res = converter.to_json_encodable(list(event.retriever_resources))
+                retriever_resources.extend(
+                    _extract_retriever_resources(raw_res, len(retriever_resources))
+                )
             elif (
                 isinstance(event, GraphRunPausedEvent)
                 and request.allow_pause
@@ -526,9 +603,14 @@ def execute(
                 _save_draft_outputs()
                 _finalize_chat_answer()
                 encoded_outputs = converter.to_json_encodable(event.outputs or {})
-                finish_kwargs: dict[str, object] = {"outputs": encoded_outputs}
+                finish_kwargs: dict[str, object] = {
+                    "outputs": encoded_outputs,
+                    "total_steps": engine.runtime_state.node_run_steps,
+                }
                 if usage := _usage_payload():
                     finish_kwargs["usage"] = usage
+                if chat_meta := _chat_metadata():
+                    finish_kwargs["chat_metadata"] = chat_meta
                 emit("workflow_finished", **finish_kwargs)
                 return
             elif isinstance(event, GraphRunPartialSucceededEvent):
@@ -539,20 +621,44 @@ def execute(
                     "outputs": encoded_outputs,
                     "status": "PARTIAL_SUCCEEDED",
                     "exceptions_count": event.exceptions_count,
+                    "total_steps": engine.runtime_state.node_run_steps,
                 }
                 if usage := _usage_payload():
                     finish_kwargs["usage"] = usage
+                if chat_meta := _chat_metadata():
+                    finish_kwargs["chat_metadata"] = chat_meta
                 emit("workflow_finished", **finish_kwargs)
                 return
             elif isinstance(event, GraphRunFailedEvent):
                 _save_draft_outputs()
-                emit("workflow_failed", error=event.error or "graph execution failed")
+                emit(
+                    "workflow_failed",
+                    error=event.error or "graph execution failed",
+                    exceptions_count=event.exceptions_count,
+                    total_steps=engine.runtime_state.node_run_steps,
+                )
                 return
             elif (
                 app_event := graphon_event_to_application_event(
                     event, stream_text=stream_text, root_frame_id=ROOT_FRAME_ID
                 )
             ) is not None:
+                if (
+                    isinstance(event, NodeRunSucceededEvent)
+                    and event.node_type == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL
+                    and event.node_id not in seen_retrieval_nodes
+                    and event.node_run_result.outputs
+                ):
+                    seen_retrieval_nodes.add(event.node_id)
+                    encoded_kr = converter.to_json_encodable(
+                        event.node_run_result.outputs
+                    )
+                    if isinstance(encoded_kr, dict):
+                        retriever_resources.extend(
+                            _extract_retriever_resources(
+                                encoded_kr.get("result"), len(retriever_resources)
+                            )
+                        )
                 if (
                     is_draft_run
                     and isinstance(event, NodeRunSucceededEvent)
@@ -574,6 +680,7 @@ def execute(
             "workflow_paused",
             node_id=paused_node,
             checkpoint=engine.runtime_state.dumps().encode(),
+            response_stream_filter_state=response_filter.dumps() if is_chatflow else "",
         )
         return
     emit("workflow_failed", error="graph execution failed")

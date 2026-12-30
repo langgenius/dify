@@ -4,7 +4,7 @@ import hashlib
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from enum import Enum, StrEnum, auto
+from enum import Enum, auto
 
 from kombu.exceptions import OperationalError
 from pydantic import JsonValue, TypeAdapter
@@ -57,7 +57,7 @@ from services.human_input_v2.email_otp_service import (
     OtpFailure,
     VerifiedEmail,
 )
-from services.human_input_v2.resume import StandaloneApproval
+from services.human_input_v2.resume import HumanInputFormError, HumanInputFormErrorCode, StandaloneApproval
 
 _STRING = TypeAdapter(str)
 _FILE = TypeAdapter(dict[str, JsonValue])
@@ -68,24 +68,6 @@ logger = logging.getLogger(__name__)
 class _InputValidationMode(Enum):
     STRICT = auto()
     LEGACY_COMPATIBLE = auto()
-
-
-class HumanInputFormErrorCode(StrEnum):
-    NOT_FOUND = "not_found"
-    ALREADY_SUBMITTED = "already_submitted"
-    EXPIRED = "expired"
-    WORKFLOW_NOT_ACTIVE = "workflow_not_active"
-    INVALID_INPUT = "invalid_input"
-
-
-class HumanInputFormError(Exception):
-    """A rejection translated to an HTTP response by the owning transport."""
-
-    def __init__(self, code: HumanInputFormErrorCode, *, form_id: str | None = None):
-        self.code = code
-        # Unknown or unauthorized tokens have no form identity to expose.
-        self.form_id = form_id
-        super().__init__(code.value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -541,7 +523,9 @@ class HumanInputSubmissionService:
     def _resume(self, form: Form, target: StandaloneApproval | None) -> None:
         """After commit, dispatch to the captured owner once. Delivery tests have no run to resume."""
         if target is not None:
-            target.dispatch(frozenset({form.id}), session_factory=self._session_factory)
+            from extensions.application_services.app_runner import dispatch_approval
+
+            dispatch_approval(target, frozenset({form.id}), session_factory=self._session_factory)
         elif form.workflow_run_id is not None:
             from tasks.app_generate.workflow_execute_task import resume_app_execution
 

@@ -21,6 +21,12 @@ from pydantic import JsonValue
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app_runner.embedded_application import EmbeddedApplication
+from adapters.app_runner.grpc_client import GrpcApplication
+from adapters.app_runner.local_router import LocalRouter, owns_initial_run
+from adapters.app_runner.local_scheduler import LocalScheduler
+from adapters.app_runner.remote_application import get_run_status, replay_remote, stop_remote
+from adapters.app_runner.selector import selected_request
 from app_runtime_server import build_search, build_tool_stream
 from configs import dify_config
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
@@ -32,15 +38,6 @@ from core.app.layers.pause_state_persist_layer import (
     WorkflowResumptionContext,
     _WorkflowGenerateEntityWrapper,
 )
-from core.app.router.local import LocalRouter, owns_initial_run
-from core.app.runner.application import GrpcApplication
-from core.app.runner.embedded import EmbeddedApplication
-from core.app.runner.events import stream_response
-from core.app.runner.policy import runtime_policy_from_config
-from core.app.runner.remote import get_run_status, replay_remote, stop_remote
-from core.app.runner.selector import selected_request
-from core.app.scheduler.local import LocalScheduler
-from core.app.scheduler.protocol import StaleRunnerEpochError
 from core.helper import encrypter
 from core.human_input_v2.shared.values import TenantId
 from core.workflow.human_input_policy import HumanInputSurface
@@ -87,6 +84,9 @@ from services.app_runtime import (
     StreamTool,
     TextTool,
 )
+from services.app_runtime.events import stream_response
+from services.app_runtime.policy import runtime_policy_from_config
+from services.app_runtime.ports import StaleRunnerEpochError
 from services.human_input_v2.form_service import handle_form_timeouts
 from services.human_input_v2.submission_service import (
     HumanInputFormError,
@@ -110,10 +110,53 @@ _HEADERS = (("x-inner-api-key", _KEY),)
 _TENANT, _APP, _USER, _REV = (str(uuid4()) for _ in range(4))
 
 
+def test_plugin_stream_delivers_first_chunk_before_provider_finishes(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app_runtime_server import ToolEngine, ToolManager
+    from core.tools.entities.tool_entities import ToolInvokeMessage
+    from services.app_runtime import Revision, ToolOutputEvent
+
+    consumed: list[str] = []
+
+    def invoke(*, session: Session, **kwargs: object) -> Generator[ToolInvokeMessage]:
+        assert session.in_transaction()
+        assert kwargs["tool_parameters"] == {"query": "Dify", "max_results": 2}
+        consumed.append("text")
+        yield ToolInvokeMessage(
+            type=ToolInvokeMessage.MessageType.TEXT, message=ToolInvokeMessage.TextMessage(text="first")
+        )
+        assert session.in_transaction()
+        consumed.append("json")
+        yield ToolInvokeMessage(
+            type=ToolInvokeMessage.MessageType.JSON,
+            message=ToolInvokeMessage.JsonMessage(json_object={"results": []}),
+        )
+
+    monkeypatch.setattr(ToolManager, "get_tool_runtime", lambda **_: object())
+    monkeypatch.setattr(ToolEngine, "generic_invoke", invoke)
+    spec = TextTool(
+        source_app_id=_APP,
+        node_id="search",
+        provider_type="builtin",
+        provider_id="langgenius/tavily/tavily",
+        tool_name="tavily_search",
+        allow_dynamic_params=True,
+        tool_configurations={"max_results": 2},
+    )
+    run = Run(Revision(_TENANT, _APP, _REV, 0), str(uuid4()), _USER)
+    stream = build_tool_stream(Flask(__name__), sqlite_session_factory)(run, spec, {"query": "Dify"})
+    assert next(stream) == "first"
+    assert consumed == ["text"]
+    assert list(stream) == [ToolOutputEvent(event_type="json", payload={"json_object": {"results": []}})]
+    assert consumed == ["text", "json"]
+
+
 def _chat(run: Run, model: ChatModel, messages: list[Message]) -> Iterator[str]:
     assert run.end_user_id == _USER
     assert model.completion_params == {"temperature": 0.2}
     yield "Hello "
+    assert isinstance(messages[0].content, str)
     yield messages[0].content
 
 
@@ -1564,11 +1607,13 @@ def test_hosted_text_tools(sqlite_session_factory: sessionmaker[Session]) -> Non
     _seed(sqlite_session_factory, chat=True)
     calls: list[str] = []
 
-    def stream(run: Run, spec: TextTool, parameters: dict[str, str]) -> Iterator[str]:
+    def stream(run: Run, spec: TextTool, parameters: dict[str, JsonValue]) -> Iterator[str]:
         assert run.end_user_id == _USER
         calls.append(spec.provider_type)
         yield "hello "
-        yield parameters["query"]
+        query = parameters["query"]
+        assert isinstance(query, str)
+        yield query
 
     for kind in ("builtin", "plugin"):
         with sqlite_session_factory.begin() as db:
@@ -1787,10 +1832,12 @@ def test_pinned_plugin_binding(sqlite_session_factory: sessionmaker[Session]) ->
     child_app, _, provider_id = _seed_tool(sqlite_session_factory, document=False, plugin=True)
     calls: list[tuple[str, str]] = []
 
-    def stream(run: Run, spec: TextTool, parameters: dict[str, str]) -> Iterator[str]:
+    def stream(run: Run, spec: TextTool, parameters: dict[str, JsonValue]) -> Iterator[str]:
         assert run.revision.app_id == _APP
-        calls.append((spec.source_app_id, parameters["query"]))
-        yield "nested " + parameters["query"]
+        query = parameters["query"]
+        assert isinstance(query, str)
+        calls.append((spec.source_app_id, query))
+        yield "nested " + query
 
     with (
         _runner(sqlite_session_factory, stream) as (channel, port),
@@ -2138,9 +2185,7 @@ def test_standalone_sandbox_and_http_authorization(sqlite_session_factory: sessi
     with sqlite_session_factory.begin() as db:
         db.get_one(Workflow, _REV).graph = json.dumps(code_graph)
 
-    def exec_code(
-        _run: Run, _lang: CodeLanguageName, _code: str, inputs: dict[str, JsonValue]
-    ) -> dict[str, JsonValue]:
+    def exec_code(_run: Run, _lang: CodeLanguageName, _code: str, inputs: dict[str, JsonValue]) -> dict[str, JsonValue]:
         return {"greeting": f"hi {inputs['name']}"}
 
     def render_tpl(_run: Run, _tpl: str, inputs: dict[str, JsonValue]) -> str:
@@ -2366,7 +2411,7 @@ def test_m1b_http_proxy_streaming_error_mapping_and_route_hardening(
             self._chunks = chunks
             self.closed = False
 
-        def iter_bytes(self):
+        def iter_bytes(self) -> Iterator[bytes]:
             yield from self._chunks
 
         def close(self) -> None:
@@ -2374,7 +2419,7 @@ def test_m1b_http_proxy_streaming_error_mapping_and_route_hardening(
 
     ok_resp = _FakeStreamResponse([b"hello ", b"world"])
 
-    def fake_make_request(**kwargs: object):
+    def fake_make_request(**kwargs: object) -> _FakeStreamResponse:
         captured_kwargs.clear()
         captured_kwargs.update(kwargs)
         return ok_resp

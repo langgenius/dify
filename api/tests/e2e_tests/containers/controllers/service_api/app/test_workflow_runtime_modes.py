@@ -471,7 +471,7 @@ def dedicated_runner(flask_app_with_containers: Flask) -> Generator[_DedicatedRu
     host_port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
     server.start()
 
-    runner_dir = binary.parents[3]
+    runner_dir = Path(__file__).resolve().parents[7] / "dify-runner"
     env = {
         "PATH": os.environ.get("PATH", ""),
         "HOME": os.environ.get("HOME", ""),
@@ -553,8 +553,7 @@ def _assert_runtime_mode_end_to_end(
     headers = {"Authorization": f"Bearer {seeded.api_token}"}
     threads = _install_inline_celery_stream_worker(app, monkeypatch)
 
-    overrides: dict[str, object] = {
-    }
+    overrides: dict[str, object] = {}
     if mode == "dedicated":
         assert runner is not None
         overrides.update(
@@ -882,7 +881,13 @@ def _assert_chatflow_runtime_mode(
         r1 = client.post(
             "/v1/chat-messages",
             headers=headers,
-            json={"inputs": {}, "query": "first hello", "response_mode": "blocking", "user": f"chat-{mode}"},
+            json={
+                "inputs": {},
+                "query": "first hello",
+                "response_mode": "blocking",
+                "user": f"chat-{mode}",
+                "auto_generate_name": False,
+            },
         )
         assert r1.status_code == 200, r1.get_data(as_text=True)
         b1 = r1.get_json()
@@ -922,6 +927,7 @@ def _assert_chatflow_runtime_mode(
         ).all()
         assert len(msgs) == 2
         assert [m.answer for m in msgs] == ["Turn 1: first hello", "Turn 2: second hello"]
+        assert all(m.provider_response_latency > 0 for m in msgs)
         if mode == "dedicated":
             assert runner is not None
             route = db.session.get(WorkflowRunRoute, msgs[0].workflow_run_id)
@@ -1050,6 +1056,489 @@ def _seed_custom_published_app(
             ),
             dataset_id,
         )
+
+
+def test_service_api_text_input_matches_original_workflow(
+    flask_app_with_containers: Flask,
+    test_client_with_containers: FlaskClient,
+    dedicated_runner: _DedicatedRunnerHandle | None,
+) -> None:
+    """The Service API accepts empty strings, unlike the WebApp required-field check."""
+    if dedicated_runner is None:
+        pytest.skip("requires local Go runner and Graphon worker")
+    graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [
+                        {
+                            "variable": "value",
+                            "label": "Value",
+                            "type": "text-input",
+                            "required": True,
+                            "max_length": 12,
+                        }
+                    ],
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "echo", "value_selector": ["s", "value"]}],
+                },
+            },
+        ],
+        "edges": [{"id": "e1", "source": "s", "target": "e", "sourceHandle": "source"}],
+    }
+    seeded, _ = _seed_custom_published_app(
+        flask_app_with_containers, mode=AppMode.WORKFLOW, workflow_type=WorkflowType.WORKFLOW, graph=graph
+    )
+    type_error = "(type 'text-input') value in input form must be a string"
+    cases: list[tuple[object, str | None]] = [
+        (None, "value is required in input form"),
+        ("", None),
+        ("  ", None),
+        ("名字 🐋", None),
+        ("a" * 12, None),
+        ("b" * 13, "value in input form must be less than 12 characters"),
+        (123, type_error),
+        (False, type_error),
+        (["bad"], type_error),
+    ]
+    for backend in ("legacy", "apprunner"):
+        with config_overrides_context(
+            WORKFLOW_RUNTIME_BACKEND=backend,
+            APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
+            INNER_API_KEY=dedicated_runner.key,
+        ):
+            for value, error in cases:
+                response = test_client_with_containers.post(
+                    "/v1/workflows/run",
+                    headers={"Authorization": f"Bearer {seeded.api_token}"},
+                    json={
+                        "user": "test",
+                        "response_mode": "blocking",
+                        "inputs": {} if value is None else {"value": value},
+                    },
+                )
+                body = response.get_json()
+                if error:
+                    assert response.status_code == 400, (backend, value, body)
+                    assert body["code"] == "invalid_param"
+                    assert body["message"] == error
+                    continue
+                assert response.status_code == 200, (backend, value, body)
+                assert body["data"]["outputs"] == {"echo": value}
+                with flask_app_with_containers.app_context():
+                    route = db.session.get(WorkflowRunRoute, body["workflow_run_id"])
+                    assert (route is not None and route.backend == "standalone") == (backend == "apprunner")
+
+
+def test_service_api_file_input_survives_runner_serialization(
+    flask_app_with_containers: Flask,
+    test_client_with_containers: FlaskClient,
+    dedicated_runner: _DedicatedRunnerHandle | None,
+) -> None:
+    """A local file admitted by the API must reach the extractor as an authorized upload."""
+    from io import BytesIO
+
+    if dedicated_runner is None:
+        pytest.skip("requires local Go runner and Graphon worker")
+    graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [
+                        {
+                            "type": "file",
+                            "variable": "doc",
+                            "label": "Document",
+                            "required": True,
+                            "allowed_file_types": ["document"],
+                            "allowed_file_extensions": [".txt"],
+                            "allowed_file_upload_methods": ["local_file"],
+                        }
+                    ],
+                },
+            },
+            {
+                "id": "x",
+                "data": {
+                    "type": "document-extractor",
+                    "title": "Extract",
+                    "variable_selector": ["s", "doc"],
+                    "is_array_file": False,
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "text", "value_selector": ["x", "text"]}],
+                },
+            },
+        ],
+        "edges": [
+            {"id": "e1", "source": "s", "target": "x", "sourceHandle": "source"},
+            {"id": "e2", "source": "x", "target": "e", "sourceHandle": "source"},
+        ],
+    }
+    seeded, _ = _seed_custom_published_app(
+        flask_app_with_containers, mode=AppMode.WORKFLOW, workflow_type=WorkflowType.WORKFLOW, graph=graph
+    )
+    headers = {"Authorization": f"Bearer {seeded.api_token}"}
+    client = test_client_with_containers
+    upload = client.post(
+        "/v1/files/upload",
+        headers=headers,
+        data={"file": (BytesIO(b"runtime attachment"), "sample.txt"), "user": "reader"},
+    )
+    assert upload.status_code == 201, upload.get_data(as_text=True)
+    doc = {"type": "document", "transfer_method": "local_file", "upload_file_id": upload.get_json()["id"]}
+    with config_overrides_context(
+        WORKFLOW_RUNTIME_BACKEND="apprunner",
+        APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
+        INNER_API_KEY=dedicated_runner.key,
+    ):
+        response = client.post(
+            "/v1/workflows/run",
+            headers=headers,
+            json={"inputs": {"doc": doc}, "response_mode": "blocking", "user": "reader"},
+        )
+        assert response.status_code == 200, response.get_data(as_text=True)
+        body = response.get_json()
+        assert body["data"]["outputs"] == {"text": "runtime attachment"}, body
+        with flask_app_with_containers.app_context():
+            assert db.session.get_one(WorkflowRunRoute, body["workflow_run_id"]).backend == "standalone"
+
+
+def _approval_graph() -> dict[str, object]:
+    """Return a fresh graph with an editable initiator-only approval."""
+    return {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "h",
+                "data": {
+                    "type": "human-input",
+                    "version": "2",
+                    "title": "Review",
+                    "form_content": "Review: {{#$output.note#}}",
+                    "inputs": [
+                        {
+                            "type": "paragraph",
+                            "output_variable_name": "note",
+                            "default": {"type": "constant", "value": "draft"},
+                        }
+                    ],
+                    "recipients_spec": [{"type": "initiator"}],
+                    "message_template": {"subject": "Review", "body": "Open {{#url#}}"},
+                    "debug_mode": {"enabled": False, "channels": []},
+                    "user_actions": [{"id": "approve", "title": "Approve"}],
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "note", "value_selector": ["h", "note"]}],
+                },
+            },
+        ],
+        "edges": [
+            {"id": "e1", "source": "s", "target": "h", "sourceHandle": "source"},
+            {"id": "e2", "source": "h", "target": "e", "sourceHandle": "approve"},
+        ],
+    }
+
+
+def test_chatflow_approval_history_and_resume(
+    flask_app_with_containers: Flask,
+    test_client_with_containers: FlaskClient,
+    dedicated_runner: _DedicatedRunnerHandle | None,
+) -> None:
+    """Restore the same pending message from history and resume it after backend rollback."""
+    from libs.key_providers import generate_key_pair
+
+    if dedicated_runner is None:
+        pytest.skip("requires local Go runner and Graphon worker")
+    graph = _approval_graph()
+    nodes = cast(list[dict[str, object]], graph["nodes"])
+    nodes.insert(1, {"id": "before", "data": {"type": "answer", "title": "Before", "answer": "Waiting. "}})
+    edges = cast(list[dict[str, object]], graph["edges"])
+    edges[0]["target"] = "before"
+    edges.append({"id": "e3", "source": "before", "target": "h", "sourceHandle": "source"})
+    nodes[-1]["data"] = {"type": "answer", "title": "Answer", "answer": "Approved: {{#h.note#}}"}
+    seeded, _ = _seed_custom_published_app(
+        flask_app_with_containers, mode=AppMode.ADVANCED_CHAT, workflow_type=WorkflowType.CHAT, graph=graph
+    )
+    with flask_app_with_containers.app_context():
+        tenant = db.session.get_one(Tenant, seeded.tenant_id)
+        tenant.encrypt_public_key = generate_key_pair(tenant.id)
+        db.session.commit()
+    headers = {"Authorization": f"Bearer {seeded.api_token}"}
+    client = test_client_with_containers
+    with config_overrides_context(
+        WORKFLOW_RUNTIME_BACKEND="apprunner",
+        APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
+        APP_RUNNER_RESUME_ENDPOINT=dedicated_runner.endpoint,
+        INNER_API_KEY=dedicated_runner.key,
+    ):
+        response = client.post(
+            "/v1/chat-messages",
+            headers=headers,
+            json={
+                "inputs": {},
+                "query": "approve",
+                "response_mode": "streaming",
+                "user": "reviewer",
+                "auto_generate_name": False,
+            },
+        )
+        events = _parse_sse(response.get_data())
+        assert events[-1]["event"] == "workflow_paused", events[-1]
+        run_id = str(events[-1]["workflow_run_id"])
+        message_id = events[-1]["message_id"]
+        conversation_id = events[-1]["conversation_id"]
+        assert events[-2]["message_id"] == message_id
+        with flask_app_with_containers.app_context():
+            assert db.session.get_one(WorkflowRunRoute, run_id).backend == "standalone"
+        with config_overrides_context(WORKFLOW_RUNTIME_BACKEND="legacy"):
+            history = client.get(
+                "/v1/messages", headers=headers, query_string={"user": "reviewer", "conversation_id": conversation_id}
+            ).get_json()
+            turn = history["data"][0]
+            assert turn["id"] == message_id
+            prefix = "".join(str(e["answer"]) for e in events if e["event"] == "message")
+            assert prefix.strip() == "Waiting."
+            assert turn["answer"] == prefix
+            assert len(turn["extra_contents"]) == 1
+            path = f"/v1/workflow/{run_id}/events"
+            snapshot = _parse_sse(client.get(path, headers=headers, query_string={"user": "reviewer"}).get_data())
+            assert snapshot[-1]["event"] == "workflow_paused"
+            started = [cast(dict[str, object], e["data"]) for e in snapshot if e["event"] == "node_started"]
+            assert [node["node_id"] for node in started] == ["s", "before", "h"]
+            form = cast(dict[str, object], snapshot[-2]["data"])
+            assert turn["extra_contents"][0]["form_definition"]["form_id"] == form["form_id"]
+            assert client.get(path, headers=headers, query_string={"user": "other"}).status_code == 404
+            following = client.get(
+                path, headers=headers, query_string={"user": "reviewer", "continue_on_pause": "true"}, buffered=False
+            )
+            # The Web App waits for the pause snapshot before enabling submission.
+            frames = iter(following.iter_encoded())
+            replayed: list[dict[str, object]] = []
+            while not replayed or replayed[-1]["event"] != "workflow_paused":
+                replayed.extend(_parse_sse(next(frames)))
+            assert [e["event"] for e in replayed].count("human_input_required") == 1
+            submitted = client.post(
+                f"/v1/form/human_input/{form['form_token']}",
+                headers=headers,
+                json={"user": "reviewer", "action": "approve", "inputs": {"note": "同意"}},
+            )
+            assert submitted.status_code == 200, submitted.get_data(as_text=True)
+            resumed = _parse_sse(b"".join(frames))
+            assert resumed[-1]["event"] == "message_end", resumed[-1].get("data")
+            assert resumed[-1]["message_id"] == message_id
+            assert resumed[-1]["conversation_id"] == conversation_id
+            assert [e["event"] for e in resumed].count("human_input_form_filled") == 1
+            assert all(e["event"] != "human_input_required" for e in resumed)
+            history = client.get(
+                "/v1/messages", headers=headers, query_string={"user": "reviewer", "conversation_id": conversation_id}
+            ).get_json()
+            assert len(history["data"]) == 1
+            answer = history["data"][0]["answer"]
+            assert answer.startswith(prefix)
+            assert answer.endswith("Approved: 同意")
+            assert answer.count("Waiting.") == 1
+            assert history["data"][0]["extra_contents"][0]["submitted"] is True
+
+        another = client.post(
+            "/v1/chat-messages",
+            headers=headers,
+            json={
+                "inputs": {},
+                "query": "cancel",
+                "response_mode": "streaming",
+                "user": "reviewer",
+                "conversation_id": conversation_id,
+            },
+        )
+        waiting = _parse_sse(another.get_data())[-1]
+        assert waiting["event"] == "workflow_paused"
+        with flask_app_with_containers.app_context():
+            assert db.session.get_one(WorkflowRunRoute, str(waiting["workflow_run_id"])).backend == "standalone"
+        stop_path = f"/v1/chat-messages/{waiting['task_id']}/stop"
+        for _ in range(2):
+            assert client.post(stop_path, headers=headers, json={"user": "reviewer"}).status_code == 200
+        history = client.get(
+            "/v1/messages", headers=headers, query_string={"user": "reviewer", "conversation_id": conversation_id}
+        ).get_json()
+        stopped = next(item for item in history["data"] if item["id"] == waiting["message_id"])
+        assert stopped["extra_contents"] == []
+        assert stopped["answer"] == prefix
+        with flask_app_with_containers.app_context():
+            assert db.session.get_one(WorkflowRun, str(waiting["workflow_run_id"])).status == "stopped"
+
+
+def test_service_api_approval_reconnect_and_rollback(
+    flask_app_with_containers: Flask,
+    test_client_with_containers: FlaskClient,
+    dedicated_runner: _DedicatedRunnerHandle | None,
+) -> None:
+    """Both response modes expose a usable form. Rollback must preserve its standalone resume owner."""
+    from libs.key_providers import generate_key_pair
+
+    if dedicated_runner is None:
+        pytest.skip("requires local Go runner and Graphon worker")
+    graph = _approval_graph()
+    seeded, _ = _seed_custom_published_app(
+        flask_app_with_containers, mode=AppMode.WORKFLOW, workflow_type=WorkflowType.WORKFLOW, graph=graph
+    )
+    with flask_app_with_containers.app_context():
+        tenant = db.session.get_one(Tenant, seeded.tenant_id)
+        tenant.encrypt_public_key = generate_key_pair(tenant.id)
+        db.session.commit()
+    headers = {"Authorization": f"Bearer {seeded.api_token}"}
+    client = test_client_with_containers
+    with config_overrides_context(
+        WORKFLOW_RUNTIME_BACKEND="apprunner",
+        APP_RUNNER_ENDPOINT=dedicated_runner.endpoint,
+        APP_RUNNER_RESUME_ENDPOINT=dedicated_runner.endpoint,
+        INNER_API_KEY=dedicated_runner.key,
+    ):
+        for mode in ("blocking", "streaming"):
+            response = client.post(
+                "/v1/workflows/run", headers=headers, json={"inputs": {}, "response_mode": mode, "user": "reviewer"}
+            )
+            assert response.status_code == 200
+            if mode == "blocking":
+                result = response.get_json()
+            else:
+                events = _parse_sse(response.get_data())
+                assert [event["event"] for event in events[-2:]] == ["human_input_required", "workflow_paused"]
+                result = events[-1]
+            data = result["data"]
+            assert isinstance(data, dict)
+            assert data["status"] == "paused", data.get("error")
+            reason = data["reasons"][0]
+            assert reason["inputs"]
+            assert reason["actions"]
+            assert reason["form_token"]
+            assert reason["expiration_time"]
+            assert reason["display_in_ui"]
+            run_id = result["workflow_run_id"]
+            with config_overrides_context(WORKFLOW_RUNTIME_BACKEND="legacy"):
+                path = f"/v1/workflow/{run_id}/events"
+                assert client.get(path, headers=headers, query_string={"user": "other"}).status_code == 404
+                paused = client.get(path, headers=headers, query_string={"user": "reviewer"})
+                assert _parse_sse(paused.get_data())[-1]["event"] == "workflow_paused"
+                following = client.get(
+                    path,
+                    headers=headers,
+                    query_string={"user": "reviewer", "continue_on_pause": "true"},
+                    buffered=False,
+                )
+                assert following.status_code == 200
+                submitted = client.post(
+                    f"/v1/form/human_input/{reason['form_token']}",
+                    headers=headers,
+                    json={"user": "reviewer", "action": "approve", "inputs": {"note": "同意"}},
+                )
+                assert submitted.status_code == 200, submitted.get_data(as_text=True)
+                assert _parse_sse(following.get_data())[-1]["event"] == "workflow_finished"
+                resumed = client.get(path, headers=headers, query_string={"user": "reviewer"})
+                finish = _parse_sse(resumed.get_data())[-1]
+                assert finish["event"] == "workflow_finished"
+                assert cast(dict[str, object], finish["data"])["outputs"] == {"note": "同意"}
+
+
+def test_service_api_moderation_and_historical_revision_fall_back_before_dispatch(
+    flask_app_with_containers: Flask, test_client_with_containers: FlaskClient
+) -> None:
+    """An unavailable runner cannot affect a moderated publication or a pinned historical request."""
+    graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [{"variable": "value", "label": "Value", "type": "text-input", "required": True}],
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "echo", "value_selector": ["s", "value"]}],
+                },
+            },
+        ],
+        "edges": [{"id": "e1", "source": "s", "target": "e", "sourceHandle": "source"}],
+    }
+    seeded, _ = _seed_custom_published_app(
+        flask_app_with_containers, mode=AppMode.WORKFLOW, workflow_type=WorkflowType.WORKFLOW, graph=graph
+    )
+    with flask_app_with_containers.app_context():
+        original = db.session.get_one(Workflow, seeded.workflow_id)
+        current = Workflow.new(
+            tenant_id=seeded.tenant_id,
+            app_id=seeded.app_id,
+            type=WorkflowType.WORKFLOW.value,
+            version="2026-12-29 11:00:00",
+            graph=original.graph,
+            features=json.dumps(
+                {
+                    "sensitive_word_avoidance": {
+                        "enabled": True,
+                        "type": "keywords",
+                        "config": {
+                            "keywords": "forbidden",
+                            "inputs_config": {"enabled": True, "preset_response": "Blocked"},
+                            "outputs_config": {"enabled": False, "preset_response": ""},
+                        },
+                    }
+                }
+            ),
+            created_by=original.created_by,
+            environment_variables=[],
+            conversation_variables=[],
+            rag_pipeline_variables=[],
+        )
+        db.session.add(current)
+        db.session.flush()
+        current_id = current.id
+        db.session.get_one(App, seeded.app_id).workflow_id = current_id
+        db.session.commit()
+
+    with config_overrides_context(WORKFLOW_RUNTIME_BACKEND="apprunner", APP_RUNNER_ENDPOINT="127.0.0.1:1"):
+        for path, revision in [
+            ("/v1/workflows/run", current_id),
+            (f"/v1/workflows/{seeded.workflow_id}/run", seeded.workflow_id),
+        ]:
+            response = test_client_with_containers.post(
+                path,
+                headers={"Authorization": f"Bearer {seeded.api_token}"},
+                json={"inputs": {"value": "hello 世界"}, "response_mode": "blocking", "user": "fallback"},
+            )
+            assert response.status_code == 200, response.get_data(as_text=True)
+            body = response.get_json()
+            assert body["data"]["outputs"] == {"echo": "hello 世界"}
+            with flask_app_with_containers.app_context():
+                run = db.session.get_one(WorkflowRun, body["workflow_run_id"])
+                assert run.workflow_id == revision
+                assert db.session.get(WorkflowRunRoute, run.id) is None
 
 
 def test_service_api_control_flow_and_partial_succeeded_across_runtimes(
@@ -1211,6 +1700,7 @@ def test_service_api_control_flow_and_partial_succeeded_across_runtimes(
         modes.append(RuntimeMode.DEDICATED)
 
     expected_outputs = {"items": ["item:v1", "item:v2"], "cnt": 3, "fallback": "fallback-ok"}
+    embedded_exceptions = None
     for mode in modes:
         seeded, _ = _seed_custom_published_app(
             flask_app_with_containers, mode=AppMode.WORKFLOW, workflow_type=WorkflowType.WORKFLOW, graph=graph
@@ -1267,11 +1757,19 @@ def test_service_api_control_flow_and_partial_succeeded_across_runtimes(
             fin_data = cast(dict[str, object], finished[0]["data"])
             assert fin_data["status"] == "partial-succeeded"
             assert fin_data["outputs"] == expected_outputs
+            for envelope in (body["data"], fin_data):
+                for key in ("created_at", "finished_at", "elapsed_time", "total_tokens", "total_steps"):
+                    assert envelope.get(key) is not None, key
 
         with flask_app_with_containers.app_context():
             run = db.session.get(WorkflowRun, block_run_id)
             assert run is not None
             assert run.status == WorkflowExecutionStatus.PARTIAL_SUCCEEDED
+            if mode == RuntimeMode.EMBEDDED:
+                assert run.exceptions_count > 0
+                embedded_exceptions = run.exceptions_count
+            else:
+                assert run.exceptions_count == embedded_exceptions
 
 
 def test_service_api_model_structured_output_moderation_and_billing_dedicated(
@@ -1421,13 +1919,20 @@ def test_service_api_model_structured_output_moderation_and_billing_dedicated(
         t1 = test_client_with_containers.post(
             "/v1/chat-messages",
             headers=chat_headers,
-            json={"inputs": {}, "query": "hi-mem", "response_mode": "blocking", "user": "m4-chat"},
+            json={
+                "inputs": {},
+                "query": "hi-mem",
+                "response_mode": "blocking",
+                "user": "m4-chat",
+                "auto_generate_name": False,
+            },
         )
         assert t1.status_code == 200, t1.get_data(as_text=True)
         b1 = t1.get_json()
         conv_id = b1["conversation_id"]
         msg1_id = b1["message_id"]
         assert b1["answer"] == "LLM(2):hi-mem"
+        assert b1["metadata"]["usage"]["total_tokens"] == 20
 
         # Turn 2: memory injects Turn 1 (message count grows from 2 -> 4)
         t2 = test_client_with_containers.post(
@@ -1887,9 +2392,7 @@ def test_web_app_and_explore_workflow_and_chatflow_across_runtimes(
             db.session.add(exp_wf)
             db.session.flush()
             exp_wf_app.workflow_id = exp_wf.id
-            exp_wf_installed = InstalledApp(
-                tenant_id=tenant.id, app_id=exp_wf_app.id, app_owner_tenant_id=tenant.id
-            )
+            exp_wf_installed = InstalledApp(tenant_id=tenant.id, app_id=exp_wf_app.id, app_owner_tenant_id=tenant.id)
             db.session.add(exp_wf_installed)
 
             # 4. Explore InstalledApp Chatflow (enable_api=False, enable_site=False)
@@ -1911,9 +2414,7 @@ def test_web_app_and_explore_workflow_and_chatflow_across_runtimes(
             db.session.add(exp_cf)
             db.session.flush()
             exp_cf_app.workflow_id = exp_cf.id
-            exp_cf_installed = InstalledApp(
-                tenant_id=tenant.id, app_id=exp_cf_app.id, app_owner_tenant_id=tenant.id
-            )
+            exp_cf_installed = InstalledApp(tenant_id=tenant.id, app_id=exp_cf_app.id, app_owner_tenant_id=tenant.id)
             db.session.add(exp_cf_installed)
 
             db.session.commit()
@@ -1998,6 +2499,16 @@ def test_web_app_and_explore_workflow_and_chatflow_across_runtimes(
             )
             assert r3.status_code == 200, r3.get_data(as_text=True)
             e3 = _parse_sse(r3.get_data())
+            for public_stream in (e1, e3):
+                nodes = [
+                    cast(dict[str, object], event["data"])
+                    for event in public_stream
+                    if event.get("event") == "node_finished"
+                ]
+                assert nodes
+                for node in nodes:
+                    for field in ("inputs", "outputs", "process_data", "execution_metadata", "error"):
+                        assert node.get(field) is None, field
             for t in threads:
                 t.join(timeout=15)
             f3 = [e for e in e3 if e.get("event") == "workflow_finished"]
@@ -2719,7 +3230,7 @@ def test_llm_env_secret_http_auth_and_mixed_workflow_tools_across_runtimes(
         assert resp.status_code == 200, resp.get_data(as_text=True)
         body = resp.get_json()
         data = body["data"]
-        assert data["status"] == "succeeded", data
+        assert data["status"] == "succeeded", data.get("error")
         outputs = data["outputs"]
         assert outputs["llm_out"] == "ENV_LLM(env-provider/env-model):mix-dedicated"
         assert outputs["http_status"] == 200

@@ -13,12 +13,12 @@ from redis.exceptions import LockNotOwnedError, RedisError
 from sqlalchemy.exc import SQLAlchemyError
 from typing_extensions import TypedDict
 
+from adapters.app_runner.remote_application import dispatch_remote
+from adapters.app_runner.selector import selected_trigger_request
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.app.layers.trigger_post_layer import TriggerPostLayer
-from core.app.runner.dispatch import dispatch_remote
-from core.app.runner.selector import selected_trigger_request
 from core.db.session_factory import session_factory
 from extensions.ext_redis import redis_client
 from models.enums import WorkflowTriggerStatus

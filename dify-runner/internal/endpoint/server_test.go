@@ -312,3 +312,49 @@ func TestBoundedAdmissionQueue(t *testing.T) {
 	}
 	s.Wait()
 }
+
+func TestDrainAllowsStoppingInFlightRun(t *testing.T) {
+	b := blocked{make(chan struct{})}
+	s := New("local", 99, b, 1, 5*time.Second)
+	ctx := context.Background()
+
+	if _, err := s.Start(ctx, request("inflight-1")); err != nil {
+		t.Fatal(err)
+	}
+	s.Drain()
+
+	stop := &app.StopRequest{RunId: "inflight-1", AppId: "app", ExpectedRunnerEpoch: s.Epoch}
+	if resp, err := s.Stop(ctx, stop); err != nil || !resp.Accepted {
+		t.Fatalf("stop during drain: %+v, %v", resp, err)
+	}
+	s.Wait()
+	st, err := s.GetRunStatus(ctx, &app.GetRunStatusRequest{RunId: "inflight-1", AppId: "app"})
+	if err != nil || st.Status != "STOPPED" {
+		t.Fatalf("expected STOPPED after drain wait, got %+v err=%v", st, err)
+	}
+}
+
+func TestDrainRejectsNewAdmissionsWhileInFlightCompletes(t *testing.T) {
+	b := blocked{make(chan struct{})}
+	s := New("local", 42, b, 1, time.Second)
+	ctx := context.Background()
+	if resp, err := s.Start(ctx, request("in-flight")); err != nil || !resp.Accepted {
+		t.Fatal(resp, err)
+	}
+	s.Drain()
+	hc, err := s.HealthCheck(ctx, &app.HealthCheckRequest{})
+	if err != nil || hc.Serving {
+		t.Fatalf("expected draining runner HealthCheck Serving=false, got %+v err=%v", hc, err)
+	}
+	if _, err := s.Start(ctx, request("rejected")); status.Code(err) != codes.Unavailable {
+		t.Fatalf("expected Unavailable during drain, got %v", err)
+	}
+	if st, err := s.GetRunStatus(ctx, &app.GetRunStatusRequest{AppId: "app", RunId: "in-flight"}); err != nil || st.Status != "RUNNING" {
+		t.Fatalf("expected in-flight GetRunStatus to keep serving during drain, got %+v err=%v", st, err)
+	}
+	close(b.release)
+	s.Wait()
+	if st, err := s.GetRunStatus(ctx, &app.GetRunStatusRequest{AppId: "app", RunId: "in-flight"}); err != nil || st.Status != "SUCCEEDED" {
+		t.Fatalf("expected in-flight run to settle SUCCEEDED after drain, got %+v err=%v", st, err)
+	}
+}

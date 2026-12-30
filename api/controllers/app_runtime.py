@@ -858,11 +858,19 @@ class RuntimeHost(
                 or request.expire_at_unix
                 or not 0 < request.last_seq < 2**63
                 or not 0 < len(request.checkpoint) <= 1 << 20
+                or len(request.partial_answer.encode()) > 2 << 20
+                or len(request.response_stream_filter_state.encode()) > 1 << 20
             ):
                 raise UnsupportedWorkflowError("Unsupported pause")
             trigger_delivery_id = str(UUID(request.trigger_delivery_id)) if request.trigger_delivery_id else ""
             pause_id, form_id = self._store.pause(
-                run, request.checkpoint, request.last_seq, request.node_id, trigger_delivery_id=trigger_delivery_id
+                run,
+                request.checkpoint,
+                request.last_seq,
+                request.node_id,
+                trigger_delivery_id=trigger_delivery_id,
+                partial_answer=request.partial_answer,
+                response_stream_filter_state=request.response_stream_filter_state,
             )
             return rt.PauseRunResponse(pause_id=pause_id, form_id=form_id)
 
@@ -906,12 +914,16 @@ class RuntimeHost(
                     pause_id=pause_id,
                     checkpoint=resume.checkpoint,
                     last_seq=resume.last_seq,
+                    previous_answer=resume.previous_answer,
+                    response_stream_filter_state=resume.response_stream_filter_state,
                     revision_bundle=bundle,
                     identity=rt.RunIdentity(
                         scope=request.identity.scope, end_user_id=run.end_user_id, attempt_id=resume.run.attempt_id
                     ),
                     context=rt.StartRunContext(
                         task_id=resume.run.task_id,
+                        conversation_id=resume.conversation_id,
+                        message_id=resume.message_id,
                         authorized_scope=request.identity.scope,
                         bundle_sha256=hashlib.sha256(bundle).digest(),
                         persist_node_executions=True,
@@ -1132,10 +1144,17 @@ class RuntimeHost(
                     completion_tokens=max(0, int(raw_usage.get("completion_tokens") or 0)),  # type: ignore[arg-type]
                     total_price=str(raw_usage.get("total_price") or "0"),
                     currency=str(raw_usage.get("currency") or "USD")[:16],
+                    latency=max(0.0, float(raw_usage.get("latency") or 0.0)),  # type: ignore[arg-type]
                 )
             self._store.finish(
                 run,
-                Result(terminal, _json_object(request.outputs_json), request.error, usage=usage),
+                Result(
+                    terminal,
+                    _json_object(request.outputs_json),
+                    request.error,
+                    usage=usage,
+                    exceptions_count=max(0, int(request.exceptions_count)),
+                ),
                 trigger_delivery_id=trigger_delivery_id,
             )
             return rt.Empty()

@@ -98,6 +98,88 @@ def is_standalone_pause_key(state_object_key: str) -> bool:
     return state_object_key.startswith(STANDALONE_PAUSE_KEY_PREFIX)
 
 
+def is_standalone_pausable_graph(graph_json: str, *, env_vars_json: str = "", allow_human_input: bool = True) -> bool:
+    """Single source of truth for HITL v2 standalone pausability shared by admission, publication, and pause/resume."""
+    if not allow_human_input:
+        return False
+    try:
+        if json.loads(env_vars_json or "{}"):
+            return False
+        doc = json.loads(graph_json)
+    except (TypeError, ValueError):
+        return False
+    if not isinstance(doc, Mapping):
+        return False
+    raw_nodes = doc.get("nodes")
+    raw_edges = doc.get("edges", [])
+    if not isinstance(raw_nodes, list) or not isinstance(raw_edges, list):
+        return False
+    nodes = [n for n in raw_nodes if isinstance(n, dict) and n.get("type") != CUSTOM_NOTE_NODE_TYPE]
+    hi_nodes: list[dict[str, JsonValue]] = []
+    for node in nodes:
+        data = node.get("data")
+        if not isinstance(data, dict):
+            return False
+        kind = data.get("type")
+        if kind == BuiltinNodeTypes.TOOL and data.get("provider_type") == ToolProviderKind.WORKFLOW:
+            return False
+        if kind == BuiltinNodeTypes.HUMAN_INPUT:
+            hi_nodes.append(node)
+    if len(hi_nodes) != 1:
+        return False
+    hi_node = hi_nodes[0]
+    hi_data = hi_node.get("data")
+    if not isinstance(hi_data, dict):
+        return False
+    # Reject container-nested HITL nodes (Iteration / Loop) so approval_execution root-frame invariant holds.
+    if hi_node.get("parentId") or hi_data.get("isInIteration") or hi_data.get("isInLoop"):
+        return False
+    # Reject concurrent parallel fan-outs so no sibling branch remains in ready_queue when HITL pauses.
+    seen_handles: set[tuple[str, str]] = set()
+    for edge in raw_edges:
+        if not isinstance(edge, dict):
+            continue
+        src = str(edge.get("source") or "")
+        handle = str(edge.get("sourceHandle") or "source")
+        if not src:
+            continue
+        if (src, handle) in seen_handles:
+            return False
+        seen_handles.add((src, handle))
+    if hi_data.get("version") != "2":
+        return False
+    user_actions = hi_data.get("user_actions")
+    if not isinstance(user_actions, list) or not 1 <= len(user_actions) <= 8:
+        return False
+    action_ids: set[str] = set()
+    for act in user_actions:
+        if not isinstance(act, dict) or not isinstance(act.get("id"), str) or not act["id"]:
+            return False
+        action_ids.add(act["id"])
+    if len(action_ids) != len(user_actions) or "__timeout" in action_ids:
+        return False
+    form_content = hi_data.get("form_content", "")
+    if not isinstance(form_content, str) or len(form_content.encode()) > 65536:
+        return False
+    timeout_val = hi_data.get("timeout", 3)
+    if not isinstance(timeout_val, int) or isinstance(timeout_val, bool) or not 1 <= timeout_val <= 365:
+        return False
+    # Reject legacy v1 delivery_methods or external email/IM delivery channels (RuntimeHost has no email/IM client).
+    if hi_data.get("delivery_methods"):
+        return False
+    debug_mode = hi_data.get("debug_mode")
+    if isinstance(debug_mode, dict) and (debug_mode.get("enabled") or debug_mode.get("channels")):
+        return False
+    recipients = hi_data.get("recipients_spec")
+    if recipients is not None:
+        if not isinstance(recipients, list) or not recipients:
+            return False
+        for rec in recipients:
+            if not isinstance(rec, dict) or rec.get("type") != "initiator":
+                return False
+    return True
+
+
 def secret_handle(hmac_key: str, run_id: str, var_name: str) -> str:
     """Derive a per-run unforgeable opaque handle so secret plaintext never leaves the host."""
     digest = hmac.new(hmac_key.encode(), f"{run_id}:{var_name}".encode(), hashlib.sha256).hexdigest()[:32]
@@ -215,6 +297,7 @@ class UsageSummary:
     completion_tokens: int = 0
     total_price: str = "0"
     currency: str = "USD"
+    latency: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -223,6 +306,7 @@ class Result:
     outputs: str
     error: str
     usage: UsageSummary | None = None
+    exceptions_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -788,6 +872,10 @@ class StandaloneResume:
     last_seq: int
     publication: Publication
     approval: ApprovalOutcome | None = None
+    conversation_id: str = ""
+    message_id: str = ""
+    previous_answer: str = ""
+    response_stream_filter_state: str = ""
 
 
 @dataclass(frozen=True)
@@ -816,7 +904,15 @@ class StartRunData:
 
 class RuntimeStore(Protocol):
     def pause(
-        self, run: Run, checkpoint: bytes, last_seq: int, node_id: str, *, trigger_delivery_id: str = ""
+        self,
+        run: Run,
+        checkpoint: bytes,
+        last_seq: int,
+        node_id: str,
+        *,
+        trigger_delivery_id: str = "",
+        partial_answer: str = "",
+        response_stream_filter_state: str = "",
     ) -> tuple[str, str]:
         """Persist the pause and return its ID plus the host-created form ID, empty for scheduling."""
         ...

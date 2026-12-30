@@ -12,6 +12,7 @@ from core.entities.execution_extra_content import (
     HumanInputFormDefinition,
     HumanInputFormSubmissionData,
 )
+from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
 from factories.human_input_v2_form_presentation import build_form_presentation, render_filled_content
 from libs.datetime_utils import to_utc_timestamp
@@ -77,7 +78,9 @@ def load_message_extra_contents(
                     reference.form_id,
                 )
                 continue
-            restored[reference] = _restore_v2_content(prepared, workflow_run_id=run_id, node_id=node_id)
+            # A non-submitted history entry prompts the Web App to reopen the approval.
+            if prepared.form.status in (HumanInputFormStatus.WAITING, HumanInputFormStatus.SUBMITTED):
+                restored[reference] = _restore_v2_content(prepared, workflow_run_id=run_id, node_id=node_id)
 
     resolved: list[list[ExecutionExtraContentDomainModel]] = []
     for message_contents in contents:
@@ -108,24 +111,30 @@ def _restore_v2_content(prepared: PreparedForm, *, workflow_run_id: str, node_id
         display_in_ui=prepared.form_token is not None,
         form_token=prepared.form_token.get_secret_value() if prepared.form_token is not None else None,
     )
-    submission = form.submission
-    submitted = None
-    if submission is not None:
-        action_text = next(
-            (action.title for action in form.resolved_form.actions if action.id == submission.selected_action_id),
-            submission.selected_action_id,
-        )
-        submitted = HumanInputFormSubmissionData(
-            node_id=node_id,
-            node_title=form.resolved_form.title,
-            rendered_content=render_filled_content(form.resolved_form, submission.normalized_submission_data),
-            action_id=submission.selected_action_id,
-            action_text=action_text,
-            submitted_data=submission.raw_submission_inputs,
-        )
+    submitted = restored_submission(prepared, node_id=node_id)
     return HumanInputContent(
         workflow_run_id=workflow_run_id,
-        submitted=submission is not None,
+        submitted=submitted is not None,
         form_definition=definition,
         form_submission_data=submitted,
+    )
+
+
+def restored_submission(prepared: PreparedForm, *, node_id: str) -> HumanInputFormSubmissionData | None:
+    """Project a run-owned decision for history or live replay without exposing the form grant."""
+    form = prepared.form
+    submission = form.submission
+    if submission is None:
+        return None
+    action_text = next(
+        (action.title for action in form.resolved_form.actions if action.id == submission.selected_action_id),
+        submission.selected_action_id,
+    )
+    return HumanInputFormSubmissionData(
+        node_id=node_id,
+        node_title=form.resolved_form.title,
+        rendered_content=render_filled_content(form.resolved_form, submission.normalized_submission_data),
+        action_id=submission.selected_action_id,
+        action_text=action_text,
+        submitted_data=submission.raw_submission_inputs,
     )

@@ -19,7 +19,7 @@ _PRELOAD_MODULES = [
 
 
 def supervise(
-    path: str, size: int, port: int, max_runs: int = DEFAULT_MAX_RUNS
+    path: str, size: int, runtime_target: int | str, max_runs: int = DEFAULT_MAX_RUNS
 ) -> None:
     mp.set_forkserver_preload(_PRELOAD_MODULES)
     ctx = mp.get_context("forkserver")
@@ -34,7 +34,8 @@ def supervise(
                 while len(workers) < size:
                     reader, writer = ctx.Pipe(duplex=False)
                     child = ctx.Process(
-                        target=serve, args=(listener, port, writer, max_runs)
+                        target=serve,
+                        args=(listener, runtime_target, writer, max_runs),
                     )
                     child.start()
                     workers[child.sentinel] = child
@@ -61,5 +62,8 @@ def supervise(
 
 
 if __name__ == "__main__":
+    raw_target: int | str = sys.argv[3]
+    if raw_target.isdigit():
+        raw_target = int(raw_target)
     max_runs = int(sys.argv[4]) if len(sys.argv) > 4 else DEFAULT_MAX_RUNS
-    supervise(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), max_runs)
+    supervise(sys.argv[1], int(sys.argv[2]), raw_target, max_runs)

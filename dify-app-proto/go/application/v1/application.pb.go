@@ -3276,6 +3276,7 @@ type InvokeResponse struct {
 	ConversationId string                 `protobuf:"bytes,15,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"`
 	MessageId      string                 `protobuf:"bytes,16,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
 	Answer         string                 `protobuf:"bytes,17,opt,name=answer,proto3" json:"answer,omitempty"`
+	MetadataJson   []byte                 `protobuf:"bytes,18,opt,name=metadata_json,json=metadataJson,proto3" json:"metadata_json,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -3427,6 +3428,13 @@ func (x *InvokeResponse) GetAnswer() string {
 		return x.Answer
 	}
 	return ""
+}
+
+func (x *InvokeResponse) GetMetadataJson() []byte {
+	if x != nil {
+		return x.MetadataJson
+	}
+	return nil
 }
 
 type StopRequest struct {
@@ -4441,7 +4449,7 @@ const file_dify_app_proto_application_v1_application_proto_rawDesc = "" +
 	"pause_type\x18\x01 \x01(\tR\tpauseType\x12\x17\n" +
 	"\anode_id\x18\x02 \x01(\tR\x06nodeId\x12!\n" +
 	"\fpayload_json\x18\x03 \x01(\fR\vpayloadJson\x12$\n" +
-	"\x0eexpire_at_unix\x18\x04 \x01(\x03R\fexpireAtUnix\"\xc2\x05\n" +
+	"\x0eexpire_at_unix\x18\x04 \x01(\x03R\fexpireAtUnix\"\xe7\x05\n" +
 	"\x0eInvokeResponse\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12!\n" +
@@ -4465,7 +4473,8 @@ const file_dify_app_proto_application_v1_application_proto_rawDesc = "" +
 	"\x0fconversation_id\x18\x0f \x01(\tR\x0econversationId\x12\x1d\n" +
 	"\n" +
 	"message_id\x18\x10 \x01(\tR\tmessageId\x12\x16\n" +
-	"\x06answer\x18\x11 \x01(\tR\x06answerB\x0f\n" +
+	"\x06answer\x18\x11 \x01(\tR\x06answer\x12#\n" +
+	"\rmetadata_json\x18\x12 \x01(\fR\fmetadataJsonB\x0f\n" +
 	"\r_elapsed_timeB\x0f\n" +
 	"\r_total_tokensB\x0e\n" +
 	"\f_total_stepsB\r\n" +

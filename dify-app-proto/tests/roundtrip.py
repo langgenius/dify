@@ -7,6 +7,7 @@ from dify_app_proto.application.v1 import application_pb2 as app
 from dify_app_proto.application.v1 import application_pb2_grpc as application
 from dify_app_proto.routing.v1 import routing_pb2 as routing
 from dify_app_proto.routing.v1 import routing_pb2_grpc as routing_rpc
+from dify_app_proto.runtime.client import GrpcRuntimeClient
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from dify_app_proto.runtime.v1 import runtime_pb2_grpc as runtime
 
@@ -26,7 +27,13 @@ class Endpoint(application.ApplicationServiceServicer):
         )
 
 
-class Host(runtime.ToolAndComputeServiceServicer):
+class Host(runtime.ToolAndComputeServiceServicer, runtime.ExecutionStateServiceServicer):
+    def FinishRun(self, request, context):
+        meta = dict(context.invocation_metadata())
+        assert meta.get("x-inner-api-key") == "test-inner-key"
+        assert request.exceptions_count == 2
+        return rt.Empty()
+
     def WriteToolFileStream(self, request_iterator, context):
         header = next(request_iterator).header
         size = sum(len(chunk.data) for chunk in request_iterator)
@@ -63,8 +70,10 @@ class ControlPlane(
 with ThreadPoolExecutor(max_workers=2) as pool:
     server = grpc.server(pool)
     control = ControlPlane()
+    host_servicer = Host()
     application.add_ApplicationServiceServicer_to_server(Endpoint(), server)
-    runtime.add_ToolAndComputeServiceServicer_to_server(Host(), server)
+    runtime.add_ToolAndComputeServiceServicer_to_server(host_servicer, server)
+    runtime.add_ExecutionStateServiceServicer_to_server(host_servicer, server)
     routing_rpc.add_SchedulerServiceServicer_to_server(control, server)
     routing_rpc.add_RouterServiceServicer_to_server(control, server)
     routing_rpc.add_RouteSinkServiceServicer_to_server(control, server)
@@ -129,5 +138,22 @@ with ThreadPoolExecutor(max_workers=2) as pool:
                 timeout=5,
             )
             assert resolved.found and resolved.route == route
+        rt_client = GrpcRuntimeClient(f"127.0.0.1:{port}", None, "test-inner-key")
+        try:
+            rt_client.state.FinishRun(
+                rt.FinishRunRequest(run_id="example", status="PARTIAL_SUCCEEDED", exceptions_count=2),
+                timeout=5,
+            )
+            assert rt_client.compute.WriteToolFileStream(
+                iter(
+                    [
+                        rt.WriteToolFileChunk(header=rt.ToolFileHeader(name="via-client")),
+                        rt.WriteToolFileChunk(data=b"hello"),
+                    ]
+                ),
+                timeout=5,
+            ) == rt.StoredFile(name="via-client", size_bytes=5)
+        finally:
+            rt_client.close()
     finally:
         server.stop(0).wait()

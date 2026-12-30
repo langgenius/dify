@@ -742,11 +742,51 @@ def test_console_snapshot_replays_node_details_without_exposing_them_by_default(
         assert all(finished[key] is None for key in ("inputs", "process_data", "outputs", "execution_metadata"))
 
 
+@pytest.mark.parametrize("close_on_pause", [True, False])
+def test_running_standalone_replay_follows_resume_only_when_requested(
+    monkeypatch: pytest.MonkeyPatch, close_on_pause: bool
+) -> None:
+    running = _build_workflow_run(WorkflowExecutionStatus.RUNNING)
+    running.task_id = "first"
+    paused = _build_workflow_run(WorkflowExecutionStatus.PAUSED)
+    paused.task_id = "first"
+    finished = _build_workflow_run(WorkflowExecutionStatus.SUCCEEDED)
+    finished.task_id = "second"
+    sessions = MagicMock()
+    sessions.return_value.__enter__.return_value.get.side_effect = [paused, finished]
+    replay = MagicMock(
+        side_effect=[
+            ({"event": name} for name in ("workflow_started", "workflow_paused")),
+            ({"event": name} for name in ("workflow_finished",)),
+        ]
+    )
+    monkeypatch.setattr("adapters.app_runner.remote_application.replay_remote", replay)
+    monkeypatch.setattr(service_module, "time", SimpleNamespace(monotonic=lambda: 0, sleep=lambda _: None))
+    events = list(
+        service_module._follow_standalone_run(
+            running,
+            session_maker=sessions,
+            chat=False,
+            detail=False,
+            close_on_pause=close_on_pause,
+            idle_timeout=30,
+            ping_interval=10,
+        )
+    )
+    expected = [{"event": "workflow_started"}, {"event": "workflow_paused"}]
+    if close_on_pause:
+        sessions.assert_not_called()
+    else:
+        expected.append({"event": "workflow_finished"})
+        assert replay.call_args.args[0] is finished
+    assert events == expected
+
+
 def test_build_workflow_event_stream_should_emit_ping_and_terminal_snapshot_event(
     monkeypatch: pytest.MonkeyPatch,
     unbound_session_factory: sessionmaker[Session],
 ) -> None:
-    # Arrange
+    monkeypatch.setattr(service_module, "is_standalone_run", lambda *_: False)
     workflow_run = _build_workflow_run(WorkflowExecutionStatus.PAUSED)
     topic = _Topic(_StaticSubscription())
     pause_entity = _PauseEntity(state=b"state")
@@ -843,6 +883,7 @@ def test_build_advanced_chat_snapshot_requires_conversation_context(
     expected_error: str,
 ) -> None:
     # Arrange
+    monkeypatch.setattr(service_module, "is_standalone_run", lambda *_: False)
     workflow_run = _build_workflow_run(WorkflowExecutionStatus.PAUSED)
     pause_entity = _PauseEntity(state=b"state")
     workflow_run_repo = SimpleNamespace(get_workflow_pause=MagicMock(return_value=pause_entity))
@@ -881,6 +922,7 @@ def test_build_non_suspended_advanced_chat_snapshot_uses_app_scoped_fallback(
     unbound_session_factory: sessionmaker[Session],
 ) -> None:
     # Arrange
+    monkeypatch.setattr(service_module, "is_standalone_run", lambda *_: False)
     workflow_run = _build_workflow_run(WorkflowExecutionStatus.RUNNING)
     workflow_run_repo = SimpleNamespace(get_workflow_pause=MagicMock())
     node_repo = SimpleNamespace(get_execution_snapshots_by_workflow_run=MagicMock(return_value=[]))
@@ -958,7 +1000,7 @@ def test_build_workflow_event_stream_should_emit_periodic_ping_and_stop_after_id
     )
     monkeypatch.setattr(service_module, "_start_buffering", MagicMock(return_value=buffer_state))
     time_values = cycle([0.0, 6.0, 21.0, 26.0])
-    monkeypatch.setattr(service_module.time, "time", lambda: next(time_values))
+    monkeypatch.setattr(service_module, "time", SimpleNamespace(time=lambda: next(time_values)))
 
     # Act
     events = list(

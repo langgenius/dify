@@ -20,10 +20,10 @@ from clients.agent_backend.errors import (
 from core.app.apps.exc import ModerationInvocationError
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.task_entities import AppBlockingResponse, AppStreamResponse
-from core.app.runner.events import application_events, stream_response
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from graphon.model_runtime.errors.invoke import InvokeError, InvokeRateLimitError
 from libs.exception import BaseHTTPException
+from services.app_runtime.events import simple_chat_metadata, stream_response
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +62,8 @@ class AppGenerateResponseConverter[TBlockingResponse: AppBlockingResponse](ABC):
         cls, stream: Iterable[AppStreamResponse], *, detail: bool
     ) -> Generator[ApplicationEvent]:
         """Return the local runner's typed stream for the caller's already authorized visibility level."""
+        from adapters.app_runner.embedded_application import application_events
+
         yield from application_events(
             stream, detail=detail, format_error=cls._error_to_stream_response, filter_metadata=cls._get_simple_metadata
         )
@@ -126,52 +128,9 @@ class AppGenerateResponseConverter[TBlockingResponse: AppBlockingResponse](ABC):
         raise NotImplementedError
 
     @classmethod
-    def _get_simple_metadata(cls, metadata: dict[str, Any]):
-        """
-        Get simple metadata.
-        :param metadata: metadata
-        :return:
-        """
-        # show_retrieve_source
-        updated_resources = []
-        if "retriever_resources" in metadata:
-            for resource in metadata["retriever_resources"]:
-                updated_resources.append(
-                    {
-                        "dataset_id": resource.get("dataset_id"),
-                        "knowledge_fs_citation": resource.get("knowledge_fs_citation"),
-                        "dataset_name": resource.get("dataset_name"),
-                        "document_id": resource.get("document_id"),
-                        "document_asset_id": resource.get("document_asset_id"),
-                        "segment_id": resource.get("segment_id", ""),
-                        "position": resource["position"],
-                        "data_source_type": resource.get("data_source_type"),
-                        "document_name": resource["document_name"],
-                        "document_revision": resource.get("document_revision"),
-                        "document_version": resource.get("document_version"),
-                        "score": resource["score"],
-                        "hit_count": resource.get("hit_count"),
-                        "word_count": resource.get("word_count"),
-                        "segment_position": resource.get("segment_position"),
-                        "index_node_hash": resource.get("index_node_hash"),
-                        "content": resource["content"],
-                        "page": resource.get("page"),
-                        "title": resource.get("title"),
-                        "files": resource.get("files"),
-                        "summary": resource.get("summary"),
-                    }
-                )
-            metadata["retriever_resources"] = updated_resources
-
-        # show annotation reply
-        if "annotation_reply" in metadata:
-            del metadata["annotation_reply"]
-
-        # show usage
-        if "usage" in metadata:
-            del metadata["usage"]
-
-        return metadata
+    def _get_simple_metadata(cls, metadata: dict[str, Any]) -> dict[str, Any]:
+        """Project the same public citations and metadata for both execution backends."""
+        return simple_chat_metadata(metadata)
 
     @classmethod
     def _error_to_stream_response(cls, e: Exception) -> dict[str, JsonValue]:

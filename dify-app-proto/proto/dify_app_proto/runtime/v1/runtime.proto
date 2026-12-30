@@ -177,6 +177,7 @@ message FinishRunRequest {
   string trigger_delivery_id = 5;
   bytes usage_json = 6;
   RunIdentity identity = 7;
+  uint32 exceptions_count = 8;
 }
 
 message NodeExecution {
@@ -289,6 +290,8 @@ message PauseRunRequest {
   string trigger_delivery_id = 7;
   uint64 last_seq = 8;
   RunIdentity identity = 9;
+  string partial_answer = 10; // Commit with the Chatflow pause and form reference.
+  string response_stream_filter_state = 11; // Graphon response progress, not client-visible.
 }
 
 message PauseRunResponse {
@@ -319,6 +322,9 @@ message ResumeContext {
   RunIdentity identity = 9;
   bytes revision_bundle = 10; // Pinned snapshot, independent of the current publication.
   FormOutcome form = 11;
+  // Persisted prefix for the same Chatflow message. Never re-emit it as a new chunk.
+  string previous_answer = 12;
+  string response_stream_filter_state = 13;
 }
 
 // Supplied exclusively by the host after checking a committed v2 form.

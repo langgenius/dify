@@ -1,6 +1,6 @@
 """Build the shared RuntimePolicy from available host adapters in one place."""
 
-from services.app_runtime import RuntimePolicy
+from ._host_contracts import RuntimePolicy
 
 
 def runtime_policy_from_config(

@@ -318,10 +318,12 @@ class AppTaskService:
             import grpc
             from dify_app_proto.routing.v1 import routing_pb2 as routing
 
-            from core.app.router.local import LocalRouter
-            from core.app.runner.remote import stop_remote
-            from core.app.scheduler.local import LocalScheduler
-            from core.app.scheduler.protocol import StaleRunnerEpochError
+            from adapters.app_runner.local_router import LocalRouter
+            from adapters.app_runner.local_scheduler import LocalScheduler
+            from adapters.app_runner.remote_application import stop_remote
+            from models.enums import WorkflowTriggerStatus
+            from models.trigger import WorkflowTriggerLog
+            from services.app_runtime.ports import StaleRunnerEpochError
 
             router = LocalRouter(session_factory=get_session_maker)
             resolved = router.resolve_run(
@@ -334,39 +336,78 @@ class AppTaskService:
             )
             if resolved.found and resolved.route.backend == routing.BACKEND_KIND_STANDALONE:
                 if run.status == WorkflowExecutionStatus.RUNNING:
+                    accepted = False
                     try:
-                        return stop_remote(
+                        accepted = stop_remote(
                             run,
                             router=router,
                             scheduler=LocalScheduler(router=router),
                             session_factory=get_session_maker,
                         )
-                    except (StaleRunnerEpochError, grpc.RpcError, RuntimeError, ValueError) as exc:
+                    except (StaleRunnerEpochError, grpc.RpcError, RuntimeError, ValueError, LookupError) as exc:
                         logger.warning(
                             "Standalone stop transport failed; settling orphaned RUNNING run_id=%s error=%s",
                             run.id,
                             type(exc).__name__,
                         )
-                        with get_session_maker().begin() as session:
-                            settled = session.execute(
-                                update(WorkflowRun)
+                    if accepted:
+                        return True
+                    with get_session_maker().begin() as session:
+                        now = naive_utc_now()
+                        elapsed = max(0.0, (now - run.created_at).total_seconds()) if run.created_at else 0.0
+                        settled = session.execute(
+                            update(WorkflowRun)
+                            .where(
+                                WorkflowRun.id == run.id,
+                                WorkflowRun.tenant_id == tenant_id,
+                                WorkflowRun.app_id == app_id,
+                                WorkflowRun.task_id == task_id,
+                                WorkflowRun.status == WorkflowExecutionStatus.RUNNING,
+                                WorkflowRun.stop_requested_at.is_not(None),
+                            )
+                            .values(
+                                status=WorkflowExecutionStatus.STOPPED,
+                                error="User requested stop",
+                                finished_at=now,
+                                elapsed_time=elapsed,
+                            )
+                        )
+                        did_settle = isinstance(settled, CursorResult) and settled.rowcount == 1
+                        if did_settle:
+                            session.execute(
+                                update(WorkflowTriggerLog)
                                 .where(
-                                    WorkflowRun.id == run.id,
-                                    WorkflowRun.tenant_id == tenant_id,
-                                    WorkflowRun.app_id == app_id,
-                                    WorkflowRun.task_id == task_id,
-                                    WorkflowRun.status == WorkflowExecutionStatus.RUNNING,
-                                    WorkflowRun.stop_requested_at.is_not(None),
+                                    WorkflowTriggerLog.workflow_run_id == run.id,
+                                    WorkflowTriggerLog.tenant_id == tenant_id,
+                                    WorkflowTriggerLog.app_id == app_id,
+                                    WorkflowTriggerLog.status.in_(
+                                        (WorkflowTriggerStatus.RUNNING, WorkflowTriggerStatus.PAUSED)
+                                    ),
                                 )
                                 .values(
-                                    status=WorkflowExecutionStatus.STOPPED,
+                                    status=WorkflowTriggerStatus.FAILED,
                                     error="User requested stop",
-                                    finished_at=naive_utc_now(),
+                                    finished_at=now,
                                 )
                             )
-                            return isinstance(settled, CursorResult) and settled.rowcount == 1
+                        return did_settle
                 else:
-                    # PAUSED standalone run was transitioned to STOPPED in SQL; notify runner best-effort.
+                    # PAUSED standalone run was transitioned to STOPPED in SQL; settle trigger log and notify runner.
+                    with get_session_maker().begin() as session:
+                        session.execute(
+                            update(WorkflowTriggerLog)
+                            .where(
+                                WorkflowTriggerLog.workflow_run_id == run.id,
+                                WorkflowTriggerLog.tenant_id == tenant_id,
+                                WorkflowTriggerLog.app_id == app_id,
+                                WorkflowTriggerLog.status == WorkflowTriggerStatus.PAUSED,
+                            )
+                            .values(
+                                status=WorkflowTriggerStatus.FAILED,
+                                error="User requested stop",
+                                finished_at=naive_utc_now(),
+                            )
+                        )
                     try:
                         stop_remote(
                             run,

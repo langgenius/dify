@@ -9,6 +9,7 @@ import (
 	"time"
 
 	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
+	rt "github.com/langgenius/dify/dify-app-proto/go/runtime/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -22,6 +23,9 @@ type session struct {
 	tenantID         string
 	appID            string
 	revisionID       string
+	identity         *rt.RunIdentity
+	hostClaimed      bool
+	hostSettled      bool
 	resume           []byte
 	resumed          bool
 	pauseID          string
@@ -30,7 +34,14 @@ type session struct {
 	partialSucceeded bool
 	exceptionsCount  int64
 	totalTokens      int64
+	totalSteps       int64
+	countedSteps     int64
+	hasReportedSteps bool
+	startedAt        time.Time
 	createdAt        int64
+	finishedAt       int64
+	elapsedTime      float64
+	metadataJSON     []byte
 	cancel           context.CancelFunc
 	mu               sync.Mutex
 	state            *app.RunStatusResponse
@@ -78,6 +89,7 @@ func (r *session) appendLocked(kind string, payload []byte) {
 		decoded.MessageId = r.state.MessageId
 		switch body := decoded.Event.(type) {
 		case *app.ApplicationEvent_NodeStarted:
+			r.countedSteps++
 			r.state.ActiveNodeIds = append(r.state.ActiveNodeIds, body.NodeStarted.GetNodeId())
 		case *app.ApplicationEvent_NodeFinished:
 			if i := slices.Index(r.state.ActiveNodeIds, body.NodeFinished.GetNodeId()); i >= 0 {
@@ -136,8 +148,19 @@ func (r *session) appendLocked(kind string, payload []byte) {
 	switch kind {
 	case "workflow_paused":
 		reasons, _ := json.Marshal([]json.RawMessage{r.state.PauseReasons[0].PayloadJson})
+		steps := r.countedSteps
+		if r.hasReportedSteps {
+			steps = r.totalSteps
+		}
 		paused := &app.WorkflowPaused{
-			WorkflowRunId: &event.RunId, Status: proto.String("paused"), PauseId: proto.String(r.pauseID), ReasonsJson: reasons,
+			WorkflowRunId: &event.RunId,
+			Status:        proto.String("paused"),
+			PauseId:       proto.String(r.pauseID),
+			ReasonsJson:   reasons,
+			CreatedAt:     proto.Int64(r.createdAt),
+			ElapsedTime:   proto.Float64(r.elapsedTime),
+			TotalTokens:   proto.Int64(r.totalTokens),
+			TotalSteps:    proto.Int64(steps),
 		}
 		if r.formID != "" {
 			paused.FormId = proto.String(r.formID)
@@ -145,7 +168,11 @@ func (r *session) appendLocked(kind string, payload []byte) {
 		}
 		event.Event = &app.ApplicationEvent_WorkflowPaused{WorkflowPaused: paused}
 	case "workflow_started":
-		start := &app.WorkflowStarted{Id: &event.RunId, Reason: proto.String("initial"), CreatedAt: proto.Int64(event.TimestampMs / 1000)}
+		created := event.TimestampMs / 1000
+		if r.createdAt > 0 {
+			created = r.createdAt
+		}
+		start := &app.WorkflowStarted{Id: &event.RunId, Reason: proto.String("initial"), CreatedAt: proto.Int64(created)}
 		if r.resumed {
 			start.Reason = proto.String("resumption")
 		}
@@ -155,18 +182,26 @@ func (r *session) appendLocked(kind string, payload []byte) {
 		event.Event = &app.ApplicationEvent_WorkflowStarted{WorkflowStarted: start}
 	case "workflow_finished", "workflow_failed", "workflow_stopped":
 		endStatus := strings.ReplaceAll(strings.ToLower(r.state.Status), "_", "-")
-		end := &app.WorkflowFinished{Id: &event.RunId, Status: proto.String(endStatus), OutputsJson: r.state.OutputsJson, FinishedAt: proto.Int64(event.TimestampMs / 1000)}
+		steps := r.countedSteps
+		if r.hasReportedSteps {
+			steps = r.totalSteps
+		}
+		end := &app.WorkflowFinished{
+			Id:              &event.RunId,
+			Status:          proto.String(endStatus),
+			OutputsJson:     r.state.OutputsJson,
+			CreatedAt:       proto.Int64(r.createdAt),
+			FinishedAt:      proto.Int64(r.finishedAt),
+			ElapsedTime:     proto.Float64(r.elapsedTime),
+			TotalTokens:     proto.Int64(r.totalTokens),
+			TotalSteps:      proto.Int64(steps),
+			ExceptionsCount: proto.Int64(r.exceptionsCount),
+		}
 		if r.revisionID != "" {
 			end.WorkflowId = proto.String(r.revisionID)
 		}
 		if r.state.Error != "" {
 			end.Error = proto.String(r.state.Error)
-		}
-		if r.exceptionsCount > 0 {
-			end.ExceptionsCount = proto.Int64(r.exceptionsCount)
-		}
-		if r.totalTokens > 0 {
-			end.TotalTokens = proto.Int64(r.totalTokens)
 		}
 		if len(r.state.OutputsJson) == 0 {
 			event.NullFields = append(event.NullFields, "outputs")
@@ -176,6 +211,7 @@ func (r *session) appendLocked(kind string, payload []byte) {
 		node := new(app.NodeEvent)
 		if json.Unmarshal(payload, node) == nil {
 			if kind == "node_started" {
+				r.countedSteps++
 				r.state.ActiveNodeIds = append(r.state.ActiveNodeIds, node.GetNodeId())
 				event.Event = &app.ApplicationEvent_NodeStarted{NodeStarted: node}
 			} else {
@@ -210,6 +246,10 @@ func (r *session) appendLocked(kind string, payload []byte) {
 func (r *session) emit(kind string, payload []byte) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if kind == "worker_settled" {
+		r.hostSettled = true
+		return
+	}
 	if kind == "workflow_paused" {
 		var pause struct {
 			ID   string `json:"pause_id"`
@@ -224,10 +264,21 @@ func (r *session) emit(kind string, payload []byte) {
 	}
 	if kind == "run_usage" {
 		var usage struct {
-			TotalTokens int64 `json:"total_tokens"`
+			TotalTokens int64           `json:"total_tokens"`
+			TotalSteps  *int64          `json:"total_steps"`
+			Metadata    json.RawMessage `json:"metadata"`
 		}
-		if json.Unmarshal(payload, &usage) == nil && usage.TotalTokens > 0 {
-			r.totalTokens = usage.TotalTokens
+		if json.Unmarshal(payload, &usage) == nil {
+			if usage.TotalTokens > 0 {
+				r.totalTokens = usage.TotalTokens
+			}
+			if usage.TotalSteps != nil && *usage.TotalSteps >= 0 {
+				r.totalSteps = *usage.TotalSteps
+				r.hasReportedSteps = true
+			}
+			if len(usage.Metadata) > 0 {
+				r.metadataJSON = append([]byte(nil), usage.Metadata...)
+			}
 		}
 		return
 	}
@@ -246,13 +297,21 @@ func (r *session) emit(kind string, payload []byte) {
 			TaskID         string `json:"task_id"`
 			ConversationID string `json:"conversation_id"`
 			MessageID      string `json:"message_id"`
+			Claimed        bool   `json:"claimed"`
 		}
 		if json.Unmarshal(payload, &ids) == nil {
+			if ids.Claimed || ids.TaskID != "" {
+				r.hostClaimed = true
+			}
 			if ids.TaskID != "" {
 				r.state.TaskId = ids.TaskID
 			}
-			r.state.ConversationId = ids.ConversationID
-			r.state.MessageId = ids.MessageID
+			if ids.ConversationID != "" {
+				r.state.ConversationId = ids.ConversationID
+			}
+			if ids.MessageID != "" {
+				r.state.MessageId = ids.MessageID
+			}
 			if ids.MessageID != "" && r.createdAt == 0 {
 				r.createdAt = time.Now().Unix()
 			}
@@ -279,9 +338,47 @@ func (r *session) seal(ctx context.Context) error {
 	return r.termination
 }
 
+// unsettledOutcome checks whether a host-claimed run failed or stopped before Python settled it.
+func (r *session) unsettledOutcome(err error) (string, string, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.hostClaimed || r.hostSettled || r.pauseID != "" {
+		return "", "", false
+	}
+	switch {
+	case r.termination == context.Canceled:
+		errMsg := ""
+		if err != nil && err != context.Canceled {
+			errMsg = err.Error()
+		}
+		return "STOPPED", errMsg, true
+	case r.termination == context.DeadlineExceeded:
+		errMsg := "execution deadline exceeded"
+		if err != nil && err != context.DeadlineExceeded && err.Error() != errMsg {
+			errMsg += ": " + err.Error()
+		}
+		return "FAILED", errMsg, true
+	case err != nil:
+		return "FAILED", err.Error(), true
+	default:
+		return "", "", false
+	}
+}
+
 func (r *session) finish(outputs []byte, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	now := time.Now()
+	if r.createdAt == 0 {
+		r.createdAt = now.Unix()
+	}
+	r.finishedAt = max(now.Unix(), r.createdAt)
+	if !r.startedAt.IsZero() {
+		r.elapsedTime = max(0, now.Sub(r.startedAt).Seconds())
+	}
+	if !r.hasReportedSteps {
+		r.totalSteps = r.countedSteps
+	}
 	kind := "workflow_finished"
 	switch {
 	case r.termination == context.Canceled:
@@ -298,6 +395,7 @@ func (r *session) finish(outputs []byte, err error) {
 		r.state.Status, kind, r.state.Error = "FAILED", "workflow_failed", err.Error()
 	case r.pauseID != "":
 		r.state.Status, kind = "PAUSED", "workflow_paused"
+		r.finishedAt = 0
 		fields := map[string]string{"pause_id": r.pauseID, "type": "scheduled_pause"}
 		if r.formID != "" {
 			fields["type"], fields["form_id"], fields["node_id"], fields["form_version"] = "hitl_required", r.formID, r.formNode, "2"
@@ -326,8 +424,9 @@ func (r *session) finish(outputs []byte, err error) {
 	}{r.state.Status, r.state.OutputsJson, r.state.Error, r.pauseID, r.formID})
 	r.appendLocked(kind, payload)
 	if r.state.MessageId != "" && (r.state.Status == "SUCCEEDED" || r.state.Status == "PARTIAL_SUCCEEDED" || r.state.Status == "STOPPED") {
-		if r.createdAt == 0 {
-			r.createdAt = time.Now().Unix()
+		metaBytes := r.metadataJSON
+		if len(metaBytes) == 0 {
+			metaBytes = []byte(`{}`)
 		}
 		msgEnd := &app.ApplicationEvent{
 			EventType: "message_end",
@@ -335,7 +434,7 @@ func (r *session) finish(outputs []byte, err error) {
 			Event: &app.ApplicationEvent_MessageEnd{
 				MessageEnd: &app.MessageEvent{
 					Id:           proto.String(r.state.MessageId),
-					MetadataJson: []byte(`{}`),
+					MetadataJson: metaBytes,
 				},
 			},
 		}
@@ -345,6 +444,39 @@ func (r *session) finish(outputs []byte, err error) {
 		}
 	}
 	close(r.done)
+}
+
+func (r *session) invokeResponse() *app.InvokeResponse {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st := proto.Clone(r.state).(*app.RunStatusResponse)
+	steps := r.countedSteps
+	if r.hasReportedSteps {
+		steps = r.totalSteps
+	}
+	resp := &app.InvokeResponse{
+		RunId:          st.RunId,
+		TaskId:         st.TaskId,
+		WorkflowId:     st.WorkflowId,
+		State:          st.State,
+		Status:         st.Status,
+		OutputsJson:    st.OutputsJson,
+		Error:          st.Error,
+		PauseReasons:   st.PauseReasons,
+		PausedNodes:    st.PausedNodes,
+		ConversationId: st.ConversationId,
+		MessageId:      st.MessageId,
+		Answer:         st.AccumulatedAnswer,
+		MetadataJson:   append([]byte(nil), r.metadataJSON...),
+		ElapsedTime:    proto.Float64(r.elapsedTime),
+		TotalTokens:    proto.Int64(r.totalTokens),
+		TotalSteps:     proto.Int64(steps),
+		CreatedAt:      proto.Int64(r.createdAt),
+	}
+	if st.Status != "PAUSED" && r.finishedAt > 0 {
+		resp.FinishedAt = proto.Int64(r.finishedAt)
+	}
+	return resp
 }
 
 func (r *session) snapshot() *app.RunStatusResponse {

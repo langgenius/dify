@@ -371,6 +371,7 @@ message InvokeResponse {
   string conversation_id = 15;
   string message_id = 16;
   string answer = 17;
+  bytes metadata_json = 18;
 }
 
 // The status string remains the uppercase spelling for existing clients.

@@ -36,10 +36,58 @@ class _TerminalPause(NamedTuple):
 
 @shared_task(name="human_input_form_timeout.check_and_resume", queue="schedule_executor")
 def check_and_handle_human_input_timeouts(limit: int = 100) -> None:
-    """Recover legacy terminal pauses and fan out independent v2 timeout tasks."""
+    """Recover legacy terminal pauses, reconcile unconfirmed standalone v2 pauses, and fan out v2 timeouts."""
     session_maker = session_factory.get_session_maker()
     _handle_legacy_human_input_timeouts(limit, session_maker=session_maker)
     _enqueue_human_input_v2_timeouts(limit, session_maker=session_maker)
+    _reconcile_standalone_v2_pauses(limit, session_maker=session_maker)
+
+
+def _reconcile_standalone_v2_pauses(limit: int, *, session_maker: sessionmaker[Session]) -> None:
+    """Read detached terminal form facts, then retry outside SQL; the host fences the exact pause on claim."""
+    from extensions.application_services.app_runner import dispatch_approval
+    from models.human_input_v2 import HumanInputForm as HumanInputV2Form
+    from services.app_runtime import STANDALONE_PAUSE_KEY_PREFIX
+    from services.human_input_v2.resume import StandaloneApproval
+
+    with session_maker() as session:
+        rows = session.execute(
+            select(
+                WorkflowRun.tenant_id,
+                WorkflowRun.app_id,
+                WorkflowRun.workflow_id,
+                WorkflowRun.id,
+                WorkflowPause.id,
+                WorkflowRun.created_by,
+                WorkflowPause.state_object_key,
+                HumanInputV2Form.id,
+            )
+            .join(WorkflowPause, WorkflowPause.workflow_run_id == WorkflowRun.id)
+            .join(HumanInputV2Form, HumanInputV2Form.workflow_run_id == WorkflowRun.id)
+            .where(
+                WorkflowRun.status == WorkflowExecutionStatus.PAUSED,
+                WorkflowRun.stop_requested_at.is_(None),
+                WorkflowPause.workflow_id == WorkflowRun.workflow_id,
+                WorkflowPause.resumed_at.is_(None),
+                WorkflowPause.state_object_key.startswith(STANDALONE_PAUSE_KEY_PREFIX),
+                HumanInputV2Form.tenant_id == WorkflowRun.tenant_id,
+                HumanInputV2Form.app_id == WorkflowRun.app_id,
+                HumanInputV2Form.status.in_((HumanInputFormStatus.SUBMITTED, HumanInputFormStatus.TIMEOUT)),
+            )
+            .order_by(WorkflowRun.created_at.asc())
+            .limit(limit)
+        ).all()
+    for tenant_id, app_id, revision, run_id, pause_id, actor, key, form_id in rows:
+        target = StandaloneApproval(tenant_id, app_id, revision, run_id, pause_id, actor, key)
+        try:
+            dispatch_approval(target, frozenset({form_id}), session_factory=session_maker)
+        except Exception:
+            logger.warning(
+                "Standalone HITL v2 reconciliation dispatch failed run_id=%s pause_id=%s",
+                target.run_id,
+                target.pause_id,
+                exc_info=True,
+            )
 
 
 def _enqueue_human_input_v2_timeouts(limit: int, *, session_maker: sessionmaker[Session]) -> None:

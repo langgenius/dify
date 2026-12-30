@@ -3,6 +3,7 @@
 import base64
 import contextvars
 import hashlib
+import ipaddress
 import json
 import os
 import queue
@@ -31,6 +32,54 @@ from .execution import execute
 DEFAULT_MAX_RUNS = 200
 DEFAULT_MAX_RSS_BYTES = 512 << 20
 _THREAD_JOIN_TIMEOUT_S = 2.0
+
+
+def _resolve_runtime_target(target: int | str) -> str:
+    """Normalize legacy integer port or decoupled host:port runtime target."""
+    if not target or target == "0":
+        return ""
+    if isinstance(target, int):
+        return f"127.0.0.1:{target}" if target > 0 else ""
+    text = str(target).strip()
+    if not text or text == "0":
+        return ""
+    if text.isdigit():
+        port_num = int(text)
+        return f"127.0.0.1:{port_num}" if port_num > 0 else ""
+    return text
+
+
+def _is_loopback_target(endpoint: str) -> bool:
+    if endpoint.startswith("[") and "]:" in endpoint:
+        host = endpoint[1 : endpoint.index("]:")]
+    else:
+        host, sep, _ = endpoint.rpartition(":")
+        if not sep:
+            return False
+    if host == "localhost":
+        return True
+    with suppress(ValueError):
+        return ipaddress.ip_address(host).is_loopback
+    return False
+
+
+def _open_runtime_client(endpoint: str, inner_key: str):
+    """Open an authenticated gRPC runtime channel supporting loopback, TLS, or isolated insecure networks."""
+    import grpc
+    from dify_app_proto.runtime.client import GrpcRuntimeClient
+
+    tls_ca = os.environ.get("DIFY_RUNTIME_TLS_CA", "").strip()
+    allow_insecure = os.environ.get("DIFY_RUNTIME_ALLOW_INSECURE", "").strip() == "1"
+    if tls_ca:
+        with open(tls_ca, "rb") as ca_file:
+            creds = grpc.ssl_channel_credentials(root_certificates=ca_file.read())
+    elif _is_loopback_target(endpoint):
+        creds = grpc.local_channel_credentials()
+    elif allow_insecure:
+        creds = None
+    else:
+        creds = grpc.ssl_channel_credentials()
+    return grpc, GrpcRuntimeClient(endpoint, creds, inner_key)
 
 
 def _current_rss_bytes() -> int:
@@ -74,6 +123,8 @@ def run_graph(
     save_nodes=None,
     bundle=None,
     checkpoint: bytes = b"",
+    previous_answer: str = "",
+    response_stream_filter_state: str = "",
 ) -> tuple[str, dict, threading.Thread, str]:
     # The control thread remains responsive even if Graphon is blocked in a node.
     events = queue.Queue(maxsize=32)
@@ -93,6 +144,8 @@ def run_graph(
                 capabilities=capabilities,
                 bundle=bundle,
                 checkpoint=checkpoint,
+                previous_answer=previous_answer,
+                response_stream_filter_state=response_stream_filter_state,
             )
         except Exception:  # noqa: BLE001 - Graphon errors can contain user inputs and env values.
             events.put(("workflow_failed", {"error": "invalid workflow or inputs"}))
@@ -104,7 +157,7 @@ def run_graph(
     public_events = 0
     pending: list[rt.NodeExecution] = []
     children: dict[str, list[rt.NodeExecution]] = {}
-    answer_chunks: list[str] = []
+    answer_chunks: list[str] = [previous_answer]
 
     def _track_answer(event_pb: ApplicationEvent) -> None:
         variant = event_pb.WhichOneof("event")
@@ -143,8 +196,7 @@ def run_graph(
             variant = event_pb.WhichOneof("event")
             if save_nodes and variant == "node_started":
                 node_exec_id = event_pb.node_started.id
-                if node_exec_id not in indices:
-                    indices[node_exec_id] = offset + len(indices) + 1
+                indices.setdefault(node_exec_id, offset + len(indices) + 1)
             elif save_nodes and variant == "node_finished":
                 node = event_pb.node_finished
                 if node.id in indices:
@@ -192,7 +244,11 @@ def run_graph(
             )
             continue
         if save_nodes and kind == "node_started":
-            indices[payload["id"]] = offset + len(indices) + 1
+            # A child listener runs on the tool thread and can beat the parent's
+            # queued public start event. Reserve its parent index before the child.
+            if parent_id := payload.get("parent_execution_id"):
+                indices.setdefault(parent_id, offset + len(indices) + 1)
+            indices.setdefault(payload["id"], offset + len(indices) + 1)
         if save_nodes and kind in ("node_finished", "node_failed"):
             entry = rt.NodeExecution(
                 execution_id=payload["id"],
@@ -243,7 +299,7 @@ def authorized(request: InvokeRequest, context: rt.StartRunContext) -> bool:
 def handle(
     conn: socket.socket,
     request: InvokeRequest,
-    port: int,
+    port: int | str,
     raw_bundle: bytes,
     *,
     prewarmed_client=None,
@@ -253,6 +309,8 @@ def handle(
     # Import gRPC only in a child, after fork. No channels or gRPC threads
     # are inherited from the forkserver.
     # Returns True only when the run settled cleanly and the worker is safe to reuse.
+    runtime_endpoint = _resolve_runtime_target(port)
+    hosted = bool(runtime_endpoint or prewarmed_client is not None)
     with ExitStack() as resources:
         client = prewarmed_client
         grpc_mod = grpc_module
@@ -267,22 +325,16 @@ def handle(
             end_user_id=request.actor.user_id,
         )
         claimed = False
-        settled = False
+        finish_attempted = False
         run_thread: threading.Thread | None = None
         partial_answer = ""
         context = rt.StartRunContext()
         if client is not None:
             if not keep_client_open:
                 resources.callback(client.close)
-        elif port:
-            import grpc
-            from dify_app_proto.runtime.client import GrpcRuntimeClient
-
-            grpc_mod = grpc
-            client = GrpcRuntimeClient(
-                f"127.0.0.1:{port}",
-                grpc.local_channel_credentials(),
-                os.environ.pop("INNER_API_KEY"),
+        elif runtime_endpoint:
+            grpc_mod, client = _open_runtime_client(
+                runtime_endpoint, os.environ.pop("INNER_API_KEY")
             )
             resources.callback(client.close)
 
@@ -304,7 +356,7 @@ def handle(
                 bundle = rt.RevisionBundle.FromString(raw_bundle)
                 if request.revision_id:
                     if (
-                        not port
+                        not hosted
                         or request.inline_dsl
                         or bundle.revision_id != request.revision_id
                         or not bundle.dsl
@@ -383,6 +435,18 @@ def handle(
                         return False
 
             try:
+                if client and claimed:
+                    conn.sendall(
+                        encode(
+                            "run_context",
+                            {
+                                "conversation_id": context.conversation_id,
+                                "message_id": context.message_id,
+                                "task_id": context.task_id,
+                                "claimed": True,
+                            },
+                        )
+                    )
                 if early_error:
                     kind, payload = "workflow_failed", {"error": early_error}
                 else:
@@ -392,17 +456,6 @@ def handle(
                             allowed
                             and context.bundle_sha256
                             == hashlib.sha256(raw_bundle).digest()
-                        )
-                    if client and allowed:
-                        conn.sendall(
-                            encode(
-                                "run_context",
-                                {
-                                    "conversation_id": context.conversation_id,
-                                    "message_id": context.message_id,
-                                    "task_id": context.task_id,
-                                },
-                            )
                         )
                     if allowed:
 
@@ -622,6 +675,8 @@ def handle(
                                 else None,
                                 bundle=bundle,
                                 checkpoint=resume.checkpoint if resume else b"",
+                                previous_answer=resume.previous_answer if resume else "",
+                                response_stream_filter_state=resume.response_stream_filter_state if resume else "",
                             )
                         except (KeyError, ValueError, RuntimeError):
                             kind, payload = (
@@ -674,13 +729,17 @@ def handle(
                             node_id=payload.get("node_id", ""),
                             checkpoint=payload["checkpoint"],
                             last_seq=payload["last_seq"],
+                            partial_answer=partial_answer if context.message_id else "",
+                            response_stream_filter_state=payload.get("response_stream_filter_state", ""),
+                            trigger_delivery_id=request.trigger_delivery_id,
                         ),
                         timeout=5,
                     )
                 except grpc_mod.RpcError:
                     kind, payload = "workflow_failed", {"error": "PauseRun failed"}
                 else:
-                    settled = True
+                    finish_attempted = True
+                    conn.sendall(encode("worker_settled", {}))
                     conn.sendall(
                         encode(
                             "workflow_paused",
@@ -693,16 +752,19 @@ def handle(
                     )
                     return decision == b"C" and _thread_exited_cleanly(run_thread)
             finish_ok = True
+            frame_payload: dict[str, object] = {}
+            if kind == "workflow_finished":
+                frame_payload["outputs"] = payload.get("outputs", {})
+            elif kind == "workflow_failed":
+                frame_payload["error"] = payload.get("error", "")
             try:
-                frame = encode(kind, payload)
+                frame = encode(kind, frame_payload)
                 if len(frame) >= 3 << 20:
                     raise ValueError("oversized result")
             except (ValueError, TypeError):
                 finish_ok = False
-                kind, payload = (
-                    "workflow_failed",
-                    {"error": "invalid or oversized result"},
-                )
+                kind = "workflow_failed"
+                payload = {"error": "invalid or oversized result"}
                 frame = encode(kind, payload)
             if client and claimed:
                 # Mirror embedded chatflow stop/failure behavior: persist any already-streamed
@@ -735,7 +797,8 @@ def handle(
                     "workflow_failed": "FAILED",
                     "workflow_stopped": "STOPPED",
                 }
-                settled = True
+                exceptions_count = max(0, int(payload.get("exceptions_count", 0)))
+                finish_attempted = True
                 try:
                     usage_bytes = (
                         json.dumps(payload["usage"], ensure_ascii=False).encode()
@@ -748,28 +811,34 @@ def handle(
                             run_id=request.run_id,
                             trigger_delivery_id=request.trigger_delivery_id,
                             status=statuses[kind],
-                            error=payload.get("error", ""),
+                            error=str(payload.get("error", "")),
                             outputs_json=json.dumps(
                                 payload["outputs"], ensure_ascii=False
                             ).encode()
                             if "outputs" in payload
                             else b"",
                             usage_json=usage_bytes,
+                            exceptions_count=exceptions_count,
                         ),
                         timeout=5,
                     )
+                    if decision:
+                        conn.sendall(encode("worker_settled", {}))
                 except grpc_mod.RpcError:
                     finish_ok = False
                     frame = encode("workflow_failed", {"error": "FinishRun failed"})
             if decision:
-                if kind == "workflow_finished" and isinstance(
-                    payload.get("usage"), dict
-                ):
+                usage_frame: dict[str, object] = {}
+                if isinstance(payload.get("usage"), dict):
                     total_tokens = int(payload["usage"].get("total_tokens", 0))
                     if total_tokens > 0:
-                        conn.sendall(
-                            encode("run_usage", {"total_tokens": total_tokens})
-                        )
+                        usage_frame["total_tokens"] = total_tokens
+                if payload.get("total_steps") is not None:
+                    usage_frame["total_steps"] = int(payload["total_steps"])
+                if isinstance(payload.get("chat_metadata"), dict) and payload["chat_metadata"]:
+                    usage_frame["metadata"] = payload["chat_metadata"]
+                if usage_frame:
+                    conn.sendall(encode("run_usage", usage_frame))
                 if (
                     kind == "workflow_finished"
                     and payload.get("status") == "PARTIAL_SUCCEEDED"
@@ -793,7 +862,7 @@ def handle(
                 and _thread_exited_cleanly(run_thread)
             )
         finally:
-            if client and claimed and not settled:
+            if client and claimed and not finish_attempted:
                 with suppress(Exception):
                     client.state.FinishRun(
                         rt.FinishRunRequest(
@@ -809,7 +878,7 @@ def handle(
 
 def serve(
     listener: socket.socket,
-    port: int,
+    port: int | str,
     ready: Connection,
     max_runs: int = DEFAULT_MAX_RUNS,
     max_rss_bytes: int = DEFAULT_MAX_RSS_BYTES,
@@ -818,15 +887,10 @@ def serve(
     # and BEFORE accepting requests, scrubbing INNER_API_KEY from os.environ once.
     prewarmed_client = None
     grpc_mod = None
-    if port:
-        import grpc
-        from dify_app_proto.runtime.client import GrpcRuntimeClient
-
-        grpc_mod = grpc
-        prewarmed_client = GrpcRuntimeClient(
-            f"127.0.0.1:{port}",
-            grpc.local_channel_credentials(),
-            os.environ.pop("INNER_API_KEY"),
+    runtime_endpoint = _resolve_runtime_target(port)
+    if runtime_endpoint:
+        grpc_mod, prewarmed_client = _open_runtime_client(
+            runtime_endpoint, os.environ.pop("INNER_API_KEY")
         )
     ready.send_bytes(b"ready")
     ready.close()
@@ -852,7 +916,7 @@ def serve(
                         reusable = handle(
                             conn,
                             InvokeRequest.FromString(raw),
-                            port,
+                            runtime_endpoint,
                             bundle,
                             prewarmed_client=prewarmed_client,
                             grpc_module=grpc_mod,

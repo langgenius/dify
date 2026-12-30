@@ -459,12 +459,14 @@ class FinishRunRequest(google.protobuf.message.Message):
     TRIGGER_DELIVERY_ID_FIELD_NUMBER: builtins.int
     USAGE_JSON_FIELD_NUMBER: builtins.int
     IDENTITY_FIELD_NUMBER: builtins.int
+    EXCEPTIONS_COUNT_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     status: builtins.str
     outputs_json: builtins.bytes
     error: builtins.str
     trigger_delivery_id: builtins.str
     usage_json: builtins.bytes
+    exceptions_count: builtins.int
     @property
     def identity(self) -> global___RunIdentity: ...
     def __init__(
@@ -477,9 +479,10 @@ class FinishRunRequest(google.protobuf.message.Message):
         trigger_delivery_id: builtins.str = ...,
         usage_json: builtins.bytes = ...,
         identity: global___RunIdentity | None = ...,
+        exceptions_count: builtins.int = ...,
     ) -> None: ...
     def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["error", b"error", "identity", b"identity", "outputs_json", b"outputs_json", "run_id", b"run_id", "status", b"status", "trigger_delivery_id", b"trigger_delivery_id", "usage_json", b"usage_json"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["error", b"error", "exceptions_count", b"exceptions_count", "identity", b"identity", "outputs_json", b"outputs_json", "run_id", b"run_id", "status", b"status", "trigger_delivery_id", b"trigger_delivery_id", "usage_json", b"usage_json"]) -> None: ...
 
 global___FinishRunRequest = FinishRunRequest
 
@@ -883,6 +886,8 @@ class PauseRunRequest(google.protobuf.message.Message):
     TRIGGER_DELIVERY_ID_FIELD_NUMBER: builtins.int
     LAST_SEQ_FIELD_NUMBER: builtins.int
     IDENTITY_FIELD_NUMBER: builtins.int
+    PARTIAL_ANSWER_FIELD_NUMBER: builtins.int
+    RESPONSE_STREAM_FILTER_STATE_FIELD_NUMBER: builtins.int
     run_id: builtins.str
     checkpoint: builtins.bytes
     pause_type: builtins.str
@@ -891,6 +896,10 @@ class PauseRunRequest(google.protobuf.message.Message):
     expire_at_unix: builtins.int
     trigger_delivery_id: builtins.str
     last_seq: builtins.int
+    partial_answer: builtins.str
+    """Commit with the Chatflow pause and form reference."""
+    response_stream_filter_state: builtins.str
+    """Graphon response progress, not client-visible."""
     @property
     def identity(self) -> global___RunIdentity: ...
     def __init__(
@@ -905,9 +914,11 @@ class PauseRunRequest(google.protobuf.message.Message):
         trigger_delivery_id: builtins.str = ...,
         last_seq: builtins.int = ...,
         identity: global___RunIdentity | None = ...,
+        partial_answer: builtins.str = ...,
+        response_stream_filter_state: builtins.str = ...,
     ) -> None: ...
     def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["checkpoint", b"checkpoint", "expire_at_unix", b"expire_at_unix", "identity", b"identity", "last_seq", b"last_seq", "node_id", b"node_id", "pause_type", b"pause_type", "payload_json", b"payload_json", "run_id", b"run_id", "trigger_delivery_id", b"trigger_delivery_id"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["checkpoint", b"checkpoint", "expire_at_unix", b"expire_at_unix", "identity", b"identity", "last_seq", b"last_seq", "node_id", b"node_id", "partial_answer", b"partial_answer", "pause_type", b"pause_type", "payload_json", b"payload_json", "response_stream_filter_state", b"response_stream_filter_state", "run_id", b"run_id", "trigger_delivery_id", b"trigger_delivery_id"]) -> None: ...
 
 global___PauseRunRequest = PauseRunRequest
 
@@ -980,6 +991,8 @@ class ResumeContext(google.protobuf.message.Message):
     IDENTITY_FIELD_NUMBER: builtins.int
     REVISION_BUNDLE_FIELD_NUMBER: builtins.int
     FORM_FIELD_NUMBER: builtins.int
+    PREVIOUS_ANSWER_FIELD_NUMBER: builtins.int
+    RESPONSE_STREAM_FILTER_STATE_FIELD_NUMBER: builtins.int
     revision_id: builtins.str
     checkpoint: builtins.bytes
     last_seq: builtins.int
@@ -990,6 +1003,9 @@ class ResumeContext(google.protobuf.message.Message):
     pause_id: builtins.str
     revision_bundle: builtins.bytes
     """Pinned snapshot, independent of the current publication."""
+    previous_answer: builtins.str
+    """Persisted prefix for the same Chatflow message. Never re-emit it as a new chunk."""
+    response_stream_filter_state: builtins.str
     @property
     def context(self) -> global___StartRunContext: ...
     @property
@@ -1010,9 +1026,11 @@ class ResumeContext(google.protobuf.message.Message):
         identity: global___RunIdentity | None = ...,
         revision_bundle: builtins.bytes = ...,
         form: global___FormOutcome | None = ...,
+        previous_answer: builtins.str = ...,
+        response_stream_filter_state: builtins.str = ...,
     ) -> None: ...
     def HasField(self, field_name: typing.Literal["context", b"context", "form", b"form", "identity", b"identity"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["checkpoint", b"checkpoint", "checkpoint_sha256", b"checkpoint_sha256", "context", b"context", "form", b"form", "generation", b"generation", "graph_sha256", b"graph_sha256", "identity", b"identity", "last_seq", b"last_seq", "pause_id", b"pause_id", "revision_bundle", b"revision_bundle", "revision_id", b"revision_id"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["checkpoint", b"checkpoint", "checkpoint_sha256", b"checkpoint_sha256", "context", b"context", "form", b"form", "generation", b"generation", "graph_sha256", b"graph_sha256", "identity", b"identity", "last_seq", b"last_seq", "pause_id", b"pause_id", "previous_answer", b"previous_answer", "response_stream_filter_state", b"response_stream_filter_state", "revision_bundle", b"revision_bundle", "revision_id", b"revision_id"]) -> None: ...
 
 global___ResumeContext = ResumeContext
 

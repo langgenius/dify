@@ -40,7 +40,7 @@ from core.db.session_factory import session_factory
 from core.workflow.human_input_policy import HumanInputSurface
 from models.model import AppMode
 from repositories.workflow.factory import WorkflowRepositoryFactory
-from services.workflow_event_snapshot_service import build_workflow_event_stream
+from services.workflow_event_snapshot_service import build_workflow_event_stream, is_standalone_run
 
 
 class WorkflowEventsQuery(BaseModel):
@@ -111,9 +111,12 @@ class OpenApiWorkflowEventsApi(Resource):
         tenant_id = app_model.tenant_id
         owning_app_id = app_model.id
 
+        standalone = is_standalone_run(workflow_run, session_maker)
         if workflow_run_entity.finished_at is not None:
             response = WorkflowResponseConverter.workflow_run_result_to_finish_response(
-                task_id=workflow_run_entity.id,
+                task_id=(workflow_run_entity.task_id or workflow_run_entity.id)
+                if standalone
+                else workflow_run_entity.id,
                 workflow_run=workflow_run_entity,
                 creator_user=caller,
             )
@@ -134,7 +137,7 @@ class OpenApiWorkflowEventsApi(Resource):
             terminal_events: list[StreamEvent] | None = [] if continue_on_pause else None
 
             def _generate_stream_events():
-                if include_state_snapshot:
+                if standalone or include_state_snapshot:
                     return generator.convert_to_event_stream(
                         build_workflow_event_stream(
                             app_mode=app_mode,

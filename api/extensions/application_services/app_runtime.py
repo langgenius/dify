@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from controllers.app_runtime import RuntimeHost
-from core.app.runner.policy import runtime_policy_from_config
 from core.human_input_v2.shared.values import AccountId, TenantId
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from enums.creator import CreatorUserRole
@@ -34,6 +33,7 @@ from services.app_runtime import (
     StreamTool,
     UnsupportedWorkflowError,
     WriteToolFileFn,
+    runtime_policy_from_config,
 )
 from services.human_input_v2.delivery_service import HumanInputDeliveryService
 from services.human_input_v2.form_service import (

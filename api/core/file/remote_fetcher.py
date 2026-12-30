@@ -231,7 +231,7 @@ def _verify_signed_file_url(
 
 def _build_upload_file_response(*, method: Literal["GET", "HEAD"], url: str, file_id: str) -> httpx.Response:
     """Keep existing signed URL and actor checks before an optional runtime content read."""
-    from core.app.runner.runtime import upload_runtime
+    from services.app_runtime.ports import upload_runtime
 
     with session_factory.create_session() as session:
         upload_file = _file_access_controller.get_upload_file(session=session, file_id=file_id)
