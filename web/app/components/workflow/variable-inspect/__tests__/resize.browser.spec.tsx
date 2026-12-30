@@ -32,7 +32,6 @@ it('resizes by dragging its top edge when it is opened after the canvas', async 
   })
   await expect.element(handle).toHaveAttribute('aria-valuenow', '200')
 
-  const save = vi.spyOn(variableInspectPanelHeightStorage, 'set')
   await userEvent.dragAndDrop(handle, screen.getByRole('button', { name: 'Open variables' }), {
     steps: 8,
   })
@@ -40,7 +39,7 @@ it('resizes by dragging its top edge when it is opened after the canvas', async 
   await expect
     .poll(() => Number(handle.element().getAttribute('aria-valuenow')))
     .toBeGreaterThan(300)
-  expect(save).toHaveBeenCalledOnce()
+  expect(variableInspectPanelHeightStorage.get()).toBeGreaterThan(300)
 })
 
 it('keeps the preferred height when the handle is only pressed in a short window', async () => {

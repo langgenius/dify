@@ -15,7 +15,6 @@ import { TestRunGuidanceCard } from '@/app/components/evaluation/test-run-guidan
 import { useWorkflowInteractions } from '@/app/components/workflow/hooks/use-workflow-panel-interactions'
 import { useWorkflowRun } from '@/app/components/workflow/hooks/use-workflow-run'
 import FormItem from '@/app/components/workflow/nodes/_base/components/before-run-form/form-item'
-import { useResizePanel } from '@/app/components/workflow/nodes/_base/hooks/use-resize-panel'
 import { usePreviewPanelWidth } from '@/app/components/workflow/panel/panel-width'
 import { previewPanelWidthStorage } from '@/app/components/workflow/persistence/local-storage-options'
 import { EmptyTracing } from '@/app/components/workflow/run/empty-tracing'
@@ -80,12 +79,7 @@ const SnippetRunPanel = ({ fields, evaluationHref }: SnippetRunPanelProps) => {
   const workflowRunningData = useStore((s) => s.workflowRunningData)
   const showInputsPanel = useStore((s) => s.showInputsPanel)
   const { width: panelWidth, minWidth, maxWidth } = usePreviewPanelWidth()
-  const { containerRef, handleProps } = useResizePanel({
-    side: 'left',
-    min: minWidth,
-    max: maxWidth,
-    onResizeEnd: (width) => previewPanelWidthStorage.set(width),
-  })
+  const panelRef = useRef<HTMLDivElement>(null)
   const evaluationGuidanceHref =
     workflowRunningData?.result.status === WorkflowRunningStatus.Succeeded
       ? evaluationHref
@@ -141,13 +135,13 @@ const SnippetRunPanel = ({ fields, evaluationHref }: SnippetRunPanelProps) => {
 
   return (
     <div
-      ref={containerRef}
+      ref={panelRef}
       id={panelId}
       className="relative flex h-full flex-col rounded-s-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl"
       style={{ width: `${panelWidth}px` }}
     >
       <ResizeHandle
-        {...handleProps}
+        panelRef={panelRef}
         side="left"
         value={panelWidth}
         min={minWidth}

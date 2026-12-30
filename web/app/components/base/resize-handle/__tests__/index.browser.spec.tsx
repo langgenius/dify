@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react'
 import { createInstance } from 'i18next'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -11,6 +11,7 @@ vi.unmock('react-i18next')
 
 function Panel({ side }: Pick<ComponentProps<typeof ResizeHandle>, 'side'>) {
   const [value, setValue] = useState(480)
+  const panelRef = useRef<HTMLElement>(null)
   const horizontal = side === 'left' || side === 'right'
   return (
     <>
@@ -21,10 +22,12 @@ function Panel({ side }: Pick<ComponentProps<typeof ResizeHandle>, 'side'>) {
         max={600}
         controls="panel"
         label="Panel size"
+        panelRef={panelRef}
         onResize={setValue}
         className="h-5 w-5"
       />
       <section
+        ref={panelRef}
         id="panel"
         aria-label="Resizable panel"
         style={horizontal ? { width: value, height: 100 } : { width: 100, height: value }}
@@ -84,3 +87,73 @@ it.each([
     await expect.element(page.getByRole('button', { name: 'Next control' })).toHaveFocus()
   },
 )
+
+function DraggablePanel({
+  hideWhileDragging = false,
+  onResize,
+}: {
+  hideWhileDragging?: boolean
+  onResize: (size: number) => void
+}) {
+  const panelRef = useRef<HTMLElement>(null)
+  const [dragSize, setDragSize] = useState<number>()
+  const [handleShown, setHandleShown] = useState(true)
+  return (
+    <>
+      <output aria-label="Drag size">{dragSize ?? 'none'}</output>
+      {handleShown && (
+        <ResizeHandle
+          side="bottom"
+          value={100}
+          min={50}
+          max={300}
+          controls="panel"
+          label="Panel size"
+          panelRef={panelRef}
+          onResize={onResize}
+          onDragSizeChange={(size) => {
+            setDragSize(size)
+            if (hideWhileDragging) setHandleShown(false)
+          }}
+          className="h-5 w-40"
+        />
+      )}
+      <section ref={panelRef} id="panel" aria-label="Resizable panel" style={{ height: 100 }} />
+      <button type="button" onClick={() => setHandleShown(true)}>
+        Show handle
+      </button>
+    </>
+  )
+}
+
+it('reports a drag as it moves and the size to keep once, when it ends', async () => {
+  const onResize = vi.fn()
+  await render(<DraggablePanel onResize={onResize} />)
+  await userEvent.dragAndDrop(
+    page.getByRole('separator', { name: 'Panel size' }),
+    page.getByRole('button', { name: 'Show handle' }),
+    { steps: 5 },
+  )
+
+  await expect.poll(() => onResize.mock.calls.length).toBe(1)
+  const size = page.getByRole('region', { name: 'Resizable panel' }).element().clientHeight
+  expect(size).toBeGreaterThan(150)
+  expect(onResize).toHaveBeenCalledWith(size)
+  await expect.element(page.getByLabelText('Drag size')).toHaveTextContent('none')
+})
+
+it('ends the drag when the handle is removed', async () => {
+  const onResize = vi.fn()
+  await render(<DraggablePanel hideWhileDragging onResize={onResize} />)
+  const show = page.getByRole('button', { name: 'Show handle' })
+  await userEvent.dragAndDrop(page.getByRole('separator', { name: 'Panel size' }), show, {
+    steps: 5,
+  })
+
+  await expect.poll(() => onResize.mock.calls.length).toBe(1)
+  await expect.element(page.getByLabelText('Drag size')).toHaveTextContent('none')
+  await show.click()
+  await page.getByRole('separator', { name: 'Panel size' }).hover()
+  expect(onResize).toHaveBeenCalledOnce()
+  await expect.element(page.getByLabelText('Drag size')).toHaveTextContent('none')
+})

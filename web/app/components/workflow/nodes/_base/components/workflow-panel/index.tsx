@@ -71,7 +71,6 @@ import { useToolIconSources } from '../../../../hooks/use-tool-icon'
 import { useNodesReadOnly } from '../../../../hooks/use-workflow'
 import { useWorkflowHistory, WorkflowHistoryEvent } from '../../../../hooks/use-workflow-history'
 import { useNodePanelWidth } from '../../hooks/use-node-panel-width'
-import { useResizePanel } from '../../hooks/use-resize-panel'
 import BeforeRunForm from '../before-run-form'
 import PanelWrap from '../before-run-form/panel-wrap'
 import ErrorHandleOnPanel from '../error-handle/error-handle-on-panel'
@@ -166,16 +165,7 @@ const createBasePanel = (useLastRun: UseLastRun) =>
     const descriptionInputRef = useRef<HTMLTextAreaElement>(null)
 
     const { width: nodePanelWidth, minWidth, maxWidth } = useNodePanelWidth()
-    const { containerRef, handleProps } = useResizePanel({
-      side: 'left',
-      min: minWidth,
-      max: maxWidth,
-      onResize: setResizingNodePanelWidth,
-      onResizeEnd: (width) => {
-        nodePanelWidthStorage.set(width)
-        setResizingNodePanelWidth(undefined)
-      },
-    })
+    const panelRef = useRef<HTMLDivElement>(null)
 
     const { handleNodeSelect } = useNodesInteractions()
     const handlePanelKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -325,12 +315,12 @@ const createBasePanel = (useLastRun: UseLastRun) =>
     }
 
     useEffect(() => {
-      if (pendingNodePanelFocusId !== id || !containerRef.current) return
+      if (pendingNodePanelFocusId !== id || !panelRef.current) return
 
       setTabType(TabType.settings)
-      ;(descriptionInputRef.current ?? containerRef.current).focus({ preventScroll: true })
+      ;(descriptionInputRef.current ?? panelRef.current).focus({ preventScroll: true })
       setPendingNodePanelFocusId(undefined)
-    }, [containerRef, id, pendingNodePanelFocusId, setPendingNodePanelFocusId, setTabType])
+    }, [id, pendingNodePanelFocusId, setPendingNodePanelFocusId, setTabType])
 
     useEffect(() => {
       if (!pendingSingleRun || pendingSingleRun.nodeId !== id) return
@@ -435,7 +425,7 @@ const createBasePanel = (useLastRun: UseLastRun) =>
         <div className={cn('relative me-1 h-full')}>
           {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The panel handles bubbling Escape after its child controls have handled it. */}
           <div
-            ref={containerRef}
+            ref={panelRef}
             onKeyDown={handlePanelKeyDown}
             role="region"
             aria-label={`${data.title} ${t(($) => $['panel.nodePanel'], { ns: 'workflow' })}`}
@@ -498,7 +488,7 @@ const createBasePanel = (useLastRun: UseLastRun) =>
         <div className={cn('relative me-1 h-full')}>
           {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The panel handles bubbling Escape after its child controls have handled it. */}
           <div
-            ref={containerRef}
+            ref={panelRef}
             onKeyDown={handlePanelKeyDown}
             role="region"
             aria-label={`${data.title} ${t(($) => $['panel.nodePanel'], { ns: 'workflow' })}`}
@@ -554,7 +544,7 @@ const createBasePanel = (useLastRun: UseLastRun) =>
         }
       >
         <ResizeHandle
-          {...handleProps}
+          panelRef={panelRef}
           side="left"
           value={nodePanelWidth}
           min={minWidth}
@@ -562,13 +552,14 @@ const createBasePanel = (useLastRun: UseLastRun) =>
           label={t(($) => $['panel.nodePanel'], { ns: 'workflow' })}
           controls={panelId}
           onResize={nodePanelWidthStorage.set}
+          onDragSizeChange={setResizingNodePanelWidth}
           className="absolute -inset-s-1 top-0 flex h-full w-1 cursor-col-resize items-center justify-center"
         >
           <div className="h-10 w-0.5 rounded-xs bg-state-base-handle group-focus-visible/resize:h-full group-focus-visible/resize:bg-state-accent-solid hover:h-full hover:bg-state-accent-solid active:h-full active:bg-state-accent-solid"></div>
         </ResizeHandle>
         <Tabs
           id={panelId}
-          ref={containerRef}
+          ref={panelRef}
           onKeyDown={handlePanelKeyDown}
           role="region"
           aria-label={`${data.title} ${t(($) => $['panel.nodePanel'], { ns: 'workflow' })}`}

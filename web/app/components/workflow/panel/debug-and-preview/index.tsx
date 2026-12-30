@@ -9,7 +9,6 @@ import { useTranslation } from 'react-i18next'
 import { useNodes } from 'reactflow'
 import ResizeHandle from '@/app/components/base/resize-handle'
 import { useWorkflowInteractions } from '../../hooks/use-workflow-panel-interactions'
-import { useResizePanel } from '../../nodes/_base/hooks/use-resize-panel'
 import { previewPanelWidthStorage } from '../../persistence/local-storage-options'
 import { BlockEnum } from '../../types'
 import { usePreviewPanelWidth } from '../panel-width'
@@ -47,17 +46,12 @@ const DebugAndPreview = () => {
   }
 
   const { width: panelWidth, minWidth, maxWidth } = usePreviewPanelWidth()
-  const { containerRef, handleProps } = useResizePanel({
-    side: 'left',
-    min: minWidth,
-    max: maxWidth,
-    onResizeEnd: (width) => previewPanelWidthStorage.set(width),
-  })
+  const panelRef = useRef<HTMLDivElement>(null)
 
   return (
     <div className="relative h-full">
       <ResizeHandle
-        {...handleProps}
+        panelRef={panelRef}
         side="left"
         value={panelWidth}
         min={minWidth}
@@ -71,7 +65,7 @@ const DebugAndPreview = () => {
       </ResizeHandle>
       <div
         id={panelId}
-        ref={containerRef}
+        ref={panelRef}
         className={cn(
           'relative flex h-full flex-col rounded-s-2xl border border-e-0 border-components-panel-border bg-chatbot-bg shadow-xl',
         )}

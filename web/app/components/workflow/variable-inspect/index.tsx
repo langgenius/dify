@@ -1,9 +1,8 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { useId } from 'react'
+import { useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import ResizeHandle from '@/app/components/base/resize-handle'
 import { useStorageValue } from '@/utils/storage'
-import { useResizePanel } from '../nodes/_base/hooks/use-resize-panel'
 import { variableInspectPanelHeightStorage } from '../persistence/local-storage-options'
 import { useStore } from '../store/workflow'
 import Panel from './panel'
@@ -17,19 +16,14 @@ const VariableInspectPanel = () => {
   const maxHeight = workflowCanvasHeight ? Math.max(120, workflowCanvasHeight - 60) : 480
   const height = Math.max(120, Math.min(preferredHeight, maxHeight))
 
-  const { containerRef, handleProps } = useResizePanel({
-    side: 'top',
-    min: 120,
-    max: maxHeight,
-    onResizeEnd: (height) => variableInspectPanelHeightStorage.set(height),
-  })
+  const panelRef = useRef<HTMLDivElement>(null)
 
   if (!showVariableInspectPanel) return null
 
   return (
     <div className={cn('pointer-events-auto relative pb-1')}>
       <ResizeHandle
-        {...handleProps}
+        panelRef={panelRef}
         side="top"
         value={height}
         min={120}
@@ -43,7 +37,7 @@ const VariableInspectPanel = () => {
       </ResizeHandle>
       <div
         id={panelId}
-        ref={containerRef}
+        ref={panelRef}
         className={cn(
           'overflow-hidden rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl',
         )}
