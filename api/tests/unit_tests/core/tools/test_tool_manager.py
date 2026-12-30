@@ -1137,7 +1137,8 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(
 ):
     tenant_id = "00000000-0000-0000-0000-000000000001"
     hardcoded_controller = SimpleNamespace(entity=SimpleNamespace(identity=SimpleNamespace(name="hardcoded")))
-    plugin_controller = object.__new__(PluginToolProviderController)
+    monkeypatch.setattr(PluginToolProviderController, "__init__", lambda self, *args, **kwargs: None)
+    plugin_controller = PluginToolProviderController()
     plugin_controller.entity = SimpleNamespace(identity=SimpleNamespace(name="plugin-provider"))
 
     api_db_provider_good = _api_provider(
@@ -1349,7 +1350,8 @@ def test_generate_tool_icon_urls_missing_workflow_and_api_use_default(
 
 
 def test_get_tool_icon_for_builtin_provider_variants():
-    plugin_provider = object.__new__(PluginToolProviderController)
+    monkeypatch.setattr(PluginToolProviderController, "__init__", lambda self, *args, **kwargs: None)
+    plugin_provider = PluginToolProviderController()
     plugin_provider.entity = SimpleNamespace(identity=SimpleNamespace(icon="plugin.svg"))
 
     with patch.object(ToolManager, "get_builtin_provider", return_value=plugin_provider):
@@ -1373,7 +1375,8 @@ def test_get_tool_icon_for_api_workflow_and_mcp():
 
 
 def test_get_tool_icon_plugin_error_returns_default():
-    plugin_provider = object.__new__(PluginToolProviderController)
+    monkeypatch.setattr(PluginToolProviderController, "__init__", lambda self, *args, **kwargs: None)
+    plugin_provider = PluginToolProviderController()
     plugin_provider.entity = SimpleNamespace(identity=SimpleNamespace(icon="plugin.svg"))
 
     with patch.object(ToolManager, "get_plugin_provider", return_value=plugin_provider):
