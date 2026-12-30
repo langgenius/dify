@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 
+import httpx
 import pytest
 from pytest_mock import MockerFixture
 
@@ -100,3 +101,19 @@ def test_download_with_size_limit_accepts_content_equal_to_limit(
     content = download_with_size_limit("https://example.com/exact.bin", max_download_size=4)
 
     assert content == b"abcd"
+
+
+
+def test_download_with_size_limit_converts_mid_stream_error(mocker: MockerFixture) -> None:
+    class _FailingResponse(_StubResponse):
+        def iter_bytes(self):
+            yield b"partial"
+            raise httpx.ReadError("connection reset")
+
+    response = _FailingResponse(status_code=200, chunks=[])
+    mocker.patch("core.file.remote_fetcher.make_request", return_value=response)
+
+    with pytest.raises(ValueError, match="Failed to download file"):
+        download_with_size_limit("https://example.com/broken.bin", max_download_size=1024)
+
+    assert response.closed
