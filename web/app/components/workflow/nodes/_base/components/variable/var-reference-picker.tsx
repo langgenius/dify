@@ -238,7 +238,7 @@ const VarReferencePicker = ({
   }
 
   const handleClearVar = () => {
-    if (varKindType === VarKindType.constant) onChange('', varKindType)
+    if (isConstant) onChange('', varKindType)
     else onChange([], varKindType)
   }
 
