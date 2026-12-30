@@ -149,10 +149,14 @@ const ValueContent = ({ currentVar, handleValueChange, isTruncated }: Props) => 
 
   const handleEditorChange = (nextJson: string) => {
     if (isTruncated) return
-    if (jsonValueValidate(nextJson, currentVar.value_type)) {
-      const parsed = JSON.parse(nextJson)
-      scheduleValueChange(currentVar.id, parsed)
+    /* An invalid draft is what the user is looking at: the save left pending by the last valid
+       edit must not land behind it and replace it with the stale value. */
+    if (!jsonValueValidate(nextJson, currentVar.value_type)) {
+      valueChangeTimeout.clear()
+      return
     }
+    const parsed = JSON.parse(nextJson)
+    scheduleValueChange(currentVar.id, parsed)
   }
 
   const handleFileChange = (nextFiles: FileEntity[]) => {
