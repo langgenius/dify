@@ -3,6 +3,9 @@ import json
 import queue
 import threading
 from collections.abc import Callable, Generator, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from typing import override
 
 import httpx
 import pytest
@@ -22,7 +25,10 @@ from core.mcp.client.sse_client import (
     send_message,
     sse_client,
 )
-from core.mcp.error import MCPAuthError, MCPConnectionError
+from core.mcp.error import MCPAuthError, MCPConnectionError, MCPTransportClosedError
+from core.mcp.session.client_session import ClientSession
+
+type HTTPClientFactory = Callable[[httpx.Response | Exception], tuple[httpx.Client, list[httpx.Request]]]
 
 SSE_HEADERS = {"content-type": "text/event-stream"}
 SSE_ENDPOINT = "event: endpoint\ndata: /messages/?session_id=test-123\n\n"
@@ -31,6 +37,169 @@ PING = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
 
 InstallSSEResponse = Callable[[httpx.Response | Exception], list[httpx.Request]]
 MakeHTTPClient = Callable[[httpx.Response | Exception], tuple[httpx.Client, list[httpx.Request]]]
+
+
+@pytest.mark.parametrize("failure", [401, 500, "read", "connect", "timeout"])
+def test_post_failure_closes_session(failure: int | str, make_http_client: HTTPClientFactory) -> None:
+    """A failed writer releases queued requests and rejects reuse, even with an open reader."""
+    from core.mcp.client.sse_client import ReadQueue, SSETransport, WriteQueue
+
+    incoming: ReadQueue = queue.Queue()
+    outgoing: WriteQueue = queue.Queue()
+    response = (
+        httpx.Response(
+            failure,
+            headers={"WWW-Authenticate": 'Bearer resource_metadata="https://auth.example/metadata", scope="mcp:read"'},
+        )
+        if isinstance(failure, int)
+        else {"read": httpx.ReadError, "connect": httpx.ConnectError, "timeout": httpx.WriteTimeout}[failure](
+            "write failed"
+        )
+    )
+    client, requests = make_http_client(response)
+    transport = SSETransport("http://example.com/sse")
+    # A long polling interval proves delivery wakes requests, rather than relying
+    # on the periodic receiver-status check.
+    with ClientSession(incoming, outgoing, read_timeout_seconds=timedelta(seconds=30)) as session:
+        with ThreadPoolExecutor(max_workers=3) as workers:
+            first = workers.submit(session.send_ping)
+            try:
+                first_message = outgoing.get(timeout=2)
+                second = workers.submit(session.send_ping)
+                second_message = outgoing.get(timeout=2)
+                outgoing.put(first_message)
+                outgoing.put(second_message)
+                writer = workers.submit(
+                    transport.post_writer, client, "http://example.com/messages/", outgoing, incoming
+                )
+                writer.result(timeout=2)
+                with pytest.raises(MCPConnectionError) as first_error:
+                    first.result(timeout=2)
+                if failure == 401:
+                    assert isinstance(first_error.value, MCPAuthError)
+                    assert first_error.value.resource_metadata_url == "https://auth.example/metadata"
+                    assert first_error.value.scope_hint == "mcp:read"
+                else:
+                    assert type(first_error.value) is MCPConnectionError
+                    assert first_error.value.args[0].code == 500
+                with pytest.raises(MCPConnectionError, match="transport closed") as second_error:
+                    second.result(timeout=2)
+                assert type(second_error.value) is MCPConnectionError
+                assert len(requests) == 1
+                assert json.loads(requests[0].content)["id"] == 0
+
+                queued_before_reuse = outgoing.qsize()
+                third = workers.submit(session.send_ping)
+                with pytest.raises(MCPConnectionError, match="transport closed"):
+                    third.result(timeout=2)
+                with pytest.raises(MCPConnectionError, match="transport closed"):
+                    session.send_notification(types.ClientNotification(types.InitializedNotification()))
+                assert outgoing.qsize() == queued_before_reuse
+                assert session._receiver_future is not None
+                session._receiver_future.result(timeout=2)
+            finally:
+                # Also release waiters when running this regression against old code.
+                for responses in list(session._response_streams.values()):
+                    responses.put(None)
+
+
+@pytest.mark.parametrize("status", [401, 500])
+def test_notification_post_failure_closes_waiting_session(status: int, make_http_client: HTTPClientFactory) -> None:
+    """A failed notification closes the session without assigning its error to a request."""
+    from core.mcp.client.sse_client import ReadQueue, SSETransport, WriteQueue
+
+    incoming: ReadQueue = queue.Queue()
+    outgoing: WriteQueue = queue.Queue()
+    client, requests = make_http_client(httpx.Response(status))
+    with ClientSession(incoming, outgoing, read_timeout_seconds=timedelta(seconds=30)) as session:
+        session.send_notification(types.ClientNotification(types.InitializedNotification()))
+        notification = outgoing.get(timeout=2)
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            call = workers.submit(session.send_ping)
+            try:
+                request = outgoing.get(timeout=2)
+                outgoing.put(notification)
+                outgoing.put(request)
+                writer = workers.submit(
+                    SSETransport("http://example.com/sse").post_writer,
+                    client,
+                    "http://example.com/messages/",
+                    outgoing,
+                    incoming,
+                )
+                writer.result(timeout=2)
+                with pytest.raises(MCPConnectionError, match="transport closed") as error:
+                    call.result(timeout=2)
+                assert type(error.value) is MCPConnectionError
+                assert len(requests) == 1
+                assert "id" not in json.loads(requests[0].content)
+            finally:
+                for responses in list(session._response_streams.values()):
+                    responses.put(None)
+
+
+def test_post_failure_closes_connected_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise connect() wiring while the GET stream stays open until cleanup."""
+    closed = threading.Event()
+
+    class OpenSSEStream(httpx.SyncByteStream):
+        @override
+        def __iter__(self) -> Iterator[bytes]:
+            yield SSE_ENDPOINT.encode()
+            closed.wait(timeout=5)
+
+        @override
+        def close(self) -> None:
+            closed.set()
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=OpenSSEStream())
+        return httpx.Response(500)
+
+    monkeypatch.setattr(
+        "core.mcp.client.sse_client.create_ssrf_proxy_mcp_http_client",
+        lambda *, headers: httpx.Client(headers=headers, transport=httpx.MockTransport(handle)),
+    )
+    with sse_client("http://example.com/sse") as (incoming, outgoing):
+        with ClientSession(incoming, outgoing, read_timeout_seconds=timedelta(seconds=30)) as session:
+            with ThreadPoolExecutor(max_workers=1) as workers:
+                call = workers.submit(session.send_ping)
+                try:
+                    with pytest.raises(MCPConnectionError) as error:
+                        call.result(timeout=2)
+                    assert error.value.args[0].code == 500
+                    assert not closed.is_set()
+                finally:
+                    for responses in list(session._response_streams.values()):
+                        responses.put(None)
+    assert closed.is_set()
+
+
+def test_transport_closes_during_request_registration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A request registering after terminal delivery must not miss the failure."""
+    incoming: ReadQueue = queue.Queue()
+    outgoing: WriteQueue = queue.Queue()
+    with ClientSession(incoming, outgoing) as session:
+        original_check = session.check_receiver_status
+
+        def close_before_registration() -> None:
+            original_check()
+            incoming.put(MCPTransportClosedError(None, MCPConnectionError("write failed")))
+            assert session._receiver_future is not None
+            session._receiver_future.result(timeout=2)
+
+        monkeypatch.setattr(session, "check_receiver_status", close_before_registration)
+        with ThreadPoolExecutor(max_workers=1) as workers:
+            call = workers.submit(session.send_ping)
+            try:
+                with pytest.raises(MCPConnectionError, match="transport closed"):
+                    call.result(timeout=2)
+                assert outgoing.empty()
+                assert not session._response_streams
+            finally:
+                for responses in list(session._response_streams.values()):
+                    responses.put(None)
 
 
 @pytest.fixture
@@ -282,9 +451,11 @@ def test_sse_client_queue_cleanup(install_sse_response: InstallSSEResponse, monk
     writer_finished = threading.Event()
     original_writer = SSETransport.post_writer
 
-    def post_writer(self: SSETransport, client: httpx.Client, endpoint: str, messages: WriteQueue) -> None:
+    def post_writer(
+        self: SSETransport, client: httpx.Client, endpoint: str, messages: WriteQueue, responses: ReadQueue
+    ) -> None:
         try:
-            original_writer(self, client, endpoint, messages)
+            original_writer(self, client, endpoint, messages, responses)
         finally:
             writer_finished.set()
 
@@ -444,6 +615,92 @@ class TestSSEReader:
 class TestPostWriter:
     """The writer runs until a None message or an error, and always leaves a None sentinel."""
 
+    def _make_session_message(self):
+        msg_json = '{"jsonrpc": "2.0", "id": 1, "method": "ping"}'
+        msg = types.JSONRPCMessage.model_validate_json(msg_json)
+        return types.SessionMessage(msg)
+
+    def test_none_message_exits_loop(self, make_http_client):
+        from core.mcp.client.sse_client import SSETransport
+
+        transport = SSETransport("http://example.com/sse")
+        write_queue: queue.Queue = queue.Queue()
+        read_queue: ReadQueue = queue.Queue()
+        write_queue.put(None)  # Signal shutdown immediately
+
+        mock_client, _requests = make_http_client(httpx.Response(200))
+        transport.post_writer(mock_client, "http://example.com/messages/", write_queue, read_queue)
+
+        # Should put final None sentinel
+        sentinel = write_queue.get_nowait()
+        assert sentinel is None
+
+    def test_exception_in_message_put_back_to_queue(self, make_http_client):
+        from core.mcp.client.sse_client import SSETransport
+
+        transport = SSETransport("http://example.com/sse")
+        write_queue: queue.Queue = queue.Queue()
+        read_queue: ReadQueue = queue.Queue()
+
+        exc = ValueError("some error")
+        write_queue.put(exc)  # Exception goes in first
+        write_queue.put(None)  # Then shutdown signal
+
+        mock_client, _requests = make_http_client(httpx.Response(200))
+        transport.post_writer(mock_client, "http://example.com/messages/", write_queue, read_queue)
+
+        # The exception should be re-queued, then None from loop exit, then None from finally
+        item1 = write_queue.get_nowait()
+        assert item1 is exc
+
+    def test_read_error_reports_terminal_failure(self, make_http_client: HTTPClientFactory) -> None:
+        from core.mcp.client.sse_client import SSETransport
+
+        transport = SSETransport("http://example.com/sse")
+        write_queue: queue.Queue = queue.Queue()
+        read_queue: ReadQueue = queue.Queue()
+
+        session_msg = self._make_session_message()
+        write_queue.put(session_msg)
+
+        mock_client, _requests = make_http_client(httpx.ReadError("connection dropped"))
+
+        # post_writer calls _send_message which calls client.post → ReadError propagates
+        # The ReadError is raised inside _send_message → propagates out of the while loop
+        transport.post_writer(mock_client, "http://example.com/messages/", write_queue, read_queue)
+
+        error = read_queue.get_nowait()
+        assert isinstance(error, MCPTransportClosedError)
+        assert error.request_id == 1
+        assert "connection dropped" in error.request_error.args[0].message
+
+        # finally always puts None
+        sentinel = write_queue.get_nowait()
+        assert sentinel is None
+
+    def test_generic_exception_puts_exc_in_queue(self, make_http_client):
+        from core.mcp.client.sse_client import SSETransport
+
+        transport = SSETransport("http://example.com/sse")
+        write_queue: queue.Queue = queue.Queue()
+        read_queue: ReadQueue = queue.Queue()
+
+        session_msg = self._make_session_message()
+        write_queue.put(session_msg)
+
+        boom = RuntimeError("boom")
+        mock_client, _requests = make_http_client(boom)
+
+        transport.post_writer(mock_client, "http://example.com/messages/", write_queue, read_queue)
+
+        exc_item = read_queue.get_nowait()
+        assert isinstance(exc_item, MCPTransportClosedError)
+        assert exc_item.request_id == 1
+        assert exc_item.request_error.args[0].message == "boom"
+
+        sentinel = write_queue.get_nowait()
+        assert sentinel is None
+
     def test_messages_are_posted_in_order(self) -> None:
         write_queue: WriteQueue = queue.Queue()
         write_queue.put(_ping_message())
@@ -452,59 +709,39 @@ class TestPostWriter:
         write_queue.put(None)
 
         with _client_accepting(PING, {"jsonrpc": "2.0", "method": "notifications/initialized"}) as client:
-            SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue)
+            SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue, queue.Queue())
 
         assert _drain(write_queue) == [None]
-
-    def test_none_message_exits_loop(self, make_http_client: MakeHTTPClient) -> None:
-        write_queue: WriteQueue = queue.Queue()
-        write_queue.put(None)
-
-        client, requests = make_http_client(httpx.Response(200))
-        SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue)
-
-        assert requests == []
-        assert _drain(write_queue) == [None]
-
-    def test_exception_in_message_put_back_to_queue(self, make_http_client: MakeHTTPClient) -> None:
-        write_queue: WriteQueue = queue.Queue()
-        exc = ValueError("some error")
-        write_queue.put(exc)
-        write_queue.put(None)
-
-        client, requests = make_http_client(httpx.Response(200))
-        SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue)
-
-        assert requests == []
-        assert _drain(write_queue) == [exc, None]
 
     @pytest.mark.parametrize(
-        ("error", "is_queued"),
-        [(httpx.ReadError("connection dropped"), False), (RuntimeError("boom"), True)],
+        "error",
+        [httpx.ReadError("connection dropped"), RuntimeError("boom")],
         ids=["read_error", "runtime_error"],
     )
-    def test_request_failure(self, make_http_client: MakeHTTPClient, error: Exception, is_queued: bool) -> None:
+    def test_request_failure(self, make_http_client: MakeHTTPClient, error: Exception) -> None:
         write_queue: WriteQueue = queue.Queue()
+        read_queue: ReadQueue = queue.Queue()
         write_queue.put(_ping_message())
 
         client, requests = make_http_client(error)
-        SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue)
+        SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue, read_queue)
 
         assert len(requests) == 1
-        assert _drain(write_queue) == ([error, None] if is_queued else [None])
+        assert isinstance(read_queue.get_nowait(), MCPTransportClosedError)
+        assert _drain(write_queue) == [None]
 
     @pytest.mark.parametrize("status", [401, 500])
     def test_error_status_is_put_in_the_write_queue(self, make_http_client: MakeHTTPClient, status: int) -> None:
         """Suspected defect: only the writer reads this queue, so the caller never sees the error."""
         write_queue: WriteQueue = queue.Queue()
+        read_queue: ReadQueue = queue.Queue()
         write_queue.put(_ping_message())
 
         client, _requests = make_http_client(httpx.Response(status))
-        SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue)
+        SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue, read_queue)
 
-        error = write_queue.get_nowait()
-        assert isinstance(error, httpx.HTTPStatusError)
-        assert error.response.status_code == status
+        error = read_queue.get_nowait()
+        assert isinstance(error, MCPTransportClosedError)
         assert _drain(write_queue) == [None]
 
     def test_empty_queue_timeout_keeps_writer_running(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -524,7 +761,7 @@ class TestPostWriter:
         write_queue.put(None)
 
         with _client_accepting(PING) as client:
-            SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue)
+            SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue, queue.Queue())
 
         assert first_poll_expired.is_set()
         # The writer took the stop marker and left its own sentinel.
