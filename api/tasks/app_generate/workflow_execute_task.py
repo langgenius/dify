@@ -340,8 +340,12 @@ class _AppRunner:
                 repository=EndUserConnectionRepository(session_factory=self._session_factory),
             )
         if exec_params.app_mode == AppMode.ADVANCED_CHAT:
+            from extensions.application_services.message_branches import resolve_message_history
+
             return AdvancedChatAppGenerator(
-                execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
+                execution_driver=WorkflowRunAgg.run,
+                knowledge_retrieval=self._knowledge_retrieval,
+                message_history_resolver=resolve_message_history,
             ).generate(
                 app_model=app,
                 workflow=workflow,
@@ -1023,7 +1027,13 @@ def _resume_advanced_chat(
         files=build_file_service(session_factory=session_factory),
     )
 
-    generator = AdvancedChatAppGenerator(execution_driver=WorkflowRunAgg.run, knowledge_retrieval=knowledge_retrieval)
+    from extensions.application_services.message_branches import resolve_message_history
+
+    generator = AdvancedChatAppGenerator(
+        execution_driver=WorkflowRunAgg.run,
+        knowledge_retrieval=knowledge_retrieval,
+        message_history_resolver=resolve_message_history,
+    )
 
     try:
         response = generator.resume(

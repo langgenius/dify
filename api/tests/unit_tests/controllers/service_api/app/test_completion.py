@@ -230,6 +230,21 @@ class TestCompletionControllerLogic:
 
 
 class TestChatRequestPayloadController:
+    def test_parent_selection_distinguishes_omission_null_and_uuid(self) -> None:
+        """Clients can select a new root without changing omitted-field semantics."""
+        omitted = ChatRequestPayload.model_validate({"inputs": {}, "query": "edited"})
+        root = ChatRequestPayload.model_validate({"inputs": {}, "query": "edited", "parent_message_id": None})
+        parent_id = uuid.uuid4()
+        selected = ChatRequestPayload.model_validate(
+            {"inputs": {}, "query": "edited", "parent_message_id": str(parent_id)}
+        )
+        assert "parent_message_id" not in omitted.model_fields_set
+        assert "parent_message_id" in root.model_fields_set
+        assert root.parent_message_id is None
+        assert selected.parent_message_id == parent_id
+        with pytest.raises(ValidationError):
+            ChatRequestPayload.model_validate({"inputs": {}, "query": "edited", "parent_message_id": "invalid"})
+
     def test_normalizes_conversation_id(self) -> None:
         payload = ChatRequestPayload.model_validate(
             {"inputs": {}, "query": "hi", "conversation_id": "  ", "response_mode": "blocking"}

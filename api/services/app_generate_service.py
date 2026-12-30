@@ -22,6 +22,7 @@ from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db import session_factory
 from core.logging.context import get_request_id, is_trace_correlation_suppressed, task_logging_context
 from enums import CloudPlan, DeploymentEdition, QuotaType
+from extensions.application_services.message_branches import resolve_message_history
 from extensions.otel import AppGenerateHandler, trace_span
 from libs.datetime_utils import naive_utc_now
 from models.model import Account, App, AppMode, EndUser
@@ -271,6 +272,12 @@ class AppGenerateService:
         streamed_run_id: str | None = None,
         stream_idle_timeout: float | None = None,
     ):
+        """Dispatch an admitted app call through its existing generation protocol.
+
+        Explicit Chatflow branches validate the selected workflow before legacy
+        edge admission and carry frozen IDs across queue serialization. A later
+        generation failure does not undo already committed link normalization.
+        """
         # Passed only when given, so every other caller makes the call it made before.
         idle_timeout = {} if stream_idle_timeout is None else {"idle_timeout": stream_idle_timeout}
         effective_mode = (
@@ -372,6 +379,17 @@ class AppGenerateService:
                         }
                     }
 
+                if invoke_from == InvokeFrom.SERVICE_API and "parent_message_id" in args:
+                    message_history = resolve_message_history(
+                        app=app_model,
+                        workflow=workflow,
+                        end_user_id=user.id,
+                        conversation_id=args.get("conversation_id"),
+                        parent_message_id=args["parent_message_id"],
+                        message_history=args.get("message_history"),
+                    )
+                    args = {**args, "message_history": message_history.model_dump(mode="json")}
+
                 if streaming:
                     # Streaming mode: subscribe to SSE and enqueue the execution on first subscriber
                     payload = AppExecutionParams.new(
@@ -412,6 +430,7 @@ class AppGenerateService:
                 advanced_generator = AdvancedChatAppGenerator(
                     execution_driver=WorkflowRunAgg.run,
                     knowledge_retrieval=self._knowledge_retrieval,
+                    message_history_resolver=resolve_message_history,
                 )
                 return rate_limit.generate(
                     advanced_generator.convert_to_event_stream(
