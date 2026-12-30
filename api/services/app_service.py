@@ -498,6 +498,8 @@ class AppService:
 
     def update_app_api_status(self, app: App, enable_api: bool, *, session: Session) -> App:
         """Reject unpublished Agents before enabling API access and notify only on committed changes."""
+        # The Agent endpoint may have loaded this App before another status write committed.
+        session.refresh(app, with_for_update=True)
         if enable_api and not is_agent_app_access_ready(session, app):
             raise AgentAppAccessNotReadyError
         if enable_api == app.enable_api:
