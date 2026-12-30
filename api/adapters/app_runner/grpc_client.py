@@ -136,6 +136,8 @@ def runner_application(endpoint: str, key: str) -> Generator[GrpcApplication]:
 class _ResumeHeader(BaseModel):
     generation: int = Field(strict=True, ge=0, lt=2**63)
     form_id: str
+    form_ids: list[str] = Field(default_factory=list)
+    attempt_id: str = ""
 
 
 def resume_approval(
@@ -153,7 +155,8 @@ def resume_approval(
 ) -> None:
     """Dispatch an existing standalone approval to the configured runner without claiming locally."""
     header = _ResumeHeader.model_validate_json(checkpoint)
-    if header.form_id not in form_ids:
+    expected = frozenset(header.form_ids) if header.form_ids else frozenset({header.form_id})
+    if not expected or not expected <= form_ids:
         raise ValueError("Approval does not match the settled form")
     request = app.ResumeRunRequest(
         app_id=app_id,
@@ -162,6 +165,7 @@ def resume_approval(
         generation=header.generation,
         pause_id=pause_id,
         pause_type=PauseType.HITL_REQUIRED,
+        attempt_id=header.attempt_id,
         actor=app.ActorContext(
             tenant_id=tenant_id,
             environment_id=DEFAULT_ENVIRONMENT_ID,

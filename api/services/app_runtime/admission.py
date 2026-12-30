@@ -7,8 +7,10 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from dify_runner_core.constants import (
+    AGENT_V2_EDITOR_NODE_TYPE,
     CUSTOM_NOTE_NODE_TYPE,
     ENV_VARIABLE_NAMESPACE,
+    KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE,
     ToolProviderKind,
 )
 
@@ -19,6 +21,7 @@ from ._host_contracts import (
     RuntimePolicy,
     UnsupportedWorkflowError,
     is_standalone_pausable_graph,
+    is_supported_agent_v2_node,
     parse_llm_env_vars,
     published_dsl,
     text_tool,
@@ -28,9 +31,6 @@ _LOCAL_SECRET_BLOCKED_NODES = frozenset(
     {
         BuiltinNodeTypes.IF_ELSE,
         BuiltinNodeTypes.LOOP,
-        BuiltinNodeTypes.LIST_OPERATOR,
-        BuiltinNodeTypes.VARIABLE_ASSIGNER,
-        BuiltinNodeTypes.VARIABLE_AGGREGATOR,
         BuiltinNodeTypes.END,
         BuiltinNodeTypes.ANSWER,
     }
@@ -133,10 +133,14 @@ def is_admitted_graph(
         return False
     nodes = [n for n in graph_dict.get("nodes", []) if isinstance(n, dict) and n.get("type") != CUSTOM_NOTE_NODE_TYPE]
     node_types = {n.get("data", {}).get("type") for n in nodes if isinstance(n.get("data"), dict)}
+    for n in nodes:
+        ndata = n.get("data")
+        if isinstance(ndata, dict) and ndata.get("type") in (BuiltinNodeTypes.AGENT, AGENT_V2_EDITOR_NODE_TYPE):
+            if not is_supported_agent_v2_node(ndata) or not policy.allow_agent_v2:
+                return False
     if BuiltinNodeTypes.HUMAN_INPUT in node_types:
         if (
-            is_draft
-            or (app_mode, workflow_type) not in {("workflow", "workflow"), ("advanced-chat", "chat")}
+            (app_mode, workflow_type) not in {("workflow", "workflow"), ("advanced-chat", "chat")}
             or (workflow_type == "chat" and BuiltinNodeTypes.ANSWER not in node_types)
             or not is_standard_kind
             or not is_standalone_pausable_graph(
@@ -146,7 +150,9 @@ def is_admitted_graph(
             )
         ):
             return False
-    if BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL in node_types and not policy.allow_knowledge:
+    if (
+        node_types & {BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL, KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE}
+    ) and not policy.allow_knowledge:
         return False
     if BuiltinNodeTypes.TOOL in node_types:
         tool_nodes = [
@@ -159,10 +165,8 @@ def is_admitted_graph(
         }
         if providers:
             if (
-                is_draft
-                or app_mode != "workflow"
-                or workflow_type != "workflow"
-                or not policy.allow_tools
+                (app_mode, workflow_type) not in {("workflow", "workflow"), ("advanced-chat", "chat")}
+                or not (policy.allow_tools or policy.allow_workflow_tools)
                 or workflow_tools_pinned is None
                 or not workflow_tools_pinned(providers)
             ):

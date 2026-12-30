@@ -22,16 +22,44 @@ def dispatch_approval(
     target: StandaloneApproval, form_ids: frozenset[str], *, session_factory: sessionmaker[Session]
 ) -> None:
     """After form commit, bind the trusted checkpoint and route; retry only transient transport errors."""
-    from adapters.app_runner.grpc_client import resume_approval
+    from sqlalchemy import select
+
+    from adapters.app_runner.grpc_client import _ResumeHeader, resume_approval
+    from core.workflow.nodes.human_input.enums import HumanInputFormStatus
+    from models.human_input_v2 import HumanInputForm as HumanInputV2Form
+
+    checkpoint_bytes = storage.load(target.checkpoint_key)
+    header = _ResumeHeader.model_validate_json(checkpoint_bytes)
+    expected = frozenset(header.form_ids) if header.form_ids else frozenset({header.form_id})
+    if not expected or not (form_ids & expected):
+        raise ValueError("Approval does not match the settled form")
+    if len(expected) > 1:
+        with session_factory() as session:
+            settled_ids = frozenset(
+                session.scalars(
+                    select(HumanInputV2Form.id).where(
+                        HumanInputV2Form.tenant_id == target.tenant_id,
+                        HumanInputV2Form.app_id == target.app_id,
+                        HumanInputV2Form.workflow_run_id == target.run_id,
+                        HumanInputV2Form.id.in_(expected),
+                        HumanInputV2Form.status.in_((HumanInputFormStatus.SUBMITTED, HumanInputFormStatus.TIMEOUT)),
+                    )
+                ).all()
+            )
+        if settled_ids != expected:
+            return
+        effective_form_ids = expected
+    else:
+        effective_form_ids = form_ids
 
     router, scheduler = build_runner_routes(session_factory)
 
     def send(endpoint: str, settled: frozenset[str]) -> None:
-        """Send only the matching settled form to its resolved endpoint."""
+        """Send only the matching settled form(s) to its resolved endpoint."""
         resume_approval(
             endpoint=endpoint,
             key=dify_config.INNER_API_KEY or "",
-            checkpoint=storage.load(target.checkpoint_key),
+            checkpoint=checkpoint_bytes,
             form_ids=settled,
             tenant_id=target.tenant_id,
             app_id=target.app_id,
@@ -49,4 +77,4 @@ def dispatch_approval(
             grpc.StatusCode.RESOURCE_EXHAUSTED,
         )
 
-    target.dispatch(form_ids, router=router, scheduler=scheduler, send=send, retryable=retryable)
+    target.dispatch(effective_form_ids, router=router, scheduler=scheduler, send=send, retryable=retryable)

@@ -17,6 +17,7 @@ from uuid import uuid4
 from dify_runner_core.constants import (
     CUSTOM_NOTE_NODE_TYPE,
     FILE_START_VARIABLE_TYPES,
+    KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE,
     SINGLE_CONTAINER_EXECUTION_MODES,
     PauseType,
     RuntimeExecutionMode,
@@ -112,12 +113,13 @@ from repositories.workflow.runtime_pins import (
     extractor_upload,
     load_publication,
     named_uploads,
-    pinned_sources,
     resolve_text_inputs,
     resolve_tool_graph,
+    workflow_sources_for_root,
 )
 from services.app_runtime import (
     STANDALONE_PAUSE_KEY_PREFIX,
+    ApprovalOutcome,
     ChatTurn,
     KnowledgeSearch,
     LocalPause,
@@ -431,11 +433,18 @@ def _encode_pause(
     *,
     created_by_role: CreatorUserRole = CreatorUserRole.END_USER,
     message: Message | None = None,
+    allow_containers: bool = False,
+    is_draft: bool = False,
 ) -> StandaloneCheckpoint:
-    """Validate a root pause and wrap its bytes with the authenticated run identity or reject it."""
+    """Validate a root or HITL pause and wrap its bytes with the authenticated run identity or reject it."""
     state = RuntimeState.from_snapshot(checkpoint.decode())
     graph = state.graph_execution
     owner = state.variable_pool.get(("sys", "workflow_run_id"))
+    valid_reasons = (
+        1 <= len(graph.pause_reasons) <= 32 and all(isinstance(r, SchedulingPause) for r in graph.pause_reasons)
+        if allow_containers
+        else len(graph.pause_reasons) == 1 and isinstance(graph.pause_reasons[0], SchedulingPause)
+    )
     if (
         graph.workflow_id != run.revision.revision_id
         or not isinstance(owner, StringSegment)
@@ -444,10 +453,8 @@ def _encode_pause(
         or not graph.paused
         or graph.completed
         or graph.aborted
-        or len(graph.pause_reasons) != 1
-        or not isinstance(graph.pause_reasons[0], SchedulingPause)
-        or state.container_frames()
-        or state.container_runs()
+        or not valid_reasons
+        or (not allow_containers and (state.container_frames() or state.container_runs()))
     ):
         raise UnsupportedWorkflowError("Invalid scheduling checkpoint")
     is_account = created_by_role == CreatorUserRole.ACCOUNT
@@ -476,6 +483,7 @@ def _encode_pause(
             serialized_graph_runtime_state=checkpoint.decode(),
             last_seq=last_seq,
             generation=run.revision.generation,
+            attempt_id=run.attempt_id,
         )
     entity = WorkflowAppGenerateEntity(
         app_config=WorkflowUIBasedAppConfig(
@@ -484,7 +492,7 @@ def _encode_pause(
             app_mode=AppMode.WORKFLOW,
             workflow_id=run.revision.revision_id,
         ),
-        invoke_from=InvokeFrom.EXPLORE if is_account else InvokeFrom.SERVICE_API,
+        invoke_from=InvokeFrom.DEBUGGER if is_draft else (InvokeFrom.EXPLORE if is_account else InvokeFrom.SERVICE_API),
         user_from=UserFrom.ACCOUNT if is_account else UserFrom.END_USER,
         user_id=run.end_user_id,
         task_id=run.task_id,
@@ -498,6 +506,7 @@ def _encode_pause(
         serialized_graph_runtime_state=checkpoint.decode(),
         last_seq=last_seq,
         generation=run.revision.generation,
+        attempt_id=run.attempt_id,
     )
 
 
@@ -545,6 +554,11 @@ class SQLRuntimeStore:
         self._query_annotation_reply = query_annotation_reply
         self._allow_sandbox = self._policy.allow_sandbox
         self._allow_http = self._policy.allow_http
+        self._pause_forms: dict[str, tuple[str, ...]] = {}
+
+    def pause_form_ids(self, pause_id: str) -> tuple[str, ...]:
+        """Return and clear the ordered form IDs created during a multi- or single-HITL pause."""
+        return self._pause_forms.pop(pause_id, ())
 
     def _verify_datasets(self, session: Session, tenant: str, app_id: str, dataset_ids: set[str]) -> None:
         if not dataset_ids:
@@ -603,7 +617,6 @@ class SQLRuntimeStore:
             if (
                 not self._create_approval
                 or workflow.type not in (WorkflowType.WORKFLOW, WorkflowType.CHAT)
-                or workflow.version == Workflow.VERSION_DRAFT
                 or workflow.resolved_kind != WorkflowKind.STANDARD
                 or not is_standalone_pausable_graph(
                     workflow.graph,
@@ -612,13 +625,17 @@ class SQLRuntimeStore:
                 )
             ):
                 raise UnsupportedWorkflowError("Human input unsupported for standalone publication")
-            try:
-                if not json.loads(inputs or "{}"):
-                    return approval_graph(workflow.graph)[0]
-            except UnsupportedWorkflowError:
-                pass
+            if workflow.version != Workflow.VERSION_DRAFT:
+                try:
+                    if not json.loads(inputs or "{}"):
+                        return approval_graph(workflow.graph)[0]
+                except UnsupportedWorkflowError:
+                    pass
             for hi in hi_nodes:
                 human_input_node_data(workflow.graph, str(hi["id"]))
+        if any(n.get("data", {}).get("type") == KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE for n in nodes):
+            if not self._allow_knowledge:
+                raise UnsupportedWorkflowError("Knowledge retrieval disabled")
         kr_nodes = [n for n in nodes if n.get("data", {}).get("type") == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL]
         if kr_nodes:
             if not self._allow_knowledge:
@@ -668,7 +685,10 @@ class SQLRuntimeStore:
                 WorkflowRun.type == Workflow.type,
                 Workflow.tenant_id == WorkflowRun.tenant_id,
                 Workflow.app_id == WorkflowRun.app_id,
-                Workflow.version != Workflow.VERSION_DRAFT,
+                or_(
+                    Workflow.version != Workflow.VERSION_DRAFT,
+                    WorkflowRun.triggered_from == WorkflowRunTriggeredFrom.DEBUGGING,
+                ),
                 or_(
                     (Workflow.type == WorkflowType.WORKFLOW) & (App.mode == AppMode.WORKFLOW),
                     (Workflow.type == WorkflowType.CHAT) & (App.mode == AppMode.ADVANCED_CHAT),
@@ -695,7 +715,7 @@ class SQLRuntimeStore:
                 raise MissingPublicationError("Scheduling run unavailable")
         if not graph or graph != workflow.graph:
             raise RunConflictError("Published graph changed")
-        if workflow.resolved_kind != WorkflowKind.STANDARD or json.loads(workflow._environment_variables or "{}"):
+        if workflow.resolved_kind != WorkflowKind.STANDARD:
             raise UnsupportedWorkflowError("Unsupported scheduling context")
         nodes = [
             n
@@ -704,6 +724,8 @@ class SQLRuntimeStore:
         ]
         if any(n.get("data", {}).get("type") == BuiltinNodeTypes.HUMAN_INPUT for n in nodes):
             return self._publication_data(session, workflow)
+        if workflow.version == Workflow.VERSION_DRAFT or json.loads(workflow._environment_variables or "{}"):
+            raise UnsupportedWorkflowError("Unsupported scheduling context")
         if workflow.type == WorkflowType.CHAT:
             raise UnsupportedWorkflowError("Chatflow requires an approval checkpoint")
         dsl = published_dsl(graph, policy=self._policy)
@@ -754,6 +776,7 @@ class SQLRuntimeStore:
         last_seq: int,
         node_id: str,
         *,
+        paused_node_ids: Sequence[str] = (),
         trigger_delivery_id: str = "",
         partial_answer: str = "",
         response_stream_filter_state: str = "",
@@ -762,10 +785,19 @@ class SQLRuntimeStore:
 
         Storage and form creation precede the atomic transition; a failed transition leaves no claimable snapshot.
         """
+        target_nids = list(dict.fromkeys([*(paused_node_ids or ()), *([node_id] if node_id else ())]))
         with self._sessions() as session:
             row = self._active_snapshot(session, run)
             message = _chat_message(session, run) if row.type == WorkflowType.CHAT else None
-            state = _encode_pause(run, checkpoint, last_seq, created_by_role=row.created_by_role, message=message)
+            state = _encode_pause(
+                run,
+                checkpoint,
+                last_seq,
+                created_by_role=row.created_by_role,
+                message=message,
+                allow_containers=bool(target_nids),
+                is_draft=row.version == Workflow.VERSION_DRAFT,
+            )
             if message is not None:
                 state.serialized_response_stream_filter_state = response_stream_filter_state or None
             self._scheduling_graph(session, run)
@@ -775,58 +807,69 @@ class SQLRuntimeStore:
                 and n.get("data", {}).get("type") == BuiltinNodeTypes.HUMAN_INPUT
                 for n in json.loads(row.graph).get("nodes", [])
             )
-            if has_form != bool(node_id):
+            if has_form != bool(target_nids):
                 raise UnsupportedWorkflowError("Mismatched pause type")
             created = session.scalar(select(WorkflowRun.created_at).where(*self._owner(run)))
             is_trigger_run = bool(trigger_delivery_id) or row.triggered_from in _TRIGGER_RUN_SOURCES
         pause_id = str(uuid4())
         key: str | None = None
-        execution_id = ""
-        created_form_id = ""
-        paused_node = None
+        created_forms: list[tuple[str, str, str, Any]] = []
+        paused_nodes: list[NodeRow] = []
         previous_key = None
         try:
-            if node_id:
-                if not self._create_approval or not created:
+            if target_nids:
+                if not self._create_approval or not created or len(target_nids) > 32:
                     raise UnsupportedWorkflowError("Invalid approval pause")
-                try:
-                    _, expected, definition = approval_graph(row.graph)
-                    if node_id != expected or last_seq != 5:
-                        raise UnsupportedWorkflowError("Invalid approval pause")
-                except UnsupportedWorkflowError:
-                    definition = human_input_node_data(row.graph, node_id)
                 snapshot = RuntimeState.from_snapshot(checkpoint.decode())
-                execution_id = approval_execution(snapshot, node_id)
-                created_form_id = self._create_approval(run, created, execution_id, definition, snapshot.variable_pool)
-                if message is not None:
-                    paused_node = NodeRow(
-                        id=execution_id,
-                        node_execution_id=execution_id,
-                        node_id=node_id,
-                        tenant_id=run.revision.tenant_id,
-                        app_id=run.revision.app_id,
-                        workflow_id=run.revision.revision_id,
-                        workflow_run_id=run.run_id,
-                        triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-                        index=snapshot.node_run_steps,
-                        node_type=BuiltinNodeTypes.HUMAN_INPUT,
-                        title=definition.title,
-                        created_by=run.end_user_id,
-                        created_by_role=row.created_by_role,
-                        status=WorkflowNodeExecutionStatus.PAUSED,
-                    )
+                base_idx = max(1, snapshot.node_run_steps - len(target_nids) + 1)
+                for offset, nid in enumerate(target_nids):
+                    if len(target_nids) == 1:
+                        try:
+                            _, expected, definition = approval_graph(row.graph)
+                            if nid != expected or last_seq != 5:
+                                raise UnsupportedWorkflowError("Invalid approval pause")
+                        except UnsupportedWorkflowError:
+                            definition = human_input_node_data(row.graph, nid)
+                    else:
+                        definition = human_input_node_data(row.graph, nid)
+                    exec_id = approval_execution(snapshot, nid)
+                    fid = self._create_approval(run, created, exec_id, definition, snapshot.variable_pool)
+                    created_forms.append((fid, exec_id, nid, definition))
+                    if message is not None:
+                        paused_nodes.append(
+                            NodeRow(
+                                id=exec_id,
+                                node_execution_id=exec_id,
+                                node_id=nid,
+                                tenant_id=run.revision.tenant_id,
+                                app_id=run.revision.app_id,
+                                workflow_id=run.revision.revision_id,
+                                workflow_run_id=run.run_id,
+                                triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                                index=base_idx + offset,
+                                node_type=BuiltinNodeTypes.HUMAN_INPUT,
+                                title=definition.title,
+                                created_by=run.end_user_id,
+                                created_by_role=row.created_by_role,
+                                status=WorkflowNodeExecutionStatus.PAUSED,
+                            )
+                        )
+                created_fids = [fid for fid, _, _, _ in created_forms]
                 # Reconnect uses the same run-scoped v2 lookup as Celery. Never save a delivery token.
                 snapshot.graph_execution.pause_reasons[:] = [
                     HitlRequired(  # pyrefly: ignore[deprecated]
-                        session_id=default_session_binding.issue_session_id_for_form("2", created_form_id),
-                        node_id=node_id,
-                        node_title=definition.title,
+                        session_id=default_session_binding.issue_session_id_for_form("2", fid),
+                        node_id=nid,
+                        node_title=defn.title,
                     )
+                    for fid, _, nid, defn in created_forms
                 ]
                 state = state.model_copy(
                     update={
-                        "node_id": node_id,
-                        "form_id": created_form_id,
+                        "node_id": target_nids[0],
+                        "form_id": created_fids[0],
+                        "node_ids": target_nids,
+                        "form_ids": created_fids,
                         "paused_node_index": snapshot.node_run_steps,
                         "serialized_graph_runtime_state": snapshot.dumps(),
                     }
@@ -857,16 +900,17 @@ class SQLRuntimeStore:
                 session.add(pause)
                 if message is not None:
                     turn = _chat_message(session, run)
-                    if turn.id != message.id or not created_form_id or paused_node is None:
+                    if turn.id != message.id or not created_forms or not paused_nodes:
                         raise RunConflictError("Chat approval owner changed")
                     turn.answer = partial_answer
                     turn.status = MessageStatus.PAUSED
                     turn.updated_at = naive_utc_now()
-                    session.add(
-                        HumanInputContent.new(workflow_run_id=run.run_id, message_id=turn.id, form_id=created_form_id)
-                    )
+                    for fid, _, _, _ in created_forms:
+                        session.add(
+                            HumanInputContent.new(workflow_run_id=run.run_id, message_id=turn.id, form_id=fid)
+                        )
                     # History resolves v2 grants through the node row's primary key.
-                    session.add(paused_node)
+                    session.add_all(paused_nodes)
                 if is_trigger_run:
                     log_filter = (
                         WorkflowTriggerLog.id == trigger_delivery_id
@@ -886,10 +930,15 @@ class SQLRuntimeStore:
         except Exception:
             if key is not None:
                 self._remove_unreferenced(key)
-            self._expire_orphaned_form(run, created_form_id, execution_id)
+            for fid, exec_id, _, _ in created_forms:
+                self._expire_orphaned_form(run, fid, exec_id)
             raise
         if previous_key:
             self._remove_unreferenced(previous_key)
+        if created_forms:
+            if len(self._pause_forms) >= 4096:
+                self._pause_forms.pop(next(iter(self._pause_forms)), None)
+            self._pause_forms[pause_id] = tuple(fid for fid, _, _, _ in created_forms)
         return pause_id, state.form_id
 
     def _transition(
@@ -935,7 +984,13 @@ class SQLRuntimeStore:
         return pause
 
     def claim_pause(
-        self, run: Run, pause_id: str, pause_type: str, owner: RunnerOwner | None = None
+        self,
+        run: Run,
+        pause_id: str,
+        pause_type: str,
+        owner: RunnerOwner | None = None,
+        *,
+        secret_handle_fn: SecretHandleFn | None = None,
     ) -> StandaloneResume:
         """Verify stored bytes before claiming. Only one caller can rotate the attempt and resume the old revision."""
         with self._sessions() as session:
@@ -945,24 +1000,55 @@ class SQLRuntimeStore:
         if key != _checkpoint_key(pause_id, data):
             raise RunConflictError("Corrupt scheduling checkpoint")
         state = StandaloneCheckpoint.model_validate_json(data)
-        if pause_type != (PauseType.HITL_REQUIRED if state.node_id else PauseType.SCHEDULED_PAUSE):
+        nids = list(state.node_ids) if state.node_ids else ([state.node_id] if state.node_id else [])
+        fids = list(state.form_ids) if state.form_ids else ([state.form_id] if state.form_id else [])
+        if len(nids) != len(fids):
+            raise RunConflictError("Corrupt approval checkpoint")
+        if pause_type != (PauseType.HITL_REQUIRED if nids else PauseType.SCHEDULED_PAUSE):
             raise UnsupportedWorkflowError("Mismatched pause type")
-        approval = None
+        approvals_list: list[ApprovalOutcome] = []
         successor = replace(run, attempt_id=str(uuid4()))
         with self._sessions.begin() as session:
             publication = self._scheduling_graph(session, run)
             pause = self._pending(session, run, pause_id)
             if pause.state_object_key != key:
                 raise RunConflictError("Scheduling checkpoint replaced")
-            if state.node_id:
-                execution_id = approval_execution(
-                    RuntimeState.from_snapshot(state.serialized_graph_runtime_state), state.node_id
-                )
-                approval = settled_approval(session, run, state.node_id, execution_id, state.form_id)
+            if nids:
+                snap = RuntimeState.from_snapshot(state.serialized_graph_runtime_state)
+                for nid, fid in zip(nids, fids, strict=True):
+                    exec_id = approval_execution(snap, nid)
+                    approvals_list.append(settled_approval(session, run, nid, exec_id, fid))
+            workflow = session.get(Workflow, run.revision.revision_id)
+            env_payload: dict[str, JsonValue] = {}
+            if workflow is not None and workflow._environment_variables:
+                for variable in load_environment_variables(
+                    tenant_id=run.revision.tenant_id,
+                    serialized_variables=workflow._environment_variables,
+                    decrypt_token=None if secret_handle_fn is not None else _reject_secret,
+                ):
+                    if isinstance(variable, LLMEnvironmentVariable):
+                        continue
+                    if isinstance(variable, SecretVariable):
+                        if secret_handle_fn is None:
+                            raise UnsupportedWorkflowError("Secret variables require opaque handle issuance")
+                        env_payload[variable.name] = secret_handle_fn(variable.name)
+                    else:
+                        env_payload[variable.name] = variable.value
+            environment = json.dumps(env_payload, allow_nan=False).encode()
             self._transition(
                 session, run, WorkflowExecutionStatus.PAUSED, WorkflowExecutionStatus.RUNNING, successor=successor
             )
             pause.resumed_at = naive_utc_now()
+            session.execute(
+                update(WorkflowTriggerLog)
+                .where(
+                    WorkflowTriggerLog.workflow_run_id == run.run_id,
+                    WorkflowTriggerLog.tenant_id == run.revision.tenant_id,
+                    WorkflowTriggerLog.app_id == run.revision.app_id,
+                    WorkflowTriggerLog.status == WorkflowTriggerStatus.PAUSED,
+                )
+                .values(status=WorkflowTriggerStatus.RUNNING)
+            )
             self._upsert_route(session, successor, owner)
             entity = state.get_generate_entity()
             turn = None
@@ -971,16 +1057,19 @@ class SQLRuntimeStore:
                 if turn.conversation_id != entity.conversation_id:
                     raise RunConflictError("Chat approval conversation changed")
                 turn.status = MessageStatus.NORMAL
+            approval = approvals_list[0] if approvals_list else None
             return StandaloneResume(
                 successor,
                 state.serialized_graph_runtime_state.encode(),
                 state.last_seq,
                 publication,
                 approval,
+                approvals=tuple(approvals_list),
                 conversation_id=turn.conversation_id if turn else "",
                 message_id=turn.id if turn else "",
                 previous_answer=turn.answer if turn else "",
                 response_stream_filter_state=state.serialized_response_stream_filter_state or "",
+                environment=environment,
             )
 
     def cancel_pause(self, run: Run, pause_id: str) -> None:
@@ -1498,7 +1587,17 @@ class SQLRuntimeStore:
             parents = {n.parent_execution_id for n in nodes if n.parent_execution_id}
             if parents and not (self._allow_tools or self._policy.allow_workflow_tools):
                 raise UnsupportedWorkflowError("Workflow Tool persistence disabled")
-            sources = pinned_sources(session, record.tenant_id, record.workflow_id) if parents else {}
+            sources = (
+                workflow_sources_for_root(
+                    session,
+                    record.tenant_id,
+                    record.workflow_id,
+                    record.graph,
+                    policy=self._policy,
+                )
+                if parents
+                else {}
+            )
             graphs = {
                 source.id: {n["id"]: n["data"] for n in json.loads(source.graph)["nodes"]}
                 for source in sources.values()
@@ -1589,8 +1688,9 @@ class SQLRuntimeStore:
                     node_error = str(raw_err) if isinstance(raw_err, str) and raw_err else None
                     execution = paused.pop(item.execution_id, None)
                     if execution is not None:
-                        if execution.node_id != item.node_id or execution.index != item.index or caller_id:
+                        if execution.node_id != item.node_id or caller_id:
                             raise RunConflictError("Mismatched approval execution")
+                        execution.index = item.index
                     else:
                         execution = NodeRow(
                             tenant_id=record.tenant_id,
@@ -2060,7 +2160,7 @@ class SQLRuntimeStore:
                 )
             else:
                 publication = self._publication_data(session, workflow, inputs)
-            if publication.tools:
+            if publication.tools and not self._allow_tools:
                 uploads = self._text_uploads(
                     session, run, set(named_uploads(workflow.graph, inputs).values()), created_by_role=created_by_role
                 )

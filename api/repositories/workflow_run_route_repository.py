@@ -11,9 +11,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from libs.datetime_utils import naive_utc_now, to_utc_timestamp
-from models.workflow import WorkflowPause, WorkflowRun, WorkflowRunRoute
-from repositories.workflow.runtime_pins import pinned_sources
-from services.app_runtime import UnsupportedWorkflowError
+from models.workflow import Workflow, WorkflowPause, WorkflowRun, WorkflowRunRoute
+from repositories.workflow.runtime_pins import pinned_sources, workflow_sources_for_root
+from services.app_runtime import UnsupportedWorkflowError, runtime_policy_from_config
 from services.app_runtime.ports import (
     PersistedPauseRecord,
     PersistedRouteRecord,
@@ -211,8 +211,9 @@ def has_pinned_workflow_tools(
     tenant_id: str,
     workflow_id: str,
     providers: set[str],
+    root_graph_json: str = "",
 ) -> bool:
-    """Admit only roots with verified sources for every requested provider in this tenant."""
+    """Admit roots with verified pinned sources or resolvable active WorkflowToolProviders in this tenant."""
     sessions = (
         cast(sessionmaker[Session], session_factory)
         if hasattr(session_factory, "begin")
@@ -221,5 +222,23 @@ def has_pinned_workflow_tools(
     with sessions() as session:
         try:
             return providers <= pinned_sources(session, tenant_id, workflow_id).keys()
+        except UnsupportedWorkflowError:
+            pass
+        graph_str = root_graph_json
+        if not graph_str and workflow_id:
+            wf = session.get(Workflow, workflow_id)
+            if wf is not None and wf.tenant_id == tenant_id:
+                graph_str = wf.graph
+        if not graph_str:
+            return False
+        try:
+            resolved = workflow_sources_for_root(
+                session,
+                tenant_id,
+                workflow_id,
+                graph_str,
+                policy=runtime_policy_from_config(),
+            )
+            return providers <= resolved.keys()
         except UnsupportedWorkflowError:
             return False

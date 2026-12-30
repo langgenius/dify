@@ -9,7 +9,7 @@ from typing import Any
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from graphon.enums import BuiltinNodeTypes
 
-from .constants import MODEL_NODE_TYPES
+from .constants import KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE, MODEL_NODE_TYPES
 from .host_compute import (
     ExecuteCodeCallback,
     HttpProxyCallback,
@@ -22,6 +22,10 @@ ModelStream = Callable[[rt.InvokeModelRequest], Iterable[rt.ModelChunk]]
 CountTokens = Callable[[rt.CountTokensRequest], rt.CountTokensResponse]
 ModerateContent = Callable[[rt.ModerateRequest], rt.ModerateResponse]
 KnowledgeRetrieve = Callable[[rt.KnowledgeQuery], rt.KnowledgeResult]
+KnowledgeRetrieveV2 = Callable[
+    [rt.RetrieveKnowledgeV2Request], rt.RetrieveKnowledgeV2Response
+]
+AgentNodeStream = Callable[[rt.InvokeAgentNodeRequest], Iterable[rt.AgentNodeEvent]]
 ReadTextFile = Callable[[tuple[str, ...], str, str], str]
 ReadBinaryFile = Callable[[tuple[str, ...], str, str], tuple[bytes, str, str, str]]
 ReadRuntimeFile = Callable[[str, str, str], bytes]
@@ -44,6 +48,7 @@ LOCAL_NODES: frozenset[str] = (
             BuiltinNodeTypes.ANSWER,
             BuiltinNodeTypes.IF_ELSE,
             BuiltinNodeTypes.VARIABLE_AGGREGATOR,
+            BuiltinNodeTypes.LEGACY_VARIABLE_AGGREGATOR,
             BuiltinNodeTypes.LIST_OPERATOR,
             BuiltinNodeTypes.ITERATION,
             BuiltinNodeTypes.ITERATION_START,
@@ -67,6 +72,8 @@ class HostCapabilities:
     moderate_output: ModerateContent | None = None
     tool_stream: ToolStream | None = None
     retrieve: KnowledgeRetrieve | None = None
+    retrieve_v2: KnowledgeRetrieveV2 | None = None
+    stream_agent_node: AgentNodeStream | None = None
     execute_code: ExecuteCodeCallback | None = None
     render_template: RenderTemplateCallback | None = None
     http_proxy: HttpProxyCallback | None = None
@@ -78,6 +85,7 @@ class HostCapabilities:
     file_grants: Mapping[str, Any] = field(default_factory=dict)
     file_runtime: Any = None
     approval: rt.FormOutcome | None = None
+    approvals: tuple[rt.FormOutcome, ...] = ()
     update_conv_var: UpdateConvVar | None = None
     save_chat_message: SaveChatMessage | None = None
     load_history: LoadHistory | None = None
@@ -102,6 +110,10 @@ class HostCapabilities:
             hosted.add(BuiltinNodeTypes.TOOL)
         if self.retrieve is not None:
             hosted.add(BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL)
+        if self.retrieve_v2 is not None:
+            hosted.add(KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE)
+        if self.stream_agent_node is not None:
+            hosted.add(BuiltinNodeTypes.AGENT)
         if self.execute_code is not None:
             hosted.add(BuiltinNodeTypes.CODE)
         if self.render_template is not None:

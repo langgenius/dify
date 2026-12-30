@@ -28,7 +28,7 @@ func (s *Server) ResumeRun(req *app.ResumeRunRequest, stream grpc.ServerStreamin
 	if s.pauses == nil || (req.PauseType != "scheduled_pause" && req.PauseType != "hitl_required") {
 		return status.Error(codes.Unimplemented, "unsupported pause type")
 	}
-	invoke := &app.InvokeRequest{RunId: req.RunId, AppId: req.AppId, RevisionId: req.RevisionId, Generation: req.Generation, Actor: req.Actor, ExecutionMode: "resume"}
+	invoke := &app.InvokeRequest{RunId: req.RunId, AppId: req.AppId, RevisionId: req.RevisionId, Generation: req.Generation, Actor: req.Actor, ExecutionMode: "resume", AllowPause: true}
 	if !revisionKey(invoke).Valid() || req.RunId == "" || len(req.RunId) > 256 || req.Actor.GetUserId() == "" || req.PauseId == "" ||
 		req.RunToken != "" || len(req.ResumePayloadJson) != 0 || len(req.Metadata) != 0 || (req.RuntimeEndpoint != "" && req.RuntimeEndpoint != s.executor.RuntimeEndpoint()) {
 		return status.Error(codes.InvalidArgument, "invalid scheduling resume")

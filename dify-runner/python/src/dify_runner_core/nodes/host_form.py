@@ -1,6 +1,7 @@
-"""A root approval waits for the API to bind its form during PauseRun."""
+"""Human Input v2 approval node supporting single, sequential, parallel, and container pauses."""
 
 import json
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import override
 
@@ -27,9 +28,18 @@ class HostApproval(Node[ApprovalData]):
     node_type = BuiltinNodeTypes.HUMAN_INPUT
     execution_type = NodeExecutionType.BRANCH
 
-    def __init__(self, *args, outcome: rt.FormOutcome | None, **kwargs):
+    def __init__(
+        self,
+        *args,
+        outcome: rt.FormOutcome | None = None,
+        outcomes: Sequence[rt.FormOutcome] = (),
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
-        self._outcome = outcome
+        resolved = list(outcomes)
+        if outcome is not None and not resolved:
+            resolved.append(outcome)
+        self._outcomes = tuple(resolved)
 
     @classmethod
     @override
@@ -38,12 +48,17 @@ class HostApproval(Node[ApprovalData]):
 
     @override
     def _run(self):
-        result = self._outcome
+        result = next(
+            (
+                o
+                for o in self._outcomes
+                if (o.node_id, o.execution_id) == (self.id, self.execution_id)
+            ),
+            None,
+        )
         if result is None:
             yield PauseRequestedEvent(reason=SchedulingPause(message="human-input"))
             return
-        if (result.node_id, result.execution_id) != (self.id, self.execution_id):
-            raise ValueError("Mismatched approval execution")
 
         def outcome():
             fields = {

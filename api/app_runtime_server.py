@@ -56,6 +56,7 @@ from graphon.template_rendering import TemplateRenderError
 from models.dataset import DatasetMetadata
 from models.workflow import Workflow
 from services.app_runtime import (
+    AgentNodeEventData,
     ChatModel,
     ExecuteCode,
     HttpProxy,
@@ -63,23 +64,28 @@ from services.app_runtime import (
     HttpProxyResponseData,
     KnowledgeHit,
     KnowledgeSearch,
+    KnowledgeV2ResultData,
     ListMetadataFieldsFn,
     Message,
     MetadataFieldData,
+    MissingPublicationError,
     ModelChunkData,
     ModerateInputFn,
     ModerateOutputFn,
     ModerateResult,
     RenderTemplate,
     RetrieveKnowledge,
+    RetrieveKnowledgeV2Fn,
     Run,
     RuntimeExecutionError,
     StoredFileData,
+    StreamAgentNodeFn,
     StreamTool,
     TextTool,
     ToolOutputEvent,
     UnsupportedWorkflowError,
     WriteToolFileFn,
+    is_supported_agent_v2_node,
 )
 from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.retrieval import KnowledgeRetrievalRequest, RetrievalMode
@@ -229,6 +235,8 @@ def main() -> None:
         query_annotation_reply=build_annotation_reply_lookup(app),
         on_new_conversation=build_conversation_name_generator(app, sessions),
         on_run_finished=build_trace_finisher(app, sessions),
+        retrieve_v2=build_retrieve_knowledge_v2(app, sessions),
+        stream_agent_node=build_agent_node_stream(app, sessions),
     )
     bind_host = f"[{args.listen}]" if ":" in args.listen and not args.listen.startswith("[") else args.listen
     bind_addr = f"{bind_host}:{args.port}"
@@ -639,7 +647,7 @@ def build_output_moderator(app: Flask, sessions: sessionmaker[Session]) -> Moder
 def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool:
     """Keep lazy tool iterators in scope and support workspace, personal OAuth, and Studio test credentials."""
     from context.connection_execution import ConnectionExecutionContext
-    from core.app.entities.app_invoke_entities import UserFrom, build_dify_run_context
+    from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, UserFrom, build_dify_run_context
     from core.workflow.node_runtime import _WorkflowToolRuntimeSpec
     from enums.creator import CreatorUserRole
     from models.enums import WorkflowRunTriggeredFrom
@@ -699,7 +707,7 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
                     connection_context=conn_ctx,
                 )
                 tool = get_tool_runtime(
-                    run_context=dify_ctx_map["__dify_context__"],
+                    run_context=dify_ctx_map[DIFY_RUN_CONTEXT_KEY],
                     workflow_id=run.revision.revision_id,
                     graph=graph_dict,
                     node_id=spec.node_id,
@@ -1015,6 +1023,581 @@ def build_http_proxy() -> HttpProxy:
         )
 
     return proxy
+
+
+def _resolve_host_node_owner(
+    sessions: sessionmaker[Session],
+    run: Run,
+    path: tuple[str, ...],
+) -> tuple[str, str, dict[str, object], dict[str, object]]:
+    """Load the active run's actor context and resolve root or Workflow-as-Tool child (app_id, workflow_id, graph)."""
+    from typing import cast
+
+    from context.connection_execution import ConnectionExecutionContext
+    from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, UserFrom, build_dify_run_context
+    from enums.creator import CreatorUserRole
+    from models.enums import WorkflowRunTriggeredFrom
+    from models.model import Message as DbMessage
+    from models.workflow import WorkflowRun
+    from repositories.workflow.runtime_pins import workflow_sources_for_root
+    from services.app_runtime import RuntimePolicy
+
+    with sessions() as session:
+        wf_run = session.get(WorkflowRun, run.run_id)
+        if wf_run is None or not wf_run.graph:
+            raise MissingPublicationError("Active run unavailable")
+        conn_ctx = (
+            ConnectionExecutionContext.model_validate_json(wf_run.connection_context)
+            if wf_run.connection_context
+            else None
+        )
+        u_from = UserFrom.ACCOUNT if wf_run.created_by_role == CreatorUserRole.ACCOUNT else UserFrom.END_USER
+        inv_from = InvokeFrom.SERVICE_API
+        conv_id: str | None = None
+        msg = session.scalar(
+            select(DbMessage).where(DbMessage.workflow_run_id == run.run_id, DbMessage.app_id == wf_run.app_id)
+        )
+        if msg is not None:
+            conv_id = msg.conversation_id
+            with suppress(ValueError):
+                inv_from = InvokeFrom(msg.invoke_from)
+        elif wf_run.triggered_from == WorkflowRunTriggeredFrom.DEBUGGING:
+            inv_from = InvokeFrom.DEBUGGER
+        elif conn_ctx is not None:
+            inv_from = InvokeFrom.EXPLORE if conn_ctx.workspace is not None else InvokeFrom.WEB_APP
+        elif u_from == UserFrom.ACCOUNT:
+            inv_from = InvokeFrom.EXPLORE
+
+        source_app_id = wf_run.app_id
+        source_workflow_id = wf_run.workflow_id
+        cur_graph_str = wf_run.graph
+        if path:
+            all_policy = RuntimePolicy(
+                allow_tools=True,
+                allow_uploads=True,
+                allow_knowledge=True,
+                allow_human_input=True,
+                allow_sandbox=True,
+                allow_http=True,
+                allow_agent_v2=True,
+            )
+            sources = workflow_sources_for_root(
+                session, wf_run.tenant_id, wf_run.workflow_id, wf_run.graph, policy=all_policy
+            )
+            for tool_nid in path:
+                doc = json.loads(cur_graph_str)
+                matches = [
+                    n["data"]
+                    for n in doc.get("nodes", [])
+                    if isinstance(n, dict) and n.get("id") == tool_nid and isinstance(n.get("data"), dict)
+                ]
+                if len(matches) != 1:
+                    raise MissingPublicationError("Workflow Tool unavailable")
+                child = sources.get(str(matches[0].get("provider_id") or ""))
+                if child is None:
+                    raise MissingPublicationError("Workflow Tool unavailable")
+                source_app_id = child.app_id
+                source_workflow_id = child.id
+                cur_graph_str = child.graph
+
+    graph_dict = json.loads(cur_graph_str)
+    if not isinstance(graph_dict, dict):
+        raise UnsupportedWorkflowError("Invalid workflow graph")
+    dify_ctx_map = build_dify_run_context(
+        tenant_id=run.revision.tenant_id,
+        app_id=source_app_id,
+        user_id=run.end_user_id,
+        user_from=u_from,
+        invoke_from=inv_from,
+        connection_context=conn_ctx,
+    )
+    if path:
+        ctx_obj = cast(object, dify_ctx_map[DIFY_RUN_CONTEXT_KEY])
+        if hasattr(ctx_obj, "model_copy"):
+            dify_ctx_map[DIFY_RUN_CONTEXT_KEY] = ctx_obj.model_copy(  # type: ignore[attr-defined]
+                update={"workflow_tool_invocation_id": f"{run.run_id}:{':'.join(path)}"}
+            )
+    if conv_id:
+        dify_ctx_map["__conversation_id__"] = conv_id
+    return source_app_id, source_workflow_id, graph_dict, dify_ctx_map
+
+
+def _hydrate_host_value(val: object, tenant_id: str) -> object:
+    from core.app.file_access import DatabaseFileAccessController
+    from factories import file_factory
+
+    if isinstance(val, dict) and (
+        val.get("dify_model_identity") == "__dify__file__"
+        or val.get("transfer_method") in {"local_file", "remote_url", "tool_file"}
+    ):
+        return file_factory.build_from_mapping(
+            mapping=val,
+            tenant_id=tenant_id,
+            access_controller=DatabaseFileAccessController(),
+        )
+    if isinstance(val, list):
+        return [_hydrate_host_value(item, tenant_id) for item in val]
+    if isinstance(val, dict):
+        return {k: _hydrate_host_value(v, tenant_id) for k, v in val.items()}
+    return val
+
+
+def build_retrieve_knowledge_v2(app: Flask, sessions: sessionmaker[Session]) -> RetrieveKnowledgeV2Fn:
+    """Delegate Knowledge Retrieval V2 (KnowledgeFS) execution to KnowledgeRetrievalV2Node in the API host."""
+    from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
+    from core.app.file_access import bind_file_access_scope
+    from core.workflow.node_factory import DifyGraphInitContext, DifyNodeFactory
+    from core.workflow.node_runtime import build_knowledge_index_files
+    from graphon.enums import WorkflowNodeExecutionStatus
+    from graphon.runtime import RuntimeState, VariablePool
+    from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
+    from services.workflow_run_agg import WorkflowRunAgg
+
+    def retrieve_v2(
+        run: Run,
+        _graph_str: str,
+        node_id: str,
+        path: tuple[str, ...],
+        query: str,
+        query_files: list[JsonValue],
+        manual_filter_vars: dict[str, JsonValue],
+    ) -> KnowledgeV2ResultData:
+        with app.app_context():
+            source_app_id, source_workflow_id, graph_dict, dify_ctx_map = _resolve_host_node_owner(sessions, run, path)
+            conv_id = dify_ctx_map.pop("__conversation_id__", None)
+            dify_ctx: DifyRunContext = dify_ctx_map[DIFY_RUN_CONTEXT_KEY]  # type: ignore[assignment]
+            nodes = graph_dict.get("nodes")
+            node_cfg = next(
+                (
+                    n
+                    for n in (nodes if isinstance(nodes, list) else ())
+                    if isinstance(n, dict) and n.get("id") == node_id and isinstance(n.get("data"), dict)
+                ),
+                None,
+            )
+            if node_cfg is None:
+                raise MissingPublicationError("Knowledge Retrieval V2 node unavailable")
+            raw_data = dict(node_cfg["data"])
+
+            pool = VariablePool()
+            pool.add(("sys", "workflow_run_id"), run.run_id)
+            pool.add(("sys", "user_id"), run.end_user_id)
+            pool.add(("sys", "app_id"), source_app_id)
+            pool.add(("sys", "workflow_id"), source_workflow_id)
+            if isinstance(conv_id, str) and conv_id:
+                pool.add(("sys", "conversation_id"), conv_id)
+
+            q_sel = raw_data.get("query_variable_selector")
+            if isinstance(q_sel, list) and len(q_sel) >= 2:
+                pool.add((str(q_sel[0]), str(q_sel[1])), query)
+            a_sel = raw_data.get("query_attachment_selector")
+            if isinstance(a_sel, list) and len(a_sel) >= 2 and query_files:
+                hydrated_files = [_hydrate_host_value(f, run.revision.tenant_id) for f in query_files]
+                pool.add((str(a_sel[0]), str(a_sel[1])), hydrated_files)
+            for dot_key, raw_val in manual_filter_vars.items():
+                parts = dot_key.split(".", 1)
+                if len(parts) == 2:
+                    pool.add((parts[0], parts[1]), _hydrate_host_value(raw_val, run.revision.tenant_id))
+
+            runtime_state = RuntimeState(variable_pool=pool, start_at=0, workflow_id=source_workflow_id)
+            init_ctx = DifyGraphInitContext(
+                workflow_id=source_workflow_id,
+                graph_config=graph_dict,
+                run_context=dify_ctx_map,
+                call_depth=len(path),
+                knowledge_retrieval=application_services().knowledge.retrieval,
+                knowledge_index_files=build_knowledge_index_files(dify_ctx),
+                execution_driver=WorkflowRunAgg.run,
+            )
+            with bind_file_access_scope(
+                tenant_id=dify_ctx.tenant_id,
+                user_id=dify_ctx.user_id,
+                user_from=dify_ctx.user_from,
+                invoke_from=dify_ctx.invoke_from,
+            ):
+                factory = DifyNodeFactory.from_graph_init_context(
+                    graph_init_context=init_ctx,
+                    runtime_state=runtime_state,
+                )
+                node = factory.create_node(node_cfg)
+                result = node._run()
+
+            if result.status != WorkflowNodeExecutionStatus.SUCCEEDED:
+                raise RuntimeExecutionError(result.error or "Knowledge Retrieval V2 failed")
+
+            converter = WorkflowRuntimeTypeConverter()
+            enc_inputs = converter.to_json_encodable(result.inputs or {})
+            raw_res = result.outputs.get("result")
+            res_val = raw_res.value if hasattr(raw_res, "value") else (raw_res or [])
+            enc_items = converter.to_json_encodable({"items": res_val})
+            items_list = enc_items.get("items", []) if isinstance(enc_items, dict) else []
+            raw_metrics = result.outputs.get("metrics")
+            metrics_val = raw_metrics.value if hasattr(raw_metrics, "value") else (raw_metrics or {})
+            enc_metrics = converter.to_json_encodable(metrics_val if isinstance(metrics_val, dict) else {})
+            usage_dict: dict[str, JsonValue] | None = None
+            if result.llm_usage and result.llm_usage.total_tokens > 0:
+                u = result.llm_usage
+                usage_dict = {
+                    "prompt_tokens": u.prompt_tokens,
+                    "prompt_unit_price": str(u.prompt_unit_price),
+                    "prompt_price_unit": str(u.prompt_price_unit),
+                    "prompt_price": str(u.prompt_price),
+                    "completion_tokens": u.completion_tokens,
+                    "completion_unit_price": str(u.completion_unit_price),
+                    "completion_price_unit": str(u.completion_price_unit),
+                    "completion_price": str(u.completion_price),
+                    "total_tokens": u.total_tokens,
+                    "total_price": str(u.total_price),
+                    "currency": u.currency,
+                    "latency": u.latency,
+                }
+            return KnowledgeV2ResultData(
+                inputs=enc_inputs if isinstance(enc_inputs, dict) else {"query": query},
+                result_items=items_list if isinstance(items_list, list) else [],
+                metrics=enc_metrics if isinstance(enc_metrics, dict) else {},
+                llm_usage=usage_dict,
+            )
+
+    return retrieve_v2
+
+
+def build_agent_node_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamAgentNodeFn:
+    """Delegate Agent V2 (dify_agent & external_a2a) node execution to DifyNodeFactory; strictly reject Agent V1."""
+    from typing import cast
+
+    from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
+    from core.app.file_access import bind_file_access_scope, grant_ToolFile_ids, grant_UploadFile_ids
+    from core.tools.signature import bind_file_uri, sign_tool_file_uri
+    from core.tools.tool_file_manager import resolve_extension
+    from core.workflow.node_events import AgentLogEvent
+    from core.workflow.node_factory import DifyGraphInitContext, DifyNodeFactory
+    from core.workflow.node_runtime import build_knowledge_index_files
+    from dify_runner_core.constants import AGENT_V2_EDITOR_NODE_TYPE
+    from graphon.enums import BuiltinNodeTypes, ErrorHandleMode
+    from graphon.file import File, FileTransferMethod
+    from graphon.model_runtime.entities.llm_entities import LLMUsage
+    from graphon.node_events import RunRetrieverResourceEvent, StreamChunkEvent, StreamCompletedEvent
+    from graphon.node_events.node import PauseRequestedEvent
+    from graphon.runtime import RuntimeState, VariablePool
+    from graphon.runtime.container_state import (
+        CustomContainerFrameState,
+        CustomContainerRunState,
+        FrameRuntimeData,
+        IterationFrameState,
+        IterationRunState,
+    )
+    from graphon.runtime.execution import ROOT_FRAME_ID
+    from graphon.variables import SecretVariable
+    from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
+    from libs.datetime_utils import naive_utc_now
+    from repositories.app_runtime import SQLRuntimeStore
+    from services.workflow_run_agg import WorkflowRunAgg
+
+    def _serialize_agent_output(
+        val: object,
+        file_grants: list[dict[str, JsonValue]],
+        converter: WorkflowRuntimeTypeConverter,
+    ) -> JsonValue:
+        if hasattr(val, "value") and not isinstance(val, File):
+            val = getattr(val, "value")
+        if isinstance(val, File):
+            tm = (
+                val.transfer_method.value
+                if hasattr(val.transfer_method, "value")
+                else str(val.transfer_method)
+            )
+            ftype = val.type.value if hasattr(val.type, "value") else str(val.type)
+            rel_id = val.related_id or ""
+            ext = val.extension or ""
+            mime = val.mime_type or "application/octet-stream"
+            fname = val.filename or rel_id
+            signed_url = val.remote_url or ""
+            if rel_id and not signed_url:
+                if val.transfer_method == FileTransferMethod.TOOL_FILE:
+                    eff_ext = ext or resolve_extension(filename=fname, mimetype=mime)
+                    signed_url = bind_file_uri(
+                        sign_tool_file_uri(tool_file_id=rel_id, extension=eff_ext), dify_config.FILES_URL
+                    )
+                elif val.transfer_method == FileTransferMethod.LOCAL_FILE:
+                    signed_url = SQLRuntimeStore._sign_upload_file_url(rel_id)
+            if rel_id:
+                file_grants.append(
+                    {
+                        "file_id": rel_id,
+                        "size_bytes": val.size if val.size is not None else -1,
+                        "filename": fname,
+                        "mime_type": mime,
+                        "extension": ext,
+                        "signed_url": signed_url,
+                        "transfer_method": tm,
+                        "file_type": ftype,
+                    }
+                )
+            out: dict[str, JsonValue] = {
+                "dify_model_identity": "__dify__file__",
+                "type": ftype,
+                "transfer_method": tm,
+                "filename": fname,
+                "extension": ext,
+                "mime_type": mime,
+                "size": val.size if val.size is not None else -1,
+            }
+            if rel_id:
+                out["related_id"] = rel_id
+                if tm == "tool_file":
+                    out["tool_file_id"] = rel_id
+                else:
+                    out["upload_file_id"] = rel_id
+            if signed_url:
+                out["url"] = signed_url
+                if tm == "remote_url":
+                    out["remote_url"] = signed_url
+            return out
+        if isinstance(val, list):
+            return [_serialize_agent_output(item, file_grants, converter) for item in val]
+        if isinstance(val, dict):
+            return {str(k): _serialize_agent_output(v, file_grants, converter) for k, v in val.items()}
+        enc = converter.to_json_encodable({"v": val})
+        return cast(JsonValue, enc.get("v", val) if isinstance(enc, dict) else val)
+
+    def stream_agent_node(
+        run: Run,
+        _graph_str: str,
+        node_id: str,
+        node_execution_id: str,
+        frame_id: str,
+        branch_path: list[JsonValue],
+        path: tuple[str, ...],
+        resolved_entries: list[JsonValue],
+        granted_upload_file_ids: tuple[str, ...],
+        granted_tool_file_ids: tuple[str, ...],
+    ) -> Iterator[AgentNodeEventData]:
+        with app.app_context():
+            source_app_id, source_workflow_id, graph_dict, dify_ctx_map = _resolve_host_node_owner(sessions, run, path)
+            conv_id = dify_ctx_map.pop("__conversation_id__", None)
+            dify_ctx: DifyRunContext = dify_ctx_map[DIFY_RUN_CONTEXT_KEY]  # type: ignore[assignment]
+            nodes = graph_dict.get("nodes")
+            node_cfg = next(
+                (
+                    n
+                    for n in (nodes if isinstance(nodes, list) else ())
+                    if isinstance(n, dict) and n.get("id") == node_id and isinstance(n.get("data"), dict)
+                ),
+                None,
+            )
+            if node_cfg is None:
+                raise MissingPublicationError("Agent V2 node unavailable")
+            raw_data = dict(node_cfg["data"])
+            if not is_supported_agent_v2_node(raw_data):
+                raise UnsupportedWorkflowError("Agent V1 nodes are not supported")
+            if raw_data.get("type") == AGENT_V2_EDITOR_NODE_TYPE:
+                raw_data["type"] = BuiltinNodeTypes.AGENT
+                node_cfg = {**node_cfg, "data": raw_data}
+                graph_dict = {
+                    **graph_dict,
+                    "nodes": [
+                        node_cfg if (isinstance(n, dict) and n.get("id") == node_id) else n
+                        for n in (nodes if isinstance(nodes, list) else ())
+                    ],
+                }
+
+            pool = VariablePool()
+            pool.add(("sys", "workflow_run_id"), run.run_id)
+            pool.add(("sys", "user_id"), run.end_user_id)
+            pool.add(("sys", "app_id"), source_app_id)
+            pool.add(("sys", "workflow_id"), source_workflow_id)
+            if isinstance(conv_id, str) and conv_id:
+                pool.add(("sys", "conversation_id"), conv_id)
+
+            for item in resolved_entries:
+                if not isinstance(item, list) or len(item) < 2 or not isinstance(item[0], list) or len(item[0]) < 2:
+                    continue
+                sel = (str(item[0][0]), str(item[0][1]))
+                is_secret = len(item) >= 3 and bool(item[2])
+                raw_val = _hydrate_host_value(item[1], run.revision.tenant_id)
+                if is_secret and isinstance(raw_val, str):
+                    pool.add(sel, SecretVariable(name=sel[1], value=raw_val, selector=list(sel)))
+                else:
+                    pool.add(sel, raw_val)
+
+            eff_frame_id = frame_id or ROOT_FRAME_ID
+            runtime_state = RuntimeState(variable_pool=pool, start_at=0, workflow_id=source_workflow_id)
+            if eff_frame_id != ROOT_FRAME_ID:
+                now = naive_utc_now()
+                dummy_runtime = FrameRuntimeData(
+                    variable_pool="parent",
+                    outputs={},
+                    llm_usage=LLMUsage.empty_usage(),
+                    node_run_steps=0,
+                    graph_node_states={},
+                    graph_edge_states={},
+                )
+                valid_branches = [
+                    (str(b[0]), int(b[1]))
+                    for b in branch_path
+                    if isinstance(b, list) and len(b) == 2 and isinstance(b[0], str) and isinstance(b[1], int)
+                ]
+                if valid_branches:
+                    parent_fid = ROOT_FRAME_ID
+                    for idx_pos, (iter_nid, iter_idx) in enumerate(valid_branches):
+                        inv_id = f"iter-inv-{idx_pos}"
+                        child_fid = eff_frame_id if idx_pos == len(valid_branches) - 1 else f"iter-frame-{idx_pos}"
+                        runtime_state.put_container_run(
+                            IterationRunState(
+                                invocation_id=inv_id,
+                                frame_id=parent_fid,
+                                node_id=iter_nid,
+                                started_at=now,
+                                items=(),
+                                root_node_id=node_id,
+                                output_selector=(node_id, "text"),
+                                error_handle_mode=ErrorHandleMode.TERMINATED,
+                                flatten_output=False,
+                                parallel_nums=1,
+                            )
+                        )
+                        runtime_state.put_container_frame(
+                            IterationFrameState(
+                                frame_id=child_fid,
+                                parent_invocation_id=inv_id,
+                                root_node_id=node_id,
+                                index=iter_idx,
+                                started_at=now,
+                                runtime_data=dummy_runtime,
+                            )
+                        )
+                        parent_fid = child_fid
+                else:
+                    runtime_state.put_container_run(
+                        CustomContainerRunState(
+                            invocation_id="custom-inv-0",
+                            frame_id=ROOT_FRAME_ID,
+                            node_id="loop",
+                            started_at=now,
+                            payload="",
+                        )
+                    )
+                    runtime_state.put_container_frame(
+                        CustomContainerFrameState(
+                            frame_id=eff_frame_id,
+                            parent_invocation_id="custom-inv-0",
+                            runtime_data=dummy_runtime,
+                        )
+                    )
+            runtime_state.graph_execution.get_or_create_node_execution(
+                frame_id=eff_frame_id, node_id=node_id
+            ).execution_id = node_execution_id
+
+            init_ctx = DifyGraphInitContext(
+                workflow_id=source_workflow_id,
+                graph_config=graph_dict,
+                run_context=dify_ctx_map,
+                call_depth=len(path),
+                knowledge_retrieval=application_services().knowledge.retrieval,
+                knowledge_index_files=build_knowledge_index_files(dify_ctx),
+                execution_driver=WorkflowRunAgg.run,
+            )
+            converter = WorkflowRuntimeTypeConverter()
+            with bind_file_access_scope(
+                tenant_id=dify_ctx.tenant_id,
+                user_id=dify_ctx.user_id,
+                user_from=dify_ctx.user_from,
+                invoke_from=dify_ctx.invoke_from,
+            ):
+                if granted_upload_file_ids:
+                    grant_UploadFile_ids(granted_upload_file_ids)
+                if granted_tool_file_ids:
+                    grant_ToolFile_ids(granted_tool_file_ids)
+                factory = DifyNodeFactory.from_graph_init_context(
+                    graph_init_context=init_ctx,
+                    runtime_state=runtime_state,
+                )
+                node = factory.create_node(node_cfg)
+                node.bind_execution_id(node_execution_id)
+
+                for ev in node._run():
+                    if isinstance(ev, StreamChunkEvent):
+                        yield AgentNodeEventData(
+                            event_type="text_chunk",
+                            text=ev.chunk,
+                            payload={"selector": [str(s) for s in ev.selector], "is_final": bool(ev.is_final)},
+                        )
+                    elif isinstance(ev, AgentLogEvent):
+                        enc_data = converter.to_json_encodable(dict(ev.data))
+                        enc_meta = converter.to_json_encodable(dict(ev.metadata))
+                        yield AgentNodeEventData(
+                            event_type="agent_log",
+                            payload={
+                                "message_id": ev.message_id,
+                                "label": ev.label,
+                                "parent_id": ev.parent_id,
+                                "error": ev.error,
+                                "status": ev.status,
+                                "data": enc_data if isinstance(enc_data, dict) else {},
+                                "metadata": enc_meta if isinstance(enc_meta, dict) else {},
+                            },
+                        )
+                    elif isinstance(ev, RunRetrieverResourceEvent):
+                        enc_res = converter.to_json_encodable({"r": list(ev.retriever_resources)})
+                        yield AgentNodeEventData(
+                            event_type="retriever_resources",
+                            payload={
+                                "retriever_resources": enc_res.get("r", []) if isinstance(enc_res, dict) else [],
+                                "context": ev.context or "",
+                            },
+                        )
+                    elif isinstance(ev, PauseRequestedEvent):
+                        yield AgentNodeEventData(
+                            event_type="pause_requested",
+                            payload={"reason": str(getattr(ev.reason, "message", "external_agent_wait"))},
+                        )
+                    elif isinstance(ev, StreamCompletedEvent):
+                        res = ev.node_run_result
+                        file_grants: list[dict[str, JsonValue]] = []
+                        ser_outputs = {
+                            str(k): _serialize_agent_output(v, file_grants, converter)
+                            for k, v in (res.outputs or {}).items()
+                        }
+                        enc_in = converter.to_json_encodable(dict(res.inputs or {}))
+                        enc_pd = converter.to_json_encodable(dict(res.process_data or {}))
+                        enc_md = converter.to_json_encodable(
+                            {str(k): v for k, v in (res.metadata or {}).items()}
+                        )
+                        usage_payload: dict[str, JsonValue] | None = None
+                        if res.llm_usage and res.llm_usage.total_tokens > 0:
+                            u = res.llm_usage
+                            usage_payload = {
+                                "prompt_tokens": u.prompt_tokens,
+                                "prompt_unit_price": str(u.prompt_unit_price),
+                                "prompt_price_unit": str(u.prompt_price_unit),
+                                "prompt_price": str(u.prompt_price),
+                                "completion_tokens": u.completion_tokens,
+                                "completion_unit_price": str(u.completion_unit_price),
+                                "completion_price_unit": str(u.completion_price_unit),
+                                "completion_price": str(u.completion_price),
+                                "total_tokens": u.total_tokens,
+                                "total_price": str(u.total_price),
+                                "currency": u.currency,
+                                "latency": u.latency,
+                            }
+                        status_val = res.status.value if hasattr(res.status, "value") else str(res.status)
+                        yield AgentNodeEventData(
+                            event_type="completed",
+                            payload={
+                                "status": status_val,
+                                "inputs": enc_in if isinstance(enc_in, dict) else {},
+                                "process_data": enc_pd if isinstance(enc_pd, dict) else {},
+                                "outputs": ser_outputs,
+                                "metadata": enc_md if isinstance(enc_md, dict) else {},
+                                "edge_source_handle": res.edge_source_handle,
+                                "error": res.error or "",
+                                "error_type": res.error_type or "",
+                                "llm_usage": usage_payload,
+                                "file_grants": cast(JsonValue, file_grants),
+                            },
+                        )
+
+    return stream_agent_node
 
 
 if __name__ == "__main__":

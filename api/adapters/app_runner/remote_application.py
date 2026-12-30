@@ -210,10 +210,9 @@ class RemoteApplication(Application, Stopper, Replay, Resumer):
     ) -> Generator[pb.ApplicationEvent]:
         try:
             for event in events:
-                if (
-                    event.WhichOneof("event") == "workflow_paused"
-                    and event.workflow_paused.HasField("form_id")
-                    and event.workflow_paused.form_id
+                if event.WhichOneof("event") == "workflow_paused" and (
+                    (event.workflow_paused.HasField("form_id") and bool(event.workflow_paused.form_id))
+                    or bool(event.workflow_paused.form_ids)
                 ):
                     enriched = _build_api_pause_enrichment(self._sessions(), run_id=event.run_id, task_id=event.task_id)
                     if enriched is not None:

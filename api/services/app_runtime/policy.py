@@ -10,6 +10,7 @@ def runtime_policy_from_config(
     has_sandbox: bool = True,
     has_http: bool = True,
     has_human_input: bool = True,
+    has_agent_v2: bool = True,
 ) -> RuntimePolicy:
     """Resolve one admission policy shared across backend selection, publication loading, and RuntimeHost."""
     return RuntimePolicy(
@@ -21,4 +22,5 @@ def runtime_policy_from_config(
         allow_human_input=has_human_input,
         allow_sandbox=has_sandbox,
         allow_http=has_http,
+        allow_agent_v2=has_agent_v2,
     )

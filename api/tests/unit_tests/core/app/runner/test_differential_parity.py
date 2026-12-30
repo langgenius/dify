@@ -412,6 +412,8 @@ def _standalone_runner(
     query_annotation_reply: Any = None,
     on_new_conversation: Any = None,
     on_run_finished: Any = None,
+    retrieve_v2: Any = None,
+    stream_agent_node: Any = None,
     monkeypatch: pytest.MonkeyPatch | None = None,
     delegate_embedded_model: bool = False,
 ) -> Generator[tuple[GrpcApplication, str, int]]:
@@ -435,6 +437,8 @@ def _standalone_runner(
         query_annotation_reply=query_annotation_reply,
         on_new_conversation=on_new_conversation,
         on_run_finished=on_run_finished,
+        retrieve_v2=retrieve_v2,
+        stream_agent_node=stream_agent_node,
     )
     host_port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
     server.start()
@@ -3671,7 +3675,7 @@ def test_phase2_sys_files_remote_url_multimodal_vision_http_upload_and_tool_file
             run_id=run_id,
         )
         evs = list(remote.invoke_stream(req))
-        assert evs[-1].WhichOneof("event") == "message_end"
+        assert evs[-1].WhichOneof("event") == "message_end", evs
         wf_evs = [e for e in evs if e.WhichOneof("event") == "workflow_finished"]
         assert len(wf_evs) == 1
         assert wf_evs[0].workflow_finished.status == "succeeded", wf_evs[0].workflow_finished.error
@@ -3700,3 +3704,716 @@ def test_phase2_sys_files_remote_url_multimodal_vision_http_upload_and_tool_file
             asst_mfs = [m for m in persisted_mfs if m.belongs_to == MessageFileBelongsTo.ASSISTANT]
             assert len(user_mfs) == 2
             assert len(asst_mfs) == 2
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_phase3_agent_v2_knowledge_v2_legacy_aggregator_and_unpinned_chatflow_workflow_tool(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify Agent V2 (dify_agent branches + agent_log + external_a2a), Knowledge V2, legacy aggregator, and unpinned Chatflow Workflow-as-Tool."""
+    from adapters.app_runner.embedded_application import chatflow_request
+    from core.helper import encrypter
+    from dify_app_proto.runtime.v1 import runtime_pb2 as rt
+    from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
+    from models.tools import WorkflowToolProvider
+    from models.workflow import WorkflowNodeExecutionModel as NodeRow
+    from models.workflow import WorkflowNodeExecutionTriggeredFrom
+    from services.app_runtime import AgentNodeEventData, KnowledgeV2ResultData, TextTool
+
+    monkeypatch.setattr(encrypter, "encrypt_token", lambda tenant_id, token: token)
+    monkeypatch.setattr(encrypter, "decrypt_token", lambda tenant_id, token: token)
+
+    ids = _Ids.fresh()
+    child_app_id, child_wf_id, provider_id = str(uuid4()), str(uuid4()), str(uuid4())
+    secret_plain = "TOP_SECRET_AGENT_TOKEN_99"
+    seen_agent_secrets: dict[str, str] = {}
+    seen_kr2_queries: list[str] = []
+
+    def fake_retrieve_v2(
+        _run: Run,
+        _graph: str,
+        node_id: str,
+        _path: tuple[str, ...],
+        query: str,
+        _qfiles: list[JsonValue],
+        manual_vars: dict[str, JsonValue],
+    ) -> KnowledgeV2ResultData:
+        assert node_id == "kr2"
+        seen_kr2_queries.append(query)
+        assert manual_vars.get("s.topic") == "architecture"
+        return KnowledgeV2ResultData(
+            inputs={"query": query},
+            result_items=[
+                {
+                    "content": "KnowledgeFS v2 chunk body",
+                    "title": "Architecture Spec",
+                    "score": 0.94,
+                    "dataset_id": "space-alpha",
+                    "document_id": "doc-alpha",
+                    "segment_id": "seg-alpha",
+                }
+            ],
+            metrics={"total_items": 1, "spaces_queried": 1},
+        )
+
+    def fake_stream_agent_node(
+        _run: Run,
+        _graph: str,
+        node_id: str,
+        _exec_id: str,
+        frame_id: str,
+        _branch_path: list[JsonValue],
+        _path: tuple[str, ...],
+        entries: list[JsonValue],
+        _upload_ids: tuple[str, ...],
+        _tool_ids: tuple[str, ...],
+    ) -> Iterator[AgentNodeEventData]:
+        assert frame_id == "root"
+        var_map: dict[tuple[str, str], JsonValue] = {}
+        for item in entries:
+            if isinstance(item, list) and len(item) >= 2 and isinstance(item[0], list) and len(item[0]) >= 2:
+                var_map[(str(item[0][0]), str(item[0][1]))] = item[1]
+        if node_id == "ag_dify":
+            # Secret handle from LEGACY_VARIABLE_AGGREGATOR ('agg') MUST be expanded to plaintext in host!
+            seen_agent_secrets["dify"] = str(var_map.get(("agg", "output")) or "")
+            yield AgentNodeEventData(
+                event_type="agent_log",
+                payload={
+                    "message_id": "log-1",
+                    "label": "Agent Step 1",
+                    "status": "succeeded",
+                    "data": {"tool": "search"},
+                },
+            )
+            yield AgentNodeEventData(
+                event_type="text_chunk",
+                text="DifyAgentHello ",
+                payload={"selector": ["ag_dify", "text"], "is_final": False},
+            )
+            yield AgentNodeEventData(
+                event_type="completed",
+                payload={
+                    "status": "succeeded",
+                    "inputs": {"task": "route test"},
+                    "outputs": {"text": "DifyAgentHello ", "structured_output": {"routed": True}},
+                    "edge_source_handle": "route_ok",
+                },
+            )
+        elif node_id == "ag_ext":
+            yield AgentNodeEventData(
+                event_type="completed",
+                payload={
+                    "status": "succeeded",
+                    "inputs": {},
+                    "outputs": {"text": "ExternalA2ADone"},
+                },
+            )
+        else:
+            raise AssertionError(f"Unexpected agent node {node_id}")
+
+    def dummy_tool_stream(_run: Run, _spec: TextTool, _params: dict[str, JsonValue]) -> Iterator[str]:
+        yield "unused"
+
+    # Unpinned child Workflow-as-Tool (called from a root Chatflow, with form='form' default tool_configurations!)
+    child_workflow_graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "cs",
+                "data": {
+                    "type": "start",
+                    "title": "ChildStart",
+                    "variables": [
+                        {"type": "text-input", "variable": "msg", "label": "Msg", "required": True},
+                        {"type": "text-input", "variable": "prefix", "label": "Prefix", "required": True},
+                    ],
+                },
+            },
+            {
+                "id": "ctpl",
+                "data": {
+                    "type": "variable-aggregator",
+                    "title": "ChildJoin",
+                    "output_type": "string",
+                    "variables": [["cs", "msg"]],
+                },
+            },
+            {
+                "id": "cend",
+                "data": {
+                    "type": "end",
+                    "title": "ChildEnd",
+                    "outputs": [
+                        {"variable": "pref", "value_selector": ["cs", "prefix"]},
+                        {"variable": "body", "value_selector": ["ctpl", "output"]},
+                    ],
+                },
+            },
+        ],
+        "edges": [{"source": "cs", "target": "ctpl"}, {"source": "ctpl", "target": "cend"}],
+    }
+
+    root_chat_graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [
+                        {"type": "text-input", "variable": "topic", "label": "Topic", "required": True},
+                        {"type": "json_object", "variable": "meta", "label": "Meta", "required": False},
+                    ],
+                },
+            },
+            {
+                "id": "agg",
+                "data": {
+                    "type": "variable-assigner",
+                    "title": "LegacySecretPassThrough",
+                    "output_type": "string",
+                    "variables": [["env", "API_SECRET"]],
+                },
+            },
+            {
+                "id": "kr2",
+                "data": {
+                    "type": "knowledge-retrieval-v2",
+                    "title": "KnowledgeFS",
+                    "version": "1",
+                    "control_space_ids": ["space-alpha"],
+                    "query_variable_selector": ["sys", "query"],
+                    "metadata_filtering_mode": "manual",
+                    "metadata_filtering_conditions": {
+                        "logical_operator": "and",
+                        "conditions": [{"name": "domain", "comparison_operator": "is", "value": "{{#s.topic#}}"}],
+                    },
+                },
+            },
+            {
+                "id": "ag_dify",
+                "data": {
+                    "type": "agent-v2",
+                    "title": "DifyAgentV2",
+                    "version": "2",
+                    "agent_node_kind": "dify_agent",
+                    "agent_task": "Use {{#agg.output#}}",
+                    "agent_output_routes": {
+                        "enabled": True,
+                        "routes": [
+                            {"id": "route_ok", "name": "OK"},
+                            {"id": "route_skip", "name": "Skip"},
+                        ],
+                    },
+                },
+            },
+            {
+                "id": "ag_ext",
+                "data": {
+                    "type": "agent",
+                    "title": "ExternalA2A",
+                    "version": "2",
+                    "agent_node_kind": "external_a2a",
+                    "agent_task": "Confirm {{#ag_dify.text#}}",
+                },
+            },
+            {
+                "id": "wf_tool",
+                "data": {
+                    "type": "tool",
+                    "title": "UnpinnedChatflowTool",
+                    "provider_type": "workflow",
+                    "provider_id": provider_id,
+                    "provider_name": "sub_chat",
+                    "tool_name": "sub_chat",
+                    "tool_label": "SubChat",
+                    "tool_configurations": {"prefix": "CFG"},
+                    "tool_parameters": {"msg": {"type": "variable", "value": ["ag_ext", "text"]}},
+                },
+            },
+            {
+                "id": "skipped_ans",
+                "data": {"type": "answer", "title": "Skipped", "answer": "SHOULD_NOT_RUN"},
+            },
+            {
+                "id": "ans",
+                "data": {
+                    "type": "answer",
+                    "title": "FinalAnswer",
+                    "answer": "{{#ag_dify.text#}}|{{#wf_tool.pref#}}:{{#wf_tool.body#}}",
+                },
+            },
+        ],
+        "edges": [
+            {"source": "s", "target": "agg"},
+            {"source": "agg", "target": "kr2"},
+            {"source": "kr2", "target": "ag_dify"},
+            {"source": "ag_dify", "sourceHandle": "route_ok", "target": "ag_ext"},
+            {"source": "ag_dify", "sourceHandle": "route_skip", "target": "skipped_ans"},
+            {"source": "ag_ext", "target": "wf_tool"},
+            {"source": "wf_tool", "target": "ans"},
+        ],
+    }
+
+    sec_var_id = str(uuid4())
+    env_vars_map = {
+        sec_var_id: {
+            "id": sec_var_id,
+            "name": "API_SECRET",
+            "value_type": "secret",
+            "value": secret_plain,
+            "description": "",
+        }
+    }
+
+    with sqlite_session_factory.begin() as db:
+        child_app = App(
+            tenant_id=ids.tenant,
+            name="ChildWfTool",
+            mode=AppMode.WORKFLOW,
+            enable_site=False,
+            enable_api=True,
+            workflow_id=child_wf_id,
+        )
+        child_app.id = child_app_id
+        child_wf = Workflow.new(
+            tenant_id=ids.tenant,
+            app_id=child_app_id,
+            type=WorkflowType.WORKFLOW,
+            version="2026-12-30 12:00:00",
+            graph=json.dumps(child_workflow_graph),
+            features="{}",
+            created_by=str(uuid4()),
+            environment_variables=[],
+            conversation_variables=[],
+            rag_pipeline_variables=[],
+        )
+        child_wf.id = child_wf_id
+        wtp = WorkflowToolProvider(
+            name="sub_chat",
+            label="SubChat",
+            icon="{}",
+            app_id=child_app_id,
+            tenant_id=ids.tenant,
+            user_id=str(uuid4()),
+            description="chatflow tool",
+            parameter_configuration=json.dumps(
+                [
+                    {"name": "msg", "description": "m", "form": "llm"},
+                    {"name": "prefix", "description": "p", "form": "form"},
+                ]
+            ),
+            version="2026-12-30 12:00:00",
+        )
+        wtp.id = provider_id
+
+        root_app = App(
+            tenant_id=ids.tenant,
+            name="Phase3Chat",
+            mode=AppMode.ADVANCED_CHAT,
+            enable_site=True,
+            enable_api=True,
+            workflow_id=ids.rev,
+        )
+        root_app.id = ids.app
+        root_wf = Workflow.new(
+            tenant_id=ids.tenant,
+            app_id=ids.app,
+            type=WorkflowType.CHAT,
+            version="2026-12-30 12:05:00",
+            graph=json.dumps(root_chat_graph),
+            features="{}",
+            created_by=str(uuid4()),
+            environment_variables=[],
+            conversation_variables=[],
+            rag_pipeline_variables=[],
+        )
+        root_wf.id = ids.rev
+        root_wf._environment_variables = json.dumps(env_vars_map)
+        eu = EndUser(tenant_id=ids.tenant, app_id=ids.app, type=EndUserType.SERVICE_API, session_id="p3-eu")
+        eu.id = ids.user
+        db.add_all([child_app, child_wf, wtp, root_app, root_wf, eu])
+
+    with _standalone_runner(
+        sqlite_session_factory,
+        stream_tool=dummy_tool_stream,
+        retrieve_v2=fake_retrieve_v2,
+        stream_agent_node=fake_stream_agent_node,
+        monkeypatch=monkeypatch,
+    ) as (remote, _, host_port):
+        with sqlite_session_factory() as db:
+            app_row = db.get_one(App, ids.app)
+            wf = db.get_one(Workflow, ids.rev)
+            eu = db.get_one(EndUser, ids.user)
+
+        run_id = str(uuid4())
+        req = chatflow_request(
+            app=app_row,
+            workflow=wf,
+            user=eu,
+            args={"inputs": {"topic": "architecture", "meta": {"tier": 1}}, "query": "explain KnowledgeFS"},
+            run_id=run_id,
+        )
+        evs = list(remote.invoke_stream(req))
+        assert evs[-1].WhichOneof("event") == "message_end", evs
+        wf_evs = [e for e in evs if e.WhichOneof("event") == "workflow_finished"]
+        assert len(wf_evs) == 1
+        assert wf_evs[0].workflow_finished.status == "succeeded", wf_evs[0].workflow_finished.error
+
+        # 1. AgentLog SSE event was streamed!
+        agent_logs = [e.agent_log for e in evs if e.WhichOneof("event") == "agent_log"]
+        assert len(agent_logs) == 1
+        assert agent_logs[0].label == "Agent Step 1"
+
+        # 2. Secret handle passed through LEGACY_VARIABLE_AGGREGATOR ('variable-assigner') & expanded in host!
+        assert seen_agent_secrets["dify"] == secret_plain
+        assert seen_kr2_queries == ["explain KnowledgeFS"]
+
+        # 3. Branch routing skipped 'skipped_ans', and unpinned Chatflow Workflow-as-Tool returned Answer with tool_configurations!
+        full_answer = "".join(e.message.answer for e in evs if e.WhichOneof("event") == "message")
+        assert "SHOULD_NOT_RUN" not in full_answer
+        assert full_answer == "DifyAgentHello |CFG:ExternalA2ADone"
+
+        # 4. Knowledge V2 citations attached to message_end metadata!
+        end_meta = json.loads(evs[-1].message_end.metadata_json or b"{}")
+        assert end_meta.get("retriever_resources")
+        assert end_meta["retriever_resources"][0]["dataset_id"] == "space-alpha"
+
+        # 5. Persisted NodeRows record original 'variable-assigner' type AND child WORKFLOW_TOOL executions!
+        with sqlite_session_factory() as db:
+            rows = list(db.scalars(select(NodeRow).where(NodeRow.workflow_run_id == run_id)).all())
+            agg_row = next(r for r in rows if r.node_id == "agg")
+            assert agg_row.node_type == "variable-assigner"
+            child_rows = [r for r in rows if r.triggered_from == WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL]
+            assert len(child_rows) == 3
+
+        # 6. Direct InvokeAgentNode RPC strictly aborts with FAILED_PRECONDITION if target node is Agent V1!
+        v1_run_id = str(uuid4())
+        with grpc.secure_channel(f"127.0.0.1:{host_port}", grpc.local_channel_credentials()) as host_ch:
+            state_stub = rpc.ExecutionStateServiceStub(host_ch)
+            compute_stub = rpc.ToolAndComputeServiceStub(host_ch)
+            ident = rt.RunIdentity(
+                scope=rt.RuntimeScope(
+                    tenant_id=ids.tenant,
+                    app_id=ids.app,
+                    environment_id="default",
+                    revision_id=ids.rev,
+                    generation=0,
+                ),
+                end_user_id=ids.user,
+            )
+            hdrs = (("x-inner-api-key", _KEY),)
+            state_stub.StartRun(
+                rt.StartRunRequest(
+                    run_id=v1_run_id,
+                    identity=ident,
+                    inputs_json=b'{"topic":"architecture"}',
+                    query="v1 check",
+                ),
+                metadata=hdrs,
+                timeout=5,
+            )
+            with sqlite_session_factory.begin() as db:
+                tampered = json.loads(db.get_one(WorkflowRun, v1_run_id).graph)
+                for n in tampered["nodes"]:
+                    if n["id"] == "ag_dify":
+                        n["data"] = {"type": "agent", "version": "2", "agent_strategy_name": "react"}
+                db.get_one(WorkflowRun, v1_run_id).graph = json.dumps(tampered)
+            with pytest.raises(grpc.RpcError) as v1_err:
+                list(
+                    compute_stub.InvokeAgentNode(
+                        rt.InvokeAgentNodeRequest(
+                            run_id=v1_run_id,
+                            identity=ident,
+                            node_id="ag_dify",
+                            node_execution_id="exec-v1",
+                        ),
+                        metadata=hdrs,
+                        timeout=5,
+                    )
+                )
+            assert v1_err.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_phase3_parallel_and_sequential_hitl_with_env_vars_and_studio_draft(
+    sqlite_session_factory: sessionmaker[Session],
+    sqlite_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Parallel fan-out HITL barrier + sequential 2nd HITL + environment variables + Studio Draft HITL run on runner."""
+    from adapters.app_runner.embedded_application import draft_workflow_request
+    from adapters.app_runner.remote_application import RemoteApplication
+    from core.human_input_v2.shared.values import AccountId
+    from models.account import Account, Tenant, TenantAccountJoin
+    from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity
+
+    monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+    objects: dict[str, bytes] = {}
+    monkeypatch.setattr(storage, "save", objects.__setitem__)
+    monkeypatch.setattr(storage, "load", objects.__getitem__)
+    monkeypatch.setattr(storage, "delete", lambda k: objects.pop(k, None))
+    monkeypatch.setattr(encrypter, "encrypt_token", lambda tenant_id, token: token)
+    monkeypatch.setattr(encrypter, "decrypt_token", lambda tenant_id, token: token)
+    monkeypatch.setattr(type(execution.db), "engine", property(lambda _: sqlite_engine))
+
+    ids = _Ids.fresh()
+    draft_wf_id, acc_id = str(uuid4()), str(uuid4())
+    tenant = TenantId(ids.tenant)
+    repo = DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory)
+    monkeypatch.setattr(
+        execution.WorkflowRepositoryFactory, "create_api_workflow_run_repository", lambda *_a, **_k: repo
+    )
+
+    def _hitl_node(nid: str, title: str) -> dict[str, object]:
+        return {
+            "id": nid,
+            "data": {
+                "type": "human-input",
+                "version": "2",
+                "title": title,
+                "form_content": f"Approve {title}",
+                "inputs": [],
+                "recipients_spec": [{"type": "initiator"}],
+                "message_template": {"subject": title, "body": "Review {{#url#}}"},
+                "debug_mode": {"enabled": False, "channels": []},
+                "user_actions": [
+                    {"id": "yes", "title": "Yes"},
+                    {"id": "no", "title": "No"},
+                ],
+                "timeout": 3,
+                "timeout_unit": "day",
+            },
+        }
+
+    # Graph: Start -> (parallel hitl_1 AND hitl_2) -> sequential hitl_3 -> End (referencing env.STAGE)
+    parallel_then_seq_graph: dict[str, object] = {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            _hitl_node("hitl_1", "GateOne"),
+            _hitl_node("hitl_2", "GateTwo"),
+            _hitl_node("hitl_3", "FinalGate"),
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [
+                        {"variable": "g1", "value_selector": ["hitl_1", "__action_id"]},
+                        {"variable": "g2", "value_selector": ["hitl_2", "__action_id"]},
+                        {"variable": "g3", "value_selector": ["hitl_3", "__action_id"]},
+                        {"variable": "stage", "value_selector": ["env", "STAGE"]},
+                    ],
+                },
+            },
+        ],
+        "edges": [
+            {"source": "s", "target": "hitl_1"},
+            {"source": "s", "target": "hitl_2"},
+            {"source": "hitl_1", "sourceHandle": "yes", "target": "hitl_3"},
+            {"source": "hitl_1", "sourceHandle": "no", "target": "hitl_3"},
+            {"source": "hitl_2", "sourceHandle": "yes", "target": "hitl_3"},
+            {"source": "hitl_2", "sourceHandle": "no", "target": "hitl_3"},
+            {"source": "hitl_3", "sourceHandle": "yes", "target": "e"},
+            {"source": "hitl_3", "sourceHandle": "no", "target": "e"},
+        ],
+    }
+
+    draft_hitl_graph: dict[str, object] = {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "dh",
+                "data": {
+                    "type": "human-input",
+                    "version": "2",
+                    "title": "DraftGate",
+                    "form_content": "Draft check",
+                    "inputs": [],
+                    "recipients_spec": [{"type": "initiator"}],
+                    "message_template": {"subject": "Draft", "body": "Draft {{#url#}}"},
+                    "debug_mode": {"enabled": False, "channels": []},
+                    "user_actions": [{"id": "ship", "title": "Ship"}],
+                    "timeout": 3,
+                    "timeout_unit": "day",
+                },
+            },
+            {
+                "id": "e",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "decision", "value_selector": ["dh", "__action_id"]}],
+                },
+            },
+        ],
+        "edges": [{"source": "s", "target": "dh"}, {"source": "dh", "sourceHandle": "ship", "target": "e"}],
+    }
+
+    stage_var_id = str(uuid4())
+    env_json = json.dumps(
+        {
+            stage_var_id: {
+                "id": stage_var_id,
+                "name": "STAGE",
+                "value_type": "string",
+                "value": "prod-eu",
+                "description": "",
+            }
+        }
+    )
+
+    with sqlite_session_factory.begin() as db:
+        t_row = Tenant(name="HitlTenant")
+        t_row.id = ids.tenant
+        acc = Account(name="Debugger", email="dbg@example.com")
+        acc.id = acc_id
+        contact = HumanInputContactIdentity(subject_type=ContactSubjectType.ACCOUNT, account_id=acc_id)
+        contact.id = str(uuid4())
+        join = TenantAccountJoin(tenant_id=ids.tenant, account_id=acc_id, role="owner", current=True)
+        app_row = App(
+            id=ids.app,
+            tenant_id=ids.tenant,
+            name="MultiHitlApp",
+            mode=AppMode.WORKFLOW,
+            enable_api=True,
+            enable_site=False,
+            workflow_id=ids.rev,
+        )
+        pub_wf = Workflow(
+            id=ids.rev,
+            tenant_id=ids.tenant,
+            app_id=ids.app,
+            type=WorkflowType.WORKFLOW,
+            version="2026-12-30 12:30:00",
+            graph=json.dumps(parallel_then_seq_graph),
+            _features="{}",
+            _environment_variables=env_json,
+            created_by=acc_id,
+        )
+        draft_wf = Workflow(
+            id=draft_wf_id,
+            tenant_id=ids.tenant,
+            app_id=ids.app,
+            type=WorkflowType.WORKFLOW,
+            version=Workflow.VERSION_DRAFT,
+            graph=json.dumps(draft_hitl_graph),
+            _features="{}",
+            _environment_variables="{}",
+            created_by=acc_id,
+        )
+        eu = EndUser(
+            id=ids.user,
+            tenant_id=ids.tenant,
+            app_id=ids.app,
+            type=EndUserType.SERVICE_API,
+            session_id="multi-hitl",
+        )
+        db.add_all([t_row, acc, contact, join, app_row, pub_wf, draft_wf, eu])
+
+    with _standalone_runner(sqlite_session_factory, monkeypatch=monkeypatch) as (remote, _, _):
+        host = RemoteApplication(session_factory=sqlite_session_factory)
+        run_id = str(uuid4())
+        req = _embedded(sqlite_session_factory, ids, run_id, {}).request()
+        req.allow_pause = True
+
+        # 1. Parallel barrier pause creates TWO forms and emits TWO human_input_required SSE events!
+        pause1_evs = list(host._enrich_stream_events(remote.invoke_stream(req)))
+        hi_req_evs = [e.human_input_required for e in pause1_evs if e.WhichOneof("event") == "human_input_required"]
+        assert len(hi_req_evs) == 2, pause1_evs
+        tokens_by_node = {e.node_id: e.form_token for e in hi_req_evs}
+        assert set(tokens_by_node.keys()) == {"hitl_1", "hitl_2"}
+
+        # 2. Submitting hitl_1 alone MUST keep the run PAUSED (waiting for sibling hitl_2!)
+        sub_svc = HumanInputSubmissionService(session_factory=sqlite_session_factory)
+        sub_svc.submit_service_api_form(
+            actor=ServiceAPIFormActor(tenant, ids.app),
+            end_user_id=ids.user,
+            form_token=tokens_by_node["hitl_1"],
+            action="yes",
+            inputs={},
+        )
+        with sqlite_session_factory() as db:
+            assert db.get_one(WorkflowRun, run_id).status == WorkflowExecutionStatus.PAUSED
+
+        # 3. Submitting hitl_2 completes the parallel barrier, resumes, and pauses on sequential hitl_3!
+        last_seq_1 = pause1_evs[-1].seq
+        sub_svc.submit_service_api_form(
+            actor=ServiceAPIFormActor(tenant, ids.app),
+            end_user_id=ids.user,
+            form_token=tokens_by_node["hitl_2"],
+            action="no",
+            inputs={},
+        )
+        pause2_evs = list(
+            host._enrich_stream_events(
+                remote.attach_event_stream(
+                    app.AttachStreamRequest(app_id=ids.app, run_id=run_id, after_seq=last_seq_1, tenant_id=ids.tenant)
+                )
+            )
+        )
+        assert pause2_evs[-1].WhichOneof("event") == "workflow_paused", pause2_evs
+        hi_req_2 = [e.human_input_required for e in pause2_evs if e.WhichOneof("event") == "human_input_required"]
+        assert len(hi_req_2) == 1
+        assert hi_req_2[0].node_id == "hitl_3"
+
+        # 4. Submitting sequential hitl_3 resumes a 2nd time and finishes with all 3 actions + env.STAGE!
+        last_seq_2 = pause2_evs[-1].seq
+        sub_svc.submit_service_api_form(
+            actor=ServiceAPIFormActor(tenant, ids.app),
+            end_user_id=ids.user,
+            form_token=hi_req_2[0].form_token,
+            action="yes",
+            inputs={},
+        )
+        final_evs = list(
+            remote.attach_event_stream(
+                app.AttachStreamRequest(app_id=ids.app, run_id=run_id, after_seq=last_seq_2, tenant_id=ids.tenant)
+            )
+        )
+        assert final_evs[-1].workflow_finished.status == "succeeded"
+        assert json.loads(final_evs[-1].workflow_finished.outputs_json) == {
+            "g1": "yes",
+            "g2": "no",
+            "g3": "yes",
+            "stage": "prod-eu",
+        }
+
+        # 5. Studio Draft HITL pause & Console Account submission resume!
+        with sqlite_session_factory() as db:
+            app_row = db.get_one(App, ids.app)
+            draft_wf_row = db.get_one(Workflow, draft_wf_id)
+            acc_row = db.get_one(Account, acc_id)
+        draft_run_id = str(uuid4())
+        draft_req = draft_workflow_request(
+            app=app_row,
+            workflow=draft_wf_row,
+            account=acc_row,
+            args={"inputs": {}},
+            run_id=draft_run_id,
+        )
+        draft_pause_evs = list(host._enrich_stream_events(remote.invoke_stream(draft_req)))
+        assert draft_pause_evs[-1].WhichOneof("event") == "workflow_paused", draft_pause_evs
+        draft_pause_entity = repo.get_workflow_pause(draft_run_id)
+        assert draft_pause_entity is not None
+        draft_snap = load_workflow_pause_snapshot(draft_pause_entity, session_factory=sqlite_session_factory)
+        (_, draft_prepared) = next(iter(draft_snap.v2_forms.items()))
+        assert draft_prepared.form_token is not None
+        sub_svc.submit_console_form(
+            account_id=AccountId(acc_id),
+            form_token=draft_prepared.form_token.get_secret_value(),
+            action="ship",
+            inputs={},
+        )
+        draft_resumed = list(
+            remote.attach_event_stream(
+                app.AttachStreamRequest(
+                    app_id=ids.app,
+                    run_id=draft_run_id,
+                    after_seq=draft_pause_evs[-1].seq,
+                    tenant_id=ids.tenant,
+                )
+            )
+        )
+        assert draft_resumed[-1].workflow_finished.status == "succeeded"
+        assert json.loads(draft_resumed[-1].workflow_finished.outputs_json) == {"decision": "ship"}

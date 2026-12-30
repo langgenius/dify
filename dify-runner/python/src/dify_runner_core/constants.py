@@ -11,6 +11,8 @@ from graphon.variables.input_entities import VariableEntityType
 CUSTOM_NOTE_NODE_TYPE = "custom-note"
 DEFAULT_ENVIRONMENT_ID = "default"
 ENV_VARIABLE_NAMESPACE = "env"
+KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE = "knowledge-retrieval-v2"
+AGENT_V2_EDITOR_NODE_TYPE = "agent-v2"
 
 # gRPC transport metadata headers & values
 INNER_API_KEY_HEADER = "x-inner-api-key"
@@ -175,6 +177,11 @@ SCALAR_START_VARIABLE_TYPES: frozenset[str] = frozenset(
         VariableEntityType.NUMBER,
         VariableEntityType.SELECT,
         VariableEntityType.CHECKBOX,
+        *(
+            (VariableEntityType.JSON_OBJECT,)
+            if hasattr(VariableEntityType, "JSON_OBJECT")
+            else ()
+        ),
     }
 )
 

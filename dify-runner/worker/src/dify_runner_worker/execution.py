@@ -14,6 +14,7 @@ from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from dify_app_proto.runtime.v1.runtime_pb2 import StartRunContext
 from dify_runner_core.capabilities import LOCAL_NODES, HostCapabilities
 from dify_runner_core.constants import (
+    KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE,
     SINGLE_CONTAINER_EXECUTION_MODES,
     RuntimeExecutionMode,
     WorkflowEventName,
@@ -220,6 +221,8 @@ def _execute_with_file_runtime(
     ):
         raise ValueError("Unsupported scheduling handoff")
     engine = None
+    kinds: set[str] = set()
+    graph: dict[str, object] = {}
     stream_text = False
     child_listener = None
     if bundle and bundle.workflow_tools:
@@ -253,6 +256,8 @@ def _execute_with_file_runtime(
             else None
         )
         try:
+            if checkpoint:
+                raise ValueError("Resumed workflow tool run requires chat_engine")
             stream_text = True
             engine = bundle_engine(
                 bundle,
@@ -267,20 +272,15 @@ def _execute_with_file_runtime(
                 caps.tool_stream,
             )
         except ValueError:
-            # Mixed workflow + host tools or richer graphs use the unified chat_engine path
+            # Mixed workflow + host tools, chatflows, resumable HITL, or richer graphs use the unified chat_engine path
             # while preserving the same closure, depth, and conflict invariants.
             from dataclasses import replace as dc_replace
 
-            limit = context.workflow_call_max_depth
+            limit = context.workflow_call_max_depth or 5
             if not 1 <= limit <= 32 or len(bundle.workflow_tools) > 128:
                 raise
-            root_source = Source.parse(
-                request.app_id,
-                bundle.revision_id,
-                bundle.revision_id,
-                bundle.dsl,
-                strict=False,
-            )
+            root_doc = json.loads(bundle.dsl)
+            root_graph = root_doc["graph"] if isinstance(root_doc, dict) and isinstance(root_doc.get("graph"), dict) else {}
             providers = {
                 key: Source.parse(
                     t.app_id, t.workflow_id, t.version, t.dsl, strict=False
@@ -293,10 +293,10 @@ def _execute_with_file_runtime(
                     raise ValueError("Conflicting workflow templates")
             reachable = list(
                 discover_sources(
-                    root_source.graph_config,
+                    root_graph,
                     pinned=(),
                     resolve=lambda ids: [providers[i] for i in ids],
-                    allow_human_input=False,
+                    allow_human_input=True,
                 )
             )
             if len(reachable) != len(providers):
@@ -319,7 +319,7 @@ def _execute_with_file_runtime(
             BuiltinNodeTypes.HUMAN_INPUT in kinds
             and bool(request.revision_id)
             and bool(context.bundle_sha256)
-            and (caps.approval is not None if checkpoint else request.allow_pause)
+            and (bool(caps.approvals or caps.approval is not None) if checkpoint else request.allow_pause)
         )
         hosted = caps.hosted_node_types(
             has_revision=bool(request.revision_id),
@@ -334,7 +334,7 @@ def _execute_with_file_runtime(
         if kinds - LOCAL_NODES - hosted:
             emit(WorkflowEventName.WORKFLOW_FAILED, error="unsupported node type")
             return
-        stream_text = BuiltinNodeTypes.LLM in kinds
+        stream_text = bool(kinds & {BuiltinNodeTypes.LLM, BuiltinNodeTypes.AGENT})
         is_single_container = request.execution_mode in SINGLE_CONTAINER_EXECUTION_MODES
         is_draft = request.execution_mode == RuntimeExecutionMode.DRAFT or is_single_container
         root_container_id: str | None = None
@@ -476,12 +476,13 @@ def _execute_with_file_runtime(
         emit("workflow_paused", checkpoint=state.dumps().encode())
         return
     previous_steps = engine.runtime_state.node_run_steps if checkpoint else 0
-    if caps.approval is not None:
-        # Reentry completes the same node execution already counted before the wait.
-        previous_steps -= 1
+    if caps.approvals:
+        # Reentry completes the same node execution(s) already counted before the wait.
+        previous_steps = max(0, previous_steps - len(caps.approvals))
+    elif caps.approval is not None:
+        previous_steps = max(0, previous_steps - 1)
     is_chatflow = (
-        not (bundle and bundle.workflow_tools)
-        and "answer" in kinds
+        "answer" in kinds
         and request.execution_mode not in SINGLE_CONTAINER_EXECUTION_MODES
     )
     mod_policy = json.loads(context.moderation_policy_json or b"{}")
@@ -717,6 +718,7 @@ def _execute_with_file_runtime(
         else raw_stream
     )
     paused_node = None
+    paused_node_ids: list[str] = []
     draft_outputs_by_node: dict[str, dict[str, object]] = {}
     is_draft_run = (
         request.execution_mode == RuntimeExecutionMode.DRAFT
@@ -749,11 +751,7 @@ def _execute_with_file_runtime(
                 retriever_resources.extend(
                     _extract_retriever_resources(raw_res, len(retriever_resources))
                 )
-            elif (
-                isinstance(event, GraphRunPausedEvent)
-                and request.allow_pause
-                and not checkpoint
-            ):
+            elif isinstance(event, GraphRunPausedEvent) and (request.allow_pause or bool(checkpoint)):
                 hi_ids = {
                     n["id"]
                     for n in graph["nodes"]
@@ -762,11 +760,25 @@ def _execute_with_file_runtime(
                 deferred = engine.runtime_state.take_deferred_ready_tasks()
                 for task in deferred:
                     engine.runtime_state.defer_ready_task(task)
-                matched = [t.node_id for t in deferred if t.node_id in hi_ids]
-                if matched:
-                    paused_node = matched[0]
+                candidate_ids = [t.node_id for t in deferred if t.node_id in hi_ids]
+                if not candidate_ids:
+                    for frame in engine.runtime_state.container_frames():
+                        for ftask in getattr(frame, "deferred_tasks", ()) or ():
+                            fnid = getattr(ftask, "node_id", "")
+                            if fnid in hi_ids:
+                                candidate_ids.append(fnid)
+                    if not candidate_ids:
+                        for (_, nid), exec_state in engine.runtime_state.graph_execution.node_executions.items():
+                            if nid in hi_ids and not getattr(exec_state, "completed", False):
+                                candidate_ids.append(nid)
+                deduped = list(dict.fromkeys(candidate_ids))
+                if deduped:
+                    paused_node_ids = deduped
+                    paused_node = deduped[0]
                 elif len(hi_ids) == 1:
-                    paused_node = next(iter(hi_ids))
+                    only_hi = next(iter(hi_ids))
+                    paused_node_ids = [only_hi]
+                    paused_node = only_hi
             elif (
                 isinstance(event, NodeRunVariableUpdatedEvent)
                 and is_chatflow
@@ -850,7 +862,11 @@ def _execute_with_file_runtime(
             ) is not None:
                 if (
                     isinstance(event, NodeRunSucceededEvent)
-                    and event.node_type == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL
+                    and event.node_type
+                    in {
+                        BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL,
+                        KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE,
+                    }
                     and event.node_id not in seen_retrieval_nodes
                     and event.node_run_result.outputs
                 ):
@@ -936,6 +952,7 @@ def _execute_with_file_runtime(
         emit(
             "workflow_paused",
             node_id=paused_node,
+            paused_node_ids=paused_node_ids or [paused_node],
             checkpoint=engine.runtime_state.dumps().encode(),
             response_stream_filter_state=response_filter.dumps() if is_chatflow else "",
         )

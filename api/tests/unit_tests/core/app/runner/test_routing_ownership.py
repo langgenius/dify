@@ -726,6 +726,7 @@ def test_end_user_credential_source_tool_admits_builtin_plugin_and_rejects_api_m
     from context.connection_execution import ConnectionExecutionContext, ExecutionConnectionSelection
     from models.account import Account
     from models.model import AppMode
+    from models.model import AppMode
     from services.app_runtime import RuntimePolicy, UnsupportedWorkflowError, published_dsl, tool_node_spec
 
     tenant_id, app_id, workflow_id = str(uuid4()), str(uuid4()), str(uuid4())
@@ -1457,4 +1458,114 @@ def test_llm_env_secret_handles_http_auth_and_mixed_tools_admission(
     )
     assert select_backend(app=app_record, workflow=local_secret_wf, user=svc_user, args={"inputs": {}}) == (
         routing.BACKEND_KIND_EMBEDDED
+    )
+
+
+def test_agent_v1_strictly_rejected_while_agent_v2_knowledge_v2_and_legacy_aggregator_admitted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Agent V1 (including historical version='2' without agent_node_kind) is strictly rejected; Agent V2 & Knowledge V2 are admitted."""
+    from models.model import AppMode
+    from services.app_runtime import RuntimePolicy, UnsupportedWorkflowError, published_dsl
+
+    monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
+    tenant_id, app_id, wf_id = str(uuid4()), str(uuid4()), str(uuid4())
+    app_record = App(
+        tenant_id=tenant_id,
+        name="AgentV2App",
+        mode=AppMode.WORKFLOW,
+        enable_site=True,
+        enable_api=True,
+        workflow_id=wf_id,
+    )
+    app_record.id = app_id
+    svc_user = EndUser(tenant_id=tenant_id, app_id=app_id, type=EndUserType.SERVICE_API, session_id="s-ag", name="Svc")
+    full_policy = RuntimePolicy(
+        allow_tools=True,
+        allow_uploads=True,
+        allow_knowledge=True,
+        allow_human_input=True,
+        allow_sandbox=True,
+        allow_http=True,
+        allow_agent_v2=True,
+    )
+
+    def _make_wf(middle_node_data: dict[str, object]) -> Workflow:
+        g: dict[str, object] = {
+            "nodes": [
+                {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+                {"id": "mid", "data": middle_node_data},
+                {"id": "e", "data": {"type": "end", "title": "End", "outputs": []}},
+            ],
+            "edges": [{"source": "s", "target": "mid"}, {"source": "mid", "target": "e"}],
+        }
+        return cast(
+            Workflow,
+            type(
+                "WfStub",
+                (_WorkflowFacts,),
+                {
+                    "id": wf_id,
+                    "tenant_id": tenant_id,
+                    "app_id": app_id,
+                    "version": "2026-12-30 12:00:00",
+                    "graph": json.dumps(g),
+                    "graph_dict": g,
+                    "features_dict": {},
+                    "_environment_variables": "{}",
+                },
+            )(),
+        )
+
+    # 1. All Agent V1 variants MUST be rejected in both select_backend and published_dsl
+    for v1_data in (
+        {"type": "agent", "title": "V1", "version": "1", "agent_strategy_name": "function_calling"},
+        {"type": "agent", "title": "HistV1", "version": "2", "agent_strategy_name": "react"},
+        {"type": "agent", "title": "BadKind", "version": "2", "agent_node_kind": "legacy_plugin"},
+    ):
+        wf_v1 = _make_wf(v1_data)
+        assert select_backend(app=app_record, workflow=wf_v1, user=svc_user, args={"inputs": {}}) == (
+            routing.BACKEND_KIND_EMBEDDED
+        )
+        with pytest.raises(UnsupportedWorkflowError, match="Agent V1 nodes are not supported"):
+            published_dsl(wf_v1.graph, policy=full_policy)
+
+    # 2. Agent V2 (dify_agent, editor 'agent-v2', and external_a2a) ARE admitted
+    for v2_data in (
+        {"type": "agent", "title": "DifyAg", "version": "2", "agent_node_kind": "dify_agent"},
+        {"type": "agent-v2", "title": "EditorAg", "version": "2", "agent_node_kind": "dify_agent"},
+        {"type": "agent", "title": "ExtA2A", "version": "2", "agent_node_kind": "external_a2a"},
+    ):
+        wf_v2 = _make_wf(v2_data)
+        assert select_backend(app=app_record, workflow=wf_v2, user=svc_user, args={"inputs": {}}) == (
+            routing.BACKEND_KIND_STANDALONE
+        )
+        exported = json.loads(published_dsl(wf_v2.graph, policy=full_policy))
+        mid = next(n for n in exported["graph"]["nodes"] if n["id"] == "mid")
+        assert mid["data"]["type"] == "agent"
+        assert mid["data"]["version"] == "2"
+
+    # 3. Knowledge Retrieval V2 and LEGACY_VARIABLE_AGGREGATOR ('variable-assigner') ARE admitted
+    wf_kr2 = _make_wf(
+        {
+            "type": "knowledge-retrieval-v2",
+            "title": "KR2",
+            "version": "1",
+            "control_space_ids": ["space-1"],
+            "query_variable_selector": ["sys", "user_id"],
+        }
+    )
+    assert select_backend(app=app_record, workflow=wf_kr2, user=svc_user, args={"inputs": {}}) == (
+        routing.BACKEND_KIND_STANDALONE
+    )
+    wf_legacy_agg = _make_wf(
+        {
+            "type": "variable-assigner",
+            "title": "LegacyAgg",
+            "output_type": "string",
+            "variables": [["sys", "user_id"]],
+        }
+    )
+    assert select_backend(app=app_record, workflow=wf_legacy_agg, user=svc_user, args={"inputs": {}}) == (
+        routing.BACKEND_KIND_STANDALONE
     )

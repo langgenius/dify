@@ -29,6 +29,7 @@ from graphon.runtime.execution import ROOT_FRAME_ID
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 
 from .constants import WorkflowEventName
+from .nodes.host_agent_v2 import HostAgentLogEngineEvent
 
 _CONVERTER = WorkflowRuntimeTypeConverter()
 
@@ -272,10 +273,25 @@ def graphon_event_to_application_event(
                 is_final=event.is_final,
             ),
         )
+    if isinstance(event, HostAgentLogEngineEvent):
+        return app_pb.ApplicationEvent(
+            event_type=WorkflowEventName.AGENT_LOG,
+            agent_log=app_pb.AgentEvent(
+                id=event.message_id,
+                node_id=event.node_id,
+                node_execution_id=event.node_execution_id,
+                parent_id=event.parent_id or "",
+                label=event.label,
+                status=event.status,
+                error=event.error or "",
+                data_json=_encode_mapping(event.data),
+                metadata_json=_encode_mapping(event.metadata),
+            ),
+        )
     if (
         isinstance(event, NodeRunStreamChunkEvent)
         and stream_text
-        and event.node_type == BuiltinNodeTypes.LLM
+        and event.node_type in {BuiltinNodeTypes.LLM, BuiltinNodeTypes.AGENT}
         and event.frame_id == root_frame_id
     ):
         return app_pb.ApplicationEvent(

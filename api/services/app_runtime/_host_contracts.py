@@ -8,14 +8,16 @@ import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Literal, Protocol, Self
+from typing import Literal, Protocol, Self, cast
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from dify_runner_core.capabilities import LOCAL_NODES
 from dify_runner_core.constants import (
+    AGENT_V2_EDITOR_NODE_TYPE,
     CUSTOM_NOTE_NODE_TYPE,
     ENV_VARIABLE_NAMESPACE,
     EXTERNAL_TOOL_PROVIDER_TYPES,
+    KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE,
     MODEL_NODE_TYPES,
     TEXT_INPUT_VARIABLE_TYPES,
     CredentialSource,
@@ -98,13 +100,43 @@ def is_standalone_pause_key(state_object_key: str) -> bool:
     return state_object_key.startswith(STANDALONE_PAUSE_KEY_PREFIX)
 
 
+def is_supported_agent_v2_node(config: Mapping[str, object]) -> bool:
+    """Return True strictly for Agent V2 (dify_agent / external_a2a); reject all Agent V1 nodes."""
+    raw_type = config.get("type")
+    if raw_type not in (BuiltinNodeTypes.AGENT, AGENT_V2_EDITOR_NODE_TYPE):
+        return False
+    if str(config.get("version") or "") != "2":
+        return False
+    return config.get("agent_node_kind") in ("dify_agent", "external_a2a")
+
+
+def _extract_template_selectors(text: str) -> list[list[str]]:
+    selectors: list[list[str]] = []
+    for ref in _ANY_TEMPLATE_RE.findall(text):
+        parts = [p.strip() for p in ref.split(".") if p.strip()]
+        if len(parts) >= 2:
+            selectors.append(parts)
+    # Also capture Dify prompt editor workflow-variable mentions if encoded as data-id="node.var"
+    for match in re.findall(r'data-(?:workflow-variable|id)="([^"]+)"', text):
+        parts = [p.strip() for p in match.split(".") if p.strip()]
+        if len(parts) >= 2:
+            selectors.append(parts)
+    deduped: list[list[str]] = []
+    seen: set[tuple[str, ...]] = set()
+    for s in selectors:
+        key = (s[0], s[1])
+        if key not in seen:
+            seen.add(key)
+            deduped.append([s[0], s[1]])
+    return deduped
+
+
 def is_standalone_pausable_graph(graph_json: str, *, env_vars_json: str = "", allow_human_input: bool = True) -> bool:
     """Single source of truth for HITL v2 standalone pausability shared by admission, publication, and pause/resume."""
     if not allow_human_input:
         return False
     try:
-        if json.loads(env_vars_json or "{}"):
-            return False
+        json.loads(env_vars_json or "{}")
         doc = json.loads(graph_json)
     except (TypeError, ValueError):
         return False
@@ -120,63 +152,42 @@ def is_standalone_pausable_graph(graph_json: str, *, env_vars_json: str = "", al
         data = node.get("data")
         if not isinstance(data, dict):
             return False
-        kind = data.get("type")
-        if kind == BuiltinNodeTypes.TOOL and data.get("provider_type") == ToolProviderKind.WORKFLOW:
-            return False
-        if kind == BuiltinNodeTypes.HUMAN_INPUT:
+        if data.get("type") == BuiltinNodeTypes.HUMAN_INPUT:
             hi_nodes.append(node)
-    if len(hi_nodes) != 1:
+    if not 1 <= len(hi_nodes) <= 32:
         return False
-    hi_node = hi_nodes[0]
-    hi_data = hi_node.get("data")
-    if not isinstance(hi_data, dict):
-        return False
-    # Reject container-nested HITL nodes (Iteration / Loop) so approval_execution root-frame invariant holds.
-    if hi_node.get("parentId") or hi_data.get("isInIteration") or hi_data.get("isInLoop"):
-        return False
-    # Reject concurrent parallel fan-outs so no sibling branch remains in ready_queue when HITL pauses.
-    seen_handles: set[tuple[str, str]] = set()
-    for edge in raw_edges:
-        if not isinstance(edge, dict):
-            continue
-        src = str(edge.get("source") or "")
-        handle = str(edge.get("sourceHandle") or "source")
-        if not src:
-            continue
-        if (src, handle) in seen_handles:
+    for hi_node in hi_nodes:
+        hi_data = hi_node.get("data")
+        if not isinstance(hi_data, dict):
             return False
-        seen_handles.add((src, handle))
-    if hi_data.get("version") != "2":
-        return False
-    user_actions = hi_data.get("user_actions")
-    if not isinstance(user_actions, list) or not 1 <= len(user_actions) <= 8:
-        return False
-    action_ids: set[str] = set()
-    for act in user_actions:
-        if not isinstance(act, dict) or not isinstance(act.get("id"), str) or not act["id"]:
+        if hi_data.get("version") != "2":
             return False
-        action_ids.add(act["id"])
-    if len(action_ids) != len(user_actions) or "__timeout" in action_ids:
-        return False
-    form_content = hi_data.get("form_content", "")
-    if not isinstance(form_content, str) or len(form_content.encode()) > 65536:
-        return False
-    timeout_val = hi_data.get("timeout", 3)
-    if not isinstance(timeout_val, int) or isinstance(timeout_val, bool) or not 1 <= timeout_val <= 365:
-        return False
-    # Reject legacy v1 delivery_methods or external email/IM delivery channels (RuntimeHost has no email/IM client).
-    if hi_data.get("delivery_methods"):
-        return False
-    debug_mode = hi_data.get("debug_mode")
-    if isinstance(debug_mode, dict) and (debug_mode.get("enabled") or debug_mode.get("channels")):
-        return False
-    recipients = hi_data.get("recipients_spec")
-    if recipients is not None:
-        if not isinstance(recipients, list) or not recipients:
+        user_actions = hi_data.get("user_actions")
+        if not isinstance(user_actions, list) or not 1 <= len(user_actions) <= 8:
             return False
-        for rec in recipients:
-            if not isinstance(rec, dict) or rec.get("type") != "initiator":
+        action_ids: set[str] = set()
+        for act in user_actions:
+            if not isinstance(act, dict) or not isinstance(act.get("id"), str) or not act["id"]:
                 return False
+            action_ids.add(act["id"])
+        if len(action_ids) != len(user_actions) or "__timeout" in action_ids:
+            return False
+        form_content = hi_data.get("form_content", "")
+        if not isinstance(form_content, str) or len(form_content.encode()) > 65536:
+            return False
+        timeout_val = hi_data.get("timeout", 3)
+        if not isinstance(timeout_val, int) or isinstance(timeout_val, bool) or not 1 <= timeout_val <= 365:
+            return False
+        # Reject legacy v1 delivery_methods; v2 uses recipients_spec + debug_mode.
+        if hi_data.get("delivery_methods"):
+            return False
+        recipients = hi_data.get("recipients_spec")
+        if recipients is not None:
+            if not isinstance(recipients, list):
+                return False
+            for rec in recipients:
+                if not isinstance(rec, dict) or not isinstance(rec.get("type"), str) or not rec["type"]:
+                    return False
     return True
 
 
@@ -549,6 +560,46 @@ class KnowledgeHit:
 type RetrieveKnowledge = Callable[[Run, KnowledgeSearch, str], list[KnowledgeHit]]
 
 
+@dataclass(frozen=True)
+class KnowledgeV2ResultData:
+    """Host-executed Knowledge Retrieval V2 (KnowledgeFS) node outputs."""
+
+    inputs: dict[str, JsonValue]
+    result_items: list[dict[str, JsonValue]]
+    metrics: dict[str, JsonValue]
+    llm_usage: dict[str, JsonValue] | None = None
+
+
+@dataclass(frozen=True)
+class AgentNodeEventData:
+    """Streaming event yielded by host-executed Agent V2 (dify_agent / external_a2a) nodes."""
+
+    event_type: str
+    text: str = ""
+    payload: dict[str, JsonValue] | None = None
+
+
+type RetrieveKnowledgeV2Fn = Callable[
+    [Run, str, str, tuple[str, ...], str, list[JsonValue], dict[str, JsonValue]],
+    KnowledgeV2ResultData,
+]
+type StreamAgentNodeFn = Callable[
+    [
+        Run,
+        str,
+        str,
+        str,
+        str,
+        list[JsonValue],
+        tuple[str, ...],
+        list[JsonValue],
+        tuple[str, ...],
+        tuple[str, ...],
+    ],
+    Iterator[AgentNodeEventData],
+]
+
+
 def knowledge_node_spec(graph: str, node_id: str) -> KnowledgeSearch:
     """Extract and validate one knowledge-retrieval node from any workflow or chatflow graph."""
     try:
@@ -898,10 +949,13 @@ class StandaloneResume:
     last_seq: int
     publication: Publication
     approval: ApprovalOutcome | None = None
+    approvals: tuple[ApprovalOutcome, ...] = ()
     conversation_id: str = ""
     message_id: str = ""
     previous_answer: str = ""
     response_stream_filter_state: str = ""
+    environment: bytes = b"{}"
+    system_variables: bytes = b"{}"
 
 
 @dataclass(frozen=True)
@@ -946,6 +1000,7 @@ class RuntimeStore(Protocol):
         last_seq: int,
         node_id: str,
         *,
+        paused_node_ids: Sequence[str] = (),
         trigger_delivery_id: str = "",
         partial_answer: str = "",
         response_stream_filter_state: str = "",
@@ -954,7 +1009,13 @@ class RuntimeStore(Protocol):
         ...
 
     def claim_pause(
-        self, run: Run, pause_id: str, pause_type: str, owner: RunnerOwner | None = None
+        self,
+        run: Run,
+        pause_id: str,
+        pause_type: str,
+        owner: RunnerOwner | None = None,
+        *,
+        secret_handle_fn: SecretHandleFn | None = None,
     ) -> StandaloneResume:
         """Claim a paused snapshot once, fencing the previous writer before returning state."""
         ...
@@ -1263,6 +1324,7 @@ class RuntimePolicy:
     allow_human_input: bool = False
     allow_sandbox: bool = False
     allow_http: bool = False
+    allow_agent_v2: bool = False
 
 
 def published_dsl(
@@ -1281,6 +1343,7 @@ def published_dsl(
     effective_workflow_tools = policy.allow_workflow_tools if policy is not None else False
     effective_uploads = policy.allow_uploads if policy is not None else False
     effective_human_input = policy.allow_human_input if policy is not None else False
+    effective_agent_v2 = policy.allow_agent_v2 if policy is not None else False
     try:
         data = _object.validate_json(graph)
     except ValidationError:
@@ -1295,6 +1358,37 @@ def published_dsl(
         node_id = node.get("id") if isinstance(node, dict) else None
         config = node.get("data") if isinstance(node, dict) else None
         kind = config.get("type") if isinstance(config, dict) else None
+        if kind == BuiltinNodeTypes.LEGACY_VARIABLE_AGGREGATOR and isinstance(node, dict) and isinstance(config, dict):
+            config = {**config, "type": BuiltinNodeTypes.VARIABLE_AGGREGATOR}
+            node = {**node, "data": config}
+            kind = BuiltinNodeTypes.VARIABLE_AGGREGATOR
+        if kind in (BuiltinNodeTypes.AGENT, AGENT_V2_EDITOR_NODE_TYPE):
+            if not isinstance(config, dict) or not isinstance(node_id, str) or not is_supported_agent_v2_node(config):
+                raise UnsupportedWorkflowError("Agent V1 nodes are not supported")
+            if not effective_agent_v2:
+                raise UnsupportedWorkflowError("Agent V2 execution disabled")
+            selectors = _extract_template_selectors(str(config.get("agent_task") or ""))
+            routes_cfg = config.get("agent_output_routes")
+            branch_mode = False
+            if config.get("agent_node_kind") == "dify_agent" and isinstance(routes_cfg, Mapping):
+                branch_mode = bool(routes_cfg.get("enabled"))
+                if branch_mode and isinstance(routes_cfg.get("routes"), list):
+                    for r_entry in routes_cfg["routes"]:
+                        if isinstance(r_entry, Mapping) and isinstance(r_entry.get("name"), str):
+                            selectors.extend(_extract_template_selectors(r_entry["name"]))
+            projected_agent: dict[str, JsonValue] = {
+                "type": BuiltinNodeTypes.AGENT,
+                "version": "2",
+                "title": config.get("title") or "Agent",
+                "agent_node_kind": config["agent_node_kind"],
+                "branch_mode": branch_mode,
+                "variable_selectors": cast(JsonValue, selectors),
+            }
+            for opt_key in ("error_strategy", "default_value", "retry_config"):
+                if opt_key in config:
+                    projected_agent[opt_key] = config[opt_key]
+            exported_nodes.append({**node, "id": node_id, "data": projected_agent} if isinstance(node, dict) else {"id": node_id, "data": projected_agent})
+            continue
         if kind in _MODEL_NODE_TYPES and isinstance(node, dict) and isinstance(config, dict):
             model = chat_model(config, llm_env_vars=llm_env_vars)
             config = dict(config)
@@ -1343,6 +1437,43 @@ def published_dsl(
                 },
             }
         elif (
+            kind == KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE
+            and effective_knowledge
+            and isinstance(config, dict)
+            and isinstance(node_id, str)
+        ):
+            space_ids = config.get("control_space_ids")
+            q_sel = config.get("query_variable_selector")
+            a_sel = config.get("query_attachment_selector")
+            valid_q = isinstance(q_sel, list) and len(q_sel) >= 2 and all(isinstance(x, str) and x for x in q_sel)
+            valid_a = isinstance(a_sel, list) and len(a_sel) >= 2 and all(isinstance(x, str) and x for x in a_sel)
+            if (
+                not isinstance(space_ids, list)
+                or not 1 <= len(space_ids) <= 10
+                or any(not isinstance(s, str) or not s.strip() for s in space_ids)
+                or (not valid_q and not valid_a)
+            ):
+                raise UnsupportedWorkflowError("Invalid knowledge-retrieval-v2 node")
+            manual_selectors: list[list[str]] = []
+            if config.get("metadata_filtering_mode") == "manual":
+                conds_obj = config.get("metadata_filtering_conditions")
+                if isinstance(conds_obj, Mapping) and isinstance(conds_obj.get("conditions"), list):
+                    for cond in conds_obj["conditions"]:
+                        if isinstance(cond, Mapping) and isinstance(cond.get("value"), str):
+                            manual_selectors.extend(_extract_template_selectors(cond["value"]))
+            projected_kr_v2: dict[str, JsonValue] = {
+                "type": KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE,
+                "version": "1",
+                "title": config.get("title") or "Knowledge Retrieval V2",
+                "query_variable_selector": q_sel if valid_q else None,
+                "query_attachment_selector": a_sel if valid_a else None,
+                "manual_filter_selectors": cast(JsonValue, manual_selectors),
+            }
+            for opt_key in ("error_strategy", "default_value", "retry_config"):
+                if opt_key in config:
+                    projected_kr_v2[opt_key] = config[opt_key]
+            node = {**node, "id": node_id, "data": projected_kr_v2} if isinstance(node, dict) else {"id": node_id, "data": projected_kr_v2}
+        elif (
             kind == BuiltinNodeTypes.TOOL
             and isinstance(config, dict)
             and isinstance(node_id, str)
@@ -1376,8 +1507,17 @@ def published_dsl(
                     "retry_config",
                 }
             }
-            projected_tool["tool_configurations"] = {}
-            node = {"id": node_id, "data": projected_tool}
+            projected_tool["tool_configurations"] = (
+                config.get("tool_configurations", {})
+                if config.get("provider_type") == ToolProviderKind.WORKFLOW
+                and isinstance(config.get("tool_configurations"), dict)
+                else {}
+            )
+            node = (
+                {**node, "id": node_id, "data": projected_tool}
+                if isinstance(node, dict)
+                else {"id": node_id, "data": projected_tool}
+            )
         elif (
             kind == BuiltinNodeTypes.HUMAN_INPUT
             and effective_human_input
@@ -1385,14 +1525,19 @@ def published_dsl(
             and isinstance(node_id, str)
             and config.get("version") == "2"
         ):
-            node = {
-                "id": node_id,
-                "data": {
-                    "type": BuiltinNodeTypes.HUMAN_INPUT,
-                    "title": config.get("title") or "Human Input",
-                    "version": "2",
-                },
+            projected_hi: dict[str, JsonValue] = {
+                "type": BuiltinNodeTypes.HUMAN_INPUT,
+                "title": config.get("title") or "Human Input",
+                "version": "2",
             }
+            for hi_key in ("container_id", "iteration_id", "loop_id", "isInIteration", "isInLoop"):
+                if hi_key in config:
+                    projected_hi[hi_key] = config[hi_key]
+            node = (
+                {**node, "id": node_id, "data": projected_hi}
+                if isinstance(node, dict)
+                else {"id": node_id, "data": projected_hi}
+            )
         elif (
             kind == BuiltinNodeTypes.DOCUMENT_EXTRACTOR
             and effective_uploads

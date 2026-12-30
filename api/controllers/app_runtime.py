@@ -13,8 +13,10 @@ import grpc
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
 from dify_runner_core.constants import (
+    AGENT_V2_EDITOR_NODE_TYPE,
     DEFAULT_ENVIRONMENT_ID,
     INNER_API_KEY_HEADER,
+    KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE,
     PUBLISHED_INVOKE_FROM,
     SINGLE_CONTAINER_EXECUTION_MODES,
     EnvVarValueType,
@@ -25,6 +27,7 @@ from dify_runner_core.constants import (
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter
 
 from services.app_runtime import (
+    AgentNodeEventData,
     ChatModel,
     CountTokensFn,
     ExecuteCode,
@@ -46,6 +49,7 @@ from services.app_runtime import (
     RenderTemplate,
     Result,
     RetrieveKnowledge,
+    RetrieveKnowledgeV2Fn,
     Revision,
     Run,
     RunConflictError,
@@ -53,6 +57,7 @@ from services.app_runtime import (
     RunnerOwner,
     RuntimeExecutionError,
     RuntimeStore,
+    StreamAgentNodeFn,
     StreamModel,
     StreamTool,
     Terminal,
@@ -65,6 +70,7 @@ from services.app_runtime import (
     expand_secret_handles,
     expand_secret_handles_in_json,
     http_node_spec,
+    is_supported_agent_v2_node,
     redact_secrets_in_json_to_handles,
     redact_secrets_to_handles,
     resolve_http_auth_header,
@@ -176,6 +182,8 @@ class RuntimeHost(
         read_remote_url: ReadRemoteUrlFn | None = None,
         on_new_conversation: OnNewConversationFn | None = None,
         on_run_finished: OnRunFinishedFn | None = None,
+        retrieve_v2: RetrieveKnowledgeV2Fn | None = None,
+        stream_agent_node: StreamAgentNodeFn | None = None,
     ) -> None:
         """Fail closed on a missing key or characters invalid for gRPC metadata."""
         if not key or not key.isascii() or not key.isprintable() or " " in key:
@@ -185,6 +193,8 @@ class RuntimeHost(
         self._stream_model = stream_model
         self._stream_tool = stream_tool
         self._retrieve = retrieve
+        self._retrieve_v2 = retrieve_v2
+        self._stream_agent_node = stream_agent_node
         self._allow_approval = allow_approval
         self._execute_code = execute_code
         self._render_template = render_template
@@ -569,6 +579,96 @@ class RuntimeHost(
             )
 
     @override
+    def InvokeAgentNode(
+        self, request: rt.InvokeAgentNodeRequest, context: grpc.ServicerContext
+    ) -> Iterator[rt.AgentNodeEvent]:
+        """Proxy an admitted Agent V2 node (dify_agent / external_a2a); strictly reject Agent V1."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            if self._stream_agent_node is None:
+                raise UnsupportedWorkflowError("Agent V2 execution disabled")
+            if (
+                not request.node_id
+                or len(request.node_id) > 255
+                or not request.node_execution_id
+                or len(request.node_execution_id) > 255
+                or len(request.frame_id) > 255
+                or len(request.iteration_branch_path_json) > 16384
+                or len(request.resolved_variables_json) > 2 << 20
+                or len(request.granted_upload_file_ids) > 64
+                or len(request.granted_tool_file_ids) > 64
+            ):
+                raise ValueError("Invalid Agent V2 invocation request")
+            path = tuple(request.workflow_tool_path)
+            if len(path) > min(32, self._max_depth) or any(not node or len(node) > 256 for node in path):
+                raise ValueError("Invalid Workflow Tool path")
+            graph = self._store.active_graph(run, local_task_id=None, tool_path=path)
+            nodes = _object.validate_json(graph).get("nodes")
+            node_cfg: dict[str, JsonValue] | None = None
+            if isinstance(nodes, list):
+                for entry in nodes:
+                    if isinstance(entry, dict) and entry.get("id") == request.node_id and isinstance(entry.get("data"), dict):
+                        node_cfg = entry["data"]
+                        break
+            if node_cfg is None or node_cfg.get("type") not in ("agent", AGENT_V2_EDITOR_NODE_TYPE):
+                raise MissingPublicationError("Agent V2 node unavailable")
+            if not is_supported_agent_v2_node(node_cfg):
+                raise UnsupportedWorkflowError("Agent V1 nodes are not supported")
+            run_env = self._store.active_run_env(run)
+            handle_to_plain, plain_to_handle, plaintexts = self._secret_maps(run, run_env)
+            raw_vars_doc = _object.validate_json(request.resolved_variables_json or b"{}")
+            raw_entries = raw_vars_doc.get("entries")
+            entries: list[JsonValue] = raw_entries if isinstance(raw_entries, list) else []
+            if handle_to_plain and entries:
+                entries = [expand_secret_handles_in_json(item, handle_to_plain) for item in entries]
+            branch_path = (
+                TypeAdapter(list[JsonValue]).validate_json(request.iteration_branch_path_json)
+                if request.iteration_branch_path_json
+                else []
+            )
+            upload_ids = tuple(str(UUID(fid)) for fid in request.granted_upload_file_ids)
+            tool_ids = tuple(str(UUID(fid)) for fid in request.granted_tool_file_ids)
+            remaining = 4 << 20
+            try:
+                for ev in self._stream_agent_node(
+                    run,
+                    graph,
+                    request.node_id,
+                    request.node_execution_id,
+                    request.frame_id or "root",
+                    branch_path,
+                    path,
+                    entries,
+                    upload_ids,
+                    tool_ids,
+                ):
+                    if not context.is_active():
+                        return
+                    if not isinstance(ev, AgentNodeEventData):
+                        continue
+                    safe_text = redact_secrets_to_handles(ev.text, plain_to_handle)
+                    safe_payload = (
+                        redact_secrets_in_json_to_handles(ev.payload, plain_to_handle)
+                        if ev.payload is not None
+                        else None
+                    )
+                    payload_bytes = (
+                        json.dumps(safe_payload, ensure_ascii=False, allow_nan=False).encode()
+                        if safe_payload is not None
+                        else b""
+                    )
+                    remaining -= len(safe_text.encode()) + len(payload_bytes)
+                    if remaining < 0:
+                        raise UnsupportedWorkflowError("Agent V2 output too large")
+                    yield rt.AgentNodeEvent(
+                        event_type=ev.event_type,
+                        text=safe_text,
+                        payload_json=payload_bytes,
+                    )
+            except RuntimeExecutionError as err:
+                raise RuntimeExecutionError(scrub_secrets(str(err), plaintexts)) from None
+
+    @override
     def ExecuteSandboxCode(
         self, request: rt.ExecuteCodeRequest, context: grpc.ServicerContext
     ) -> rt.ExecuteCodeResponse:
@@ -842,6 +942,80 @@ class RuntimeHost(
                 ]
             )
 
+    @override
+    def RetrieveKnowledgeV2(
+        self, request: rt.RetrieveKnowledgeV2Request, context: grpc.ServicerContext
+    ) -> rt.RetrieveKnowledgeV2Response:
+        """Execute Knowledge Retrieval V2 (KnowledgeFS) against the active run's saved graph."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            if self._retrieve_v2 is None:
+                raise UnsupportedWorkflowError("Knowledge Retrieval V2 disabled")
+            if (
+                not request.node_id
+                or len(request.node_id) > 255
+                or len(request.query.encode()) > 65536
+                or len(request.query_files_json) > 262144
+                or len(request.manual_filter_vars_json) > 262144
+            ):
+                raise ValueError("Invalid Knowledge Retrieval V2 request")
+            path = tuple(request.workflow_tool_path)
+            if len(path) > min(32, self._max_depth) or any(not node or len(node) > 256 for node in path):
+                raise ValueError("Invalid Workflow Tool path")
+            graph = self._store.active_graph(run, local_task_id=None, tool_path=path)
+            nodes = _object.validate_json(graph).get("nodes")
+            matched = False
+            if isinstance(nodes, list):
+                for entry in nodes:
+                    if isinstance(entry, dict) and entry.get("id") == request.node_id and isinstance(entry.get("data"), dict):
+                        matched = entry["data"].get("type") == KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE
+                        break
+            if not matched:
+                raise MissingPublicationError("Knowledge Retrieval V2 node unavailable")
+            run_env = self._store.active_run_env(run)
+            handle_to_plain, plain_to_handle, plaintexts = self._secret_maps(run, run_env)
+            query = expand_secret_handles(request.query, handle_to_plain)
+            query_files = (
+                TypeAdapter(list[JsonValue]).validate_json(request.query_files_json)
+                if request.query_files_json
+                else []
+            )
+            if handle_to_plain and query_files:
+                query_files = [expand_secret_handles_in_json(f, handle_to_plain) for f in query_files]
+            manual_vars = _object.validate_json(request.manual_filter_vars_json) if request.manual_filter_vars_json else {}
+            if handle_to_plain and manual_vars:
+                manual_vars = {k: expand_secret_handles_in_json(v, handle_to_plain) for k, v in manual_vars.items()}
+            try:
+                res = self._retrieve_v2(run, graph, request.node_id, path, query, query_files, manual_vars)
+            except RuntimeExecutionError as err:
+                raise RuntimeExecutionError(scrub_secrets(str(err), plaintexts)) from None
+            safe_inputs = (
+                {k: redact_secrets_in_json_to_handles(v, plain_to_handle) for k, v in res.inputs.items()}
+                if plain_to_handle
+                else res.inputs
+            )
+            safe_items = (
+                [redact_secrets_in_json_to_handles(item, plain_to_handle) for item in res.result_items]
+                if plain_to_handle
+                else res.result_items
+            )
+            safe_metrics = (
+                {k: redact_secrets_in_json_to_handles(v, plain_to_handle) for k, v in res.metrics.items()}
+                if plain_to_handle
+                else res.metrics
+            )
+            resp = rt.RetrieveKnowledgeV2Response(
+                inputs_json=json.dumps(safe_inputs, ensure_ascii=False, allow_nan=False).encode(),
+                result_items_json=json.dumps(safe_items, ensure_ascii=False, allow_nan=False).encode(),
+                metrics_json=json.dumps(safe_metrics, ensure_ascii=False, allow_nan=False).encode(),
+                llm_usage_json=json.dumps(res.llm_usage, ensure_ascii=False, allow_nan=False).encode()
+                if res.llm_usage
+                else b"",
+            )
+            if resp.ByteSize() > 4 << 20:
+                raise UnsupportedWorkflowError("Knowledge Retrieval V2 result too large")
+            return resp
+
     def _authenticate(self, context: grpc.ServicerContext) -> None:
         """Require one matching service key; ignore unrelated headers."""
         headers = [value for key, value in context.invocation_metadata() if key == INNER_API_KEY_HEADER]
@@ -871,7 +1045,7 @@ class RuntimeHost(
                 "pause",
                 "model",
                 "tool_and_compute",
-                *(["knowledge"] if self._retrieve else []),
+                *(["knowledge"] if (self._retrieve or self._retrieve_v2) else []),
             ],
             features={
                 "start_run": True,
@@ -879,7 +1053,9 @@ class RuntimeHost(
                 "scheduled_pause": True,
                 "human_input_v2_approval": self._allow_approval,
                 "invoke_tool": self._stream_tool is not None,
+                "invoke_agent_v2": self._stream_agent_node is not None,
                 "retrieve_knowledge": self._retrieve is not None,
+                "retrieve_knowledge_v2": self._retrieve_v2 is not None,
                 "execute_sandbox_code": self._execute_code is not None,
                 "render_sandbox_template": self._render_template is not None,
                 "http_proxy_request": self._http_proxy is not None,
@@ -920,10 +1096,14 @@ class RuntimeHost(
         """
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
+            paused_nids = list(request.paused_node_ids)
+            has_hitl = bool(request.node_id or paused_nids)
             if (
-                request.pause_type != (PauseType.HITL_REQUIRED if request.node_id else PauseType.SCHEDULED_PAUSE)
+                request.pause_type != (PauseType.HITL_REQUIRED if has_hitl else PauseType.SCHEDULED_PAUSE)
                 or request.payload_json
                 or request.expire_at_unix
+                or len(paused_nids) > 32
+                or any(not nid or len(nid) > 255 for nid in paused_nids)
                 or not 0 < request.last_seq < 2**63
                 or not 0 < len(request.checkpoint) <= 1 << 20
                 or len(request.partial_answer.encode()) > 2 << 20
@@ -931,16 +1111,22 @@ class RuntimeHost(
             ):
                 raise UnsupportedWorkflowError("Unsupported pause")
             trigger_delivery_id = str(UUID(request.trigger_delivery_id)) if request.trigger_delivery_id else ""
+            primary_nid = request.node_id or (paused_nids[0] if paused_nids else "")
             pause_id, form_id = self._store.pause(
                 run,
                 request.checkpoint,
                 request.last_seq,
-                request.node_id,
+                primary_nid,
+                paused_node_ids=paused_nids,
                 trigger_delivery_id=trigger_delivery_id,
                 partial_answer=request.partial_answer,
                 response_stream_filter_state=request.response_stream_filter_state,
             )
-            return rt.PauseRunResponse(pause_id=pause_id, form_id=form_id)
+            pause_fids_fn = getattr(self._store, "pause_form_ids", None)
+            form_ids = list(pause_fids_fn(pause_id)) if callable(pause_fids_fn) else []
+            if not form_ids and form_id:
+                form_ids = [form_id]
+            return rt.PauseRunResponse(pause_id=pause_id, form_id=form_id, form_ids=form_ids)
 
     @override
     def CancelPause(self, request: rt.CancelPauseRequest, context: grpc.ServicerContext) -> rt.Empty:
@@ -959,24 +1145,32 @@ class RuntimeHost(
                 pause_id = str(UUID(request.pause_id))
                 owner = _runner_owner(request.runner if request.HasField("runner") else None)
                 resume = self._store.claim_pause(
-                    run, pause_id, request.pause_type or PauseType.SCHEDULED_PAUSE, owner=owner
+                    run,
+                    pause_id,
+                    request.pause_type or PauseType.SCHEDULED_PAUSE,
+                    owner=owner,
+                    secret_handle_fn=lambda name: secret_handle(self._key, run.run_id, name),
                 )
                 outcome = resume.approval
+                all_outcomes = resume.approvals if resume.approvals else ((outcome,) if outcome else ())
                 bundle = _bundle(run.revision, resume.publication)
-                return rt.ResumeContext(
-                    form=rt.FormOutcome(
-                        node_id=outcome.node_id,
-                        execution_id=outcome.execution_id,
-                        content=outcome.content,
-                        action_id=outcome.action_id,
-                        action_title=outcome.action_title,
-                        timeout_unix=outcome.timeout_unix,
-                        form_data_json=json.dumps(outcome.form_data, ensure_ascii=False).encode()
-                        if outcome.form_data
+
+                def _to_form_pb(item) -> rt.FormOutcome:
+                    return rt.FormOutcome(
+                        node_id=item.node_id,
+                        execution_id=item.execution_id,
+                        content=item.content,
+                        action_id=item.action_id,
+                        action_title=item.action_title,
+                        timeout_unix=item.timeout_unix,
+                        form_data_json=json.dumps(item.form_data, ensure_ascii=False).encode()
+                        if item.form_data
                         else b"",
                     )
-                    if outcome
-                    else None,
+
+                return rt.ResumeContext(
+                    form=_to_form_pb(outcome) if outcome else None,
+                    forms=[_to_form_pb(item) for item in all_outcomes],
                     revision_id=run.revision.revision_id,
                     generation=run.revision.generation,
                     pause_id=pause_id,
@@ -995,6 +1189,8 @@ class RuntimeHost(
                         authorized_scope=request.identity.scope,
                         bundle_sha256=hashlib.sha256(bundle).digest(),
                         persist_node_executions=True,
+                        environment_variables_json=resume.environment,
+                        system_variables_json=resume.system_variables,
                     ),
                 )
             task = UUID(request.local_task_id)

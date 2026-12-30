@@ -124,16 +124,36 @@ def approval_graph(graph: str) -> tuple[Publication, str, HumanInputNodeData]:
 
 
 def approval_execution(state: RuntimeState, node_id: str) -> str:
-    """Require a deferred reentry task for node_id and a valid node execution UUID."""
+    """Require a deferred reentry task (root or container frame) for node_id and a valid node execution UUID."""
     tasks = state.take_deferred_ready_tasks()
-    expected = StartTask(frame_id=ROOT_FRAME_ID, node_id=node_id)
-    if expected not in tasks or state.ready_queue.qsize():
-        raise UnsupportedWorkflowError("Invalid approval queue")
     for task in tasks:
         state.defer_ready_task(task)
-    execution = state.graph_execution.node_executions.get((ROOT_FRAME_ID, node_id))
-    if not execution or str(UUID(execution.execution_id)) != execution.execution_id:
-        raise UnsupportedWorkflowError("Missing approval execution")
+    matched_frame: str | None = None
+    for task in tasks:
+        if isinstance(task, StartTask) and task.node_id == node_id:
+            matched_frame = task.frame_id
+            break
+    if matched_frame is None:
+        for frame in state.container_frames():
+            for ftask in getattr(frame, "deferred_tasks", ()) or ():
+                if getattr(ftask, "node_id", None) == node_id:
+                    matched_frame = frame.frame_id
+                    break
+            if matched_frame is not None:
+                break
+    execution = (
+        state.graph_execution.node_executions.get((matched_frame, node_id))
+        if matched_frame is not None
+        else None
+    )
+    if execution is None:
+        for (fid, nid), candidate in state.graph_execution.node_executions.items():
+            if nid == node_id and not getattr(candidate, "completed", False):
+                matched_frame = fid
+                execution = candidate
+                break
+    if matched_frame is None or not execution or str(UUID(execution.execution_id)) != execution.execution_id:
+        raise UnsupportedWorkflowError("Invalid approval queue")
     return execution.execution_id
 
 

@@ -126,6 +126,8 @@ def run_graph(
     checkpoint: bytes = b"",
     previous_answer: str = "",
     response_stream_filter_state: str = "",
+    base_seq: int = 0,
+    persisted_max_index: int = 0,
 ) -> tuple[str, dict, threading.Thread, str]:
     # The control thread remains responsive even if Graphon is blocked in a node.
     events = queue.Queue(maxsize=32)
@@ -183,14 +185,14 @@ def run_graph(
             continue
         if kind in ("workflow_finished", "workflow_failed", "workflow_paused"):
             if kind == "workflow_paused":
-                payload["last_seq"] = public_events + 1
+                payload["last_seq"] = base_seq + public_events + 1
             if kind == "workflow_finished" and children:
                 raise ValueError("Incomplete tool execution")
             if pending:
                 save_nodes(pending)
             return kind, payload, worker_thread, "".join(answer_chunks)
         if kind == "workflow_started":
-            offset = payload.pop("previous_steps", 0)
+            offset = max(int(payload.pop("previous_steps", 0) or 0), persisted_max_index)
         if kind == "app_event":
             event_pb: ApplicationEvent = payload["event_pb"]
             _track_answer(event_pb)
@@ -390,7 +392,6 @@ def handle(
                         or not resume.identity.attempt_id
                         or not resume.checkpoint
                         or not resume.context.bundle_sha256
-                        or bundle.workflow_tools
                     ):
                         if not claimed:
                             return False
@@ -482,6 +483,23 @@ def handle(
                                 )
                             except grpc_mod.RpcError:
                                 raise ValueError("Hosted retrieval failed") from None
+
+                        def retrieve_v2(call):
+                            call.identity.CopyFrom(identity)
+                            call.run_id = request.run_id
+                            try:
+                                return client.knowledge.RetrieveKnowledgeV2(
+                                    call, timeout=90
+                                )
+                            except grpc_mod.RpcError as exc:
+                                raise ValueError(
+                                    exc.details() or "Hosted retrieval v2 failed"
+                                ) from None
+
+                        def stream_agent_node(call):
+                            call.identity.CopyFrom(identity)
+                            call.run_id = request.run_id
+                            return client.compute.InvokeAgentNode(call, timeout=900)
 
                         def execute_code(call):
                             call.identity.CopyFrom(identity)
@@ -715,10 +733,19 @@ def handle(
                             call.run_id = request.run_id
                             return client.state.SaveDraftVariables(call, timeout=5)
 
+                        resume_approvals: tuple[rt.FormOutcome, ...] = ()
+                        if resume is not None:
+                            if resume.forms:
+                                resume_approvals = tuple(resume.forms)
+                            elif resume.HasField("form"):
+                                resume_approvals = (resume.form,)
+
                         capabilities = HostCapabilities(
                             invoke=invoke if client else None,
                             tool_stream=tool_stream if client else None,
                             retrieve=retrieve if client else None,
+                            retrieve_v2=retrieve_v2 if client else None,
+                            stream_agent_node=stream_agent_node if client else None,
                             execute_code=execute_code if client else None,
                             render_template=render_template if client else None,
                             http_proxy=http_proxy if client else None,
@@ -741,9 +768,10 @@ def handle(
                                 )
                                 for g in context.files.grants
                             },
-                            approval=resume.form
-                            if resume and resume.HasField("form")
+                            approval=resume_approvals[0]
+                            if resume_approvals
                             else None,
+                            approvals=resume_approvals,
                             update_conv_var=update_conv_var if client else None,
                             save_chat_message=save_chat_message if client else None,
                             load_history=load_history if client else None,
@@ -755,6 +783,28 @@ def handle(
                             initial_history=tuple(context.history.messages),
                             conversation_id=context.conversation_id,
                         )
+
+                        persisted_max_index = 0
+                        if resume is not None and client and context.persist_node_executions:
+                            page_tok = ""
+                            while True:
+                                page = client.state.LoadNodeExecutions(
+                                    rt.LoadNodeExecutionsRequest(
+                                        run_id=request.run_id,
+                                        identity=identity,
+                                        page_size=128,
+                                        page_token=page_tok,
+                                    ),
+                                    timeout=5,
+                                )
+                                if page.executions:
+                                    persisted_max_index = max(
+                                        persisted_max_index,
+                                        max(e.index for e in page.executions),
+                                    )
+                                if not page.next_page_token:
+                                    break
+                                page_tok = page.next_page_token
 
                         try:
                             kind, payload, run_thread, partial_answer = run_graph(
@@ -769,6 +819,8 @@ def handle(
                                 checkpoint=resume.checkpoint if resume else b"",
                                 previous_answer=resume.previous_answer if resume else "",
                                 response_stream_filter_state=resume.response_stream_filter_state if resume else "",
+                                base_seq=resume.last_seq if resume else 0,
+                                persisted_max_index=persisted_max_index,
                             )
                         except (KeyError, ValueError, RuntimeError):
                             kind, payload = (
@@ -810,15 +862,18 @@ def handle(
                 kind, payload = "workflow_failed", {"error": "runner connection lost"}
             if client and kind == WorkflowEventName.WORKFLOW_PAUSED:
                 # Never serialize checkpoint bytes into an observer frame.
+                paused_nids = list(payload.get("paused_node_ids") or ())
+                primary_nid = payload.get("node_id") or (paused_nids[0] if paused_nids else "")
                 try:
                     pause = client.pause.PauseRun(
                         rt.PauseRunRequest(
                             identity=identity,
                             run_id=request.run_id,
                             pause_type=PauseType.HITL_REQUIRED
-                            if payload.get("node_id")
+                            if primary_nid
                             else PauseType.SCHEDULED_PAUSE,
-                            node_id=payload.get("node_id", ""),
+                            node_id=primary_nid,
+                            paused_node_ids=paused_nids,
                             checkpoint=payload["checkpoint"],
                             last_seq=payload["last_seq"],
                             partial_answer=partial_answer if context.message_id else "",
@@ -832,14 +887,19 @@ def handle(
                 else:
                     finish_attempted = True
                     conn.sendall(encode("worker_settled", {}))
+                    pause_event_payload: dict[str, object] = {
+                        "pause_id": pause.pause_id,
+                        "form_id": pause.form_id,
+                        "node_id": primary_nid,
+                    }
+                    if pause.form_ids:
+                        pause_event_payload["form_ids"] = list(pause.form_ids)
+                    if paused_nids:
+                        pause_event_payload["paused_nodes"] = paused_nids
                     conn.sendall(
                         encode(
                             "workflow_paused",
-                            {
-                                "pause_id": pause.pause_id,
-                                "form_id": pause.form_id,
-                                "node_id": payload.get("node_id", ""),
-                            },
+                            pause_event_payload,
                         )
                     )
                     return decision == b"C" and _thread_exited_cleanly(run_thread)

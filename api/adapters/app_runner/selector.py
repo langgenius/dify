@@ -197,7 +197,11 @@ def _eligible_for_runner(
         env_vars_json=workflow._environment_variables,
         policy=policy,
         workflow_tools_pinned=lambda providers: has_pinned_workflow_tools(
-            sessions, tenant_id=app.tenant_id, workflow_id=workflow.id, providers=providers
+            sessions,
+            tenant_id=app.tenant_id,
+            workflow_id=workflow.id,
+            providers=providers,
+            root_graph_json=workflow.graph,
         ),
     )
 
@@ -440,6 +444,7 @@ def selected_single_container_request(
     if not target_nodes or target_nodes[0]["data"].get("type") != expected_type:
         return None
     policy = runtime_policy_from_config()
+    pruned_graph_json = json.dumps(pruned_graph)
     if (
         has_unsupported_env_vars(workflow._environment_variables, pruned_graph)
         or not is_admitted_graph(
@@ -448,9 +453,16 @@ def selected_single_container_request(
             workflow_type=str(workflow.type),
             is_draft=True,
             is_standard_kind=workflow.resolved_kind == WorkflowKind.STANDARD,
-            graph_json=json.dumps(pruned_graph),
+            graph_json=pruned_graph_json,
             env_vars_json=workflow._environment_variables,
             policy=policy,
+            workflow_tools_pinned=lambda providers: has_pinned_workflow_tools(
+                get_session_maker,
+                tenant_id=app.tenant_id,
+                workflow_id=workflow.id,
+                providers=providers,
+                root_graph_json=pruned_graph_json,
+            ),
         )
     ):
         return None

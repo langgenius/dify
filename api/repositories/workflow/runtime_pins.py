@@ -10,7 +10,7 @@ from dify_runner_core.bundled_tools import Source
 from dify_runner_core.constants import EnvVarValueType, ToolProviderKind
 from dify_runner_core.tool_files import TextUpload, file_names
 from dify_runner_core.workflow_tool_sources import discover_sources
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from enums import WorkflowKind
@@ -148,11 +148,13 @@ def pin_workflow_tools(
                 WorkflowToolProvider.tenant_id == tenant,
                 WorkflowToolProvider.id.in_(ids),
                 Workflow.tenant_id == tenant,
-                Workflow.type == WorkflowType.WORKFLOW,
                 Workflow.version != Workflow.VERSION_DRAFT,
+                or_(
+                    (Workflow.type == WorkflowType.WORKFLOW) & (App.mode == AppMode.WORKFLOW),
+                    (Workflow.type == WorkflowType.CHAT) & (App.mode == AppMode.ADVANCED_CHAT),
+                ),
                 App.tenant_id == tenant,
                 App.status == AppStatus.NORMAL,
-                App.mode == AppMode.WORKFLOW,
             )
         ).all()
         if len(rows) != len(ids) or {row[0].id for row in rows} != set(ids):
@@ -161,12 +163,13 @@ def pin_workflow_tools(
         for provider, child in rows:
             dsl, is_strict = _export_workflow_dsl(child, allowed=allowed, policy=policy)
             source = Source.parse(child.app_id, child.id, child.version, dsl, strict=is_strict)
-            # Deriving tool parameters from Start is safe only when the
-            # published provider explicitly exposes exactly those inputs.
             parameters = provider.parameter_configurations
-            if any(p.form != EnvVarValueType.LLM for p in parameters) or sorted(p.name for p in parameters) != sorted(
-                v.variable for v in source.start.variables
+            if is_strict and (
+                any(p.form != EnvVarValueType.LLM for p in parameters)
+                or sorted(p.name for p in parameters) != sorted(v.variable for v in source.start.variables)
             ):
+                raise ValueError("Unsupported provider parameters")
+            if not is_strict and not ({p.name for p in parameters} <= {v.variable for v in source.start.variables}):
                 raise ValueError("Unsupported provider parameters")
             sources.append(source)
             pins.append(
@@ -183,14 +186,106 @@ def pin_workflow_tools(
         return sources
 
     try:
-        if root.type != WorkflowType.WORKFLOW or root.version == Workflow.VERSION_DRAFT or not _has_workflow_tool(root):
+        if (
+            root.type not in (WorkflowType.WORKFLOW, WorkflowType.CHAT)
+            or root.version == Workflow.VERSION_DRAFT
+            or not _has_workflow_tool(root)
+        ):
             return
         root_dsl, _ = _export_workflow_dsl(root, allowed=allowed, policy=policy)
         graph = json.loads(root_dsl)["graph"]
-        list(discover_sources(graph, pinned=(), resolve=resolve, allow_human_input=False))
+        list(discover_sources(graph, pinned=(), resolve=resolve, allow_human_input=True))
     except (ValueError, KeyError, TypeError, AttributeError, UnsupportedWorkflowError):
         return
     session.add_all(pins)
+
+
+def resolve_active_workflow_sources(
+    session: Session,
+    tenant: str,
+    root_graph_json: str,
+    *,
+    policy: RuntimePolicy | None = None,
+) -> dict[str, Workflow]:
+    """Dynamically resolve the transitive closure of active WorkflowToolProviders for unpinned/draft/chatflow roots."""
+    effective = policy if policy is not None else RuntimePolicy(allow_tools=True)
+    resolved_workflows: dict[str, Workflow] = {}
+
+    def resolve(ids: tuple[str, ...]) -> Sequence[Source]:
+        if len(resolved_workflows) + len(ids) > 128:
+            raise UnsupportedWorkflowError("Too many workflow tool dependencies")
+        for i in ids:
+            try:
+                if str(UUID(i)) != i:
+                    raise ValueError
+            except ValueError:
+                raise UnsupportedWorkflowError("Invalid workflow tool provider_id") from None
+        rows = session.execute(
+            select(WorkflowToolProvider, Workflow)
+            .join_from(
+                WorkflowToolProvider,
+                Workflow,
+                (WorkflowToolProvider.app_id == Workflow.app_id)
+                & (WorkflowToolProvider.version == Workflow.version),
+            )
+            .join(App, App.id == Workflow.app_id)
+            .where(
+                WorkflowToolProvider.tenant_id == tenant,
+                WorkflowToolProvider.id.in_(ids),
+                Workflow.tenant_id == tenant,
+                Workflow.version != Workflow.VERSION_DRAFT,
+                or_(
+                    (Workflow.type == WorkflowType.WORKFLOW) & (App.mode == AppMode.WORKFLOW),
+                    (Workflow.type == WorkflowType.CHAT) & (App.mode == AppMode.ADVANCED_CHAT),
+                ),
+                App.tenant_id == tenant,
+                App.status == AppStatus.NORMAL,
+            )
+        ).all()
+        if len(rows) != len(ids) or {row[0].id for row in rows} != set(ids):
+            raise UnsupportedWorkflowError("Workflow Tool unavailable")
+        sources: list[Source] = []
+        for provider, child in rows:
+            try:
+                dsl, is_strict = _export_workflow_dsl(
+                    child,
+                    allowed=effective.read_only_tools,
+                    policy=effective,
+                )
+                source = Source.parse(child.app_id, child.id, child.version, dsl, strict=is_strict)
+            except (ValueError, KeyError, TypeError, UnsupportedWorkflowError) as exc:
+                raise UnsupportedWorkflowError("Unsupported child workflow tool") from exc
+            resolved_workflows[provider.id] = child
+            sources.append(source)
+        return sources
+
+    try:
+        raw_graph = json.loads(root_graph_json)
+    except (TypeError, ValueError) as exc:
+        raise UnsupportedWorkflowError("Invalid root workflow graph") from exc
+    list(discover_sources(raw_graph, pinned=(), resolve=resolve, allow_human_input=True))
+    if not resolved_workflows:
+        raise UnsupportedWorkflowError("Workflow Tool publication required")
+    return resolved_workflows
+
+
+def workflow_sources_for_root(
+    session: Session,
+    tenant: str,
+    root_id: str,
+    root_graph_json: str,
+    *,
+    policy: RuntimePolicy | None = None,
+) -> dict[str, Workflow]:
+    """Return pinned sources when WorkflowToolPin rows exist, else resolve active WorkflowToolProviders."""
+    has_pins = session.scalar(
+        select(WorkflowToolPin.root_id)
+        .where(WorkflowToolPin.tenant_id == tenant, WorkflowToolPin.root_id == root_id)
+        .limit(1)
+    )
+    if has_pins is not None:
+        return pinned_sources(session, tenant, root_id)
+    return resolve_active_workflow_sources(session, tenant, root_graph_json, policy=policy)
 
 
 def pinned_sources(session: Session, tenant: str, root_id: str) -> dict[str, Workflow]:
@@ -283,8 +378,14 @@ def extractor_upload(
 def _tool_edges(
     session: Session, revision: Revision, graph: str, path: tuple[str, ...]
 ) -> Iterator[tuple[dict[str, Any], Workflow]]:
-    """Yield each verified caller and pinned child; reject ambiguous or non-workflow edges."""
-    sources = pinned_sources(session, revision.tenant_id, revision.revision_id)
+    """Yield each verified caller and pinned/active child; reject ambiguous or non-workflow edges."""
+    sources = workflow_sources_for_root(
+        session,
+        revision.tenant_id,
+        revision.revision_id,
+        graph,
+        policy=RuntimePolicy(allow_tools=True, allow_uploads=True, allow_knowledge=True, allow_sandbox=True, allow_http=True, allow_human_input=True, allow_agent_v2=True),
+    )
     for node_id in path:
         matches = [n["data"] for n in json.loads(graph)["nodes"] if n["id"] == node_id]
         if (
@@ -356,7 +457,13 @@ def load_publication(
         )
     )
     if (effective.allow_tools or effective.allow_workflow_tools) and _has_workflow_tool(root):
-        sources = pinned_sources(session, root.tenant_id, root.id)
+        sources = workflow_sources_for_root(
+            session,
+            root.tenant_id,
+            root.id,
+            root.graph,
+            policy=effective if effective.allow_tools else None,
+        )
         try:
             return Publication(
                 _tool_dsl(root, effective.read_only_tools),

@@ -22,8 +22,9 @@ from extensions.ext_storage import storage
 from graphon.runtime import VariablePool
 from libs.datetime_utils import ensure_naive_utc
 from models.dataset import SegmentAttachmentBinding
+from models.enums import WorkflowRunTriggeredFrom
 from models.model import Message, UploadFile
-from models.workflow import WorkflowRun
+from models.workflow import Workflow, WorkflowRun
 from repositories.app_runtime import SQLRuntimeStore
 from services.app_runtime import (
     CountTokensFn,
@@ -38,16 +39,18 @@ from services.app_runtime import (
     ReadRemoteUrlFn,
     RenderTemplate,
     RetrieveKnowledge,
+    RetrieveKnowledgeV2Fn,
     Run,
     RuntimeExecutionError,
     StoredFileData,
+    StreamAgentNodeFn,
     StreamModel,
     StreamTool,
     UnsupportedWorkflowError,
     WriteToolFileFn,
     runtime_policy_from_config,
 )
-from services.human_input_v2.delivery_service import HumanInputDeliveryService
+from services.human_input_v2.composition import build_human_input_delivery_service
 from services.human_input_v2.form_service import (
     AccountInitiator,
     EndUserInitiator,
@@ -77,16 +80,21 @@ def build_runtime_server(
     | None = None,
     on_new_conversation: OnNewConversationFn | None = None,
     on_run_finished: OnRunFinishedFn | None = None,
+    retrieve_v2: RetrieveKnowledgeV2Fn | None = None,
+    stream_agent_node: StreamAgentNodeFn | None = None,
 ) -> grpc.Server:
     """Wire scoped persistence and transport. Missing adapters or an empty allowlist disable tool dispatch."""
     policy = runtime_policy_from_config(
         has_stream_tool=stream_tool is not None,
-        has_retrieve=retrieve is not None,
+        has_retrieve=retrieve is not None or retrieve_v2 is not None,
         has_sandbox=execute_code is not None or render_template is not None,
         has_http=http_proxy is not None,
+        has_agent_v2=stream_agent_node is not None,
     )
     allowed = policy.read_only_tools
     search = retrieve if policy.allow_knowledge else None
+    search_v2 = retrieve_v2 if policy.allow_knowledge else None
+    agent_v2_fn = stream_agent_node if policy.allow_agent_v2 else None
     code_fn = execute_code if policy.allow_sandbox else None
     template_fn = render_template if policy.allow_sandbox else None
     http_fn = http_proxy if policy.allow_http else None
@@ -100,24 +108,36 @@ def build_runtime_server(
     ) -> str:
         """Create a host-managed Human Input v2 form using runtime variables; plaintext tokens stay in the API."""
         with sessions() as session:
-            role = session.scalar(select(WorkflowRun.created_by_role).where(WorkflowRun.id == run.run_id))
+            meta = session.execute(
+                select(WorkflowRun.created_by_role, WorkflowRun.version, WorkflowRun.triggered_from).where(
+                    WorkflowRun.id == run.run_id
+                )
+            ).one_or_none()
+        role = meta[0] if meta is not None else CreatorUserRole.END_USER
+        is_draft_debug = (
+            meta is not None
+            and role == CreatorUserRole.ACCOUNT
+            and meta[1] == Workflow.VERSION_DRAFT
+            and meta[2] == WorkflowRunTriggeredFrom.DEBUGGING
+        )
         initiator: AccountInitiator | EndUserInitiator = (
             AccountInitiator(AccountId(run.end_user_id))
             if role == CreatorUserRole.ACCOUNT
             else EndUserInitiator(run.end_user_id)
         )
+        tenant_id = TenantId(run.revision.tenant_id)
         context = FormExecutionContext(
-            tenant_id=TenantId(run.revision.tenant_id),
+            tenant_id=tenant_id,
             app_id=run.revision.app_id,
             workflow_run_id=run.run_id,
             initiator=initiator,
-            debugging_account_id=None,
+            debugging_account_id=AccountId(run.end_user_id) if is_draft_debug else None,
             global_timeout_deadline=ensure_naive_utc(created)
             + timedelta(seconds=dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS),
         )
         runtime = DifyHumanInputRuntime(
             form_service=HumanInputFormService(session_factory=sessions, context=context),
-            delivery_service=HumanInputDeliveryService(session_factory=sessions, email_client=None),
+            delivery_service=build_human_input_delivery_service(tenant_id=tenant_id, session_factory=sessions),
         )
         prepared = runtime.prepare_form(node_execution_id=execution_id, node_data=data, variable_pool=variable_pool)
         if not prepared.form.id:
@@ -213,6 +233,8 @@ def build_runtime_server(
         read_remote_url=effective_read_remote_url,
         on_new_conversation=on_new_conversation,
         on_run_finished=on_run_finished,
+        retrieve_v2=search_v2,
+        stream_agent_node=agent_v2_fn,
     )
     server = grpc.server(ThreadPoolExecutor(max_workers=8), maximum_concurrent_rpcs=32)
     rpc.add_RuntimeDiscoveryServiceServicer_to_server(host, server)

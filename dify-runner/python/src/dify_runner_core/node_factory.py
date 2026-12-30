@@ -52,7 +52,12 @@ from graphon.runtime import RuntimeState, VariablePool
 from graphon.runtime.init_params import InitParams
 
 from .capabilities import HostCapabilities, ModelStream
-from .constants import EXTERNAL_TOOL_PROVIDER_TYPES, ToolProviderKind
+from .constants import (
+    AGENT_V2_EDITOR_NODE_TYPE,
+    EXTERNAL_TOOL_PROVIDER_TYPES,
+    KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE,
+    ToolProviderKind,
+)
 from .file_runtime import (
     HostFileReferenceFactory,
     HostRetrieverAttachmentLoader,
@@ -198,7 +203,15 @@ class RunnerNodeFactory(SlimDslNodeFactory):
     tool_stream: ToolStream | None = None
     path: tuple[str, ...] = ()
     retrieve: Callable[[rt.KnowledgeQuery], rt.KnowledgeResult] | None = None
+    retrieve_v2: (
+        Callable[[rt.RetrieveKnowledgeV2Request], rt.RetrieveKnowledgeV2Response]
+        | None
+    ) = None
+    stream_agent_node: (
+        Callable[[rt.InvokeAgentNodeRequest], Any] | None
+    ) = None
     approval: rt.FormOutcome | None = None
+    approvals: tuple[rt.FormOutcome, ...] = ()
     execute_code: ExecuteCodeCallback | None = None
     render_template: RenderTemplateCallback | None = None
     http_proxy: HttpProxyCallback | None = None
@@ -211,8 +224,17 @@ class RunnerNodeFactory(SlimDslNodeFactory):
             self.tool_stream = caps.tool_stream
         if self.retrieve is None:
             self.retrieve = caps.retrieve
+        if self.retrieve_v2 is None:
+            self.retrieve_v2 = caps.retrieve_v2
+        if self.stream_agent_node is None:
+            self.stream_agent_node = caps.stream_agent_node
         if self.approval is None:
             self.approval = caps.approval
+        if not self.approvals:
+            if caps.approvals:
+                self.approvals = caps.approvals
+            elif self.approval is not None:
+                self.approvals = (self.approval,)
         if self.execute_code is None:
             self.execute_code = caps.execute_code
         if self.render_template is None:
@@ -254,7 +276,21 @@ class RunnerNodeFactory(SlimDslNodeFactory):
             raise ValueError("Unsupported hosted tool")
         return data
 
+    def _normalize_legacy_config(self, node_config: NodeConfigDict) -> NodeConfigDict:
+        data = node_config["data"]
+        raw_type = data.type if hasattr(data, "type") else data.get("type")
+        if raw_type == BuiltinNodeTypes.LEGACY_VARIABLE_AGGREGATOR:
+            dumped = data.model_dump() if hasattr(data, "model_dump") else dict(data)
+            dumped["type"] = BuiltinNodeTypes.VARIABLE_AGGREGATOR
+            return NodeConfigDictAdapter.validate_python({**node_config, "data": dumped})
+        if raw_type == AGENT_V2_EDITOR_NODE_TYPE:
+            dumped = data.model_dump() if hasattr(data, "model_dump") else dict(data)
+            dumped["type"] = BuiltinNodeTypes.AGENT
+            return NodeConfigDictAdapter.validate_python({**node_config, "data": dumped})
+        return node_config
+
     def validate_node(self, node_config):
+        node_config = self._normalize_legacy_config(node_config)
         req = self._node_request(node_config)
         if req.node_type == BuiltinNodeTypes.DOCUMENT_EXTRACTOR:
             if (
@@ -291,6 +327,26 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                 raise ValueError("Missing knowledge host")
             SearchData.model_validate(req.data_payload)
             return HostKnowledgeNode.execution_type
+        if req.node_type == KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE:
+            from .nodes.host_knowledge_v2 import HostKnowledgeV2Node, KnowledgeV2Data
+
+            if self.retrieve_v2 is None:
+                raise ValueError("Missing knowledge v2 host")
+            KnowledgeV2Data.model_validate(req.data_payload)
+            return HostKnowledgeV2Node.execution_type
+        if req.node_type == BuiltinNodeTypes.AGENT:
+            from graphon.enums import NodeExecutionType
+
+            from .nodes.host_agent_v2 import AgentV2Data, HostAgentV2Node
+
+            if self.stream_agent_node is None:
+                raise ValueError("Missing Agent V2 host")
+            agent_data = AgentV2Data.model_validate(req.data_payload)
+            return (
+                NodeExecutionType.BRANCH
+                if agent_data.branch_mode
+                else HostAgentV2Node.execution_type
+            )
         if req.node_type == BuiltinNodeTypes.TOOL:
             if req.data_payload.get("provider_type") == ToolProviderKind.WORKFLOW:
                 from .nodes.workflow_tool import DifyWorkflowToolNode
@@ -326,6 +382,7 @@ class RunnerNodeFactory(SlimDslNodeFactory):
         return DifyLLMNode.execution_type
 
     def create_node(self, node_config):
+        node_config = self._normalize_legacy_config(node_config)
         req = self._node_request(node_config)
         if req.node_type == BuiltinNodeTypes.DOCUMENT_EXTRACTOR:
             from .nodes.text_extractor import TextExtractor
@@ -433,7 +490,10 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                 data=ApprovalData.model_validate(req.data_payload),
                 init_params=self.init_params,
                 runtime_state=self.runtime_state,
-                dependencies={"outcome": self.approval},
+                dependencies={
+                    "outcome": self.approval,
+                    "outcomes": self.approvals,
+                },
             )
         if req.node_type == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL:
             from .nodes.host_knowledge import HostKnowledgeNode, SearchData
@@ -447,6 +507,37 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                 init_params=self.init_params,
                 runtime_state=self.runtime_state,
                 dependencies={"retrieve": self.retrieve},
+            )
+        if req.node_type == KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE:
+            from .nodes.host_knowledge_v2 import HostKnowledgeV2Node, KnowledgeV2Data
+
+            if self.retrieve_v2 is None:
+                raise ValueError("Missing knowledge v2 host")
+            return create_node(
+                node_class=HostKnowledgeV2Node,
+                node_id=req.node_id,
+                data=KnowledgeV2Data.model_validate(req.data_payload),
+                init_params=self.init_params,
+                runtime_state=self.runtime_state,
+                dependencies={"retrieve_v2": self.retrieve_v2, "path": self.path},
+            )
+        if req.node_type == BuiltinNodeTypes.AGENT:
+            from .nodes.host_agent_v2 import AgentV2Data, HostAgentV2Node
+
+            if self.stream_agent_node is None:
+                raise ValueError("Missing Agent V2 host")
+            return create_node(
+                node_class=HostAgentV2Node,
+                node_id=req.node_id,
+                data=AgentV2Data.model_validate(req.data_payload),
+                init_params=self.init_params,
+                runtime_state=self.runtime_state,
+                dependencies={
+                    "stream_agent_node": self.stream_agent_node,
+                    "path": self.path,
+                    "file_runtime": self._file_runtime,
+                    "file_reference_factory": self._file_ref_factory,
+                },
             )
         if req.node_type == BuiltinNodeTypes.TOOL:
             if req.data_payload.get("provider_type") == ToolProviderKind.WORKFLOW:
@@ -464,7 +555,10 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                     init_params=self.init_params,
                     runtime_state=self.runtime_state,
                     dependencies={
-                        "runtime": ToolRuntime(source),
+                        "runtime": ToolRuntime(
+                            source,
+                            tool_configurations=dict(data.tool_configurations or {}),
+                        ),
                         "tool_file_manager": self._tool_file_manager,
                     },
                 )
@@ -634,6 +728,7 @@ def restore_engine(
         capabilities=caps,
         invoke=caps.invoke or (lambda _: ()),
         approval=approval,
+        approvals=caps.approvals or ((approval,) if approval is not None else ()),
         graph_config=graph,
         init_params=InitParams(
             workflow_id=workflow_id, graph_config=graph, run_context={}, call_depth=0
@@ -642,9 +737,31 @@ def restore_engine(
         credentials=DslCredentials(),
         dependencies=[],
     )
+    container_factories: tuple[Any, ...] = ()
+    if caps.workflow_tools:
+        from functools import partial
+
+        from .bundled_tools import UnifiedWorkflowToolHandler
+
+        file_rt = HostWorkflowFileRuntime.from_capabilities(caps)
+        container_factories = (
+            partial(
+                UnifiedWorkflowToolHandler,
+                providers=dict(caps.workflow_tools),
+                limit=5,
+                run_id=run_id,
+                listener=None,
+                grants={
+                    fid: normalize_file_grant(fid, g).size_bytes
+                    for fid, g in caps.file_grants.items()
+                },
+                file_ref_factory=HostFileReferenceFactory(file_rt),
+            ),
+        )
     return Engine(
         graph=Graph.init(graph_config=graph, node_factory=factory, root_node_id=root),
         runtime_state=state,
+        container_handler_factories=container_factories,
     )
 
 
@@ -795,6 +912,7 @@ def chat_engine(
                     fid: normalize_file_grant(fid, g).size_bytes
                     for fid, g in capabilities.file_grants.items()
                 },
+                file_ref_factory=file_ref_factory,
             ),
         )
     return Engine(

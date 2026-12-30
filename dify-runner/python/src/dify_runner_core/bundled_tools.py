@@ -111,12 +111,20 @@ class Source:
             app_id, workflow_id, version, graph, root["id"], start, strict=strict
         )
 
-    def pool(self, inputs, run_id, grants):
-        """Only declared inputs and explicit system identities cross frames."""
+    def pool(self, inputs, run_id, grants, file_ref_factory=None, env_vars=None):
+        """Only declared inputs and explicit system/env identities cross frames."""
         pool = VariablePool()
         pool.add(("sys", "workflow_run_id"), run_id)
         pool.add(("sys", "app_id"), self.app_id)
         pool.add(("sys", "workflow_id"), self.workflow_id)
+        if isinstance(env_vars, dict):
+            from graphon.variables import SecretVariable
+
+            for k, v in env_vars.items():
+                if isinstance(v, str) and v.startswith("__DIFY_SECRET_HANDLE__:"):
+                    pool.add(("env", k), SecretVariable(id=k, name=k, value=v))
+                else:
+                    pool.add(("env", k), v)
         if inputs.keys() - {v.variable for v in self.start.variables}:
             raise ValueError("Unknown input")
         for variable in self.start.variables:
@@ -124,16 +132,27 @@ class Source:
             if value is None and not variable.required:
                 continue
             if variable.type == VariableEntityType.FILE:
-                upload = TextUpload.model_validate(value)
-                file_id = str(upload.upload_file_id)
-                value = File(
-                    file_type=FileType.DOCUMENT,
-                    transfer_method=FileTransferMethod.LOCAL_FILE,
-                    reference=file_id,
-                    extension=".txt",
-                    mime_type="text/plain",
-                    size=grants[file_id],
-                )
+                if self.strict:
+                    upload = TextUpload.model_validate(value)
+                    file_id = str(upload.upload_file_id)
+                    value = File(
+                        file_type=FileType.DOCUMENT,
+                        transfer_method=FileTransferMethod.LOCAL_FILE,
+                        reference=file_id,
+                        extension=".txt",
+                        mime_type="text/plain",
+                        size=grants[file_id],
+                    )
+                elif file_ref_factory is not None and isinstance(value, dict):
+                    value = file_ref_factory.build_from_mapping(mapping=value)
+            elif variable.type == VariableEntityType.FILE_LIST and not self.strict:
+                if file_ref_factory is not None and isinstance(value, list):
+                    value = [
+                        file_ref_factory.build_from_mapping(mapping=item)
+                        if isinstance(item, dict)
+                        else item
+                        for item in value
+                    ]
             elif self.strict and (
                 not isinstance(value, str)
                 or (variable.required and not value)
@@ -149,35 +168,53 @@ class Source:
 @dataclass(frozen=True)
 class ToolRuntime:
     source: Source
+    tool_configurations: dict[str, Any] | None = None
 
     def get_runtime(self, **kwargs):
         return ToolRuntimeHandle(raw=self.source)
 
     def get_runtime_parameters(self, *, tool_runtime):
+        configured = self.tool_configurations or {}
         return [
-            ToolRuntimeParameter(v.variable, v.required)
+            ToolRuntimeParameter(
+                v.variable,
+                v.required and v.variable not in configured,
+            )
             for v in self.source.start.variables
         ]
 
     def build_workflow_tool_container_payload(
         self, *, tool_runtime, tool_parameters, inputs_for_log, workflow_call_depth
     ):
-        inputs = dict(tool_parameters)
+        from .host_tool import _encode_tool_param_value
+
+        inputs = dict(self.tool_configurations or {})
+        inputs.update(
+            {k: v for k, v in tool_parameters.items() if v is not None or k not in inputs}
+        )
         logged = dict(inputs_for_log)
-        for name in file_names(self.source.start):
-            if name in inputs:
-                file = inputs[name]
-                if (
-                    not isinstance(file, File)
-                    or file.transfer_method != FileTransferMethod.LOCAL_FILE
+        if self.source.strict:
+            for name in file_names(self.source.start):
+                if name in inputs:
+                    file = inputs[name]
+                    if (
+                        not isinstance(file, File)
+                        or file.transfer_method != FileTransferMethod.LOCAL_FILE
+                    ):
+                        raise ValueError("Expected a bound local file")
+                    inputs[name] = {
+                        "type": "document",
+                        "transfer_method": "local_file",
+                        "upload_file_id": file.related_id,
+                    }
+                    logged.pop(name, None)
+        else:
+            for k, val in list(inputs.items()):
+                if isinstance(val, File) or (
+                    isinstance(val, list) and any(isinstance(x, File) for x in val)
                 ):
-                    raise ValueError("Expected a bound local file")
-                inputs[name] = {
-                    "type": "document",
-                    "transfer_method": "local_file",
-                    "upload_file_id": file.related_id,
-                }
-                logged.pop(name, None)
+                    inputs[k] = _encode_tool_param_value(val)
+                    logged.pop(k, None)
         return WorkflowToolContainerPayload(
             source_app_id=self.source.app_id,
             source_workflow_id=self.source.workflow_id,
@@ -317,7 +354,18 @@ class BundleHandler(WorkflowToolContainerHandler[Source]):
 class UnifiedWorkflowToolHandler(WorkflowToolContainerHandler[Source]):
     """Run pinned workflow tool subgraphs inside RunnerNodeFactory alongside arbitrary host tools and nodes."""
 
-    def __init__(self, frames, *, providers, limit, run_id, listener, grants):
+    def __init__(
+        self,
+        frames,
+        *,
+        providers,
+        limit,
+        run_id,
+        listener,
+        grants,
+        file_ref_factory=None,
+        child_envs=None,
+    ):
         super().__init__(
             frames,
             sources={s.workflow_id: s for s in providers.values()},
@@ -327,15 +375,23 @@ class UnifiedWorkflowToolHandler(WorkflowToolContainerHandler[Source]):
         self.limit = limit
         self.run_id = run_id
         self.grants = grants
+        self.file_ref_factory = file_ref_factory
+        self.child_envs = child_envs or {}
 
     @property
     def max_depth(self) -> int:
         return self.limit
 
     def _build_variable_pool(self, *, source, payload, **kwargs):
-        if payload.system_files or source.version != payload.source_workflow_version:
+        if source.version != payload.source_workflow_version:
             raise ValueError("Invalid child scope")
-        return source.pool(payload.inputs, self.run_id, self.grants)
+        return source.pool(
+            payload.inputs,
+            self.run_id,
+            self.grants,
+            file_ref_factory=self.file_ref_factory,
+            env_vars=self.child_envs.get(source.workflow_id),
+        )
 
     def _build_factory(self, *, source, state, payload, parent_frame, run_state):
         from dataclasses import replace as dc_replace
