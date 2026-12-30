@@ -4,6 +4,7 @@ import {
   createLocalStorageItem,
   createSessionStorageItem,
   createStorageItemFamily,
+  createStrictSessionStorageTextItem,
   isOneOf,
   useStorageValue,
 } from './storage'
@@ -266,6 +267,42 @@ describe('storage items', () => {
       expect(drafts('a')).toBe(drafts('a'))
       expect(drafts('a').get()).toBe('text')
       expect(drafts('b').get()).toBe('')
+    })
+  })
+
+  describe('strict session storage text items', () => {
+    it('reads, writes, and resets raw text without JSON quoting', () => {
+      const item = createStrictSessionStorageTextItem('strict-text')
+
+      expect(item.get()).toBeNull()
+      expect(item.set('?tab=all')).toBe(true)
+      expect(sessionStorage.getItem('strict-text')).toBe('?tab=all')
+      expect(item.get()).toBe('?tab=all')
+
+      item.reset()
+      expect(sessionStorage.getItem('strict-text')).toBeNull()
+      expect(item.get()).toBeNull()
+    })
+
+    it('reports refused writes as false without keeping an in-memory fallback', () => {
+      const item = createStrictSessionStorageTextItem('strict-refused')
+      vi.spyOn(sessionStorage, 'setItem').mockImplementation(() => {
+        throw new DOMException('full', 'QuotaExceededError')
+      })
+
+      expect(item.set('marker')).toBe(false)
+      expect(item.get()).toBeNull()
+    })
+
+    it('handles blocked sessionStorage reads and removals safely', () => {
+      const item = createStrictSessionStorageTextItem('strict-blocked')
+      vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+        throw new DOMException('blocked', 'SecurityError')
+      })
+
+      expect(item.get()).toBeNull()
+      expect(item.set('marker')).toBe(false)
+      expect(() => item.reset()).not.toThrow()
     })
   })
 

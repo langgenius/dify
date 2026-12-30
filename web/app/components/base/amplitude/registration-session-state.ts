@@ -1,3 +1,6 @@
+import { isString } from 'es-toolkit/predicate'
+import { createSessionStorageItem, createStrictSessionStorageTextItem } from '@/utils/storage'
+
 export const REGISTRATION_SUCCESS_STORAGE_KEY = 'pending_registration_success_event'
 /** The query of the landing URL of an account that OAuth created, until it is reported. */
 export const OAUTH_REGISTRATION_SIGNAL_KEY = 'oauth_registration_signal'
@@ -30,40 +33,29 @@ let registrationDeliveryGeneration = 0
 let flushRetryTimer: ReturnType<typeof setTimeout> | null = null
 let flushRetryAttempt = 0
 
-export const getRegistrationSessionStorage = (): Storage | null => {
-  try {
-    if (typeof window === 'undefined') return null
-    return window.sessionStorage
-  } catch {
-    return null
-  }
-}
+const registrationMarkerStorage = createStrictSessionStorageTextItem(
+  REGISTRATION_SUCCESS_STORAGE_KEY,
+)
+const oauthRegistrationSignalStorage = createSessionStorageItem(OAUTH_REGISTRATION_SIGNAL_KEY, {
+  format: 'text',
+  is: isString,
+})
 
-export const removeStoredRegistrationMarker = (storage = getRegistrationSessionStorage()) => {
-  try {
-    storage?.removeItem(REGISTRATION_SUCCESS_STORAGE_KEY)
-  } catch {}
-}
+export const readStoredRegistrationMarker = () => registrationMarkerStorage.get()
+
+export const writeStoredRegistrationMarker = (value: string) => registrationMarkerStorage.set(value)
+
+export const removeStoredRegistrationMarker = () => registrationMarkerStorage.reset()
 
 export const storeOAuthRegistrationSignal = (landingQuery: string) => {
-  try {
-    getRegistrationSessionStorage()?.setItem(OAUTH_REGISTRATION_SIGNAL_KEY, landingQuery)
-  } catch {}
+  if (typeof window !== 'undefined') oauthRegistrationSignalStorage.set(landingQuery)
 }
 
 export const clearOAuthRegistrationSignal = () => {
-  try {
-    getRegistrationSessionStorage()?.removeItem(OAUTH_REGISTRATION_SIGNAL_KEY)
-  } catch {}
+  if (typeof window !== 'undefined') oauthRegistrationSignalStorage.reset()
 }
 
-export const readOAuthRegistrationSignal = () => {
-  try {
-    return getRegistrationSessionStorage()?.getItem(OAUTH_REGISTRATION_SIGNAL_KEY) ?? null
-  } catch {
-    return null
-  }
-}
+export const readOAuthRegistrationSignal = () => oauthRegistrationSignalStorage.get()
 
 export const getRegistrationDeliveryGeneration = () => registrationDeliveryGeneration
 

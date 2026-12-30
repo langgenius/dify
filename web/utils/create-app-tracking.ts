@@ -1,8 +1,15 @@
 import type { AgentScope } from '@/features/agent-v2/analytics'
+import { isPlainObject } from 'es-toolkit/predicate'
 import Cookies from 'js-cookie'
 import { flushEvents, trackEvent } from '@/app/components/base/amplitude/utils'
+import { createSessionStorageItem } from './storage'
 
 const CREATE_APP_EXTERNAL_ATTRIBUTION_STORAGE_KEY = 'create_app_external_attribution'
+
+const externalCreateAppAttributionStorage = createSessionStorageItem(
+  CREATE_APP_EXTERNAL_ATTRIBUTION_STORAGE_KEY,
+  { is: isPlainObject },
+)
 
 // const EXTERNAL_UTM_SOURCE_MAP = {
 //   'blog': 'blog',
@@ -111,9 +118,7 @@ export const extractExternalCreateAppAttribution = ({
 }
 
 const readRememberedExternalCreateAppAttribution = (): ExternalCreateAppAttribution | null => {
-  const attribution = parseJSONRecord(
-    window.sessionStorage.getItem(CREATE_APP_EXTERNAL_ATTRIBUTION_STORAGE_KEY),
-  )
+  const attribution = externalCreateAppAttributionStorage.get()
   const rawSource =
     getObjectStringValue(attribution?.utmSource) ?? getObjectStringValue(attribution?.utm_source)
 
@@ -131,14 +136,13 @@ const readRememberedExternalCreateAppAttribution = (): ExternalCreateAppAttribut
 }
 
 const writeRememberedExternalCreateAppAttribution = (attribution: ExternalCreateAppAttribution) => {
-  window.sessionStorage.setItem(
-    CREATE_APP_EXTERNAL_ATTRIBUTION_STORAGE_KEY,
-    JSON.stringify(attribution),
-  )
+  if (typeof window === 'undefined') return
+  externalCreateAppAttributionStorage.set(attribution)
 }
 
 const clearRememberedExternalCreateAppAttribution = () => {
-  window.sessionStorage.removeItem(CREATE_APP_EXTERNAL_ATTRIBUTION_STORAGE_KEY)
+  if (typeof window === 'undefined') return
+  externalCreateAppAttributionStorage.reset()
 }
 
 export const rememberCreateAppExternalAttribution = ({

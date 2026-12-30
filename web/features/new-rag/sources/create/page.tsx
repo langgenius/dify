@@ -21,6 +21,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
+import { isString } from 'es-toolkit/predicate'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -29,6 +30,7 @@ import { SecretInput } from '@/app/components/base/secret-input'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { createSessionStorageItem, createStorageItemFamily } from '@/utils/storage'
 import { newKnowledgeDetailPath } from '../../routes'
 import { useKnowledgeSpacePermission } from '../../space/context'
 import {
@@ -68,6 +70,12 @@ type SourceType = NewKnowledgeSourceType
 
 const CONNECTION_PAGE_SIZE = 200
 const WEBSITE_SOURCE_PROVIDER_ID = 'plugin-daemon-website'
+const sourceDraftStorage = createStorageItemFamily((draftKey: string) =>
+  createSessionStorageItem(newKnowledgeSourceDraftStorageKey(draftKey), {
+    format: 'text',
+    is: isString,
+  }),
+)
 function humanizeFieldName(name: string) {
   return name
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -827,13 +835,8 @@ function AddSourcePageContent({
     globalThis.queueMicrotask(() => {
       if (!active) return
       let draft: NewKnowledgeSourceDraft | undefined
-      try {
-        const storageKey = newKnowledgeSourceDraftStorageKey(sourceDraftKey)
-        const storedDraft = globalThis.sessionStorage.getItem(storageKey)
-        if (storedDraft) draft = parseNewKnowledgeSourceDraft(storedDraft)
-      } catch {
-        // Continue without the optional draft when browser storage is unavailable.
-      }
+      const storedDraft = sourceDraftStorage(sourceDraftKey).get()
+      if (storedDraft) draft = parseNewKnowledgeSourceDraft(storedDraft)
       if (active) {
         const nextDraft =
           draft ??
@@ -851,12 +854,8 @@ function AddSourcePageContent({
     }
   }, [initialSourceProvider, initialSourceType, sourceDraftKey])
   const clearStoredSourceDraft = () => {
-    if (!sourceDraftKey) return
-    try {
-      globalThis.sessionStorage.removeItem(newKnowledgeSourceDraftStorageKey(sourceDraftKey))
-    } catch {
-      // The draft remains scoped to this browser session when storage cleanup is unavailable.
-    }
+    if (!sourceDraftKey || typeof window === 'undefined') return
+    sourceDraftStorage(sourceDraftKey).reset()
   }
   const providersQuery = useQuery(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.sourceProviders.get.queryOptions({

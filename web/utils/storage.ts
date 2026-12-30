@@ -149,7 +149,41 @@ export const createLocalStorageItem = createStorageArea(() => window.localStorag
 
 /** For work in progress. Belongs to one tab and ends with it. */
 // oxlint-disable-next-line no-restricted-properties -- This module is the storage boundary.
-export const createSessionStorageItem = createStorageArea(() => window.sessionStorage)
+const getSessionStorage = () => window.sessionStorage
+
+/** For work in progress. Belongs to one tab and ends with it. */
+export const createSessionStorageItem = createStorageArea(getSessionStorage)
+
+/**
+ * Direct session-storage text item without in-memory fallback, for handoff markers where a
+ * refused write must be reported to the caller instead of retained in memory.
+ */
+export function createStrictSessionStorageTextItem(key: string) {
+  return {
+    get: (): string | null => {
+      try {
+        return typeof window === 'undefined' ? null : getSessionStorage().getItem(key)
+      } catch {
+        return null
+      }
+    },
+    set: (value: string): boolean => {
+      try {
+        if (typeof window === 'undefined') return false
+        getSessionStorage().setItem(key, value)
+        return true
+      } catch {
+        return false
+      }
+    },
+    reset: (): void => {
+      try {
+        if (typeof window === 'undefined') return
+        getSessionStorage().removeItem(key)
+      } catch {}
+    },
+  }
+}
 
 /** Items whose key depends on an id. The same id always returns the same item. */
 export function createStorageItemFamily<Id extends string, Item>(createItem: (id: Id) => Item) {
