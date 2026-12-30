@@ -30,6 +30,7 @@ from services.knowledge.indexing.adapters.cleanup import (
     clean_document_indexes,
     document_cleanup_batches,
     hold_document_cleanup_locks,
+    release_document_attachments,
 )
 from services.knowledge.indexing.contracts import pending_upload_cleanup_ids
 from services.knowledge.indexing.locks import (
@@ -392,6 +393,30 @@ def _clean_documents_owned(
         # cleanup can fail; retained children also keep their file evidence
         # available until the relational cleanup transaction commits.
         schedule_billing_vector_space_refresh(index_tenant_id)
+
+    for lease in owned_leases.values():
+        lease.assert_owned()
+    try:
+        release_document_attachments(
+            dataset_id=dataset_id,
+            document_ids=unique_document_ids,
+            new_session=session_factory.create_session,
+            owned_leases=owned_leases,
+            reclaim_files=_delete_unreferenced_files_in_session,
+        )
+    except (KnowledgeIndexingLockBusyError, KnowledgeIndexingLeaseLostError):
+        # Without the index lock nothing below may run; the task waits or retries.
+        raise
+    except Exception as error:
+        if not (final_attempt or isinstance(error, ValueError)):
+            # Still retryable: keep remaining bindings so the retry can release their vectors.
+            raise
+        logger.exception(
+            "Failed to release segment attachments for deleted documents, dataset_id=%s, document_ids=%s. "
+            "Continuing with relational and storage cleanup; attachment vector orphans remain to be reaped.",
+            dataset_id,
+            list(unique_document_ids),
+        )
 
     for lease in owned_leases.values():
         lease.assert_owned()
