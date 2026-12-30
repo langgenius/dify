@@ -61,6 +61,7 @@ from core.app.entities.queue_entities import (
     QueueMessageEndEvent,
     QueueRetrieverResourcesEvent,
 )
+from core.prompt.utils.prompt_template_parser import PromptTemplateParser
 from core.tools.entities.common_entities import I18nObjectDict
 from enums.creator import CreatorUserRole
 from extensions.ext_database import db
@@ -81,12 +82,16 @@ from graphon.model_runtime.errors.invoke import (
     InvokeRateLimitError,
     InvokeServerUnavailableError,
 )
+from libs.datetime_utils import naive_utc_now
 from models.agent import AgentConfigVersionKind
 from models.agent_config_entities import AgentSoulConfig
 from models.model import Message, MessageAgentThought
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.knowledge_citations import knowledge_sources_from_tool_part
 from services.agent.streamed_answer import FileReplyText, without_transfer_links
 from services.agent_calls.logs import CALL_TOOL_NAMES, AgentCallThinking
+from services.errors.file import UploadFileReferenceNotFoundError
+from services.file_reference_parser import trusted_upload_file_ids
 
 logger = logging.getLogger(__name__)
 
@@ -158,6 +163,7 @@ def publish_text_answer(
     answer: str,
     user_query: str | None = None,
     usage: LLMUsage | None = None,
+    output_moderated: bool = False,
 ) -> None:
     """Publish a complete assistant answer as one chunk + message-end.
 
@@ -171,6 +177,7 @@ def publish_text_answer(
         model_name=model_name,
         delta=answer,
         user_query=user_query,
+        output_moderated=output_moderated,
     )
     publish_message_end(
         queue_manager=queue_manager,
@@ -178,6 +185,7 @@ def publish_text_answer(
         answer=answer,
         user_query=user_query,
         usage=usage,
+        output_moderated=output_moderated,
     )
 
 
@@ -187,6 +195,7 @@ def publish_text_delta(
     model_name: str,
     delta: str,
     user_query: str | None = None,
+    output_moderated: bool = False,
 ) -> None:
     """Publish one assistant text delta through the EasyUI chat pipeline."""
     if not delta:
@@ -197,7 +206,10 @@ def publish_text_delta(
         prompt_messages=prompt_messages,
         delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content=delta)),
     )
-    queue_manager.publish(QueueLLMChunkEvent(chunk=chunk), PublishFrom.APPLICATION_MANAGER)
+    queue_manager.publish(
+        QueueLLMChunkEvent(chunk=chunk, output_moderated=output_moderated),
+        PublishFrom.APPLICATION_MANAGER,
+    )
 
 
 def publish_agent_message_delta(
@@ -226,6 +238,7 @@ def publish_message_end(
     answer: str,
     user_query: str | None = None,
     usage: LLMUsage | None = None,
+    output_moderated: bool = False,
 ) -> None:
     """Publish the terminal assistant result without emitting another delta."""
     prompt_messages = _prompt_messages_from_query(user_query)
@@ -237,6 +250,7 @@ def publish_message_end(
                 message=AssistantPromptMessage(content=answer),
                 usage=usage or LLMUsage.empty_usage(),
             ),
+            output_moderated=output_moderated,
         ),
         PublishFrom.APPLICATION_MANAGER,
     )
@@ -525,9 +539,7 @@ class _AgentProcessRecorder:
             return
 
         db.session.commit()
-        self._queue_manager.publish(
-            QueueAgentThoughtEvent(agent_thought_id=self._answer_thought_id), PublishFrom.APPLICATION_MANAGER
-        )
+        self._publish_thought(self._answer_thought_id)
 
     def _handle_tool_call_event(self, data: dict[str, Any]) -> None:
         part = data.get("part")
@@ -939,6 +951,7 @@ class AgentAppRunner:
         session_scope_snapshot_id: str | None | _DefaultSessionScopeSnapshotId = _DEFAULT_SESSION_SCOPE_SNAPSHOT_ID,
         build_draft_id: str | None = None,
         difyctl_pat_encrypted: str | None = None,
+        output_moderator: Callable[[str], str] | None = None,
     ) -> None:
         scope = self._build_session_scope(
             dify_context=dify_context,
@@ -995,6 +1008,7 @@ class AgentAppRunner:
                 tool_labels=runtime.tool_labels,
                 close_delegation=close_delegation,
                 thinking=runtime.delegation.thinking() if runtime.delegation is not None else None,
+                output_moderator=output_moderator,
             )
 
             terminal_usage = None
@@ -1005,13 +1019,13 @@ class AgentAppRunner:
                 | AgentBackendRunCancelledInternalEvent,
             ):
                 terminal_usage = _llm_usage_from_agent_backend(terminal.usage)
+
+            if isinstance(terminal, AgentBackendRunFailedInternalEvent | AgentBackendRunCancelledInternalEvent):
                 self._persist_message_usage(
                     message_id=message_id,
                     usage=terminal_usage,
                     stopped=isinstance(terminal, AgentBackendRunCancelledInternalEvent),
                 )
-
-            if isinstance(terminal, AgentBackendRunFailedInternalEvent | AgentBackendRunCancelledInternalEvent):
                 # None means no post-exit snapshot was produced; leave the previously stored session snapshot untouched.
                 if terminal.session_snapshot is not None:
                     self._save_session(
@@ -1026,8 +1040,34 @@ class AgentAppRunner:
                 raise AgentBackendError("Agent backend run did not complete successfully.")
 
             answer = self._terminal_output_to_answer(terminal.output)
-            if process_recorder.file_reply is not None:
+            strip_transfer_links = process_recorder.file_reply is not None
+            if strip_transfer_links:
                 answer = without_transfer_links(answer)
+            # Moderate (when enabled) and persist the terminal answer atomically
+            # with usage before trimming streamed answer thoughts or handing off
+            # over the in-memory queue. This eliminates both the detached-listener
+            # loss (including detach-after-publish) and double moderation.
+            output_moderated = False
+            persisted_answer = answer
+            if output_moderator is not None:
+                output_moderated = True
+                if answer and answer.strip():
+                    try:
+                        persisted_answer = output_moderator(answer)
+                    except Exception:
+                        self._persist_message_usage(
+                            message_id=message_id,
+                            usage=terminal_usage,
+                            stopped=False,
+                        )
+                        raise
+            self._persist_message_usage(
+                message_id=message_id,
+                usage=terminal_usage,
+                stopped=False,
+                answer=persisted_answer,
+                tenant_id=dify_context.tenant_id,
+            )
             try:
                 process_recorder.trim_answer_suffix(answer)
             except Exception:
@@ -1051,9 +1091,10 @@ class AgentAppRunner:
                 self._publish_terminal_answer(
                     queue_manager=queue_manager,
                     model_name=model_name,
-                    answer=answer,
+                    answer=persisted_answer,
                     query=query,
                     usage=terminal_usage,
+                    output_moderated=output_moderated,
                 )
             except GenerateTaskStoppedError:
                 # Stop can become visible after stream consumption returned its
@@ -1064,6 +1105,9 @@ class AgentAppRunner:
                     session_scope=scope,
                     binding_id=runtime.binding_id,
                     message_id=message_id,
+                    strip_transfer_links=strip_transfer_links,
+                    output_moderator=output_moderator,
+                    persist_answer=False,
                 )
                 raise
             if runtime.delegation is None:
@@ -1167,6 +1211,7 @@ class AgentAppRunner:
         tool_labels: Mapping[str, I18nObjectDict] | None = None,
         close_delegation: Callable[[], None] | None = None,
         thinking: AgentCallThinking | None = None,
+        output_moderator: Callable[[str], str] | None = None,
     ):
         """Consume backend events while preserving raw recorder granularity."""
         terminal = None
@@ -1227,6 +1272,7 @@ class AgentAppRunner:
                     dify_context=dify_context,
                     queue_manager=queue_manager,
                     process_recorder=process_recorder,
+                    output_moderator=output_moderator,
                 )
 
         try:
@@ -1320,6 +1366,8 @@ class AgentAppRunner:
                     session_scope=session_scope,
                     binding_id=binding_id,
                     message_id=message_id,
+                    strip_transfer_links=process_recorder.file_reply is not None,
+                    output_moderator=output_moderator,
                 )
             else:
                 cancel_current_run()
@@ -1334,6 +1382,8 @@ class AgentAppRunner:
                     session_scope=session_scope,
                     binding_id=binding_id,
                     message_id=message_id,
+                    strip_transfer_links=process_recorder.file_reply is not None,
+                    output_moderator=output_moderator,
                 )
             else:
                 cancel_current_run()
@@ -1351,6 +1401,7 @@ class AgentAppRunner:
         dify_context: DifyRunContext,
         queue_manager: AppQueueManager,
         process_recorder: _AgentProcessRecorder | None = None,
+        output_moderator: Callable[[str], str] | None = None,
     ) -> None:
         """Retain terminal usage and thought metadata even after SSE consumption stops."""
         try:
@@ -1373,6 +1424,8 @@ class AgentAppRunner:
                         binding_id=binding_id,
                         message_id=message_id,
                         queue_manager=queue_manager,
+                        strip_transfer_links=recorder.file_reply is not None,
+                        output_moderator=output_moderator,
                     )
         except Exception:
             logger.warning(
@@ -1392,15 +1445,31 @@ class AgentAppRunner:
         binding_id: str,
         message_id: str,
         queue_manager: AppQueueManager | None = None,
+        strip_transfer_links: bool = False,
+        output_moderator: Callable[[str], str] | None = None,
+        persist_answer: bool = True,
     ) -> None:
         """Keep the observed runtime result when the client has requested stop."""
         if terminal.session_snapshot is not None:
             self._save_session(scope=session_scope, binding_id=binding_id, snapshot=terminal.session_snapshot)
+        succeeded_answer: str | None = None
+        if persist_answer and isinstance(terminal, AgentBackendRunSucceededInternalEvent):
+            succeeded_answer = self._terminal_output_to_answer(terminal.output)
+            if strip_transfer_links:
+                succeeded_answer = without_transfer_links(succeeded_answer)
+            if output_moderator is not None:
+                succeeded_answer = self._moderate_terminal_answer(
+                    output_moderator=output_moderator,
+                    answer=succeeded_answer,
+                    message_id=message_id,
+                )
         self._persist_message_usage(
             message_id=message_id,
             usage=_llm_usage_from_agent_backend(terminal.usage),
             stopped=isinstance(terminal, AgentBackendRunCancelledInternalEvent)
             and (queue_manager is None or queue_manager.is_stopped()),
+            answer=succeeded_answer,
+            tenant_id=dify_context.tenant_id,
         )
         if queue_manager is not None and not queue_manager.is_stopped():
             # A stream error can cancel its runtime only for cleanup. Keep its
@@ -1428,6 +1497,22 @@ class AgentAppRunner:
                 ),
             )
 
+    @staticmethod
+    def _moderate_terminal_answer(
+        *,
+        output_moderator: Callable[[str], str],
+        answer: str,
+        message_id: str,
+    ) -> str | None:
+        """Apply output moderation before fallback persistence; never save raw text on failure."""
+        if not answer or not answer.strip():
+            return None
+        try:
+            return output_moderator(answer)
+        except Exception:
+            logger.warning("Failed to moderate Agent App terminal answer: message_id=%s", message_id, exc_info=True)
+            return None
+
     def _publish_terminal_answer(
         self,
         *,
@@ -1436,6 +1521,7 @@ class AgentAppRunner:
         answer: str,
         query: str | None,
         usage: LLMUsage | None,
+        output_moderated: bool = False,
     ) -> None:
         """Finish a successful turn from the backend terminal output."""
         publish_text_answer(
@@ -1444,13 +1530,24 @@ class AgentAppRunner:
             answer=answer,
             usage=usage,
             user_query=query,
+            output_moderated=output_moderated,
         )
 
     @staticmethod
-    def _persist_message_usage(*, message_id: str, usage: LLMUsage | None, stopped: bool = False) -> None:
-        """Merge provider usage and confirmed cancellation under the stop consumer's row lock."""
-        if not stopped and (usage is None or (usage.total_tokens <= 0 and usage.total_price <= 0)):
+    def _persist_message_usage(
+        *,
+        message_id: str,
+        usage: LLMUsage | None,
+        stopped: bool = False,
+        answer: str | None = None,
+        tenant_id: str | None = None,
+    ) -> None:
+        """Merge provider usage, confirmed cancellation, and succeeded answer under the stop consumer's row lock."""
+        answer_to_persist = PromptTemplateParser.remove_template_variables(answer.strip()) if answer else ""
+        has_usage = usage is not None and (usage.total_tokens > 0 or usage.total_price > 0)
+        if not stopped and not answer_to_persist and not has_usage:
             return
+        unexpected_upload_error = False
         try:
             # A stopped consumer may have committed its stop intent/partial
             # answer through another session. Merge usage with that latest row
@@ -1468,7 +1565,7 @@ class AgentAppRunner:
                 metadata = {}
             if stopped:
                 metadata["agent_stop_confirmed"] = True
-            if usage is not None and (usage.total_tokens > 0 or usage.total_price > 0):
+            if has_usage and usage is not None:
                 message.message_tokens = usage.prompt_tokens
                 message.message_unit_price = usage.prompt_unit_price
                 message.message_price_unit = usage.prompt_price_unit
@@ -1480,10 +1577,40 @@ class AgentAppRunner:
                 if usage.latency > 0:
                     message.provider_response_latency = usage.latency
                 metadata["usage"] = usage.model_dump(mode="json")
+            if answer_to_persist and metadata.get("agent_stop_confirmed") is not True and not message.answer:
+                if tenant_id is None:
+                    raise ValueError("tenant_id is required to persist Agent App answer")
+                introduced_file_ids = trusted_upload_file_ids(answer_to_persist) - trusted_upload_file_ids(
+                    message.answer
+                )
+                answer_valid = True
+                if introduced_file_ids:
+                    try:
+                        with db.session.begin_nested():
+                            lock_and_validate_owned_upload_files_in_session(
+                                db.session,
+                                tenant_id=tenant_id,
+                                upload_file_ids=tuple(sorted(introduced_file_ids)),
+                            )
+                    except UploadFileReferenceNotFoundError:
+                        answer_valid = False
+                        logger.warning(
+                            "Skipped persisting Agent App answer with invalid upload file reference: message_id=%s",
+                            message_id,
+                            exc_info=True,
+                        )
+                    except Exception:
+                        unexpected_upload_error = True
+                        raise
+                if answer_valid:
+                    message.answer = answer_to_persist
+                    message.updated_at = naive_utc_now()
             message.message_metadata = json.dumps(metadata, ensure_ascii=False)
             db.session.commit()
         except Exception:
             db.session.rollback()
+            if unexpected_upload_error:
+                raise
             logger.warning("Failed to persist partial Agent App usage: message_id=%s", message_id, exc_info=True)
 
     def _save_session(

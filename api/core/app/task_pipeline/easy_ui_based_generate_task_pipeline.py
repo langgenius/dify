@@ -324,7 +324,9 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
         """
         for message in self.queue_manager.listen():
             moderated = self.output_moderation_handler is not None
-            if publisher and not (moderated and isinstance(message.event, QueueLLMChunkEvent)):
+            if publisher and not (
+                moderated and isinstance(message.event, QueueLLMChunkEvent) and not message.event.output_moderated
+            ):
                 publisher.publish(message)
             event = message.event
             moderation_reply = False
@@ -361,8 +363,12 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                         self._handle_stop(event)
 
                     # handle output moderation
-                    output_moderation_answer = self.handle_output_moderation_when_task_finished(
-                        self._task_state.llm_result.message.get_text_content()
+                    output_moderation_answer = (
+                        None
+                        if isinstance(event, QueueMessageEndEvent) and event.output_moderated
+                        else self.handle_output_moderation_when_task_finished(
+                            self._task_state.llm_result.message.get_text_content()
+                        )
                     )
                     if output_moderation_answer is not None:
                         self._task_state.llm_result.message.content = output_moderation_answer
@@ -384,7 +390,11 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                         # A stopped Agent run may persist provider-reported usage after
                         # cancellation completes. Do not replace it with local token estimates.
                         if isinstance(event, QueueStopEvent):
-                            saved_message = self._save_message(session=session, preserve_existing_usage=True)
+                            saved_message = self._save_message(
+                                session=session,
+                                preserve_existing_usage=True,
+                                preserve_existing_answer=not moderation_reply and output_moderation_answer is None,
+                            )
                             if self._app_config.app_mode == AppMode.AGENT:
                                 stopped_agent_message = saved_message
                         else:
@@ -447,10 +457,18 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                     if not self._task_state.llm_result.prompt_messages:
                         self._task_state.llm_result.prompt_messages = chunk.prompt_messages
 
-                    for response in self._handle_output_moderation_chunk(delta_text):
-                        if publisher and moderated and isinstance(response, MessageStreamResponse):
-                            publisher.publish(replace(message, event=QueueTextChunkEvent(text=response.answer)))
-                        yield response
+                    if event.output_moderated:
+                        current_content = self._task_state.llm_result.message.get_text_content()
+                        self._task_state.llm_result.message.content = current_content + delta_text
+                        if delta_text:
+                            yield self._message_cycle_manager.message_to_stream_response(
+                                answer=delta_text, message_id=self._message_id, event_type=StreamEvent.MESSAGE
+                            )
+                    else:
+                        for response in self._handle_output_moderation_chunk(delta_text):
+                            if publisher and moderated and isinstance(response, MessageStreamResponse):
+                                publisher.publish(replace(message, event=QueueTextChunkEvent(text=response.answer)))
+                            yield response
                 case QueueMessageReplaceEvent():
                     yield self._message_cycle_manager.message_replace_to_stream_response(answer=event.text)
                 case QueuePingEvent():
@@ -491,6 +509,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
         *,
         session: Session,
         preserve_existing_usage: bool = False,
+        preserve_existing_answer: bool = False,
     ) -> Message:
         """
         Stage message output only while the original Chatbot actor still owns its history.
@@ -514,7 +533,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
 
         agent_stop_requested = preserve_existing_usage and self._app_config.app_mode == AppMode.AGENT
         message_stmt = select(Message).where(Message.id == self._message_id)
-        if agent_stop_requested:
+        if self._app_config.app_mode == AppMode.AGENT:
             message_stmt = message_stmt.with_for_update().execution_options(populate_existing=True)
         message = session.scalar(message_stmt)
         if not message:
@@ -534,7 +553,10 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
             existing_metadata = {}
         if not isinstance(existing_metadata, dict):
             existing_metadata = {}
-        has_persisted_usage = preserve_existing_usage and (
+        agent_stop_confirmed = (
+            self._app_config.app_mode == AppMode.AGENT and existing_metadata.get("agent_stop_confirmed") is True
+        )
+        has_persisted_usage = (preserve_existing_usage or agent_stop_confirmed) and (
             int(message.message_tokens or 0) + int(message.answer_tokens or 0) > 0 or bool(message.total_price)
         )
         if not has_persisted_usage:
@@ -546,13 +568,17 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
             if llm_result.message.content
             else ""
         )
-        introduced_file_ids = trusted_upload_file_ids(answer) - trusted_upload_file_ids(message.answer)
-        lock_and_validate_owned_upload_files_in_session(
-            session,
-            tenant_id=self._app_config.tenant_id,
-            upload_file_ids=tuple(sorted(introduced_file_ids)),
+        skip_answer_overwrite = agent_stop_confirmed or (
+            agent_stop_requested and preserve_existing_answer and not answer and bool(message.answer)
         )
-        message.answer = answer
+        if not skip_answer_overwrite:
+            introduced_file_ids = trusted_upload_file_ids(answer) - trusted_upload_file_ids(message.answer)
+            lock_and_validate_owned_upload_files_in_session(
+                session,
+                tenant_id=self._app_config.tenant_id,
+                upload_file_ids=tuple(sorted(introduced_file_ids)),
+            )
+            message.answer = answer
         message.updated_at = naive_utc_now()
         if not has_persisted_usage:
             message.answer_tokens = usage.completion_tokens

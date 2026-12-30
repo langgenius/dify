@@ -341,6 +341,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                         else None
                     ),
                     difyctl_pat_encrypted=agent.difyctl_pat_encrypted,
+                    output_moderator=self._build_output_moderator(application_generate_entity),
                 )
             except GenerateTaskStoppedError:
                 # The runner hands off only a runtime terminal it observed.
@@ -371,6 +372,23 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                 queue_manager.publish_error(e, PublishFrom.APPLICATION_MANAGER)
             finally:
                 session_cleanup()
+
+    @staticmethod
+    def _build_output_moderator(application_generate_entity: AgentAppGenerateEntity) -> Callable[[str], str] | None:
+        """Build a fallback output moderator only when output moderation is enabled."""
+        if getattr(application_generate_entity.app_config, "sensitive_word_avoidance", None) is None:
+            return None
+        from core.app.task_pipeline.based_generate_task_pipeline import create_output_moderation
+
+        handler = create_output_moderation(application_generate_entity)
+        if handler is None:
+            return None
+
+        def moderate(text: str) -> str:
+            moderated, flagged = handler.moderation_completion(completion=text)
+            return moderated if flagged else text
+
+        return moderate
 
     @staticmethod
     def _require_query(args: Mapping[str, Any]) -> str:
