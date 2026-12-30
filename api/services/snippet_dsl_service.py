@@ -161,6 +161,20 @@ class SnippetDslService:
                 raise ValueError(f"Invalid version type, expected str, got {type(imported_version)}")
             status, version_warnings = check_declared_version(declared_version, CURRENT_DSL_VERSION)
             self._warnings.extend(version_warnings)
+            if status == ImportStatus.FAILED:
+                # An invalid DSL version must be rejected without creating or
+                # updating any snippet: the failed check would otherwise fall
+                # through to `_create_or_update_snippet` and persist rows that
+                # the caller believes failed (see #43471).
+                return SnippetImportInfo(
+                    id=import_id,
+                    status=ImportStatus.FAILED,
+                    imported_dsl_version=imported_version,
+                    error=(
+                        f"Invalid DSL version: '{imported_version}'. "
+                        f"Expected a supported version (current: {CURRENT_DSL_VERSION})."
+                    ),
+                )
 
             # Extract snippet data
             snippet_data = data.get("snippet")
