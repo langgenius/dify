@@ -1,6 +1,6 @@
 import { HotkeysProvider } from '@tanstack/react-hotkeys'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { page } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { debugModelConfigsStorage } from '@/app/components/app/configuration/debug/storage'
 import { ThemeProvider } from '@/features/theme/provider'
@@ -42,7 +42,7 @@ it('makes room only on the configuration page of an app in multi-model debugging
     <QueryClientTestProvider queryClient={queryClient}>
       <NuqsTestingAdapter>
         <ThemeProvider defaultPreference="light">
-          <HotkeysProvider>
+          <HotkeysProvider defaultOptions={{ hotkey: { platform: 'linux' } }}>
             <AppDetailSidebar />
           </HotkeysProvider>
         </ThemeProvider>
@@ -61,6 +61,10 @@ it('makes room only on the configuration page of an app in multi-model debugging
   navigation.navigate('/app/app-1/configuration')
   await expect.poll(view).toBe('collapsed')
 
+  await userEvent.keyboard('{Control>}b{/Control}')
+  await expect.poll(view).toBe('expanded')
   debugModelConfigsStorage.set({ 'app-1': { multiple: false, configs: [] } })
   await expect.poll(view).toBe('expanded')
+  debugModelConfigsStorage.set({ 'app-1': { multiple: true, configs: [] } })
+  await expect.poll(view).toBe('collapsed')
 })

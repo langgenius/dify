@@ -170,6 +170,11 @@ it('starts collapsed when the page needs room and keeps the preference', async (
   await expect.element(screen.getByText('Expanded content')).toBeVisible()
   await userEvent.keyboard('{Meta>}b{/Meta}')
   await expect.element(screen.getByText('Collapsed content')).toBeVisible()
+
+  await userEvent.keyboard('{Meta>}b{/Meta}')
+  await expect.element(screen.getByText('Expanded content')).toBeVisible()
+  await page.viewport(640, 720)
+  await expect.element(screen.getByText('Collapsed content')).toBeVisible()
   expect(Cookies.get(DETAIL_SIDEBAR_COOKIE_NAME)).toBeUndefined()
 })
 
