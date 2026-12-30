@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useEdges } from 'reactflow'
 import { useEdgesInteractions } from './hooks/use-edges-interactions'
 import { useNodesReadOnly } from './hooks/use-workflow'
-import { handleWorkflowMenuKeyDown } from './shortcuts/handle-workflow-menu-key-down'
+import { useWorkflowMenuKeyDown } from './shortcuts/handle-workflow-menu-key-down'
 import { ShortcutKbd } from './shortcuts/shortcut-kbd'
 import { useStore } from './store/workflow'
 
@@ -13,6 +13,7 @@ export function EdgeContextmenu({ onClose }: { onClose: () => void }) {
   const edgeId = contextMenuTarget?.type === 'edge' ? contextMenuTarget.edgeId : undefined
   const { handleEdgeDeleteById } = useEdgesInteractions()
   const { getNodesReadOnly } = useNodesReadOnly()
+  const handleMenuKeyDown = useWorkflowMenuKeyDown()
   const edges = useEdges()
   const currentEdgeExists = !edgeId || edges.some((edge) => edge.id === edgeId)
 
@@ -28,7 +29,7 @@ export function EdgeContextmenu({ onClose }: { onClose: () => void }) {
       className="rounded-lg"
       onKeyDown={(event) => {
         if (getNodesReadOnly()) return
-        handleWorkflowMenuKeyDown(event, [['workflow.delete', deleteEdge]])
+        handleMenuKeyDown(event, { 'workflow.delete': deleteEdge })
       }}
     >
       <ContextMenuItem

@@ -15,7 +15,7 @@ import { useWorkflowStartRun } from './hooks/use-workflow-start-run'
 import { TEST_RUN_MENU_HOTKEY } from './hotkeys'
 import AddBlock from './operator/add-block'
 import { useOperator } from './operator/hooks'
-import { handleWorkflowMenuKeyDown } from './shortcuts/handle-workflow-menu-key-down'
+import { useWorkflowMenuKeyDown } from './shortcuts/handle-workflow-menu-key-down'
 import { ShortcutKbd } from './shortcuts/shortcut-kbd'
 import { useStore } from './store/workflow'
 import { WorkflowRunningStatus } from './types'
@@ -42,6 +42,7 @@ export function PanelContextmenu({
   const { handleStartWorkflowRun, handleWorkflowStartRunInChatflow } = useWorkflowStartRun()
   const { handleAddNote } = useOperator()
   const { isCommentModeAvailable } = useWorkflowMoveMode()
+  const handleMenuKeyDown = useWorkflowMenuKeyDown()
   const accessControl = useHooksStore((s) => s.accessControl)
   const isChatflow = useAtomValue(isChatflowAtom)
   const workflowOperationReadOnly = !!(
@@ -85,9 +86,9 @@ export function PanelContextmenu({
     <ContextMenuContent
       className="w-50 rounded-lg"
       onKeyDown={(event) =>
-        handleWorkflowMenuKeyDown(event, [
-          ['workflow.paste', canEditWorkflow && clipboardElements.length ? pasteNodes : undefined],
-        ])
+        handleMenuKeyDown(event, {
+          'workflow.paste': canEditWorkflow && clipboardElements.length ? pasteNodes : undefined,
+        })
       }
     >
       <ContextMenuGroup>

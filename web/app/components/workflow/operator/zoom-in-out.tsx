@@ -15,7 +15,7 @@ import { useReactFlow, useStore } from 'reactflow'
 import { editorCollaborationEnabledAtom } from '@/app/components/workflow/editor-resource/state'
 import { useNodesSyncDraft } from '../hooks/use-nodes-sync-draft'
 import { useWorkflowReadOnly } from '../hooks/use-workflow'
-import { handleWorkflowMenuKeyDown } from '../shortcuts/handle-workflow-menu-key-down'
+import { useWorkflowMenuKeyDown } from '../shortcuts/handle-workflow-menu-key-down'
 import { ShortcutKbd } from '../shortcuts/shortcut-kbd'
 import TipPopup from './tip-popup'
 
@@ -58,6 +58,7 @@ const ZoomInOut = ({
   const zoom = useStore((state) => state.transform[2])
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
   const { workflowReadOnly, getWorkflowReadOnly } = useWorkflowReadOnly()
+  const handleMenuKeyDown = useWorkflowMenuKeyDown()
   const isCollaborationEnabled = useAtomValue(editorCollaborationEnabledAtom)
 
   const zoomOptions = [
@@ -187,11 +188,11 @@ const ZoomInOut = ({
               <MenuPopup
                 onKeyDown={(event) => {
                   if (workflowReadOnly) return
-                  handleWorkflowMenuKeyDown(event, [
-                    ['workflow.zoom-to-fit', () => selectZoom(ZoomType.zoomToFit)],
-                    ['workflow.zoom-to-100', () => selectZoom(ZoomType.zoomTo100)],
-                    ['workflow.zoom-to-50', () => selectZoom(ZoomType.zoomTo50)],
-                  ])
+                  handleMenuKeyDown(event, {
+                    'workflow.zoom-to-fit': () => selectZoom(ZoomType.zoomToFit),
+                    'workflow.zoom-to-100': () => selectZoom(ZoomType.zoomTo100),
+                    'workflow.zoom-to-50': () => selectZoom(ZoomType.zoomTo50),
+                  })
                 }}
               >
                 <div className="w-48 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-[5px]">
