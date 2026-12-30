@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections import defaultdict, deque
 from collections.abc import Mapping, Sequence
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from pydantic import (
     BaseModel,
@@ -39,6 +39,7 @@ class WorkflowGraphNode(TypedDict):
 
     id: str
     data: dict[str, JsonValue]
+    parentId: NotRequired[str]  # Public graph field name.
 
 
 class WorkflowGraph(TypedDict):
@@ -61,12 +62,14 @@ def parse_workflow_graph(raw: Mapping[str, JsonValue]) -> WorkflowGraph:
 class _WorkflowGraphNodePayload(BaseModel):
     """Pydantic schema for fields needed from one persisted graph node.
 
-    The identifier is strict, top-level extras are ignored, and absent or
-    non-mapping data becomes an empty mapping for legacy compatibility.
+    The identifier is strict, top-level extras are ignored, absent or
+    non-mapping data becomes an empty mapping, and non-string ``parentId``
+    values become ``None`` for legacy compatibility.
     """
 
     id: str
     data: dict[str, JsonValue] = Field(default_factory=dict)
+    parent_id: str | None = Field(default=None, alias="parentId")
 
     model_config = ConfigDict(strict=True, extra="ignore")
 
@@ -83,6 +86,19 @@ class _WorkflowGraphNodePayload(BaseModel):
             return {}
         return {str(key): value for key, value in raw_data.items()}
 
+    @field_validator("parent_id", mode="before")
+    @classmethod
+    def _normalize_parent_id(cls, raw_parent_id: object) -> str | None:
+        """Normalize optional containment parentId for legacy graph tolerance.
+
+        Preconditions: raw_parent_id is the raw ``parentId`` value from a node.
+        Postconditions: string values are preserved; non-string values become None.
+        No input is mutated.
+        """
+        if not isinstance(raw_parent_id, str):
+            return None
+        return raw_parent_id
+
 
 class _WorkflowGraphEdgePayload(BaseModel):
     """Pydantic schema for strict edge endpoints; extra fields are ignored."""
@@ -97,14 +113,18 @@ def _parse_workflow_graph_node(raw_node: JsonValue) -> WorkflowGraphNode | None:
     """Convert one persisted node payload into the downstream TypedDict.
 
     Preconditions: raw_node is a JSON value from the graph.
-    Postconditions: valid required fields yield a node with normalized data and
-    ignored top-level extras; invalid fields return None. Input is not mutated.
+    Postconditions: valid required fields yield a node with normalized data,
+    optional string ``parentId``, and ignored top-level extras; invalid fields
+    return None. Input is not mutated.
     """
     try:
         parsed = _WorkflowGraphNodePayload.model_validate(raw_node)
     except ValidationError:
         return None
-    return WorkflowGraphNode(id=parsed.id, data=parsed.data)
+    node = WorkflowGraphNode(id=parsed.id, data=parsed.data)
+    if parsed.parent_id is not None:
+        node["parentId"] = parsed.parent_id
+    return node
 
 
 def _parse_workflow_graph_edge(raw_edge: JsonValue) -> WorkflowGraphEdge | None:
@@ -152,10 +172,16 @@ class WorkflowGraphTopology:
 
     @classmethod
     def from_graph(cls, graph: WorkflowGraph) -> WorkflowGraphTopology:
+        node_ids = cls._node_ids_from_graph(graph)
         incoming: dict[str, list[str]] = defaultdict(list)
         for edge in graph["edges"]:
             incoming[edge["target"]].append(edge["source"])
-        return cls(node_ids=cls._node_ids_from_graph(graph), incoming=incoming)
+        for node in graph["nodes"]:
+            node_id = node["id"]
+            parent_id = node.get("parentId")
+            if isinstance(parent_id, str) and parent_id in node_ids and parent_id != node_id:
+                incoming[node_id].append(parent_id)
+        return cls(node_ids=node_ids, incoming=incoming)
 
     def has_node(self, node_id: str) -> bool:
         return node_id in self._node_ids
