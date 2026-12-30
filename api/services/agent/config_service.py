@@ -5,9 +5,9 @@ resolves the requested config version (published snapshot, shared draft, or
 per-user build draft), reads workspace Skill bindings for that version alongside
 the attached assets and mutates only the target Soul JSON. Source file refs are
 tenant-scoped because a build-draft Account can own a config write while the uploaded
-``ToolFile`` came from an end-user execution context. It intentionally does not
-manage object-storage lifecycle: removing or replacing a config asset drops the
-Soul reference only.
+``ToolFile`` came from an end-user execution context. It does not delete object
+storage inline: removing or replacing a config asset commits the Soul first, then
+schedules reference-aware ToolFile collection.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import mimetypes
 import os.path
 import urllib.parse
 import zipfile
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
@@ -57,6 +57,7 @@ from services.agent.config_skill_normalize_service import ConfigSkillNormalizeSe
 from services.agent.skill_package_service import SkillPackageError
 from services.agent.workspace_skills import WorkspaceSkillReader, WorkspaceSkillUnavailableError
 from services.entities.file_grant_entities import FileContentRecord, FileKind
+from tasks.collect_agent_config_tool_files_task import enqueue_agent_config_tool_file_collection
 
 
 class AgentConfigMutationSurface(StrEnum):
@@ -152,12 +153,14 @@ class AgentConfigService:
         files: AgentConfigFileReader,
         workspace_skills: WorkspaceSkillReader,
         skill_normalize_service: ConfigSkillNormalizeService | None = None,
+        tool_file_collection_enqueuer: Callable[..., None] | None = None,
     ) -> None:
         """Use detached readers and a store that owns configuration edit transactions."""
         self._configs = configs
         self._files = files
         self._skills = workspace_skills
         self._skill_normalizer = skill_normalize_service or ConfigSkillNormalizeService()
+        self._enqueue_tool_file_collection = tool_file_collection_enqueuer or enqueue_agent_config_tool_file_collection
 
     def resolve_target(
         self,
@@ -595,11 +598,21 @@ class AgentConfigService:
         except SkillPackageError as exc:
             raise AgentConfigServiceError(exc.code, exc.message, status_code=exc.status_code) from exc
         selection = AgentConfigSelection(tenant_id, agent_id, user_id, config_version_id, config_version_kind)
-        with self._edit_config(selection) as edit:
-            target = self._lock_writable_target(edit, surface=surface)
-            target.agent_soul.config_skills = self._merge_skill_updates(
-                current=target.agent_soul.config_skills, updates=[(skill_ref.name, skill_ref)]
-            )
+        previous_tool_file_ids: set[str] = set()
+        try:
+            with self._edit_config(selection) as edit:
+                target = self._lock_writable_target(edit, surface=surface)
+                previous_tool_file_ids = self._soul_tool_file_ids(target.agent_soul)
+                target.agent_soul.config_skills = self._merge_skill_updates(
+                    current=target.agent_soul.config_skills, updates=[(skill_ref.name, skill_ref)]
+                )
+        except Exception:
+            self._enqueue_tool_file_collection(tenant_id=tenant_id, candidate_ids={skill_ref.file_id})
+            raise
+        self._enqueue_tool_file_collection(
+            tenant_id=tenant_id,
+            candidate_ids=(previous_tool_file_ids - self._soul_tool_file_ids(target.agent_soul)) | {skill_ref.file_id},
+        )
         return {
             "skill": self._serialize_skill_item(skill_ref),
             "config_version": self._config_version_payload(target),
@@ -659,12 +672,15 @@ class AgentConfigService:
         selection = AgentConfigSelection(tenant_id, agent_id, user_id, config_version_id, config_version_kind)
         with self._edit_config(selection) as edit:
             target = self._lock_writable_target(edit, surface=AgentConfigMutationSurface.CONSOLE)
+            previous_tool_file_ids = self._soul_tool_file_ids(target.agent_soul)
             upload_file = self._require_file_source(
                 edit, file_id=upload_file_id, kind=FileKind.UPLOAD, console_upload=True
             )
             target.agent_soul.config_files = self._upsert_upload_file(
                 current=target.agent_soul.config_files, upload_file=upload_file
             )
+        if retired_tool_file_ids := previous_tool_file_ids - self._soul_tool_file_ids(target.agent_soul):
+            self._enqueue_tool_file_collection(tenant_id=tenant_id, candidate_ids=retired_tool_file_ids)
         file_ref = self._require_file(target.agent_soul, name=upload_file.name)
         return {
             "file": self._serialize_file_item(file_ref),
@@ -700,9 +716,12 @@ class AgentConfigService:
                 prepared_files = self._upsert_upload_file(current=prepared_files, upload_file=upload_file)
 
             target = self._lock_writable_target(edit, surface=AgentConfigMutationSurface.CONSOLE)
+            previous_tool_file_ids = self._soul_tool_file_ids(target.agent_soul)
             by_name = {item.name: item for item in target.agent_soul.config_files}
             by_name.update((item.name, item) for item in prepared_files)
             target.agent_soul.config_files = list(by_name.values())
+        if retired_tool_file_ids := previous_tool_file_ids - self._soul_tool_file_ids(target.agent_soul):
+            self._enqueue_tool_file_collection(tenant_id=tenant_id, candidate_ids=retired_tool_file_ids)
         return {
             "files": [self._serialize_file_item(file_ref) for file_ref in prepared_files],
             "config_version": self._config_version_payload(target),
@@ -722,34 +741,66 @@ class AgentConfigService:
         """Prepare Skill archives outside the edit, then apply files, Skills, env, and note atomically."""
         selection = AgentConfigSelection(tenant_id, agent_id, user_id, config_version_id, config_version_kind)
         prepared_skills: list[tuple[str, AgentConfigSkillRefConfig | None]] = []
-        if payload.skills:
-            target = self.resolve_target(
-                tenant_id=tenant_id,
-                agent_id=agent_id,
-                config_version_id=config_version_id,
-                config_version_kind=config_version_kind,
-                user_id=user_id,
-            )
-            self._require_writable(target, surface=surface)
-            prepared_skills = self._prepare_skill_updates(selection=selection, user_id=user_id, updates=payload.skills)
-
-        with self._edit_config(selection) as edit:
-            target = self._lock_writable_target(edit, surface=surface)
-            agent_soul = target.agent_soul
-            if payload.files:
-                agent_soul.config_files = self._apply_file_updates(
-                    edit,
-                    current=agent_soul.config_files,
-                    updates=payload.files,
-                )
+        created_tool_file_ids: set[str] = set()
+        previous_tool_file_ids: set[str] = set()
+        source_tool_file_ids = {
+            update.file_ref.id
+            for update in (*payload.files, *payload.skills)
+            if update.file_ref is not None and update.file_ref.kind == "tool_file"
+        }
+        try:
             if payload.skills:
-                agent_soul.config_skills = self._merge_skill_updates(
-                    current=agent_soul.config_skills, updates=prepared_skills
+                target = self.resolve_target(
+                    tenant_id=tenant_id,
+                    agent_id=agent_id,
+                    config_version_id=config_version_id,
+                    config_version_kind=config_version_kind,
+                    user_id=user_id,
                 )
-            if payload.env_text is not None:
-                agent_soul.env.variables = self._apply_env_text(agent_soul.env.variables, payload.env_text)
-            if payload.note is not None:
-                agent_soul.config_note = payload.note
+                self._require_writable(target, surface=surface)
+                prepared_skills = self._prepare_skill_updates(
+                    selection=selection,
+                    user_id=user_id,
+                    updates=payload.skills,
+                    created_tool_file_ids=created_tool_file_ids,
+                )
+
+            with self._edit_config(selection) as edit:
+                target = self._lock_writable_target(edit, surface=surface)
+                agent_soul = target.agent_soul
+                if payload.files or payload.skills:
+                    previous_tool_file_ids = self._soul_tool_file_ids(agent_soul)
+                if payload.files:
+                    agent_soul.config_files = self._apply_file_updates(
+                        edit,
+                        current=agent_soul.config_files,
+                        updates=payload.files,
+                    )
+                if payload.skills:
+                    agent_soul.config_skills = self._merge_skill_updates(
+                        current=agent_soul.config_skills, updates=prepared_skills
+                    )
+                if payload.env_text is not None:
+                    agent_soul.env.variables = self._apply_env_text(agent_soul.env.variables, payload.env_text)
+                if payload.note is not None:
+                    agent_soul.config_note = payload.note
+        except Exception:
+            if created_tool_file_ids:
+                self._enqueue_tool_file_collection(
+                    tenant_id=tenant_id,
+                    candidate_ids=created_tool_file_ids,
+                )
+            raise
+        candidate_ids = (
+            (previous_tool_file_ids - self._soul_tool_file_ids(target.agent_soul))
+            | source_tool_file_ids
+            | created_tool_file_ids
+        )
+        if candidate_ids:
+            self._enqueue_tool_file_collection(
+                tenant_id=tenant_id,
+                candidate_ids=candidate_ids,
+            )
         return self._manifest_for_target(target)
 
     def preview_file(
@@ -951,6 +1002,7 @@ class AgentConfigService:
         selection: AgentConfigSelection,
         user_id: str,
         updates: list[ConfigPushSkillItem],
+        created_tool_file_ids: set[str] | None = None,
     ) -> list[tuple[str, AgentConfigSkillRefConfig | None]]:
         """Validate all workspace sources before reading or normalizing archives. None represents removal."""
         sources: list[tuple[str, AgentConfigFileSource | None]] = []
@@ -985,6 +1037,8 @@ class AgentConfigService:
                     )
                 except SkillPackageError as exc:
                     raise AgentConfigServiceError(exc.code, exc.message, status_code=exc.status_code) from exc
+                if created_tool_file_ids is not None:
+                    created_tool_file_ids.add(skill_ref.file_id)
                 prepared.append((name, skill_ref))
         return prepared
 
@@ -1004,6 +1058,16 @@ class AgentConfigService:
                 order.append(name)
             by_name[name] = skill_ref
         return [by_name[name] for name in order if name in by_name]
+
+    @staticmethod
+    def _soul_tool_file_ids(agent_soul: AgentSoulConfig) -> set[str]:
+        ids = {skill.file_id for skill in agent_soul.config_skills if not skill.is_missing and skill.file_id}
+        ids.update(
+            file_ref.file_id
+            for file_ref in agent_soul.config_files
+            if file_ref.file_kind == "tool_file" and not file_ref.is_missing and file_ref.file_id
+        )
+        return ids
 
     @staticmethod
     def _require_file_source(

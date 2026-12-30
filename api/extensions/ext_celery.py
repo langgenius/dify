@@ -367,6 +367,7 @@ def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
         "tasks.native_agent_call_task",
         "schedule.collect_agent_sandbox_usage",  # optional background provider accounting
         "tasks.async_workflow_tasks",  # trigger workers
+        "tasks.collect_agent_config_tool_files_task",  # retired Agent config ToolFile collection
         "tasks.collect_agent_resources_task",  # retired Agent resource collection
         "tasks.trigger_processing_tasks",  # async trigger processing
         "tasks.trigger_subscription_refresh_tasks",  # trigger subscription refresh
