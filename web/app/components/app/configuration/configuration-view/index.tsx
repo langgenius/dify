@@ -22,6 +22,7 @@ import {
   SheetTrigger,
 } from '@langgenius/dify-ui/sheet'
 import { produce } from 'immer'
+import { useQueryState } from 'nuqs'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppPublisher from '@/app/components/app/app-publisher/features-wrapper'
@@ -30,9 +31,14 @@ import EditHistoryModal from '@/app/components/app/configuration/config-prompt/c
 import { AgentSettingDialog } from '@/app/components/app/configuration/config/agent/agent-setting'
 import SelectDataSet from '@/app/components/app/configuration/dataset-config/select-dataset'
 import Debug from '@/app/components/app/configuration/debug'
+import { VoiceFeatureItems } from '@/app/components/app/voice-feature-items'
 import { FeaturesProvider } from '@/app/components/base/features/context'
 import NewFeaturePanel from '@/app/components/base/features/new-feature-panel'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import {
+  pricingQueryParamName,
+  pricingQueryParser,
+} from '@/app/components/billing/pricing/query-params'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import PluginDependency from '@/app/components/workflow/plugin-dependency'
 import ConfigContext from '@/context/debug-configuration'
@@ -73,6 +79,7 @@ const ConfigurationView = ({
   setShowUseGPT4Confirm,
 }: ConfigurationViewModel) => {
   const { t } = useTranslation(['appDebug', 'common'])
+  const [pricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   const [debugSheet] = useState(() => createSheetHandle())
   const modelParameterParams = {
     setModel: onModelChange,
@@ -263,8 +270,16 @@ const ConfigurationView = ({
           )}
 
           <NewFeaturePanel
-            show={showAppConfigureFeaturesModal}
+            show={showAppConfigureFeaturesModal && pricing !== 'open'}
             inWorkflow={false}
+            voiceFeatureItems={
+              <VoiceFeatureItems
+                isChatMode={contextValue.mode !== 'completion'}
+                inWorkflow={false}
+                disabled={!!contextValue.readonly}
+                onChange={onFeaturesChange}
+              />
+            }
             showFileUpload={false}
             isChatMode={contextValue.mode !== 'completion'}
             disabled={!!contextValue.readonly}

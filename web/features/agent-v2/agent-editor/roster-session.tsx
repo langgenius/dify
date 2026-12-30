@@ -275,7 +275,7 @@ function AgentRosterEditorContent({
       draft: agentSoulConfigToFormState(agentSoulConfig),
     })
   }
-  const [currentModel, setConfigureModel] = useAtom(agentComposerModelAtom)
+  const [currentModel, setCurrentModel] = useAtom(agentComposerModelAtom)
   const canReadCallAgentReferences = capabilities.canEdit && composerQuery.isSuccess
   const isNormalDraft = composerQuery.isSuccess && !isViewingVersion && !buildDraft.isActive
   const canEditDraft = capabilities.canEdit && isNormalDraft
@@ -365,6 +365,12 @@ function AgentRosterEditorContent({
     buildDraftActionsDisabled ||
     (isViewingVersion && versionQuery.isPending) ||
     buildDraft.isActive
+  const snapshotModel = buildDraft.agentSoulConfig?.model
+  const chatFeaturesModel = isChatFeaturesReadOnly
+    ? snapshotModel?.model_provider && snapshotModel.model
+      ? { provider: snapshotModel.model_provider, model: snapshotModel.model }
+      : undefined
+    : currentModel
   const buildConversationHasAgentResponse =
     !!conversationIds.build &&
     (conversationIds.build === completedBuildConversationId ||
@@ -490,7 +496,7 @@ function AgentRosterEditorContent({
               />
             ) : undefined
           }
-          onSelectModel={setConfigureModel}
+          onSelectModel={setCurrentModel}
           onPublish={publishDraft}
           onOpenVersions={() => {
             workingDirectoryDialog.close()
@@ -598,6 +604,7 @@ function AgentRosterEditorContent({
       <AgentChatFeaturesPanel
         show={capabilities.canEdit && showChatFeatures}
         appFeatures={buildDraft.agentSoulConfig?.app_features}
+        model={chatFeaturesModel}
         disabled={isChatFeaturesReadOnly}
         onClose={() => setShowChatFeatures(false)}
       />

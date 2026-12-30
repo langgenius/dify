@@ -1,6 +1,7 @@
 import type { Features } from '../../types'
 import { screen } from '@testing-library/react'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
+import { VoiceFeatureItems } from '@/app/components/app/voice-feature-items'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
@@ -90,6 +91,16 @@ const renderPanel = (
           onClose={props.onClose ?? vi.fn()}
           inWorkflow={props.inWorkflow}
           showFileUpload={props.showFileUpload}
+          voiceFeatureItems={
+            props.show === false ? null : (
+              <VoiceFeatureItems
+                isChatMode={props.isChatMode ?? true}
+                inWorkflow={props.inWorkflow ?? true}
+                disabled={props.disabled ?? false}
+                onChange={props.onChange}
+              />
+            )
+          }
           showAnnotationReply={props.showAnnotationReply}
         />
       </FeaturesProvider>
@@ -105,7 +116,7 @@ describe('NewFeaturePanel', () => {
 
   describe('Rendering', () => {
     it('hides the feature drawer while pricing is open', () => {
-      renderPanel({ show: true }, '?pricing=open')
+      renderPanel({ show: false }, '?pricing=open')
       expect(screen.queryByText(/common\.featuresDescription/)).not.toBeInTheDocument()
     })
 

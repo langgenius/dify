@@ -4,18 +4,27 @@ import type {
   FileType,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { Features } from '@/app/components/base/features/types'
+import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import { useQueryState } from 'nuqs'
 import { useTranslation } from 'react-i18next'
+import { VoiceFeatureItems } from '@/app/components/app/voice-feature-items'
 import { FeaturesProvider } from '@/app/components/base/features/context'
 import { useFeaturesStore } from '@/app/components/base/features/hooks'
 import NewFeaturePanel from '@/app/components/base/features/new-feature-panel'
+import {
+  pricingQueryParamName,
+  pricingQueryParser,
+} from '@/app/components/billing/pricing/query-params'
 import {
   useAppFeatures,
   useSetAppFeatures,
 } from '@/features/agent-v2/agent-composer/store-modules/app-features'
 import { Resolution, TransferMethod } from '@/types/app'
+import { AgentVisionSettings } from './agent-vision-settings'
 
 type AgentChatFeaturesPanelProps = {
   appFeatures?: AgentSoulAppFeaturesConfig
+  model?: DefaultModel
   disabled?: boolean
   show: boolean
   onClose: () => void
@@ -132,6 +141,7 @@ function toAppFeatures(
 
 function AgentChatFeaturesPanelContent({
   appFeatures,
+  model,
   disabled,
   show,
   onClose,
@@ -157,6 +167,17 @@ function AgentChatFeaturesPanelContent({
       disabled={!!disabled}
       inWorkflow={false}
       showThoughtsToggle
+      voiceFeatureItems={
+        <VoiceFeatureItems
+          isChatMode
+          inWorkflow={false}
+          disabled={!!disabled}
+          onChange={handleChange}
+        />
+      }
+      fileUploadExtra={
+        <AgentVisionSettings model={model} disabled={!!disabled} onChange={handleChange} />
+      }
       showModeration={false}
       showAnnotationReply={false}
       title={t(($) => $['agentDetail.configure.chatFeatures.title'])}
@@ -174,13 +195,18 @@ export function AgentChatFeaturesPanel({
   const draftAppFeatures = useAppFeatures()
   const appFeatures = props.disabled ? snapshotAppFeatures : draftAppFeatures
   const features = toPanelFeatures(appFeatures)
+  const [pricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   // Keep transient feature switches while editing, including an empty opener
   // that has been enabled but has not had its statement saved yet.
   const featuresKey = props.disabled ? JSON.stringify(appFeatures ?? {}) : 'draft'
 
   return (
     <FeaturesProvider key={featuresKey} features={features}>
-      <AgentChatFeaturesPanelContent appFeatures={appFeatures} {...props} />
+      <AgentChatFeaturesPanelContent
+        appFeatures={appFeatures}
+        {...props}
+        show={props.show && pricing !== 'open'}
+      />
     </FeaturesProvider>
   )
 }
