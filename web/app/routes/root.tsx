@@ -19,6 +19,7 @@ import { APP_UNAVAILABLE_PATH } from '@/features/app-access-error/document-const
 import { SystemFeaturesBootstrapBoundary } from '@/features/system-features/bootstrap-boundary'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { ThemeProvider } from '@/features/theme/provider'
+import { getMyAppsConsoleTheme } from '@/features/theme/theme'
 import { getRootI18n } from '@/i18n/instance'
 import { getRuntimeCspNonce } from '@/utils/csp-nonce'
 import { formatDocumentTitle, hasActiveClientDocumentTitle } from '@/utils/document-title'
@@ -133,7 +134,9 @@ function DocumentBrandingSync() {
 }
 
 export function RootLayout() {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
+  // Match the pre-paint script in index.html. The login handoff preserves the full query.
+  const consoleTheme = getMyAppsConsoleTheme(pathname, search)
   const nonce = IS_PROD ? getRuntimeCspNonce() : undefined
   const isServerFlaggedUnavailable = document.documentElement.dataset.appUnavailable === '1'
   const isErrorDocument = pathname === APP_UNAVAILABLE_PATH || isServerFlaggedUnavailable
@@ -152,7 +155,7 @@ export function RootLayout() {
       <div className="isolate">
         <JotaiProvider>
           <CSPProvider nonce={nonce}>
-            <ThemeProvider nonce={nonce}>
+            <ThemeProvider nonce={nonce} preferenceOverride={consoleTheme}>
               <NuqsAdapter>
                 {isErrorDocument ? (
                   content

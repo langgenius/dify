@@ -84,7 +84,7 @@ export function Component() {
   )
 
   const getSignInUrl = () => {
-    const endUserSignIn = getEndUserSignInUrl(searchParams)
+    const endUserSignIn = getEndUserSignInUrl(searchParams, { afterPasswordReset: true })
     if (endUserSignIn) return endUserSignIn
 
     if (searchParams.has('invite_token')) {

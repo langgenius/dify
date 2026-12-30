@@ -16,11 +16,18 @@ type ThemeProviderProps = {
   children?: ReactNode
   nonce?: string
   defaultPreference?: ThemePreference
+  preferenceOverride?: ThemePreference
 }
 
-function ThemeProviderInner({ children, nonce, defaultPreference = 'system' }: ThemeProviderProps) {
+function ThemeProviderInner({
+  children,
+  nonce,
+  defaultPreference = 'system',
+  preferenceOverride,
+}: ThemeProviderProps) {
   const prefersDark = useMediaQuery('(prefers-color-scheme: dark)', {})
-  const preference = useStorageValue(themePreferenceStorage) ?? defaultPreference
+  const storedPreference = useStorageValue(themePreferenceStorage)
+  const preference = preferenceOverride ?? storedPreference ?? defaultPreference
   const resolvedTheme: ResolvedTheme =
     preference === 'system' ? (prefersDark ? 'dark' : 'light') : preference
 
@@ -61,10 +68,11 @@ function ThemeProviderInner({ children, nonce, defaultPreference = 'system' }: T
     () => ({
       preference,
       resolvedTheme,
-      setPreference: (nextPreference: ThemePreference) =>
-        themePreferenceStorage.set(nextPreference),
+      setPreference: (nextPreference: ThemePreference) => {
+        if (!preferenceOverride) themePreferenceStorage.set(nextPreference)
+      },
     }),
-    [preference, resolvedTheme],
+    [preference, preferenceOverride, resolvedTheme],
   )
 
   return <ThemeContext value={value}>{children}</ThemeContext>

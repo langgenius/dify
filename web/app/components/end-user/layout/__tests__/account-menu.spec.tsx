@@ -20,6 +20,8 @@ import { redirectToWebAppPortalSignIn } from '@/service/webapp/portal-login'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { createDeferred } from '@/test/deferred'
 import { createReactI18nextMock } from '@/test/i18n-mock'
+import { createTestNavigation } from '@/test/navigation'
+import EndUserLayout from '..'
 import AccountMenu from '../account-menu'
 
 vi.mock('react-i18next', () =>
@@ -50,14 +52,10 @@ const systemFeatures = {
 } satisfies WebSystemFeatureResponse
 const clients: QueryClient[] = []
 
-function renderAccountMenu() {
+function renderAccountMenu(content = <AccountMenu />) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   clients.push(client)
-  return render(
-    <QueryClientProvider client={client}>
-      <AccountMenu />
-    </QueryClientProvider>,
-  )
+  return render(<QueryClientProvider client={client}>{content}</QueryClientProvider>)
 }
 
 describe('end-user account menu', () => {
@@ -168,7 +166,8 @@ describe('end-user account menu', () => {
     expect(screen.queryByText('Joel')).not.toBeInTheDocument()
   })
 
-  it('clears the Web App session and sends the browser to Console sign-out before signing in again', async () => {
+  // spec: webapp-auth-and-passport/my-apps-logout-prevents-silent-console-sign-in
+  it('clears the Web App session and requests a fresh login without switching Console accounts', async () => {
     const user = userEvent.setup()
     const app = { kind: 'default', code: 'previous-app' } as const
     setWebAppAccessToken('account-session', 'end_user')
@@ -188,7 +187,13 @@ describe('end-user account menu', () => {
       return Promise.resolve(Response.json(profile))
     })
     const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
-    renderAccountMenu()
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {})
+    const { NavigationProvider } = createTestNavigation({ url: '/my-apps' })
+    renderAccountMenu(
+      <NavigationProvider>
+        <EndUserLayout>My Apps</EndUserLayout>
+      </NavigationProvider>,
+    )
 
     await user.click(await screen.findByRole('button', { name: 'Account for Joel' }))
     const logout = screen.getByRole('menuitem', { name: 'Log out' })
@@ -209,8 +214,10 @@ describe('end-user account menu', () => {
     expect(replace).not.toHaveBeenCalled()
 
     const recovery = redirectToWebAppPortalSignIn('/my-apps?view=starred')
-    pending.resolve(Response.json({ result: 'success' }))
-    await recovery
+    await act(async () => {
+      pending.resolve(Response.json({ result: 'success' }))
+      await recovery
+    })
 
     await waitFor(() => expect(replace).toHaveBeenCalledOnce())
     const signin = new URL(replace.mock.calls[0]![0])
@@ -220,11 +227,17 @@ describe('end-user account menu', () => {
       redirect_url: '/my-apps',
       code_challenge: expect.stringMatching(/^[\w-]{43}$/),
       code_challenge_method: 'S256',
-      switch_account: '1',
+      prompt: 'login',
     })
     expect(getWebAppAccessToken()).toBe('')
     expect(getAuthenticatedWebAppPassport(app)).toBe('')
     expect(getAnonymousWebAppPassport(app)).toBe('anonymous-history')
+
+    // A native document reload would unload the Browser Mode runner.
+    window.dispatchEvent(new Event('pageshow'))
+    expect(reload).not.toHaveBeenCalled()
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+    expect(reload).toHaveBeenCalledOnce()
   })
 
   it.each([401, 503])(
@@ -264,7 +277,7 @@ describe('end-user account menu', () => {
       await user.click(screen.getByRole('menuitem', { name: 'Log out' }))
 
       await waitFor(() => expect(replace).toHaveBeenCalledOnce())
-      expect(new URL(replace.mock.calls[0]![0]).searchParams.get('switch_account')).toBe('1')
+      expect(new URL(replace.mock.calls[0]![0]).searchParams.get('prompt')).toBe('login')
       expect(attempts).toBe(2)
       expect(getWebAppAccessToken()).toBe('')
     },

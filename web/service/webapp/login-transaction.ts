@@ -29,7 +29,11 @@ export function readWebAppLoginTransaction(key: string) {
       Date.now() >= value.createdAt &&
       Date.now() - value.createdAt < TRANSACTION_TTL
     )
-      return { verifier: value.verifier, redirectUrl: value.redirectUrl }
+      return {
+        verifier: value.verifier,
+        redirectUrl: value.redirectUrl,
+        createdAt: value.createdAt,
+      }
   } catch {}
   removeWebAppLoginTransaction(key)
   return null

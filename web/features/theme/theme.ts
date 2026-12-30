@@ -13,3 +13,9 @@ export const themeOptions = [
 
 export const isThemePreference = (value: unknown): value is ThemePreference =>
   themeOptions.some((option) => option.value === value)
+
+export function getMyAppsConsoleTheme(pathname: string, search: string) {
+  if (pathname.replace(/\/$/, '') !== '/my-apps') return undefined
+  const theme = new URLSearchParams(search).get('console_theme')
+  return isThemePreference(theme) ? theme : undefined
+}

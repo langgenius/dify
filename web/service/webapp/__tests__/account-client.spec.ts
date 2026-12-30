@@ -22,7 +22,7 @@ import {
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { createDeferred } from '@/test/deferred'
 import { webAppClient, webAppQuery } from '../index'
-import { completeWebAppPortalLogin } from '../portal-login'
+import { completeWebAppPortalLogin, logoutFromWebAppPortal } from '../portal-login'
 
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn() } }))
 vi.mock('@/service/refresh-token', () => ({ refreshAccessTokenOrReLogin: vi.fn() }))
@@ -240,6 +240,101 @@ describe('generated account Web App client', () => {
     expect(signin.searchParams.has('app_code')).toBe(false)
     expect(signin.searchParams.get('code_challenge')).toMatch(/^[\w-]{43}$/)
     expect(signin.searchParams.has('code_verifier')).toBe(false)
+  })
+
+  // spec: webapp-auth-and-passport/my-apps-follows-the-console-appearance-from-visited-apps
+  it.each([
+    ['/my-apps?console_theme=light&q=private', '/my-apps?console_theme=light'],
+    ['/my-apps?console_theme=invalid', '/my-apps'],
+    ['/connections?console_theme=dark', '/my-apps'],
+  ])('only carries a valid My Apps appearance through logout from %s', async (from, target) => {
+    window.history.replaceState({}, '', from)
+    const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(systemFeatures))
+      .mockResolvedValueOnce(Response.json({ result: 'success' }))
+
+    await logoutFromWebAppPortal()
+
+    const signin = new URL(replace.mock.calls[0]![0])
+    expect(signin.searchParams.get('redirect_url')).toBe(target)
+    expect(signin.searchParams.get('prompt')).toBe('login')
+  })
+
+  // spec: webapp-auth-and-passport/my-apps-logout-prevents-silent-console-sign-in
+  it('requires login on reopening My Apps in another tab until a verified handoff succeeds', async () => {
+    const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(systemFeatures))
+      .mockResolvedValueOnce(Response.json({ result: 'success' }))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json(systemFeatures))
+      .mockResolvedValueOnce(Response.json({ result: 'success' }))
+      .mockResolvedValueOnce(Response.json(accountProfile))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json(systemFeatures))
+
+    await logoutFromWebAppPortal()
+    // Visited apps opens a new tab without the previous tab's login transaction.
+    sessionStorage.clear()
+    const destination = '/my-apps?view=starred#apps'
+    window.history.replaceState({}, '', destination)
+    await expect(webAppClient.me.apps.get()).rejects.toMatchObject({ status: 401 })
+    const signin = new URL(replace.mock.calls[1]![0])
+    expect(signin.searchParams.get('prompt')).toBe('login')
+    expect(signin.searchParams.get('redirect_url')).toBe(destination)
+    expect(signin.searchParams.has('switch_account')).toBe(false)
+
+    const callback = new URL(window.location.href)
+    callback.searchParams.set('login_code', 'fresh-login')
+    window.history.replaceState({}, '', callback)
+    await expect(completeWebAppPortalLogin()).resolves.toBe(
+      new URL(destination, location.origin).href,
+    )
+
+    window.history.replaceState({}, '', destination)
+    await expect(webAppClient.me.apps.get()).rejects.toMatchObject({ status: 401 })
+    expect(new URL(replace.mock.calls[2]![0]).searchParams.has('prompt')).toBe(false)
+  })
+
+  it('rejects an earlier tab’s pending portal callback after logout', async () => {
+    vi.spyOn(window.location, 'replace').mockImplementation(() => {})
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(systemFeatures))
+      .mockResolvedValueOnce(Response.json({ result: 'success' }))
+    const pending = {
+      verifier: 'v'.repeat(43),
+      redirectUrl: window.location.href,
+      createdAt: Date.now() - 1000,
+    }
+    await logoutFromWebAppPortal()
+
+    sessionStorage.setItem('webapp-portal-login', JSON.stringify(pending))
+    window.history.replaceState({}, '', '/my-apps?login_code=before-logout')
+    await expect(completeWebAppPortalLogin()).rejects.toThrow('login transaction')
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not let an in-flight profile check undo logout in another tab', async () => {
+    const profile = createDeferred<Response>()
+    vi.spyOn(window.location, 'replace').mockImplementation(() => {})
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json(systemFeatures))
+      .mockResolvedValueOnce(Response.json({ result: 'success' }))
+      .mockReturnValueOnce(profile.promise)
+    await expect(webAppClient.me.apps.get()).rejects.toMatchObject({ status: 401 })
+    window.history.replaceState({}, '', '/my-apps?login_code=checking-profile')
+    const login = completeWebAppPortalLogin()
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(4))
+
+    // The callback page has no mounted account queries listening for cross-tab session changes.
+    localStorage.setItem('webapp-portal-logout', String(Date.now()))
+    profile.resolve(Response.json(accountProfile))
+    await expect(login).rejects.toMatchObject({ name: 'AbortError' })
+    expect(getWebAppLoginMode()).toBe('console')
   })
 
   it('uses the initiating tab’s verifier to exchange a My Apps code before restoring the original URL', async () => {

@@ -38,6 +38,7 @@ from libs.token import (
     extract_webapp_access_token,
     extract_webapp_cookie_token,
     extract_webapp_passport,
+    is_secure,
 )
 from machinery.context import RequestContext
 from services.entities.account_login_entities import LoginMode
@@ -182,11 +183,11 @@ class LogoutApi(Resource):
     )
     @web_ns.response(200, "Logout successful", web_ns.models[SimpleResultResponse.__name__])
     def post(self, _request_context: RequestContext):
+        """Expire only the Web App cookie on logout, even when the caller has no active session."""
         # response-contract:ignore hand-crafted response
         response = make_response(SimpleResultResponse(result="success").model_dump(mode="json"))
-        # enterprise SSO sets same site to None in https deployment
-        # so we need to logout by calling api
-        clear_webapp_access_token_from_cookie(request, response, samesite="None")
+        # Enterprise SSO needs SameSite=None on HTTPS. Browsers reject it without Secure, even for expiry.
+        clear_webapp_access_token_from_cookie(request, response, samesite="None" if is_secure() else "Lax")
         return response
 
 

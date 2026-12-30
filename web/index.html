@@ -8,18 +8,22 @@
     <script>
       ;(function () {
         var d = document.documentElement
-        var t = 'light'
-        try {
-          var s = localStorage.getItem('theme')
-          if (
-            s === 'dark' ||
-            (s !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
-          ) {
-            t = 'dark'
-          }
-        } catch {
-          if (window.matchMedia('(prefers-color-scheme: dark)').matches) t = 'dark'
+        // Visited apps may open on a different origin with its own saved Web App theme.
+        var s
+        var base = (d.dataset.basePath || '').replace(/\/$/, '')
+        if (window.location.pathname.replace(/\/$/, '') === base + '/my-apps') {
+          s = new window.URLSearchParams(window.location.search).get('console_theme')
         }
+        if (s !== 'light' && s !== 'dark' && s !== 'system') {
+          try {
+            s = localStorage.getItem('theme')
+          } catch {}
+        }
+        var t =
+          s === 'dark' ||
+          (s !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+            ? 'dark'
+            : 'light'
         d.setAttribute('data-theme', t)
         d.style.colorScheme = t
         // A white-label deployment never shows the Dify mark, so an unknown brand shows none.

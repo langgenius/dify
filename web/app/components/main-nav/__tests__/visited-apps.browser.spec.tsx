@@ -1,3 +1,5 @@
+import type { ThemePreference } from '@/features/theme/theme'
+import { ThemeProvider } from '@/features/theme/provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { render } from '@/test/render-with-router'
@@ -10,7 +12,11 @@ vi.mock('@/utils/var', async (importOriginal) => ({
   basePath: '/dify',
 }))
 
-function renderFooter(webappUrl: string, accountLoginEnabled: boolean) {
+function renderFooter(
+  webappUrl: string,
+  accountLoginEnabled: boolean,
+  preference: ThemePreference = 'system',
+) {
   onTestFinished(guardUnexpectedFetch())
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
     accountProfile: { name: 'Current User', email: 'current@example.com' },
@@ -25,24 +31,33 @@ function renderFooter(webappUrl: string, accountLoginEnabled: boolean) {
   return render(
     <ConsoleProvider>
       <NuqsProvider>
-        <MainNavFooter />
+        <ThemeProvider defaultPreference={preference}>
+          <MainNavFooter />
+        </ThemeProvider>
       </NuqsProvider>
     </ConsoleProvider>,
   )
 }
 
+// spec: webapp-auth-and-passport/my-apps-follows-the-console-appearance-from-visited-apps
 it.each([
-  ['https://webapp.example.com/web-prefix', 'https://webapp.example.com/web-prefix/my-apps'],
-  ['/web-prefix', '/web-prefix/my-apps'],
-  ['', '/my-apps'],
-])(
+  [
+    'https://webapp.example.com/web-prefix',
+    'https://webapp.example.com/web-prefix/my-apps',
+    'light',
+  ],
+  ['/web-prefix', '/web-prefix/my-apps', 'dark'],
+  ['', '/my-apps', 'system'],
+] as const)(
   'opens Visited apps outside the account menu using the runtime prefix %s',
-  async (webappUrl, expectedHref) => {
-    const screen = await renderFooter(webappUrl, true)
+  async (webappUrl, expectedHref, preference) => {
+    const screen = await renderFooter(webappUrl, true, preference)
 
     const visitedApps = screen.getByRole('link', { name: 'navigation.mainNav.visitedApps' })
     await expect.element(visitedApps).toBeVisible()
-    await expect.element(visitedApps).toHaveAttribute('href', expectedHref)
+    await expect
+      .element(visitedApps)
+      .toHaveAttribute('href', `${expectedHref}?console_theme=${preference}`)
     await expect.element(visitedApps).toHaveAttribute('target', '_blank')
     await expect.element(visitedApps).toHaveAttribute('rel', 'noopener noreferrer')
 
