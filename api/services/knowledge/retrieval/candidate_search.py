@@ -13,6 +13,7 @@ from opentelemetry.trace import get_current_span
 from pydantic import TypeAdapter
 
 from core.entities.model_entities import ModelStatus
+from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from core.model_manager import ModelManager
 from core.rag.datasource.retrieval_service import DefaultRetrievalModelDict
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
@@ -28,6 +29,7 @@ from graphon.model_runtime.model_providers.base.large_language_model import Larg
 from libs.datetime_utils import Timing, measure_time
 from services.errors.knowledge_retrieval import (
     InvalidModelTypeError,
+    KnowledgeRetrievalError,
     ModelCredentialsNotInitializedError,
     ModelNotExistError,
     ModelNotSupportedError,
@@ -43,6 +45,19 @@ from services.knowledge.retrieval.retrieval import ExternalDatasetRetriever, Ret
 from services.knowledge.retrieval.routing_model import RoutingModelConfig
 
 logger = logging.getLogger(__name__)
+
+_RETRIEVER_FATAL_ERRORS = (
+    QuotaExceededError,
+    ProviderTokenNotInitError,
+    ModelCurrentlyNotSupportError,
+    KnowledgeRetrievalError,
+)
+
+
+def _should_propagate_retriever_error(error: Exception) -> bool:
+    """Quota and credential failures must not be swallowed by per-dataset skip logic."""
+    return isinstance(error, _RETRIEVER_FATAL_ERRORS)
+
 
 _RETRIEVAL_MODEL_ADAPTER = TypeAdapter(DefaultRetrievalModelDict)
 
@@ -494,6 +509,7 @@ class CandidateSearch:
             documents: list[Document] = []
             filter_scope: dict[str, tuple[str, ...] | None] = {}
             threads: list[threading.Thread] = []
+            dataset_exceptions: list[Exception] = []
             for dataset in datasets:
                 if cancel_event.is_set():
                     break
@@ -513,11 +529,15 @@ class CandidateSearch:
                         "metadata_condition": metadata_condition,
                         "attachment_ids": [attachment_id] if attachment_id else None,
                         "all_documents": documents,
+                        "cancel_event": cancel_event,
+                        "exceptions": dataset_exceptions,
                     },
                 )
                 threads.append(thread)
                 thread.start()
-            self._join_threads(threads, cancel_event, [])
+            self._join_threads(threads, cancel_event, dataset_exceptions)
+            if dataset_exceptions:
+                raise dataset_exceptions[0]
 
             reranked = False
             if len(datasets) > 1 and self._has_effective_reranker(
@@ -559,6 +579,8 @@ class CandidateSearch:
         metadata_condition: MetadataFilteringCondition | None,
         attachment_ids: list[str] | None,
         all_documents: list[Document],
+        cancel_event: threading.Event | None = None,
+        exceptions: list[Exception] | None = None,
     ) -> None:
         try:
             with flask_app.app_context():
@@ -573,18 +595,29 @@ class CandidateSearch:
                     )
                 )
         except Exception as exc:
-            logger.warning(
-                "Skipping dataset retrieval because retriever failed, dataset_id=%s, error_type=%s, error=%s",
-                dataset.id,
-                type(exc).__name__,
-                str(exc),
-            )
-            span = get_current_span()
-            if span and span.is_recording():
-                span.add_event(
-                    "dataset_retrieval.skipped",
-                    attributes={"dataset_id": dataset.id, "error.type": type(exc).__name__, "error.message": str(exc)},
+            if not _should_propagate_retriever_error(exc):
+                logger.warning(
+                    "Skipping dataset retrieval because retriever failed, dataset_id=%s, error_type=%s, error=%s",
+                    dataset.id,
+                    type(exc).__name__,
+                    str(exc),
                 )
+                span = get_current_span()
+                if span and span.is_recording():
+                    span.add_event(
+                        "dataset_retrieval.skipped",
+                        attributes={
+                            "dataset_id": dataset.id,
+                            "error.type": type(exc).__name__,
+                            "error.message": str(exc),
+                        },
+                    )
+                return
+
+            if cancel_event is not None:
+                cancel_event.set()
+            if exceptions is not None:
+                exceptions.append(exc)
 
     def _retrieve_dataset(
         self,

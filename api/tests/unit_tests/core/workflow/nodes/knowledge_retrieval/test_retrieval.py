@@ -11,9 +11,11 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import StatusCode, get_current_span
 
 from core.app.apps.exc import ModerationInvocationError
+from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from core.rag.models.document import Document
 from graphon.nodes.llm.entities import ModelConfig
 from libs.datetime_utils import Timing
+from services.errors.knowledge_retrieval import ModelQuotaExceededError
 from services.knowledge.admission.application import DatasetAdmissionLimits
 from services.knowledge.entities.metadata import Condition
 from services.knowledge.entities.retrieval import KnowledgeRetrievalRequest, RetrievalMode
@@ -305,6 +307,73 @@ def test_retriever_thread_exception_emits_skip_event_when_requested(
     assert skip_event.attributes["dataset_id"] == retrieval_dataset.id
     assert skip_event.attributes["error.message"] == "retrieval failed"
     assert documents == []
+
+
+@pytest.mark.parametrize(
+    "expected_error",
+    [
+        pytest.param(QuotaExceededError("Model quota has been exceeded"), id="quota-exceeded"),
+        pytest.param(ProviderTokenNotInitError("Credentials not initialized"), id="provider-token-not-init"),
+        pytest.param(ModelCurrentlyNotSupportError("Model not supported"), id="model-not-supported"),
+        pytest.param(ModelQuotaExceededError("Model provider quota exceeded"), id="knowledge-retrieval-error"),
+    ],
+)
+def test_retriever_thread_propagates_fatal_errors_instead_of_skipping(
+    app: Flask,
+    memory_span_exporter: InMemorySpanExporter,
+    tracer_provider_with_memory_exporter: TracerProvider,
+    retrieval_dataset: RetrievalDatasetSnapshot,
+    expected_error: Exception,
+) -> None:
+    retrieval = _candidate_search()
+    cancel_event = threading.Event()
+    thread_exceptions: list[Exception] = []
+    documents: list[Document] = []
+
+    with (
+        patch.object(retrieval, "_retrieve_dataset", side_effect=expected_error),
+        tracer_provider_with_memory_exporter.get_tracer(__name__).start_as_current_span("dataset-retrieval-parent"),
+    ):
+        retrieval._retrieve_dataset_safely(
+            flask_app=app,
+            dataset=retrieval_dataset,
+            query="test query",
+            top_k=4,
+            document_filter=None,
+            metadata_condition=None,
+            attachment_ids=None,
+            all_documents=documents,
+            cancel_event=cancel_event,
+            exceptions=thread_exceptions,
+        )
+
+    parent_span = next(
+        span for span in memory_span_exporter.get_finished_spans() if span.name == "dataset-retrieval-parent"
+    )
+    assert cancel_event.is_set()
+    assert thread_exceptions == [expected_error]
+    assert documents == []
+    assert all(event.name != "dataset_retrieval.skipped" for event in parent_span.events)
+
+
+def test_search_multiple_surfaces_quota_errors(
+    app: Flask,
+    retrieval_dataset: RetrievalDatasetSnapshot,
+) -> None:
+    retrieval = _candidate_search()
+    expected_error = QuotaExceededError("Model quota has been exceeded")
+
+    with (
+        app.app_context(),
+        patch.object(retrieval, "_retrieve_dataset", side_effect=expected_error),
+        pytest.raises(QuotaExceededError, match="Model quota has been exceeded"),
+    ):
+        retrieval.search_multiple(
+            request=_request(retrieval_dataset),
+            datasets=[retrieval_dataset],
+            document_filters={retrieval_dataset.id: DatasetDocumentFilter(None, None)},
+            metadata_condition=None,
+        )
 
 
 _RERANKING_MODEL = {"reranking_provider_name": "langgenius/tongyi/tongyi", "reranking_model_name": "qwen3-vl-rerank"}
