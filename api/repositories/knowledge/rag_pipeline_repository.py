@@ -19,7 +19,6 @@ from core.workflow.llm_environment_variable import LLM_ENVIRONMENT_VARIABLE_VALU
 from domain.rag_pipeline.dsl import PipelineIcon, PipelineWorkflowDsl, require_chunk_structure_kept
 from domain.rag_pipeline.errors import InvalidPipelineDslError, PipelineDslWorkflowError
 from enums.knowledge import ProcessRuleMode
-from extensions.ext_storage import storage
 from factories import variable_factory
 from graphon.variables.exc import VariableError
 from graphon.variables.variables import VariableBase
@@ -43,6 +42,7 @@ from services.errors.file import UploadFileReferenceNotFoundError
 from services.errors.rag_pipeline import PipelineNotFoundError as UnboundPipelineError
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.knowledge.dataset_access import DatasetNotFoundError
+from services.knowledge.dataset_icon_export import load_dataset_icon_bytes
 from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError, RagPipelineDatasetSettings
 from services.knowledge.entities.datasets import DatasetIconUpload, portable_icon_info
 from services.knowledge.entities.resource_scope import DatasetRef
@@ -563,7 +563,10 @@ class SQLAlchemyPipelineDslRepository(PipelineDslRepository):
                 dataset, workflow, description=pipeline.description, include_secret=include_secret
             )
         if icon_upload is not None:
-            source = replace(source, icon=portable_icon_info(source.icon, icon_upload, load_bytes=storage.load_once))
+            source = replace(
+                source,
+                icon=portable_icon_info(source.icon, icon_upload, load_bytes=load_dataset_icon_bytes),
+            )
         return source
 
 
@@ -582,7 +585,7 @@ def pipeline_export_source(
     """
     content = workflow.to_dict(include_secret=include_secret)
     icon = (
-        portable_icon_info(dataset.icon_info, icon_upload, load_bytes=storage.load_once)
+        portable_icon_info(dataset.icon_info, icon_upload, load_bytes=load_dataset_icon_bytes)
         if icon_upload is not None
         else dataset.icon_info
     )

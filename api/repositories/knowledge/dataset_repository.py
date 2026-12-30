@@ -8,6 +8,7 @@ from pydantic import JsonValue
 from sqlalchemy import and_, delete, exists, literal, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from constants import IMAGE_EXTENSIONS
 from constants.resource_access_token import ResourceAccessTokenResourceType
 from core.helper.name_generator import generate_incremental_name
 from enums.creator import CreatorUserRole
@@ -57,7 +58,6 @@ from services.knowledge.documents.contracts import DocumentCreationDefaults
 from services.knowledge.entities.datasets import (
     DatasetCleanupRecord,
     DatasetIconInfo,
-    is_previewable_icon_extension,
     stored_dataset_icon_info,
 )
 from services.knowledge.entities.model_configuration import DatasetModelConfiguration
@@ -154,7 +154,7 @@ def _durable_icon_info_for_update(
     upload = session.scalar(
         select(UploadFile).where(UploadFile.id == icon.image_file_id, UploadFile.tenant_id == dataset.tenant_id)
     )
-    if upload is not None and is_previewable_icon_extension(upload.extension):
+    if upload is not None and upload.extension.lower() in IMAGE_EXTENSIONS:
         return icon.with_icon_url(None).stored()
     return icon.stored()
 

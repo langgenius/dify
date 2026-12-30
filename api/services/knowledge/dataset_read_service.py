@@ -9,6 +9,7 @@ from typing import Any, cast
 
 from sqlalchemy.orm import Session
 
+from constants import IMAGE_EXTENSIONS
 from core.rag.index_processor.constant.built_in_field import BuiltInField, MetadataDataSource
 from core.rag.index_processor.constant.query_type import QueryType
 from core.tools.signature import sign_upload_file_preview_url
@@ -37,7 +38,6 @@ from services.knowledge.entities.datasets import (
     LegacyDatasetIcon,
     MaterializedDatasetIcon,
     dataset_icon_payload,
-    is_previewable_icon_extension,
     stored_dataset_icon_info,
 )
 
@@ -73,7 +73,7 @@ def _materialize_dataset_icon_info(
     if icon is None:
         return LegacyDatasetIcon(prefetched.fallback) if prefetched.fallback is not None else None
     upload = prefetched.upload
-    if upload is None or not is_previewable_icon_extension(upload.extension):
+    if upload is None or upload.extension.lower() not in IMAGE_EXTENSIONS:
         return icon
     return icon.with_icon_url(sign_upload_file_preview_url(upload.id, upload.extension))
 

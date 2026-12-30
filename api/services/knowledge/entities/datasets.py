@@ -15,8 +15,6 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, ValidationError
 
-from constants import IMAGE_EXTENSIONS
-
 
 class DatasetIconInfo(BaseModel):
     """Stored knowledge-base icon metadata, preserving unknown legacy keys."""
@@ -89,21 +87,15 @@ class DatasetIconUpload(NamedTuple):
     mime_type: str | None
 
 
-def is_previewable_icon_extension(extension: str | None) -> bool:
-    return extension is not None and extension.lower() in IMAGE_EXTENSIONS
-
-
 def _icon_upload_mime_type(upload: DatasetIconUpload) -> str | None:
     if isinstance(upload.mime_type, str):
         mime_type = upload.mime_type.split(";", 1)[0].strip().lower()
         if mime_type.startswith("image/"):
             return mime_type
-    guessed = mimetypes.guess_type(upload.name)[0]
-    if guessed is not None and guessed.startswith("image/"):
-        return guessed
-    extension = upload.extension.lower()
-    if extension in IMAGE_EXTENSIONS:
-        return {"jpg": "image/jpeg", "jpeg": "image/jpeg", "svg": "image/svg+xml"}.get(extension, f"image/{extension}")
+    for candidate in (upload.name, f"icon.{upload.extension}"):
+        guessed = mimetypes.guess_type(candidate)[0]
+        if guessed is not None and guessed.startswith("image/"):
+            return guessed
     return None
 
 
