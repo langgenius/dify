@@ -19,7 +19,7 @@ import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
-import { VarType } from '../../../types'
+import { isNumberVar } from '@/app/components/workflow/nodes/_base/components/variable/number-var-types'
 import { SUB_VARIABLES } from '../../constants'
 import { useGetAvailableVars } from '../../variable-assigner/hooks'
 import ConditionAdd from './condition-add'
@@ -84,10 +84,6 @@ const ConditionWrap = ({
   })
   const sortableCases = keyboardSort.items.map((item) => ({ ...item, id: item.case_id }))
   const casesLength = cases.length
-
-  const filterNumberVar = (varPayload: Var) => {
-    return varPayload.type === VarType.number
-  }
 
   const subVarOptions = SUB_VARIABLES.map((item) => ({
     name: item,
@@ -162,7 +158,7 @@ const ConditionWrap = ({
                     nodesOutputVars={nodesOutputVars}
                     availableNodes={availableNodes}
                     filterVar={filterVar}
-                    numberVariables={getAvailableVars(id, '', filterNumberVar)}
+                    numberVariables={getAvailableVars(id, '', isNumberVar)}
                     varsIsVarFileAttribute={varsIsVarFileAttribute}
                     onAddSubVariableCondition={handleAddSubVariableCondition}
                     onRemoveSubVariableCondition={handleRemoveSubVariableCondition}

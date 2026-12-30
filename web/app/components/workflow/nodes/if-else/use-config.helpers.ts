@@ -2,13 +2,14 @@ import type { Branch, Var } from '../../types'
 import type { CaseItem, Condition, IfElseNodeType } from './types'
 import { produce } from 'immer'
 import { v4 as uuid4 } from 'uuid'
+import { isNumberVar } from '@/app/components/workflow/nodes/_base/components/variable/number-var-types'
 import { VarType } from '../../types'
 import { LogicalOperator } from './types'
 import { branchNameCorrect, getOperators } from './utils'
 
 export const filterAllVars = () => true
 
-export const filterNumberVars = (varPayload: Var) => varPayload.type === VarType.number
+export const filterNumberVars = isNumberVar
 
 export const getVarsIsVarFileAttribute = (
   cases: IfElseNodeType['cases'],
