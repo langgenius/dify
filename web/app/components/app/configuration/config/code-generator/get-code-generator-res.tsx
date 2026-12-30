@@ -61,21 +61,11 @@ export const GetCodeGeneratorResModal = ({
 }: IGetCodeGeneratorResProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'appGeneration'])
   const storedModel = useStorageValue(autoGenModelStorage)
-  const [selectedModel, setSelectedModel] = useState<Model>()
   const { defaultModel } = useModelListAndDefaultModelAndCurrentProviderAndModel(
     ModelTypeEnum.textGeneration,
   )
   const model = useMemo<Model>(() => {
-    if (selectedModel) return selectedModel
-    if (storedModel) {
-      return {
-        ...storedModel,
-        completion_params: {
-          ...defaultCompletionParams,
-          ...storedModel.completion_params,
-        },
-      }
-    }
+    if (storedModel) return storedModel
 
     return {
       name: defaultModel?.model ?? '',
@@ -83,7 +73,7 @@ export const GetCodeGeneratorResModal = ({
       mode: modelMode,
       completion_params: defaultCompletionParams,
     }
-  }, [defaultModel, modelMode, selectedModel, storedModel])
+  }, [defaultModel, modelMode, storedModel])
   const instructionItem = improveInstructionStorage({ flowId, nodeId })
   const storedInstruction = useStorageValue(instructionItem)
 
@@ -127,7 +117,6 @@ export const GetCodeGeneratorResModal = ({
         name: newValue.modelId,
         mode: newValue.mode as ModelModeType,
       }
-      setSelectedModel(newModel)
       autoGenModelStorage.set(newModel)
     },
     [model],
@@ -139,7 +128,6 @@ export const GetCodeGeneratorResModal = ({
         ...model,
         completion_params: newParams as CompletionParams,
       }
-      setSelectedModel(newModel)
       autoGenModelStorage.set(newModel)
     },
     [model],

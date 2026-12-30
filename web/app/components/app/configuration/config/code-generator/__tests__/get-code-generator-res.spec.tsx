@@ -136,6 +136,33 @@ describe('GetCodeGeneratorResModal', () => {
     expect(localStorage.getItem('auto-gen-model')).toContain('"temperature":0.2')
   })
 
+  it('keeps a disabled model parameter disabled after reopening', async () => {
+    const user = userEvent.setup()
+    const modal = (
+      <GetCodeGeneratorResModal
+        flowId="flow-1"
+        nodeId="node-1"
+        modelMode="chat"
+        isShow
+        codeLanguages={CodeLanguage.python3}
+        onClose={mockOnClose}
+        onFinished={mockOnFinished}
+      />
+    )
+    const openModelSettings = () =>
+      user.click(screen.getByRole('button', { name: /modelProvider.modelSettings/ }))
+
+    const { unmount } = render(modal)
+    await openModelSettings()
+    await user.click(screen.getByRole('switch', { name: /Temperature/ }))
+    expect(screen.getByRole('switch', { name: /Temperature/ })).not.toBeChecked()
+
+    unmount()
+    render(modal)
+    await openModelSettings()
+    expect(screen.getByRole('switch', { name: /Temperature/ })).not.toBeChecked()
+  })
+
   it('should preserve an intentionally cleared template instruction', async () => {
     const user = userEvent.setup()
     mockInstructionTemplate = { data: 'code template' }
