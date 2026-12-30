@@ -214,7 +214,7 @@ def test_webhook_node_converts_each_file_parameter(
         assert file_variable.name == name
         assert file_variable.value == file
         assert file_variable.selector == ["1", name]
-    assert not isinstance(result.outputs["missing_file"], FileVariable)
+    assert result.outputs["missing_file"] is None
 
 
 @pytest.mark.parametrize(
@@ -245,7 +245,7 @@ def test_webhook_node_succeeds_without_usable_file(files: dict[str, str | None])
     result = _create_webhook_node(data, _build_variable_pool({"webhook_data": webhook_data}))._run()
 
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-    assert not isinstance(result.outputs["upload"], FileVariable)
+    assert result.outputs["upload"] is None
     assert result.outputs["_webhook_raw"] == webhook_data
 
 
@@ -496,6 +496,30 @@ def test_generate_file_var_returns_none_when_file_build_fails() -> None:
     file = create_test_file_dict(transfer_method="remote_url")
     del file["url"]
     assert node.generate_file_var("upload", file) is None
+
+
+def test_webhook_node_file_var_build_failure_outputs_none() -> None:
+    """When the file variable cannot be built, the parameter should resolve to None."""
+    file = create_test_file_dict(transfer_method="remote_url")
+    del file["url"]
+    webhook_data: RawWebhookDataDict = {
+        "method": "POST",
+        "headers": {},
+        "query_params": {},
+        "body": {},
+        "files": {"broken_file": file},
+    }
+    data = WebhookData(
+        title="Test Webhook File Build Failure",
+        method=Method.POST,
+        content_type=ContentType.FORM_DATA,
+        body=[WebhookBodyParameter(name="broken_file", type="file", required=False)],
+    )
+
+    result = _create_webhook_node(data, _build_variable_pool({"webhook_data": webhook_data}))._run()
+
+    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+    assert result.outputs["broken_file"] is None
 
 
 def test_webhook_node_binary_upload_without_parsable_file_keeps_raw() -> None:
