@@ -947,12 +947,12 @@ services:
       - path: ./envs/vectorstores/chroma.env
         required: false
       - ./envs/vectorstores/chroma.defaults
-    image: ghcr.io/chroma-core/chroma:0.5.20
+    image: ghcr.io/chroma-core/chroma:1.5.9
     profiles:
       - chroma
     restart: always
     volumes:
-      - ./volumes/chroma:/chroma/chroma
+      - ./volumes/chroma:/data
 
   # InterSystems IRIS vector database
   iris:
