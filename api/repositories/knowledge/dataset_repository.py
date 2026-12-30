@@ -1,9 +1,10 @@
 """SQLAlchemy repository for tenant-owned dataset state."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import fields
-from typing import Any, Protocol
+from typing import Protocol
 
+from pydantic import JsonValue
 from sqlalchemy import and_, delete, exists, literal, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -53,7 +54,11 @@ from services.knowledge.datasets.contracts import (
     RagPipelineDatasetSettings,
 )
 from services.knowledge.documents.contracts import DocumentCreationDefaults
-from services.knowledge.entities.datasets import DatasetCleanupRecord
+from services.knowledge.entities.datasets import (
+    DatasetCleanupRecord,
+    DatasetIconInfo,
+    stored_dataset_icon_info,
+)
 from services.knowledge.entities.model_configuration import DatasetModelConfiguration
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.hit_testing.entities import HitTestingDatasetRecord
@@ -136,21 +141,21 @@ def sync_app_dataset_joins(
 def _durable_icon_info_for_update(
     session: Session,
     dataset: Dataset,
-    icon_info: Mapping[str, Any],
-) -> dict[str, Any]:
+    icon_info: object,
+) -> dict[str, JsonValue]:
     """Keep an uploaded icon's durable file id without persisting its preview URL."""
-    sanitized = dict(icon_info)
-    if sanitized.get("icon_type") != "image":
-        return sanitized
-    file_id = sanitized.get("icon")
-    if not isinstance(file_id, str) or not file_id:
-        return sanitized
+    icon = DatasetIconInfo.from_stored(icon_info)
+    if icon is None or icon.image_file_id is None:
+        stored = stored_dataset_icon_info(icon_info)
+        if stored is None:
+            raise ValueError("icon_info must be a JSON object")
+        return stored
     upload_id = session.scalar(
-        select(UploadFile.id).where(UploadFile.id == file_id, UploadFile.tenant_id == dataset.tenant_id)
+        select(UploadFile.id).where(UploadFile.id == icon.image_file_id, UploadFile.tenant_id == dataset.tenant_id)
     )
     if upload_id is not None:
-        sanitized["icon_url"] = None
-    return sanitized
+        return icon.with_icon_url(None).stored()
+    return icon.stored()
 
 
 def _dataset_update_snapshot(dataset: Dataset) -> DatasetUpdateSnapshot:

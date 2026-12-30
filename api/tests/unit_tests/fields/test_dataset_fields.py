@@ -475,8 +475,8 @@ def test_dataset_detail_prefetch_keeps_query_count_independent_of_page_size(sqli
 def test_dataset_detail_signs_valid_icons_and_preserves_legacy_fallbacks(sqlite_session: Session) -> None:
     account = Account(name="Ada", email="ada@example.com")
     account.id = "account-1"
-    upload = make_upload_file(extension=".png", mime_type="image/png")
-    foreign_upload = make_upload_file(tenant_id="tenant-2", extension=".png", mime_type="image/png")
+    upload = make_upload_file(extension="png", mime_type="image/png")
+    foreign_upload = make_upload_file(tenant_id="tenant-2", extension="png", mime_type="image/png")
     inline_preview = "data:image/png;base64," + "A" * 4096
     missing_preview = "data:image/png;base64,missing-only-copy"
     foreign_preview = "data:image/png;base64,foreign-only-copy"

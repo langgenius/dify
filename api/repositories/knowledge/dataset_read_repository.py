@@ -42,6 +42,7 @@ from models.dataset import (
 )
 from models.enums import DatasetQuerySource, ProcessRuleMode
 from models.model import App, Tag, TagBinding, UploadFile
+from services.knowledge.entities.datasets import DatasetIconInfo
 
 _DEFAULT_PROCESS_RULES: dict[str, Any] = {
     "pre_processing_rules": [
@@ -315,16 +316,11 @@ def build_dataset_detail_prefetch(datasets: Sequence[Dataset], *, session: Sessi
             .all()
         )
 
-    icon_file_owners = list(
-        {
-            (dataset.tenant_id, icon_id)
-            for dataset in datasets
-            if isinstance(dataset.icon_info, dict)
-            and dataset.icon_info.get("icon_type") == "image"
-            and isinstance((icon_id := dataset.icon_info.get("icon")), str)
-            and icon_id
-        }
-    )
+    icon_file_owners: set[tuple[str, str]] = set()
+    for dataset in datasets:
+        icon = DatasetIconInfo.from_stored(dataset.icon_info)
+        if icon is not None and icon.image_file_id is not None:
+            icon_file_owners.add((dataset.tenant_id, icon.image_file_id))
     icon_files = (
         {
             (file.tenant_id, file.id): file

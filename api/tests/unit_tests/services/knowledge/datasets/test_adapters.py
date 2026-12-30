@@ -660,7 +660,7 @@ def test_update_dataset_keeps_owned_icon_file_id_durable_across_saves(
     upload = make_upload_file(
         tenant_id=REF.tenant_id,
         created_by=CONTEXT.account_id,
-        extension=".png",
+        extension="png",
         mime_type="image/png",
     )
     with sqlite_session_factory.begin() as session:
@@ -705,7 +705,7 @@ def test_update_dataset_preserves_unresolved_legacy_icon_data(
     foreign_upload = make_upload_file(
         tenant_id="tenant-2",
         created_by=CONTEXT.account_id,
-        extension=".png",
+        extension="png",
         mime_type="image/png",
     )
     legacy_icon = {

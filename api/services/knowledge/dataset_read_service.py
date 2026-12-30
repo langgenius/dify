@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any, cast
 
+from pydantic import JsonValue
 from sqlalchemy.orm import Session
 
 from core.rag.index_processor.constant.built_in_field import BuiltInField, MetadataDataSource
@@ -32,7 +33,11 @@ from services.knowledge.documents.contracts import (
     DocumentReadProjection,
     DocumentSourceFileProjection,
 )
-from services.knowledge.entities.datasets import DatasetDetailRecord
+from services.knowledge.entities.datasets import (
+    DatasetDetailRecord,
+    DatasetIconInfo,
+    stored_dataset_icon_info,
+)
 
 
 def load_dataset_detail(
@@ -48,7 +53,9 @@ def load_dataset_details(datasets: Sequence[Dataset], *, session: Session) -> li
     return [_dataset_detail_values(dataset, prefetch) for dataset in datasets]
 
 
-def _materialize_dataset_icon_info(dataset: Dataset, icon_files: Mapping[tuple[str, str], UploadFile]) -> Any:
+def _materialize_dataset_icon_info(
+    dataset: Dataset, icon_files: Mapping[tuple[str, str], UploadFile]
+) -> Mapping[str, JsonValue] | None:
     """Return icon metadata with a short URL only for a tenant-owned upload.
 
     Precondition: ``icon_files`` was fetched in one batch using each dataset's
@@ -56,16 +63,14 @@ def _materialize_dataset_icon_info(dataset: Dataset, icon_files: Mapping[tuple[s
     preview URL; all other payloads, including unresolved legacy data URLs, are
     returned unchanged. This function performs no database or storage I/O.
     """
-    icon_info = dataset.icon_info
-    if not isinstance(icon_info, Mapping) or icon_info.get("icon_type") != "image":
-        return icon_info
-    file_id = icon_info.get("icon")
-    if not isinstance(file_id, str) or not file_id:
-        return icon_info
-    upload = icon_files.get((dataset.tenant_id, file_id))
+    raw_icon_info = dataset.icon_info
+    icon = DatasetIconInfo.from_stored(raw_icon_info)
+    if icon is None or icon.image_file_id is None:
+        return stored_dataset_icon_info(raw_icon_info)
+    upload = icon_files.get((dataset.tenant_id, icon.image_file_id))
     if upload is None:
-        return icon_info
-    return {**icon_info, "icon_url": sign_upload_file_preview_url(upload.id, upload.extension)}
+        return stored_dataset_icon_info(raw_icon_info)
+    return icon.with_icon_url(sign_upload_file_preview_url(upload.id, upload.extension)).stored()
 
 
 def _dataset_detail_values(dataset: Dataset, prefetch: DatasetDetailPrefetch) -> DatasetDetailRecord:

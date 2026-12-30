@@ -4,11 +4,56 @@ Timestamps remain datetimes until transport serialization. JSON configuration
 objects retain their stored keys; this boundary does not apply response defaults.
 """
 
+from __future__ import annotations
+
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import NamedTuple, NotRequired, TypedDict
 
-from pydantic import JsonValue
+from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, ValidationError
+
+
+class DatasetIconInfo(BaseModel):
+    """Stored knowledge-base icon metadata, preserving unknown legacy keys."""
+
+    model_config = ConfigDict(extra="allow")
+
+    icon_type: str | None = None
+    icon: str | None = None
+    icon_background: str | None = None
+    icon_url: str | None = None
+
+    @classmethod
+    def from_stored(cls, raw: object) -> DatasetIconInfo | None:
+        try:
+            return cls.model_validate(raw)
+        except ValidationError:
+            return None
+
+    @property
+    def image_file_id(self) -> str | None:
+        if self.icon_type != "image":
+            return None
+        return self.icon or None
+
+    def with_icon_url(self, icon_url: str | None) -> DatasetIconInfo:
+        return self.model_copy(update={"icon_url": icon_url})
+
+    def stored(self) -> dict[str, JsonValue]:
+        return self.model_dump(exclude_unset=True)
+
+
+_DATASET_ICON_MAPPING_ADAPTER = TypeAdapter(dict[str, JsonValue])
+
+
+def stored_dataset_icon_info(raw: object) -> dict[str, JsonValue] | None:
+    """Return a JSON mapping for legacy icon payloads; None means no stored icon."""
+    if raw is None:
+        return None
+    try:
+        return _DATASET_ICON_MAPPING_ADAPTER.validate_python(raw)
+    except ValidationError:
+        return None
 
 
 class DatasetTagRecord(TypedDict):
