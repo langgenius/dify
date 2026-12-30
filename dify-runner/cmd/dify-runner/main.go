@@ -18,6 +18,7 @@ import (
 	"github.com/langgenius/dify/dify-runner/internal/revision"
 	"github.com/langgenius/dify/dify-runner/internal/worker"
 	"google.golang.org/grpc"
+	_ "google.golang.org/grpc/balancer/roundrobin"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/credentials/local"
@@ -104,7 +105,9 @@ func main() {
 			log.Fatal(err)
 		}
 		conn, err := grpc.NewClient(
-			"passthrough:///"+target,
+			"runtime-dns:///"+target,
+			grpc.WithResolvers(runtimeDNS{}),
+			grpc.WithDefaultServiceConfig(`{"loadBalancingConfig":[{"round_robin":{}}]}`),
 			grpc.WithTransportCredentials(transportCreds),
 			grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(8<<20)),
 		)

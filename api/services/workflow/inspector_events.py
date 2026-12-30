@@ -141,6 +141,20 @@ def publish_node_changed(*, workflow_run_id: str, node_id: str, status: str) -> 
     _publish(InspectorMessage(kind="node_changed", workflow_run_id=workflow_run_id, node_id=node_id, status=status))
 
 
+def publish_nodes_changed(*, workflow_run_id: str, changes: list[tuple[str, str]]) -> None:
+    """Send committed node deltas in order, with one Redis round trip per batch."""
+    if not changes:
+        return
+    try:
+        with redis_client.pipeline(transaction=False) as pipeline:
+            channel = channel_for(workflow_run_id)
+            for node_id, status in changes:
+                pipeline.publish(channel, InspectorMessage("node_changed", workflow_run_id, node_id, status).to_json())
+            pipeline.execute()
+    except Exception:
+        logger.debug("Inspector batch publish failed for %s", workflow_run_id, exc_info=True)
+
+
 def publish_workflow_completed(*, workflow_run_id: str, status: str) -> None:
     """Announce that the workflow run reached a terminal state.
 

@@ -868,6 +868,9 @@ class InnerAPIConfig(BaseSettings):
     APP_RUNNER_ENDPOINT: str | None = Field(
         default=None, description="Stable Application gRPC host:port for CE invocation, stop and replay"
     )
+    APP_RUNNER_DNS_DISCOVERY: bool = Field(
+        default=False, description="Balance shared Runner RPCs across the Ready addresses of a headless Service."
+    )
     APP_RUNNER_ALLOW_INSECURE_CHANNEL: bool = Field(
         default=False,
         description="Allow plaintext gRPC to APP_RUNNER_ENDPOINT on trusted private container networks",

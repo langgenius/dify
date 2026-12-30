@@ -111,7 +111,13 @@ class LocalScheduler(Scheduler):
         target = self._router.resolve_endpoint(routing.ResolveEndpointRequest(scope=scope))
         if not target.endpoint:
             raise ValueError("Missing APP_RUNNER_ENDPOINT")
-        with self._probe_factory(target.endpoint, self._shared_key()) as probe:
+        key = self._shared_key()
+        client = (
+            runner_application(target.endpoint, key, app_id=scope.app_id)
+            if self._probe_factory is runner_application
+            else self._probe_factory(target.endpoint, key)
+        )
+        with client as probe:
             health = probe.health_check()
             if not health.serving or not health.runner_epoch:
                 raise RuntimeError("Runner unavailable")

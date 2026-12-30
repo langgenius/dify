@@ -143,11 +143,13 @@ class RemoteApplication(Application):
     ) -> None:
         self._router: Router = router if router is not None else LocalRouter(session_factory=session_factory)
         self._key = key if key is not None else (lambda: dify_config.INNER_API_KEY or "")
-        self._application_factory = application_factory if application_factory is not None else runner_application
+        self._custom_factory = application_factory
         self._scheduler: Scheduler = (
             scheduler
             if scheduler is not None
-            else LocalScheduler(router=self._router, key=self._key, probe_factory=self._application_factory)
+            else LocalScheduler(
+                router=self._router, key=self._key, probe_factory=application_factory or runner_application
+            )
         )
         self._tenant_id = tenant_id
         self._job_wait = job_wait
@@ -259,6 +261,15 @@ class RemoteApplication(Application):
         finally:
             events.close()
 
+    def _application_factory(
+        self, endpoint: str, key: str, app_id: str = ""
+    ) -> AbstractContextManager[GrpcApplication]:
+        if self._custom_factory is not None:
+            return self._custom_factory(endpoint, key)
+        if not app_id or not dify_config.APP_RUNNER_DNS_DISCOVERY:
+            return runner_application(endpoint, key)
+        return runner_application(endpoint, key, app_id=app_id)
+
     def invoke(self, request: pb.InvokeRequest) -> pb.InvokeResponse:
         target = self._scheduler.ensure_ready(
             routing.EnsureReadyRequest(
@@ -267,7 +278,7 @@ class RemoteApplication(Application):
                 execution_mode=request.execution_mode,
             )
         )
-        with self._application_factory(target.endpoint, self._shared_key()) as application:
+        with self._application_factory(target.endpoint, self._shared_key(), request.app_id) as application:
             response = application.invoke(request)
         return self._enrich_paused_invoke_response(response, request)
 
@@ -282,7 +293,7 @@ class RemoteApplication(Application):
         key = self._shared_key()
         wait = self._job_wait
         if wait is not None:
-            with self._application_factory(target.endpoint, key) as application:
+            with self._application_factory(target.endpoint, key, request.app_id) as application:
                 admitted = application.start(request)
                 if not admitted.accepted or admitted.run_id != request.run_id:
                     raise ValueError("Runner rejected workflow job")
@@ -290,7 +301,7 @@ class RemoteApplication(Application):
         # emit_human_input_event is enabled on HTTP/SSE rendering via dispatch/replay.
 
         def stream() -> Generator[pb.ApplicationEvent]:
-            with self._application_factory(target.endpoint, key) as application:
+            with self._application_factory(target.endpoint, key, request.app_id) as application:
                 if wait is None:
                     yield from application.invoke_stream(request)
                 else:
@@ -692,7 +703,7 @@ class RemoteApplication(Application):
         key = self._shared_key()
 
         def stream() -> Generator[pb.ApplicationEvent]:
-            with self._application_factory(endpoint, key) as application:
+            with self._application_factory(endpoint, key, request.app_id) as application:
                 yield from application.resume_run(request)
 
         return stream()

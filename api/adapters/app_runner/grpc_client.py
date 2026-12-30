@@ -23,6 +23,8 @@ from pydantic import BaseModel, Field
 from configs import dify_config
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 
+from .balancing import ReplicaPool
+
 _CHANNEL_OPTIONS = (
     ("grpc.max_receive_message_length", 8 << 20),
     ("grpc.max_send_message_length", 8 << 20),
@@ -39,16 +41,36 @@ def runtime_credentials(endpoint: str) -> grpc.ChannelCredentials:
 
 _channel_pool_lock = Lock()
 _channel_pool: dict[tuple[str, bool], grpc.Channel] = {}
+_replicas: dict[tuple[str, bool], ReplicaPool] = {}
 
 
 @contextmanager
-def runner_channel(endpoint: str) -> Generator[grpc.Channel]:
+def runner_channel(endpoint: str, *, app_id: str = "") -> Generator[grpc.Channel]:
     """Reuse a thread-safe HTTP/2 gRPC channel per endpoint; plaintext outside loopback requires opt-in."""
     address = urlsplit("//" + endpoint)
     if not address.hostname or not address.port or address.netloc != endpoint or "@" in endpoint:
         raise ValueError("Invalid runtime endpoint")
     insecure = address.hostname != "127.0.0.1" and dify_config.APP_RUNNER_ALLOW_INSECURE_CHANNEL
     pool_key = (endpoint, insecure)
+    if dify_config.APP_RUNNER_DNS_DISCOVERY and address.hostname != "127.0.0.1":
+        host = address.hostname
+
+        def connect(addr: str) -> grpc.Channel:
+            # Authenticate the configured Service, never the transient Pod IP.
+            options = (*_CHANNEL_OPTIONS, ("grpc.default_authority", host))
+            if insecure:
+                return grpc.insecure_channel(addr, options=options)
+            return grpc.secure_channel(
+                addr, runtime_credentials(endpoint), options=(*options, ("grpc.ssl_target_name_override", host))
+            )
+
+        with _channel_pool_lock:
+            if pool_key not in _replicas:
+                _replicas[pool_key] = ReplicaPool(host, address.port, connect)
+            pool = _replicas[pool_key]
+        with pool.acquire(app_id) as channel:
+            yield channel
+        return
     with _channel_pool_lock:
         channel = _channel_pool.get(pool_key)
         if channel is None:
@@ -133,9 +155,9 @@ class GrpcApplication:
 
 
 @contextmanager
-def runner_application(endpoint: str, key: str) -> Generator[GrpcApplication]:
+def runner_application(endpoint: str, key: str, *, app_id: str = "") -> Generator[GrpcApplication]:
     """Open a trusted Application channel for one call or stream."""
-    with runner_channel(endpoint) as channel:
+    with runner_channel(endpoint, app_id=app_id) as channel:
         yield GrpcApplication(channel, key=key)
 
 
@@ -175,7 +197,7 @@ def resume_checkpoint(
             invoke_from=InvokeFrom.SERVICE_API,
         ),
     )
-    with runner_channel(endpoint) as channel:
+    with runner_channel(endpoint, app_id=app_id) as channel:
         application = GrpcApplication(channel, key=key, timeout=5)
         with closing(application.resume_run(request)) as events:
             if next(events).WhichOneof("event") != WorkflowEventName.WORKFLOW_STARTED:

@@ -133,7 +133,7 @@ class DifyAPISQLAlchemyWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecut
     def save_nodes(self, run: Run, nodes: list[NodeResult], *, policy: RuntimePolicy) -> None:
         """Serialize batches against FinishRun. Repeated identical results are safe; conflicts roll back the batch."""
         from repositories.app_runtime.nodes import _NodeBatch
-        from services.workflow.inspector_events import publish_node_changed
+        from services.workflow.inspector_events import publish_nodes_changed
 
         changed = []
         with self._session_maker.begin() as session:
@@ -145,8 +145,9 @@ class DifyAPISQLAlchemyWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecut
                 if batch.stage(session, item):
                     changed.append(item)
 
-        for item in changed:
-            publish_node_changed(workflow_run_id=run.run_id, node_id=item.node_id, status=item.status.value)
+        publish_nodes_changed(
+            workflow_run_id=run.run_id, changes=[(item.node_id, item.status.value) for item in changed]
+        )
 
     def load_nodes(self, run: Run, after: int, limit: int) -> list[NodeResult]:
         """Read one page of standalone execution metadata after an exclusive start index."""

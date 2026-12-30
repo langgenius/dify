@@ -79,6 +79,18 @@ def test_publish_node_changed_writes_to_run_channel() -> None:
     assert msg.status == "running"
 
 
+def test_batch_preserves_order_and_does_not_propagate_publish_failure() -> None:
+    with patch.object(inspector_events, "redis_client") as client:
+        pipeline = client.pipeline.return_value.__enter__.return_value
+        pipeline.execute.side_effect = ConnectionError()
+        inspector_events.publish_nodes_changed(workflow_run_id="run", changes=[("a", "succeeded"), ("b", "failed")])
+        assert [InspectorMessage.from_json(call.args[1]) for call in pipeline.publish.call_args_list] == [
+            InspectorMessage("node_changed", "run", "a", "succeeded"),
+            InspectorMessage("node_changed", "run", "b", "failed"),
+        ]
+        pipeline.execute.assert_called_once()
+
+
 def test_publish_workflow_completed_emits_terminal_message() -> None:
     fake_redis = MagicMock()
     with patch.object(inspector_events, "redis_client", fake_redis):

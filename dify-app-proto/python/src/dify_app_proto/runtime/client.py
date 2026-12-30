@@ -9,6 +9,7 @@ from dify_app_proto.runtime.v1 import runtime_pb2_grpc as runtime
 
 _MAX_MESSAGE_BYTES = 8 << 20
 _CHANNEL_OPTIONS = (
+    ("grpc.lb_policy_name", "round_robin"),
     ("grpc.max_receive_message_length", _MAX_MESSAGE_BYTES),
     ("grpc.max_send_message_length", _MAX_MESSAGE_BYTES),
 )

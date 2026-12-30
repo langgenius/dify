@@ -461,9 +461,17 @@ func (s *Server) run(ctx context.Context, r *session, req *app.InvokeRequest) ([
 			return nil, err
 		}
 	}
+	if s.shared {
+		defer func() {
+			r.writer.mu.Lock()
+			defer r.writer.mu.Unlock()
+			if r.writer.timer != nil {
+				s.flush(r)
+			}
+		}()
+	}
 	return s.executor.Run(ctx, req, bundle, func(kind string, data []byte) {
-		r.emit(kind, data)
-		s.publish(r, false)
+		s.emit(r, kind, data)
 	}, func() error { return r.seal(ctx) })
 }
 

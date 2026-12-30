@@ -3,6 +3,7 @@ package endpoint
 import (
 	"context"
 	"log"
+	"sync"
 	"time"
 
 	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
@@ -22,10 +23,72 @@ func (s *Server) hostContext(ctx context.Context) context.Context {
 // One producer per execution, fenced by SQL admission. Never hold a session
 // or server mutex during host I/O. Send only new text and immutable events.
 type replayWriter struct {
+	mu                sync.Mutex // serialize timer flushes with the producer, never taken by readers
+	timer             *time.Timer
+	bytes             int
 	seq               uint64
 	answer, reasoning int
 	initialized       bool
 	failed            bool
+}
+
+const (
+	replayBatchSize  = 32
+	replayBatchBytes = 256 << 10
+	replayDelay      = 10 * time.Millisecond
+)
+
+// The admission snapshot must be readable before Start returns. Subsequent
+// deltas can share a cursor commit, even when the producer goes idle.
+func (s *Server) emit(r *session, kind string, payload []byte) {
+	if !s.shared {
+		r.emit(kind, payload)
+		return
+	}
+	w := &r.writer
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.timer != nil && w.bytes+len(payload) >= replayBatchBytes {
+		s.flush(r)
+	}
+	r.emit(kind, payload)
+	if w.failed {
+		return
+	}
+	if !w.initialized {
+		s.publish(r, false)
+		return
+	}
+	r.mu.Lock()
+	n := r.state.LastSeq - w.seq
+	r.mu.Unlock()
+	if n == 0 {
+		return
+	}
+	w.bytes += len(payload)
+	if n >= replayBatchSize || w.bytes >= replayBatchBytes {
+		s.flush(r)
+	} else if w.timer == nil {
+		w.timer = time.AfterFunc(replayDelay, func() {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			if w.timer != nil {
+				s.flush(r)
+			}
+		})
+	}
+}
+
+// Called with writer.mu held. Drain before finish can evict pending events
+// from the bounded ring or expose terminal state to a nonterminal flush.
+func (s *Server) flush(r *session) {
+	w := &r.writer
+	if w.timer != nil {
+		w.timer.Stop()
+		w.timer = nil
+	}
+	w.bytes = 0
+	s.publish(r, false)
 }
 
 func (s *Server) publish(r *session, terminal bool) {
