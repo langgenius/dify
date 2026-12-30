@@ -20,6 +20,7 @@ from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunC
 from core.app.file_access import FileAccessScope, bind_file_access_scope, grant_retriever_segment_access
 from core.app.llm.model_access import DifyCredentialsProvider, DifyModelFactory
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
+from core.errors.error import InsufficientHostedCreditsError
 from core.helper.ssrf_proxy import graphon_ssrf_proxy
 from core.llm_generator.output_parser.errors import OutputParserError
 from core.llm_generator.output_parser.structured_output import _parse_structured_output
@@ -1410,6 +1411,55 @@ class TestNodeRuntimeCases:
 
         reservation.commit.assert_called_once_with(usage)
         reservation.release.assert_not_called()
+
+    @staticmethod
+    def test_dify_prepared_polling_llm_uses_custom_executor_when_hosted_reservation_is_denied(
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        running_result = _running_polling_result()
+        plugin_runtime = _plugin_model_runtime()
+        start_llm_polling = Mock(return_value=running_result)
+        check_llm_polling = Mock(return_value=running_result)
+        monkeypatch.setattr(plugin_runtime, "start_llm_polling", start_llm_polling)
+        monkeypatch.setattr(plugin_runtime, "check_llm_polling", check_llm_polling)
+        model_schema = _build_model_schema(features=[ModelFeature.POLLING])
+        hosted_instance = _QuotaManagedModelInstanceStub(model_schema=model_schema, model_runtime=plugin_runtime)
+        hosted_instance.credentials = {"api_key": "hosted"}
+        hosted_instance.reserve_quota.side_effect = InsufficientHostedCreditsError("Insufficient credits remaining")
+        custom_instance = Mock(spec=ModelInstance)
+        custom_instance.credentials = {"api_key": "custom"}
+
+        def prepare_invocation(request_metadata: Mapping[str, object] | None) -> object:
+            """Mimic HostedCreditFallbackModelInstance: a denied reservation yields the custom executor."""
+            try:
+                return hosted_instance._reserve_quota_for_request(request_metadata)
+            except InsufficientHostedCreditsError:
+                return custom_instance
+
+        monkeypatch.setattr(hosted_instance, "_prepare_invocation", prepare_invocation)
+        prepared = DifyPreparedPollingLLM(hosted_instance)
+
+        _start_polling(prepared)
+        prepared.check_llm_polling(plugin_state={"task_id": "poll-1"})
+        prepared.finalize_llm_polling()
+
+        start_llm_polling.assert_called_once_with(
+            provider="langgenius/openai/openai",
+            model="gpt-4o-mini",
+            credentials={"api_key": "custom"},
+            prompt_messages=[],
+            model_parameters={},
+            tools=None,
+            stop=None,
+            json_schema=None,
+        )
+        check_llm_polling.assert_called_once_with(
+            provider="langgenius/openai/openai",
+            model="gpt-4o-mini",
+            credentials={"api_key": "custom"},
+            plugin_state={"task_id": "poll-1"},
+        )
+        hosted_instance.reserve_quota.assert_called_once()
 
     @staticmethod
     def test_dify_prepared_polling_llm_releases_reservation_when_success_has_no_result(
