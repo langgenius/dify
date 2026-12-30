@@ -15,10 +15,13 @@ from repositories.knowledge.document_query_repository import get_document_proces
 from services.entities.file_access import FileAccessScopeView
 
 _FILE_ID = r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}"
+# An existing query ends where the URL ends: at the first character a signed query never contains (they only
+# hold letters, digits and -_%=&), so a comma, CJK text or another link written straight after the URL is kept.
+_QUERY_PATTERN = r"(?:\?[A-Za-z0-9_%=&\-]*)?"
 SEGMENT_FILE_LINK = re.compile(
     rf"/files/(?:(?P<upload>{_FILE_ID})/(?P<preview>image-preview|file-preview)"
     rf"|tools/(?P<tool>{_FILE_ID})\.(?P<extension>[a-zA-Z0-9]+))"
-    r"(?:\?[^\s)\"'<>]*)?"
+    f"{_QUERY_PATTERN}"
 )
 
 

@@ -1,6 +1,9 @@
 """Behavioral and architecture regressions for explicit knowledge reads."""
 
 import ast
+import base64
+import hashlib
+import hmac
 import json
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -63,7 +66,8 @@ from services.knowledge.dataset_read_service import (
     get_dataset_queries,
     get_document_metadata_details,
 )
-from services.knowledge.segments.adapters import sign_segment_content
+from services.knowledge.segments.adapters import sign_segment_content, sign_segment_text
+from tests.helpers.unit.config_override import apply_config_overrides
 
 
 def _dataset() -> Dataset:
@@ -290,6 +294,85 @@ def test_signing_handles_uppercase_ids_and_ignores_malformed_links(sqlite_sessio
     with _queries(sqlite_session) as queries:
         assert _sign_authorized_segment(_segment(malformed), session=sqlite_session) == malformed
     assert queries == []
+
+
+_SIGN_TIME = 1700000000
+_SIGN_NONCE = "01" * 16
+_FILE_A = "0a0a0a0a-0000-4000-8000-00000000000a"
+_FILE_B = "0b0b0b0b-0000-4000-8000-00000000000b"
+_TOOL_FILE = "0c0c0c0c-0000-4000-8000-00000000000c"
+
+
+def _signed_url(path: str, *, sign_kind: str, file_id: str) -> str:
+    """Return ``path`` with the query ``sign_segment_text`` builds under the frozen clock, nonce and secret key."""
+    data_to_sign = f"{sign_kind}|{file_id}|{_SIGN_TIME}|{_SIGN_NONCE}"
+    sign = hmac.new(b"unit-secret", data_to_sign.encode(), hashlib.sha256).digest()
+    return f"{path}?timestamp={_SIGN_TIME}&nonce={_SIGN_NONCE}&sign={base64.urlsafe_b64encode(sign).decode()}"
+
+
+_SIGNED_FILE_A = _signed_url(f"/files/{_FILE_A}/file-preview", sign_kind="file-preview", file_id=_FILE_A)
+_SIGNED_IMAGE_B = _signed_url(f"/files/{_FILE_B}/image-preview", sign_kind="image-preview", file_id=_FILE_B)
+_SIGNED_TOOL_FILE = _signed_url(f"/files/tools/{_TOOL_FILE}.png", sign_kind="file-preview", file_id=_TOOL_FILE)
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        pytest.param(
+            f"![a](/files/{_FILE_A}/file-preview) ![b](/files/{_FILE_B}/image-preview)",
+            f"![a]({_SIGNED_FILE_A}) ![b]({_SIGNED_IMAGE_B})",
+            id="file-preview-before-image-preview",
+        ),
+        pytest.param(
+            f"![t](/files/tools/{_TOOL_FILE}.png) then ![a](/files/{_FILE_A}/file-preview)",
+            f"![t]({_SIGNED_TOOL_FILE}) then ![a]({_SIGNED_FILE_A})",
+            id="tool-file-before-file-preview",
+        ),
+        pytest.param(
+            f"![a](/files/{_FILE_A}/file-preview?timestamp=0&nonce=old&sign=old)",
+            f"![a]({_SIGNED_FILE_A})",
+            id="file-preview-with-existing-query",
+        ),
+        pytest.param(
+            f"![b](/files/{_FILE_B}/image-preview?timestamp=0&nonce=old&sign=old)",
+            f"![b]({_SIGNED_IMAGE_B})",
+            id="image-preview-with-existing-query",
+        ),
+        pytest.param(
+            f"see /files/{_FILE_A}/file-preview?timestamp=0&nonce=old&sign=old, then more",
+            f"see {_SIGNED_FILE_A}, then more",
+            id="comma-after-link-with-query",
+        ),
+        pytest.param(
+            f"/files/{_FILE_B}/image-preview?timestamp=0&nonce=old&sign=old图片说明",
+            f"{_SIGNED_IMAGE_B}图片说明",
+            id="cjk-text-after-link-with-query",
+        ),
+        pytest.param(
+            f"<td>/files/tools/{_TOOL_FILE}.png?timestamp=0&nonce=old&sign=old</td>"
+            f"<td>/files/{_FILE_A}/file-preview?timestamp=0&nonce=old&sign=old</td>",
+            f"<td>{_SIGNED_TOOL_FILE}</td><td>{_SIGNED_FILE_A}</td>",
+            id="adjacent-links-with-queries",
+        ),
+    ],
+)
+def test_sign_segment_text_signs_each_link_once_in_place(
+    monkeypatch: pytest.MonkeyPatch, content: str, expected: str
+) -> None:
+    """Test every file link gets exactly one fresh signed query and the text between links is untouched."""
+    monkeypatch.setattr("services.knowledge.segments.adapters.time.time", lambda: _SIGN_TIME)
+    monkeypatch.setattr("services.knowledge.segments.adapters.os.urandom", lambda _: b"\x01" * 16)
+    monkeypatch.setattr("core.tools.signature.time.time", lambda: _SIGN_TIME)
+    monkeypatch.setattr("core.tools.signature.os.urandom", lambda _: b"\x01" * 16)
+    apply_config_overrides(monkeypatch, SECRET_KEY="unit-secret")
+
+    sign_content = sign_segment_text(
+        content,
+        allowed_uploads={_FILE_A, _FILE_B},
+        allowed_tools={_TOOL_FILE},
+    )
+
+    assert sign_content == expected
 
 
 @pytest.mark.parametrize("content", ["123", "null", "[1]", '{"a":1}', '"text"', "[]", "plain text"])
