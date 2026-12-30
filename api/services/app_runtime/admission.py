@@ -80,25 +80,19 @@ def has_unsupported_env_vars(env_vars_json: str | None, graph_dict: Mapping[str,
 
 
 def has_unsupported_features(features_dict: Mapping[str, Any]) -> bool:
-    """Gate incomplete host features to Embedded fallback."""
-    if (features_dict.get("annotation_reply") or {}).get("enabled"):
-        return True
-    tts = features_dict.get("text_to_speech")
-    if isinstance(tts, Mapping) and tts.get("enabled") and tts.get("autoPlay") == "enabled":
-        return True
+    """Admit all valid workflow/chatflow app features; reject malformed moderation configs lacking a rule type."""
     rule = features_dict.get("sensitive_word_avoidance")
-    return isinstance(rule, Mapping) and bool(rule.get("enabled"))
+    if isinstance(rule, Mapping) and rule.get("enabled"):
+        rule_type = rule.get("type")
+        if not isinstance(rule_type, str) or not rule_type.strip():
+            return True
+    return False
 
 
 def has_enabled_tracing_config(tracing_json: str | None) -> bool:
-    """Fall back to Embedded when app-level Ops Tracing is enabled."""
-    if not tracing_json:
-        return False
-    try:
-        parsed = json.loads(tracing_json)
-    except (TypeError, ValueError):
-        return False
-    return isinstance(parsed, Mapping) and bool(parsed.get("enabled"))
+    """External Ops Tracing is emitted asynchronously by RuntimeHost upon FinishRun."""
+    _ = tracing_json
+    return False
 
 
 def has_remote_url_file_inputs(value: object) -> bool:

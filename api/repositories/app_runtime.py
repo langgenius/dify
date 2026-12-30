@@ -3,19 +3,22 @@
 import hashlib
 import json
 import logging
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from decimal import Decimal
-from typing import cast
+from typing import Any, cast
 from uuid import uuid4
 
 from dify_runner_core.constants import (
     CUSTOM_NOTE_NODE_TYPE,
     FILE_START_VARIABLE_TYPES,
+    SINGLE_CONTAINER_EXECUTION_MODES,
     PauseType,
     RuntimeExecutionMode,
     ToolProviderKind,
 )
 from dify_runner_core.file_reference import resolve_local_file_record_id
+from dify_runner_core.node_factory import prune_single_container_graph
 from dify_runner_core.tool_files import MAX_TEXT_BYTES
 from dify_runner_core.triggers import (
     TRIGGER_PLUGIN_NODE_TYPE,
@@ -28,7 +31,9 @@ from sqlalchemy import ColumnElement, CursorResult, desc, exists, func, or_, sel
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
 from constants import UUID_NIL
+from context.connection_execution import ConnectionExecutionContext
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import (
     AdvancedChatAppGenerateEntity,
@@ -161,9 +166,9 @@ _TRIGGER_TYPE_MAP: dict[str, WorkflowRunTriggeredFrom] = {
 
 
 def _publication(session: Session, revision: Revision, *, lock: bool, invoke_from: str = "") -> Workflow:
-    """Return the current enabled workflow or chatflow; lock the publication pointer on admission."""
+    """Return the selected published workflow or chatflow; lock the app pointer on admission."""
     surface_filters: list[ColumnElement[bool]] = []
-    if invoke_from == InvokeFrom.SERVICE_API:
+    if invoke_from in (InvokeFrom.SERVICE_API, InvokeFrom.OPENAPI):
         surface_filters.append(App.enable_api.is_(True))
     elif invoke_from == InvokeFrom.WEB_APP:
         surface_filters.append(App.enable_site.is_(True))
@@ -200,16 +205,29 @@ def _publication(session: Session, revision: Revision, *, lock: bool, invoke_fro
         App.id == revision.app_id,
         App.mode.in_((AppMode.WORKFLOW, AppMode.ADVANCED_CHAT)),
         App.status == AppStatus.NORMAL,
-        App.workflow_id == revision.revision_id,
+        App.workflow_id.is_not(None),
         *surface_filters,
     )
     # Use FOR SHARE (read=True) so concurrent runs of the same app do not serialize
     # behind Postgres exclusive row locks while still blocking concurrent updates/deletes.
     app = session.scalar(query.with_for_update(read=True) if lock else query)
-    workflow = load_published_workflow(app, session=session) if app else None
+    if app is None:
+        raise MissingPublicationError("Publication unavailable")
+    if app.workflow_id == revision.revision_id:
+        workflow = load_published_workflow(app, session=session)
+    elif invoke_from not in (InvokeFrom.WEB_APP, InvokeFrom.EXPLORE):
+        wf_query = select(Workflow).where(
+            Workflow.id == revision.revision_id,
+            Workflow.app_id == revision.app_id,
+            Workflow.tenant_id == revision.tenant_id,
+            Workflow.version != Workflow.VERSION_DRAFT,
+        )
+        workflow = session.scalar(wf_query.with_for_update(read=True) if lock else wf_query)
+    else:
+        workflow = None
     if workflow is None:
         raise MissingPublicationError("Publication unavailable")
-    expected_type = WorkflowType.CHAT if app and app.mode == AppMode.ADVANCED_CHAT else WorkflowType.WORKFLOW
+    expected_type = WorkflowType.CHAT if app.mode == AppMode.ADVANCED_CHAT else WorkflowType.WORKFLOW
     if workflow.type != expected_type:
         raise MissingPublicationError("Publication unavailable")
     return workflow
@@ -349,9 +367,20 @@ def _require_run_actor(
             return _require_account(session, revision, user_id)
         return _require_explore_account(session, revision, user_id)
     allowed = (
-        (EndUserType.TRIGGER, EndUserType.SERVICE_API, EndUserType.BROWSER)
+        (
+            EndUserType.TRIGGER,
+            EndUserType.SERVICE_API,
+            EndUserType.BROWSER,
+            EndUserType.MCP,
+            EndUserType.OPENAPI,
+        )
         if triggered_from in _TRIGGER_RUN_SOURCES
-        else (EndUserType.SERVICE_API, EndUserType.BROWSER)
+        else (
+            EndUserType.SERVICE_API,
+            EndUserType.BROWSER,
+            EndUserType.MCP,
+            EndUserType.OPENAPI,
+        )
     )
     return _require_actor(session, revision, user_id, allowed_types=allowed)
 
@@ -481,6 +510,8 @@ class SQLRuntimeStore:
         read_only_tools: ToolAllowlist = frozenset(),
         allow_knowledge: bool = False,
         create_approval: CreateApproval | None = None,
+        query_annotation_reply: Callable[[Session, str, Message, str, str, str], dict[str, JsonValue] | None]
+        | None = None,
         allow_sandbox: bool = False,
         allow_http: bool = False,
     ) -> None:
@@ -504,6 +535,7 @@ class SQLRuntimeStore:
         self._read_only_tools = self._policy.read_only_tools
         self._allow_knowledge = self._policy.allow_knowledge
         self._create_approval = create_approval
+        self._query_annotation_reply = query_annotation_reply
         self._allow_sandbox = self._policy.allow_sandbox
         self._allow_http = self._policy.allow_http
 
@@ -1253,6 +1285,11 @@ class SQLRuntimeStore:
             record = session.scalar(select(WorkflowRun).where(*self._owner(run)).with_for_update())
             if not record or not record.graph or record.status != WorkflowExecutionStatus.RUNNING:
                 raise MissingPublicationError("Active run unavailable")
+            is_single_step_run = False
+            try:
+                is_single_step_run = bool(json.loads(record.inputs or "{}").get("__single_container_run__"))
+            except (TypeError, ValueError):
+                is_single_step_run = False
             parents = {n.parent_execution_id for n in nodes if n.parent_execution_id}
             if parents and not (self._allow_tools or self._policy.allow_workflow_tools):
                 raise UnsupportedWorkflowError("Workflow Tool persistence disabled")
@@ -1357,7 +1394,11 @@ class SQLRuntimeStore:
                             workflow_run_id=run.run_id,
                             triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL
                             if caller_id
-                            else WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                            else (
+                                WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP
+                                if is_single_step_run
+                                else WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN
+                            ),
                             triggered_from_workflow_id=caller_id,
                             triggered_from_node_execution_id=item.parent_execution_id or None,
                             node_execution_id=item.execution_id,
@@ -1450,6 +1491,134 @@ class SQLRuntimeStore:
         existing.runner_epoch = owner.runner_epoch if owner else 0
         existing.updated_at = now
 
+    def _resolve_single_container_variables(
+        self,
+        session: Session,
+        workflow: Workflow,
+        user_id: str,
+        container_node_id: str,
+        user_inputs: dict[str, Any],
+    ) -> tuple[bytes, set[str]]:
+        """Resolve mock upstream and draft variables for Studio single_iteration / single_loop runs."""
+        from core.app.apps.workflow_app_runner import (
+            _WorkflowGraphConfig,
+            _WorkflowGraphNodeConfig,
+            inject_default_system_variable_mappings,
+        )
+        from core.workflow.node_factory import resolve_workflow_node_class
+        from core.workflow.system_variables import build_bootstrap_variables, default_system_variables
+        from core.workflow.variable_pool_initializer import add_variables_to_pool
+        from core.workflow.workflow_entry import WorkflowEntry
+        from graphon.file import File
+        from graphon.runtime import VariablePool
+        from graphon.variable_loader import DUMMY_VARIABLE_LOADER
+        from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
+        from services.workflow_draft_variable_service import WorkflowDraftVariableService
+        from services.workflow_node_variables import load_additional_node_variables
+
+        WorkflowDraftVariableService(session).prefill_conversation_variable_default_values(workflow, user_id=user_id)
+        pruned_raw, _ = prune_single_container_graph(workflow.graph_dict, container_node_id)
+        source_graph = _WorkflowGraphConfig.model_validate(pruned_raw)
+        selected_nodes = [_WorkflowGraphNodeConfig.model_validate(n) for n in pruned_raw["nodes"]]
+        graph_config = {
+            **source_graph.to_graph_config(),
+            "nodes": [n.to_graph_node_config() for n in selected_nodes],
+            "edges": [e.model_dump(mode="python", exclude_unset=True) for e in source_graph.edges],
+        }
+        target_node = next((n for n in selected_nodes if n.id == container_node_id), None)
+        if target_node is None:
+            raise UnsupportedWorkflowError("Container node unavailable")
+        node_type = target_node.data.type
+        node_cls = resolve_workflow_node_class(node_type=node_type, node_version=str(target_node.data.version))
+        variable_pool = VariablePool()
+        add_variables_to_pool(
+            variable_pool,
+            build_bootstrap_variables(
+                system_variables=default_system_variables(),
+                environment_variables=workflow.environment_variables,
+            ),
+        )
+        # Load any persisted draft variables directly from the caller's session so no
+        # nested SQLAlchemy connection is opened inside the active StartRun transaction.
+        draft_rows = session.scalars(
+            select(WorkflowDraftVariable).where(
+                WorkflowDraftVariable.app_id == workflow.app_id,
+                WorkflowDraftVariable.user_id == user_id,
+            )
+        ).all()
+        for dv in draft_rows:
+            variable_pool.add((dv.node_id, dv.name), dv.get_value(session=session))
+
+        try:
+            variable_mapping: dict[str, Sequence[str]] = dict(
+                node_cls.extract_variable_selector_to_variable_mapping(
+                    graph_config=graph_config,
+                    config=target_node.to_typed_node_config(),
+                )
+            )
+        except NotImplementedError:
+            variable_mapping = {}
+        variable_mapping = dict(
+            inject_default_system_variable_mappings(
+                node_id=target_node.id,
+                node_type=node_type,
+                node_data=target_node.data,
+                variable_mapping=variable_mapping,
+            )
+        )
+        node_user_inputs = dict(user_inputs)
+        variable_mapping = dict(
+            load_additional_node_variables(
+                node_config=target_node.to_typed_node_config(),
+                graph_config=graph_config,
+                variable_mapping=variable_mapping,
+                variable_loader=DUMMY_VARIABLE_LOADER,
+                variable_pool=variable_pool,
+                user_inputs=node_user_inputs,
+            )
+        )
+        WorkflowEntry.mapping_user_inputs_to_variable_pool(
+            variable_mapping=variable_mapping,
+            user_inputs=node_user_inputs,
+            variable_pool=variable_pool,
+            tenant_id=workflow.tenant_id,
+        )
+        file_ids: set[str] = set()
+        converter = WorkflowRuntimeTypeConverter()
+
+        def _encode_pool_val(val: Any) -> Any:
+            if isinstance(val, File):
+                ftype = val.type.value if hasattr(val.type, "value") else str(val.type)
+                tm = val.transfer_method.value if hasattr(val.transfer_method, "value") else str(val.transfer_method)
+                out: dict[str, Any] = {"type": ftype, "transfer_method": tm}
+                if val.related_id:
+                    out["upload_file_id"] = val.related_id
+                    if tm == "local_file":
+                        file_ids.add(val.related_id)
+                if val.remote_url and tm == "remote_url":
+                    out["url"] = val.remote_url
+                return out
+            if isinstance(val, list):
+                return [_encode_pool_val(item) for item in val]
+            if isinstance(val, dict):
+                return {str(k): _encode_pool_val(v) for k, v in val.items()}
+            encoded = converter.to_json_encodable({"v": val})
+            return encoded.get("v", val) if isinstance(encoded, dict) else val
+
+        entries: list[list[Any]] = []
+        seen_selectors: set[tuple[str, ...]] = set()
+        for raw_sel in variable_mapping.values():
+            if len(raw_sel) < 2 or raw_sel[0] in ("sys", "env"):
+                continue
+            base_sel = (str(raw_sel[0]), str(raw_sel[1]))
+            if base_sel in seen_selectors:
+                continue
+            seg = variable_pool.get(base_sel)
+            if seg is not None:
+                seen_selectors.add(base_sel)
+                entries.append([list(base_sel), _encode_pool_val(seg.value)])
+        return json.dumps({"entries": entries}, ensure_ascii=False, allow_nan=False).encode(), file_ids
+
     def start(
         self,
         run: Run,
@@ -1464,17 +1633,36 @@ class SQLRuntimeStore:
         invoke_from: str = "",
         trigger_delivery_id: str = "",
         secret_handle_fn: SecretHandleFn | None = None,
+        files_json: str = "[]",
+        connection_context_json: str = "",
+        extras_json: str = "{}",
     ) -> StartRunData:
         """Insert RUNNING once after scoped publication/draft/trigger and actor checks; failures roll back."""
         rev = run.revision
-        is_draft = execution_mode == RuntimeExecutionMode.DRAFT
+        is_single_container = execution_mode in SINGLE_CONTAINER_EXECUTION_MODES
+        is_draft = execution_mode == RuntimeExecutionMode.DRAFT or is_single_container
         effective_invoke = (
             InvokeFrom.DEBUGGER
             if is_draft
             else (InvokeFrom.TRIGGER if trigger_delivery_id else (invoke_from or InvokeFrom.SERVICE_API))
         )
+        parsed_extras: dict[str, JsonValue] = {}
+        if extras_json:
+            raw_ext = json.loads(extras_json)
+            if isinstance(raw_ext, dict):
+                parsed_extras = raw_ext
+        conn_ctx: ConnectionExecutionContext | None = None
+        if connection_context_json:
+            conn_ctx = ConnectionExecutionContext.model_validate_json(connection_context_json)
+            if (conn_ctx.tenant_id, conn_ctx.app_id, conn_ctx.workflow_id) != (
+                rev.tenant_id,
+                rev.app_id,
+                rev.revision_id,
+            ):
+                raise MissingPublicationError("Connection context scope mismatch")
         with self._sessions.begin() as session:
             app_log_created_from: WorkflowAppLogCreatedFrom | None = None
+            web_passport_actor: EndUser | None = None
             if is_draft:
                 workflow = _draft_publication(session, rev, lock=True)
                 account = _require_account(session, rev, run.end_user_id)
@@ -1543,7 +1731,32 @@ class SQLRuntimeStore:
                 trigger_log.workflow_run_id = run.run_id
             elif effective_invoke == InvokeFrom.WEB_APP:
                 workflow = _publication(session, rev, lock=True, invoke_from=InvokeFrom.WEB_APP)
-                actor = _require_actor(session, rev, run.end_user_id, allowed_types=(EndUserType.BROWSER,))
+                if dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED:
+                    from models.account import AccountStatus
+                    from repositories.end_user_execution_lock import lock_end_user
+
+                    locked_actor = lock_end_user(
+                        session,
+                        tenant_id=rev.tenant_id,
+                        app_id=rev.app_id,
+                        end_user_id=run.end_user_id,
+                        exclusive=False,
+                    )
+                    if locked_actor is None or locked_actor.type != EndUserType.BROWSER:
+                        raise MissingPublicationError("Actor unavailable")
+                    if locked_actor.account_id is not None:
+                        active_acc = session.scalar(
+                            select(Account.id).where(
+                                Account.id == locked_actor.account_id,
+                                Account.status.in_((AccountStatus.ACTIVE, AccountStatus.UNINITIALIZED)),
+                            )
+                        )
+                        if active_acc is None:
+                            raise MissingPublicationError("Account unavailable")
+                    actor = locked_actor
+                    web_passport_actor = locked_actor
+                else:
+                    actor = _require_actor(session, rev, run.end_user_id, allowed_types=(EndUserType.BROWSER,))
                 actor_user_id = actor.session_id
                 created_by_role = CreatorUserRole.END_USER
                 triggered_from = WorkflowRunTriggeredFrom.APP_RUN
@@ -1563,9 +1776,42 @@ class SQLRuntimeStore:
                 from_end_user_id = None
                 from_account_id = account.id
                 app_log_created_from = WorkflowAppLogCreatedFrom.INSTALLED_APP
+            elif effective_invoke == InvokeFrom.OPENAPI:
+                workflow = _publication(session, rev, lock=True, invoke_from=InvokeFrom.OPENAPI)
+                maybe_account = session.scalar(
+                    select(Account)
+                    .join(TenantAccountJoin, TenantAccountJoin.account_id == Account.id)
+                    .where(TenantAccountJoin.tenant_id == rev.tenant_id, Account.id == run.end_user_id)
+                )
+                if maybe_account is not None:
+                    actor_user_id = maybe_account.id
+                    created_by_role = CreatorUserRole.ACCOUNT
+                    conv_from_source = ConversationFromSource.CONSOLE
+                    from_end_user_id = None
+                    from_account_id = maybe_account.id
+                else:
+                    actor = _require_actor(
+                        session,
+                        rev,
+                        run.end_user_id,
+                        allowed_types=(EndUserType.OPENAPI, EndUserType.SERVICE_API, EndUserType.BROWSER),
+                    )
+                    actor_user_id = actor.session_id
+                    created_by_role = CreatorUserRole.END_USER
+                    conv_from_source = ConversationFromSource.API
+                    from_end_user_id = run.end_user_id
+                    from_account_id = None
+                triggered_from = WorkflowRunTriggeredFrom.APP_RUN
+                invoke_from_enum = ModelInvokeFrom.OPENAPI
+                app_log_created_from = WorkflowAppLogCreatedFrom.OPENAPI
             elif effective_invoke == InvokeFrom.SERVICE_API:
                 workflow = _publication(session, rev, lock=True, invoke_from=InvokeFrom.SERVICE_API)
-                actor = _require_actor(session, rev, run.end_user_id, allowed_types=(EndUserType.SERVICE_API,))
+                actor = _require_actor(
+                    session,
+                    rev,
+                    run.end_user_id,
+                    allowed_types=(EndUserType.SERVICE_API, EndUserType.MCP),
+                )
                 actor_user_id = actor.session_id
                 created_by_role = CreatorUserRole.END_USER
                 triggered_from = WorkflowRunTriggeredFrom.APP_RUN
@@ -1584,13 +1830,27 @@ class SQLRuntimeStore:
                 }
                 if root_node_id not in node_ids:
                     raise MissingPublicationError("Root node unavailable")
-            publication = self._publication_data(session, workflow, inputs)
+            parsed_inputs = json.loads(inputs or "{}")
+            prepopulated_variables = b""
+            extra_file_ids: set[str] = set()
+            if is_single_container:
+                if not root_node_id:
+                    raise UnsupportedWorkflowError("Single container run requires root_node_id")
+                pruned_graph_dict, _ = prune_single_container_graph(workflow.graph_dict, root_node_id)
+                llm_env_vars = parse_llm_env_vars(workflow._environment_variables)
+                published_dsl(json.dumps(pruned_graph_dict), policy=self._policy, llm_env_vars=llm_env_vars)
+                publication = self._publication_data(session, workflow, None)
+                prepopulated_variables, extra_file_ids = self._resolve_single_container_variables(
+                    session, workflow, run.end_user_id, root_node_id, parsed_inputs
+                )
+            else:
+                publication = self._publication_data(session, workflow, inputs)
             if publication.tools:
                 uploads = self._text_uploads(
                     session, run, set(named_uploads(workflow.graph, inputs).values()), created_by_role=created_by_role
                 )
             else:
-                input_file_ids = self._collect_input_file_ids(workflow.graph, inputs)
+                input_file_ids = self._collect_input_file_ids(workflow.graph, inputs) | extra_file_ids
                 uploads = (
                     self._run_uploads(session, run, input_file_ids, created_by_role=created_by_role)
                     if input_file_ids
@@ -1614,12 +1874,15 @@ class SQLRuntimeStore:
             environment = json.dumps(env_payload, allow_nan=False).encode()
             sys_vars: dict[str, JsonValue] = {"user_id": actor_user_id}
             started_at = naive_utc_now()
-            is_chat = workflow.type == WorkflowType.CHAT
-            parsed_inputs = json.loads(inputs or "{}")
+            is_chat = workflow.type == WorkflowType.CHAT and not is_single_container
             conv_id = ""
             msg_id = ""
             conv_vars_json = b"{}"
             history: list[ChatTurn] = []
+            is_new_conversation = False
+            auto_generate_name = bool(parsed_extras.get("auto_generate_name", True)) and not is_draft
+            short_circuit_response = b""
+            moderation_policy = b""
 
             if is_chat:
                 clean_query = query.replace("\x00", "")
@@ -1627,20 +1890,34 @@ class SQLRuntimeStore:
                     raise ValueError("query is required for chatflow")
                 conversation: Conversation | None = None
                 if conversation_id:
-                    conv_filter = (
-                        Conversation.from_account_id == run.end_user_id
-                        if created_by_role == CreatorUserRole.ACCOUNT
-                        else Conversation.from_end_user_id == run.end_user_id
-                    )
-                    conversation = session.scalar(
-                        select(Conversation).where(
-                            Conversation.id == conversation_id,
-                            Conversation.app_id == rev.app_id,
-                            conv_filter,
-                            Conversation.is_deleted.is_(False),
+                    if web_passport_actor is not None:
+                        from repositories.conversation_access import conversation_owner_scope
+
+                        conversation = session.scalar(
+                            select(Conversation).where(
+                                Conversation.id == conversation_id,
+                                *conversation_owner_scope(rev.app_id, web_passport_actor),
+                                Conversation.is_deleted.is_(False),
+                            )
                         )
-                    )
+                    else:
+                        conv_filter = (
+                            Conversation.from_account_id == run.end_user_id
+                            if created_by_role == CreatorUserRole.ACCOUNT
+                            else Conversation.from_end_user_id == run.end_user_id
+                        )
+                        conversation = session.scalar(
+                            select(Conversation).where(
+                                Conversation.id == conversation_id,
+                                Conversation.app_id == rev.app_id,
+                                conv_filter,
+                                Conversation.is_deleted.is_(False),
+                            )
+                        )
+                    if conversation is None and effective_invoke != InvokeFrom.SERVICE_API:
+                        raise MissingPublicationError("Conversation unavailable")
                 if conversation is None:
+                    is_new_conversation = True
                     conv_name = (clean_query[:20] + "…") if len(clean_query) > 20 else (clean_query or "Draft")
                     conversation = Conversation(
                         app_id=rev.app_id,
@@ -1662,6 +1939,16 @@ class SQLRuntimeStore:
                     )
                     session.add(conversation)
                     session.flush()
+                    if conn_ctx is not None and effective_invoke in (InvokeFrom.WEB_APP, InvokeFrom.EXPLORE):
+                        from services.end_user_connection_execution_adapters import (
+                            initialize_conversation_connections,
+                        )
+
+                        initialize_conversation_connections(
+                            session=session,
+                            context=conn_ctx,
+                            conversation=conversation,
+                        )
                 else:
                     conversation.updated_at = started_at
                 conv_id = conversation.id
@@ -1742,6 +2029,41 @@ class SQLRuntimeStore:
                 session.flush()
                 msg_id = message.id
 
+                mod_cfg = workflow.features_dict.get("sensitive_word_avoidance")
+                if isinstance(mod_cfg, Mapping) and mod_cfg.get("enabled") and mod_cfg.get("type"):
+                    moderation_policy = json.dumps(
+                        {
+                            "enabled": True,
+                            "buffer_size": dify_config.MODERATION_BUFFER_SIZE,
+                            "non_stream_segment_size": dify_config.MODERATION_NON_STREAM_SEGMENT_SIZE,
+                        }
+                    ).encode()
+
+                ann_cfg = workflow.features_dict.get("annotation_reply")
+                if (
+                    not is_draft
+                    and self._query_annotation_reply is not None
+                    and isinstance(ann_cfg, Mapping)
+                    and ann_cfg.get("enabled")
+                ):
+                    hit = self._query_annotation_reply(
+                        session, rev.app_id, message, clean_query, run.end_user_id, str(effective_invoke)
+                    )
+                    if hit is not None:
+                        ann_answer = str(hit.get("answer") or "")
+                        ann_meta = hit.get("chat_metadata") if isinstance(hit.get("chat_metadata"), dict) else {}
+                        message.answer = ann_answer
+                        message.message_metadata = json.dumps(ann_meta, ensure_ascii=False, allow_nan=False)
+                        short_circuit_response = json.dumps(
+                            {
+                                "kind": "annotation_reply",
+                                "answer": ann_answer,
+                                "chat_metadata": ann_meta,
+                            },
+                            ensure_ascii=False,
+                            allow_nan=False,
+                        ).encode()
+
                 sys_vars.update(
                     {
                         "query": clean_query,
@@ -1766,9 +2088,21 @@ class SQLRuntimeStore:
             else:
                 if conversation_id or parent_message_id or query:
                     raise UnsupportedWorkflowError("Only chatflow runs accept conversation fields")
-                run_inputs_json = inputs
+                if is_single_container:
+                    run_inputs_json = json.dumps(
+                        {**parsed_inputs, "__single_container_run__": True},
+                        sort_keys=True,
+                        allow_nan=False,
+                    )
+                else:
+                    run_inputs_json = inputs
 
             system_variables = json.dumps(sys_vars, allow_nan=False).encode()
+            serialized_conn_ctx: str | None = None
+            if conn_ctx is not None:
+                from repositories.entities.workflow_execution import serialize_connection_context
+
+                serialized_conn_ctx = serialize_connection_context(conn_ctx)
             record = WorkflowRun(
                 id=run.run_id,
                 task_id=run.task_id,
@@ -1779,6 +2113,7 @@ class SQLRuntimeStore:
                 version=workflow.version,
                 graph=workflow.graph,
                 inputs=run_inputs_json,
+                connection_context=serialized_conn_ctx,
                 triggered_from=triggered_from,
                 created_by_role=created_by_role,
                 created_by=run.end_user_id,
@@ -1812,6 +2147,12 @@ class SQLRuntimeStore:
                 message_id=msg_id,
                 conversation_variables=conv_vars_json,
                 history=tuple(history),
+                prepopulated_variables=prepopulated_variables,
+                short_circuit_response=short_circuit_response,
+                moderation_policy=moderation_policy,
+                is_new_conversation=is_new_conversation,
+                auto_generate_name=auto_generate_name,
+                extras=parsed_extras,
             )
 
     def load_draft_variables(self, run: Run, node_ids: list[str]) -> dict[str, dict[str, JsonValue]]:

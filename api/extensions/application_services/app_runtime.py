@@ -1,10 +1,12 @@
 """Opt-in local host. The HTTP and Celery entrypoints do not start this server."""
 
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 import grpc
 from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
+from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -16,6 +18,7 @@ from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.runtime import VariablePool
 from libs.datetime_utils import ensure_naive_utc
+from models.model import Message
 from models.workflow import WorkflowRun
 from repositories.app_runtime import SQLRuntimeStore
 from services.app_runtime import (
@@ -26,6 +29,8 @@ from services.app_runtime import (
     LoadAttachmentsFn,
     ModerateInputFn,
     ModerateOutputFn,
+    OnNewConversationFn,
+    OnRunFinishedFn,
     RenderTemplate,
     RetrieveKnowledge,
     Run,
@@ -60,6 +65,10 @@ def build_runtime_server(
     list_metadata_fields: ListMetadataFieldsFn | None = None,
     load_attachments: LoadAttachmentsFn | None = None,
     write_tool_file: WriteToolFileFn | None = None,
+    query_annotation_reply: Callable[[Session, str, Message, str, str, str], dict[str, JsonValue] | None]
+    | None = None,
+    on_new_conversation: OnNewConversationFn | None = None,
+    on_run_finished: OnRunFinishedFn | None = None,
 ) -> grpc.Server:
     """Wire scoped persistence and transport. Missing adapters or an empty allowlist disable tool dispatch."""
     policy = runtime_policy_from_config(
@@ -113,6 +122,7 @@ def build_runtime_server(
             sessions,
             policy=policy,
             create_approval=create_approval if policy.allow_human_input else None,
+            query_annotation_reply=query_annotation_reply,
         ),
         key,
         stream_model,
@@ -130,6 +140,8 @@ def build_runtime_server(
         list_metadata_fields=list_metadata_fields,
         load_attachments=load_attachments,
         write_tool_file=write_tool_file,
+        on_new_conversation=on_new_conversation,
+        on_run_finished=on_run_finished,
     )
     server = grpc.server(ThreadPoolExecutor(max_workers=8), maximum_concurrent_rpcs=32)
     rpc.add_RuntimeDiscoveryServiceServicer_to_server(host, server)

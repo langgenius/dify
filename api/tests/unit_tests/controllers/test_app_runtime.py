@@ -1296,7 +1296,11 @@ def test_route_requires_exact_publication(
         assert select_route({"inputs": {"name": "remote"}}) is not None
         assert select_route({"inputs": {}, "files": [{"id": "file"}]}) is None
         workflow._features = '{"sensitive_word_avoidance":{"enabled":true}}'
-        assert select_route({"inputs": {}}) is None
+        assert select_route({"inputs": {"name": "malformed-mod"}}) is None
+        workflow._features = '{"sensitive_word_avoidance":{"enabled":true,"type":"keywords","config":{"keywords":"bad"}}}'
+        assert select_route({"inputs": {"name": "moderated"}}) is not None
+        model.workflow_id = None
+        assert select_route({"inputs": {"name": "unpublished"}}) is None
 
 
 @pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")

@@ -1260,6 +1260,7 @@ var ModelService_ServiceDesc = grpc.ServiceDesc{
 
 const (
 	KnowledgeService_RetrieveKnowledge_FullMethodName        = "/dify.runtime.v1.KnowledgeService/RetrieveKnowledge"
+	KnowledgeService_RetrieveKnowledgeV2_FullMethodName      = "/dify.runtime.v1.KnowledgeService/RetrieveKnowledgeV2"
 	KnowledgeService_ListMetadataFields_FullMethodName       = "/dify.runtime.v1.KnowledgeService/ListMetadataFields"
 	KnowledgeService_IndexKnowledge_FullMethodName           = "/dify.runtime.v1.KnowledgeService/IndexKnowledge"
 	KnowledgeService_PreviewKnowledgeIndex_FullMethodName    = "/dify.runtime.v1.KnowledgeService/PreviewKnowledgeIndex"
@@ -1271,6 +1272,7 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type KnowledgeServiceClient interface {
 	RetrieveKnowledge(ctx context.Context, in *KnowledgeQuery, opts ...grpc.CallOption) (*KnowledgeResult, error)
+	RetrieveKnowledgeV2(ctx context.Context, in *RetrieveKnowledgeV2Request, opts ...grpc.CallOption) (*RetrieveKnowledgeV2Response, error)
 	ListMetadataFields(ctx context.Context, in *ListMetadataRequest, opts ...grpc.CallOption) (*MetadataFieldsResponse, error)
 	IndexKnowledge(ctx context.Context, in *IndexKnowledgeRequest, opts ...grpc.CallOption) (*IndexKnowledgeResponse, error)
 	PreviewKnowledgeIndex(ctx context.Context, in *IndexKnowledgeRequest, opts ...grpc.CallOption) (*IndexPreviewResponse, error)
@@ -1289,6 +1291,16 @@ func (c *knowledgeServiceClient) RetrieveKnowledge(ctx context.Context, in *Know
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(KnowledgeResult)
 	err := c.cc.Invoke(ctx, KnowledgeService_RetrieveKnowledge_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *knowledgeServiceClient) RetrieveKnowledgeV2(ctx context.Context, in *RetrieveKnowledgeV2Request, opts ...grpc.CallOption) (*RetrieveKnowledgeV2Response, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RetrieveKnowledgeV2Response)
+	err := c.cc.Invoke(ctx, KnowledgeService_RetrieveKnowledgeV2_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1340,6 +1352,7 @@ func (c *knowledgeServiceClient) LoadRetrieverAttachments(ctx context.Context, i
 // for forward compatibility.
 type KnowledgeServiceServer interface {
 	RetrieveKnowledge(context.Context, *KnowledgeQuery) (*KnowledgeResult, error)
+	RetrieveKnowledgeV2(context.Context, *RetrieveKnowledgeV2Request) (*RetrieveKnowledgeV2Response, error)
 	ListMetadataFields(context.Context, *ListMetadataRequest) (*MetadataFieldsResponse, error)
 	IndexKnowledge(context.Context, *IndexKnowledgeRequest) (*IndexKnowledgeResponse, error)
 	PreviewKnowledgeIndex(context.Context, *IndexKnowledgeRequest) (*IndexPreviewResponse, error)
@@ -1356,6 +1369,9 @@ type UnimplementedKnowledgeServiceServer struct{}
 
 func (UnimplementedKnowledgeServiceServer) RetrieveKnowledge(context.Context, *KnowledgeQuery) (*KnowledgeResult, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method RetrieveKnowledge not implemented")
+}
+func (UnimplementedKnowledgeServiceServer) RetrieveKnowledgeV2(context.Context, *RetrieveKnowledgeV2Request) (*RetrieveKnowledgeV2Response, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RetrieveKnowledgeV2 not implemented")
 }
 func (UnimplementedKnowledgeServiceServer) ListMetadataFields(context.Context, *ListMetadataRequest) (*MetadataFieldsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListMetadataFields not implemented")
@@ -1404,6 +1420,24 @@ func _KnowledgeService_RetrieveKnowledge_Handler(srv interface{}, ctx context.Co
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(KnowledgeServiceServer).RetrieveKnowledge(ctx, req.(*KnowledgeQuery))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _KnowledgeService_RetrieveKnowledgeV2_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RetrieveKnowledgeV2Request)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(KnowledgeServiceServer).RetrieveKnowledgeV2(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: KnowledgeService_RetrieveKnowledgeV2_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(KnowledgeServiceServer).RetrieveKnowledgeV2(ctx, req.(*RetrieveKnowledgeV2Request))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1492,6 +1526,10 @@ var KnowledgeService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _KnowledgeService_RetrieveKnowledge_Handler,
 		},
 		{
+			MethodName: "RetrieveKnowledgeV2",
+			Handler:    _KnowledgeService_RetrieveKnowledgeV2_Handler,
+		},
+		{
 			MethodName: "ListMetadataFields",
 			Handler:    _KnowledgeService_ListMetadataFields_Handler,
 		},
@@ -1514,6 +1552,7 @@ var KnowledgeService_ServiceDesc = grpc.ServiceDesc{
 
 const (
 	ToolAndComputeService_InvokeTool_FullMethodName            = "/dify.runtime.v1.ToolAndComputeService/InvokeTool"
+	ToolAndComputeService_InvokeAgentNode_FullMethodName       = "/dify.runtime.v1.ToolAndComputeService/InvokeAgentNode"
 	ToolAndComputeService_AuthorizeFiles_FullMethodName        = "/dify.runtime.v1.ToolAndComputeService/AuthorizeFiles"
 	ToolAndComputeService_ReadFileStream_FullMethodName        = "/dify.runtime.v1.ToolAndComputeService/ReadFileStream"
 	ToolAndComputeService_WriteToolFileStream_FullMethodName   = "/dify.runtime.v1.ToolAndComputeService/WriteToolFileStream"
@@ -1527,6 +1566,7 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type ToolAndComputeServiceClient interface {
 	InvokeTool(ctx context.Context, in *InvokeToolRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ToolEvent], error)
+	InvokeAgentNode(ctx context.Context, in *InvokeAgentNodeRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[AgentNodeEvent], error)
 	AuthorizeFiles(ctx context.Context, in *AuthorizeFilesRequest, opts ...grpc.CallOption) (*RunFileContext, error)
 	ReadFileStream(ctx context.Context, in *ReadFileRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[FileChunk], error)
 	WriteToolFileStream(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[WriteToolFileChunk, StoredFile], error)
@@ -1562,6 +1602,25 @@ func (c *toolAndComputeServiceClient) InvokeTool(ctx context.Context, in *Invoke
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type ToolAndComputeService_InvokeToolClient = grpc.ServerStreamingClient[ToolEvent]
 
+func (c *toolAndComputeServiceClient) InvokeAgentNode(ctx context.Context, in *InvokeAgentNodeRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[AgentNodeEvent], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &ToolAndComputeService_ServiceDesc.Streams[1], ToolAndComputeService_InvokeAgentNode_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[InvokeAgentNodeRequest, AgentNodeEvent]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type ToolAndComputeService_InvokeAgentNodeClient = grpc.ServerStreamingClient[AgentNodeEvent]
+
 func (c *toolAndComputeServiceClient) AuthorizeFiles(ctx context.Context, in *AuthorizeFilesRequest, opts ...grpc.CallOption) (*RunFileContext, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(RunFileContext)
@@ -1574,7 +1633,7 @@ func (c *toolAndComputeServiceClient) AuthorizeFiles(ctx context.Context, in *Au
 
 func (c *toolAndComputeServiceClient) ReadFileStream(ctx context.Context, in *ReadFileRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[FileChunk], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &ToolAndComputeService_ServiceDesc.Streams[1], ToolAndComputeService_ReadFileStream_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &ToolAndComputeService_ServiceDesc.Streams[2], ToolAndComputeService_ReadFileStream_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1593,7 +1652,7 @@ type ToolAndComputeService_ReadFileStreamClient = grpc.ServerStreamingClient[Fil
 
 func (c *toolAndComputeServiceClient) WriteToolFileStream(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[WriteToolFileChunk, StoredFile], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &ToolAndComputeService_ServiceDesc.Streams[2], ToolAndComputeService_WriteToolFileStream_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &ToolAndComputeService_ServiceDesc.Streams[3], ToolAndComputeService_WriteToolFileStream_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1639,6 +1698,7 @@ func (c *toolAndComputeServiceClient) HttpProxyRequest(ctx context.Context, in *
 // for forward compatibility.
 type ToolAndComputeServiceServer interface {
 	InvokeTool(*InvokeToolRequest, grpc.ServerStreamingServer[ToolEvent]) error
+	InvokeAgentNode(*InvokeAgentNodeRequest, grpc.ServerStreamingServer[AgentNodeEvent]) error
 	AuthorizeFiles(context.Context, *AuthorizeFilesRequest) (*RunFileContext, error)
 	ReadFileStream(*ReadFileRequest, grpc.ServerStreamingServer[FileChunk]) error
 	WriteToolFileStream(grpc.ClientStreamingServer[WriteToolFileChunk, StoredFile]) error
@@ -1657,6 +1717,9 @@ type UnimplementedToolAndComputeServiceServer struct{}
 
 func (UnimplementedToolAndComputeServiceServer) InvokeTool(*InvokeToolRequest, grpc.ServerStreamingServer[ToolEvent]) error {
 	return status.Errorf(codes.Unimplemented, "method InvokeTool not implemented")
+}
+func (UnimplementedToolAndComputeServiceServer) InvokeAgentNode(*InvokeAgentNodeRequest, grpc.ServerStreamingServer[AgentNodeEvent]) error {
+	return status.Errorf(codes.Unimplemented, "method InvokeAgentNode not implemented")
 }
 func (UnimplementedToolAndComputeServiceServer) AuthorizeFiles(context.Context, *AuthorizeFilesRequest) (*RunFileContext, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method AuthorizeFiles not implemented")
@@ -1707,6 +1770,17 @@ func _ToolAndComputeService_InvokeTool_Handler(srv interface{}, stream grpc.Serv
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type ToolAndComputeService_InvokeToolServer = grpc.ServerStreamingServer[ToolEvent]
+
+func _ToolAndComputeService_InvokeAgentNode_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(InvokeAgentNodeRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(ToolAndComputeServiceServer).InvokeAgentNode(m, &grpc.GenericServerStream[InvokeAgentNodeRequest, AgentNodeEvent]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type ToolAndComputeService_InvokeAgentNodeServer = grpc.ServerStreamingServer[AgentNodeEvent]
 
 func _ToolAndComputeService_AuthorizeFiles_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(AuthorizeFilesRequest)
@@ -1826,6 +1900,11 @@ var ToolAndComputeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "InvokeTool",
 			Handler:       _ToolAndComputeService_InvokeTool_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "InvokeAgentNode",
+			Handler:       _ToolAndComputeService_InvokeAgentNode_Handler,
 			ServerStreams: true,
 		},
 		{

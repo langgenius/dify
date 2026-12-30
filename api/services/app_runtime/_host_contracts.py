@@ -668,6 +668,23 @@ type StreamTool = Callable[[Run, TextTool, dict[str, JsonValue]], Iterator[str |
 _HOSTED_TOOL_PROVIDER_TYPES = EXTERNAL_TOOL_PROVIDER_TYPES
 
 
+_NON_WORKSPACE_TOOL_PROVIDERS = frozenset({ToolProviderKind.BUILTIN, ToolProviderKind.PLUGIN})
+_ALLOWED_TOOL_CREDENTIAL_SOURCES = frozenset(
+    {
+        CredentialSource.WORKSPACE,
+        CredentialSource.END_USER,
+        CredentialSource.REUSE_NODE,
+    }
+)
+
+
+def _valid_tool_credential_source(provider_type: object, raw_source: object) -> bool:
+    source = raw_source or CredentialSource.WORKSPACE
+    if source == CredentialSource.WORKSPACE:
+        return True
+    return provider_type in _NON_WORKSPACE_TOOL_PROVIDERS and source in _ALLOWED_TOOL_CREDENTIAL_SOURCES
+
+
 def tool_node_spec(graph: str, node_id: str, source_app_id: str) -> TextTool:
     """Resolve any non-workflow tool node (builtin, plugin, api, mcp) from the saved graph."""
     try:
@@ -681,7 +698,7 @@ def tool_node_spec(graph: str, node_id: str, source_app_id: str) -> TextTool:
         provider_type = data["provider_type"]
         if provider_type not in _HOSTED_TOOL_PROVIDER_TYPES:
             raise ValueError
-        if (data.get("credential_source") or CredentialSource.WORKSPACE) != CredentialSource.WORKSPACE:
+        if not _valid_tool_credential_source(provider_type, data.get("credential_source")):
             raise UnsupportedWorkflowError("Non-workspace tool credential source is unsupported")
         configs = data.get("tool_configurations")
         return TextTool(
@@ -900,6 +917,16 @@ class StartRunData:
     message_id: str = ""
     conversation_variables: bytes = b"{}"
     history: tuple[ChatTurn, ...] = ()
+    prepopulated_variables: bytes = b""
+    short_circuit_response: bytes = b""
+    moderation_policy: bytes = b""
+    is_new_conversation: bool = False
+    auto_generate_name: bool = False
+    extras: dict[str, JsonValue] = field(default_factory=dict)
+
+
+type OnNewConversationFn = Callable[[Run, str, str, str, dict[str, JsonValue]], None]
+type OnRunFinishedFn = Callable[[Run, str, str, int, dict[str, JsonValue]], None]
 
 
 class RuntimeStore(Protocol):
@@ -980,6 +1007,9 @@ class RuntimeStore(Protocol):
         invoke_from: str = "",
         trigger_delivery_id: str = "",
         secret_handle_fn: SecretHandleFn | None = None,
+        files_json: str = "[]",
+        connection_context_json: str = "",
+        extras_json: str = "{}",
     ) -> StartRunData:
         """Recheck publication/draft and actor, insert once and return environment JSON, system vars, and graphs."""
         ...
@@ -1305,7 +1335,7 @@ def published_dsl(
                 )
             )
         ):
-            if (config.get("credential_source") or CredentialSource.WORKSPACE) != CredentialSource.WORKSPACE:
+            if not _valid_tool_credential_source(config.get("provider_type"), config.get("credential_source")):
                 raise UnsupportedWorkflowError("Non-workspace tool credential source is unsupported")
             projected_tool: dict[str, JsonValue] = {
                 k: v

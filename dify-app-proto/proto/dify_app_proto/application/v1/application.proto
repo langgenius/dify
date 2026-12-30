@@ -79,6 +79,9 @@ message InvokeRequest {
   map<string, string> metadata = 20;
   string runtime_endpoint = 21; // Must match the configured host if supplied.
   bool pause_before_start = 22; // Opt-in scheduling handoff before the first node. Requires allow_pause.
+  bytes files_json = 23; // Serialized top-level sys.files descriptors (local_file or remote_url).
+  bytes connection_context_json = 24; // Secret-free serialized ConnectionExecutionContext.
+  bytes extras_json = 25; // Caller options & trace correlation (auto_generate_name, external_trace_id, trace_session_id).
 }
 
 message StartResponse {

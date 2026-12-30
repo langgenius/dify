@@ -423,6 +423,9 @@ def handle(
                                 query=request.query,
                                 runner=runner,
                                 invoke_from=request.actor.invoke_from,
+                                files_json=request.files_json,
+                                connection_context_json=request.connection_context_json,
+                                extras_json=request.extras_json,
                             ),
                             timeout=5,
                         )

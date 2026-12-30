@@ -12,7 +12,11 @@ from dify_app_proto.application.v1.application_pb2 import (
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from dify_app_proto.runtime.v1.runtime_pb2 import StartRunContext
 from dify_runner_core.capabilities import LOCAL_NODES, HostCapabilities
-from dify_runner_core.constants import RuntimeExecutionMode, WorkflowEventName
+from dify_runner_core.constants import (
+    SINGLE_CONTAINER_EXECUTION_MODES,
+    RuntimeExecutionMode,
+    WorkflowEventName,
+)
 from dify_runner_core.graphon_events import graphon_event_to_application_event
 from dify_runner_core.triggers import TRIGGER_NODE_TYPES
 from graphon import dsl
@@ -153,6 +157,24 @@ def execute(
     response_stream_filter_state: str = "",
 ) -> None:
     caps = capabilities if capabilities is not None else HostCapabilities()
+    if context.short_circuit_response_json:
+        short = json.loads(context.short_circuit_response_json)
+        if isinstance(short, dict) and short.get("kind") == "annotation_reply":
+            ans = str(short.get("answer") or "")
+            emit("workflow_started", previous_steps=0)
+            emit(
+                "app_event",
+                event_pb=ApplicationEvent(
+                    event_type=WorkflowEventName.MESSAGE,
+                    message=MessageEvent(id=context.message_id, answer=ans),
+                ),
+            )
+            chat_meta = short.get("chat_metadata") if isinstance(short.get("chat_metadata"), dict) else {}
+            finish_kw: dict[str, object] = {"outputs": {"answer": ans}, "total_steps": 0}
+            if chat_meta:
+                finish_kw["chat_metadata"] = chat_meta
+            emit("workflow_finished", **finish_kw)
+            return
     inputs = json.loads(request.inputs_json or b"{}")
     if not isinstance(inputs, dict):
         raise TypeError("expected input object")
@@ -276,14 +298,40 @@ def execute(
             emit(WorkflowEventName.WORKFLOW_FAILED, error="unsupported node type")
             return
         stream_text = BuiltinNodeTypes.LLM in kinds
-        is_draft = request.execution_mode == RuntimeExecutionMode.DRAFT
+        is_single_container = request.execution_mode in SINGLE_CONTAINER_EXECUTION_MODES
+        is_draft = request.execution_mode == RuntimeExecutionMode.DRAFT or is_single_container
+        root_container_id: str | None = None
+        if is_single_container:
+            from dify_runner_core.node_factory import prune_single_container_graph
+
+            if not request.root_node_id:
+                raise ValueError("Single container execution requires root_node_id")
+            graph, root_container_id = prune_single_container_graph(graph, request.root_node_id)
+            kinds = {node["data"]["type"] for node in graph["nodes"]}
+            stream_text = BuiltinNodeTypes.LLM in kinds
         draft_vars: dict[str, dict[str, object]] = {}
-        if is_draft and request.root_node_id and caps.load_draft_vars is not None:
+        if (
+            request.execution_mode == RuntimeExecutionMode.DRAFT
+            and request.root_node_id
+            and caps.load_draft_vars is not None
+        ):
             loaded_draft = caps.load_draft_vars(rt.LoadDraftVarsRequest())
             for nid, raw_bytes in loaded_draft.variables_json_by_node.items():
                 parsed_node_vars = json.loads(raw_bytes or b"{}")
                 if isinstance(parsed_node_vars, dict):
                     draft_vars[nid] = parsed_node_vars
+        prepopulated_entries: list[tuple[tuple[str, ...], object]] = []
+        if context.prepopulated_variables_json:
+            raw_pre = json.loads(context.prepopulated_variables_json)
+            if isinstance(raw_pre, dict) and isinstance(raw_pre.get("entries"), list):
+                for entry in raw_pre["entries"]:
+                    if (
+                        isinstance(entry, list)
+                        and len(entry) == 2
+                        and isinstance(entry[0], list)
+                        and all(isinstance(s, str) for s in entry[0])
+                    ):
+                        prepopulated_entries.append((tuple(entry[0]), entry[1]))
         if checkpoint:
             from dify_runner_core.node_factory import restore_engine
 
@@ -302,6 +350,7 @@ def execute(
             or has_trigger
             or bool(caps.file_grants)
             or bool(request.root_node_id)
+            or bool(prepopulated_entries)
             or (is_draft and bool(draft_vars))
         ):
             from dify_runner_core.node_factory import chat_engine
@@ -309,10 +358,12 @@ def execute(
             engine = chat_engine(
                 graph,
                 request.revision_id or request.app_id,
-                inputs,
+                {} if is_single_container else inputs,
                 caps,
                 root_node_id=request.root_node_id or None,
+                container_id=root_container_id,
                 draft_vars=draft_vars or None,
+                prepopulated_entries=prepopulated_entries or None,
                 run_id=request.run_id,
                 workflow_tool_limit=context.workflow_call_max_depth or 5,
                 child_listener=child_listener,
@@ -381,10 +432,18 @@ def execute(
     if caps.approval is not None:
         # Reentry completes the same node execution already counted before the wait.
         previous_steps -= 1
-    is_chatflow = not (bundle and bundle.workflow_tools) and "answer" in kinds
+    is_chatflow = (
+        not (bundle and bundle.workflow_tools)
+        and "answer" in kinds
+        and request.execution_mode not in SINGLE_CONTAINER_EXECUTION_MODES
+    )
+    mod_policy = json.loads(context.moderation_policy_json or b"{}")
+    mod_buffer_enabled = isinstance(mod_policy, dict) and bool(mod_policy.get("enabled"))
+    mod_buffer_size = max(1, int(mod_policy.get("buffer_size") or 300)) if isinstance(mod_policy, dict) else 300
     effective_query = request.query
     if (
-        caps.moderate_input is not None
+        is_chatflow
+        and caps.moderate_input is not None
         and not checkpoint
         and not request.pause_before_start
     ):
@@ -395,7 +454,7 @@ def execute(
             )
         )
         if mod.blocked:
-            if is_chatflow and mod.replacement:
+            if mod.replacement:
                 emit("workflow_started", previous_steps=previous_steps)
                 emit(
                     "app_event",
@@ -430,8 +489,26 @@ def execute(
                 error=mod.replacement or mod.reason or "Input blocked by moderation",
             )
             return
-        if mod.reason == "overridden" and is_chatflow:
-            effective_query = mod.replacement
+        if mod.reason == "overridden":
+            replacement_payload: object = None
+            if mod.replacement and mod.replacement.startswith("{"):
+                try:
+                    replacement_payload = json.loads(mod.replacement)
+                except ValueError:
+                    replacement_payload = None
+            if isinstance(replacement_payload, dict) and "query" in replacement_payload:
+                effective_query = str(replacement_payload.get("query") or "")
+                new_inputs = replacement_payload.get("inputs")
+                if isinstance(new_inputs, dict):
+                    start_nodes = [
+                        n["id"] for n in graph["nodes"] if n["data"]["type"] == "start"
+                    ]
+                    owner_nid = start_nodes[0] if start_nodes else ""
+                    if owner_nid:
+                        for k, v in new_inputs.items():
+                            pool.add((owner_nid, k), v)
+            else:
+                effective_query = mod.replacement
             pool.add(("sys", "query"), effective_query)
 
     retriever_resources: list[dict[str, object]] = []
@@ -465,9 +542,77 @@ def execute(
                 meta["retriever_resources"] = list(retriever_resources)
         return meta
 
+    pending_mod_chunks: list[str] = []
+    pending_mod_selector: list[str] = []
+    mod_direct_halted = False
+    emitted_any_answer = bool(previous_answer)
+
+    def _flush_pending_mod_chunks(*, force: bool = False) -> None:
+        nonlocal mod_direct_halted, emitted_any_answer
+        if mod_direct_halted or not pending_mod_chunks:
+            return
+        buffered = "".join(pending_mod_chunks)
+        if not force and len(buffered) < mod_buffer_size:
+            return
+        pending_mod_chunks.clear()
+        if caps.moderate_output is not None:
+            out_mod = caps.moderate_output(rt.ModerateRequest(text=buffered))
+            if out_mod.blocked:
+                mod_direct_halted = True
+                replacement_text = out_mod.replacement or ""
+                answer_parts[:] = [replacement_text]
+                if emitted_any_answer:
+                    emit(
+                        "app_event",
+                        event_pb=ApplicationEvent(
+                            event_type=WorkflowEventName.MESSAGE_REPLACE,
+                            message_replace=MessageEvent(
+                                id=context.message_id,
+                                answer=replacement_text,
+                                reason="output_moderation",
+                            ),
+                        ),
+                    )
+                else:
+                    emitted_any_answer = True
+                    emit(
+                        "app_event",
+                        event_pb=ApplicationEvent(
+                            event_type=WorkflowEventName.MESSAGE,
+                            message=MessageEvent(
+                                id=context.message_id,
+                                answer=replacement_text,
+                            ),
+                        ),
+                    )
+                return
+            if out_mod.reason == "overridden":
+                buffered = out_mod.replacement or ""
+        if buffered:
+            answer_parts.append(buffered)
+            emitted_any_answer = True
+            emit(
+                "app_event",
+                event_pb=ApplicationEvent(
+                    event_type=WorkflowEventName.MESSAGE,
+                    message=MessageEvent(
+                        id=context.message_id,
+                        answer=buffered,
+                        from_variable_selector=list(pending_mod_selector),
+                    ),
+                ),
+            )
+
     def _finalize_chat_answer() -> str:
+        if mod_buffer_enabled:
+            _flush_pending_mod_chunks(force=True)
         final_answer = "".join(answer_parts)
-        if is_chatflow and caps.moderate_output is not None and final_answer:
+        if (
+            not mod_buffer_enabled
+            and is_chatflow
+            and caps.moderate_output is not None
+            and final_answer
+        ):
             out_mod = caps.moderate_output(rt.ModerateRequest(text=final_answer))
             if out_mod.blocked or out_mod.reason == "overridden":
                 final_answer = out_mod.replacement
@@ -522,7 +667,10 @@ def execute(
     )
     paused_node = None
     draft_outputs_by_node: dict[str, dict[str, object]] = {}
-    is_draft_run = request.execution_mode == "draft"
+    is_draft_run = (
+        request.execution_mode == RuntimeExecutionMode.DRAFT
+        or request.execution_mode in SINGLE_CONTAINER_EXECUTION_MODES
+    )
     converter = WorkflowRuntimeTypeConverter()
 
     def _save_draft_outputs() -> None:
@@ -586,19 +734,25 @@ def execute(
                     )
                 )
             elif isinstance(event, NodeRunStreamChunkEvent) and is_chatflow:
-                if event.chunk:
-                    answer_parts.append(event.chunk)
-                    emit(
-                        "app_event",
-                        event_pb=ApplicationEvent(
-                            event_type=WorkflowEventName.MESSAGE,
-                            message=MessageEvent(
-                                id=context.message_id,
-                                answer=event.chunk,
-                                from_variable_selector=list(event.selector),
+                if event.chunk and not mod_direct_halted:
+                    if mod_buffer_enabled:
+                        pending_mod_selector[:] = list(event.selector)
+                        pending_mod_chunks.append(event.chunk)
+                        _flush_pending_mod_chunks(force=False)
+                    else:
+                        answer_parts.append(event.chunk)
+                        emitted_any_answer = True
+                        emit(
+                            "app_event",
+                            event_pb=ApplicationEvent(
+                                event_type=WorkflowEventName.MESSAGE,
+                                message=MessageEvent(
+                                    id=context.message_id,
+                                    answer=event.chunk,
+                                    from_variable_selector=list(event.selector),
+                                ),
                             ),
-                        ),
-                    )
+                        )
             elif isinstance(event, GraphRunSucceededEvent):
                 _save_draft_outputs()
                 _finalize_chat_answer()
@@ -675,6 +829,8 @@ def execute(
             event_stream.close()
         raw_stream.close()
     if paused_node:
+        if is_chatflow and mod_buffer_enabled:
+            _flush_pending_mod_chunks(force=True)
         # Graphon releases its snapshot lock only after the engine iterator drains.
         emit(
             "workflow_paused",

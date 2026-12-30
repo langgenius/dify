@@ -161,7 +161,7 @@ def _validate_published_actor(*, app: App, user: Account | EndUser, invoke_from:
             not isinstance(user, EndUser)
             or user.tenant_id != app.tenant_id
             or user.app_id != app.id
-            or user.type != EndUserType.SERVICE_API
+            or user.type not in (EndUserType.SERVICE_API, EndUserType.MCP)
         ):
             raise ValueError("Invalid Service API actor scope")
         return
@@ -178,6 +178,17 @@ def _validate_published_actor(*, app: App, user: Account | EndUser, invoke_from:
         if not isinstance(user, Account):
             raise ValueError("Invalid Explore actor scope")
         return
+    if invoke_from == InvokeFrom.OPENAPI:
+        if isinstance(user, Account):
+            return
+        if (
+            isinstance(user, EndUser)
+            and user.tenant_id == app.tenant_id
+            and user.app_id == app.id
+            and user.type in (EndUserType.OPENAPI, EndUserType.SERVICE_API, EndUserType.BROWSER)
+        ):
+            return
+        raise ValueError("Invalid OpenAPI actor scope")
     raise ValueError("Unsupported published invoke_from")
 
 
@@ -191,6 +202,9 @@ def workflow_request(
     root_node_id: str | None,
     call_depth: int,
     invoke_from: InvokeFrom = InvokeFrom.SERVICE_API,
+    files_json: bytes = b"",
+    connection_context_json: bytes = b"",
+    extras_json: bytes = b"",
 ) -> pb.InvokeRequest:
     """Snapshot an authorized published invocation before dispatch. Reject mismatched actor or revision."""
     _validate_published_actor(app=app, user=user, invoke_from=invoke_from)
@@ -199,7 +213,7 @@ def workflow_request(
         or workflow.app_id != app.id
         or workflow.version == Workflow.VERSION_DRAFT
         or not run_id
-        or args.get("files")
+        or (args.get("files") and not files_json)
         or not isinstance(args.get("inputs"), Mapping)
     ):
         raise ValueError("Invalid published workflow scope")
@@ -221,6 +235,9 @@ def workflow_request(
             invoke_from=invoke_from,
         ),
         inputs_json=_encode_inputs_json(args["inputs"]),
+        files_json=files_json,
+        connection_context_json=connection_context_json,
+        extras_json=extras_json,
     )
 
 
@@ -232,6 +249,9 @@ def chatflow_request(
     args: Mapping[str, Any],
     run_id: str,
     invoke_from: InvokeFrom = InvokeFrom.SERVICE_API,
+    files_json: bytes = b"",
+    connection_context_json: bytes = b"",
+    extras_json: bytes = b"",
 ) -> pb.InvokeRequest:
     """Snapshot an authorized published chatflow invocation before dispatch."""
     _validate_published_actor(app=app, user=user, invoke_from=invoke_from)
@@ -243,18 +263,23 @@ def chatflow_request(
         or not run_id
         or not isinstance(query, str)
         or not query
-        or args.get("files")
+        or (args.get("files") and not files_json)
         or not isinstance(args.get("inputs"), Mapping)
     ):
         raise ValueError("Invalid published chatflow scope")
     user_from = UserFrom.ACCOUNT if isinstance(user, Account) else UserFrom.END_USER
+    parent_msg_id = (
+        ""
+        if invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.OPENAPI}
+        else str(args.get("parent_message_id") or "")
+    )
     return pb.InvokeRequest(
         app_id=app.id,
         revision_id=workflow.id,
         run_id=run_id,
         execution_mode=RuntimeExecutionMode.NORMAL,
         conversation_id=str(args.get("conversation_id") or ""),
-        parent_message_id=str(args.get("parent_message_id") or ""),
+        parent_message_id=parent_msg_id,
         query=query.replace("\x00", ""),
         allow_pause=True,
         detail_view=_detail_view_for_surface(invoke_from),
@@ -266,6 +291,9 @@ def chatflow_request(
             invoke_from=invoke_from,
         ),
         inputs_json=_encode_inputs_json(args["inputs"]),
+        files_json=files_json,
+        connection_context_json=connection_context_json,
+        extras_json=extras_json,
     )
 
 
@@ -277,6 +305,11 @@ def draft_workflow_request(
     args: Mapping[str, Any],
     run_id: str,
     root_node_id: str | None = None,
+    execution_mode: str = RuntimeExecutionMode.DRAFT,
+    allow_pause: bool = True,
+    files_json: bytes = b"",
+    connection_context_json: bytes = b"",
+    extras_json: bytes = b"",
 ) -> pb.InvokeRequest:
     """Snapshot an authorized Studio draft debugging invocation (workflow or chatflow, full or single-node)."""
     if (
@@ -284,7 +317,7 @@ def draft_workflow_request(
         or workflow.app_id != app.id
         or workflow.version != Workflow.VERSION_DRAFT
         or not run_id
-        or args.get("files")
+        or (args.get("files") and not files_json)
         or not isinstance(args.get("inputs"), Mapping)
     ):
         raise ValueError("Invalid Studio draft scope")
@@ -295,12 +328,12 @@ def draft_workflow_request(
         revision_id=workflow.id,
         generation=generation,
         run_id=run_id,
-        execution_mode=RuntimeExecutionMode.DRAFT,
+        execution_mode=execution_mode,
         root_node_id=root_node_id or "",
         conversation_id=str(args.get("conversation_id") or ""),
         parent_message_id=str(args.get("parent_message_id") or ""),
         query=query.replace("\x00", "") if isinstance(query, str) else "",
-        allow_pause=True,
+        allow_pause=allow_pause,
         detail_view=True,
         actor=pb.ActorContext(
             tenant_id=app.tenant_id,
@@ -310,6 +343,9 @@ def draft_workflow_request(
             invoke_from=InvokeFrom.DEBUGGER,
         ),
         inputs_json=_encode_inputs_json(args["inputs"]),
+        files_json=files_json,
+        connection_context_json=connection_context_json,
+        extras_json=extras_json,
     )
 
 

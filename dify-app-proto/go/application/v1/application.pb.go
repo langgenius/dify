@@ -431,12 +431,15 @@ type InvokeRequest struct {
 	InlineDsl         []byte        `protobuf:"bytes,17,opt,name=inline_dsl,json=inlineDsl,proto3" json:"inline_dsl,omitempty"`
 	TriggerDeliveryId string        `protobuf:"bytes,18,opt,name=trigger_delivery_id,json=triggerDeliveryId,proto3" json:"trigger_delivery_id,omitempty"`
 	// Reserved for future run-scoped authentication. Never put the shared key here.
-	RunToken         string            `protobuf:"bytes,19,opt,name=run_token,json=runToken,proto3" json:"run_token,omitempty"`
-	Metadata         map[string]string `protobuf:"bytes,20,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	RuntimeEndpoint  string            `protobuf:"bytes,21,opt,name=runtime_endpoint,json=runtimeEndpoint,proto3" json:"runtime_endpoint,omitempty"`       // Must match the configured host if supplied.
-	PauseBeforeStart bool              `protobuf:"varint,22,opt,name=pause_before_start,json=pauseBeforeStart,proto3" json:"pause_before_start,omitempty"` // Opt-in scheduling handoff before the first node. Requires allow_pause.
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	RunToken              string            `protobuf:"bytes,19,opt,name=run_token,json=runToken,proto3" json:"run_token,omitempty"`
+	Metadata              map[string]string `protobuf:"bytes,20,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	RuntimeEndpoint       string            `protobuf:"bytes,21,opt,name=runtime_endpoint,json=runtimeEndpoint,proto3" json:"runtime_endpoint,omitempty"`                     // Must match the configured host if supplied.
+	PauseBeforeStart      bool              `protobuf:"varint,22,opt,name=pause_before_start,json=pauseBeforeStart,proto3" json:"pause_before_start,omitempty"`               // Opt-in scheduling handoff before the first node. Requires allow_pause.
+	FilesJson             []byte            `protobuf:"bytes,23,opt,name=files_json,json=filesJson,proto3" json:"files_json,omitempty"`                                       // Serialized top-level sys.files descriptors (local_file or remote_url).
+	ConnectionContextJson []byte            `protobuf:"bytes,24,opt,name=connection_context_json,json=connectionContextJson,proto3" json:"connection_context_json,omitempty"` // Secret-free serialized ConnectionExecutionContext.
+	ExtrasJson            []byte            `protobuf:"bytes,25,opt,name=extras_json,json=extrasJson,proto3" json:"extras_json,omitempty"`                                    // Caller options & trace correlation (auto_generate_name, external_trace_id, trace_session_id).
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *InvokeRequest) Reset() {
@@ -621,6 +624,27 @@ func (x *InvokeRequest) GetPauseBeforeStart() bool {
 		return x.PauseBeforeStart
 	}
 	return false
+}
+
+func (x *InvokeRequest) GetFilesJson() []byte {
+	if x != nil {
+		return x.FilesJson
+	}
+	return nil
+}
+
+func (x *InvokeRequest) GetConnectionContextJson() []byte {
+	if x != nil {
+		return x.ConnectionContextJson
+	}
+	return nil
+}
+
+func (x *InvokeRequest) GetExtrasJson() []byte {
+	if x != nil {
+		return x.ExtrasJson
+	}
+	return nil
 }
 
 type StartResponse struct {
@@ -4007,7 +4031,7 @@ const file_dify_app_proto_application_v1_application_proto_rawDesc = "" +
 	"\auser_id\x18\x03 \x01(\tR\x06userId\x12\x1b\n" +
 	"\tuser_from\x18\x04 \x01(\tR\buserFrom\x12\x1f\n" +
 	"\vinvoke_from\x18\x05 \x01(\tR\n" +
-	"invokeFrom\"\x97\a\n" +
+	"invokeFrom\"\x8f\b\n" +
 	"\rInvokeRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1f\n" +
 	"\vrevision_id\x18\x02 \x01(\tR\n" +
@@ -4040,7 +4064,12 @@ const file_dify_app_proto_application_v1_application_proto_rawDesc = "" +
 	"\trun_token\x18\x13 \x01(\tR\brunToken\x12L\n" +
 	"\bmetadata\x18\x14 \x03(\v20.dify.application.v1.InvokeRequest.MetadataEntryR\bmetadata\x12)\n" +
 	"\x10runtime_endpoint\x18\x15 \x01(\tR\x0fruntimeEndpoint\x12,\n" +
-	"\x12pause_before_start\x18\x16 \x01(\bR\x10pauseBeforeStart\x1a;\n" +
+	"\x12pause_before_start\x18\x16 \x01(\bR\x10pauseBeforeStart\x12\x1d\n" +
+	"\n" +
+	"files_json\x18\x17 \x01(\fR\tfilesJson\x126\n" +
+	"\x17connection_context_json\x18\x18 \x01(\fR\x15connectionContextJson\x12\x1f\n" +
+	"\vextras_json\x18\x19 \x01(\fR\n" +
+	"extrasJson\x1a;\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"e\n" +

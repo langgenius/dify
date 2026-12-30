@@ -27,12 +27,23 @@ class RuntimeExecutionMode(StrEnum):
     NORMAL = "normal"
     DRAFT = "draft"
     RESUME = "resume"
+    SINGLE_ITERATION = "single_iteration"
+    SINGLE_LOOP = "single_loop"
+
+
+SINGLE_CONTAINER_EXECUTION_MODES: frozenset[str] = frozenset(
+    {
+        RuntimeExecutionMode.SINGLE_ITERATION,
+        RuntimeExecutionMode.SINGLE_LOOP,
+    }
+)
 
 
 class RunnerInvokeFrom(StrEnum):
     SERVICE_API = "service-api"
     WEB_APP = "web-app"
     EXPLORE = "explore"
+    OPENAPI = "openapi"
     DEBUGGER = "debugger"
     TRIGGER = "trigger"
 
@@ -42,6 +53,7 @@ PUBLISHED_INVOKE_FROM: frozenset[str] = frozenset(
         RunnerInvokeFrom.SERVICE_API,
         RunnerInvokeFrom.WEB_APP,
         RunnerInvokeFrom.EXPLORE,
+        RunnerInvokeFrom.OPENAPI,
     }
 )
 
@@ -75,6 +87,7 @@ ALL_TOOL_PROVIDER_TYPES: frozenset[str] = EXTERNAL_TOOL_PROVIDER_TYPES | {
 class CredentialSource(StrEnum):
     WORKSPACE = "workspace"
     END_USER = "end_user"
+    REUSE_NODE = "reuse_node"
 
 
 class HttpAuthMode(StrEnum):

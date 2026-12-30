@@ -16,6 +16,7 @@ from dify_runner_core.constants import (
     DEFAULT_ENVIRONMENT_ID,
     INNER_API_KEY_HEADER,
     PUBLISHED_INVOKE_FROM,
+    SINGLE_CONTAINER_EXECUTION_MODES,
     EnvVarValueType,
     PauseType,
     RunnerInvokeFrom,
@@ -37,6 +38,8 @@ from services.app_runtime import (
     ModerateInputFn,
     ModerateOutputFn,
     NodeResult,
+    OnNewConversationFn,
+    OnRunFinishedFn,
     Publication,
     ReadStorage,
     RenderTemplate,
@@ -169,6 +172,8 @@ class RuntimeHost(
         list_metadata_fields: ListMetadataFieldsFn | None = None,
         load_attachments: LoadAttachmentsFn | None = None,
         write_tool_file: WriteToolFileFn | None = None,
+        on_new_conversation: OnNewConversationFn | None = None,
+        on_run_finished: OnRunFinishedFn | None = None,
     ) -> None:
         """Fail closed on a missing key or characters invalid for gRPC metadata."""
         if not key or not key.isascii() or not key.isprintable() or " " in key:
@@ -188,8 +193,11 @@ class RuntimeHost(
         self._list_metadata_fields = list_metadata_fields
         self._load_attachments = load_attachments
         self._write_tool_file = write_tool_file
+        self._on_new_conversation = on_new_conversation
+        self._on_run_finished = on_run_finished
         self._read_storage = read_storage
         self._max_depth = max_depth
+        self._run_extras: dict[str, tuple[str, str, dict[str, JsonValue]]] = {}
 
     def _uploads(self, run: Run, task_id: str, ids: list[str], path: tuple[str, ...], node_id: str) -> list[Upload]:
         """Separate existing local sys.files access from named standalone extractor grants."""
@@ -957,17 +965,25 @@ class RuntimeHost(
             if request.revision_id and request.revision_id != rev.revision_id:
                 raise ValueError("Conflicting revision selectors")
             if (
-                request.execution_mode not in ("", RuntimeExecutionMode.NORMAL, RuntimeExecutionMode.DRAFT)
+                request.execution_mode
+                not in (
+                    "",
+                    RuntimeExecutionMode.NORMAL,
+                    RuntimeExecutionMode.DRAFT,
+                    *SINGLE_CONTAINER_EXECUTION_MODES,
+                )
                 or request.file_ids
             ):
                 raise UnsupportedWorkflowError("Only published and draft workflow/chatflow runs are supported")
             trigger_delivery_id = str(UUID(request.trigger_delivery_id)) if request.trigger_delivery_id else ""
             invoke_from = request.invoke_from
-            if request.execution_mode == RuntimeExecutionMode.DRAFT:
+            if request.execution_mode in (RuntimeExecutionMode.DRAFT, *SINGLE_CONTAINER_EXECUTION_MODES):
                 if trigger_delivery_id:
                     raise UnsupportedWorkflowError("Draft execution does not support trigger_delivery_id")
                 if invoke_from not in ("", RunnerInvokeFrom.DEBUGGER):
                     raise UnsupportedWorkflowError("Draft execution requires debugger invoke_from")
+                if request.execution_mode in SINGLE_CONTAINER_EXECUTION_MODES and not request.root_node_id:
+                    raise ValueError("Single container execution requires root_node_id")
                 if request.root_node_id and len(request.root_node_id) > 255:
                     raise ValueError("Invalid root_node_id")
                 invoke_from = RunnerInvokeFrom.DEBUGGER
@@ -983,6 +999,15 @@ class RuntimeHost(
                 if invoke_from and invoke_from not in PUBLISHED_INVOKE_FROM:
                     raise UnsupportedWorkflowError("Unsupported invoke_from")
                 invoke_from = invoke_from or RunnerInvokeFrom.SERVICE_API
+            if (
+                len(request.files_json) > 262144
+                or len(request.connection_context_json) > 65536
+                or len(request.extras_json) > 65536
+            ):
+                raise ValueError("StartRun auxiliary payload too large")
+            files_str = request.files_json.decode("utf-8") if request.files_json else "[]"
+            conn_ctx_str = request.connection_context_json.decode("utf-8") if request.connection_context_json else ""
+            extras_str = _json_object(request.extras_json) if request.extras_json else "{}"
             owner = _runner_owner(request.runner if request.HasField("runner") else None)
             conv_id = str(UUID(request.conversation_id)) if request.conversation_id else ""
             parent_msg_id = str(UUID(request.parent_message_id)) if request.parent_message_id else ""
@@ -998,7 +1023,23 @@ class RuntimeHost(
                 invoke_from=invoke_from,
                 trigger_delivery_id=trigger_delivery_id,
                 secret_handle_fn=lambda name: secret_handle(self._key, run.run_id, name),
+                files_json=files_str,
+                connection_context_json=conn_ctx_str,
+                extras_json=extras_str,
             )
+            if len(self._run_extras) >= 4096:
+                self._run_extras.pop(next(iter(self._run_extras)), None)
+            self._run_extras[run.run_id] = (started.conversation_id, started.message_id, started.extras)
+            if (
+                self._on_new_conversation is not None
+                and started.is_new_conversation
+                and started.auto_generate_name
+                and started.conversation_id
+                and request.query
+            ):
+                self._on_new_conversation(
+                    run, started.conversation_id, started.message_id, request.query, started.extras
+                )
             return rt.StartRunContext(
                 conversation_id=started.conversation_id,
                 message_id=started.message_id,
@@ -1035,6 +1076,9 @@ class RuntimeHost(
                 environment_variables_json=started.environment,
                 conversation_variables_json=started.conversation_variables,
                 system_variables_json=started.system_variables,
+                prepopulated_variables_json=started.prepopulated_variables,
+                short_circuit_response_json=started.short_circuit_response,
+                moderation_policy_json=started.moderation_policy,
                 authorized_scope=rt.RuntimeScope(
                     tenant_id=rev.tenant_id,
                     app_id=rev.app_id,
@@ -1157,4 +1201,13 @@ class RuntimeHost(
                 ),
                 trigger_delivery_id=trigger_delivery_id,
             )
+            conv_id, msg_id, extras = self._run_extras.pop(run.run_id, ("", "", {}))
+            if self._on_run_finished is not None:
+                self._on_run_finished(
+                    run,
+                    conv_id,
+                    msg_id,
+                    usage.total_tokens if usage is not None else 0,
+                    extras,
+                )
             return rt.Empty()

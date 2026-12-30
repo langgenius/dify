@@ -462,6 +462,11 @@ class KnowledgeServiceStub:
         dify_app_proto.runtime.v1.runtime_pb2.KnowledgeResult,
     ]
 
+    RetrieveKnowledgeV2: grpc.UnaryUnaryMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.RetrieveKnowledgeV2Request,
+        dify_app_proto.runtime.v1.runtime_pb2.RetrieveKnowledgeV2Response,
+    ]
+
     ListMetadataFields: grpc.UnaryUnaryMultiCallable[
         dify_app_proto.runtime.v1.runtime_pb2.ListMetadataRequest,
         dify_app_proto.runtime.v1.runtime_pb2.MetadataFieldsResponse,
@@ -486,6 +491,11 @@ class KnowledgeServiceAsyncStub:
     RetrieveKnowledge: grpc.aio.UnaryUnaryMultiCallable[
         dify_app_proto.runtime.v1.runtime_pb2.KnowledgeQuery,
         dify_app_proto.runtime.v1.runtime_pb2.KnowledgeResult,
+    ]
+
+    RetrieveKnowledgeV2: grpc.aio.UnaryUnaryMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.RetrieveKnowledgeV2Request,
+        dify_app_proto.runtime.v1.runtime_pb2.RetrieveKnowledgeV2Response,
     ]
 
     ListMetadataFields: grpc.aio.UnaryUnaryMultiCallable[
@@ -515,6 +525,13 @@ class KnowledgeServiceServicer(metaclass=abc.ABCMeta):
         request: dify_app_proto.runtime.v1.runtime_pb2.KnowledgeQuery,
         context: _ServicerContext,
     ) -> typing.Union[dify_app_proto.runtime.v1.runtime_pb2.KnowledgeResult, collections.abc.Awaitable[dify_app_proto.runtime.v1.runtime_pb2.KnowledgeResult]]: ...
+
+    @abc.abstractmethod
+    def RetrieveKnowledgeV2(
+        self,
+        request: dify_app_proto.runtime.v1.runtime_pb2.RetrieveKnowledgeV2Request,
+        context: _ServicerContext,
+    ) -> typing.Union[dify_app_proto.runtime.v1.runtime_pb2.RetrieveKnowledgeV2Response, collections.abc.Awaitable[dify_app_proto.runtime.v1.runtime_pb2.RetrieveKnowledgeV2Response]]: ...
 
     @abc.abstractmethod
     def ListMetadataFields(
@@ -553,6 +570,11 @@ class ToolAndComputeServiceStub:
         dify_app_proto.runtime.v1.runtime_pb2.ToolEvent,
     ]
 
+    InvokeAgentNode: grpc.UnaryStreamMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.InvokeAgentNodeRequest,
+        dify_app_proto.runtime.v1.runtime_pb2.AgentNodeEvent,
+    ]
+
     AuthorizeFiles: grpc.UnaryUnaryMultiCallable[
         dify_app_proto.runtime.v1.runtime_pb2.AuthorizeFilesRequest,
         dify_app_proto.runtime.v1.runtime_pb2.RunFileContext,
@@ -587,6 +609,11 @@ class ToolAndComputeServiceAsyncStub:
     InvokeTool: grpc.aio.UnaryStreamMultiCallable[
         dify_app_proto.runtime.v1.runtime_pb2.InvokeToolRequest,
         dify_app_proto.runtime.v1.runtime_pb2.ToolEvent,
+    ]
+
+    InvokeAgentNode: grpc.aio.UnaryStreamMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.InvokeAgentNodeRequest,
+        dify_app_proto.runtime.v1.runtime_pb2.AgentNodeEvent,
     ]
 
     AuthorizeFiles: grpc.aio.UnaryUnaryMultiCallable[
@@ -626,6 +653,13 @@ class ToolAndComputeServiceServicer(metaclass=abc.ABCMeta):
         request: dify_app_proto.runtime.v1.runtime_pb2.InvokeToolRequest,
         context: _ServicerContext,
     ) -> typing.Union[collections.abc.Iterator[dify_app_proto.runtime.v1.runtime_pb2.ToolEvent], collections.abc.AsyncIterator[dify_app_proto.runtime.v1.runtime_pb2.ToolEvent]]: ...
+
+    @abc.abstractmethod
+    def InvokeAgentNode(
+        self,
+        request: dify_app_proto.runtime.v1.runtime_pb2.InvokeAgentNodeRequest,
+        context: _ServicerContext,
+    ) -> typing.Union[collections.abc.Iterator[dify_app_proto.runtime.v1.runtime_pb2.AgentNodeEvent], collections.abc.AsyncIterator[dify_app_proto.runtime.v1.runtime_pb2.AgentNodeEvent]]: ...
 
     @abc.abstractmethod
     def AuthorizeFiles(

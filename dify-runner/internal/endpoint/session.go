@@ -31,6 +31,8 @@ type session struct {
 	pauseID          string
 	formID           string
 	formNode         string
+	formIDs          []string
+	formNodes        []string
 	partialSucceeded bool
 	exceptionsCount  int64
 	totalTokens      int64
@@ -147,7 +149,11 @@ func (r *session) appendLocked(kind string, payload []byte) {
 	}
 	switch kind {
 	case "workflow_paused":
-		reasons, _ := json.Marshal([]json.RawMessage{r.state.PauseReasons[0].PayloadJson})
+		rawReasons := make([]json.RawMessage, 0, len(r.state.PauseReasons))
+		for _, pr := range r.state.PauseReasons {
+			rawReasons = append(rawReasons, pr.PayloadJson)
+		}
+		reasons, _ := json.Marshal(rawReasons)
 		steps := r.countedSteps
 		if r.hasReportedSteps {
 			steps = r.totalSteps
@@ -164,7 +170,11 @@ func (r *session) appendLocked(kind string, payload []byte) {
 		}
 		if r.formID != "" {
 			paused.FormId = proto.String(r.formID)
-			paused.PausedNodes = []string{r.formNode}
+			if len(r.formNodes) > 0 {
+				paused.PausedNodes = slices.Clone(r.formNodes)
+			} else if r.formNode != "" {
+				paused.PausedNodes = []string{r.formNode}
+			}
 		}
 		event.Event = &app.ApplicationEvent_WorkflowPaused{WorkflowPaused: paused}
 	case "workflow_started":
@@ -252,13 +262,16 @@ func (r *session) emit(kind string, payload []byte) {
 	}
 	if kind == "workflow_paused" {
 		var pause struct {
-			ID   string `json:"pause_id"`
-			Form string `json:"form_id"`
-			Node string `json:"node_id"`
+			ID    string   `json:"pause_id"`
+			Form  string   `json:"form_id"`
+			Node  string   `json:"node_id"`
+			Forms []string `json:"form_ids"`
+			Nodes []string `json:"paused_nodes"`
 		}
 		if json.Unmarshal(payload, &pause) == nil {
 			r.pauseID = pause.ID
 			r.formID, r.formNode = pause.Form, pause.Node
+			r.formIDs, r.formNodes = pause.Forms, pause.Nodes
 		}
 		return
 	}
@@ -396,14 +409,32 @@ func (r *session) finish(outputs []byte, err error) {
 	case r.pauseID != "":
 		r.state.Status, kind = "PAUSED", "workflow_paused"
 		r.finishedAt = 0
-		fields := map[string]string{"pause_id": r.pauseID, "type": "scheduled_pause"}
-		if r.formID != "" {
-			fields["type"], fields["form_id"], fields["node_id"], fields["form_version"] = "hitl_required", r.formID, r.formNode, "2"
-		}
-		reason, _ := json.Marshal(fields)
-		r.state.PauseReasons = []*app.PauseReason{{PauseType: fields["type"], NodeId: r.formNode, PayloadJson: reason}}
-		if r.formNode != "" {
-			r.state.PausedNodes = []string{r.formNode}
+		if len(r.formIDs) > 1 && len(r.formIDs) == len(r.formNodes) {
+			r.state.PauseReasons = make([]*app.PauseReason, 0, len(r.formIDs))
+			for idx, fid := range r.formIDs {
+				nid := r.formNodes[idx]
+				fields := map[string]string{
+					"pause_id": r.pauseID, "type": "hitl_required",
+					"form_id": fid, "node_id": nid, "form_version": "2",
+				}
+				reason, _ := json.Marshal(fields)
+				r.state.PauseReasons = append(r.state.PauseReasons, &app.PauseReason{
+					PauseType: "hitl_required", NodeId: nid, PayloadJson: reason,
+				})
+			}
+			r.state.PausedNodes = slices.Clone(r.formNodes)
+		} else {
+			fields := map[string]string{"pause_id": r.pauseID, "type": "scheduled_pause"}
+			if r.formID != "" {
+				fields["type"], fields["form_id"], fields["node_id"], fields["form_version"] = "hitl_required", r.formID, r.formNode, "2"
+			}
+			reason, _ := json.Marshal(fields)
+			r.state.PauseReasons = []*app.PauseReason{{PauseType: fields["type"], NodeId: r.formNode, PayloadJson: reason}}
+			if len(r.formNodes) > 0 {
+				r.state.PausedNodes = slices.Clone(r.formNodes)
+			} else if r.formNode != "" {
+				r.state.PausedNodes = []string{r.formNode}
+			}
 		}
 	default:
 		if r.partialSucceeded {

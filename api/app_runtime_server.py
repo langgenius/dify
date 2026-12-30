@@ -1,8 +1,11 @@
 """Local CE runtime host authenticated with the API's configured INNER_API_KEY."""
 
 import argparse
+import hashlib
 import ipaddress
+import json
 import logging
+import threading
 from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
@@ -223,6 +226,9 @@ def main() -> None:
         moderate_output=build_output_moderator(app, sessions),
         list_metadata_fields=build_list_metadata_fields(sessions),
         write_tool_file=build_write_tool_file(app, sessions),
+        query_annotation_reply=build_annotation_reply_lookup(app),
+        on_new_conversation=build_conversation_name_generator(app, sessions),
+        on_run_finished=build_trace_finisher(app, sessions),
     )
     bind_host = f"[{args.listen}]" if ":" in args.listen and not args.listen.startswith("[") else args.listen
     bind_addr = f"{bind_host}:{args.port}"
@@ -411,8 +417,174 @@ def _load_moderation_rule(sessions: sessionmaker[Session], run: Run) -> tuple[st
     return rule_type, config if isinstance(config, dict) else {}
 
 
+def build_annotation_reply_lookup(app: Flask):
+    """Match incoming Chatflow queries against configured app annotations inside StartRun."""
+    from core.app.features.annotation_reply.annotation_reply import AnnotationReplyFeature
+    from models.model import App
+    from services.annotation_service import AppAnnotationService
+
+    def lookup(
+        session: Session,
+        app_id: str,
+        message: object,
+        query: str,
+        user_id: str,
+        invoke_from_str: str,
+    ) -> dict[str, JsonValue] | None:
+        app_record = session.get(App, app_id)
+        if app_record is None:
+            return None
+        try:
+            inv = InvokeFrom(invoke_from_str)
+        except ValueError:
+            inv = InvokeFrom.SERVICE_API
+        with app.app_context():
+            annotation = AnnotationReplyFeature().query(
+                app_record=app_record,
+                message=message,  # type: ignore[arg-type]
+                query=query,
+                user_id=user_id,
+                invoke_from=inv,
+                session=session,
+            )
+            if annotation is None:
+                return None
+            reply = AppAnnotationService.get_annotation_reply_by_id(annotation.id, session)
+            author_name = reply[1] if reply and reply[1] is not None else "Dify user"
+            return {
+                "answer": annotation.content,
+                "chat_metadata": {
+                    "annotation_reply": {
+                        "id": annotation.id,
+                        "account": {"id": annotation.account_id, "name": author_name},
+                    }
+                },
+            }
+
+    return lookup
+
+
+def build_conversation_name_generator(app: Flask, sessions: sessionmaker[Session]):
+    """Asynchronously generate first-turn Chatflow conversation titles without blocking StartRun."""
+    from core.llm_generator.llm_generator import LLMGenerator
+    from extensions.ext_redis import redis_client
+    from extensions.tracing import create_trace_scope
+    from models.model import App, Conversation
+
+    def on_new_conversation(
+        run: Run,
+        conversation_id: str,
+        message_id: str,
+        query: str,
+        extras: dict[str, JsonValue],
+    ) -> None:
+        def _worker() -> None:
+            with app.app_context():
+                with sessions() as session:
+                    app_row = session.get(App, run.revision.app_id)
+                    if app_row is None:
+                        return
+                    app_tracing = app_row.tracing
+                trace_scope = create_trace_scope(
+                    tenant_id=run.revision.tenant_id,
+                    app_id=run.revision.app_id,
+                    app_tracing=app_tracing,
+                    user_id=run.end_user_id,
+                    extras=extras,
+                )
+                query_hash = hashlib.md5(query.encode()).hexdigest()[:16]
+                cache_key = f"conv_name:{conversation_id}:{query_hash}"
+                cached = redis_client.get(cache_key)
+                if cached:
+                    name = cached.decode("utf-8")
+                else:
+                    try:
+                        name = LLMGenerator.generate_conversation_name(
+                            run.revision.tenant_id,
+                            query,
+                            conversation_id,
+                            run.revision.app_id,
+                            message_id=message_id or None,
+                            trace_scope=trace_scope,
+                        )
+                        redis_client.setex(cache_key, 3600, name)
+                    except Exception:
+                        name = query[:47] + "..." if len(query) > 50 else query
+                with suppress(Exception), sessions.begin() as session:
+                    current = session.get(Conversation, conversation_id)
+                    if current is not None:
+                        current.name = name
+
+        timer = threading.Timer(0.2, _worker)
+        timer.daemon = True
+        timer.start()
+
+    return on_new_conversation
+
+
+def build_trace_finisher(app: Flask, sessions: sessionmaker[Session]):
+    """Emit WorkflowRunCompleted and MessageCompleted to configured external Ops Tracing providers."""
+    from dify_trace_sdk.events import MessageCompleted, WorkflowRunCompleted
+
+    from extensions.tracing import create_trace_scope
+    from models.model import App, EndUser, Message
+    from models.workflow import WorkflowRun
+
+    def on_run_finished(
+        run: Run,
+        conversation_id: str,
+        message_id: str,
+        total_tokens: int,
+        extras: dict[str, JsonValue],
+    ) -> None:
+        with suppress(Exception), app.app_context():
+            with sessions() as session:
+                app_row = session.get(App, run.revision.app_id)
+                if app_row is None or not app_row.tracing:
+                    return
+                wf_run = session.get(WorkflowRun, run.run_id)
+                if wf_run is None:
+                    return
+                user_id = run.end_user_id
+                end_user = session.get(EndUser, run.end_user_id)
+                if end_user is not None and end_user.session_id:
+                    user_id = end_user.session_id
+                eff_tokens = int(wf_run.total_tokens or total_tokens or 0)
+                eff_conv = conversation_id
+                eff_msg = message_id
+                if not eff_msg:
+                    msg_row = session.scalar(
+                        select(Message).where(Message.workflow_run_id == run.run_id, Message.app_id == app_row.id)
+                    )
+                    if msg_row is not None:
+                        eff_msg = msg_row.id
+                        eff_conv = msg_row.conversation_id
+                app_tracing = app_row.tracing
+            trace_scope = create_trace_scope(
+                tenant_id=run.revision.tenant_id,
+                app_id=run.revision.app_id,
+                app_tracing=app_tracing,
+                user_id=user_id,
+                extras=extras,
+            )
+            if trace_scope is None:
+                return
+            trace_scope.emit(
+                WorkflowRunCompleted(
+                    workflow_run_id=run.run_id,
+                    conversation_id=eff_conv or None,
+                    total_tokens=eff_tokens,
+                )
+            )
+            if eff_msg and eff_conv:
+                trace_scope.emit(MessageCompleted(message_id=eff_msg, conversation_id=eff_conv))
+
+    return on_run_finished
+
+
 def build_input_moderator(app: Flask, sessions: sessionmaker[Session]) -> ModerateInputFn:
     """Apply app-configured sensitive word avoidance on inputs and query."""
+    from extensions.application_services.moderation_policy import platform_owns_openai_moderation
 
     def moderate_input(run: Run, text: str, inputs: dict[str, JsonValue]) -> ModerateResult:
         rule = _load_moderation_rule(sessions, run)
@@ -420,13 +592,16 @@ def build_input_moderator(app: Flask, sessions: sessionmaker[Session]) -> Modera
             return ModerateResult(blocked=False)
         rule_type, config = rule
         with app.app_context():
+            if rule_type == "openai_moderation" and platform_owns_openai_moderation():
+                return ModerateResult(blocked=False)
             factory = ModerationFactory(rule_type, run.revision.app_id, run.revision.tenant_id, config)
             res = factory.moderation_for_inputs(dict(inputs), text)
         if not res.flagged:
             return ModerateResult(blocked=False)
         if res.action == ModerationAction.DIRECT_OUTPUT:
             return ModerateResult(blocked=True, reason="direct_output", replacement=res.preset_response)
-        return ModerateResult(blocked=False, reason="overridden", replacement=res.query)
+        replacement_payload = json.dumps({"query": res.query, "inputs": res.inputs}, ensure_ascii=False)
+        return ModerateResult(blocked=False, reason="overridden", replacement=replacement_payload)
 
     return moderate_input
 
@@ -452,21 +627,95 @@ def build_output_moderator(app: Flask, sessions: sessionmaker[Session]) -> Moder
 
 
 def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool:
-    """Keep lazy tool iterators in scope and commit only after successful consumption."""
+    """Keep lazy tool iterators in scope and support workspace, personal OAuth, and Studio test credentials."""
+    from context.connection_execution import ConnectionExecutionContext
+    from core.app.entities.app_invoke_entities import UserFrom, build_dify_run_context
+    from core.workflow.node_runtime import _WorkflowToolRuntimeSpec
+    from enums.creator import CreatorUserRole
+    from models.enums import WorkflowRunTriggeredFrom
+    from models.model import Message
+    from models.workflow import WorkflowRun
 
     def stream_tool(run: Run, spec: TextTool, parameters: dict[str, JsonValue]) -> Iterator[str | ToolOutputEvent]:
-        """Resolve provider credentials in this tenant via ToolManager and stream text/structured tool outputs."""
+        """Resolve provider credentials in this tenant via ToolManager or EndUserConnection adapters."""
         with app.app_context():
-            tool = ToolManager.get_tool_runtime(
-                provider_type=ToolProviderType(spec.provider_type),
-                provider_id=spec.provider_id,
-                tool_name=spec.tool_name,
-                tenant_id=run.revision.tenant_id,
-                user_id=run.end_user_id,
-                invoke_from=InvokeFrom.SERVICE_API,
-                tool_invoke_from=ToolInvokeFrom.WORKFLOW,
-                credential_id=spec.credential_id,
-            )
+            credential_source = "workspace"
+            graph_dict: dict[str, object] = {}
+            conn_ctx: ConnectionExecutionContext | None = None
+            inv_from = InvokeFrom.SERVICE_API
+            u_from = UserFrom.END_USER
+            conv_id: str | None = None
+            with sessions() as meta_session:
+                wf_run = meta_session.get(WorkflowRun, run.run_id)
+                if wf_run is not None and wf_run.graph:
+                    parsed_graph = json.loads(wf_run.graph)
+                    if isinstance(parsed_graph, dict):
+                        graph_dict = parsed_graph
+                        for n in parsed_graph.get("nodes", []):
+                            if isinstance(n, dict) and n.get("id") == spec.node_id and isinstance(n.get("data"), dict):
+                                credential_source = str(n["data"].get("credential_source") or "workspace")
+                                break
+                    if wf_run.connection_context:
+                        conn_ctx = ConnectionExecutionContext.model_validate_json(wf_run.connection_context)
+                    u_from = (
+                        UserFrom.ACCOUNT
+                        if wf_run.created_by_role == CreatorUserRole.ACCOUNT
+                        else UserFrom.END_USER
+                    )
+                    msg = meta_session.scalar(
+                        select(Message).where(Message.workflow_run_id == run.run_id, Message.app_id == wf_run.app_id)
+                    )
+                    if msg is not None:
+                        conv_id = msg.conversation_id
+                        with suppress(ValueError):
+                            inv_from = InvokeFrom(msg.invoke_from)
+                    elif wf_run.triggered_from == WorkflowRunTriggeredFrom.DEBUGGING:
+                        inv_from = InvokeFrom.DEBUGGER
+                    elif conn_ctx is not None:
+                        inv_from = InvokeFrom.EXPLORE if conn_ctx.workspace is not None else InvokeFrom.WEB_APP
+                    elif u_from == UserFrom.ACCOUNT:
+                        inv_from = InvokeFrom.EXPLORE
+
+            if credential_source in ("end_user", "reuse_node") and graph_dict:
+                from extensions.application_services.end_user_connections import get_tool_runtime
+                from services.workflow_run_agg import WorkflowRunAgg
+
+                dify_ctx_map = build_dify_run_context(
+                    tenant_id=run.revision.tenant_id,
+                    app_id=spec.source_app_id,
+                    user_id=run.end_user_id,
+                    user_from=u_from,
+                    invoke_from=inv_from,
+                    connection_context=conn_ctx,
+                )
+                tool = get_tool_runtime(
+                    run_context=dify_ctx_map["__dify_context__"],
+                    workflow_id=run.revision.revision_id,
+                    graph=graph_dict,
+                    node_id=spec.node_id,
+                    spec=_WorkflowToolRuntimeSpec(
+                        provider_type=ToolProviderType(spec.provider_type),
+                        provider_id=spec.provider_id,
+                        tool_name=spec.tool_name,
+                        tool_configurations=dict(spec.tool_configurations),
+                        credential_id=spec.credential_id,
+                    ),
+                    variable_pool=None,
+                    execution_driver=WorkflowRunAgg.run,
+                    workflow_tool_definition=None,
+                    knowledge_retrieval=application_services().knowledge.retrieval,
+                )
+            else:
+                tool = ToolManager.get_tool_runtime(
+                    provider_type=ToolProviderType(spec.provider_type),
+                    provider_id=spec.provider_id,
+                    tool_name=spec.tool_name,
+                    tenant_id=run.revision.tenant_id,
+                    user_id=run.end_user_id,
+                    invoke_from=inv_from,
+                    tool_invoke_from=ToolInvokeFrom.WORKFLOW,
+                    credential_id=spec.credential_id,
+                )
             if not spec.allow_dynamic_params:
                 schema = tool.get_merged_runtime_parameters() or []
                 if (
@@ -485,12 +734,13 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
                     app_id=spec.source_app_id,
                     workflow_call_depth=0,
                     workflow_tool_callback=DifyWorkflowCallbackHandler(),
+                    conversation_id=conv_id,
                 )
                 messages = ToolFileMessageTransformer.transform_tool_invoke_messages(
                     messages=raw_messages,
                     user_id=run.end_user_id,
                     tenant_id=run.revision.tenant_id,
-                    conversation_id=None,
+                    conversation_id=conv_id,
                 )
                 yield from _tool_output_events(messages, text_only=not spec.allow_dynamic_params)
 

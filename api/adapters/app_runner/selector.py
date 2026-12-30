@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -11,18 +12,27 @@ from dify_runner_core.constants import (
     CUSTOM_NOTE_NODE_TYPE,
     FILE_START_VARIABLE_TYPES,
     SCALAR_START_VARIABLE_TYPES,
+    SINGLE_CONTAINER_EXECUTION_MODES,
     RuntimeBackend,
+    RuntimeExecutionMode,
 )
+from dify_runner_core.node_factory import prune_single_container_graph
 from dify_runner_core.triggers import is_trigger_node_type
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
+from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.db.session_factory import get_session_maker
+from core.helper.trace_id_helper import (
+    extract_external_trace_id_from_args,
+    extract_parent_trace_context_from_args,
+    extract_trace_session_id_from_args,
+)
 from enums import WorkflowKind
 from graphon.enums import BuiltinNodeTypes
 from models.account import Account
@@ -49,16 +59,39 @@ from .embedded_application import (
 
 def _admitted_published_actor(*, user: Account | EndUser, invoke_from: InvokeFrom) -> bool:
     if invoke_from == InvokeFrom.SERVICE_API:
-        return isinstance(user, EndUser) and user.type == EndUserType.SERVICE_API
+        return isinstance(user, EndUser) and user.type in (EndUserType.SERVICE_API, EndUserType.MCP)
     if invoke_from == InvokeFrom.WEB_APP:
-        return (
-            isinstance(user, EndUser)
-            and user.type == EndUserType.BROWSER
-            and not dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED
-        )
+        return isinstance(user, EndUser) and user.type == EndUserType.BROWSER
     if invoke_from == InvokeFrom.EXPLORE:
         return isinstance(user, Account)
+    if invoke_from == InvokeFrom.OPENAPI:
+        return isinstance(user, Account) or (
+            isinstance(user, EndUser)
+            and user.type in (EndUserType.OPENAPI, EndUserType.SERVICE_API, EndUserType.BROWSER)
+        )
     return False
+
+
+def _encode_extras_json(args: Mapping[str, Any], *, is_chat: bool = False) -> bytes:
+    extras: dict[str, Any] = {
+        **extract_external_trace_id_from_args(args),
+        **extract_trace_session_id_from_args(args),
+    }
+    parent_ctx = extract_parent_trace_context_from_args(args)
+    if "parent_trace_context" in parent_ctx:
+        val = parent_ctx["parent_trace_context"]
+        extras["parent_trace_context"] = val.model_dump(mode="json") if hasattr(val, "model_dump") else val
+    if is_chat:
+        extras["auto_generate_name"] = bool(args.get("auto_generate_name", True))
+    if args.get("capture_agent_evaluation_trace"):
+        extras["capture_agent_evaluation_trace"] = True
+    return json.dumps(extras, ensure_ascii=False, allow_nan=False).encode() if extras else b""
+
+
+def _encode_connection_context_json(connection_context: ConnectionExecutionContext | None) -> bytes:
+    if connection_context is None:
+        return b""
+    return connection_context.model_dump_json().encode()
 
 
 def _valid_start_variables(workflow: Workflow, *, allow_uploads: bool) -> bool:
@@ -123,13 +156,11 @@ def select_backend(
     """Choose embedded or standalone backend for a new published request, falling back on gated features."""
     if (
         dify_config.WORKFLOW_RUNTIME_BACKEND != RuntimeBackend.APP_RUNNER
-        or workflow.id != app.workflow_id
+        or not app.workflow_id
+        or getattr(workflow, "tenant_id", app.tenant_id) != app.tenant_id
+        or getattr(workflow, "app_id", app.id) != app.id
         or workflow.version == Workflow.VERSION_DRAFT
-        or (
-            app.mode == AppMode.ADVANCED_CHAT
-            and not args.get("conversation_id")
-            and args.get("auto_generate_name", True)
-        )
+        or (invoke_from in {InvokeFrom.WEB_APP, InvokeFrom.EXPLORE} and workflow.id != app.workflow_id)
         or not _admitted_published_actor(user=user, invoke_from=invoke_from)
         or not _eligible_for_runner(app, workflow, args, validate_start=True, session_factory=session_factory)
     ):
@@ -146,6 +177,7 @@ def selected_request(
     run_id: str,
     generator_factory: Callable[[], WorkflowAppGenerator],
     invoke_from: InvokeFrom = InvokeFrom.SERVICE_API,
+    connection_context: ConnectionExecutionContext | None = None,
     session_factory: sessionmaker[Session] | Callable[[], sessionmaker[Session]] | None = None,
 ) -> pb.InvokeRequest | None:
     """Build an InvokeRequest only when standalone backend is selected, or None for embedded fallback."""
@@ -176,6 +208,8 @@ def selected_request(
         root_node_id=None,
         call_depth=0,
         invoke_from=invoke_from,
+        connection_context_json=_encode_connection_context_json(connection_context),
+        extras_json=_encode_extras_json(args, is_chat=False),
     )
 
 
@@ -188,6 +222,7 @@ def selected_chatflow_request(
     run_id: str,
     generator_factory: Callable[[], AdvancedChatAppGenerator],
     invoke_from: InvokeFrom = InvokeFrom.SERVICE_API,
+    connection_context: ConnectionExecutionContext | None = None,
     session_factory: sessionmaker[Session] | Callable[[], sessionmaker[Session]] | None = None,
 ) -> pb.InvokeRequest | None:
     """Build an InvokeRequest for an admitted published Chatflow, or None for embedded fallback."""
@@ -228,6 +263,8 @@ def selected_chatflow_request(
         },
         run_id=run_id,
         invoke_from=invoke_from,
+        connection_context_json=_encode_connection_context_json(connection_context),
+        extras_json=_encode_extras_json(args, is_chat=True),
     )
 
 
@@ -240,6 +277,7 @@ def selected_draft_request(
     run_id: str,
     root_node_id: str | None = None,
     generator_factory: Callable[[], WorkflowAppGenerator | AdvancedChatAppGenerator],
+    connection_context: ConnectionExecutionContext | None = None,
 ) -> pb.InvokeRequest | None:
     """Build an InvokeRequest for an opted-in Studio Draft debugging run, or None for embedded fallback."""
     inputs = args.get("inputs")
@@ -270,6 +308,78 @@ def selected_draft_request(
         args=prepared_args,
         run_id=run_id,
         root_node_id=root_node_id,
+        connection_context_json=_encode_connection_context_json(connection_context),
+        extras_json=_encode_extras_json(args, is_chat=app.mode == AppMode.ADVANCED_CHAT),
+    )
+
+
+def selected_single_container_request(
+    *,
+    app: App,
+    workflow: Workflow,
+    account: Account,
+    node_id: str,
+    args: Any,
+    run_id: str,
+    execution_mode: str,
+) -> pb.InvokeRequest | None:
+    """Build an InvokeRequest for Studio single_iteration or single_loop debugging."""
+    if (
+        dify_config.WORKFLOW_RUNTIME_BACKEND != RuntimeBackend.APP_RUNNER
+        or execution_mode not in SINGLE_CONTAINER_EXECUTION_MODES
+        or workflow.version != Workflow.VERSION_DRAFT
+        or app.mode not in {AppMode.WORKFLOW, AppMode.ADVANCED_CHAT}
+        or not node_id
+    ):
+        return None
+    raw_inputs = args.get("inputs") if isinstance(args, Mapping) else getattr(args, "inputs", None)
+    if not isinstance(raw_inputs, Mapping):
+        raise ValueError("Invalid container inputs")
+    expected_type = (
+        BuiltinNodeTypes.ITERATION
+        if execution_mode == RuntimeExecutionMode.SINGLE_ITERATION
+        else BuiltinNodeTypes.LOOP
+    )
+    try:
+        pruned_graph, _ = prune_single_container_graph(workflow.graph_dict, node_id)
+    except ValueError:
+        return None
+    target_nodes = [
+        n
+        for n in pruned_graph.get("nodes", [])
+        if isinstance(n, Mapping) and n.get("id") == node_id and isinstance(n.get("data"), Mapping)
+    ]
+    if not target_nodes or target_nodes[0]["data"].get("type") != expected_type:
+        return None
+    policy = runtime_policy_from_config()
+    if (
+        has_remote_url_file_inputs(raw_inputs)
+        or has_unsupported_env_vars(workflow._environment_variables, pruned_graph)
+        or not is_admitted_graph(
+            app_id=app.id,
+            app_mode=str(app.mode),
+            workflow_type=str(workflow.type),
+            is_draft=True,
+            is_standard_kind=workflow.resolved_kind == WorkflowKind.STANDARD,
+            graph_json=json.dumps(pruned_graph),
+            env_vars_json=workflow._environment_variables,
+            policy=policy,
+        )
+    ):
+        return None
+    trace_args: Mapping[str, Any] = (
+        args if isinstance(args, Mapping) else {"trace_session_id": getattr(args, "trace_session_id", None)}
+    )
+    return draft_workflow_request(
+        app=app,
+        workflow=workflow,
+        account=account,
+        args={"inputs": dict(raw_inputs)},
+        run_id=run_id,
+        root_node_id=node_id,
+        execution_mode=execution_mode,
+        allow_pause=False,
+        extras_json=_encode_extras_json(trace_args, is_chat=False),
     )
 
 

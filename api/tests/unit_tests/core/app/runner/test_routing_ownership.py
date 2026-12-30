@@ -3,7 +3,7 @@
 import json
 from collections.abc import Generator
 from contextlib import contextmanager
-from typing import TypedDict, cast, override
+from typing import Any, TypedDict, cast, override
 from uuid import uuid4
 
 import pytest
@@ -13,6 +13,7 @@ from dify_runner_core.constants import HttpApiKeyAuthType
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.app_runner.grpc_client import GrpcApplication
+from core.app.entities.app_invoke_entities import InvokeFrom
 from adapters.app_runner.local_router import LocalRouter
 from adapters.app_runner.local_scheduler import LocalScheduler
 from adapters.app_runner.remote_application import (
@@ -561,6 +562,7 @@ def test_select_backend_honors_sandbox_and_http_feature_flags(monkeypatch: pytes
                 "graph_dict": json.loads(graph),
                 "features_dict": {},
                 "_environment_variables": "{}",
+                "user_input_form": lambda *_a, **_k: [],
             },
         )(),
     )
@@ -716,9 +718,12 @@ def test_m1c_inactive_approval_error_and_out_of_range_replay_recovery(
     assert recovered[0].message_replace.answer == "final answer"
 
 
-def test_end_user_credential_source_tool_falls_back_to_embedded(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Tools configured with non-workspace credential_source (e.g. end_user) must never route to standalone."""
+def test_end_user_credential_source_tool_admits_builtin_plugin_and_rejects_api_mcp(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Plugin/builtin tools with end_user/reuse_node credential_source route to RuntimeHost; api/mcp do not."""
     from adapters.app_runner.selector import selected_draft_request
+    from context.connection_execution import ConnectionExecutionContext, ExecutionConnectionSelection
     from models.account import Account
     from models.model import AppMode
     from services.app_runtime import RuntimePolicy, UnsupportedWorkflowError, published_dsl, tool_node_spec
@@ -736,6 +741,7 @@ def test_end_user_credential_source_tool_falls_back_to_embedded(monkeypatch: pyt
                     "provider_id": "acme/github",
                     "tool_name": "list_repos",
                     "credential_source": "end_user",
+                    "test_credential_id": "secret-test-cred",
                     "tool_parameters": {},
                 },
             },
@@ -753,10 +759,18 @@ def test_end_user_credential_source_tool_falls_back_to_embedded(monkeypatch: pyt
     graph = json.dumps(graph_dict)
     policy = RuntimePolicy(allow_tools=True)
 
+    dsl_bytes = published_dsl(graph, policy=policy)
+    assert b"secret-test-cred" not in dsl_bytes
+    spec = tool_node_spec(graph, "t", app_id)
+    assert spec.provider_type == "plugin"
+
+    # api/mcp tools do not support end_user credential_source.
+    api_graph = json.loads(graph)
+    api_graph["nodes"][1]["data"]["provider_type"] = "api"
     with pytest.raises(UnsupportedWorkflowError):
-        published_dsl(graph, policy=policy)
+        published_dsl(json.dumps(api_graph), policy=policy)
     with pytest.raises(UnsupportedWorkflowError):
-        tool_node_spec(graph, "t", app_id)
+        tool_node_spec(json.dumps(api_graph), "t", app_id)
 
     monkeypatch.setattr(dify_config, "WORKFLOW_RUNTIME_BACKEND", "apprunner")
 
@@ -773,19 +787,30 @@ def test_end_user_credential_source_tool_falls_back_to_embedded(monkeypatch: pyt
             (_WorkflowFacts,),
             {
                 "id": workflow_id,
+                "tenant_id": tenant_id,
+                "app_id": app_id,
                 "version": "2026-12-29 10:00:00",
                 "graph": graph,
                 "graph_dict": graph_dict,
                 "features_dict": {},
                 "_environment_variables": "{}",
+                "user_input_form": lambda *_a, **_k: [],
             },
         )(),
     )
     user = EndUser(
-        tenant_id=tenant_id, app_id=app_id, type=EndUserType.SERVICE_API, session_id="s-1", name="Service User"
+        tenant_id=tenant_id, app_id=app_id, type=EndUserType.BROWSER, session_id="s-1", name="Browser User"
     )
+    user.id = str(uuid4())
     assert (
-        select_backend(app=app_record, workflow=pub_wf, user=user, args={"inputs": {}}) == routing.BACKEND_KIND_EMBEDDED
+        select_backend(
+            app=app_record,
+            workflow=pub_wf,
+            user=user,
+            args={"inputs": {}},
+            invoke_from=InvokeFrom.WEB_APP,
+        )
+        == routing.BACKEND_KIND_STANDALONE
     )
 
     draft_wf = cast(
@@ -802,17 +827,34 @@ def test_end_user_credential_source_tool_falls_back_to_embedded(monkeypatch: pyt
                 "graph_dict": graph_dict,
                 "features_dict": {},
                 "_environment_variables": "{}",
+                "user_input_form": lambda *_a, **_k: [],
             },
         )(),
     )
     account = cast(Account, type("AccountStub", (), {"id": str(uuid4())})())
-    assert (
-        selected_draft_request(
-            generator_factory=lambda: pytest.fail("Unsupported drafts must fall back before preparing inputs"),
-            app=app_record, workflow=draft_wf, account=account, args={"inputs": {}}, run_id=str(uuid4())
-        )
-        is None
+    conn_ctx = ConnectionExecutionContext(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        end_user_id=user.id,
+        account_id=None,
+        workflow_id=workflow_id,
+        connection_revision="rev-hash-1",
+        selections=(ExecutionConnectionSelection(node_id="t", provider="acme/github", connection_id="conn-1"),),
     )
+    draft_req = selected_draft_request(
+        generator_factory=lambda: cast(
+            Any,
+            type("GenStub", (), {"_prepare_user_inputs": lambda *_a, **_k: {}})(),
+        ),
+        app=app_record,
+        workflow=draft_wf,
+        account=account,
+        args={"inputs": {}},
+        run_id=str(uuid4()),
+        connection_context=conn_ctx,
+    )
+    assert draft_req is not None
+    assert ConnectionExecutionContext.model_validate_json(draft_req.connection_context_json) == conn_ctx
 
 
 def test_select_backend_admits_web_app_and_explore_with_passport_guard(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -851,6 +893,7 @@ def test_select_backend_admits_web_app_and_explore_with_passport_guard(monkeypat
                 "graph_dict": graph_dict,
                 "features_dict": {},
                 "_environment_variables": "{}",
+                "user_input_form": lambda *_a, **_k: [],
             },
         )(),
     )
@@ -886,9 +929,60 @@ def test_select_backend_admits_web_app_and_explore_with_passport_guard(monkeypat
         select_backend(
             app=app_record, workflow=pub_wf, user=browser_user, args={"inputs": {}}, invoke_from=InvokeFrom.WEB_APP
         )
-        == routing.BACKEND_KIND_EMBEDDED
+        == routing.BACKEND_KIND_STANDALONE
     )
     monkeypatch.setattr(dify_config, "WEBAPP_ACCOUNT_PASSPORT_ENABLED", False)
+
+    # OPENAPI admits both Account and OPENAPI/SERVICE_API EndUser, including pinned historical versions.
+    openapi_user = EndUser(
+        tenant_id=tenant_id, app_id=app_id, type=EndUserType.OPENAPI, session_id="oa-1", name="OpenAPI User"
+    )
+    pinned_wf = cast(
+        Workflow,
+        type(
+            "PinnedWorkflowStub",
+            (_WorkflowFacts,),
+            {
+                "id": str(uuid4()),
+                "tenant_id": tenant_id,
+                "app_id": app_id,
+                "version": "2026-12-28 09:00:00",
+                "graph": graph,
+                "graph_dict": graph_dict,
+                "features_dict": {
+                    "annotation_reply": {"enabled": True},
+                    "text_to_speech": {"enabled": True, "autoPlay": "enabled"},
+                    "sensitive_word_avoidance": {"enabled": True, "type": "keywords"},
+                },
+                "_environment_variables": "{}",
+            },
+        )(),
+    )
+    assert (
+        select_backend(
+            app=app_record, workflow=pinned_wf, user=account, args={"inputs": {}}, invoke_from=InvokeFrom.OPENAPI
+        )
+        == routing.BACKEND_KIND_STANDALONE
+    )
+    assert (
+        select_backend(
+            app=app_record, workflow=pinned_wf, user=openapi_user, args={"inputs": {}}, invoke_from=InvokeFrom.OPENAPI
+        )
+        == routing.BACKEND_KIND_STANDALONE
+    )
+    assert (
+        select_backend(
+            app=app_record, workflow=pinned_wf, user=service_user, args={"inputs": {}}, invoke_from=InvokeFrom.SERVICE_API
+        )
+        == routing.BACKEND_KIND_STANDALONE
+    )
+    # WEB_APP and EXPLORE never execute a non-current pinned version.
+    assert (
+        select_backend(
+            app=app_record, workflow=pinned_wf, user=browser_user, args={"inputs": {}}, invoke_from=InvokeFrom.WEB_APP
+        )
+        == routing.BACKEND_KIND_EMBEDDED
+    )
 
     # EXPLORE admits Account (not EndUser).
     assert (
@@ -1010,6 +1104,7 @@ def test_selected_trigger_request_admits_trigger_nodes_and_sanitizes_webhook_id(
                 "graph_dict": graph_dict,
                 "features_dict": {},
                 "_environment_variables": "{}",
+                "user_input_form": lambda *_a, **_k: [],
             },
         )(),
     )

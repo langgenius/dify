@@ -1216,6 +1216,11 @@ class KnowledgeServiceStub(object):
                 request_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.KnowledgeQuery.SerializeToString,
                 response_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.KnowledgeResult.FromString,
                 _registered_method=True)
+        self.RetrieveKnowledgeV2 = channel.unary_unary(
+                '/dify.runtime.v1.KnowledgeService/RetrieveKnowledgeV2',
+                request_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.RetrieveKnowledgeV2Request.SerializeToString,
+                response_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.RetrieveKnowledgeV2Response.FromString,
+                _registered_method=True)
         self.ListMetadataFields = channel.unary_unary(
                 '/dify.runtime.v1.KnowledgeService/ListMetadataFields',
                 request_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.ListMetadataRequest.SerializeToString,
@@ -1242,6 +1247,12 @@ class KnowledgeServiceServicer(object):
     """Missing associated documentation comment in .proto file."""
 
     def RetrieveKnowledge(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RetrieveKnowledgeV2(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -1278,6 +1289,11 @@ def add_KnowledgeServiceServicer_to_server(servicer, server):
                     servicer.RetrieveKnowledge,
                     request_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.KnowledgeQuery.FromString,
                     response_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.KnowledgeResult.SerializeToString,
+            ),
+            'RetrieveKnowledgeV2': grpc.unary_unary_rpc_method_handler(
+                    servicer.RetrieveKnowledgeV2,
+                    request_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.RetrieveKnowledgeV2Request.FromString,
+                    response_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.RetrieveKnowledgeV2Response.SerializeToString,
             ),
             'ListMetadataFields': grpc.unary_unary_rpc_method_handler(
                     servicer.ListMetadataFields,
@@ -1327,6 +1343,33 @@ class KnowledgeService(object):
             '/dify.runtime.v1.KnowledgeService/RetrieveKnowledge',
             dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.KnowledgeQuery.SerializeToString,
             dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.KnowledgeResult.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RetrieveKnowledgeV2(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/dify.runtime.v1.KnowledgeService/RetrieveKnowledgeV2',
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.RetrieveKnowledgeV2Request.SerializeToString,
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.RetrieveKnowledgeV2Response.FromString,
             options,
             channel_credentials,
             insecure,
@@ -1460,6 +1503,11 @@ class ToolAndComputeServiceStub(object):
                 request_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.InvokeToolRequest.SerializeToString,
                 response_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.ToolEvent.FromString,
                 _registered_method=True)
+        self.InvokeAgentNode = channel.unary_stream(
+                '/dify.runtime.v1.ToolAndComputeService/InvokeAgentNode',
+                request_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.InvokeAgentNodeRequest.SerializeToString,
+                response_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.AgentNodeEvent.FromString,
+                _registered_method=True)
         self.AuthorizeFiles = channel.unary_unary(
                 '/dify.runtime.v1.ToolAndComputeService/AuthorizeFiles',
                 request_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.AuthorizeFilesRequest.SerializeToString,
@@ -1496,6 +1544,12 @@ class ToolAndComputeServiceServicer(object):
     """Missing associated documentation comment in .proto file."""
 
     def InvokeTool(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def InvokeAgentNode(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -1544,6 +1598,11 @@ def add_ToolAndComputeServiceServicer_to_server(servicer, server):
                     servicer.InvokeTool,
                     request_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.InvokeToolRequest.FromString,
                     response_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.ToolEvent.SerializeToString,
+            ),
+            'InvokeAgentNode': grpc.unary_stream_rpc_method_handler(
+                    servicer.InvokeAgentNode,
+                    request_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.InvokeAgentNodeRequest.FromString,
+                    response_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.AgentNodeEvent.SerializeToString,
             ),
             'AuthorizeFiles': grpc.unary_unary_rpc_method_handler(
                     servicer.AuthorizeFiles,
@@ -1603,6 +1662,33 @@ class ToolAndComputeService(object):
             '/dify.runtime.v1.ToolAndComputeService/InvokeTool',
             dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.InvokeToolRequest.SerializeToString,
             dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.ToolEvent.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def InvokeAgentNode(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_stream(
+            request,
+            target,
+            '/dify.runtime.v1.ToolAndComputeService/InvokeAgentNode',
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.InvokeAgentNodeRequest.SerializeToString,
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.AgentNodeEvent.FromString,
             options,
             channel_credentials,
             insecure,

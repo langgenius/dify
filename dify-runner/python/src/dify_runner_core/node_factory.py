@@ -596,6 +596,58 @@ def restore_engine(
     )
 
 
+def _resolve_node_container_id(
+    node: Mapping[str, Any], nodes_by_id: Mapping[str, Mapping[str, Any]]
+) -> str:
+    data = node.get("data")
+    if isinstance(data, Mapping):
+        if isinstance(data.get("container_id"), str) and data["container_id"]:
+            return data["container_id"]
+        for key in ("loop_id", "iteration_id"):
+            cid = data.get(key)
+            if isinstance(cid, str) and cid in nodes_by_id:
+                return cid
+    parent_id = node.get("parentId")
+    if isinstance(parent_id, str) and parent_id in nodes_by_id:
+        return parent_id
+    return ""
+
+
+def prune_single_container_graph(
+    graph: Mapping[str, Any], container_node_id: str
+) -> tuple[dict[str, Any], str]:
+    """Narrow a draft graph to the transitive child closure of one Iteration or Loop node."""
+    raw_nodes = [n for n in graph.get("nodes", []) if isinstance(n, Mapping) and isinstance(n.get("id"), str)]
+    nodes_by_id = {str(n["id"]): n for n in raw_nodes}
+    if container_node_id not in nodes_by_id:
+        raise ValueError("Container node not found in workflow graph")
+    container_ids = {nid: _resolve_node_container_id(n, nodes_by_id) for nid, n in nodes_by_id.items()}
+    keep_ids = {container_node_id}
+    while True:
+        children = {nid for nid, cid in container_ids.items() if cid in keep_ids} - keep_ids
+        if not children:
+            break
+        keep_ids.update(children)
+    selected_nodes: list[dict[str, Any]] = []
+    for n in raw_nodes:
+        nid = str(n["id"])
+        if nid not in keep_ids:
+            continue
+        copied = dict(n)
+        copied_data = dict(n["data"]) if isinstance(n.get("data"), Mapping) else {}
+        copied_data["container_id"] = container_ids[nid]
+        copied["data"] = copied_data
+        selected_nodes.append(copied)
+    selected_edges = [
+        dict(e)
+        for e in graph.get("edges", [])
+        if isinstance(e, Mapping)
+        and (e.get("source") is None or e.get("source") in keep_ids)
+        and (e.get("target") is None or e.get("target") in keep_ids)
+    ]
+    return {**graph, "nodes": selected_nodes, "edges": selected_edges}, container_ids[container_node_id]
+
+
 def chat_engine(
     graph,
     workflow_id,
@@ -608,7 +660,9 @@ def chat_engine(
     http_proxy=None,
     *,
     root_node_id: str | None = None,
+    container_id: str | None = None,
     draft_vars: Mapping[str, Mapping[str, Any]] | None = None,
+    prepopulated_entries: list[tuple[tuple[str, ...], Any]] | None = None,
     run_id: str = "",
     workflow_tool_limit: int = 5,
     child_listener: Any = None,
@@ -673,20 +727,27 @@ def chat_engine(
             size=size,
         )
 
-    for key, value in inputs.items():
-        if isinstance(value, dict) and value.get("transfer_method") == "local_file":
-            pool.add((input_owner_id, key), _hydrate_file(value))
-        elif (
-            isinstance(value, list)
-            and value
+    def _hydrate_value(raw: object) -> object:
+        if isinstance(raw, dict) and raw.get("transfer_method") in {"local_file", "remote_url", "tool_file"}:
+            return _hydrate_file(raw)
+        if (
+            isinstance(raw, list)
+            and raw
             and all(
-                isinstance(item, dict) and item.get("transfer_method") == "local_file"
-                for item in value
+                isinstance(item, dict)
+                and item.get("transfer_method") in {"local_file", "remote_url", "tool_file"}
+                for item in raw
             )
         ):
-            pool.add((input_owner_id, key), [_hydrate_file(item) for item in value])
-        else:
-            pool.add((input_owner_id, key), value)
+            return [_hydrate_file(item) for item in raw]
+        return raw
+
+    if prepopulated_entries:
+        for selector, val in prepopulated_entries:
+            pool.add(selector, _hydrate_value(val))
+
+    for key, value in inputs.items():
+        pool.add((input_owner_id, key), _hydrate_value(value))
     state = RuntimeState(
         variable_pool=pool, start_at=time.time(), workflow_id=workflow_id
     )
@@ -721,6 +782,7 @@ def chat_engine(
             graph_config=graph,
             node_factory=factory,
             root_node_id=entry_id,
+            container_id=container_id or "",
             skip_validation=bool(root_node_id) and not is_trigger_node_type(entry_type),
         ),
         runtime_state=state,

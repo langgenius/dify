@@ -211,7 +211,7 @@ func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (
 		return nil, status.Error(codes.InvalidArgument, "identifiers exceed 256 bytes")
 	}
 	switch req.ExecutionMode {
-	case "", "normal", "draft":
+	case "", "normal", "draft", "single_iteration", "single_loop":
 	default:
 		return nil, status.Error(codes.Unimplemented, "unsupported execution mode")
 	}
@@ -221,8 +221,8 @@ func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (
 	if req.RuntimeEndpoint != "" && req.RuntimeEndpoint != s.executor.RuntimeEndpoint() {
 		return nil, status.Error(codes.PermissionDenied, "unconfigured runtime endpoint")
 	}
-	if len(req.Files) > 0 || req.CallDepth != 0 || req.TargetNodeId != "" ||
-		(!s.executor.Hosted() && (req.TriggerDeliveryId != "" || req.ConversationId != "" || req.ParentMessageId != "" || req.Query != "")) {
+	if req.CallDepth != 0 || req.TargetNodeId != "" ||
+		(!s.executor.Hosted() && (len(req.Files) > 0 || len(req.FilesJson) > 0 || len(req.ConnectionContextJson) > 0 || req.TriggerDeliveryId != "" || req.ConversationId != "" || req.ParentMessageId != "" || req.Query != "")) {
 		return nil, status.Error(codes.Unimplemented, "unsupported workflow execution options")
 	}
 	var inputs map[string]json.RawMessage

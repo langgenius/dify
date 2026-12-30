@@ -408,6 +408,9 @@ def _standalone_runner(
     list_metadata_fields: ListMetadataFieldsFn | None = None,
     load_attachments: LoadAttachmentsFn | None = None,
     write_tool_file: WriteToolFileFn | None = None,
+    query_annotation_reply: Any = None,
+    on_new_conversation: Any = None,
+    on_run_finished: Any = None,
     monkeypatch: pytest.MonkeyPatch | None = None,
     delegate_embedded_model: bool = False,
 ) -> Generator[tuple[GrpcApplication, str, int]]:
@@ -427,6 +430,9 @@ def _standalone_runner(
         list_metadata_fields=list_metadata_fields,
         load_attachments=load_attachments,
         write_tool_file=write_tool_file,
+        query_annotation_reply=query_annotation_reply,
+        on_new_conversation=on_new_conversation,
+        on_run_finished=on_run_finished,
     )
     host_port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
     server.start()
@@ -3097,3 +3103,297 @@ def test_m6_human_input_v2_multinode_template_and_editable_inputs(
         assert final_outputs["note"] == "Ship it!"
         assert final_outputs["reply"] == "Hello note=Ship it!"
         assert "Proposal:M6-Release" in final_outputs["rendered"]
+
+
+def test_phase1_app_features_surfaces_pinned_version_and_single_container_runner_parity(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify annotation_reply, buffered output moderation, auto_generate_name, tracing, OPENAPI, pinned versions, and single_iteration."""
+    from adapters.app_runner.embedded_application import chatflow_request, draft_workflow_request, workflow_request
+    from dify_runner_core.constants import RuntimeExecutionMode
+    from models.account import Account, TenantAccountJoin
+    from models.workflow import WorkflowNodeExecutionModel as NodeRow
+    from models.workflow import WorkflowNodeExecutionTriggeredFrom
+
+    monkeypatch.setattr(dify_config, "MODERATION_BUFFER_SIZE", 8)
+
+    llm_calls: list[str] = []
+    named_convs: list[tuple[str, str]] = []
+    finished_traces: list[tuple[str, str, str]] = []
+
+    def streaming_llm(_run: Run, _model: ChatModel, messages: list[Message]) -> Iterator[str | ModelChunkData]:
+        prompt = str(messages[-1].content)
+        llm_calls.append(prompt)
+        if "LEAK" in prompt:
+            for tok in ("SEC", "RET_", "LEAK", "_END"):
+                yield tok
+        else:
+            yield f"Echo:{prompt}"
+
+    def moderate_out(_run: Run, text: str) -> ModerateResult:
+        if "SECRET_LEAK" in text or "SEC" in text and "LEAK" in text:
+            return ModerateResult(blocked=True, reason="direct_output", replacement="[REDACTED_BY_GUARD]")
+        return ModerateResult(blocked=False)
+
+    def annotation_lookup(
+        _session: Session,
+        _app_id: str,
+        _message: object,
+        query: str,
+        _user_id: str,
+        _invoke_from: str,
+    ) -> dict[str, JsonValue] | None:
+        if query == "faq:pricing":
+            return {
+                "answer": "Cached FAQ Answer",
+                "chat_metadata": {
+                    "annotation_reply": {
+                        "id": "ann-1",
+                        "account": {"id": "acc-1", "name": "Support Bot"},
+                    }
+                },
+            }
+        return None
+
+    def on_new_conv(run: Run, conv_id: str, _msg_id: str, query: str, _extras: dict[str, JsonValue]) -> None:
+        named_convs.append((conv_id, query))
+
+    def on_finished(run: Run, conv_id: str, msg_id: str, _tokens: int, _extras: dict[str, JsonValue]) -> None:
+        finished_traces.append((run.run_id, conv_id, msg_id))
+
+    ids = _Ids.fresh()
+    pinned_rev = str(uuid4())
+    draft_rev = str(uuid4())
+    account_id = str(uuid4())
+
+    chat_graph: dict[str, object] = {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "m",
+                "data": {
+                    "type": "llm",
+                    "title": "ChatLLM",
+                    "model": {"provider": "test", "name": "demo", "mode": "chat", "completion_params": {}},
+                    "prompt_template": [{"role": "user", "text": "{{#sys.query#}}"}],
+                    "context": {"enabled": False},
+                    "vision": {"enabled": False},
+                },
+            },
+            {"id": "ans", "data": {"type": "answer", "title": "Answer", "answer": "{{#m.text#}}"}},
+        ],
+        "edges": [{"source": "s", "target": "m"}, {"source": "m", "target": "ans"}],
+    }
+    pinned_chat_graph: dict[str, object] = {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            {"id": "ans", "data": {"type": "answer", "title": "Answer", "answer": "PINNED_V1:{{#sys.query#}}"}},
+        ],
+        "edges": [{"source": "s", "target": "ans"}],
+    }
+    iter_draft_graph: dict[str, object] = {
+        "nodes": [
+            {"id": "s", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "iter1",
+                "data": {
+                    "type": "iteration",
+                    "title": "Iter",
+                    "iterator_selector": ["upstream_node", "items"],
+                    "output_selector": ["sub_tpl", "output"],
+                    "output_type": "array[string]",
+                    "start_node_id": "iter_start",
+                },
+            },
+            {
+                "id": "iter_start",
+                "parentId": "iter1",
+                "data": {"type": "iteration-start", "title": "IterStart", "isInIteration": True},
+            },
+            {
+                "id": "sub_tpl",
+                "parentId": "iter1",
+                "data": {
+                    "type": "template-transform",
+                    "title": "SubTpl",
+                    "isInIteration": True,
+                    "iteration_id": "iter1",
+                    "template": "item={{ x }}",
+                    "variables": [{"variable": "x", "value_selector": ["iter1", "item"]}],
+                },
+            },
+            {"id": "ans", "data": {"type": "answer", "title": "Answer", "answer": "done"}},
+        ],
+        "edges": [
+            {"source": "s", "target": "iter1"},
+            {"source": "iter_start", "target": "sub_tpl"},
+            {"source": "iter1", "target": "ans"},
+        ],
+    }
+
+    features_json = json.dumps(
+        {
+            "annotation_reply": {"enabled": True},
+            "sensitive_word_avoidance": {"enabled": True, "type": "keywords", "config": {"keywords": "SECRET_LEAK"}},
+        }
+    )
+
+    with sqlite_session_factory.begin() as db:
+        app_row = App(
+            tenant_id=ids.tenant,
+            name="FullFeatureChat",
+            mode=AppMode.ADVANCED_CHAT,
+            enable_site=True,
+            enable_api=True,
+            workflow_id=ids.rev,
+        )
+        app_row.id = ids.app
+        wf_current = Workflow.new(
+            tenant_id=ids.tenant,
+            app_id=ids.app,
+            type=WorkflowType.CHAT,
+            version="2026-12-30 10:00:00",
+            graph=json.dumps(chat_graph),
+            features=features_json,
+            created_by=account_id,
+            environment_variables=[],
+            conversation_variables=[],
+            rag_pipeline_variables=[],
+        )
+        wf_current.id = ids.rev
+        wf_pinned = Workflow.new(
+            tenant_id=ids.tenant,
+            app_id=ids.app,
+            type=WorkflowType.CHAT,
+            version="2026-12-29 10:00:00",
+            graph=json.dumps(pinned_chat_graph),
+            features="{}",
+            created_by=account_id,
+            environment_variables=[],
+            conversation_variables=[],
+            rag_pipeline_variables=[],
+        )
+        wf_pinned.id = pinned_rev
+        wf_draft = Workflow.new(
+            tenant_id=ids.tenant,
+            app_id=ids.app,
+            type=WorkflowType.CHAT,
+            version=Workflow.VERSION_DRAFT,
+            graph=json.dumps(iter_draft_graph),
+            features="{}",
+            created_by=account_id,
+            environment_variables=[],
+            conversation_variables=[],
+            rag_pipeline_variables=[],
+        )
+        wf_draft.id = draft_rev
+        end_user = EndUser(
+            tenant_id=ids.tenant,
+            app_id=ids.app,
+            type=EndUserType.SERVICE_API,
+            session_id="feat-user",
+        )
+        end_user.id = ids.user
+        acc = Account(name="Dev", email="dev@example.test")
+        acc.id = account_id
+        join = TenantAccountJoin(tenant_id=ids.tenant, account_id=account_id, role="owner")
+        db.add_all([app_row, wf_current, wf_pinned, wf_draft, end_user, acc, join])
+
+    def render_tpl(_run: Run, _tpl: str, inputs: dict[str, JsonValue]) -> str:
+        return f"item={inputs['x']}"
+
+    with _standalone_runner(
+        sqlite_session_factory,
+        stream_model=streaming_llm,
+        render_template=render_tpl,
+        moderate_output=moderate_out,
+        query_annotation_reply=annotation_lookup,
+        on_new_conversation=on_new_conv,
+        on_run_finished=on_finished,
+        monkeypatch=monkeypatch,
+    ) as (remote, _, _):
+        with sqlite_session_factory() as db:
+            app_row = db.get_one(App, ids.app)
+            wf_current = db.get_one(Workflow, ids.rev)
+            wf_pinned = db.get_one(Workflow, pinned_rev)
+            wf_draft = db.get_one(Workflow, draft_rev)
+            end_user = db.get_one(EndUser, ids.user)
+            acc = db.get_one(Account, account_id)
+
+        # 1. Annotation reply short-circuits without calling LLM, fires auto_generate_name & trace finisher
+        run_ann = str(uuid4())
+        req_ann = chatflow_request(
+            app=app_row,
+            workflow=wf_current,
+            user=end_user,
+            args={"inputs": {}, "query": "faq:pricing"},
+            run_id=run_ann,
+            extras_json=b'{"auto_generate_name":true}',
+        )
+        res_ann = remote.invoke(req_ann)
+        assert res_ann.status == "SUCCEEDED"
+        assert res_ann.answer == "Cached FAQ Answer"
+        assert llm_calls == []
+        assert len(named_convs) == 1
+        assert named_convs[0][1] == "faq:pricing"
+        assert json.loads(res_ann.metadata_json)["annotation_reply"]["id"] == "ann-1"
+        assert any(r[0] == run_ann for r in finished_traces)
+
+        # 2. Buffered streaming output moderation never leaks raw SECRET_LEAK tokens on SSE
+        run_mod = str(uuid4())
+        req_mod = chatflow_request(
+            app=app_row,
+            workflow=wf_current,
+            user=end_user,
+            args={"inputs": {}, "query": "trigger LEAK", "conversation_id": res_ann.conversation_id},
+            run_id=run_mod,
+            extras_json=b'{"auto_generate_name":true}',
+        )
+        stream_evs = list(remote.invoke_stream(req_mod))
+        # Turn 2 on existing conversation must NOT trigger auto_generate_name again
+        assert len(named_convs) == 1
+        emitted_chunks = [
+            ev.message.answer for ev in stream_evs if ev.WhichOneof("event") == "message"
+        ] + [
+            ev.message_replace.answer for ev in stream_evs if ev.WhichOneof("event") == "message_replace"
+        ]
+        assert not any("LEAK" in c or "SEC" in c for c in emitted_chunks), emitted_chunks
+        assert "[REDACTED_BY_GUARD]" in emitted_chunks
+
+        # 3. Pinned historical version via InvokeFrom.OPENAPI with Account caller
+        run_pin = str(uuid4())
+        req_pin = chatflow_request(
+            app=app_row,
+            workflow=wf_pinned,
+            user=acc,
+            args={"inputs": {}, "query": "hello-v1"},
+            run_id=run_pin,
+            invoke_from=InvokeFrom.OPENAPI,
+        )
+        res_pin = remote.invoke(req_pin)
+        assert res_pin.status == "SUCCEEDED"
+        assert res_pin.answer == "PINNED_V1:hello-v1"
+
+        # 4. Studio single_iteration execution on Chatflow draft (creates no Conversation/Message, marks SINGLE_STEP)
+        run_iter = str(uuid4())
+        req_iter = draft_workflow_request(
+            app=app_row,
+            workflow=wf_draft,
+            account=acc,
+            args={"inputs": {"iter1.input_selector": ["a", "b"]}},
+            run_id=run_iter,
+            root_node_id="iter1",
+            execution_mode=RuntimeExecutionMode.SINGLE_ITERATION,
+            allow_pause=False,
+        )
+        res_iter = remote.invoke(req_iter)
+        assert res_iter.status == "SUCCEEDED", res_iter.error
+        assert res_iter.conversation_id == ""
+        assert json.loads(res_iter.outputs_json) == {}
+        with sqlite_session_factory() as db:
+            node_rows = list(db.scalars(select(NodeRow).where(NodeRow.workflow_run_id == run_iter)).all())
+            assert node_rows
+            assert all(r.triggered_from == WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP for r in node_rows)
+            iter_row = next(r for r in node_rows if r.node_id == "iter1")
+            assert json.loads(iter_row.outputs or "{}") == {"output": ["item=a", "item=b"]}

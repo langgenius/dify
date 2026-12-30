@@ -78,6 +78,7 @@ service ModelService {
 
 service KnowledgeService {
   rpc RetrieveKnowledge(KnowledgeQuery) returns (KnowledgeResult);
+  rpc RetrieveKnowledgeV2(RetrieveKnowledgeV2Request) returns (RetrieveKnowledgeV2Response);
   rpc ListMetadataFields(ListMetadataRequest) returns (MetadataFieldsResponse);
   rpc IndexKnowledge(IndexKnowledgeRequest) returns (IndexKnowledgeResponse);
   rpc PreviewKnowledgeIndex(IndexKnowledgeRequest) returns (IndexPreviewResponse);
@@ -86,6 +87,7 @@ service KnowledgeService {
 
 service ToolAndComputeService {
   rpc InvokeTool(InvokeToolRequest) returns (stream ToolEvent);
+  rpc InvokeAgentNode(InvokeAgentNodeRequest) returns (stream AgentNodeEvent);
   rpc AuthorizeFiles(AuthorizeFilesRequest) returns (RunFileContext);
   rpc ReadFileStream(ReadFileRequest) returns (stream FileChunk);
   rpc WriteToolFileStream(stream WriteToolFileChunk) returns (StoredFile);
@@ -147,7 +149,10 @@ message StartRunRequest {
   string revision_id = 10; // If supplied, must match identity.scope.revision_id.
   RunIdentity identity = 11;
   RunnerOwner runner = 12;
-  string invoke_from = 13; // Caller surface ("service-api", "web-app", "explore", "debugger"); empty defaults to "service-api" (or "debugger" in draft mode).
+  string invoke_from = 13; // Caller surface ("service-api", "web-app", "explore", "openapi", "debugger"); empty defaults to "service-api" (or "debugger" in draft mode).
+  bytes files_json = 14; // Serialized top-level sys.files mappings.
+  bytes connection_context_json = 15; // Secret-free serialized ConnectionExecutionContext.
+  bytes extras_json = 16; // Caller options & trace correlation.
 }
 
 message StartRunContext {
@@ -167,6 +172,9 @@ message StartRunContext {
   uint32 workflow_call_max_depth = 11;
   bool persist_workflow_tool_nodes = 12; // Host validates parent links and source pins.
   bytes system_variables_json = 13; // Host-authorized sys.* overrides (e.g. user_id, query, dialogue_count).
+  bytes prepopulated_variables_json = 14; // Host-resolved variable pool entries (e.g. single container debug mock inputs).
+  bytes short_circuit_response_json = 15; // Optional host short-circuit response (e.g. Chatflow annotation_reply hit).
+  bytes moderation_policy_json = 16; // Optional host moderation configuration (enabled, buffer_size).
 }
 
 message FinishRunRequest {
@@ -292,11 +300,13 @@ message PauseRunRequest {
   RunIdentity identity = 9;
   string partial_answer = 10; // Commit with the Chatflow pause and form reference.
   string response_stream_filter_state = 11; // Graphon response progress, not client-visible.
+  repeated string paused_node_ids = 12; // All HITL nodes paused at this barrier (parallel fan-out).
 }
 
 message PauseRunResponse {
   string pause_id = 1;
   string form_id = 2; // Reference only. Initiator grants stay in the API.
+  repeated string form_ids = 3; // All created form IDs when multiple parallel HITL nodes pause together.
 }
 
 message LoadResumeRequest {
@@ -325,6 +335,7 @@ message ResumeContext {
   // Persisted prefix for the same Chatflow message. Never re-emit it as a new chunk.
   string previous_answer = 12;
   string response_stream_filter_state = 13;
+  repeated FormOutcome forms = 14; // All settled form outcomes for sequential or parallel HITL nodes.
 }
 
 // Supplied exclusively by the host after checking a committed v2 form.
@@ -485,6 +496,42 @@ message AttachmentList {
   repeated StoredFile files = 1;
 }
 
+message RetrieveKnowledgeV2Request {
+  string run_id = 1;
+  RunIdentity identity = 2;
+  string node_id = 3;
+  string query = 4;
+  bytes query_files_json = 5;
+  bytes manual_filter_vars_json = 6;
+  repeated string workflow_tool_path = 7;
+}
+
+message RetrieveKnowledgeV2Response {
+  bytes inputs_json = 1;
+  bytes result_items_json = 2;
+  bytes metrics_json = 3;
+  bytes llm_usage_json = 4;
+}
+
+message InvokeAgentNodeRequest {
+  string run_id = 1;
+  RunIdentity identity = 2;
+  string node_id = 3;
+  string node_execution_id = 4;
+  string frame_id = 5;
+  bytes iteration_branch_path_json = 6;
+  repeated string workflow_tool_path = 7;
+  bytes resolved_variables_json = 8;
+  repeated string granted_upload_file_ids = 9;
+  repeated string granted_tool_file_ids = 10;
+}
+
+message AgentNodeEvent {
+  string event_type = 1;
+  bytes payload_json = 2;
+  string text = 3;
+}
+
 message InvokeToolRequest {
   string provider = 1;
   string tool_name = 2;
@@ -524,6 +571,9 @@ message FileGrant {
   string filename = 5;
   string mime_type = 6;
   string extension = 7;
+  string transfer_method = 8;
+  string file_type = 9;
+  string remote_url = 10;
 }
 
 message ReadFileRequest {
@@ -533,6 +583,8 @@ message ReadFileRequest {
   string local_task_id = 4;
   repeated string workflow_tool_path = 5;
   string node_id = 6;
+  string transfer_method = 7;
+  string remote_url = 8;
 }
 
 message FileChunk {
@@ -552,6 +604,7 @@ message ToolFileHeader {
   string mime_type = 2;
   string run_id = 3;
   RunIdentity identity = 4;
+  repeated string workflow_tool_path = 5;
 }
 
 message StoredFile {
@@ -559,6 +612,10 @@ message StoredFile {
   string name = 2;
   string mime_type = 3;
   uint64 size_bytes = 4;
+  string extension = 5;
+  string url = 6;
+  string transfer_method = 7;
+  string file_type = 8;
 }
 
 message ExecuteCodeRequest {

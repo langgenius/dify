@@ -641,17 +641,158 @@ class RemoteApplication(Application, Stopper, Replay, Resumer):
         return stream()
 
 
+def _wrap_stream_with_tts(
+    events: Generator[pb.ApplicationEvent],
+    *,
+    tenant_id: str,
+    chat: bool,
+    tts_config: Mapping[str, Any],
+) -> Generator[pb.ApplicationEvent]:
+    """Stream host-synthesized TTS audio frames alongside standalone ApplicationEvents when autoPlay is enabled."""
+    from core.app.entities.app_invoke_entities import get_credit_usage_app_type
+    from core.app.entities.queue_entities import QueueTextChunkEvent, WorkflowQueueMessage
+    from core.base.tts import AppGeneratorTTSPublisher
+    from models.model import AppMode
+
+    app_mode = AppMode.ADVANCED_CHAT if chat else AppMode.WORKFLOW
+    publisher = AppGeneratorTTSPublisher(
+        tenant_id,
+        str(tts_config.get("voice") or ""),
+        tts_config.get("language"),
+        get_credit_usage_app_type(app_mode),
+    )
+    run_id = ""
+    task_id = ""
+    conv_id = ""
+    msg_id = ""
+    created_at: int | None = None
+
+    def _make_audio_event(event_type: str, audio_text: str, audio_type: str | None = None) -> pb.ApplicationEvent:
+        ev = pb.ApplicationEvent(
+            run_id=run_id,
+            task_id=task_id,
+            conversation_id=conv_id,
+            message_id=msg_id,
+            event_type=event_type,
+            timestamp_ms=time.time_ns() // 1_000_000,
+        )
+        if created_at is not None:
+            ev.created_at = created_at
+        if event_type == "tts_message":
+            ev.tts_message.audio = audio_text
+            if audio_type:
+                ev.tts_message.audio_type = audio_type
+        else:
+            ev.tts_message_end.audio = ""
+        return ev
+
+    def _drain_available_audio() -> Generator[pb.ApplicationEvent]:
+        while True:
+            trunk = publisher.check_and_get_audio()
+            if trunk is None or trunk.status in {"finish", "error"}:
+                return
+            if trunk.status == "responding":
+                raw = trunk.audio.decode("utf-8") if isinstance(trunk.audio, bytes) else str(trunk.audio)
+                yield _make_audio_event("tts_message", raw, trunk.audio_type)
+
+    try:
+        for event in events:
+            if event.run_id:
+                run_id = event.run_id
+            if event.task_id:
+                task_id = event.task_id
+            if event.conversation_id:
+                conv_id = event.conversation_id
+            if event.message_id:
+                msg_id = event.message_id
+            if event.HasField("created_at"):
+                created_at = event.created_at
+            yield from _drain_available_audio()
+            variant = event.WhichOneof("event")
+            if variant == "error":
+                publisher.cancel()
+                yield _make_audio_event("tts_message_end", "")
+                yield event
+                return
+            if chat and variant == "message" and event.message.answer:
+                publisher.publish(
+                    WorkflowQueueMessage(
+                        task_id=task_id,
+                        app_mode=app_mode,
+                        event=QueueTextChunkEvent(text=event.message.answer),
+                    )
+                )
+            elif not chat and variant == "text_chunk" and event.text_chunk.text:
+                publisher.publish(
+                    WorkflowQueueMessage(
+                        task_id=task_id,
+                        app_mode=app_mode,
+                        event=QueueTextChunkEvent(text=event.text_chunk.text),
+                    )
+                )
+            elif not chat and variant == "node_finished" and event.node_finished.outputs_json:
+                with suppress(Exception):
+                    node_out = json.loads(event.node_finished.outputs_json)
+                    if isinstance(node_out, dict) and isinstance(node_out.get("output"), str) and node_out["output"]:
+                        publisher.publish(
+                            WorkflowQueueMessage(
+                                task_id=task_id,
+                                app_mode=app_mode,
+                                event=QueueTextChunkEvent(text=node_out["output"]),
+                            )
+                        )
+            yield event
+
+        publisher.publish(None)
+        while True:
+            trunk = publisher.check_and_get_audio(block=True)
+            if trunk is None:
+                break
+            if trunk.status == "responding":
+                raw = trunk.audio.decode("utf-8") if isinstance(trunk.audio, bytes) else str(trunk.audio)
+                yield _make_audio_event("tts_message", raw, trunk.audio_type)
+                continue
+            yield _make_audio_event("tts_message_end", "")
+            if trunk.status == "error" and trunk.error is not None:
+                err_ev = pb.ApplicationEvent(
+                    run_id=run_id,
+                    task_id=task_id,
+                    conversation_id=conv_id,
+                    message_id=msg_id,
+                    event_type="error",
+                    timestamp_ms=time.time_ns() // 1_000_000,
+                )
+                err_ev.error.message = str(trunk.error)
+                err_ev.error.status = 400
+                err_ev.error.code = "tts_invoke_error"
+                yield err_ev
+            return
+    finally:
+        publisher.cancel()
+        events.close()
+
+
 def dispatch_application(
     application: Application,
     request: pb.InvokeRequest,
     *,
     streaming: bool,
     chat: bool = False,
+    features_dict: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | Generator[dict[str, Any] | str]:
     """Run one embedded or remote Application invocation once with visibility filtering."""
     if streaming and isinstance(application, RemoteApplication):
+        event_stream = application.invoke_enriched_stream(request)
+        tts_cfg = (features_dict or {}).get("text_to_speech")
+        if isinstance(tts_cfg, Mapping) and tts_cfg.get("enabled") and tts_cfg.get("autoPlay") == "enabled":
+            event_stream = _wrap_stream_with_tts(
+                event_stream,
+                tenant_id=request.actor.tenant_id,
+                chat=chat,
+                tts_config=tts_cfg,
+            )
         return render_events(
-            application.invoke_enriched_stream(request),
+            event_stream,
             chat=chat,
             detail=bool(request.detail_view),
         )
@@ -663,12 +804,19 @@ def dispatch_remote(
     *,
     streaming: bool,
     chat: bool = False,
+    features_dict: Mapping[str, Any] | None = None,
     scheduler: Scheduler | None = None,
     router: Router | None = None,
 ) -> dict[str, Any] | Generator[dict[str, Any] | str]:
     """Dispatch a backend-selected standalone request through the unified Application boundary."""
     application = RemoteApplication(scheduler=scheduler, router=router, tenant_id=request.actor.tenant_id)
-    return dispatch_application(application, request, streaming=streaming, chat=chat)
+    return dispatch_application(
+        application,
+        request,
+        streaming=streaming,
+        chat=chat,
+        features_dict=features_dict,
+    )
 
 
 def generate_workflow(
