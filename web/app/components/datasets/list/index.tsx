@@ -2,7 +2,7 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 // Libraries
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { useQueryState } from 'nuqs'
+import { useQueryState, useQueryStates } from 'nuqs'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -34,6 +34,7 @@ import Datasets from './datasets'
 import DatasetFirstEmptyState from './first-empty-state'
 import DatasetListHeader from './header'
 import { knowledgeViewParser } from './queries'
+import { datasetListQueryParsers } from './query-params'
 import { KnowledgeListTitleBar } from './title-bar'
 import { useDatasetList } from './use-dataset-list'
 
@@ -42,13 +43,12 @@ function LegacyList() {
   const navigate = useNavigate()
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
   const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)
-  const [includeAll, setIncludeAll] = useState(false)
+  const [urlQuery, setUrlQuery] = useQueryStates(datasetListQueryParsers)
+  const { keyword: keywords, tag_ids: tagFilterValue, include_all: includeAll } = urlQuery
   useDocumentTitle(t(($) => $.knowledge, { ns: 'dataset' }))
 
-  const [keywords, setKeywords] = useState('')
   const debouncedKeywords = useDebouncedValue(keywords, 500)
   const searchKeywords = keywords ? debouncedKeywords : ''
-  const [tagFilterValue, setTagFilterValue] = useState<string[]>([])
   const [creatorIDs, setCreatorIDs] = useQueryState('creator_ids', creatorIdsParser)
   const debouncedTagIDs = useDebouncedValue(tagFilterValue, 500)
   const tagIDs = tagFilterValue.length > 0 ? debouncedTagIDs : []
@@ -137,10 +137,10 @@ function LegacyList() {
         onCreateFromPipeline={() => void navigate('/datasets/create-from-pipeline')}
         onConnectDataset={() => void navigate('/datasets/connect')}
         onCreatorsChange={(value) => void setCreatorIDs(value)}
-        onIncludeAllChange={() => setIncludeAll((prev) => !prev)}
-        onKeywordsChange={setKeywords}
+        onIncludeAllChange={() => void setUrlQuery({ include_all: !includeAll })}
+        onKeywordsChange={(value) => void setUrlQuery({ keyword: value })}
         onOpenTagManagement={() => setShowTagManagementDialog(true)}
-        onTagsChange={setTagFilterValue}
+        onTagsChange={(value) => void setUrlQuery({ tag_ids: value })}
         stepByStepTourCreateMenuOpen={
           activeKnowledgeGuide ? shouldOpenStepByStepTourCreateMenu : undefined
         }
