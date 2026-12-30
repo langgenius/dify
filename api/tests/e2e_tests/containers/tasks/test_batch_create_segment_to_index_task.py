@@ -162,6 +162,7 @@ class TestBatchCreateSegmentToIndexTask:
         account: Account,
         tenant: Tenant,
         dataset: Dataset,
+        doc_form: IndexStructureType = IndexStructureType.PARAGRAPH_INDEX,
     ) -> Document:
         """
         Helper method to create a test document for testing.
@@ -171,6 +172,7 @@ class TestBatchCreateSegmentToIndexTask:
             account: Account instance
             tenant: Tenant instance
             dataset: Dataset instance
+            doc_form: Index structure type for the document
 
         Returns:
             Document: Created document instance
@@ -189,7 +191,7 @@ class TestBatchCreateSegmentToIndexTask:
             indexing_status=IndexingStatus.COMPLETED,
             enabled=True,
             archived=False,
-            doc_form=IndexStructureType.PARAGRAPH_INDEX,
+            doc_form=doc_form,
             word_count=0,
         )
 
@@ -675,12 +677,62 @@ class TestBatchCreateSegmentToIndexTask:
         report = SegmentImportResult.model_validate_json(raw)
         assert (report.success_count, report.failed_count, report.errors[0].row) == (0, 0, 1)
 
+        # No segments should be created
         segments = db_session_with_containers.scalars(select(DocumentSegment)).all()
         assert len(segments) == 0
 
         # Verify document remains unchanged
         db_session_with_containers.refresh(document)
         assert document.word_count == 0
+
+    def test_batch_create_segment_to_index_task_qa_csv_missing_answer_column(
+        self,
+        db_session_with_containers: Session,
+        mock_external_service_dependencies: _ExternalServiceDependencies,
+    ) -> None:
+        """
+        Test task failure when a QA document is imported from a CSV without an answer column.
+
+        Regression: any processing error (such as a single-column CSV missing the answer column)
+        must set the Redis status to "error" instead of leaving the job stuck at "waiting".
+        """
+        # Create test data
+        account, tenant = self._create_test_account_and_tenant(db_session_with_containers)
+        dataset = self._create_test_dataset(db_session_with_containers, account, tenant)
+        document = self._create_test_document(
+            db_session_with_containers, account, tenant, dataset, doc_form=IndexStructureType.QA_INDEX
+        )
+        upload_file = self._create_test_upload_file(db_session_with_containers, account, tenant)
+
+        # A QA import expects two columns; a single-column CSV should fail
+        single_column_csv = "content\nonly-a-question\n"
+        mock_storage = mock_external_service_dependencies["storage"]
+
+        def mock_download(_key: str, file_path: str) -> None:
+            Path(file_path).write_text(single_column_csv, encoding="utf-8")
+
+        mock_storage.download.side_effect = mock_download
+
+        # Execute the task - the processing error should mark the job as failed
+        job_id = str(uuid.uuid4())
+        batch_create_segment_to_index_task(
+            job_id=job_id,
+            upload_file_id=upload_file.id,
+            dataset_id=dataset.id,
+            document_id=document.id,
+            tenant_id=tenant.id,
+            user_id=account.id,
+        )
+
+        # The Redis status must move to "error" so the polling UI stops waiting
+        from extensions.ext_redis import redis_client
+
+        cache_key = f"segment_batch_import_{job_id}"
+        assert redis_client.get(cache_key) == b"error"
+
+        # No segments should be created
+        segments = db_session_with_containers.scalars(select(DocumentSegment)).all()
+        assert len(segments) == 0
 
     def test_batch_create_segment_to_index_task_position_calculation(
         self,
