@@ -132,6 +132,29 @@ describe('chat/chat/utils.ts', () => {
       })
     })
 
+    it('processes singleFile from stringified log history payload', () => {
+      const inputs = {
+        file1: JSON.stringify({
+          dify_model_identity: '__dify__file__',
+          type: 'custom',
+          transfer_method: 'local_file',
+          remote_url: '',
+          related_id: '5bed104b-203c-4e54-9e69-aa6c6082c3da',
+          filename: 'sql_result.zip',
+        }),
+      }
+      const inputsForm = [{ variable: 'file1', type: InputVarType.singleFile as string }]
+
+      const result = getProcessedInputs(inputs, inputsForm as InputForm[])
+
+      expect(result.file1).toEqual({
+        type: 'custom',
+        transfer_method: 'local_file',
+        url: '',
+        upload_file_id: '5bed104b-203c-4e54-9e69-aa6c6082c3da',
+      })
+    })
+
     it('processes multiFiles using transfer_method logic', () => {
       const inputs = {
         files1: [
@@ -171,6 +194,27 @@ describe('chat/chat/utils.ts', () => {
         url: '',
         upload_file_id: 'upload-2',
       })
+    })
+
+    it('ignores cleared multiFiles entries from log history', () => {
+      const inputs = {
+        files1: [
+          undefined,
+          { transfer_method: 'local_file', remote_url: 'http://example.com/a.zip' },
+        ],
+      }
+      const inputsForm = [inputForm('files1', InputVarType.multiFiles)]
+
+      const result = getProcessedInputs(inputs, inputsForm)
+
+      expect(result.files1).toEqual([
+        {
+          transfer_method: 'local_file',
+          type: undefined,
+          url: 'http://example.com/a.zip',
+          upload_file_id: undefined,
+        },
+      ])
     })
 
     it('processes jsonObject parsing correct json', () => {
