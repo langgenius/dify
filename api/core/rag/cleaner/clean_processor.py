@@ -28,7 +28,7 @@ class CleanProcessor:
                     # Replace the ENTIRE markdown link/image with a single placeholder to protect
                     # the link text (which might also be a URL) from being removed
                     markdown_link_pattern = r"\[([^\]]*)\]\((https?://[^)]+)\)"
-                    markdown_image_pattern = r"!\[.*?\]\((https?://[^)]+)\)"
+                    markdown_image_pattern = r"!\[([^\]]*)\]\((https?://[^)]+)\)"
                     placeholders: list[tuple[str, str, str]] = []  # (type, text, url)
 
                     def replace_markdown_with_placeholder(match, placeholders=placeholders):
@@ -41,15 +41,18 @@ class CleanProcessor:
 
                     def replace_image_with_placeholder(match, placeholders=placeholders):
                         link_type = "image"
-                        url = match.group(1)
+                        alt_text = match.group(1)
+                        url = match.group(2)
                         placeholder = f"__MARKDOWN_PLACEHOLDER_{len(placeholders)}__"
-                        placeholders.append((link_type, "image", url))
+                        placeholders.append((link_type, alt_text, url))
                         return placeholder
 
-                    # Protect markdown links first
-                    text = re.sub(markdown_link_pattern, replace_markdown_with_placeholder, text)
-                    # Then protect markdown images
+                    # Protect images first: a clickable image is `[![alt](image)](link)`,
+                    # so protecting the inner image first lets the outer link be protected
+                    # as a whole instead of being mistaken for a link inside the image.
                     text = re.sub(markdown_image_pattern, replace_image_with_placeholder, text)
+                    # Then protect markdown links
+                    text = re.sub(markdown_link_pattern, replace_markdown_with_placeholder, text)
 
                     # Remove email (after protection so Markdown link/image URLs are left intact)
                     # Same output as removing r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+", in linear time.
@@ -67,8 +70,11 @@ class CleanProcessor:
                     url_pattern = r"https?://\S+"
                     text = re.sub(url_pattern, "", text)
 
-                    # Restore the Markdown links and images
-                    for i, (link_type, text_or_alt, url) in enumerate(placeholders):
+                    # Restore in reverse order: an outer link's text may contain an inner
+                    # image placeholder, so the inner placeholder must be restored after
+                    # the outer link has put its label back into the text.
+                    for i in range(len(placeholders) - 1, -1, -1):
+                        link_type, text_or_alt, url = placeholders[i]
                         placeholder = f"__MARKDOWN_PLACEHOLDER_{i}__"
                         if link_type == "link":
                             text = text.replace(placeholder, f"[{text_or_alt}]({url})")

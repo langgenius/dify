@@ -321,3 +321,12 @@ class TestCleanProcessor:
         """Test filter_string passthrough behavior."""
         processor = CleanProcessor()
         assert processor.filter_string("raw text") == "raw text"
+
+    def test_clean_remove_urls_emails_preserves_nested_clickable_image(self) -> None:
+        """Keep an image nested inside a markdown link intact."""
+        process_rule = {"rules": {"pre_processing_rules": [{"id": "remove_urls_emails", "enabled": True}]}}
+        text = "Before [![alt](https://img.example/a.png)](https://example.com/page) after"
+
+        result = CleanProcessor.clean(text, process_rule)
+
+        assert result == text
