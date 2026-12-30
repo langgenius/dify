@@ -28,14 +28,14 @@ class WorkflowToolOrderTest(unittest.TestCase):
         saved = []
         reader, writer = socket.socketpair()
         with reader, writer, patch.object(job, "execute", execute):
-            kind, _, thread, _ = job.run_graph(
+            result = job.run_graph(
                 writer,
                 job.InvokeRequest(),
                 job.rt.StartRunContext(),
                 save_nodes=saved.extend,
             )
-            thread.join(timeout=1)
-        self.assertEqual(kind, "workflow_finished")
+            result.worker_thread.join(timeout=1)
+        self.assertEqual(result.kind, "workflow_finished")
         self.assertEqual(
             [(n.execution_id, n.index) for n in saved], [("parent", 4), ("child", 5)]
         )

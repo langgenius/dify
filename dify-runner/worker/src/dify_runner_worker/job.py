@@ -13,7 +13,9 @@ import socket
 import sys
 import threading
 from contextlib import ExitStack, suppress
+from dataclasses import dataclass
 from multiprocessing.connection import Connection
+from typing import Any
 
 from dify_app_proto.application.v1.application_pb2 import (
     ApplicationEvent,
@@ -116,6 +118,16 @@ def encode(kind: str, payload: dict) -> bytes:
     ).encode()
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GraphRunResult:
+    """Terminal event and worker state needed to finalize or pause a run."""
+
+    kind: str
+    payload: dict[str, Any]
+    worker_thread: threading.Thread
+    partial_answer: str
+
+
 def run_graph(
     conn: socket.socket,
     request: InvokeRequest,
@@ -128,7 +140,7 @@ def run_graph(
     response_stream_filter_state: str = "",
     base_seq: int = 0,
     persisted_max_index: int = 0,
-) -> tuple[str, dict, threading.Thread, str]:
+) -> GraphRunResult:
     # The control thread remains responsive even if Graphon is blocked in a node.
     events = queue.Queue(maxsize=32)
 
@@ -190,7 +202,12 @@ def run_graph(
                 raise ValueError("Incomplete tool execution")
             if pending:
                 save_nodes(pending)
-            return kind, payload, worker_thread, "".join(answer_chunks)
+            return GraphRunResult(
+                kind=kind,
+                payload=payload,
+                worker_thread=worker_thread,
+                partial_answer="".join(answer_chunks),
+            )
         if kind == "workflow_started":
             offset = max(int(payload.pop("previous_steps", 0) or 0), persisted_max_index)
         if kind == "app_event":
@@ -282,7 +299,12 @@ def run_graph(
             _track_answer(buffered_payload["event_pb"])
     if pending:
         save_nodes(pending)
-    return "workflow_stopped", {}, worker_thread, "".join(answer_chunks)
+    return GraphRunResult(
+        kind="workflow_stopped",
+        payload={},
+        worker_thread=worker_thread,
+        partial_answer="".join(answer_chunks),
+    )
 
 
 def authorized(request: InvokeRequest, context: rt.StartRunContext) -> bool:
@@ -807,7 +829,7 @@ def handle(
                                 page_tok = page.next_page_token
 
                         try:
-                            kind, payload, run_thread, partial_answer = run_graph(
+                            result = run_graph(
                                 conn,
                                 request,
                                 context,
@@ -822,6 +844,10 @@ def handle(
                                 base_seq=resume.last_seq if resume else 0,
                                 persisted_max_index=persisted_max_index,
                             )
+                            kind = result.kind
+                            payload = result.payload
+                            run_thread = result.worker_thread
+                            partial_answer = result.partial_answer
                         except (KeyError, ValueError, RuntimeError):
                             kind, payload = (
                                 "workflow_failed",
