@@ -4,7 +4,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import copy from 'copy-to-clipboard'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore as useReactFlowStore } from 'reactflow'
 import ReasoningPanel from '@/app/components/base/chat/chat/answer/reasoning-panel'
@@ -30,7 +30,7 @@ import { isTriggerWorkflow } from '../utils/workflow-entry'
 import HumanInputFilledFormList from './human-input-filled-form-list'
 import HumanInputFormList from './human-input-form-list'
 import InputsPanel from './inputs-panel'
-import { getPreviewPanelMaxWidth } from './panel-width'
+import { usePreviewPanelWidth } from './panel-width'
 import TestConnections, { TestConnectionSetup } from './test-connections'
 import { useTestConnections } from './test-connections/use-test-connections'
 
@@ -55,7 +55,6 @@ function resolveAutoTabForRunningData(workflowRunningData: WorkflowRunningData) 
 const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
   const { t } = useTranslation(['common', 'runLog', 'workflow', 'agentV2'])
   const panelId = useId()
-  const panelRef = useRef<HTMLDivElement>(null)
   const appId = useAtomValue(editorAppIdAtom)
   const connections = useTestConnections()
   const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
@@ -77,17 +76,19 @@ const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
         : undefined
   const isListening = useStore((s) => s.isListening)
   const showInputsPanel = useStore((s) => s.showInputsPanel)
-  const workflowCanvasWidth = useStore((s) => s.workflowCanvasWidth)
-  const panelWidth = useStore((s) => s.previewPanelWidth)
-  const setPreviewPanelWidth = useStore((s) => s.setPreviewPanelWidth)
-  const hasSelectedNode = useReactFlowStore((s) => s.getNodes().some((node) => node.data.selected))
+  const {
+    width: panelWidth,
+    minWidth,
+    maxWidth,
+    setDraftWidth,
+    commitWidth,
+  } = usePreviewPanelWidth()
   const isTriggerMode = useReactFlowStore((s) => isTriggerWorkflow(s.getNodes()))
   // Evaluation rejects trigger-started workflows, so do not send them there.
   const evaluationGuidanceHref =
     !isTriggerMode && workflowRunningData?.result.status === WorkflowRunningStatus.Succeeded
       ? evaluationHref
       : undefined
-  const maxPanelWidth = getPreviewPanelMaxWidth(workflowCanvasWidth, hasSelectedNode)
   const showDebugAndPreviewPanel = useStore((s) => s.showDebugAndPreviewPanel)
   const humanInputFormDataList = useStore((s) => s.workflowRunningData?.humanInputFormDataList)
   const humanInputFilledFormDataList = useStore(
@@ -124,36 +125,6 @@ const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
     setCurrentTab(tab)
   }
 
-  const [isResizing, setIsResizing] = useState(false)
-
-  const startResizing = (e: React.MouseEvent) => {
-    e.preventDefault()
-    setIsResizing(true)
-  }
-
-  const stopResizing = useCallback(() => {
-    setIsResizing(false)
-  }, [])
-
-  const resize = useCallback(
-    (e: MouseEvent) => {
-      if (isResizing && panelRef.current) {
-        const newWidth = panelRef.current.getBoundingClientRect().right - e.clientX
-        if (newWidth >= 400 && newWidth <= maxPanelWidth) setPreviewPanelWidth(newWidth)
-      }
-    },
-    [isResizing, maxPanelWidth, setPreviewPanelWidth],
-  )
-
-  useEffect(() => {
-    window.addEventListener('mousemove', resize)
-    window.addEventListener('mouseup', stopResizing)
-    return () => {
-      window.removeEventListener('mousemove', resize)
-      window.removeEventListener('mouseup', stopResizing)
-    }
-  }, [resize, stopResizing])
-
   const handleSubmitHumanInputForm = async (
     formToken: string,
     formData: HumanInputFormSubmitData,
@@ -174,7 +145,6 @@ const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
 
   return (
     <div
-      ref={panelRef}
       id={panelId}
       className="relative flex h-full flex-col rounded-s-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl"
       style={{ width: `${panelWidth}px` }}
@@ -182,13 +152,13 @@ const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
       <ResizeHandle
         side="left"
         value={panelWidth}
-        min={400}
-        max={maxPanelWidth}
+        min={minWidth}
+        max={maxWidth}
         controls={panelId}
         label={t(($) => $['singleRun.testRun'], { ns: 'workflow' })}
-        onResize={setPreviewPanelWidth}
+        onValueChange={setDraftWidth}
+        onValueCommitted={commitWidth}
         className="absolute inset-s-0.75 top-1/2 bottom-0 z-50 h-6 w-0.75 cursor-col-resize bg-state-base-handle"
-        onMouseDown={startResizing}
       />
       <div className="flex items-center justify-between p-4 pb-1 text-base font-semibold text-text-primary">
         {`Test Run${workflowRunningData ? formatWorkflowRunIdentifier(workflowRunningData.result.finished_at, workflowRunningData.result.status) : ''}`}

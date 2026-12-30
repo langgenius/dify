@@ -21,7 +21,8 @@ function Panel({ side }: Pick<ComponentProps<typeof ResizeHandle>, 'side'>) {
         max={600}
         controls="panel"
         label="Panel size"
-        onResize={setValue}
+        onValueChange={setValue}
+        onValueCommitted={() => {}}
         className="h-5 w-5"
       />
       <section
@@ -84,3 +85,80 @@ it.each([
     await expect.element(page.getByRole('button', { name: 'Next control' })).toHaveFocus()
   },
 )
+
+function DraggablePanel({
+  initialValue = 100,
+  max = 300,
+  hideWhileDragging = false,
+  onValueChange,
+  onValueCommitted,
+}: {
+  initialValue?: number
+  max?: number
+  hideWhileDragging?: boolean
+  onValueChange?: (value: number) => void
+  onValueCommitted: (value: number) => void
+}) {
+  const [value, setValue] = useState(initialValue)
+  const [handleShown, setHandleShown] = useState(true)
+  return (
+    <>
+      {handleShown && (
+        <ResizeHandle
+          side="bottom"
+          value={value}
+          min={50}
+          max={max}
+          controls="panel"
+          label="Panel size"
+          onValueChange={(next) => {
+            setValue(next)
+            onValueChange?.(next)
+            if (hideWhileDragging) setHandleShown(false)
+          }}
+          onValueCommitted={onValueCommitted}
+          className="h-5 w-40"
+        />
+      )}
+      <section id="panel" aria-label="Resizable panel" style={{ height: value }} />
+      <button type="button">Drop here</button>
+    </>
+  )
+}
+
+const handle = () => page.getByRole('separator', { name: 'Panel size' })
+const target = () => page.getByRole('button', { name: 'Drop here' })
+
+it('changes the size throughout a drag and commits it once at the end', async () => {
+  const onValueChange = vi.fn()
+  const onValueCommitted = vi.fn()
+  await render(<DraggablePanel onValueChange={onValueChange} onValueCommitted={onValueCommitted} />)
+  await userEvent.dragAndDrop(handle(), target(), { steps: 5 })
+
+  await expect.poll(() => onValueCommitted.mock.calls.length).toBe(1)
+  expect(onValueChange.mock.calls.length).toBeGreaterThan(1)
+  expect(onValueCommitted).toHaveBeenCalledWith(onValueChange.mock.lastCall![0])
+  await expect
+    .element(handle())
+    .toHaveAttribute('aria-valuenow', String(onValueCommitted.mock.calls[0]![0]))
+})
+
+it('commits nothing when a drag cannot change the size', async () => {
+  const onValueCommitted = vi.fn()
+  await render(
+    <DraggablePanel initialValue={299.6} max={299.6} onValueCommitted={onValueCommitted} />,
+  )
+  await userEvent.dragAndDrop(handle(), target(), { steps: 5 })
+
+  await expect.element(handle()).toHaveAttribute('aria-valuenow', '299.6')
+  expect(onValueCommitted).not.toHaveBeenCalled()
+})
+
+it('ends the drag when the handle is removed', async () => {
+  const onValueCommitted = vi.fn()
+  await render(<DraggablePanel hideWhileDragging onValueCommitted={onValueCommitted} />)
+  await userEvent.dragAndDrop(handle(), target(), { steps: 5 })
+
+  await expect.poll(() => onValueCommitted.mock.calls.length).toBe(1)
+  await expect.element(handle()).not.toBeInTheDocument()
+})
