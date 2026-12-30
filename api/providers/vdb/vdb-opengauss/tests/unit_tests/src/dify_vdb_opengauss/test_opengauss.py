@@ -409,6 +409,20 @@ def test_search_by_vector_and_full_text(opengauss_module: ModuleType) -> None:
     assert cursor.executed_params == [("'hello world'", "'hello world'")]
 
 
+def test_search_applies_document_ids_filter_for_vector_and_full_text(opengauss_module: ModuleType) -> None:
+    cursor = _RecordingCursor()
+    vector, _ = _build_vector(opengauss_module, cursor)
+
+    vector.search_by_vector([0.1, 0.2], top_k=4, document_ids_filter=["doc-a", "doc-b"])
+    assert "WHERE meta->>'document_id' IN %s" in cursor.executed_sql[0]
+    assert cursor.executed_params == [(json.dumps([0.1, 0.2]), ("doc-a", "doc-b"))]
+
+    cursor.replace_rows([])
+    vector.search_by_full_text("hello", top_k=5, document_ids_filter=["doc-a"])
+    assert "AND meta->>'document_id' IN %s" in cursor.executed_sql[0]
+    assert cursor.executed_params == [("'hello'", "'hello'", ("doc-a",))]
+
+
 def test_search_validates_top_k_before_querying(opengauss_module: ModuleType) -> None:
     vector, pool = _build_vector(opengauss_module, _RecordingCursor())
 
