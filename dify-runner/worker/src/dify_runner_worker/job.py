@@ -11,8 +11,10 @@ import re
 import resource
 import select
 import socket
+import struct
 import sys
 import threading
+import time
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from multiprocessing.connection import Connection
@@ -398,6 +400,42 @@ def handle(
             )
             resources.callback(client.close)
 
+        def state_call(method, call, message, *, timeout):
+            """Send numeric timings on the control thread only, before the terminal frame."""
+            if request.metadata.get("audit") != "1":
+                return call(message, timeout=timeout)
+            start = time.monotonic()
+            response = None
+            code = 2
+            try:
+                response = call(message, timeout=timeout)
+                code = 0
+                return response
+            except grpc_mod.RpcError as exc:
+                code = exc.code().value[0]
+                raise
+            finally:
+                with suppress(OSError):
+                    conn.sendall(
+                        encode(
+                            "rpc_timing",
+                            {
+                                "method": method,
+                                "code": code,
+                                "duration": (time.monotonic() - start) * 1000,
+                                "deadline": timeout * 1000,
+                                "request": message.ByteSize(),
+                                "response": response.ByteSize()
+                                if response is not None
+                                else 0,
+                                "attempt": getattr(response, "task_id", "")
+                                or context.task_id
+                                or message.identity.attempt_id,
+                                "batch": len(getattr(message, "executions", ())),
+                            },
+                        )
+                    )
+
         try:
             resume = None
             early_error = ""
@@ -478,10 +516,14 @@ def handle(
                             runner_id=request.metadata.get("runner_id", ""),
                             endpoint=request.metadata.get("runner_endpoint", ""),
                             runner_epoch=int(request.metadata.get("runner_epoch", "0")),
-                            timeout_seconds=int(request.metadata.get("runner_timeout_seconds", "0")),
+                            timeout_seconds=int(
+                                request.metadata.get("runner_timeout_seconds", "0")
+                            ),
                         )
                     try:
-                        context = client.state.StartRun(
+                        context = state_call(
+                            "StartRun",
+                            client.state.StartRun,
                             rt.StartRunRequest(
                                 run_id=request.run_id,
                                 identity=expected_identity,
@@ -753,7 +795,9 @@ def handle(
                                 return []
 
                         def save_nodes(entries):
-                            client.state.BatchSaveNodeExecutions(
+                            state_call(
+                                "BatchSaveNodeExecutions",
+                                client.state.BatchSaveNodeExecutions,
                                 rt.BatchSaveNodeExecutionsRequest(
                                     run_id=request.run_id,
                                     identity=identity,
@@ -1074,7 +1118,9 @@ def handle(
                         if payload.get("usage")
                         else b""
                     )
-                    settlement = client.state.FinishRun(
+                    settlement = state_call(
+                        "FinishRun",
+                        client.state.FinishRun,
                         rt.FinishRunRequest(
                             identity=identity,
                             run_id=request.run_id,
@@ -1095,7 +1141,9 @@ def handle(
                         kind = "workflow_stopped"
                         frame = encode(kind, {})
                     if decision:
-                        conn.sendall(encode("worker_settled", {"stopped": settlement.stopped}))
+                        conn.sendall(
+                            encode("worker_settled", {"stopped": settlement.stopped})
+                        )
                 except grpc_mod.RpcError:
                     finish_ok = False
                     frame = encode("workflow_failed", {"error": "FinishRun failed"})
@@ -1139,7 +1187,9 @@ def handle(
         finally:
             if client and claimed and not finish_attempted:
                 with suppress(Exception):
-                    client.state.FinishRun(
+                    state_call(
+                        "FinishRun",
+                        client.state.FinishRun,
                         rt.FinishRunRequest(
                             identity=identity,
                             run_id=request.run_id,
@@ -1168,7 +1218,10 @@ def serve(
             runtime_endpoint, os.environ.pop("INNER_API_KEY")
         )
     ready.send_bytes(b"ready")
-    ready.close()
+    timings = os.environ.pop("DIFY_WORKER_TIMINGS", "") == "1"
+    if not timings:
+        ready.close()
+    sampled_id = b""
     # Never allow child exceptions or third-party diagnostics to log run data.
     with open(os.devnull, "wb") as sink:
         os.dup2(sink.fileno(), 1)
@@ -1178,6 +1231,7 @@ def serve(
     try:
         for _ in range(effective_max_runs):
             conn, _ = listener.accept()
+            sampled_id = b""
             reusable = False
             with conn:
                 conn.sendall(encode("pid", {"pid": os.getpid()}))
@@ -1188,9 +1242,12 @@ def serve(
                     raw = conn.recv(size, socket.MSG_WAITALL)
                     bundle = conn.recv(bundle_size, socket.MSG_WAITALL)
                     if len(raw) == size and len(bundle) == bundle_size:
+                        request = InvokeRequest.FromString(raw)
+                        if timings and request.metadata.get("audit") == "1":
+                            sampled_id = request.run_id.encode()
                         reusable = handle(
                             conn,
-                            InvokeRequest.FromString(raw),
+                            request,
                             runtime_endpoint,
                             bundle,
                             prewarmed_client=prewarmed_client,
@@ -1206,6 +1263,9 @@ def serve(
             if max_rss_bytes > 0 and _current_rss_bytes() > max_rss_bytes:
                 break
     finally:
+        if sampled_id:
+            with suppress(OSError):
+                ready.send_bytes(struct.pack("!36sd", sampled_id, time.monotonic()))
         with suppress(Exception):
             listener.close()
         if prewarmed_client is not None:

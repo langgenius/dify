@@ -14,6 +14,7 @@ import (
 
 	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
 	rt "github.com/langgenius/dify/dify-app-proto/go/runtime/v1"
+	"github.com/langgenius/dify/dify-runner/internal/audit"
 	"github.com/langgenius/dify/dify-runner/internal/endpoint"
 	"github.com/langgenius/dify/dify-runner/internal/revision"
 	"github.com/langgenius/dify/dify-runner/internal/worker"
@@ -107,6 +108,7 @@ func main() {
 		conn, err := grpc.NewClient(
 			"runtime-dns:///"+target,
 			grpc.WithResolvers(runtimeDNS{}),
+			grpc.WithUnaryInterceptor(audit.Client),
 			grpc.WithDefaultServiceConfig(`{"loadBalancingConfig":[{"round_robin":{}}]}`),
 			grpc.WithTransportCredentials(transportCreds),
 			grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(8<<20)),

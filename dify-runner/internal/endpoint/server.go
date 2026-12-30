@@ -10,6 +10,7 @@ import (
 
 	app "github.com/langgenius/dify/dify-app-proto/go/application/v1"
 	rt "github.com/langgenius/dify/dify-app-proto/go/runtime/v1"
+	"github.com/langgenius/dify/dify-runner/internal/audit"
 	"github.com/langgenius/dify/dify-runner/internal/revision"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -214,7 +215,7 @@ func (s *Server) admit(req *app.InvokeRequest) (*session, error) {
 	return s.admitContext(context.Background(), req)
 }
 
-func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (*session, error) {
+func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (_ *session, err error) {
 	if s.draining.Load() {
 		return nil, status.Error(codes.Unavailable, "runner is draining")
 	}
@@ -281,6 +282,11 @@ func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (
 		return nil, status.Error(codes.InvalidArgument, "inputs_json must be an object")
 	}
 	key := s.sessionKey(req.Actor.GetTenantId(), req.AppId, req.RunId)
+	queue := audit.Begin(waitCtx, "runner", "admission_queue", req.RunId, nil)
+	if queue != nil {
+		queue.Queue = new(float64)
+	}
+	defer func() { queue.End(err) }()
 	var deadline <-chan time.Time
 	var timer *time.Timer
 	defer func() {
@@ -313,12 +319,16 @@ func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (
 		ch := s.slotFreed
 		s.mu.Unlock()
 		var waitErr error
+		started := time.Now()
 		select {
 		case <-ch:
 		case <-waitCtx.Done():
 			waitErr = status.FromContextError(waitCtx.Err()).Err()
 		case <-deadline:
 			waitErr = status.Error(codes.ResourceExhausted, "worker capacity exhausted")
+		}
+		if queue != nil {
+			*queue.Queue += audit.MS(time.Since(started))
 		}
 		s.mu.Lock()
 		s.waiting--
@@ -485,7 +495,14 @@ func (s *Server) lookup(id, appID, tenantID string) (*session, error) {
 	return r, nil
 }
 
-func (s *Server) Start(ctx context.Context, req *app.InvokeRequest) (*app.StartResponse, error) {
+func (s *Server) Start(ctx context.Context, req *app.InvokeRequest) (resp *app.StartResponse, err error) {
+	call := audit.Begin(ctx, "runner_server", "Start", req.RunId, req)
+	defer func() {
+		if resp != nil {
+			call.Response(resp)
+		}
+		call.End(err)
+	}()
 	r, err := s.admitContext(ctx, req)
 	if err != nil {
 		return nil, err
@@ -518,7 +535,14 @@ func (s *Server) Start(ctx context.Context, req *app.InvokeRequest) (*app.StartR
 	return &app.StartResponse{RunId: req.RunId, Accepted: true, RunnerEpoch: s.Epoch}, nil
 }
 
-func (s *Server) Invoke(ctx context.Context, req *app.InvokeRequest) (*app.InvokeResponse, error) {
+func (s *Server) Invoke(ctx context.Context, req *app.InvokeRequest) (resp *app.InvokeResponse, err error) {
+	call := audit.Begin(ctx, "runner_server", "Invoke", req.RunId, req)
+	defer func() {
+		if resp != nil {
+			call.Response(resp)
+		}
+		call.End(err)
+	}()
 	r, err := s.admitContext(ctx, req)
 	if err != nil {
 		return nil, err
@@ -531,20 +555,38 @@ func (s *Server) Invoke(ctx context.Context, req *app.InvokeRequest) (*app.Invok
 	}
 }
 
-func (s *Server) InvokeStream(req *app.InvokeRequest, stream grpc.ServerStreamingServer[app.ApplicationEvent]) error {
+type measuredStream struct {
+	eventStream
+	call *audit.Call
+}
+
+func (m measuredStream) Send(event *app.ApplicationEvent) error {
+	err := m.eventStream.Send(event)
+	if err == nil {
+		m.call.Response(event)
+	}
+	return err
+}
+
+func (s *Server) InvokeStream(req *app.InvokeRequest, stream grpc.ServerStreamingServer[app.ApplicationEvent]) (err error) {
+	call := audit.Begin(stream.Context(), "runner_server", "InvokeStream", req.RunId, req)
+	defer func() { call.End(err) }()
 	r, err := s.admitContext(stream.Context(), req)
 	if err != nil {
 		return err
 	}
-	return r.stream(0, stream)
+	return r.stream(0, measuredStream{stream, call})
 }
 
-func (s *Server) AttachEventStream(req *app.AttachStreamRequest, stream grpc.ServerStreamingServer[app.ApplicationEvent]) error {
+func (s *Server) AttachEventStream(req *app.AttachStreamRequest, stream grpc.ServerStreamingServer[app.ApplicationEvent]) (err error) {
+	call := audit.Begin(stream.Context(), "runner_server", "AttachEventStream", req.RunId, req)
+	defer func() { call.End(err) }()
+	measured := measuredStream{stream, call}
 	if req.IncludeStateSnapshot || req.ContinueOnPause {
 		return status.Error(codes.Unimplemented, "only cursor replay is supported")
 	}
 	if s.shared {
-		return s.sharedStream(req, stream)
+		return s.sharedStream(req, measured)
 	}
 	if s.executor.Hosted() && req.AppId == "" {
 		return status.Error(codes.InvalidArgument, "app_id is required")
@@ -558,7 +600,7 @@ func (s *Server) AttachEventStream(req *app.AttachStreamRequest, stream grpc.Ser
 	if req.ExpectedTaskId != "" && r.snapshot().TaskId != req.ExpectedTaskId {
 		return status.Error(codes.FailedPrecondition, "runner attempt mismatch")
 	}
-	return r.stream(req.AfterSeq, stream)
+	return r.stream(req.AfterSeq, measured)
 }
 
 func (s *Server) GetRunStatus(ctx context.Context, req *app.GetRunStatusRequest) (*app.RunStatusResponse, error) {

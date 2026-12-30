@@ -8,6 +8,60 @@ Python/Go client → ApplicationService → Go session → Python process → Gr
                  ← ApplicationEvent  ← replay log ← JSON events    ← Engine
 ```
 
+## Sampled RPC timings
+
+Set `APP_RUNNER_AUDIT_PERCENT` to the same integer (0–100, default 0) on
+API, Runner and RuntimeHost before starting them. Enable INFO logging for
+`adapters.app_runner.audit`. Sampling uses the first four bytes of SHA-256
+of the canonical lowercase run UUID, interpreted as a big-endian integer
+modulo 100. Other identifiers are skipped. The Go process passes its sample
+decision to the worker over private IPC. Worker stdout and stderr stay muted.
+
+Join `runner_rpc` JSON messages by `run_id`, `attempt` (task UUID when known),
+`method` and `role`. `replica` identifies the emitting host. Client and server
+durations use local monotonic clocks. Counts and bytes refer to protobuf
+messages before compression. `deadline_ms` is the remaining RPC budget at
+entry. No request metadata, inputs, outputs, event bodies or error text are
+included. `sql_ms` sums completed SQL cursor executions; `redis_ms` covers
+the replay adapter. Neither measures connection pool wait separately.
+
+`queue_wait_ms` measures time waiting for admission slots. `worker_acquire`
+ends when the child PID arrives over IPC. `worker_retire` measures cleanup
+until the supervisor observes exit, with process start-to-ready in `startup_ms`.
+This record is available when the last run was sampled and the worker exited
+normally. Startup can precede admission. Avoid adding it to request latency.
+`InvokeStream` reads live events. Shared `AttachEventStream` also reports
+replay reads, empty pages and cumulative polling time. The API measures
+first and terminal events at its gRPC boundary.
+
+### Repeat the scale experiment
+
+Use an isolated environment, a published Start → End workflow mapping text
+input `x` to output `out` (use `--input-name name` for a `name` input), and a separate load generator. Set `DIFY_BENCH_KEY`
+in its environment and `URL` to the full `/v1/workflows/run` endpoint.
+Keep the API at one Pod with two processes. At each stable Runner/RuntimeHost
+replica count (2 → 4 → 2), run two rounds of blocking at concurrency 8 and 16
+and streaming at 4, 8 and 16. Use distinct files per stage, mode and round:
+
+```sh
+python3 scripts/benchmark.py --url "$URL" --mode streaming --concurrency 8 \
+  --warmups 8 --runs 64 > stage1-stream8-round1.jsonl
+python3 scripts/benchmark.py --report stage1-stream8-round1.jsonl < combined-service.log
+```
+
+The probe checks status, echo and unique run IDs, excludes warmups, and
+measures streaming through `workflow_finished`. QPS goes to stderr.
+The report joins measured IDs to plain service logs and prints nearest-rank
+P50/P95 by role and method. Calls per run cover runs observed for that method.
+Check the measured IDs against persisted run status and node counts separately.
+Compare a sampling-disabled baseline to estimate logging overhead.
+
+For drain testing, use a second echo workflow with a delay longer than the
+readiness propagation window and shorter than the configured shutdown grace.
+Start streams before scale-in, record which replicas served them, and verify
+the terminal event and persisted result for runs on the terminating replicas.
+Confirm Pod exit timestamps; routing changes alone do not demonstrate drain.
+
 ## Shared Python library
 
 `python/` builds `dify-runner-core`, imported by both `api/` and `worker/`.

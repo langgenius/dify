@@ -868,6 +868,9 @@ class InnerAPIConfig(BaseSettings):
     APP_RUNNER_ENDPOINT: str | None = Field(
         default=None, description="Stable Application gRPC host:port for CE invocation, stop and replay"
     )
+    APP_RUNNER_AUDIT_PERCENT: int = Field(
+        default=0, ge=0, le=100, description="Percentage of workflow runs sampled for RPC timing logs."
+    )
     APP_RUNNER_DNS_DISCOVERY: bool = Field(
         default=False, description="Balance shared Runner RPCs across the Ready addresses of a headless Service."
     )

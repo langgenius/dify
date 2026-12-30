@@ -8,9 +8,10 @@ import grpc
 import httpx
 from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
 from flask import Flask
-from sqlalchemy import select
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app_runner.audit import HostAudit, observe_sql
 from configs import dify_config
 from controllers.app_runtime import RuntimeHost
 from core.app.file_access import DatabaseFileAccessController
@@ -271,8 +272,12 @@ def build_runtime_server(
         evaluation_cancelled=evaluation_cancelled,
         pipeline_handler=build_pipeline_handler(sessions, pipeline_app),
     )
+    engine = sessions.kw.get("bind")
+    if dify_config.APP_RUNNER_AUDIT_PERCENT and isinstance(engine, Engine):
+        observe_sql(engine)
     server = grpc.server(
         ThreadPoolExecutor(max_workers=32),
+        interceptors=[HostAudit()] if dify_config.APP_RUNNER_AUDIT_PERCENT else None,
         maximum_concurrent_rpcs=32,
         options=(("grpc.max_receive_message_length", 8 << 20),),
     )

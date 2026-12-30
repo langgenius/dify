@@ -5,6 +5,7 @@ from uuid import UUID
 
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 
+from adapters.app_runner.audit import phase
 from extensions.ext_redis import redis_client
 from services.app_runtime import MissingPublicationError, RunConflictError
 
@@ -76,6 +77,7 @@ def publish(update: rt.ReplayUpdate) -> None:
         raise
 
 
+@phase("redis_ms")
 def _publish(update: rt.ReplayUpdate) -> None:
     result = redis_client.register_script(_PUBLISH)(
         keys=_keys(update.key),
@@ -95,6 +97,7 @@ def _publish(update: rt.ReplayUpdate) -> None:
         raise RunConflictError("Replay cursor mismatch")
 
 
+@phase("redis_ms")
 def read(query: rt.ReplayQuery) -> rt.ReplayPage:
     """Return a bounded page; terminal is true only on the final page."""
     data = redis_client.register_script(_READ)(keys=_keys(query.key), args=[query.after_seq, int(query.status_only)])

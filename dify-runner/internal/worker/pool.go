@@ -131,6 +131,9 @@ func StartWithOptions(python string, size int, opts Options) (*Pool, error) {
 	cmd := exec.Command(python, "-I", "-m", "dify_runner_worker", p.socket, strconv.Itoa(size), runtimeArg, strconv.Itoa(maxRuns))
 	p.cmd = cmd
 	cmd.Env = []string{"LANG=en_US.UTF-8", "PATH=/usr/bin:/bin", "OPENBLAS_NUM_THREADS=1", "OMP_NUM_THREADS=1"}
+	if n, err := strconv.Atoi(os.Getenv("APP_RUNNER_AUDIT_PERCENT")); err == nil && n > 0 && n <= 100 {
+		cmd.Env = append(cmd.Env, "DIFY_WORKER_TIMINGS=1")
+	}
 	if p.hosted {
 		p.target = opts.RuntimeEndpoint
 		cmd.Env = append(cmd.Env, "INNER_API_KEY="+os.Getenv("INNER_API_KEY"))

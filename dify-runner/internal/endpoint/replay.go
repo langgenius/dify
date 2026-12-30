@@ -175,12 +175,16 @@ func (s *Server) sharedStatus(ctx context.Context, req *app.GetRunStatusRequest)
 	return st, nil
 }
 
-func (s *Server) sharedStream(req *app.AttachStreamRequest, stream eventStream) error {
+func (s *Server) sharedStream(req *app.AttachStreamRequest, stream measuredStream) error {
+	call := stream.call
 	query := &rt.ReplayQuery{Key: &rt.ReplayKey{TenantId: req.TenantId, AppId: req.AppId, RunId: req.RunId}, AfterSeq: req.AfterSeq}
 	ctx := s.hostContext(stream.Context())
 	recheck := time.Now().Add(3 * time.Second)
 	for {
 		page, err := s.execState.ReadReplay(ctx, query)
+		if call != nil {
+			call.Reads++
+		}
 		if err != nil {
 			return err
 		}
@@ -205,6 +209,9 @@ func (s *Server) sharedStream(req *app.AttachStreamRequest, stream eventStream) 
 			return nil
 		}
 		if len(page.Events) == 0 {
+			if call != nil {
+				call.Empty++
+			}
 			// A dead executor cannot publish a terminal event. Recheck the
 			// durable attempt periodically so an idle stream cannot hang forever.
 			if time.Now().After(recheck) {
@@ -217,10 +224,17 @@ func (s *Server) sharedStream(req *app.AttachStreamRequest, stream eventStream) 
 				}
 				recheck = time.Now().Add(3 * time.Second)
 			}
+			start := time.Now()
 			select {
 			case <-ctx.Done():
+				if call != nil {
+					call.Wait += float64(time.Since(start)) / float64(time.Millisecond)
+				}
 				return ctx.Err()
 			case <-time.After(100 * time.Millisecond):
+			}
+			if call != nil {
+				call.Wait += float64(time.Since(start)) / float64(time.Millisecond)
 			}
 		}
 	}

@@ -137,7 +137,7 @@ func TestWorkerPoolReuseMaxRunsAndDirtyRetirement(t *testing.T) {
 	}
 	defer singlePool.Close()
 
-	_, s1, err := runEcho(t, singlePool, "single-1", "a", []byte(minimalEchoDSL))
+	_, s1, err := runEcho(t, singlePool, "11111111-1111-1111-1111-111111111111", "a", []byte(minimalEchoDSL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestHostedWorkerPoolReusesPIDAcrossGRPC(t *testing.T) {
 	for i := 1; i <= 3; i++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		req := &app.InvokeRequest{
-			RunId:      fmt.Sprintf("hosted-reuse-%d", i),
+			RunId:      fmt.Sprintf("11111111-1111-1111-1111-%012d", i),
 			AppId:      "app-hosted-reuse",
 			RevisionId: "rev-1",
 			Generation: 1,

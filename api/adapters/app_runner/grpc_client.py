@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 from configs import dify_config
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 
+from .audit import rpc
 from .balancing import ReplicaPool
 
 _CHANNEL_OPTIONS = (
@@ -102,24 +103,24 @@ class GrpcApplication:
         return self._stub.Warmup(request, metadata=self._metadata, timeout=15)
 
     def start(self, request: app.InvokeRequest) -> app.StartResponse:
-        return self._stub.Start(request, metadata=self._metadata, timeout=self._timeout)
+        with rpc("Start", request, self._timeout) as call:
+            response = self._stub.Start(request, metadata=self._metadata, timeout=self._timeout)
+            if call is not None:
+                call.receive(response)
+            return response
 
     def observe_job(self, request: app.InvokeRequest, wait: float) -> Generator[app.ApplicationEvent]:
         """Bound OpenAPI's observation window. The admitted job outlives this RPC."""
         if wait <= 0:
             return
-        stream = self._stub.AttachEventStream(
-            app.AttachStreamRequest(app_id=request.app_id, run_id=request.run_id, tenant_id=request.actor.tenant_id),
-            metadata=self._typed,
-            timeout=wait,
+        attach = app.AttachStreamRequest(
+            app_id=request.app_id, run_id=request.run_id, tenant_id=request.actor.tenant_id
         )
         try:
-            yield from stream
+            yield from self._stream(attach, wait)
         except grpc.RpcError as exc:
             if exc.code() != grpc.StatusCode.DEADLINE_EXCEEDED:
                 raise
-        finally:
-            stream.cancel()
 
     def stop(self, request: app.StopRequest) -> app.StopResponse:
         return self._stub.Stop(request, metadata=self._metadata, timeout=5)
@@ -127,11 +128,7 @@ class GrpcApplication:
     def attach_event_stream(self, request: app.AttachStreamRequest) -> Generator[app.ApplicationEvent]:
         if not request.app_id or not request.run_id:
             raise ValueError("Missing replay scope")
-        stream = self._stub.AttachEventStream(request, metadata=self._typed, timeout=self._timeout)
-        try:
-            yield from stream
-        finally:
-            stream.cancel()
+        yield from self._stream(request, self._timeout)
 
     def resume_run(self, request: app.ResumeRunRequest) -> Generator[app.ApplicationEvent]:
         stream = self._stub.ResumeRun(request, metadata=self._typed, timeout=self._timeout)
@@ -141,14 +138,33 @@ class GrpcApplication:
             stream.cancel()
 
     def invoke(self, request: app.InvokeRequest) -> app.InvokeResponse:
-        return self._stub.Invoke(request, metadata=self._metadata, timeout=self._timeout)
+        with rpc("Invoke", request, self._timeout) as call:
+            response = self._stub.Invoke(request, metadata=self._metadata, timeout=self._timeout)
+            if call is not None:
+                call.receive(response)
+            return response
 
     def invoke_stream(self, request: app.InvokeRequest) -> Generator[app.ApplicationEvent]:
-        stream = self._stub.InvokeStream(request, metadata=self._typed, timeout=self._timeout)
-        try:
-            yield from stream
-        finally:
-            stream.cancel()
+        yield from self._stream(request, self._timeout)
+
+    def _stream(
+        self, request: app.InvokeRequest | app.AttachStreamRequest, timeout: float
+    ) -> Generator[app.ApplicationEvent]:
+        """Forward typed events in order and cancel the RPC on completion, failure or consumer close."""
+        method = "InvokeStream" if isinstance(request, app.InvokeRequest) else "AttachEventStream"
+        with rpc(method, request, timeout) as call:
+            stream = (
+                self._stub.InvokeStream(request, metadata=self._typed, timeout=timeout)
+                if isinstance(request, app.InvokeRequest)
+                else self._stub.AttachEventStream(request, metadata=self._typed, timeout=timeout)
+            )
+            try:
+                for event in stream:
+                    if call is not None:
+                        call.receive(event)
+                    yield event
+            finally:
+                stream.cancel()
 
     def get_run_status(self, request: app.GetRunStatusRequest) -> app.RunStatusResponse:
         return self._stub.GetRunStatus(request, metadata=self._metadata, timeout=5)
