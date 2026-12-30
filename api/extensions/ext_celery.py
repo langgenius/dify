@@ -380,6 +380,7 @@ def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
         "tasks.rag_pipeline.priority_rag_pipeline_run_task",  # priority RAG pipeline execution
         "tasks.initialize_created_app_rbac_access_task",  # app access initialization
         "tasks.install_default_plugins_task",  # tenant default plugin installation
+        "tasks.plugin_credential_cleanup_task",  # plugin credential cleanup retry
         "tasks.refresh_billing_vector_space_task",  # billing vector-space cache refresh
         "tasks.workflow_run_archive_download_tasks",  # workflow-run archive download preparation
         "tasks.log_export_tasks",  # CSV log export preparation

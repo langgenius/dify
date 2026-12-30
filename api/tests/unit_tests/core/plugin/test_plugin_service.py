@@ -1588,6 +1588,230 @@ class TestPluginModelProviderCacheInvalidation:
         assert sqlite_session.get(TenantPreferredModelProvider, other_preferred_provider_id) is not None
 
 
+class TestPluginUninstallCredentialCleanup:
+    def test_preserves_credentials_when_replacing_plugin(self, sqlite_session: Session) -> None:
+        plugin_id = "org/myplugin"
+        provider_name = f"{plugin_id}/model-provider"
+
+        credential = ProviderCredential(
+            tenant_id=TENANT_ID,
+            provider_name=provider_name,
+            credential_name="default",
+            encrypted_config="{}",
+            user_id=USER_ID,
+        )
+        sqlite_session.add(credential)
+        sqlite_session.flush()
+
+        provider = Provider(
+            tenant_id=TENANT_ID,
+            provider_name=provider_name,
+            provider_type=ProviderType.CUSTOM,
+            credential_id=credential.id,
+        )
+        preferred_provider = TenantPreferredModelProvider(
+            tenant_id=TENANT_ID,
+            provider_name=provider_name,
+            preferred_provider_type=ProviderType.CUSTOM,
+        )
+        sqlite_session.add_all([provider, preferred_provider])
+        sqlite_session.commit()
+
+        plugin = SimpleNamespace(
+            installation_id="install-1",
+            plugin_id=plugin_id,
+            plugin_unique_identifier=f"{plugin_id}:1.0.0",
+        )
+
+        with (
+            patch(f"{MODULE}.PluginInstaller") as installer_cls,
+            patch("tasks.plugin_credential_cleanup_task.cleanup_plugin_credentials_task.delay") as cleanup_retry,
+            patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache"),
+        ):
+            installer = installer_cls.return_value
+            installer.list_plugins.return_value = [plugin]
+            installer.uninstall.return_value = True
+
+            from core.plugin.plugin_service import PluginService
+
+            result = PluginService.uninstall(TENANT_ID, "install-1", preserve_credentials=True)
+
+        assert result is True
+        cleanup_retry.assert_not_called()
+        sqlite_session.expunge_all()
+        assert sqlite_session.get(ProviderCredential, credential.id) is not None
+        persisted_provider = sqlite_session.get(Provider, provider.id)
+        assert persisted_provider is not None
+        assert persisted_provider.credential_id == credential.id
+        assert sqlite_session.get(TenantPreferredModelProvider, preferred_provider.id) is not None
+
+    def test_preserves_credentials_when_daemon_uninstall_fails(self, sqlite_session: Session) -> None:
+        plugin_id = "org/myplugin"
+        credential = ProviderCredential(
+            tenant_id=TENANT_ID,
+            provider_name=f"{plugin_id}/model-provider",
+            credential_name="default",
+            encrypted_config="{}",
+            user_id=USER_ID,
+        )
+        sqlite_session.add(credential)
+        sqlite_session.commit()
+
+        plugin = SimpleNamespace(
+            installation_id="install-1",
+            plugin_id=plugin_id,
+            plugin_unique_identifier=f"{plugin_id}:1.0.0",
+        )
+
+        with (
+            patch(f"{MODULE}.PluginInstaller") as installer_cls,
+            patch("tasks.plugin_credential_cleanup_task.cleanup_plugin_credentials_task.delay") as cleanup_retry,
+        ):
+            installer = installer_cls.return_value
+            installer.list_plugins.return_value = [plugin]
+            installer.uninstall.return_value = False
+
+            from core.plugin.plugin_service import PluginService
+
+            result = PluginService.uninstall(TENANT_ID, "install-1")
+
+        assert result is False
+        cleanup_retry.assert_not_called()
+        sqlite_session.expunge_all()
+        assert sqlite_session.get(ProviderCredential, credential.id) is not None
+
+    def test_returns_success_and_queues_cleanup_retry_when_cleanup_fails(self) -> None:
+        plugin_id = "org/myplugin"
+        cleanup_error = RuntimeError("cache unavailable")
+        plugin = SimpleNamespace(
+            installation_id="install-1",
+            plugin_id=plugin_id,
+            plugin_unique_identifier=f"{plugin_id}:1.0.0",
+        )
+
+        from core.plugin.plugin_service import PluginService
+
+        with (
+            patch(f"{MODULE}.PluginInstaller") as installer_cls,
+            patch.object(PluginService, "_cleanup_plugin_credentials", side_effect=cleanup_error) as cleanup,
+            patch("tasks.plugin_credential_cleanup_task.cleanup_plugin_credentials_task.delay") as cleanup_retry,
+            patch.object(PluginService, "invalidate_plugin_model_providers_cache") as invalidate_cache,
+        ):
+            installer = installer_cls.return_value
+            installer.list_plugins.return_value = [plugin]
+            installer.uninstall.return_value = True
+
+            result = PluginService.uninstall(TENANT_ID, "install-1")
+
+        assert result is True
+        installer.uninstall.assert_called_once_with(TENANT_ID, "install-1")
+        cleanup.assert_called_once_with(TENANT_ID, plugin_id)
+        cleanup_retry.assert_called_once_with(TENANT_ID, plugin_id)
+        invalidate_cache.assert_called_once_with(TENANT_ID)
+
+    def test_cleanup_retry_dispatch_failure_does_not_fail_uninstall(self, caplog: pytest.LogCaptureFixture) -> None:
+        plugin_id = "org/myplugin"
+        plugin = SimpleNamespace(
+            installation_id="install-1",
+            plugin_id=plugin_id,
+            plugin_unique_identifier=f"{plugin_id}:1.0.0",
+        )
+
+        from core.plugin.plugin_service import PluginService
+
+        with (
+            patch(f"{MODULE}.PluginInstaller") as installer_cls,
+            patch.object(PluginService, "_cleanup_plugin_credentials", side_effect=RuntimeError("cleanup failed")),
+            patch(
+                "tasks.plugin_credential_cleanup_task.cleanup_plugin_credentials_task.delay",
+                side_effect=RuntimeError("broker unavailable"),
+            ),
+            patch.object(PluginService, "invalidate_plugin_model_providers_cache") as invalidate_cache,
+            caplog.at_level("ERROR", logger="core.plugin.plugin_service"),
+        ):
+            installer = installer_cls.return_value
+            installer.list_plugins.return_value = [plugin]
+            installer.uninstall.return_value = True
+
+            result = PluginService.uninstall(TENANT_ID, "install-1")
+
+        assert result is True
+        invalidate_cache.assert_called_once_with(TENANT_ID)
+        assert f"tenant_id={TENANT_ID}" in caplog.text
+        assert f"plugin_id={plugin_id}" in caplog.text
+        assert "Failed to schedule plugin credential cleanup retry" in caplog.text
+
+    def test_cleanup_retry_is_idempotent_after_database_cleanup(self, sqlite_session: Session) -> None:
+        plugin_id = "org/myplugin"
+        provider_name = f"{plugin_id}/model-provider"
+
+        credential = ProviderCredential(
+            tenant_id=TENANT_ID,
+            provider_name=provider_name,
+            credential_name="default",
+            encrypted_config="{}",
+            user_id=USER_ID,
+        )
+        sqlite_session.add(credential)
+        sqlite_session.flush()
+        credential_id = credential.id
+        provider = Provider(
+            tenant_id=TENANT_ID,
+            provider_name=provider_name,
+            provider_type=ProviderType.CUSTOM,
+            credential_id=credential_id,
+        )
+        preferred_provider = TenantPreferredModelProvider(
+            tenant_id=TENANT_ID,
+            provider_name=provider_name,
+            preferred_provider_type=ProviderType.CUSTOM,
+        )
+        sqlite_session.add_all([provider, preferred_provider])
+        sqlite_session.commit()
+        provider_id = provider.id
+        preferred_provider_id = preferred_provider.id
+
+        from core.plugin.plugin_service import PluginService
+
+        with (
+            patch(f"{MODULE}.ProviderCredentialsCache") as credentials_cache,
+            patch("core.provider_manager.ProviderManager.invalidate_configurations_cache") as invalidate_configurations,
+        ):
+            credentials_cache.return_value.delete.side_effect = [RuntimeError("cache unavailable"), None]
+
+            with pytest.raises(RuntimeError, match="cache unavailable"):
+                PluginService._cleanup_plugin_credentials(TENANT_ID, plugin_id)
+
+            sqlite_session.expunge_all()
+            assert sqlite_session.get(ProviderCredential, credential_id) is None
+            persisted_provider = sqlite_session.get(Provider, provider_id)
+            assert persisted_provider is not None
+            assert persisted_provider.credential_id is None
+            assert sqlite_session.get(TenantPreferredModelProvider, preferred_provider_id) is None
+
+            PluginService._cleanup_plugin_credentials(TENANT_ID, plugin_id)
+
+        assert credentials_cache.call_args_list == [
+            call(
+                tenant_id=TENANT_ID,
+                identity_id=provider_id,
+                cache_type=ProviderCredentialsCacheType.PROVIDER,
+            ),
+            call(
+                tenant_id=TENANT_ID,
+                identity_id=provider_id,
+                cache_type=ProviderCredentialsCacheType.PROVIDER,
+            ),
+        ]
+        invalidate_configurations.assert_called_once_with(
+            TENANT_ID,
+            sources=(
+                ProviderConfigurationCacheSource.PREFERRED_MODEL_PROVIDERS,
+                ProviderConfigurationCacheSource.PROVIDER_CREDENTIALS,
+            ),
+        )
+
+
 class TestEnterpriseRetainsReplacedPluginVersion:
     """Upgrades tell the enterprise plugin manager about the version they replace, like uninstalls do.
 
