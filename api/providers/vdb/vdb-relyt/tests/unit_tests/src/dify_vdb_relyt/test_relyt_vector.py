@@ -276,6 +276,8 @@ def test_search_by_vector_filters_by_score_and_ids(sql_vector: relyt_module.Rely
     event.listen(sql_vector.client, "do_execute", execute_vector_search)
     docs = sql_vector.search_by_vector([0.1], top_k=2, score_threshold=0.5, document_ids_filter=["d-1"])
     assert [doc.page_content for doc in docs] == ["near"]
+    # Callers threshold, rerank and merge on metadata["score"]; it must be the similarity, not absent.
+    assert docs[0].metadata["score"] == pytest.approx(0.9)
     assert sql_vector.search_by_full_text("query") == []
 
 

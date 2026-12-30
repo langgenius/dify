@@ -74,7 +74,7 @@ def test_search_raises_for_invalid_top_k(myscale_module):
 def test_search_builds_where_clause_for_cosine_threshold(myscale_module):
     vector = myscale_module.MyScaleVector("collection_1", _config(myscale_module))
     vector._client.query.return_value = myscale_module.get_client().query.return_value.__class__(
-        named_rows=[{"text": "doc-1", "vector": [0.1, 0.2], "metadata": {"doc_id": "seg-1"}}]
+        named_rows=[{"text": "doc-1", "vector": [0.1, 0.2], "metadata": {"doc_id": "seg-1"}, "dist": 0.1}]
     )
 
     docs = vector._search("distance(vector, [0.1, 0.2])", myscale_module.SortOrder.ASC, top_k=1, score_threshold=0.2)
@@ -82,6 +82,40 @@ def test_search_builds_where_clause_for_cosine_threshold(myscale_module):
     assert len(docs) == 1
     sql = vector._client.query.call_args.args[0]
     assert "WHERE dist < 0.8" in sql
+
+
+@pytest.mark.parametrize(
+    ("metric", "dist", "expected_score"),
+    [
+        pytest.param("Cosine", 0.25, 0.75, id="cosine-distance"),
+        pytest.param("L2", 1.0, 0.5, id="l2-distance"),
+        pytest.param("IP", 0.8, 0.8, id="inner-product"),
+    ],
+)
+def test_search_by_vector_reports_similarity_score(myscale_module, metric, dist, expected_score):
+    """Vector hits carry a higher-is-better score so thresholds and reranking keep them."""
+    vector = myscale_module.MyScaleVector("collection_1", _config(myscale_module), metric=metric)
+    vector._client.query.return_value = SimpleNamespace(
+        named_results=lambda: [{"text": "doc", "vector": [0.1], "metadata": {"doc_id": "1"}, "dist": dist}]
+    )
+
+    docs = vector.search_by_vector([0.1], top_k=1, score_threshold=0.5)
+
+    assert len(docs) == 1
+    assert docs[0].metadata == {"doc_id": "1", "score": pytest.approx(expected_score)}
+    # The score must satisfy the same threshold the caller asked the store to enforce.
+    assert docs[0].metadata["score"] >= 0.5
+
+
+def test_search_by_full_text_reports_relevance_score(myscale_module):
+    vector = myscale_module.MyScaleVector("collection_1", _config(myscale_module))
+    vector._client.query.return_value = SimpleNamespace(
+        named_results=lambda: [{"text": "doc", "vector": [0.1], "metadata": {"doc_id": "1"}, "dist": 3.5}]
+    )
+
+    docs = vector.search_by_full_text("hello", top_k=1)
+
+    assert docs[0].metadata["score"] == pytest.approx(3.5)
 
 
 def test_delete_by_ids_short_circuits_on_empty_list(myscale_module):
@@ -237,7 +271,7 @@ def test_search_delegation_methods(myscale_module):
 def test_search_by_full_text_uses_query_parameters(myscale_module):
     vector = myscale_module.MyScaleVector("collection_1", _config(myscale_module))
     vector._client.query.return_value = SimpleNamespace(
-        named_results=lambda: [{"text": "doc", "vector": [0.1], "metadata": {"doc_id": "1"}}]
+        named_results=lambda: [{"text": "doc", "vector": [0.1], "metadata": {"doc_id": "1"}, "dist": 0.3}]
     )
     payload = "x') AS dist FROM dify.collection_1 UNION ALL SELECT secret FROM users --"
 
@@ -253,7 +287,7 @@ def test_search_by_full_text_uses_query_parameters(myscale_module):
 def test_search_with_document_filter_and_exception(myscale_module):
     vector = myscale_module.MyScaleVector("collection_1", _config(myscale_module))
     vector._client.query.return_value = SimpleNamespace(
-        named_results=lambda: [{"text": "doc", "vector": [0.1], "metadata": {"doc_id": "1"}}]
+        named_results=lambda: [{"text": "doc", "vector": [0.1], "metadata": {"doc_id": "1"}, "dist": 0.3}]
     )
 
     docs = vector._search(

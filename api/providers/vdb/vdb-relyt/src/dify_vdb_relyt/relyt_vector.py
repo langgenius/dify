@@ -236,11 +236,14 @@ class RelytVector(BaseVector):
             k=int(kwargs.get("top_k", 4)), embedding=query_vector, filter=filter
         )
 
-        # Organize results.
+        # Organize results. ``similarity_search_with_score_by_vector`` yields distances; expose the
+        # higher-is-better similarity in metadata["score"], which thresholds and reranking read.
+        score_threshold = float(kwargs.get("score_threshold") or 0.0)
         docs = []
-        for document, score in results:
-            score_threshold = float(kwargs.get("score_threshold") or 0.0)
-            if 1 - score >= score_threshold:
+        for document, distance in results:
+            score = 1 - distance
+            if score >= score_threshold:
+                document.metadata = {**(document.metadata or {}), "score": score}
                 docs.append(document)
         return docs
 
