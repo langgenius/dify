@@ -112,16 +112,17 @@ def generate_summary_index_task(dataset_id: str, document_id: str, segment_ids: 
 
     except Exception as e:
         logger.exception("Failed to generate summary index for document %s", document_id)
-        # Update document segments with error status if needed
-        if segment_ids:
-            error_message = f"Summary generation failed: {str(e)}"
-            with session_factory.create_session() as session:
-                session.execute(
-                    update(DocumentSegment)
-                    .where(
-                        DocumentSegment.id.in_(segment_ids),
-                        DocumentSegment.dataset_id == dataset_id,
-                    )
-                    .values(error=error_message)
+        if segment_ids is None:
+            raise
+        # Update requested segments with error status.
+        error_message = f"Summary generation failed: {str(e)}"
+        with session_factory.create_session() as session:
+            session.execute(
+                update(DocumentSegment)
+                .where(
+                    DocumentSegment.id.in_(segment_ids),
+                    DocumentSegment.dataset_id == dataset_id,
                 )
-                session.commit()
+                .values(error=error_message)
+            )
+            session.commit()

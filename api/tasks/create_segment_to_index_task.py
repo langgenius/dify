@@ -115,6 +115,7 @@ def create_segment_to_index(
             end_at = time.perf_counter()
             logger.info(click.style(f"Segment created to index: {segment.id} latency: {end_at - start_at}", fg="green"))
         except Exception as e:
+            session.rollback()
             logger.exception("create segment to index failed")
             segment.enabled = False
             segment.disabled_at = naive_utc_now()

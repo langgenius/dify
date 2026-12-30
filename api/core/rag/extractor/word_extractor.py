@@ -20,6 +20,7 @@ from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 from httpx import Response
 
+from configs import dify_config
 from core.file import remote_fetcher
 from core.rag.extractor.extractor_base import BaseExtractor
 from core.rag.models.document import Document
@@ -124,7 +125,44 @@ class WordExtractor(BaseExtractor):
         parsed = urlparse(url)
         return bool(parsed.netloc) and bool(parsed.scheme)
 
+    def _download_external_image(self, url: str) -> tuple[bytes, str, str] | None:
+        """Return external image content, extension, and media type, or None when unavailable.
+
+        Preconditions: ``url`` is a valid remote URL. The response is always closed.
+        Postconditions: the returned bytes do not exceed the configured attachment image limit.
+        """
+        try:
+            response = remote_fetcher.make_request("GET", url, stream_response=True)
+        except Exception:
+            logger.warning("Failed to download image from URL: %s", url, exc_info=True)
+            return None
+        try:
+            if response.status_code != 200:
+                return None
+            mime_type = content_type_media_type(response.headers.get("Content-Type", ""))
+            image_ext = mimetypes.guess_extension(mime_type)
+            if image_ext is None:
+                return None
+            max_bytes = dify_config.ATTACHMENT_IMAGE_FILE_SIZE_LIMIT * 1024 * 1024
+            chunks: list[bytes] = []
+            total_bytes = 0
+            for chunk in response.iter_bytes(chunk_size=8192):
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    logger.warning("External image exceeds the configured size limit: %s", url)
+                    return None
+                chunks.append(chunk)
+            return b"".join(chunks), image_ext.lstrip("."), mime_type
+        finally:
+            response.close()
+
     def _extract_images_from_docx(self, doc):
+        """Extract document images through the caller's writer, skipping unavailable external images.
+
+        Preconditions: ``self._image_writer`` is optional. External downloads are
+        bounded by the configured attachment image size limit.
+        Postconditions: returns a map from relationship id or image part to markdown.
+        """
         image_map = {}
         if self._image_writer is None:
             return image_map
@@ -135,27 +173,16 @@ class WordExtractor(BaseExtractor):
                     url = rel.target_ref
                     if not self._is_valid_url(url):
                         continue
-                    try:
-                        response = remote_fetcher.make_request("GET", url)
-                    except Exception:
-                        logger.warning("Failed to download image from URL: %s", url, exc_info=True)
-                        continue
-                    try:
-                        if response.status_code == 200:
-                            mime_type = content_type_media_type(response.headers.get("Content-Type", ""))
-                            image_ext = mimetypes.guess_extension(mime_type)
-                            if image_ext is None:
-                                continue
-                            extension = image_ext.lstrip(".")
-                            image = ExtractedImage(
-                                content=response.content,
-                                extension=extension,
-                                mime_type=mime_type,
-                            )
-                            preview_url = self._image_writer.write(image).preview_url
-                            image_map[r_id] = f"![image]({preview_url})"
-                    finally:
-                        response.close()
+                    downloaded = self._download_external_image(url)
+                    if downloaded is not None:
+                        content, extension, mime_type = downloaded
+                        image = ExtractedImage(
+                            content=content,
+                            extension=extension,
+                            mime_type=mime_type,
+                        )
+                        preview_url = self._image_writer.write(image).preview_url
+                        image_map[r_id] = f"![image]({preview_url})"
                 else:
                     image_ext = rel.target_ref.split(".")[-1]
                     if image_ext is None:
@@ -171,7 +198,14 @@ class WordExtractor(BaseExtractor):
         return image_map
 
     def _table_to_markdown(self, table, image_map):
+        """Render a Word table as markdown, returning an empty string for a table without rows.
+
+        Preconditions: ``table`` is a python-docx table. Postconditions: each
+        parsed row has the same column count as the widest row.
+        """
         markdown = []
+        if not table.rows:
+            return ""
         # calculate the total number of columns
         total_cols = max(len(row.cells) for row in table.rows)
 

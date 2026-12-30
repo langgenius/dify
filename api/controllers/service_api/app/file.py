@@ -22,6 +22,7 @@ from libs.external_api import error_responses
 from libs.helper import dump_response
 from models import App, EndUser
 from services.entities.upload_file import FileUploadActor
+from services.file_upload_policy import read_upload_content, upload_content_limit_bytes
 
 register_response_schema_models(service_api_ns, FileResponse)
 
@@ -89,9 +90,13 @@ class FileApi(Resource):
             raise FilenameNotExistsError()
 
         try:
+            content = read_upload_content(
+                stream=file.stream,
+                max_bytes=upload_content_limit_bytes(filename=file.filename),
+            )
             upload_file = application_services().files.upload_file(
                 filename=file.filename,
-                content=file.stream.read(),
+                content=content,
                 mimetype=file.mimetype,
                 actor=FileUploadActor(id=end_user.id, creator_role=CreatorUserRole.END_USER),
                 tenant_id=app_model.tenant_id,
