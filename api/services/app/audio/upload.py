@@ -11,13 +11,19 @@ from services.errors.audio import (
 )
 
 FILE_SIZE_LIMIT = 30 * 1024 * 1024
+_ASR_MIME_TYPE_ALIASES = {
+    "audio/wave": "audio/wav",
+    "audio/vnd.wave": "audio/wav",
+}
 
 
 def read_audio(audio: AudioUpload | None) -> bytes:
     """Read at most the limit plus one byte, tolerating short reads until EOF."""
     if audio is None:
         raise NoAudioUploadedServiceError()
-    if audio.mime_type.lower() not in AUDIO_MIME_TYPES:
+    normalized_mime = audio.mime_type.split(";", 1)[0].strip().lower()
+    mimetype = _ASR_MIME_TYPE_ALIASES.get(normalized_mime, normalized_mime)
+    if mimetype not in AUDIO_MIME_TYPES:
         raise UnsupportedAudioTypeServiceError()
     remaining = FILE_SIZE_LIMIT + 1
     buffer = BytesIO()

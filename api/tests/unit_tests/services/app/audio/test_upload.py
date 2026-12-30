@@ -37,3 +37,20 @@ def test_invalid_mime_leaves_stream_unread() -> None:
     with pytest.raises(UnsupportedAudioTypeServiceError):
         audio_upload.read_audio(AudioUpload(stream, "video/mp4"))
     assert stream.tell() == 0
+
+
+@pytest.mark.parametrize(
+    "mime_type",
+    [
+        "audio/mpeg",
+        "audio/x-wav",
+        "audio/wave",
+        "audio/vnd.wave",
+        "audio/x-m4a",
+        "AUDIO/MPEG",
+        "audio/x-wav; charset=binary",
+    ],
+)
+def test_upload_accepts_standard_audio_mime_aliases(mime_type: str) -> None:
+    upload = AudioUpload(BytesIO(b"audio-bytes"), mime_type)
+    assert audio_upload.read_audio(upload) == b"audio-bytes"
