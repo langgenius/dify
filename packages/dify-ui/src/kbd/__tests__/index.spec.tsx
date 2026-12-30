@@ -38,13 +38,6 @@ describe('KbdGroup', () => {
 describe('accessibility', () => {
   it('has no axe violations across gray, white, disabled, and grouped keycaps in light and dark themes', async () => {
     await expectA11yThemes({
-      rules: [
-        {
-          // Dark-mode gray `Kbd` pairs `text-text-tertiary` with `bg-components-kbd-bg-gray` (4.30:1).
-          id: 'color-contrast',
-          selector: '*:not(html[data-theme="dark"] kbd.bg-components-kbd-bg-gray)',
-        },
-      ],
       render: () => (
         <div className="flex flex-wrap items-center gap-4">
           <KbdGroup>
