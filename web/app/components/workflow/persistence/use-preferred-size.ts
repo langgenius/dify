@@ -2,12 +2,7 @@ import type { StorageItem } from '@/utils/storage'
 import { useState } from 'react'
 import { useStorageValue } from '@/utils/storage'
 
-/**
- * A panel size the user prefers, held to the space available now. Spread the result on a
- * `ResizeHandle` and give the panel its `value`.
- *
- * Only a finished resize changes the stored preference; a lack of space does not.
- */
+/** The props of a `ResizeHandle` for a remembered size. A lack of space never changes the preference. */
 export function usePreferredSize(
   preference: StorageItem<number>,
   { min, max }: { min: number; max: number },
@@ -24,5 +19,6 @@ export function usePreferredSize(
       preference.set(value)
       setDraft(undefined)
     },
+    onReset: preference.reset,
   }
 }

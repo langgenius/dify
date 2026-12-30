@@ -1,4 +1,4 @@
-import type { PointerEvent } from 'react'
+import type { MouseEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import { useEffect, useEffectEvent, useRef } from 'react'
@@ -8,19 +8,18 @@ import { getKeyboardResizeValue } from './keyboard'
 type Side = 'inline-start' | 'inline-end' | 'top' | 'bottom'
 
 type ResizeHandleProps = {
-  /** The edge of the panel that moves. The handle places itself on that edge. */
+  /** The edge of the panel that moves. */
   side: Side
-  /** The size the panel has now, in pixels. */
   value: number
   min: number
   max: number
-  /** Called with each new size while the user resizes. */
   onValueChange: (value: number) => void
   /** Called once with the final size when a resize that changed it ends. Save preferences here. */
   onValueCommitted?: (value: number) => void
+  /** Called on a double click, to give the panel its default size. */
+  onReset?: () => void
   /** Names the panel being resized. */
   'aria-label': string
-  /** The id of the panel being resized. */
   'aria-controls': string
 }
 
@@ -33,7 +32,7 @@ type Drag = {
 }
 
 // The line and its focus ring stay within 4px outside the panel, where a neighbour does not cover
-// them. The rest of the area reaches into the panel.
+// them.
 const sideClassNames = {
   'inline-start':
     'inset-y-0 -inset-s-1 w-2.5 cursor-col-resize pointer-coarse:w-6 before:inset-y-0 before:inset-s-0.5 before:w-0.5 after:inset-s-0.5 after:top-1/2 after:h-10 after:w-0.5 after:-translate-y-1/2',
@@ -45,8 +44,6 @@ const sideClassNames = {
 } satisfies Record<Side, string>
 
 /**
- * Resizes a panel by dragging one of its edges or with the keyboard.
- *
  * Render it last inside the positioned element that has the panel's size, so its area lies over the
  * content without a z-index. The owner holds the size, keeps it between `min` and `max`, and applies
  * it without a transition so the edge follows the pointer.
@@ -58,11 +55,13 @@ export function ResizeHandle({
   max,
   onValueChange,
   onValueCommitted,
+  onReset,
   ...ariaProps
 }: ResizeHandleProps) {
   const { t } = useTranslation(['common'])
   const direction = useDirection()
   const dragRef = useRef<Drag>(null)
+  const pressPositionRef = useRef(0)
   const horizontal = side === 'inline-start' || side === 'inline-end'
   const physicalSide = horizontal
     ? (side === 'inline-start') === (direction === 'ltr')
@@ -70,7 +69,7 @@ export function ResizeHandle({
       : 'right'
     : side
 
-  const getPosition = (event: PointerEvent) => (horizontal ? event.clientX : event.clientY)
+  const getPosition = (event: MouseEvent) => (horizontal ? event.clientX : event.clientY)
   const endDrag = () => {
     const drag = dragRef.current
     dragRef.current = null
@@ -98,6 +97,7 @@ export function ResizeHandle({
         if (event.button !== 0 || dragRef.current) return
 
         event.currentTarget.setPointerCapture(event.pointerId)
+        pressPositionRef.current = getPosition(event)
         dragRef.current = {
           pointerId: event.pointerId,
           startPosition: getPosition(event),
@@ -126,6 +126,10 @@ export function ResizeHandle({
       onLostPointerCapture={(event) => {
         if (dragRef.current?.pointerId === event.pointerId) endDrag()
       }}
+      onDoubleClick={(event) => {
+        // A drag that starts right after a click also ends in a double click.
+        if (Math.abs(getPosition(event) - pressPositionRef.current) < 4) onReset?.()
+      }}
       onKeyDown={(event) => {
         const next = getKeyboardResizeValue(event, { side: physicalSide, value, min, max })
         if (next === undefined) return
@@ -137,9 +141,9 @@ export function ResizeHandle({
       }}
       className={cn(
         'absolute touch-none outline-hidden select-none',
-        // The full edge while it is pointed at or dragged.
+        // Line along the edge
         'before:absolute before:rounded-full before:bg-state-accent-solid before:opacity-0 hover:before:opacity-100 active:before:opacity-100',
-        // The grip, which carries the focus ring.
+        // Grip
         'after:absolute after:rounded-full after:bg-state-base-handle after:outline-state-accent-solid hover:after:bg-transparent focus-visible:after:outline-2 focus-visible:after:outline-solid active:after:bg-transparent',
         sideClassNames[side],
       )}

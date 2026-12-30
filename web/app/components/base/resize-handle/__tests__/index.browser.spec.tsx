@@ -13,7 +13,6 @@ vi.unmock('react-i18next')
 const edgeOf = (element: Element, edge: 'left' | 'right' | 'top' | 'bottom') =>
   element.getBoundingClientRect()[edge]
 
-/** The handle covers 4px outside the edge and 6px inside it. */
 function expectHandleOnEdge(edge: 'left' | 'right' | 'top' | 'bottom') {
   const panel = page.getByRole('region', { name: 'Resizable panel' }).element()
   const handle = page.getByRole('separator', { name: 'Panel size' }).element()
@@ -105,12 +104,14 @@ function DraggablePanel({
   hideWhileDragging = false,
   onValueChange,
   onValueCommitted,
+  onReset,
 }: {
   initialValue?: number
   max?: number
   hideWhileDragging?: boolean
   onValueChange?: (value: number) => void
   onValueCommitted: (value: number) => void
+  onReset?: () => void
 }) {
   const [value, setValue] = useState(initialValue)
   const [handleShown, setHandleShown] = useState(true)
@@ -136,6 +137,7 @@ function DraggablePanel({
               if (hideWhileDragging) setHandleShown(false)
             }}
             onValueCommitted={onValueCommitted}
+            onReset={onReset}
           />
         )}
       </section>
@@ -170,6 +172,38 @@ it('commits nothing when a drag cannot change the size', async () => {
 
   await expect.element(handle()).toHaveAttribute('aria-valuenow', '299.6')
   expect(onValueCommitted).not.toHaveBeenCalled()
+})
+
+it('resets on a double click without committing a size', async () => {
+  const onValueCommitted = vi.fn()
+  const onReset = vi.fn()
+  await render(<DraggablePanel onValueCommitted={onValueCommitted} onReset={onReset} />)
+  await userEvent.dblClick(handle())
+
+  expect(onReset).toHaveBeenCalledOnce()
+  expect(onValueCommitted).not.toHaveBeenCalled()
+})
+
+it('keeps the size of a drag that starts right after a click', async () => {
+  const onValueCommitted = vi.fn()
+  const onReset = vi.fn()
+  await render(<DraggablePanel onValueCommitted={onValueCommitted} onReset={onReset} />)
+  const bounds = handle().element().getBoundingClientRect()
+  const x = bounds.left + bounds.width / 2
+  const y = bounds.top + bounds.height / 2
+  await userEvent.pointer([
+    { keys: '[MouseLeft]', coords: { x, y } },
+    { keys: '[MouseLeft>]', coords: { x, y } },
+    { coords: { x, y: y + 40 } },
+    { keys: '[/MouseLeft]' },
+  ])
+  // Chrome sends this for the sequence above; simulated input does not.
+  handle()
+    .element()
+    .dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: x, clientY: y + 40 }))
+
+  expect(onValueCommitted).toHaveBeenCalledExactlyOnceWith(140)
+  expect(onReset).not.toHaveBeenCalled()
 })
 
 it('ends the drag when the handle is removed', async () => {

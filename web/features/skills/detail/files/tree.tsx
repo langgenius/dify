@@ -1552,6 +1552,7 @@ export function SkillFileTree({
               aria-controls={sidebarPanelId}
               aria-label={t(($) => $['skillManagement.detail.resizeSidebar'])}
               onValueChange={setSidebarWidth}
+              onReset={() => setSidebarWidth(skillSidebarMinWidth)}
             />
           )}
         </div>
