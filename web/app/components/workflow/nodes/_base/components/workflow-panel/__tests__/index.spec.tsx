@@ -565,6 +565,21 @@ it('clamps keyboard resizing to the available width and preserves unrelated keys
   }
 })
 
+it('cannot be resized while a message log fixes its width', () => {
+  const { store } = renderPanel()
+  const name = 'workflow.panel.nodePanel'
+  expect(screen.getByRole('separator', { name })).toBeInTheDocument()
+  act(() =>
+    store.getState().setMessageLogItem({
+      id: 'message-1',
+      content: 'Answer',
+      isAnswer: true,
+      workflow_run_id: 'run-1',
+    }),
+  )
+  expect(screen.queryByRole('separator', { name })).not.toBeInTheDocument()
+})
+
 it('compresses the panel while preview space grows and restores the preferred width after', async () => {
   localStorage.setItem('workflow-node-panel-width', '600')
   const { store } = renderPanel({

@@ -754,12 +754,14 @@ const createBasePanel = (useLastRun: UseLastRun) =>
             </TabsPanel>
           )}
         </Tabs>
-        <ResizeHandle
-          side="inline-start"
-          {...panelWidth}
-          aria-label={t(($) => $['panel.nodePanel'], { ns: 'workflow' })}
-          aria-controls={panelId}
-        />
+        {!messageLogItem && (
+          <ResizeHandle
+            side="inline-start"
+            {...panelWidth}
+            aria-label={t(($) => $['panel.nodePanel'], { ns: 'workflow' })}
+            aria-controls={panelId}
+          />
+        )}
       </div>
     )
   })

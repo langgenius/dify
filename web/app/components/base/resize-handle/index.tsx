@@ -32,16 +32,16 @@ type Drag = {
   changed: boolean
 }
 
-// The line sits just outside the panel. The area around it reaches further into the panel than out
-// of it, so it stays off the scrollbar of a panel next to it.
+// The line and its focus ring stay within 4px outside the panel, where a neighbour does not cover
+// them. The rest of the area reaches into the panel.
 const sideClassNames = {
   'inline-start':
-    'inset-y-0 -inset-s-1 w-2.5 cursor-col-resize pointer-coarse:w-6 before:inset-y-0 before:inset-s-px before:w-0.5 after:inset-s-px after:top-1/2 after:h-10 after:w-0.5 after:-translate-y-1/2',
+    'inset-y-0 -inset-s-1 w-2.5 cursor-col-resize pointer-coarse:w-6 before:inset-y-0 before:inset-s-0.5 before:w-0.5 after:inset-s-0.5 after:top-1/2 after:h-10 after:w-0.5 after:-translate-y-1/2',
   'inline-end':
-    'inset-y-0 -inset-e-1 w-2.5 cursor-col-resize pointer-coarse:w-6 before:inset-y-0 before:inset-e-px before:w-0.5 after:inset-e-px after:top-1/2 after:h-10 after:w-0.5 after:-translate-y-1/2',
-  top: 'inset-x-0 -top-1 h-2.5 cursor-row-resize pointer-coarse:h-6 before:inset-x-0 before:top-px before:h-0.5 after:inset-x-0 after:top-px after:mx-auto after:h-0.5 after:w-10',
+    'inset-y-0 -inset-e-1 w-2.5 cursor-col-resize pointer-coarse:w-6 before:inset-y-0 before:inset-e-0.5 before:w-0.5 after:inset-e-0.5 after:top-1/2 after:h-10 after:w-0.5 after:-translate-y-1/2',
+  top: 'inset-x-0 -top-1 h-2.5 cursor-row-resize pointer-coarse:h-6 before:inset-x-0 before:top-0.5 before:h-0.5 after:inset-x-0 after:top-0.5 after:mx-auto after:h-0.5 after:w-10',
   bottom:
-    'inset-x-0 -bottom-1 h-2.5 cursor-row-resize pointer-coarse:h-6 before:inset-x-0 before:bottom-px before:h-0.5 after:inset-x-0 after:bottom-px after:mx-auto after:h-0.5 after:w-10',
+    'inset-x-0 -bottom-1 h-2.5 cursor-row-resize pointer-coarse:h-6 before:inset-x-0 before:bottom-0.5 before:h-0.5 after:inset-x-0 after:bottom-0.5 after:mx-auto after:h-0.5 after:w-10',
 } satisfies Record<Side, string>
 
 /**
@@ -102,8 +102,7 @@ export function ResizeHandle({
           pointerId: event.pointerId,
           startPosition: getPosition(event),
           startValue: value,
-          // Measured limits can be fractional, while a drag reports whole pixels.
-          value: Math.round(value),
+          value,
           changed: false,
         }
       }}
@@ -113,8 +112,9 @@ export function ResizeHandle({
 
         const moved = getPosition(event) - drag.startPosition
         const growsForward = physicalSide === 'right' || physicalSide === 'bottom'
-        const next = Math.round(
-          Math.max(min, Math.min(drag.startValue + (growsForward ? moved : -moved), max)),
+        const next = Math.max(
+          min,
+          Math.min(Math.round(drag.startValue + (growsForward ? moved : -moved)), max),
         )
         if (next === drag.value) return
 
@@ -140,7 +140,7 @@ export function ResizeHandle({
         // The full edge while it is pointed at or dragged.
         'before:absolute before:rounded-full before:bg-state-accent-solid before:opacity-0 hover:before:opacity-100 active:before:opacity-100',
         // The grip, which carries the focus ring.
-        'after:absolute after:rounded-full after:bg-state-base-handle after:outline-offset-2 after:outline-state-accent-solid hover:after:bg-transparent focus-visible:after:outline-2 focus-visible:after:outline-solid active:after:bg-transparent',
+        'after:absolute after:rounded-full after:bg-state-base-handle after:outline-state-accent-solid hover:after:bg-transparent focus-visible:after:outline-2 focus-visible:after:outline-solid active:after:bg-transparent',
         sideClassNames[side],
       )}
     />

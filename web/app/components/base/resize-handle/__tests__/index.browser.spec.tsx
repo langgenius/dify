@@ -10,6 +10,19 @@ import { ResizeHandle } from '..'
 
 vi.unmock('react-i18next')
 
+const edgeOf = (element: Element, edge: 'left' | 'right' | 'top' | 'bottom') =>
+  element.getBoundingClientRect()[edge]
+
+/** The handle covers 4px outside the edge and 6px inside it. */
+function expectHandleOnEdge(edge: 'left' | 'right' | 'top' | 'bottom') {
+  const panel = page.getByRole('region', { name: 'Resizable panel' }).element()
+  const handle = page.getByRole('separator', { name: 'Panel size' }).element()
+  const outward = edge === 'left' || edge === 'top' ? -1 : 1
+  const opposite = ({ left: 'right', right: 'left', top: 'bottom', bottom: 'top' } as const)[edge]
+  expect((edgeOf(handle, edge) - edgeOf(panel, edge)) * outward).toBe(4)
+  expect((edgeOf(handle, opposite) - edgeOf(panel, edge)) * outward).toBe(-6)
+}
+
 function Panel({ side }: Pick<ComponentProps<typeof ResizeHandle>, 'side'>) {
   const [value, setValue] = useState(480)
   const horizontal = side === 'inline-start' || side === 'inline-end'
@@ -37,13 +50,13 @@ function Panel({ side }: Pick<ComponentProps<typeof ResizeHandle>, 'side'>) {
 }
 
 it.each([
-  ['inline-start', 'ArrowLeft', 'ArrowRight', 'vertical'],
-  ['inline-end', 'ArrowRight', 'ArrowLeft', 'vertical'],
-  ['top', 'ArrowUp', 'ArrowDown', 'horizontal'],
-  ['bottom', 'ArrowDown', 'ArrowUp', 'horizontal'],
+  ['inline-start', 'ArrowLeft', 'ArrowRight', 'vertical', 'left'],
+  ['inline-end', 'ArrowRight', 'ArrowLeft', 'vertical', 'right'],
+  ['top', 'ArrowUp', 'ArrowDown', 'horizontal', 'top'],
+  ['bottom', 'ArrowDown', 'ArrowUp', 'horizontal', 'bottom'],
 ] as const)(
   'resizes the panel from its %s edge using native keyboard input',
-  async (side, increase, decrease, orientation) => {
+  async (side, increase, decrease, orientation, edge) => {
     const i18n = createInstance()
     await i18n.init({ lng: 'en-US', resources: { 'en-US': { common } }, keySeparator: false })
     await render(
@@ -51,6 +64,7 @@ it.each([
         <Panel side={side} />
       </I18nextProvider>,
     )
+    expectHandleOnEdge(edge)
     await userEvent.tab()
     const handle = page.getByRole('separator', { name: 'Panel size' })
     const panel = page.getByRole('region', { name: 'Resizable panel' })
@@ -168,11 +182,11 @@ it('ends the drag when the handle is removed', async () => {
 })
 
 it.each([
-  { side: 'inline-start', grow: 40, increase: 'ArrowRight' },
-  { side: 'inline-end', grow: -40, increase: 'ArrowLeft' },
+  { side: 'inline-start', edge: 'right', grow: 40, increase: 'ArrowRight' },
+  { side: 'inline-end', edge: 'left', grow: -40, increase: 'ArrowLeft' },
 ] as const)(
   'follows the pointer and arrow keys from the $side edge in a right-to-left page',
-  async ({ side, grow, increase }) => {
+  async ({ side, edge, grow, increase }) => {
     await page.viewport(900, 600)
     await render(
       <DirectionProvider direction="rtl">
@@ -181,6 +195,7 @@ it.each([
         </div>
       </DirectionProvider>,
     )
+    expectHandleOnEdge(edge)
     const bounds = handle().element().getBoundingClientRect()
     const x = bounds.left + bounds.width / 2
     const y = bounds.top + bounds.height / 2
