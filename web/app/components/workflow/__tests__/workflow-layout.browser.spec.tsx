@@ -13,6 +13,8 @@ import { Workflow } from '..'
 import DatasetsDetailProvider from '../datasets-detail-store/provider'
 import ScrollToSelectedNodeButton from '../header/scroll-to-selected-node-button'
 import codeNode from '../nodes/code/default'
+import humanInputNode from '../nodes/human-input/default'
+import { UserActionButtonType } from '../nodes/human-input/types'
 import llmNode from '../nodes/llm/default'
 import Panel from '../panel'
 import { nodePanelWidthStorage } from '../persistence/local-storage-options'
@@ -362,17 +364,35 @@ it('keeps reporting the side-panel width after leaving version restore', async (
     .toEqual([520, 520])
 })
 
-it('widens the node panel during a drag and stores the width on release', async () => {
+it('resizes the node panel and moves its form preview during a drag, then stores the width on release', async () => {
   const screen = await renderEditor({
     viewportWidth: 1600,
     nodes: [
-      createStartNode({ position: { x: 140, y: 140 }, data: { title: 'Start', variables: [] } }),
+      createNode({
+        id: 'approval',
+        position: { x: 140, y: 140 },
+        data: {
+          ...humanInputNode.defaultValue,
+          type: BlockEnum.HumanInput,
+          title: 'Approval',
+          form_content: 'Review this request',
+          user_actions: [
+            { id: 'approve', title: 'Approve', button_style: UserActionButtonType.Primary },
+          ],
+        },
+      }),
     ],
   })
-  await screen.getByText('Start', { exact: true }).click()
-  const panel = screen.getByRole('region', { name: 'Start workflow.panel.nodePanel' })
+  await screen.getByText('Approval', { exact: true }).click()
+  const panel = screen.getByRole('region', { name: 'Approval workflow.panel.nodePanel' })
   const handle = screen.getByRole('separator', { name: 'workflow.panel.nodePanel' })
   await expect.element(handle).toHaveAttribute('aria-valuenow', '400')
+  await panel
+    .getByRole('button', { name: 'workflowHumanInput.nodes.humanInput.formContent.preview' })
+    .click()
+  const previewAction = panel.getByRole('button', { name: 'Approve', exact: true })
+  await expect.element(previewAction).toBeVisible()
+  const previewLeft = previewAction.element().getBoundingClientRect().left
   const bounds = handle.element().getBoundingClientRect()
   const x = bounds.left + bounds.width / 2
   const y = bounds.top + bounds.height / 2
@@ -382,6 +402,7 @@ it('widens the node panel during a drag and stores the width on release', async 
     { coords: { x: x - 60, y } },
   ])
   await expect.poll(() => panel.element().getBoundingClientRect().width).toBe(460)
+  expect(previewAction.element().getBoundingClientRect().left).toBe(previewLeft - 60)
   expect(nodePanelWidthStorage.get()).toBe(400)
 
   await userEvent.pointer({ keys: '[/MouseLeft]' })

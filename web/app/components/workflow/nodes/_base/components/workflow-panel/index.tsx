@@ -69,7 +69,6 @@ import { useNodesMetaData } from '../../../../hooks/use-nodes-meta-data'
 import { useToolIconSources } from '../../../../hooks/use-tool-icon'
 import { useNodesReadOnly } from '../../../../hooks/use-workflow'
 import { useWorkflowHistory, WorkflowHistoryEvent } from '../../../../hooks/use-workflow-history'
-import { useNodePanelWidth } from '../../hooks/use-node-panel-width'
 import BeforeRunForm from '../before-run-form'
 import PanelWrap from '../before-run-form/panel-wrap'
 import ErrorHandleOnPanel from '../error-handle/error-handle-on-panel'
@@ -94,6 +93,7 @@ import {
 import ToolAuthorization from './tool-authorization'
 import { TriggerSubscription } from './trigger-subscription'
 import { TabType } from './types'
+import { useNodePanelWidth } from './use-node-panel-width'
 
 const renderTracingPanel = (props: TracingPanelProps) => <TracingPanel {...props} />
 
@@ -169,6 +169,10 @@ const createBasePanel = (useLastRun: UseLastRun) =>
       setDraftWidth,
       commitWidth,
     } = useNodePanelWidth()
+    const panelStyle = {
+      width: `${nodePanelWidth}px`,
+      '--workflow-node-panel-width': `${nodePanelWidth}px`,
+    } as CSSProperties
     const panelRef = useRef<HTMLDivElement>(null)
 
     const { handleNodeSelect } = useNodesInteractions()
@@ -438,9 +442,7 @@ const createBasePanel = (useLastRun: UseLastRun) =>
               'flex h-full flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               isSingleRunPanelVisible ? 'overflow-hidden' : 'overflow-y-auto',
             )}
-            style={{
-              width: `${nodePanelWidth}px`,
-            }}
+            style={panelStyle}
           >
             <PanelWrap nodeName={data.title} onHide={hideSingleRun}>
               <div className="h-0 grow overflow-y-auto pb-4">
@@ -501,9 +503,7 @@ const createBasePanel = (useLastRun: UseLastRun) =>
               'flex h-full flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               isSingleRunPanelVisible ? 'overflow-hidden' : 'overflow-y-auto',
             )}
-            style={{
-              width: `${nodePanelWidth}px`,
-            }}
+            style={panelStyle}
           >
             {singleRunPanelContent}
           </div>
@@ -570,12 +570,7 @@ const createBasePanel = (useLastRun: UseLastRun) =>
           value={tabType}
           onValueChange={(selectedValue) => setTabType(selectedValue)}
           className="relative flex h-full flex-col overflow-hidden rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg transition-[width] ease-linear focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-          style={
-            {
-              width: `${nodePanelWidth}px`,
-              '--workflow-node-panel-width': `${nodePanelWidth}px`,
-            } as CSSProperties
-          }
+          style={panelStyle}
         >
           <NodePanelEditingFrame editor={latestEditor} />
           <OldVersionLabel data={data} compact />
