@@ -488,6 +488,7 @@ describe('SPA document', () => {
     expect(injectRoutePreloads(source, undefined)).toBe(`<head>${map}</head>`)
   })
 
+  // spec: webapp-auth-and-passport/my-apps-follows-the-console-appearance-from-visited-apps
   it('adds CSP nonces to the pre-paint theme bootstrap script in index.html and initializes data-theme before paint', async () => {
     const typeSafeUrl = await import('node:url')
     const vm = await import('node:vm')
@@ -504,14 +505,14 @@ describe('SPA document', () => {
     expect(bootstrapSource).toContain('data-theme')
     expect(injected).toContain('<script nonce="csp-nonce-xyz" type="module"')
 
-    const runBootstrap = (storedTheme: string | null, prefersDark: boolean) => {
+    const runBootstrap = (storedTheme: string | null, prefersDark: boolean, path = '/') => {
       const attrs = new Map<string, string>()
       const style: { colorScheme?: string } = {}
       const sandbox = {
         document: {
           documentElement: {
             setAttribute: (k: string, v: string) => attrs.set(k, v),
-            dataset: {},
+            dataset: { basePath: '/web' },
             style,
           },
         },
@@ -519,6 +520,8 @@ describe('SPA document', () => {
           getItem: (key: string) => (key === 'theme' ? storedTheme : null),
         },
         window: {
+          location: new URL(path, 'https://apps.example'),
+          URLSearchParams,
           matchMedia: () => ({ matches: prefersDark }),
         },
       }
@@ -526,6 +529,18 @@ describe('SPA document', () => {
       return { dataTheme: attrs.get('data-theme'), colorScheme: style.colorScheme }
     }
 
+    expect(runBootstrap('dark', false, '/web/my-apps?console_theme=light&login_code=code')).toEqual(
+      {
+        dataTheme: 'light',
+        colorScheme: 'light',
+      },
+    )
+    expect(runBootstrap('system', false, '/web/my-apps/?console_theme=dark').dataTheme).toBe('dark')
+    expect(runBootstrap('dark', false, '/web/my-apps?console_theme=system').dataTheme).toBe('light')
+    expect(runBootstrap('dark', false, '/web/my-apps?console_theme=unknown').dataTheme).toBe('dark')
+    expect(runBootstrap('dark', false, '/web/chat/my-apps?console_theme=light').dataTheme).toBe(
+      'dark',
+    )
     expect(runBootstrap('dark', false)).toEqual({ dataTheme: 'dark', colorScheme: 'dark' })
     expect(runBootstrap('light', true)).toEqual({ dataTheme: 'light', colorScheme: 'light' })
     expect(runBootstrap(null, true)).toEqual({ dataTheme: 'dark', colorScheme: 'dark' })

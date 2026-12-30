@@ -120,6 +120,11 @@ it('revalidates the confirmation field as the native password value changes', as
 
 it.each([
   {
+    scenario: 'signed-out My Apps',
+    query: `token=reset-token&is_end_user=1&redirect_url=%2Fmy-apps&code_challenge=${'a'.repeat(43)}&prompt=login`,
+    href: `/signin?is_end_user=1&redirect_url=%2Fmy-apps&code_challenge=${'a'.repeat(43)}&prompt=login`,
+  },
+  {
     scenario: 'End User handshake',
     query: new URLSearchParams({
       token: 'reset-token',

@@ -22,6 +22,6 @@ export function useThemePreference(): ThemePreferenceState {
 }
 
 export function useResolvedTheme(): ResolvedTheme {
-  const { resolvedTheme } = useTheme()
-  return resolvedTheme === 'dark' ? 'dark' : 'light'
+  const { forcedTheme, resolvedTheme } = useTheme()
+  return (forcedTheme ?? resolvedTheme) === 'dark' ? 'dark' : 'light'
 }

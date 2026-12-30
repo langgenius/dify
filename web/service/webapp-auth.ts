@@ -21,6 +21,25 @@ function getCredentialStorage() {
   return localStorage
 }
 
+// Visited apps opens a new tab. Keep logout intent on the Web App origin, separate from
+// the tab's PKCE verifier and the Console session, which may be on another origin.
+const PORTAL_LOGOUT_KEY = 'webapp-portal-logout'
+
+export function readPortalLogoutTime() {
+  try {
+    const value = getCredentialStorage().getItem(PORTAL_LOGOUT_KEY)
+    return value && Number.isFinite(Number(value)) ? Number(value) : null
+  } catch {
+    return null
+  }
+}
+
+export function setPortalLogoutTime(time: number | null) {
+  const storage = getCredentialStorage()
+  if (time === null) storage.removeItem(PORTAL_LOGOUT_KEY)
+  else storage.setItem(PORTAL_LOGOUT_KEY, String(time))
+}
+
 function notifySessionChanged() {
   sessionRevision += 1
   for (const listener of sessionListeners) listener()

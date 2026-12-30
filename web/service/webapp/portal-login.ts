@@ -1,6 +1,13 @@
-import { WEBAPP_PORTAL_LOGIN_CODE, withWebAppPortalLoginCode } from '@/service/webapp-address'
+import { getMyAppsConsoleTheme } from '@/features/theme/theme'
+import {
+  removeWebAppBasePath,
+  WEBAPP_PORTAL_LOGIN_CODE,
+  withWebAppPortalLoginCode,
+} from '@/service/webapp-address'
 import {
   captureWebAppAuthSession,
+  readPortalLogoutTime,
+  setPortalLogoutTime,
   startWebAppAccountSession,
   webAppLogout,
 } from '@/service/webapp-auth'
@@ -14,6 +21,10 @@ import {
 } from './login-transaction'
 
 const PORTAL_LOGIN_STORAGE_KEY = 'webapp-portal-login'
+
+export function isWebAppPortalSignedOut() {
+  return readPortalLogoutTime() !== null
+}
 
 let pendingLogin:
   | { id: symbol; location: string; signingOut: boolean; promise: Promise<void> }
@@ -48,11 +59,11 @@ function openPortalSignIn(returnPath: string, signingOut: boolean) {
     signin.searchParams.set('code_challenge', proof.challenge)
     signin.searchParams.set('code_challenge_method', 'S256')
     if (signingOut) {
-      // End the Console session on its own origin before it can reissue the Web App session.
-      signin.searchParams.set('switch_account', '1')
       await webAppLogout(null)
+      setPortalLogoutTime(Date.now())
       assertCurrentNavigation()
     }
+    if (isWebAppPortalSignedOut()) signin.searchParams.set('prompt', 'login')
     storeWebAppLoginTransaction(PORTAL_LOGIN_STORAGE_KEY, proof.verifier, redirectUrl.href)
     window.location.replace(signin.href)
   })()
@@ -69,7 +80,9 @@ export function redirectToWebAppPortalSignIn(returnPath: string) {
 }
 
 export function logoutFromWebAppPortal() {
-  return openPortalSignIn('/my-apps', true)
+  const { pathname, search } = window.location
+  const theme = getMyAppsConsoleTheme(removeWebAppBasePath(pathname), search)
+  return openPortalSignIn(theme ? `/my-apps?console_theme=${theme}` : '/my-apps', true)
 }
 
 export function completeWebAppPortalLogin() {
@@ -80,23 +93,32 @@ export function completeWebAppPortalLogin() {
     const callback = new URL(location)
     const loginCode = callback.searchParams.get(WEBAPP_PORTAL_LOGIN_CODE)
     const transaction = readWebAppLoginTransaction(PORTAL_LOGIN_STORAGE_KEY)
+    const loggedOutAt = readPortalLogoutTime()
     if (
       !loginCode ||
       !transaction ||
+      (loggedOutAt !== null && transaction.createdAt < loggedOutAt) ||
       withWebAppPortalLoginCode(new URL(transaction.redirectUrl), loginCode).href !== location
     )
       throw new Error('Missing or expired Web App portal login transaction.')
 
+    const assertCurrentLogin = () => {
+      if (
+        !isCurrentSession() ||
+        window.location.href !== location ||
+        readPortalLogoutTime() !== loggedOutAt
+      )
+        throw new DOMException('The Web App login changed.', 'AbortError')
+    }
     removeWebAppLoginTransaction(PORTAL_LOGIN_STORAGE_KEY)
     await webAppClient.account.session.post({
       body: { login_code: loginCode, code_verifier: transaction.verifier },
     })
-    if (!isCurrentSession() || window.location.href !== location)
-      throw new DOMException('The Web App login changed.', 'AbortError')
+    assertCurrentLogin()
     // Check the Cookie before mounting queries that could start another sign-in.
     await webAppClient.account.profile.get(undefined)
-    if (!isCurrentSession() || window.location.href !== location)
-      throw new DOMException('The Web App login changed.', 'AbortError')
+    assertCurrentLogin()
+    setPortalLogoutTime(null)
     startWebAppAccountSession()
     return transaction.redirectUrl
   })()

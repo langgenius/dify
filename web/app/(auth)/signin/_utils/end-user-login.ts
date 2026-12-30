@@ -107,7 +107,10 @@ export function getEndUserAccountRedirectUrl(
 }
 
 /** Preserve the End User return context across external login redirects. */
-export function getEndUserSignInUrl(searchParams: LoginSearchParams) {
+export function getEndUserSignInUrl(
+  searchParams: LoginSearchParams,
+  { afterPasswordReset = false } = {},
+) {
   if (!isEndUserSignIn(searchParams)) return null
 
   const params = new URLSearchParams({ is_end_user: '1' })
@@ -117,6 +120,9 @@ export function getEndUserSignInUrl(searchParams: LoginSearchParams) {
     const value = searchParams.get(key)
     if (value !== null) params.set(key, value)
   }
+  // A password reset does not authenticate the user. Keep the portal on the login form.
+  if (afterPasswordReset && params.has('code_challenge') && !params.has('app_code'))
+    params.set('prompt', 'login')
   return `/signin?${params.toString()}`
 }
 
