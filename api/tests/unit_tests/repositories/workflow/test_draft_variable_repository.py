@@ -153,17 +153,24 @@ class _Database:
                 )
             )
 
-    def add_offloaded_value(self, *, with_upload_file: bool = True) -> str:
+    def add_offloaded_value(
+        self,
+        *,
+        with_upload_file: bool = True,
+        key: str = "draft/full-value.json",
+        owner_id: str = SCOPE.owner_id,
+        user_id: str = SCOPE.user_id,
+    ) -> str:
         """Create the rows that hold a truncated variable's complete value; return the variable-file id."""
         with self.session_factory.begin() as session:
-            upload_file = make_upload_file(tenant_id=SCOPE.workspace_id, key="draft/full-value.json")
+            upload_file = make_upload_file(tenant_id=SCOPE.workspace_id, key=key)
             if with_upload_file:
                 session.add(upload_file)
                 session.flush()
             variable_file = WorkflowDraftVariableFile(
                 tenant_id=SCOPE.workspace_id,
-                app_id=SCOPE.owner_id,
-                user_id=SCOPE.user_id,
+                app_id=owner_id,
+                user_id=user_id,
                 upload_file_id=upload_file.id if with_upload_file else "00000000-0000-0000-0000-000000000000",
                 size=2048,
                 length=None,
@@ -590,6 +597,54 @@ def test_delete_node_and_delete_all_stay_inside_the_member_scope(database: _Data
     assert database.variable(other_node) is None
     assert database.variable(system) is None
     assert database.variable(foreign) is not None
+
+
+def test_delete_node_and_delete_all_clean_only_matching_offloaded_variables(database: _Database) -> None:
+    target_file_id = database.add_offloaded_value(key="draft/target.json")
+    other_node_file_id = database.add_offloaded_value(key="draft/other-node.json")
+    foreign_file_id = database.add_offloaded_value(key="draft/foreign.json", user_id="account-2")
+
+    target_id = database.add_node_variable(StringSegment(value="tr..."), file_id=target_file_id)
+    other_node_id = database.add_node_variable(
+        StringSegment(value="tr..."), node_id="code", name="result", file_id=other_node_file_id
+    )
+    foreign_id = database.add_node_variable(StringSegment(value="tr..."), user_id="account-2", file_id=foreign_file_id)
+
+    database.store.delete_node(SCOPE, "llm")
+
+    assert database.variable(target_id) is None
+    assert database.variable(other_node_id) is not None
+    assert database.variable(foreign_id) is not None
+    assert database.object_storage.deleted == ["draft/target.json"]
+    with database.session_factory() as session:
+        assert session.get(WorkflowDraftVariableFile, target_file_id) is None
+        assert session.scalar(select(UploadFile.id).where(UploadFile.key == "draft/target.json")) is None
+        assert session.get(WorkflowDraftVariableFile, other_node_file_id) is not None
+        assert session.get(WorkflowDraftVariableFile, foreign_file_id) is not None
+
+    database.store.delete_all(SCOPE)
+
+    assert database.variable(other_node_id) is None
+    assert database.variable(foreign_id) is not None
+    assert database.object_storage.deleted == ["draft/target.json", "draft/other-node.json"]
+    with database.session_factory() as session:
+        assert session.get(WorkflowDraftVariableFile, other_node_file_id) is None
+        assert session.scalar(select(UploadFile.id).where(UploadFile.key == "draft/other-node.json")) is None
+        assert session.get(WorkflowDraftVariableFile, foreign_file_id) is not None
+        assert session.scalar(select(UploadFile.id).where(UploadFile.key == "draft/foreign.json")) is not None
+
+
+def test_reset_removing_an_offloaded_variable_cleans_its_stored_file(database: _Database) -> None:
+    workflow_id = database.add_workflow()
+    file_id = database.add_offloaded_value(key="draft/orphan-reset.json")
+    variable_id = database.add_node_variable(StringSegment(value="tr..."), file_id=file_id)
+
+    assert database.store.reset(SCOPE, variable_id, workflow_id=workflow_id) is None
+    assert database.variable(variable_id) is None
+    assert database.object_storage.deleted == ["draft/orphan-reset.json"]
+    with database.session_factory() as session:
+        assert session.get(WorkflowDraftVariableFile, file_id) is None
+        assert session.scalar(select(UploadFile.id).where(UploadFile.key == "draft/orphan-reset.json")) is None
 
 
 def test_conversation_defaults_fill_missing_variables_and_keep_existing_values(database: _Database) -> None:

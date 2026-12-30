@@ -7,7 +7,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any, ClassVar, NotRequired, TypedDict, override
 
-from sqlalchemy import Engine, delete, orm, select
+from sqlalchemy import ColumnElement, Engine, delete, orm, select
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
@@ -259,13 +259,30 @@ class WorkflowDraftVariableService:
         )
 
     def delete_app_workflow_variables(self, app_id: str):
+        self._delete_variables(WorkflowDraftVariable.app_id == app_id)
+
+    def _delete_variables(self, *criteria: ColumnElement[bool]) -> None:
+        file_rows = self._session.execute(
+            select(WorkflowDraftVariable.id, WorkflowDraftVariable.file_id).where(
+                *criteria,
+                WorkflowDraftVariable.file_id.is_not(None),
+            )
+        ).all()
+        self.delete_workflow_draft_variable_file(
+            [
+                DraftVarFileDeletion(draft_var_id=row.id, draft_var_file_id=row.file_id)
+                for row in file_rows
+                if row.file_id is not None
+            ]
+        )
         self._session.execute(
-            delete(WorkflowDraftVariable)
-            .where(WorkflowDraftVariable.app_id == app_id)
-            .execution_options(synchronize_session=False)
+            delete(WorkflowDraftVariable).where(*criteria).execution_options(synchronize_session=False)
         )
 
     def delete_workflow_draft_variable_file(self, deletions: list[DraftVarFileDeletion]):
+        if not deletions:
+            return
+
         variable_files_query = (
             select(WorkflowDraftVariableFile)
             .options(orm.selectinload(WorkflowDraftVariableFile.upload_file))

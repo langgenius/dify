@@ -27,6 +27,7 @@ from graphon.variables import SecretVariable, VariableBase
 from graphon.variables.segments import ArrayFileSegment, FileSegment, Segment
 from graphon.variables.types import SegmentType
 from libs.datetime_utils import naive_utc_now
+from models.model import UploadFile
 from models.utils.file_input_compat import resolve_upload_file_ids_from_serialized_file_value
 from models.workflow import (
     NodeNotFoundError,
@@ -169,23 +170,20 @@ class SQLAlchemyDraftVariableRepository(DraftVariableStore):
     @override
     def delete_node(self, scope: DraftVariableScope, node_id: str) -> None:
         with self._session_factory.begin() as session:
-            session.execute(
-                delete(WorkflowDraftVariable)
-                .where(*_scope_criteria(scope), WorkflowDraftVariable.node_id == node_id)
-                .execution_options(synchronize_session=False)
+            removed_files = _delete_variables(
+                session, *_scope_criteria(scope), WorkflowDraftVariable.node_id == node_id
             )
+        self._remove_stored_files(removed_files)
 
     @override
     def delete_all(self, scope: DraftVariableScope) -> None:
         with self._session_factory.begin() as session:
-            session.execute(
-                delete(WorkflowDraftVariable)
-                .where(
-                    WorkflowDraftVariable.app_id == scope.owner_id,
-                    WorkflowDraftVariable.user_id == scope.user_id,
-                )
-                .execution_options(synchronize_session=False)
+            removed_files = _delete_variables(
+                session,
+                WorkflowDraftVariable.app_id == scope.owner_id,
+                WorkflowDraftVariable.user_id == scope.user_id,
             )
+        self._remove_stored_files(removed_files)
 
     @override
     def list_conversation_with_defaults(
@@ -445,7 +443,66 @@ def _delete_variable(session: Session, variable: WorkflowDraftVariable) -> list[
         session.delete(variable_file)
         return []
     session.delete(upload_file)
+    session.delete(variable_file)
     return [upload_file.key]
+
+
+def _delete_variables(session: Session, *criteria: ColumnElement[bool]) -> list[str]:
+    """Delete matching variables and their offloaded rows; return storage keys to remove after commit."""
+    file_rows = session.execute(
+        select(WorkflowDraftVariable.id, WorkflowDraftVariable.file_id).where(
+            *criteria,
+            WorkflowDraftVariable.file_id.is_not(None),
+        )
+    ).all()
+    storage_keys: list[str] = []
+    if file_rows:
+        file_ids = [row.file_id for row in file_rows if row.file_id is not None]
+        variable_files = session.scalars(
+            select(WorkflowDraftVariableFile)
+            .options(orm.selectinload(WorkflowDraftVariableFile.upload_file))
+            .where(WorkflowDraftVariableFile.id.in_(file_ids))
+        ).all()
+        variable_files_by_id = {vf.id: vf for vf in variable_files}
+        upload_file_ids: list[str] = []
+        deleted_file_ids: list[str] = []
+        for row in file_rows:
+            if row.file_id is None:
+                continue
+            variable_file = variable_files_by_id.get(row.file_id)
+            if variable_file is None:
+                logger.warning(
+                    "Associated WorkflowDraftVariableFile not found, draft_var_id=%s, file_id=%s",
+                    row.id,
+                    row.file_id,
+                )
+                continue
+            deleted_file_ids.append(variable_file.id)
+            upload_file = variable_file.upload_file
+            if upload_file is None:
+                logger.warning(
+                    "Associated UploadFile not found, draft_var_id=%s, file_id=%s, upload_file_id=%s",
+                    row.id,
+                    row.file_id,
+                    variable_file.upload_file_id,
+                )
+                continue
+            storage_keys.append(upload_file.key)
+            upload_file_ids.append(upload_file.id)
+        if upload_file_ids:
+            session.execute(
+                delete(UploadFile)
+                .where(UploadFile.id.in_(list(dict.fromkeys(upload_file_ids))))
+                .execution_options(synchronize_session=False)
+            )
+        if deleted_file_ids:
+            session.execute(
+                delete(WorkflowDraftVariableFile)
+                .where(WorkflowDraftVariableFile.id.in_(list(dict.fromkeys(deleted_file_ids))))
+                .execution_options(synchronize_session=False)
+            )
+    session.execute(delete(WorkflowDraftVariable).where(*criteria).execution_options(synchronize_session=False))
+    return list(dict.fromkeys(storage_keys))
 
 
 def _summary(variable: WorkflowDraftVariable) -> DraftVariableSummary:
