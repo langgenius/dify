@@ -9,7 +9,6 @@ import { useTranslation } from 'react-i18next'
 import { useNodes } from 'reactflow'
 import ResizeHandle from '@/app/components/base/resize-handle'
 import { useWorkflowInteractions } from '../../hooks/use-workflow-panel-interactions'
-import { previewPanelWidthStorage } from '../../persistence/local-storage-options'
 import { BlockEnum } from '../../types'
 import { usePreviewPanelWidth } from '../panel-width'
 import TestConnections from '../test-connections'
@@ -45,27 +44,31 @@ const DebugAndPreview = () => {
     chatRef.current.handleRestart()
   }
 
-  const { width: panelWidth, minWidth, maxWidth } = usePreviewPanelWidth()
-  const panelRef = useRef<HTMLDivElement>(null)
+  const {
+    width: panelWidth,
+    minWidth,
+    maxWidth,
+    setDraftWidth,
+    commitWidth,
+  } = usePreviewPanelWidth()
 
   return (
     <div className="relative h-full">
       <ResizeHandle
-        panelRef={panelRef}
         side="left"
         value={panelWidth}
         min={minWidth}
         max={maxWidth}
         controls={panelId}
         label={t(($) => $['common.debugAndPreview'], { ns: 'workflow' })}
-        onResize={previewPanelWidthStorage.set}
+        onValueChange={setDraftWidth}
+        onValueCommitted={commitWidth}
         className="absolute -inset-s-1 top-0 flex h-full w-1 cursor-col-resize items-center justify-center"
       >
         <div className="h-10 w-0.5 rounded-xs bg-state-base-handle group-focus-visible/resize:h-full group-focus-visible/resize:bg-state-accent-solid hover:h-full hover:bg-state-accent-solid active:h-full active:bg-state-accent-solid"></div>
       </ResizeHandle>
       <div
         id={panelId}
-        ref={panelRef}
         className={cn(
           'relative flex h-full flex-col rounded-s-2xl border border-e-0 border-components-panel-border bg-chatbot-bg shadow-xl',
         )}

@@ -42,7 +42,6 @@ import { NodeActionsMenu } from '@/app/components/workflow/node-actions-menu'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
 import { isAgentV2NodeData } from '@/app/components/workflow/nodes/agent-v2/types'
 import { OldVersionLabel } from '@/app/components/workflow/nodes/human-input/old-version-label'
-import { nodePanelWidthStorage } from '@/app/components/workflow/persistence/local-storage-options'
 import { AgentInputTruncationCanvasScope } from '@/app/components/workflow/run/agent-input-truncation-canvas-scope'
 import { useLogs } from '@/app/components/workflow/run/hooks'
 import SpecialResultPanel from '@/app/components/workflow/run/special-result-panel'
@@ -157,14 +156,19 @@ const createBasePanel = (useLastRun: UseLastRun) =>
 
     const showSingleRunPanel = useStore((s) => s.showSingleRunPanel)
     const otherPanelWidth = useStore((s) => s.otherPanelWidth)
-    const setResizingNodePanelWidth = useStore((s) => s.setResizingNodePanelWidth)
     const pendingSingleRun = useStore((s) => s.pendingSingleRun)
     const setPendingSingleRun = useStore((s) => s.setPendingSingleRun)
     const pendingNodePanelFocusId = useStore((s) => s.pendingNodePanelFocusId)
     const setPendingNodePanelFocusId = useStore((s) => s.setPendingNodePanelFocusId)
     const descriptionInputRef = useRef<HTMLTextAreaElement>(null)
 
-    const { width: nodePanelWidth, minWidth, maxWidth } = useNodePanelWidth()
+    const {
+      width: nodePanelWidth,
+      minWidth,
+      maxWidth,
+      setDraftWidth,
+      commitWidth,
+    } = useNodePanelWidth()
     const panelRef = useRef<HTMLDivElement>(null)
 
     const { handleNodeSelect } = useNodesInteractions()
@@ -544,15 +548,14 @@ const createBasePanel = (useLastRun: UseLastRun) =>
         }
       >
         <ResizeHandle
-          panelRef={panelRef}
           side="left"
           value={nodePanelWidth}
           min={minWidth}
           max={maxWidth}
           label={t(($) => $['panel.nodePanel'], { ns: 'workflow' })}
           controls={panelId}
-          onResize={nodePanelWidthStorage.set}
-          onDragSizeChange={setResizingNodePanelWidth}
+          onValueChange={setDraftWidth}
+          onValueCommitted={commitWidth}
           className="absolute -inset-s-1 top-0 flex h-full w-1 cursor-col-resize items-center justify-center"
         >
           <div className="h-10 w-0.5 rounded-xs bg-state-base-handle group-focus-visible/resize:h-full group-focus-visible/resize:bg-state-accent-solid hover:h-full hover:bg-state-accent-solid active:h-full active:bg-state-accent-solid"></div>

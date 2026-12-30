@@ -7,8 +7,8 @@ export type LayoutSliceShape = {
   setWorkflowCanvasHeight: (height: number) => void
   rightPanelWidth?: number
   setRightPanelWidth: (width: number) => void
-  resizingNodePanelWidth?: number
-  setResizingNodePanelWidth: (width: number | undefined) => void
+  draftNodePanelWidth?: number
+  setDraftNodePanelWidth: (width: number | undefined) => void
   otherPanelWidth: number
   setOtherPanelWidth: (width: number) => void
 }
@@ -26,8 +26,8 @@ export const createLayoutSlice: StateCreator<LayoutSliceShape> = (set) => ({
   setRightPanelWidth: (width) =>
     set((state) => (state.rightPanelWidth === width ? state : { rightPanelWidth: width })),
   // The node panel's width while its edge is dragged. Its stored preference changes on release.
-  resizingNodePanelWidth: undefined,
-  setResizingNodePanelWidth: (width) => set(() => ({ resizingNodePanelWidth: width })),
+  draftNodePanelWidth: undefined,
+  setDraftNodePanelWidth: (width) => set(() => ({ draftNodePanelWidth: width })),
   otherPanelWidth: 0,
   setOtherPanelWidth: (width) =>
     set((state) => (state.otherPanelWidth === width ? state : { otherPanelWidth: width })),

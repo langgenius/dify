@@ -9,7 +9,8 @@ const RESERVED_CANVAS_WIDTH = 400
 /** The width being dragged, or else the preferred one, held to what the canvas and the panel beside it can spare now. */
 export const useNodePanelWidth = () => {
   const preferredWidth = useStorageValue(nodePanelWidthStorage)
-  const resizingWidth = useStore((s) => s.resizingNodePanelWidth)
+  const draftWidth = useStore((s) => s.draftNodePanelWidth)
+  const setDraftWidth = useStore((s) => s.setDraftNodePanelWidth)
   const workflowCanvasWidth = useStore((s) => s.workflowCanvasWidth)
   const otherPanelWidth = useStore((s) => s.otherPanelWidth)
   const maxWidth = workflowCanvasWidth
@@ -17,8 +18,13 @@ export const useNodePanelWidth = () => {
     : 720
 
   return {
-    width: Math.max(MIN_NODE_PANEL_WIDTH, Math.min(resizingWidth ?? preferredWidth, maxWidth)),
+    width: Math.max(MIN_NODE_PANEL_WIDTH, Math.min(draftWidth ?? preferredWidth, maxWidth)),
     minWidth: MIN_NODE_PANEL_WIDTH,
     maxWidth,
+    setDraftWidth,
+    commitWidth: (width: number) => {
+      nodePanelWidthStorage.set(width)
+      setDraftWidth(undefined)
+    },
   }
 }

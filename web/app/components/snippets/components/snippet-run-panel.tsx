@@ -16,7 +16,6 @@ import { useWorkflowInteractions } from '@/app/components/workflow/hooks/use-wor
 import { useWorkflowRun } from '@/app/components/workflow/hooks/use-workflow-run'
 import FormItem from '@/app/components/workflow/nodes/_base/components/before-run-form/form-item'
 import { usePreviewPanelWidth } from '@/app/components/workflow/panel/panel-width'
-import { previewPanelWidthStorage } from '@/app/components/workflow/persistence/local-storage-options'
 import { EmptyTracing } from '@/app/components/workflow/run/empty-tracing'
 import ResultPanel from '@/app/components/workflow/run/result-panel'
 import ResultText from '@/app/components/workflow/run/result-text'
@@ -78,8 +77,13 @@ const SnippetRunPanel = ({ fields, evaluationHref }: SnippetRunPanelProps) => {
   const { checkInputsForm } = useCheckInputsForms()
   const workflowRunningData = useStore((s) => s.workflowRunningData)
   const showInputsPanel = useStore((s) => s.showInputsPanel)
-  const { width: panelWidth, minWidth, maxWidth } = usePreviewPanelWidth()
-  const panelRef = useRef<HTMLDivElement>(null)
+  const {
+    width: panelWidth,
+    minWidth,
+    maxWidth,
+    setDraftWidth,
+    commitWidth,
+  } = usePreviewPanelWidth()
   const evaluationGuidanceHref =
     workflowRunningData?.result.status === WorkflowRunningStatus.Succeeded
       ? evaluationHref
@@ -135,20 +139,19 @@ const SnippetRunPanel = ({ fields, evaluationHref }: SnippetRunPanelProps) => {
 
   return (
     <div
-      ref={panelRef}
       id={panelId}
       className="relative flex h-full flex-col rounded-s-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl"
       style={{ width: `${panelWidth}px` }}
     >
       <ResizeHandle
-        panelRef={panelRef}
         side="left"
         value={panelWidth}
         min={minWidth}
         max={maxWidth}
         controls={panelId}
         label={t(($) => $['singleRun.testRun'], { ns: 'workflow' })}
-        onResize={previewPanelWidthStorage.set}
+        onValueChange={setDraftWidth}
+        onValueCommitted={commitWidth}
         className="absolute inset-s-0.75 top-1/2 bottom-0 z-50 h-6 w-0.75 cursor-col-resize bg-state-base-handle"
       />
       <div className="flex items-center justify-between p-4 pb-1 text-base font-semibold text-text-primary">

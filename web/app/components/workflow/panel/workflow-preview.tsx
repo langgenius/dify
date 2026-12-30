@@ -4,7 +4,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import copy from 'copy-to-clipboard'
 import { useAtomValue } from 'jotai'
-import { useId, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore as useReactFlowStore } from 'reactflow'
 import ReasoningPanel from '@/app/components/base/chat/chat/answer/reasoning-panel'
@@ -18,7 +18,6 @@ import { submitHumanInputForm } from '@/service/workflow'
 import { editorAppIdAtom } from '../editor-resource/state'
 import { usePreviewCallStatuses } from '../hooks/use-preview-call-statuses'
 import { useWorkflowInteractions } from '../hooks/use-workflow-panel-interactions'
-import { previewPanelWidthStorage } from '../persistence/local-storage-options'
 import { AgentInputTruncationCanvasScope } from '../run/agent-input-truncation-canvas-scope'
 import { EmptyTracing } from '../run/empty-tracing'
 import ResultPanel from '../run/result-panel'
@@ -77,8 +76,13 @@ const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
         : undefined
   const isListening = useStore((s) => s.isListening)
   const showInputsPanel = useStore((s) => s.showInputsPanel)
-  const { width: panelWidth, minWidth, maxWidth } = usePreviewPanelWidth()
-  const panelRef = useRef<HTMLDivElement>(null)
+  const {
+    width: panelWidth,
+    minWidth,
+    maxWidth,
+    setDraftWidth,
+    commitWidth,
+  } = usePreviewPanelWidth()
   const isTriggerMode = useReactFlowStore((s) => isTriggerWorkflow(s.getNodes()))
   // Evaluation rejects trigger-started workflows, so do not send them there.
   const evaluationGuidanceHref =
@@ -141,20 +145,19 @@ const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
 
   return (
     <div
-      ref={panelRef}
       id={panelId}
       className="relative flex h-full flex-col rounded-s-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl"
       style={{ width: `${panelWidth}px` }}
     >
       <ResizeHandle
-        panelRef={panelRef}
         side="left"
         value={panelWidth}
         min={minWidth}
         max={maxWidth}
         controls={panelId}
         label={t(($) => $['singleRun.testRun'], { ns: 'workflow' })}
-        onResize={previewPanelWidthStorage.set}
+        onValueChange={setDraftWidth}
+        onValueCommitted={commitWidth}
         className="absolute inset-s-0.75 top-1/2 bottom-0 z-50 h-6 w-0.75 cursor-col-resize bg-state-base-handle"
       />
       <div className="flex items-center justify-between p-4 pb-1 text-base font-semibold text-text-primary">

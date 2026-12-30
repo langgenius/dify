@@ -1,4 +1,4 @@
-import type { ComponentProps, PointerEvent, RefObject } from 'react'
+import type { ComponentProps, PointerEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useEffect, useEffectEvent, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -11,19 +11,18 @@ type ResizeHandleProps = Pick<ComponentProps<'div'>, 'className' | 'children'> &
   max: number
   label: string
   controls: string
-  /** The panel being resized. It follows the pointer during a drag. */
-  panelRef: RefObject<HTMLElement | null>
-  /** Called with a size to keep: on each key press, and once when a drag ends. */
-  onResize: (value: number) => void
-  /** Called with each size a drag passes through, then with undefined when it ends. */
-  onDragSizeChange?: (value: number | undefined) => void
+  /** Called with each new size while the user resizes. */
+  onValueChange: (value: number) => void
+  /** Called with the final size when a resize that changed it ends. */
+  onValueCommitted: (value: number) => void
 }
 
 type Drag = {
   pointerId: number
   startPosition: number
-  startSize: number
-  size?: number
+  startValue: number
+  value: number
+  changed: boolean
 }
 
 export default function ResizeHandle({
@@ -33,32 +32,20 @@ export default function ResizeHandle({
   max,
   label,
   controls,
-  panelRef,
-  onResize,
-  onDragSizeChange,
+  onValueChange,
+  onValueCommitted,
   className,
   children,
 }: ResizeHandleProps) {
   const { t } = useTranslation(['common'])
   const horizontal = side === 'left' || side === 'right'
-  const dimension = horizontal ? 'width' : 'height'
   const dragRef = useRef<Drag>(null)
 
   const getPosition = (event: PointerEvent) => (horizontal ? event.clientX : event.clientY)
-  const showSize = (size: number) => {
-    const shown = Math.round(Math.max(min, Math.min(size, max)))
-    if (panelRef.current) panelRef.current.style[dimension] = `${shown}px`
-    return shown
-  }
   const endDrag = () => {
-    const size = dragRef.current?.size
+    const drag = dragRef.current
     dragRef.current = null
-    if (size === undefined) return
-
-    // The limits can change after the last move.
-    showSize(size)
-    onResize(size)
-    onDragSizeChange?.(undefined)
+    if (drag?.changed) onValueCommitted(drag.value)
   }
 
   // A handle removed during a drag gets no lostpointercapture.
@@ -81,14 +68,15 @@ export default function ResizeHandle({
           : t(($) => $['resize.height'], { height: Math.round(value) })
       }
       onPointerDown={(event) => {
-        const panel = panelRef.current
-        if (event.button !== 0 || dragRef.current || !panel) return
+        if (event.button !== 0 || dragRef.current) return
 
         event.currentTarget.setPointerCapture(event.pointerId)
         dragRef.current = {
           pointerId: event.pointerId,
           startPosition: getPosition(event),
-          startSize: panel.getBoundingClientRect()[dimension],
+          startValue: value,
+          value,
+          changed: false,
         }
       }}
       onPointerMove={(event) => {
@@ -96,11 +84,15 @@ export default function ResizeHandle({
         if (drag?.pointerId !== event.pointerId) return
 
         const moved = getPosition(event) - drag.startPosition
-        if (moved === 0 && drag.size === undefined) return
-
         const growsForward = side === 'right' || side === 'bottom'
-        drag.size = showSize(drag.startSize + (growsForward ? moved : -moved))
-        onDragSizeChange?.(drag.size)
+        const next = Math.round(
+          Math.max(min, Math.min(drag.startValue + (growsForward ? moved : -moved), max)),
+        )
+        if (next === drag.value) return
+
+        drag.value = next
+        drag.changed = true
+        onValueChange(next)
       }}
       // Follows a release and a cancelled gesture.
       onLostPointerCapture={(event) => {
@@ -111,7 +103,9 @@ export default function ResizeHandle({
         if (next === undefined) return
         event.preventDefault()
         event.stopPropagation()
-        onResize(next)
+        if (next === value) return
+        onValueChange(next)
+        onValueCommitted(next)
       }}
       className={cn(
         'group/resize touch-none rounded-sm select-none focus-visible:bg-state-accent-solid focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',

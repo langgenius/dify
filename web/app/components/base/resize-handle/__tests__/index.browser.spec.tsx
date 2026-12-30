@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react'
 import { createInstance } from 'i18next'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -11,7 +11,6 @@ vi.unmock('react-i18next')
 
 function Panel({ side }: Pick<ComponentProps<typeof ResizeHandle>, 'side'>) {
   const [value, setValue] = useState(480)
-  const panelRef = useRef<HTMLElement>(null)
   const horizontal = side === 'left' || side === 'right'
   return (
     <>
@@ -22,12 +21,11 @@ function Panel({ side }: Pick<ComponentProps<typeof ResizeHandle>, 'side'>) {
         max={600}
         controls="panel"
         label="Panel size"
-        panelRef={panelRef}
-        onResize={setValue}
+        onValueChange={setValue}
+        onValueCommitted={() => {}}
         className="h-5 w-5"
       />
       <section
-        ref={panelRef}
         id="panel"
         aria-label="Resizable panel"
         style={horizontal ? { width: value, height: 100 } : { width: 100, height: value }}
@@ -89,36 +87,38 @@ it.each([
 )
 
 function DraggablePanel({
+  initialValue = 100,
   hideWhileDragging = false,
-  onResize,
+  onValueChange,
+  onValueCommitted,
 }: {
+  initialValue?: number
   hideWhileDragging?: boolean
-  onResize: (size: number) => void
+  onValueChange?: (value: number) => void
+  onValueCommitted: (value: number) => void
 }) {
-  const panelRef = useRef<HTMLElement>(null)
-  const [dragSize, setDragSize] = useState<number>()
+  const [value, setValue] = useState(initialValue)
   const [handleShown, setHandleShown] = useState(true)
   return (
     <>
-      <output aria-label="Drag size">{dragSize ?? 'none'}</output>
       {handleShown && (
         <ResizeHandle
           side="bottom"
-          value={100}
+          value={value}
           min={50}
           max={300}
           controls="panel"
           label="Panel size"
-          panelRef={panelRef}
-          onResize={onResize}
-          onDragSizeChange={(size) => {
-            setDragSize(size)
+          onValueChange={(next) => {
+            setValue(next)
+            onValueChange?.(next)
             if (hideWhileDragging) setHandleShown(false)
           }}
+          onValueCommitted={onValueCommitted}
           className="h-5 w-40"
         />
       )}
-      <section ref={panelRef} id="panel" aria-label="Resizable panel" style={{ height: 100 }} />
+      <section id="panel" aria-label="Resizable panel" style={{ height: value }} />
       <button type="button" onClick={() => setHandleShown(true)}>
         Show handle
       </button>
@@ -126,34 +126,42 @@ function DraggablePanel({
   )
 }
 
-it('reports a drag as it moves and the size to keep once, when it ends', async () => {
-  const onResize = vi.fn()
-  await render(<DraggablePanel onResize={onResize} />)
-  await userEvent.dragAndDrop(
-    page.getByRole('separator', { name: 'Panel size' }),
-    page.getByRole('button', { name: 'Show handle' }),
-    { steps: 5 },
-  )
+const handle = () => page.getByRole('separator', { name: 'Panel size' })
+const showButton = () => page.getByRole('button', { name: 'Show handle' })
 
-  await expect.poll(() => onResize.mock.calls.length).toBe(1)
-  const size = page.getByRole('region', { name: 'Resizable panel' }).element().clientHeight
-  expect(size).toBeGreaterThan(150)
-  expect(onResize).toHaveBeenCalledWith(size)
-  await expect.element(page.getByLabelText('Drag size')).toHaveTextContent('none')
+it('changes the size throughout a drag and commits it once at the end', async () => {
+  const onValueChange = vi.fn()
+  const onValueCommitted = vi.fn()
+  await render(<DraggablePanel onValueChange={onValueChange} onValueCommitted={onValueCommitted} />)
+  await userEvent.dragAndDrop(handle(), showButton(), { steps: 5 })
+
+  await expect.poll(() => onValueCommitted.mock.calls.length).toBe(1)
+  expect(onValueChange.mock.calls.length).toBeGreaterThan(1)
+  expect(onValueCommitted).toHaveBeenCalledWith(onValueChange.mock.lastCall![0])
+  await expect
+    .element(handle())
+    .toHaveAttribute('aria-valuenow', String(onValueCommitted.mock.calls[0]![0]))
+})
+
+it('commits nothing when a drag cannot change the size', async () => {
+  const onValueCommitted = vi.fn()
+  await render(<DraggablePanel initialValue={300} onValueCommitted={onValueCommitted} />)
+  await userEvent.dragAndDrop(handle(), showButton(), { steps: 5 })
+
+  await expect.element(handle()).toHaveAttribute('aria-valuenow', '300')
+  expect(onValueCommitted).not.toHaveBeenCalled()
 })
 
 it('ends the drag when the handle is removed', async () => {
-  const onResize = vi.fn()
-  await render(<DraggablePanel hideWhileDragging onResize={onResize} />)
-  const show = page.getByRole('button', { name: 'Show handle' })
-  await userEvent.dragAndDrop(page.getByRole('separator', { name: 'Panel size' }), show, {
-    steps: 5,
-  })
+  const onValueCommitted = vi.fn()
+  await render(<DraggablePanel hideWhileDragging onValueCommitted={onValueCommitted} />)
+  await userEvent.dragAndDrop(handle(), showButton(), { steps: 5 })
 
-  await expect.poll(() => onResize.mock.calls.length).toBe(1)
-  await expect.element(page.getByLabelText('Drag size')).toHaveTextContent('none')
-  await show.click()
-  await page.getByRole('separator', { name: 'Panel size' }).hover()
-  expect(onResize).toHaveBeenCalledOnce()
-  await expect.element(page.getByLabelText('Drag size')).toHaveTextContent('none')
+  await expect.poll(() => onValueCommitted.mock.calls.length).toBe(1)
+  await showButton().click()
+  await handle().hover()
+  expect(onValueCommitted).toHaveBeenCalledOnce()
+  await expect
+    .element(handle())
+    .toHaveAttribute('aria-valuenow', String(onValueCommitted.mock.calls[0]![0]))
 })
