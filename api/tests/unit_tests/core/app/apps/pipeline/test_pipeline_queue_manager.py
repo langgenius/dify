@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 import pytest
 
 from core.app.apps.base_app_queue_manager import PublishFrom
@@ -79,3 +81,12 @@ def test_publish_non_stop_event_no_stop_listen(manager: PipelineQueueManager) ->
 
     assert _queued(manager) == [WorkflowQueueMessage(task_id="t", app_mode="rag", event=event)]
     assert manager.execution_state is AppExecutionState.RUNNING
+
+
+def test_listen_timeout_uses_workflow_max_execution_time(config_overrides: Callable[..., None]) -> None:
+    # #39602: pipeline runs follow WORKFLOW_MAX_EXECUTION_TIME.
+    config_overrides(WORKFLOW_MAX_EXECUTION_TIME=3600, APP_MAX_EXECUTION_TIME=1200)
+    manager = PipelineQueueManager(task_id="t", user_id="u", invoke_from=InvokeFrom.WEB_APP, app_mode="rag")
+
+    assert manager._listen_timeout == 3600
+    assert manager._execution_coordinator._timeout_seconds == 3600
