@@ -33,6 +33,8 @@ export function useCommandContext(
   // `appId` segment for different resources (for example installed apps).
   const { data: appDetail } = useQuery(
     consoleQuery.apps.byAppId.get.queryOptions({
+      // The detail layout handles errors and determines whether the editor is available.
+      meta: { errorToast: false },
       input: isWorkflowPage && routeAppId ? { params: { app_id: routeAppId } } : skipToken,
     }),
   )

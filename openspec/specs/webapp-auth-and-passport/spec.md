@@ -39,6 +39,14 @@ Toggling a published app's Web App service flag SHALL immediately make the publi
 - **WHEN** a visitor opens the Web App
 - **THEN** the visitor sees that the app is unavailable and cannot access the app
 - **AND** the page exposes neither the app content nor the visitor's IP address
+- **AND** the unavailable message uses the last known language of this Web App in the visitor's browser when available, falling back to the browser language
+- **AND** visitors see no workspace or subscription details
+
+#### Scenario: Returning to a disabled Web App
+
+- **GIVEN** a visitor has a published Web App open and the workspace subsequently exceeds its subscription limit
+- **WHEN** the visitor returns to the tab or refocuses its window and the app is now disabled
+- **THEN** the unavailable page replaces the chat and its input without requiring a message to be sent
 
 ### Requirement: Resolve Web App access modes and enforce user permissions
 

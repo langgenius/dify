@@ -4,6 +4,8 @@ import type { ReactElement } from 'react'
 import { focusManager, useSuspenseQuery } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import { Suspense } from 'react'
+import { toast } from '@/app/notifications'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import {
@@ -57,6 +59,8 @@ const render = (
     },
   })
 }
+
+vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn() } }))
 
 const createAppDetail = (overrides: Partial<AppDetailWithSite> = {}) =>
   createAppDetailFixture({
@@ -150,6 +154,27 @@ describe('AppDetailLayout', () => {
     expect(
       screen.queryByRole('heading', { name: 'app.studio.planLocked.title' }),
     ).not.toBeInTheDocument()
+  })
+
+  // spec: app-availability/open-a-quota-locked-app-from-global-search
+  it('shows only the locked view when detail loading starts on the search origin', async () => {
+    window.history.replaceState({}, '', '/apps')
+    navigation.navigate('/app/locked-app/workflow', { params: { appId: 'locked-app' } })
+    mockAppResponse.mockResolvedValue(
+      Response.json(
+        { code: 'app_disabled', message: 'App disabled by quota.', status: 403 },
+        { status: 403 },
+      ),
+    )
+
+    render(<AppDetailLayout appId="locked-app">Workflow editor</AppDetailLayout>, {
+      queryClient: createConsoleQueryClient({ caches: createErrorToastCaches() }),
+    })
+
+    expect(
+      await screen.findByRole('heading', { name: 'app.studio.planLocked.title' }),
+    ).toBeVisible()
+    expect(toast.error).not.toHaveBeenCalled()
   })
 
   // spec: app-availability/show-a-restricted-console-page-on-quota-lock

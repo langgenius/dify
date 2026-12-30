@@ -203,8 +203,11 @@ it('shows the creation error, reuses the uploaded avatar on retry, and keeps the
 it('shows real quota usage and prevents button or keyboard creation when the workspace is full', async () => {
   await renderModal({ quota: { size: 1, limit: 1 } })
   await expect
-    .element(page.getByRole('meter', { name: 'billing.usagePage.buildApps' }))
+    .element(page.getByRole('meter', { name: 'billing.usagePage.buildAppsIncludingAgents' }))
     .toHaveAttribute('aria-valuenow', '100')
+  await expect
+    .element(page.getByText('app.studio.activeAppLimit.description:{"count":1}'))
+    .toBeVisible()
   await expect.element(page.getByText('1/1', { exact: true })).toBeVisible()
   await nameInput().fill('Full workspace')
   await expect.element(createButton()).toBeDisabled()

@@ -78,7 +78,7 @@ it('shows the member annotation limit dialog from both restricted creation actio
   await expect
     .element(quotaDialog)
     .toHaveAccessibleDescription(
-      'This workspace has reached the annotation limit for its current plan. Contact workspace owner or an admin to upgrade plan',
+      'This workspace has reached the annotation limit for its current plan. Ask the workspace owner or an admin to upgrade the plan.',
     )
   await expect
     .element(quotaDialog.getByRole('button', { name: 'Upgrade plan' }))

@@ -1,5 +1,6 @@
 import type { GetAccountProfileResponse } from '@dify/contracts/api/console/account/types.gen'
 import type { Locale } from '@/i18n/locale'
+import type { WebAppAddress } from '@/service/webapp-address'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -15,14 +16,16 @@ import { I18nDirectionProvider } from '@/app/components/provider/i18n-direction'
 import { ThemeSelector } from '@/features/theme/theme-selector'
 import { loadI18nResource } from '@/i18n/load-resource'
 import { getInitOptions } from '@/i18n/settings'
+import { parseWebAppAddress } from '@/service/webapp-address'
 import { getAvatarInitial } from '@/utils/avatar'
 import { registerActiveClientDocumentTitle } from '@/utils/document-title'
 import { basePath } from '@/utils/var'
-import { getBrowserLocale } from './locale'
+import { getBrowserLocale, usePreviousWebAppLanguage } from './locale'
 import LocaleMenu from './locale-menu'
 import { getClientIp } from './state'
 
 type AppNotAccessibleProps = {
+  initialLocale?: Locale
   clientIp?: string
   quotaDisabled?: boolean
   account?: Pick<GetAccountProfileResponse, 'name' | 'avatar_url'>
@@ -41,7 +44,7 @@ function PageContent({ clientIp, quotaDisabled, embedded, account }: AppNotAcces
   const [copyrightYear] = useState(() => new Date().getFullYear())
   const unavailableText = t(($) => $['common.appUnavailable'])
   const title = quotaDisabled ? unavailableText : t(($) => $['appNotAccessible.documentTitle'])
-  const ip = getClientIp({ client_ip: clientIp })
+  const ip = quotaDisabled ? undefined : getClientIp({ client_ip: clientIp })
   const Content = embedded ? 'div' : 'main'
 
   useEffect(() => {
@@ -169,13 +172,13 @@ function PageContent({ clientIp, quotaDisabled, embedded, account }: AppNotAcces
   )
 }
 
-export default function AppNotAccessible(props: AppNotAccessibleProps) {
+function UnavailableView(props: AppNotAccessibleProps) {
   const [i18n] = useState(() => {
     // A private instance keeps browser-language selection and menu changes off the console cookie.
     const instance = createInstance()
     void instance.use(resourcesToBackend(loadI18nResource)).init({
       ...getInitOptions(),
-      lng: getBrowserLocale(navigator.languages),
+      lng: props.initialLocale ?? getBrowserLocale(navigator.languages),
       ns: ['share', 'common', 'login'],
       defaultNS: 'share',
     })
@@ -192,4 +195,17 @@ export default function AppNotAccessible(props: AppNotAccessibleProps) {
       </I18nextProvider>
     </Suspense>
   )
+}
+
+function DisabledWebApp({ address, ...props }: AppNotAccessibleProps & { address: WebAppAddress }) {
+  const initialLocale = usePreviousWebAppLanguage(address)
+  return <UnavailableView {...props} initialLocale={initialLocale} />
+}
+
+export default function AppNotAccessible(props: AppNotAccessibleProps) {
+  if (props.quotaDisabled && !props.initialLocale && typeof window !== 'undefined') {
+    const address = parseWebAppAddress(window.location.pathname)
+    if (address) return <DisabledWebApp {...props} address={address} />
+  }
+  return <UnavailableView {...props} />
 }

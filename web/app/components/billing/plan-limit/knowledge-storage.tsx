@@ -1,32 +1,27 @@
-'use client'
-
 import type { PlanLimitDialogControlProps } from './dialog'
-import { Trans, useTranslation } from 'react-i18next'
+import { useTranslation } from 'react-i18next'
 import { PlanLimitDialog } from './dialog'
 
-export function KnowledgeStorageLimitDialog({
-  limit,
+export function KnowledgeLimitDialog({
+  storageLimit,
   canUpgrade,
   ...dialogControl
 }: {
-  limit: number
+  storageLimit: { usage: number; limit: number } | null
   canUpgrade: boolean
 } & PlanLimitDialogControlProps) {
   const { t } = useTranslation(['billing'])
   return (
     <PlanLimitDialog
-      title={t(($) => $['vectorSpace.createLimitTitle'])}
+      title={t(
+        ($) => $[storageLimit ? 'vectorSpace.createLimitTitle' : 'vectorSpace.documentLimitTitle'],
+      )}
       description={
-        canUpgrade ? (
-          <Trans
-            ns="billing"
-            i18nKey={($) => $['vectorSpace.createLimitDescription']}
-            values={{ limit }}
-            components={{ strong: <strong className="font-semibold" /> }}
-          />
-        ) : (
-          t(($) => $['planLimit.contactWorkspaceAdmin'])
-        )
+        <>
+          {storageLimit && t(($) => $['vectorSpace.createLimitDescription'], storageLimit)}
+          {!storageLimit && canUpgrade && t(($) => $['vectorSpace.documentLimitDescription'])}
+          {!canUpgrade && <> {t(($) => $['planLimit.contactWorkspaceAdmin'])}</>}
+        </>
       }
       upgradeLabelKey={canUpgrade ? undefined : null}
       {...dialogControl}

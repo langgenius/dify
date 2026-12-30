@@ -487,7 +487,9 @@ export function AgentRosterList({
           </div>
         )}
       </div>
-      {hasLockedAgents && <AppPlanLockDialog handle={planLockDialog} canUpgrade={canUpgrade} />}
+      {hasLockedAgents && (
+        <AppPlanLockDialog isAgent handle={planLockDialog} canUpgrade={canUpgrade} />
+      )}
       <Dialog
         handle={editDialog}
         disablePointerDismissal

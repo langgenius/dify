@@ -68,13 +68,17 @@ it('opens the plan dialog for an API-disabled Agent and blocks creating at the s
     .toHaveAttribute('href', `/agents/${activeId}/configure`)
   await expect.element(page.getByRole('link', { name: 'Disabled Agent' })).not.toBeInTheDocument()
   await disabledAgent.click()
-  const lock = page.getByRole('dialog', { name: 'app.studio.planLocked.title' })
-  await expect.element(lock).toHaveAccessibleDescription('app.studio.planLocked.contactDescription')
+  const lock = page.getByRole('dialog', { name: 'app.studio.planLocked.agentTitle' })
+  await expect.element(lock).toHaveAccessibleDescription('billing.planLimit.contactWorkspaceAdmin')
   await lock.getByRole('button', { name: 'common.operation.close' }).click()
 
   await page.getByRole('button', { name: 'common.operation.create' }).click()
-  const quota = page.getByRole('dialog', { name: 'app.studio.activeAppLimit.dialogTitle' })
-  await expect.element(quota).toHaveAccessibleDescription('billing.planLimit.contactWorkspaceAdmin')
+  const quota = page.getByRole('dialog', { name: 'app.studio.activeAppLimit.title' })
+  await expect
+    .element(quota)
+    .toHaveAccessibleDescription(
+      'app.studio.activeAppLimit.description:{"count":5} billing.planLimit.contactWorkspaceAdmin',
+    )
   await expect
     .element(page.getByRole('menuitem', { name: 'app.newApp.fromBlank' }))
     .not.toBeInTheDocument()

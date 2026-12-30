@@ -1,4 +1,5 @@
 import type { RecentAppResponse } from '@dify/contracts/api/console/apps/types.gen'
+import type { AppRetentionAdjustmentResponse } from '@dify/contracts/api/console/billing/types.gen'
 import type { ReactNode } from 'react'
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
@@ -13,9 +14,8 @@ import { consoleQuery } from '@/service/console'
 import { TEST_APP_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
-import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createAppDetailFixture, unavailableAppRetentionAdjustment } from '@/test/fixtures/app'
 import { render } from '@/test/render-with-router'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { AppACLPermission } from '@/utils/permission'
 import { ContinueWork } from '../continue-work'
 import { ContinueWorkItem } from '../item'
@@ -42,10 +42,20 @@ async function renderRecents(
   content: ReactNode,
   apps: RecentAppResponse[],
   rbacEnabled = true,
-  role: 'owner' | 'editor' = 'owner',
+  role: 'owner' | 'editor' | 'admin' = 'owner',
   edition: 'CLOUD' | 'ENTERPRISE' = 'ENTERPRISE',
+  adjustment: AppRetentionAdjustmentResponse = unavailableAppRetentionAdjustment,
 ) {
-  onTestFinished(guardUnexpectedFetch())
+  const fake = installFakeApi({
+    console: {
+      billing: {
+        appRetentionAdjustment: {
+          get: () => adjustment,
+        },
+      },
+    },
+  })
+  onTestFinished(fake)
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
@@ -56,7 +66,7 @@ async function renderRecents(
   const { queryClient, wrapper: Providers } = createConsoleQueryWrapper({
     accountProfile: { id: 'user-1' },
     workspacePermissionKeys: ['app.create_and_management'],
-    currentWorkspace: { role },
+    currentWorkspace: { role, plan: edition === 'CLOUD' ? 'sandbox' : null },
     systemFeatures: { deployment_edition: edition, rbac_enabled: rbacEnabled },
   })
   for (const app of apps) {
@@ -157,11 +167,59 @@ it.each([true, false])(
       )
     const upgrade = dialog.getByRole('button', { name: 'Upgrade', exact: true })
     await expect.poll(() => upgrade.elements().length).toBe(Number(canUpgrade))
+    await expect
+      .element(dialog.getByRole('button', { name: 'Choose apps to keep' }))
+      .not.toBeInTheDocument()
     await dialog.getByRole('button', { name: 'Close' }).click()
     await expect.element(card).toHaveFocus()
     await expect
       .element(screen.getByRole('link', { name: 'Continue App Chatbot', exact: true }))
       .toHaveAttribute('href', '/app/app-1/configuration')
+  },
+)
+
+// spec: app-availability/review-retention-from-a-disabled-recent-app
+it.each(['owner', 'admin'] as const)(
+  'opens a disabled recent app as %s during an open adjustment',
+  async (role) => {
+    const apps = [createApp(), createApp({ id: 'app-2', name: 'Disabled app', status: 'disabled' })]
+    const startedAt = '2026-11-12T12:00:00Z'
+    const screen = await renderRecents(<ContinueWork apps={apps} />, apps, true, role, 'CLOUD', {
+      status: 'open',
+      can_confirm: true,
+      adjustment_id: 'adjustment-1',
+      window_started_at: startedAt,
+      deadline_at: '2026-11-19T12:00:00Z',
+      limit: 1,
+      active_count: 1,
+      disabled_count: 1,
+      total_count: 2,
+      selected_app_ids: ['app-1'],
+      selected_agent_ids: [],
+      candidates: apps.map(({ id, name, mode, status }) => ({
+        id,
+        name,
+        kind: 'app',
+        mode,
+        status,
+        enabled: status === 'normal',
+        created_at: startedAt,
+        updated_at: startedAt,
+        icon_url: null,
+      })),
+    })
+    await screen.getByRole('button', { name: 'Disabled app Chatbot' }).click()
+    const dialog = screen.getByRole('dialog', { name: appMessages['studio.planLocked.title'] })
+    await expect.element(dialog.getByRole('button', { name: 'Upgrade' })).toBeVisible()
+    const choose = dialog.getByRole('button', { name: 'Choose apps to keep' })
+    await expect.poll(() => choose.elements().length).toBe(Number(role === 'owner'))
+    if (role === 'admin') return
+    await expect.element(dialog.getByText(/by November 18/)).toBeVisible()
+    await choose.click()
+    const selection = screen.getByRole('dialog', { name: 'Choose apps to keep' })
+    await expect.element(selection.getByRole('checkbox', { name: /Disabled app/ })).toBeDisabled()
+    await selection.getByRole('button', { name: 'Close' }).click()
+    await expect.element(choose).toHaveFocus()
   },
 )
 

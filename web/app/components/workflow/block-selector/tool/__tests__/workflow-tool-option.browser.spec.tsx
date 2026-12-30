@@ -69,7 +69,7 @@ it('keeps a disabled Workflow tool visible and prevents selecting it', async () 
   await expect
     .element(page.getByRole('tooltip'))
     .toHaveTextContent(
-      'This node is unavailable due to plan limits. Contact workspace owner or an admin to upgrade plan',
+      'This node is unavailable due to plan limits. Ask the workspace owner or an admin to upgrade the plan.',
     )
   await userEvent.tab()
   await expect.element(locked).toHaveFocus()

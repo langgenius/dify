@@ -201,8 +201,8 @@ it.each([true, false])(
       .element(dialog)
       .toHaveAccessibleDescription(
         canUpgrade
-          ? 'billing.vectorSpace.createLimitDescription'
-          : 'billing.planLimit.contactWorkspaceAdmin',
+          ? 'billing.vectorSpace.createLimitDescription:{"usage":50,"limit":50}'
+          : 'billing.vectorSpace.createLimitDescription:{"usage":50,"limit":50} billing.planLimit.contactWorkspaceAdmin',
       )
   },
 )

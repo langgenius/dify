@@ -3,7 +3,14 @@ import type { ConsolePolicies, ConsoleQuery } from './types'
 export function billingPolicies(query: ConsoleQuery): ConsolePolicies['billing'] {
   return {
     appRetentionAdjustment: {
-      get: { queryOptions: { staleTime: 0, retry: false, meta: { errorToast: false } } },
+      get: {
+        queryOptions: {
+          staleTime: 0,
+          refetchOnWindowFocus: true,
+          retry: false,
+          meta: { errorToast: false },
+        },
+      },
       confirm: {
         post: {
           mutationOptions: {

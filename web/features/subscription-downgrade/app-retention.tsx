@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppRetentionAdjustmentResponse } from '@dify/contracts/api/console/billing/types.gen'
 import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
@@ -10,7 +8,11 @@ import { useAtomValue } from 'jotai'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { currentWorkspaceLoadingAtom, isCurrentWorkspaceOwnerAtom } from '@/context/workspace-state'
+import {
+  currentWorkspaceAtom,
+  currentWorkspaceLoadingAtom,
+  isCurrentWorkspaceOwnerAtom,
+} from '@/context/workspace-state'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
@@ -45,24 +47,37 @@ function isWindowUnavailable(error: unknown) {
   return status === 403 || status === 404 || status === 409
 }
 
+type AppRetentionProps = {
+  fallback?: ReactNode
+  placement?: 'banner' | 'recent'
+  onConfirmed?: () => void
+}
+
 function RetentionPrompt({
   adjustment,
   refresh,
   fallback,
-}: {
+  placement,
+  onConfirmed,
+  refreshing,
+}: AppRetentionProps & {
   adjustment: OpenAdjustment
   refresh: () => unknown
-  fallback?: ReactNode
+  refreshing: boolean
 }) {
   const { t } = useTranslation(['explore', 'common'])
   const locale = useLocale()
+  const { plan } = useAtomValue(currentWorkspaceAtom)
   const [open, setOpen] = useState(false)
   const [expired, setExpired] = useState(false)
   const expiration = useTimeout()
   const deadlineAt = adjustment.deadline_at
   const confirmation = useMutation(
     consoleQuery.billing.appRetentionAdjustment.confirm.post.mutationOptions({
-      onSuccess: () => setOpen(false),
+      onSuccess: () => {
+        setOpen(false)
+        onConfirmed?.()
+      },
       onError: (error) => {
         if (isWindowUnavailable(error)) void refresh()
       },
@@ -86,80 +101,96 @@ function RetentionPrompt({
     day: 'numeric',
     timeZone: 'UTC',
   })
-  const deadline = dateFormat.format(new Date(deadlineAt))
+  // Legacy Team renewal windows also span 168 hours but end on the renewal date.
+  // Only translate a downgrade's seven-day cutoff into its inclusive last UTC day.
+  const isDowngrade = plan === 'sandbox' || plan === 'professional'
+  const dayMs = 24 * 60 * 60 * 1000
+  const cutoff = Date.parse(deadlineAt)
+  const fullWeek = cutoff - Date.parse(adjustment.window_started_at) === 7 * dayMs
+  const deadline = dateFormat.format(isDowngrade && fullWeek ? cutoff - dayMs : cutoff)
   const actionLabel = t(($) => $['appRetention.chooseApps'], { ns: 'explore' })
 
+  const description = t(($) => $['appRetention.noticeDescription'], {
+    ns: 'explore',
+    limit,
+    date: deadline,
+  })
+  const action = (
+    <DialogTrigger render={<Button variant="secondary" size="md" disabled={refreshing} />}>
+      {actionLabel}
+    </DialogTrigger>
+  )
   return (
-    <div className="px-8">
-      <Dialog
-        open={open}
-        onOpenChange={(nextOpen, details) => {
-          if (!nextOpen && confirmation.isPending) {
-            details.cancel()
-            return
-          }
-          if (nextOpen) confirmation.reset()
-          setOpen(nextOpen)
-        }}
-      >
-        <AppRetentionNotice
-          title={t(($) => $['appRetention.noticeTitle'], {
-            ns: 'explore',
-            date: dateFormat.format(new Date(adjustment.window_started_at)),
-          })}
-          description={t(($) => $['appRetention.noticeDescription'], {
-            ns: 'explore',
-            limit,
-            date: deadline,
-          })}
-          action={
-            <DialogTrigger render={<Button variant="secondary" size="md" />}>
-              {actionLabel}
-            </DialogTrigger>
-          }
-        />
-        <AppRetentionDialogContent
-          candidates={candidates}
-          defaultSelection={adjustment}
-          limit={limit}
-          isPending={confirmation.isPending}
-          isUnavailable={isWindowUnavailable(confirmation.error)}
-          errorMessage={errorMessage}
-          onConfirm={(selection) => {
-            confirmation.mutate({
-              body: {
-                adjustment_id: adjustment.adjustment_id,
-                app_ids: selection.filter(({ kind }) => kind === 'app').map(({ id }) => id),
-                agent_ids: selection.filter(({ kind }) => kind === 'agent').map(({ id }) => id),
-              },
-            })
-          }}
-          labels={{
-            title: actionLabel,
-            description: t(($) => $['appRetention.dialogDescription'], { ns: 'explore', limit }),
-            warning: t(($) => $['appRetention.warning'], { ns: 'explore' }),
-            deadline: t(($) => $['appRetention.deadline'], {
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && confirmation.isPending) {
+          details.cancel()
+          return
+        }
+        if (nextOpen) confirmation.reset()
+        setOpen(nextOpen)
+      }}
+    >
+      {placement === 'recent' ? (
+        <div className="mt-2 flex flex-col items-start gap-2">
+          <p className="system-md-regular text-text-secondary">{description}</p>
+          {action}
+        </div>
+      ) : (
+        <div className="px-8">
+          <AppRetentionNotice
+            title={t(($) => $['appRetention.noticeTitle'], {
               ns: 'explore',
-              limit,
-              date: deadline,
-            }),
-            close: t(($) => $['operation.close'], { ns: 'common' }),
-            confirm: t(($) => $['appRetention.confirm'], { ns: 'explore' }),
-            count: (total) => t(($) => $['appRetention.appCount'], { ns: 'explore', total }),
-            selection: (selected, limit) =>
-              t(($) => $['appRetention.selection'], { ns: 'explore', selected, limit }),
-          }}
-        />
-      </Dialog>
-    </div>
+              date: dateFormat.format(new Date(adjustment.window_started_at)),
+            })}
+            description={description}
+            action={action}
+          />
+        </div>
+      )}
+      <AppRetentionDialogContent
+        candidates={candidates}
+        defaultSelection={adjustment}
+        limit={limit}
+        isPending={confirmation.isPending}
+        isUnavailable={refreshing || isWindowUnavailable(confirmation.error)}
+        errorMessage={errorMessage}
+        onConfirm={(selection) => {
+          confirmation.mutate({
+            body: {
+              adjustment_id: adjustment.adjustment_id,
+              app_ids: selection.filter(({ kind }) => kind === 'app').map(({ id }) => id),
+              agent_ids: selection.filter(({ kind }) => kind === 'agent').map(({ id }) => id),
+            },
+          })
+        }}
+        labels={{
+          title: actionLabel,
+          description: t(($) => $['appRetention.dialogDescription'], { ns: 'explore', limit }),
+          replaceHint: t(($) => $['appRetention.replaceHint'], { ns: 'explore' }),
+          warning: isDowngrade
+            ? t(($) => $['appRetention.downgradeWarning'], { ns: 'explore' })
+            : t(($) => $['appRetention.warning'], { ns: 'explore' }),
+          deadline: isDowngrade
+            ? t(($) => $['appRetention.downgradeDeadline'], { ns: 'explore', date: deadline })
+            : t(($) => $['appRetention.deadline'], { ns: 'explore', limit, date: deadline }),
+          close: t(($) => $['operation.close'], { ns: 'common' }),
+          confirm: t(($) => $['appRetention.confirm'], { ns: 'explore' }),
+          count: (total) => t(($) => $['appRetention.appCount'], { ns: 'explore', total }),
+          selection: (selected, limit) =>
+            t(($) => $['appRetention.selection'], { ns: 'explore', selected, limit }),
+        }}
+      />
+    </Dialog>
   )
 }
 
-function WorkspaceAppRetention({ fallback }: { fallback?: ReactNode }) {
-  const { data, isPending, isFetching, isFetchedAfterMount, refetch } = useQuery(
+function WorkspaceAppRetention({ fallback, ...props }: AppRetentionProps) {
+  const { data, error, isPending, isFetching, isFetchedAfterMount, refetch } = useQuery(
     consoleQuery.billing.appRetentionAdjustment.get.queryOptions(),
   )
-  if (!hasOpenWindow(data)) {
+  if (!hasOpenWindow(data) || isWindowUnavailable(error)) {
     const checkingWindow = isPending || (isFetching && !isFetchedAfterMount)
     return checkingWindow ? null : fallback
   }
@@ -167,17 +198,19 @@ function WorkspaceAppRetention({ fallback }: { fallback?: ReactNode }) {
     <RetentionPrompt
       key={data.adjustment_id}
       adjustment={data}
+      {...props}
+      refreshing={isFetching}
       refresh={refetch}
       fallback={fallback}
     />
   )
 }
 
-export function AppRetention({ fallback }: { fallback?: ReactNode }) {
+export function AppRetention({ fallback, ...props }: AppRetentionProps) {
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const workspaceLoading = useAtomValue(currentWorkspaceLoadingAtom)
   const isOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
   if (deploymentEdition === 'CLOUD' && workspaceLoading) return null
   if (deploymentEdition !== 'CLOUD' || !isOwner) return fallback
-  return <WorkspaceAppRetention fallback={fallback} />
+  return <WorkspaceAppRetention fallback={fallback} {...props} />
 }

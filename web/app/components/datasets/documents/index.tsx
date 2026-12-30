@@ -17,7 +17,7 @@ import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { PlanLimitDialog } from '@/app/components/billing/plan-limit/dialog'
+import { KnowledgeLimitDialog } from '@/app/components/billing/plan-limit/knowledge-storage'
 import { useKnowledgeUploadLimit } from '@/app/components/billing/plan-limit/use-knowledge-storage-limit'
 import { toCreationDataSourceType } from '@/app/components/datasets/dataset-fields'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
@@ -45,7 +45,7 @@ const TERMINAL_INDEXING_STATUSES = new Set(['completed', 'paused', 'error'])
 const FORCED_POLLING_STATUSES = new Set(['queuing', 'indexing', 'paused'])
 
 const Documents = ({ datasetId }: IDocumentsProps) => {
-  const { t } = useTranslation(['common', 'datasetDocuments', 'billing'])
+  const { t } = useTranslation(['common', 'datasetDocuments'])
   const describeRequestError = useRequestErrorDescriber()
   const listRef = useRef<HTMLDivElement>(null)
   const [deleteDialog] = useState(() =>
@@ -180,7 +180,9 @@ const Documents = ({ datasetId }: IDocumentsProps) => {
     onUpdateDocList: invalidDocumentList,
   })
 
-  const { canUpgrade, uploadsRestricted } = useKnowledgeUploadLimit(datasetACLCapabilities.canUse)
+  const { canUpgrade, storageLimit, uploadsRestricted } = useKnowledgeUploadLimit(
+    datasetACLCapabilities.canUse,
+  )
   const [documentLimitDialog] = useState(() => createDialogHandle())
   const uploadLimitDialog = uploadsRestricted ? documentLimitDialog : undefined
 
@@ -287,19 +289,10 @@ const Documents = ({ datasetId }: IDocumentsProps) => {
         {renderContent()}
       </div>
       {uploadsRestricted && (
-        <PlanLimitDialog
-          title={t(($) => $['vectorSpace.documentLimitTitle'], { ns: 'billing' })}
-          description={t(
-            ($) =>
-              $[
-                canUpgrade
-                  ? 'vectorSpace.documentLimitDescription'
-                  : 'planLimit.contactWorkspaceAdmin'
-              ],
-            { ns: 'billing' },
-          )}
-          upgradeLabelKey={canUpgrade ? undefined : null}
+        <KnowledgeLimitDialog
           handle={documentLimitDialog}
+          storageLimit={storageLimit}
+          canUpgrade={canUpgrade}
         />
       )}
       <AlertDialog

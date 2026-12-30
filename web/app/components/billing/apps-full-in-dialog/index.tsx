@@ -12,7 +12,7 @@ import UpgradeBtn from '../upgrade-btn'
 import s from './style.module.css'
 
 const AppsFull = ({ loc, className }: { loc: string; className?: string }) => {
-  const { t } = useTranslation(['billing'])
+  const { t } = useTranslation(['billing', 'app'])
   const { data: billing } = useQuery(
     consoleQuery.features.get.queryOptions({
       select: (data) => ({ plan: data.billing.subscription.plan, apps: data.apps }),
@@ -31,7 +31,7 @@ const AppsFull = ({ loc, className }: { loc: string; className?: string }) => {
   const total = billing.apps.limit
   const percent = total > 0 ? (usage / total) * 100 : 0
   const tone: MeterTone = percent >= 80 ? 'error' : percent >= 50 ? 'warning' : 'neutral'
-  const buildAppsLabel = t(($) => $['usagePage.buildApps'], { ns: 'billing' })
+  const buildAppsLabel = t(($) => $['usagePage.buildAppsIncludingAgents'], { ns: 'billing' })
   return (
     <div
       className={cn(
@@ -40,26 +40,15 @@ const AppsFull = ({ loc, className }: { loc: string; className?: string }) => {
       )}
     >
       <div className="flex justify-between">
-        {!isTeam && (
-          <div>
-            <div className={cn('mb-1 title-xl-semi-bold', s.textGradient)}>
-              {t(($) => $['apps.fullTip1'], { ns: 'billing' })}
-            </div>
-            <div className="system-xs-regular text-text-tertiary">
-              {t(($) => $['apps.fullTip1des'], { ns: 'billing' })}
-            </div>
+        <div>
+          <div className={cn('mb-1 title-xl-semi-bold', s.textGradient)}>
+            {t(($) => $['studio.activeAppLimit.title'], { ns: 'app' })}
           </div>
-        )}
-        {isTeam && (
-          <div>
-            <div className={cn('mb-1 title-xl-semi-bold', s.textGradient)}>
-              {t(($) => $['apps.fullTip2'], { ns: 'billing' })}
-            </div>
-            <div className="system-xs-regular text-text-tertiary">
-              {t(($) => $['apps.fullTip2des'], { ns: 'billing' })}
-            </div>
+          <div className="system-xs-regular text-text-tertiary">
+            {t(($) => $['studio.activeAppLimit.description'], { ns: 'app', count: total })}
+            {isTeam && <> {t(($) => $['apps.fullTip2des'], { ns: 'billing' })}</>}
           </div>
-        )}
+        </div>
         {(billing.plan === 'sandbox' || billing.plan === 'professional') && (
           <UpgradeBtn isShort loc={loc} />
         )}

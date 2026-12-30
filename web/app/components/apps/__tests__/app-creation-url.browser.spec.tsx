@@ -296,7 +296,7 @@ it.each([true, false])(
     await expect.poll(() => upgrade.elements().length).toBe(Number(canUpgrade))
 
     await screen.getByRole('button', { name: 'Create', exact: true }).click()
-    const dialog = screen.getByRole('dialog', { name: 'App limit reached' })
+    const dialog = screen.getByRole('dialog', { name: 'Active app and agent limit reached' })
     await expect.element(dialog).toBeVisible()
     const dialogUpgrade = dialog.getByRole('button', { name: 'Upgrade plan' })
     await expect.poll(() => dialogUpgrade.elements().length).toBe(Number(canUpgrade))
@@ -304,8 +304,8 @@ it.each([true, false])(
       .element(dialog)
       .toHaveAccessibleDescription(
         canUpgrade
-          ? appMessages['studio.activeAppLimit.dialogDescription']
-          : billing['planLimit.contactWorkspaceAdmin'],
+          ? 'Your plan allows up to 5 active apps and agents combined.'
+          : 'Your plan allows up to 5 active apps and agents combined. Ask the workspace owner or an admin to upgrade the plan.',
       )
   },
 )
@@ -313,7 +313,7 @@ it.each([true, false])(
 it('opens the upgrade dialog at the app limit without creating an app', async () => {
   const { screen } = await setup('/apps', withCloudAppQuota(5, 5))
   await screen.getByRole('button', { name: 'Create', exact: true }).click()
-  const dialog = screen.getByRole('dialog', { name: 'App limit reached' })
+  const dialog = screen.getByRole('dialog', { name: 'Active app and agent limit reached' })
   await expect.element(dialog).toBeVisible()
   await dialog.getByRole('button', { name: 'Upgrade plan' }).click()
   await expect.element(dialog).not.toBeInTheDocument()
@@ -322,7 +322,7 @@ it('opens the upgrade dialog at the app limit without creating an app', async ()
 
 it('replaces a direct creation link with the app limit dialog at quota', async () => {
   const { screen } = await setup('/apps?create=blank', withCloudAppQuota(5, 5))
-  const dialog = screen.getByRole('dialog', { name: 'App limit reached' })
+  const dialog = screen.getByRole('dialog', { name: 'Active app and agent limit reached' })
   await expect.element(dialog).toBeVisible()
   await expect
     .element(screen.getByRole('dialog', { name: 'Create from Blank' }))
@@ -342,7 +342,7 @@ it('ignores dropped app files while Studio creation is at quota', async () => {
     studio.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }))
   })
   await expect
-    .element(screen.getByRole('dialog', { name: /Import App|App limit reached/ }))
+    .element(screen.getByRole('dialog', { name: /Import App|Active app and agent limit reached/ }))
     .not.toBeInTheDocument()
 })
 
@@ -354,7 +354,7 @@ it.each([
   {
     canUpgrade: false,
     description:
-      'This app is unavailable due to plan limits. Contact workspace owner or an admin to upgrade plan',
+      'This app is unavailable due to plan limits. Ask the workspace owner or an admin to upgrade the plan.',
   },
 ])(
   'opens the API-disabled app and starred-app dialogs with upgrade permission $canUpgrade',
@@ -556,10 +556,12 @@ it('shows the plan-limit contact prompt when an editor opens a direct creation l
     currentWorkspace: { role: 'editor' },
     systemFeatures: { deployment_edition: 'CLOUD' },
   })
-  const dialog = screen.getByRole('dialog', { name: 'App limit reached' })
+  const dialog = screen.getByRole('dialog', { name: 'Active app and agent limit reached' })
   await expect
     .element(dialog)
-    .toHaveAccessibleDescription(billing['planLimit.contactWorkspaceAdmin'])
+    .toHaveAccessibleDescription(
+      'Your plan allows up to 10 active apps and agents combined. Ask the workspace owner or an admin to upgrade the plan.',
+    )
   await expect.element(dialog.getByRole('button', { name: 'Upgrade plan' })).not.toBeInTheDocument()
   await expect
     .element(screen.getByRole('dialog', { name: 'Create from Blank' }))

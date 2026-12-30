@@ -61,7 +61,24 @@ const WebAppStoreProvider = ({ children }: PropsWithChildren) => {
     }
   }, [searchParamsString, updateEmbeddedUserId, updateEmbeddedConversationId])
 
-  const { isLoading, data: accessModeResult } = useQuery(webAppAccessModeQueryOptions(shareCode))
+  const {
+    isLoading,
+    data: accessModeResult,
+    refetch: recheckAccess,
+  } = useQuery({
+    ...webAppAccessModeQueryOptions(shareCode),
+    refetchOnWindowFocus: 'always',
+  })
+
+  useEffect(() => {
+    if (!shareCode) return
+    // Query handles visibility changes. Switching windows can also refocus a still-visible tab.
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') void recheckAccess({ cancelRefetch: false })
+    }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [shareCode, recheckAccess])
 
   useEffect(() => {
     if (accessModeResult?.accessMode) updateWebAppAccessMode(accessModeResult.accessMode)
